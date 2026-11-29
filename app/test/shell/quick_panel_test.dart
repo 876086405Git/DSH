@@ -405,6 +405,16 @@ void main() {
     });
   });
 
+  testWidgets('a figure that opens 对话详情 beside the chat moves the panel out of its way', (tester) async {
+    await _pump(tester, size: _wide, prefs: const LayoutPrefs(loaded: true, sidebarOpen: false));
+    await _swipe(tester, const Offset(500, 420), const Offset(-6, 0));
+    expect(_panel, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('overview-files')));
+    await pumpFrames(tester, 10);
+    expect(_panel, findsNothing);
+    expect(find.byType(ChangesTab), findsOneWidget);
+  });
+
   group('back and the window', () {
     testWidgets('back closes the panel first; the chat stays', (tester) async {
       await _pump(tester);

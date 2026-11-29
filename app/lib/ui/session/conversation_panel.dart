@@ -14,8 +14,8 @@ import '../shell/quick_panel.dart';
 import '../terminal/terminal_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'conversation_overview.dart' show openConversationTab;
 import 'conversation_panes.dart';
-import 'session_detail_page.dart';
 
 /// Which side is showing, and which plugin; they come back as they were left.
 class ConversationPaneController extends Notifier<String> {
@@ -77,7 +77,7 @@ class ConversationPanel extends ConsumerWidget {
                 key: const ValueKey('pane-open-full'),
                 icon: AppIcons.openExternal,
                 label: l10n.shellPanelOpenFull,
-                onTap: () => SessionDetailPage.open(context, sessionId),
+                onTap: () => openConversationTab(context, sessionId, null),
               ),
             ],
           ),

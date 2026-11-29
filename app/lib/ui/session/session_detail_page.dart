@@ -43,6 +43,7 @@ import '../common/status_chip.dart';
 import '../common/tool_glyph.dart';
 import '../features/jobs_page.dart' show JobCards;
 import '../plugins/seats/session_plugins_tab.dart';
+import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
 import '../shell/adaptive/detail_panel_keys.dart';
 import '../shell/adaptive/detail_sheet.dart';
 import '../shell/adaptive/open_detail.dart';
@@ -123,8 +124,8 @@ class SessionDetailPage extends ConsumerStatefulWidget {
 
   /// Opens 对话详情 in the window's form: the panel beside the chat (shown,
   /// or folded when [toggle] and it already shows), the wide sheet, or a
-  /// page. [tab] picks the tab.
-  static void open(BuildContext context, String sessionId, {SessionTab? tab, bool toggle = false}) =>
+  /// page. [tab] picks the tab. Returns the form it took.
+  static DetailPresentation open(BuildContext context, String sessionId, {SessionTab? tab, bool toggle = false}) =>
       openAdaptiveDetail(
         context,
         sessionId: sessionId,
@@ -173,7 +174,9 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
             (tab != SessionTab.subagents || delegated || initial == SessionTab.subagents))
           tab,
     ];
-    _jobs = initial == SessionTab.jobs || (ref.read(jobsProvider(widget.sessionId)).value?.isNotEmpty ?? false);
+    // Asked for, or the chat has jobs; a tab remembered from another chat is neither.
+    _jobs =
+        widget.initialTab == SessionTab.jobs || (ref.read(jobsProvider(widget.sessionId)).value?.isNotEmpty ?? false);
     final plugins = !ref.read(sessionPluginPlanProvider(widget.sessionId)).isEmpty;
     _tabs = _tabsWith(plugins: plugins);
     _controller = TabController(

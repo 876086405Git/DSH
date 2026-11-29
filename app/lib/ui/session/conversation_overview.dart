@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_state.dart';
 import '../../runtime/runtime_state.dart';
-import '../../state/agents_state.dart' show subagentLineageProvider, subagentParentProvider;
+import '../../state/agents_state.dart' show selectSubagent, subagentLineageProvider, subagentParentProvider;
 import '../../state/chat_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/features_state.dart';
@@ -42,6 +42,7 @@ import '../common/think_glyph.dart';
 import '../features/feature_format.dart' show agentPresetName, permissionName;
 import '../features/jobs_page.dart' show JobRow, openJobOutput;
 import '../plugins/native/native_taps.dart' show runNativeAction;
+import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../workspace/text_prompt.dart';
@@ -74,8 +75,29 @@ class ConversationOverview extends ConsumerWidget {
   }
 }
 
-void _openTab(BuildContext context, String sessionId, SessionTab tab) =>
-    SessionDetailPage.open(context, sessionId, tab: tab);
+/// How the side panel slides itself away, for what it opens in the window.
+class ConversationPanelClose extends InheritedWidget {
+  const ConversationPanelClose({super.key, required this.onClose, required super.child});
+
+  final VoidCallback? onClose;
+
+  static void of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ConversationPanelClose>()?.onClose?.call();
+
+  @override
+  bool updateShouldNotify(ConversationPanelClose old) => false;
+}
+
+/// Opens [tab] (null: the one last shown) of 对话详情 from the side panel. On a wide
+/// window the details show beside the chat or as a sheet, under or over the panel:
+/// it slides away. Over a page it stays, for back to land on.
+void openConversationTab(BuildContext context, String sessionId, SessionTab? tab) {
+  if (SessionDetailPage.open(context, sessionId, tab: tab) != DetailPresentation.page) {
+    ConversationPanelClose.of(context);
+  }
+}
+
+void _openTab(BuildContext context, String sessionId, SessionTab tab) => openConversationTab(context, sessionId, tab);
 
 /// A card on the panel's 16 edge, rows touching, [title] (if any) small above it,
 /// leading to the full tab.
@@ -120,12 +142,15 @@ class _Card extends StatelessWidget {
                           ),
                         ),
                         if (summary case final summary?)
-                          DefaultTextStyle.merge(
-                            maxLines: 1,
-                            style: AppType.tabular(
-                              Theme.of(context).textTheme.bodySmall!.copyWith(color: dsh.textTertiary),
+                          Flexible(
+                            child: DefaultTextStyle.merge(
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.tabular(
+                                Theme.of(context).textTheme.bodySmall!.copyWith(color: dsh.textTertiary),
+                              ),
+                              child: summary,
                             ),
-                            child: summary,
                           ),
                         if (onMore != null) Icon(AppIcons.disclosure, size: 16, color: dsh.textTertiary),
                       ],
@@ -204,6 +229,7 @@ class _Title extends ConsumerWidget {
   Future<void> _rename(BuildContext context, WidgetRef ref, String current) async {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final sessions = ref.read(sessionsProvider.notifier);
     final next = (await showTextPrompt(
       context,
       title: l10n.shellRenameChat,
@@ -213,7 +239,7 @@ class _Title extends ConsumerWidget {
     ))?.trim();
     if (next == null || next.isEmpty || next == current) return;
     try {
-      await ref.read(sessionsProvider.notifier).rename(sessionId, next);
+      await sessions.rename(sessionId, next);
     } catch (_) {
       messenger?.showSnackBar(SnackBar(content: Text(l10n.shellRenameFailed)));
     }
@@ -500,7 +526,6 @@ class _Basics extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
     // A one-shot subagent takes no messages, nor another model or permissions.
     final readOnly = ref.watch(
       subagentParentProvider(sessionId).select((p) => p?.address.mode == SubagentMode.oneShot),
@@ -508,6 +533,25 @@ class _Basics extends ConsumerWidget {
     final model = ref.watch(chatProvider(sessionId).select((s) => s.model));
     final catalog = ref.watch(currentModelCatalogProvider);
     final effective = model ?? catalog?.defaultSelection;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Narrow for the text size (the card is the panel less its 16 edges): a value
+        // goes under its label, where both keep their words instead of squeezing.
+        final under = constraints.maxWidth - 32 < MediaQuery.textScalerOf(context).scale(250);
+        return _settings(context, ref, under: under, readOnly: readOnly, effective: effective, catalog: catalog);
+      },
+    );
+  }
+
+  Widget _settings(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool under,
+    required bool readOnly,
+    required ModelSelection? effective,
+    required ModelCatalog? catalog,
+  }) {
+    final l10n = context.l10n;
     final effort = effective?.reasoningEffort;
     final modes = ref.watch(sessionModesProvider(sessionId));
     final presets = ref.watch(agentPresetsProvider).value;
@@ -526,9 +570,6 @@ class _Basics extends ConsumerWidget {
     final schedules = ref.watch(sessionSchedulesProvider(sessionId)).value ?? const <ScheduleTask>[];
     final next = schedules.firstOrNull?.scheduledAt;
     VoidCallback? pick() => readOnly ? null : () => _pickModel(context, ref, effective);
-    // The card's width for the text size: below it a value goes under its label, where
-    // both keep their words instead of squeezing each other.
-    final under = MediaQuery.sizeOf(context).width < MediaQuery.textScalerOf(context).scale(300);
     ListPageRow setting({
       Key? key,
       IconData? icon,
@@ -744,7 +785,14 @@ class _Subagents extends ConsumerWidget {
       summary: Text(lineageSubtitle(nodes) ?? lineageTitle(nodes)),
       onMore: more,
       children: [
-        for (final node in nodes.take(_rows)) SubagentRow(node: node, onOpen: (_) => more()),
+        for (final node in nodes.take(_rows))
+          SubagentRow(
+            node: node,
+            onOpen: (node) {
+              selectSubagent(ref, node.address);
+              ConversationPanelClose.of(context);
+            },
+          ),
         if (nodes.length > _rows) _More(label: l10n.shellPanelMore(nodes.length - _rows), onTap: more),
       ],
     );
