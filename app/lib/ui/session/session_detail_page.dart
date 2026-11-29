@@ -202,17 +202,21 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
 
   /// 后台 comes with the conversation's first background job, 插件 comes and
   /// goes with the host's plugin tabs for it; the tab on screen stays where it is.
+  /// Beside the chat and in the sheet, the shared tab wins once it is there: 后台
+  /// remembered while the job list was still loading opens when the jobs arrive.
   void _syncTabs({required bool jobs, required bool plugins}) {
     _jobs = _jobs || jobs;
     final next = _tabsWith(plugins: plugins);
     if (listEquals(next, _tabs)) return;
     final current = _tabs[_controller.index];
+    final shared = _mode == SessionDetailMode.page ? current : ref.read(sessionDetailTabProvider);
+    final shown = next.contains(shared) ? shared : current;
     final old = _controller..removeListener(_onTab);
     _tabs = next;
     _controller = TabController(
       length: next.length,
       vsync: this,
-      initialIndex: next.contains(current) ? next.indexOf(current) : 0,
+      initialIndex: next.contains(shown) ? next.indexOf(shown) : 0,
     )..addListener(_onTab);
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
