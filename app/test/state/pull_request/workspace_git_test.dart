@@ -70,7 +70,7 @@ void main() {
 	url = "https://github.com/me/app.git"
 	pushurl = git@github.com:me/other.git
 [remote "upstream"]
-	URL = git@github.com:octo/app.git
+	URL = git@github.com:octo/app.git # the parent
 [branch "origin"]
 	url = nope
 ''');

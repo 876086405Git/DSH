@@ -50,7 +50,8 @@ final gitHubPullsProvider = Provider<GitHubPulls>((ref) {
 const _signedInEvery = Duration(minutes: 1);
 const _anonymousEvery = Duration(minutes: 5);
 
-/// A merged or closed PR rarely changes again.
+/// A merged or closed PR rarely changes again, nor does a folder that is not a
+/// GitHub checkout.
 const _settledEvery = Duration(minutes: 5);
 
 class PullRequestLookup {
@@ -153,6 +154,9 @@ class PullRequestController extends Notifier<PullRequestLookup> {
     final client = _client, cwd = _cwd;
     if (client == null || cwd == null || cwd.isEmpty || client.mux.state != DshConnectionState.connected) return;
     if (ref.read(pullRequestAccountProvider).phase == WorkshopAccountPhase.restoring) return;
+    // A backgrounded App asks again when it comes back (onResume).
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     _timer?.cancel();
     final pulls = ref.read(gitHubPullsProvider);
     _show(state.checkingAgain());
@@ -168,10 +172,11 @@ class PullRequestController extends Notifier<PullRequestLookup> {
       return;
     }
     if (stale()) return;
-    // Not on a GitHub branch: nothing to show, and nothing to ask until a turn
-    // ends or the panel opens again.
+    // Not on a GitHub branch: nothing to show. The checkout is looked at again
+    // now and then (a remote added, a branch checked out); GitHub is not asked.
     if (git == null) {
       _show(const PullRequestLookup());
+      _schedule(pulls);
       return;
     }
     final same = git == state.git;
@@ -187,7 +192,11 @@ class PullRequestController extends Notifier<PullRequestLookup> {
       _show(
         PullRequestLookup(
           git: git,
-          pull: same ? state.pull : null,
+          // Kept through a passing failure, not once GitHub says it cannot be
+          // seen (signed out of the account that could see it).
+          pull: same && (error.failure == GitHubFailure.rateLimited || error.failure == GitHubFailure.unavailable)
+              ? state.pull
+              : null,
           failure: error.failure,
           resetAt: error.resetAt ?? pulls.resetAt,
         ),
@@ -197,10 +206,11 @@ class PullRequestController extends Notifier<PullRequestLookup> {
   }
 
   void _schedule(GitHubPulls pulls) {
-    var wait = switch (state.pull?.live) {
-      false => _settledEvery,
-      _ => pulls.signedIn ? _signedInEvery : _anonymousEvery,
-    };
+    var wait = state.git == null || state.pull?.live == false
+        ? _settledEvery
+        : pulls.signedIn
+        ? _signedInEvery
+        : _anonymousEvery;
     // Out of requests, or nearly: wait for the hour's refill.
     final reset = state.resetAt ?? pulls.resetAt;
     if ((state.failure == GitHubFailure.rateLimited || (pulls.remaining ?? 60) < 10) && reset != null) {
@@ -208,12 +218,7 @@ class PullRequestController extends Notifier<PullRequestLookup> {
       if (untilReset > wait) wait = untilReset;
     }
     _timer?.cancel();
-    _timer = Timer(wait, () {
-      // A backgrounded App asks again when it comes back (onResume).
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
-      unawaited(refresh());
-    });
+    _timer = Timer(wait, () => unawaited(refresh()));
   }
 }
 

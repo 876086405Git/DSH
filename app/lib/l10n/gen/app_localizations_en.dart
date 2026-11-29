@@ -18080,6 +18080,9 @@ class L10nEn extends L10n {
   String get pullRequestCiPassing => 'All checks passed';
 
   @override
+  String get pullRequestCiCancelled => 'A check was cancelled';
+
+  @override
   String get pullRequestChecks => 'Checks';
 
   @override
@@ -18146,6 +18149,9 @@ class L10nEn extends L10n {
   String get pullRequestOpenOnGitHub => 'Open on GitHub';
 
   @override
+  String get pullRequestOpenFailed => 'Couldn\'t open the browser';
+
+  @override
   String get pullRequestRefresh => 'Refresh';
 
   @override
@@ -18153,7 +18159,7 @@ class L10nEn extends L10n {
 
   @override
   String pullRequestRateLimited(String time) {
-    return 'Without a GitHub sign-in it answers 60 times an hour; more at $time. Signed in, it\'s 5000 an hour.';
+    return 'Without a sign-in, GitHub allows 60 requests an hour per network; more at $time. Signed in, it’s 5000 an hour.';
   }
 
   @override
@@ -18178,7 +18184,8 @@ class L10nEn extends L10n {
   }
 
   @override
-  String get pullRequestAnonymous => 'Not signed in to GitHub: public repositories only, up to 60 checks an hour';
+  String get pullRequestAnonymous =>
+      'Not signed in to GitHub: public repositories only, and GitHub allows 60 requests an hour per network';
 
   @override
   String get pullRequestSignOut => 'Sign out';

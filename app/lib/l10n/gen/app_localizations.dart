@@ -31584,6 +31584,12 @@ abstract class L10n {
   /// **'检查全部通过'**
   String get pullRequestCiPassing;
 
+  /// No description provided for @pullRequestCiCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'有检查被取消'**
+  String get pullRequestCiCancelled;
+
   /// No description provided for @pullRequestChecks.
   ///
   /// In zh, this message translates to:
@@ -31692,6 +31698,12 @@ abstract class L10n {
   /// **'在 GitHub 打开'**
   String get pullRequestOpenOnGitHub;
 
+  /// No description provided for @pullRequestOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能打开浏览器'**
+  String get pullRequestOpenFailed;
+
   /// No description provided for @pullRequestRefresh.
   ///
   /// In zh, this message translates to:
@@ -31707,7 +31719,7 @@ abstract class L10n {
   /// No description provided for @pullRequestRateLimited.
   ///
   /// In zh, this message translates to:
-  /// **'没登录 GitHub 时每小时只能查 60 次，{time} 后恢复。登录后每小时 5000 次。'**
+  /// **'没登录时 GitHub 对同一网络每小时只给 60 次请求，{time} 后恢复。登录后每小时 5000 次。'**
   String pullRequestRateLimited(String time);
 
   /// No description provided for @pullRequestSignInNeeded.
@@ -31743,7 +31755,7 @@ abstract class L10n {
   /// No description provided for @pullRequestAnonymous.
   ///
   /// In zh, this message translates to:
-  /// **'没登录 GitHub：只能看公开仓库，每小时最多查 60 次'**
+  /// **'没登录 GitHub：只能看公开仓库，GitHub 对同一网络每小时只给 60 次请求'**
   String get pullRequestAnonymous;
 
   /// No description provided for @pullRequestSignOut.

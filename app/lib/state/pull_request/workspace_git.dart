@@ -125,7 +125,13 @@ Map<String, String> parseGitRemotes(String config) {
     final pair = entry.firstMatch(line);
     if (pair == null || pair.group(1)!.toLowerCase() != 'url') continue;
     var value = pair.group(2)!.trim();
-    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.substring(1, value.length - 1);
+    if (value.startsWith('"')) {
+      final end = value.indexOf('"', 1);
+      if (end > 0) value = value.substring(1, end);
+    } else if (value.indexOf(RegExp('[#;]')) case final comment when comment >= 0) {
+      // `url = git@github.com:o/r.git # work`: the rest of the line is a comment.
+      value = value.substring(0, comment).trim();
+    }
     remotes.putIfAbsent(remote, () => value);
   }
   return remotes;

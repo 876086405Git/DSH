@@ -153,7 +153,9 @@ class GitHubPulls {
   /// an open one over a newer closed one. Null when none has.
   Future<PullRequestStatus?> find(WorkspaceGit git) async {
     GitHubException? missing;
-    for (final base in git.bases) {
+    final bases = [...git.bases];
+    for (var i = 0; i < bases.length; i++) {
+      final base = bases[i];
       final List<Object?> pulls;
       try {
         pulls = _list(
@@ -162,7 +164,7 @@ class GitHubPulls {
             'state': 'all',
             'sort': 'updated',
             'direction': 'desc',
-            'per_page': '10',
+            'per_page': '100',
           }),
         );
       } on GitHubException catch (error) {
@@ -175,6 +177,13 @@ class GitHubPulls {
       final pull = maps.where((p) => p['state'] == 'open').firstOrNull ?? maps.firstOrNull;
       if (pull != null) return _status(base, pull);
       missing = null;
+      // A clone of a fork knows only `origin`: its PRs are on the fork's parent.
+      if (base == git.head && bases.length == git.bases.length) {
+        final full = _field(_field(await _get(base, ''), 'parent'), 'full_name');
+        final names = full is String ? full.split('/') : const <String>[];
+        final parent = names.length == 2 ? GitHubRepo(names[0], names[1]) : null;
+        if (parent != null && !bases.contains(parent)) bases.add(parent);
+      }
     }
     if (missing != null) throw missing;
     return null;
@@ -282,7 +291,8 @@ class GitHubPulls {
         });
       final http.Response response;
       try {
-        response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 20)));
+        // The whole answer, body included: a stalled body must not hold the read forever.
+        response = await _http.send(request).then(http.Response.fromStream).timeout(const Duration(seconds: 20));
       } on Object {
         throw const GitHubException(GitHubFailure.unavailable);
       }
@@ -328,9 +338,12 @@ class GitHubPulls {
     if (status == 403 || status == 429) {
       final wait = int.tryParse(headers['retry-after'] ?? '');
       if (wait != null) return GitHubException(GitHubFailure.rateLimited, resetAt: _now().add(Duration(seconds: wait)));
-      if (headers['x-ratelimit-remaining'] == '0') return GitHubException(GitHubFailure.rateLimited, resetAt: resetAt);
-      // Without a token a private repository can also answer 403.
-      if (!signedIn) return const GitHubException(GitHubFailure.notFound);
+      if (status == 429 || headers['x-ratelimit-remaining'] == '0') {
+        return GitHubException(GitHubFailure.rateLimited, resetAt: resetAt);
+      }
+      // No access: a private repository without a token, or an organization
+      // that has not approved this app for the token's account.
+      return const GitHubException(GitHubFailure.notFound);
     }
     return const GitHubException(GitHubFailure.unavailable);
   }

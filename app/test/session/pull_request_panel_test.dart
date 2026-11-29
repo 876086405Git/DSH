@@ -124,6 +124,14 @@ void main() {
       expect(ciStanding(_pull(checks: _checks.skip(1).toList())), CheckOutcome.running);
       expect(ciStanding(_pull(checks: _checks.skip(2).toList())), CheckOutcome.passed);
       expect(ciStanding(_pull(checks: [_checks.last])), isNull);
+      expect(
+        ciStanding(
+          _pull(
+            checks: const [PullCheck(name: 'e2e', outcome: CheckOutcome.cancelled)],
+          ),
+        ),
+        CheckOutcome.cancelled,
+      );
       expect(ciStanding(_pull(state: PullState.merged, checks: _checks)), isNull);
     });
   });

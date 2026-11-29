@@ -111,6 +111,7 @@ class PullRequestRow extends ConsumerWidget {
               label: switch (standing) {
                 CheckOutcome.failed => l10n.pullRequestCiFailing,
                 CheckOutcome.running => l10n.pullRequestCiRunning,
+                CheckOutcome.cancelled => l10n.pullRequestCiCancelled,
                 _ => l10n.pullRequestCiPassing,
               },
               child: Padding(
@@ -137,7 +138,10 @@ class PullRequestSheet extends ConsumerWidget {
 
   final String sessionId;
 
-  Future<void> _open(WidgetRef ref, Uri url) => ref.read(accountBrowserProvider).open(url);
+  Future<void> _open(BuildContext context, WidgetRef ref, Uri url) async {
+    if (await ref.read(accountBrowserProvider).open(url) || !context.mounted) return;
+    showBriefNotice(context, context.l10n.pullRequestOpenFailed);
+  }
 
   Future<void> _signIn(BuildContext context) {
     final l10n = context.l10n;
@@ -259,7 +263,7 @@ class PullRequestSheet extends ConsumerWidget {
                       child: FilledButton.icon(
                         key: const ValueKey('pull-request-open'),
                         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                        onPressed: () => unawaited(_open(ref, web)),
+                        onPressed: () => unawaited(_open(context, ref, web)),
                         icon: const Icon(AppIcons.openExternal, size: 18),
                         label: Text(l10n.pullRequestOpenOnGitHub),
                       ),
@@ -298,7 +302,7 @@ class PullRequestSheet extends ConsumerWidget {
               iconColor: _outcomeColor(context, check.outcome),
               title: check.name,
               onTap: switch (check.url) {
-                final url? => () => unawaited(_open(ref, url)),
+                final url? => () => unawaited(_open(context, ref, url)),
                 null => null,
               },
             ),

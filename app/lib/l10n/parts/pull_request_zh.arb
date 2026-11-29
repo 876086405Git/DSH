@@ -24,6 +24,7 @@
   "pullRequestCiFailing": "有检查失败",
   "pullRequestCiRunning": "检查进行中",
   "pullRequestCiPassing": "检查全部通过",
+  "pullRequestCiCancelled": "有检查被取消",
   "pullRequestChecks": "检查",
   "pullRequestChecksFailed": "{count} 项失败",
   "@pullRequestChecksFailed": {
@@ -84,9 +85,10 @@
   },
   "pullRequestMergeUnknown": "GitHub 还在计算",
   "pullRequestOpenOnGitHub": "在 GitHub 打开",
+  "pullRequestOpenFailed": "没能打开浏览器",
   "pullRequestRefresh": "刷新",
   "pullRequestStale": "暂时连不上 GitHub，下面是上次查到的。",
-  "pullRequestRateLimited": "没登录 GitHub 时每小时只能查 60 次，{time} 后恢复。登录后每小时 5000 次。",
+  "pullRequestRateLimited": "没登录时 GitHub 对同一网络每小时只给 60 次请求，{time} 后恢复。登录后每小时 5000 次。",
   "@pullRequestRateLimited": {
     "placeholders": {
       "time": {
@@ -123,7 +125,7 @@
       }
     }
   },
-  "pullRequestAnonymous": "没登录 GitHub：只能看公开仓库，每小时最多查 60 次",
+  "pullRequestAnonymous": "没登录 GitHub：只能看公开仓库，GitHub 对同一网络每小时只给 60 次请求",
   "pullRequestSignOut": "退出",
   "pullRequestSignInTitle": "登录 GitHub 查看 PR",
   "pullRequestSignInLead": "登录后能看私有仓库的 PR 和 CI。GitHub 的 repo 权限也包括写入，App 只用它读 PR、检查和评审；令牌只存在这台设备上，只发给 api.github.com。不用了可以在 GitHub 的「Settings › Applications」里撤销。"

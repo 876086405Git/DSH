@@ -17156,6 +17156,9 @@ class L10nZh extends L10n {
   String get pullRequestCiPassing => '检查全部通过';
 
   @override
+  String get pullRequestCiCancelled => '有检查被取消';
+
+  @override
   String get pullRequestChecks => '检查';
 
   @override
@@ -17222,6 +17225,9 @@ class L10nZh extends L10n {
   String get pullRequestOpenOnGitHub => '在 GitHub 打开';
 
   @override
+  String get pullRequestOpenFailed => '没能打开浏览器';
+
+  @override
   String get pullRequestRefresh => '刷新';
 
   @override
@@ -17229,7 +17235,7 @@ class L10nZh extends L10n {
 
   @override
   String pullRequestRateLimited(String time) {
-    return '没登录 GitHub 时每小时只能查 60 次，$time 后恢复。登录后每小时 5000 次。';
+    return '没登录时 GitHub 对同一网络每小时只给 60 次请求，$time 后恢复。登录后每小时 5000 次。';
   }
 
   @override
@@ -17254,7 +17260,7 @@ class L10nZh extends L10n {
   }
 
   @override
-  String get pullRequestAnonymous => '没登录 GitHub：只能看公开仓库，每小时最多查 60 次';
+  String get pullRequestAnonymous => '没登录 GitHub：只能看公开仓库，GitHub 对同一网络每小时只给 60 次请求';
 
   @override
   String get pullRequestSignOut => '退出';

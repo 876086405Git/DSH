@@ -158,11 +158,45 @@ void main() {
   });
 
   test('no PR on the branch is null; a fork falls back from a private parent', () async {
-    expect(await GitHubPulls(_github({'/pulls': (_) => <Object?>[]})).find(_git), isNull);
+    expect(
+      await GitHubPulls(
+        _github({
+          '/pulls': (_) => <Object?>[],
+          '': (_) => {'fork': false},
+        }),
+      ).find(_git),
+      isNull,
+    );
 
     const fork = WorkspaceGit(branch: 'feat/x', head: _repo, bases: [GitHubRepo('parent', 'app'), _repo]);
     final pull = await GitHubPulls(_github(_openRoutes())).find(fork);
     expect(pull?.repo, _repo);
+  });
+
+  test("a fork's clone with only origin finds its PR on the parent", () async {
+    final seen = <Uri>[];
+    final client = MockClient((request) async {
+      seen.add(request.url);
+      return switch (request.url.path) {
+        '/repos/octo/app/pulls' => http.Response('[]', 200),
+        '/repos/octo/app' => http.Response(
+          jsonEncode({
+            'fork': true,
+            'parent': {'full_name': 'up/app'},
+          }),
+          200,
+        ),
+        '/repos/up/app/pulls' => http.Response(
+          jsonEncode([_pull(state: 'closed', mergedAt: '2026-11-29T10:00:00Z')]),
+          200,
+        ),
+        _ => http.Response('', 404),
+      };
+    });
+    final pull = await GitHubPulls(client).find(_git);
+    expect(pull?.repo, const GitHubRepo('up', 'app'));
+    expect(pull?.state, PullState.merged);
+    expect(seen.last.queryParameters['head'], 'octo:feat/x');
   });
 
   test('an unchanged answer comes back from the cache on 304', () async {
@@ -190,6 +224,7 @@ void main() {
         );
       }
       if (request.url.path == '/repositories/7/pulls') return http.Response(jsonEncode(<Object?>[]), 200);
+      if (request.url.path == '/repos/octo/app') return http.Response('{}', 200);
       return http.Response('', 404);
     });
     expect(await GitHubPulls(client, token: 't').find(_git), isNull);
@@ -209,6 +244,14 @@ void main() {
         throwsA(isA<GitHubException>().having((e) => e.failure, 'failure', failure));
 
     await expectLater(GitHubPulls(_github({})).find(_git), fails(GitHubFailure.notFound));
+    // An organization that has not approved the app answers 403 even to a token.
+    await expectLater(
+      GitHubPulls(
+        MockClient((_) async => http.Response('', 403, headers: {'x-ratelimit-remaining': '4000'})),
+        token: 't',
+      ).find(_git),
+      fails(GitHubFailure.notFound),
+    );
     await expectLater(
       GitHubPulls(MockClient((_) async => http.Response('', 401)), token: 'old').find(_git),
       fails(GitHubFailure.unauthorized),
