@@ -5520,6 +5520,36 @@ class L10nEn extends L10n {
   String get companionLogOlder => 'Load earlier messages';
 
   @override
+  String companionLogSteps(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count steps', one: '1 step');
+    return '$_temp0';
+  }
+
+  @override
+  String get companionLogFilterAll => 'All';
+
+  @override
+  String get companionLogFilterMedia => 'Images & files';
+
+  @override
+  String get companionLogFilterScreen => 'About your screen';
+
+  @override
+  String get companionLogSearch => 'Search messages';
+
+  @override
+  String get companionLogNoMatch => 'Nothing matches.';
+
+  @override
+  String get companionLogScreenTag => 'On screen';
+
+  @override
+  String get companionLogExpand => 'Expand the log';
+
+  @override
+  String get companionLogCollapse => 'Back to the room';
+
+  @override
   String get companionMenuHistory => 'View chat history';
 
   @override

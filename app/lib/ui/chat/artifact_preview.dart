@@ -238,6 +238,25 @@ enum _Fix { none, retry, open }
 /// 一个文件的预览页:图片可缩放,PDF 逐页显示,Markdown 排版显示,文本带行号,
 /// 表格固定表头。右上角:分享和更多操作(打开、存到「下载」、复制路径)。
 /// 文件变了自动刷新。
+/// Where a preview opened under it goes; without one, a page of its own.
+/// 伙伴小屋 keeps them over her room instead, so she stays in sight.
+class PreviewHost extends InheritedWidget {
+  const PreviewHost({super.key, required this.show, required super.child});
+
+  final void Function(Widget page) show;
+
+  static PreviewHost? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<PreviewHost>();
+
+  @override
+  bool updateShouldNotify(PreviewHost oldWidget) => false;
+}
+
+/// Opens [page], a preview, where [context] keeps them ([PreviewHost]).
+Future<void> openPreview(BuildContext context, Widget page) async {
+  if (PreviewHost.maybeOf(context) case final host?) return host.show(page);
+  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+}
+
 class ArtifactPreviewPage extends ConsumerStatefulWidget {
   const ArtifactPreviewPage({
     super.key,

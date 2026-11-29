@@ -5173,6 +5173,35 @@ class L10nZh extends L10n {
   String get companionLogOlder => '加载更早的记录';
 
   @override
+  String companionLogSteps(int count) {
+    return '$count 步';
+  }
+
+  @override
+  String get companionLogFilterAll => '全部';
+
+  @override
+  String get companionLogFilterMedia => '图片和文件';
+
+  @override
+  String get companionLogFilterScreen => '她看屏说的';
+
+  @override
+  String get companionLogSearch => '搜索聊天记录';
+
+  @override
+  String get companionLogNoMatch => '没有找到相关的记录。';
+
+  @override
+  String get companionLogScreenTag => '看屏';
+
+  @override
+  String get companionLogExpand => '展开聊天记录';
+
+  @override
+  String get companionLogCollapse => '回到小屋';
+
+  @override
   String get companionMenuHistory => '查看聊天记录';
 
   @override

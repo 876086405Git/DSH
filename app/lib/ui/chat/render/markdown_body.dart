@@ -310,15 +310,18 @@ class MarkdownBody extends StatefulWidget {
   }
 
   static void _preview(BuildContext context, String sessionId, String path) {
-    Navigator.of(context).push(
-      ArtifactPreviewPage.route(
-        sessionId: sessionId,
-        artifact: Artifact(
-          path: path,
-          origin: ArtifactOrigin.linked,
-          turn: MarkdownImageScope.maybeOf(context)?.turn ?? 0,
-          snapshotImage:
-              MarkdownImageScope.maybeOf(context)?.turn != null && artifactKindOf(path) == ArtifactKind.image,
+    unawaited(
+      openPreview(
+        context,
+        ArtifactPreviewPage(
+          sessionId: sessionId,
+          artifact: Artifact(
+            path: path,
+            origin: ArtifactOrigin.linked,
+            turn: MarkdownImageScope.maybeOf(context)?.turn ?? 0,
+            snapshotImage:
+                MarkdownImageScope.maybeOf(context)?.turn != null && artifactKindOf(path) == ArtifactKind.image,
+          ),
         ),
       ),
     );

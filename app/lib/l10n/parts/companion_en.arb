@@ -54,6 +54,22 @@
   "companionLogYou": "You",
   "companionLogOpenChat": "Open in chat",
   "companionLogOlder": "Load earlier messages",
+  "companionLogSteps": "{count, plural, =1{1 step} other{{count} steps}}",
+  "@companionLogSteps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "companionLogFilterAll": "All",
+  "companionLogFilterMedia": "Images & files",
+  "companionLogFilterScreen": "About your screen",
+  "companionLogSearch": "Search messages",
+  "companionLogNoMatch": "Nothing matches.",
+  "companionLogScreenTag": "On screen",
+  "companionLogExpand": "Expand the log",
+  "companionLogCollapse": "Back to the room",
   "companionMenuHistory": "View chat history",
   "companionMenuRestart": "Start over",
   "companionMenuRestartHint": "Begin a new conversation",

@@ -9560,6 +9560,60 @@ abstract class L10n {
   /// **'加载更早的记录'**
   String get companionLogOlder;
 
+  /// No description provided for @companionLogSteps.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 步'**
+  String companionLogSteps(int count);
+
+  /// No description provided for @companionLogFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get companionLogFilterAll;
+
+  /// No description provided for @companionLogFilterMedia.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片和文件'**
+  String get companionLogFilterMedia;
+
+  /// No description provided for @companionLogFilterScreen.
+  ///
+  /// In zh, this message translates to:
+  /// **'她看屏说的'**
+  String get companionLogFilterScreen;
+
+  /// No description provided for @companionLogSearch.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索聊天记录'**
+  String get companionLogSearch;
+
+  /// No description provided for @companionLogNoMatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有找到相关的记录。'**
+  String get companionLogNoMatch;
+
+  /// No description provided for @companionLogScreenTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'看屏'**
+  String get companionLogScreenTag;
+
+  /// No description provided for @companionLogExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开聊天记录'**
+  String get companionLogExpand;
+
+  /// No description provided for @companionLogCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'回到小屋'**
+  String get companionLogCollapse;
+
   /// No description provided for @companionMenuHistory.
   ///
   /// In zh, this message translates to:
