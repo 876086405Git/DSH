@@ -328,12 +328,19 @@ class _Figures extends ConsumerWidget {
       if (usage.hasTokens) l10n.shellPanelTokensUsed(formatTokens(usage.input + usage.output)),
       if (usage.cacheHitRate case final rate?) l10n.hubSessionCacheHit(formatPercent(rate)),
     ];
+    final labels = [
+      l10n.hubSessionElapsed,
+      l10n.hubSessionSteps,
+      l10n.hubSessionChangedFiles,
+      l10n.hubSessionTokenSpeed,
+    ];
     return _Card(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: _FourOrTwo(
+            labels: labels,
+            labelStyle: small,
             children: [
               stat(
                 const ValueKey('overview-elapsed'),
@@ -419,6 +426,48 @@ class _Figures extends ConsumerWidget {
   }
 }
 
+/// Four figures in a row while the widest label fits a quarter of the card, two by
+/// two when it doesn't (a narrow panel, large text, longer words).
+class _FourOrTwo extends StatelessWidget {
+  const _FourOrTwo({required this.labels, required this.labelStyle, required this.children});
+
+  final List<String> labels;
+  final TextStyle labelStyle;
+
+  /// Four [Expanded] figures.
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    var widest = scaler.scale(44);
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: labelStyle),
+        textScaler: scaler,
+        maxLines: 1,
+        textDirection: Directionality.of(context),
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Each figure keeps 4 on either side.
+        if (constraints.maxWidth / 4 - 8 >= widest) {
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: children);
+        }
+        return Column(
+          children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: children.sublist(0, 2)),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: children.sublist(2)),
+          ],
+        );
+      },
+    );
+  }
+}
+
 // -----------------------------------------------------------------------------
 // Where and how it runs: workspace, model, thinking depth, permissions, plan mode,
 // preset, host and its version; what is scheduled for it, what plugins can do to it.
@@ -477,17 +526,36 @@ class _Basics extends ConsumerWidget {
     final schedules = ref.watch(sessionSchedulesProvider(sessionId)).value ?? const <ScheduleTask>[];
     final next = schedules.firstOrNull?.scheduledAt;
     VoidCallback? pick() => readOnly ? null : () => _pickModel(context, ref, effective);
+    // The card's width for the text size: below it a value goes under its label, where
+    // both keep their words instead of squeezing each other.
+    final under = MediaQuery.sizeOf(context).width < MediaQuery.textScalerOf(context).scale(300);
+    ListPageRow setting({
+      Key? key,
+      IconData? icon,
+      Widget? leading,
+      required String title,
+      required String? value,
+      VoidCallback? onTap,
+    }) => ListPageRow(
+      key: key,
+      icon: icon,
+      leading: leading,
+      title: title,
+      value: under ? null : value,
+      subtitle: under ? value : null,
+      onTap: onTap,
+    );
     return _Card(
       children: [
         if (workspace != null)
-          ListPageRow(
+          setting(
             key: const ValueKey('overview-workspace'),
             icon: AppIcons.workspace,
             title: l10n.shellPanelWorkspace,
             value: workspace,
             onTap: () => _openTab(context, sessionId, SessionTab.files),
           ),
-        ListPageRow(
+        setting(
           key: const ValueKey('overview-model'),
           icon: AppIcons.model,
           title: l10n.shellPanelModel,
@@ -495,7 +563,7 @@ class _Basics extends ConsumerWidget {
           onTap: pick(),
         ),
         if (effort != null)
-          ListPageRow(
+          setting(
             key: const ValueKey('overview-effort'),
             leading: ThinkGlyph(size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
             title: l10n.engineFieldReasoningEffort,
@@ -503,7 +571,7 @@ class _Basics extends ConsumerWidget {
             onTap: pick(),
           ),
         if (modes.preset case final permission?)
-          ListPageRow(
+          setting(
             key: const ValueKey('overview-permission'),
             icon: AppIcons.permissions,
             title: l10n.featuresPermissions,
@@ -512,26 +580,26 @@ class _Basics extends ConsumerWidget {
           ),
         if (!readOnly) PlanModeRow(key: const ValueKey('overview-plan'), sessionId: sessionId, icon: AppIcons.planMode),
         if (preset != null && presetId != null)
-          ListPageRow(
+          setting(
             key: const ValueKey('overview-preset'),
             icon: presetIcon(presetId),
             title: l10n.catalogAgentPresets,
             value: preset,
           ),
-        ListPageRow(
+        setting(
           icon: AppIcons.remoteHosts,
           title: l10n.shellPanelHost,
           value: connection?.label ?? l10n.commonThisPhone,
         ),
         if (version != null)
-          ListPageRow(
+          setting(
             key: const ValueKey('overview-version'),
             icon: AppIcons.info,
             title: l10n.commonVersion,
             value: 'DSH v$version',
           ),
         if (schedules.isNotEmpty)
-          ListPageRow(
+          setting(
             key: const ValueKey('overview-schedules'),
             icon: AppIcons.automation,
             title: l10n.catalogSchedules,
@@ -542,7 +610,7 @@ class _Basics extends ConsumerWidget {
           ),
         // What plugins can do to this conversation, each signed with whose it is.
         for (final action in ref.watch(nativeSessionActionsProvider))
-          ListPageRow(
+          setting(
             key: ValueKey('overview-action|${action.package}|${action.id}'),
             icon: action.icon ?? AppIcons.plugin,
             title: action.label,
