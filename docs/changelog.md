@@ -9,7 +9,7 @@
 #### 新功能
 
 - **右侧栏信息页重做。** 打开对话时，右侧栏「信息」最上面是能看、能改的基本信息：标题（点它重命名）、用时、步骤、改动文件、`tokens/秒` 和上下文占用，每个数字点进对话详情对应的页签；接着是工作区、模型、思考深度、权限、计划模式、Agent 预设、主机和 DSH 版本，模型、思考深度、权限和计划模式可以直接改。下面按需出现进度、后台任务和子代理。对话详情有后台任务时多一个「后台」页签，顶栏状态行也会写出还在跑的后台任务数。
-- **追踪工作区的 PR。** 工作区是 GitHub 仓库、当前分支有 PR 时，信息页多一行 PR：编号、CI 通过几项和评审结论，圆点标出 CI 状态；点开列出每项检查、评审、能否合并，并能在 GitHub 打开。侧栏开着时自动刷新，每轮结束后马上再查。公开仓库不用登录；私有仓库可以在这一行登录 GitHub（需要 repo 权限，令牌只存在这台设备上，只发给 GitHub）。
+- **追踪工作区的 PR。** 工作区是 GitHub 仓库、当前分支有 PR 时，信息页多一行 PR：编号、CI 通过几项和评审结论，圆点标出 CI 状态；点开能在 GitHub 打开；开着的 PR 还列出每项检查（最多 100 项）、评审和能否合并。侧栏开着时自动刷新，每轮结束后马上再查。公开仓库不用登录；私有仓库可以在这一行登录 GitHub（需要 repo 权限，令牌只存在这台设备上，只发给 GitHub）。
 - **小屋里看聊天记录。** 记录可以半屏或全屏展开，她不离场（全屏时缩进左上角的圆窗）。完整模式下她的回复按聊天页的样式显示 Markdown、图片和交互组件，回合留下的文件在小屋里直接打开；可以按图片和文件、看屏吐槽筛选，也能搜索。
 - **看屏吐槽说完整。** App 外看屏陪伴时，悬浮气泡显示完整的吐槽，点开就是她说这句的那段对话，能接着回她。
 - **插件市场风险提示。** 第一次进插件市场时先说明第三方插件的风险，确认后再进入。
@@ -35,7 +35,7 @@
 #### New
 
 - **The side panel's Info, redone.** With a conversation open, Info leads with the basics you can see and change: the title (tap to rename), time, steps, changed files, `tokens/sec` and context use, each figure opening its tab of chat details; then workspace, model, thinking depth, permissions, plan mode, agent preset, host and DSH version, where model, thinking depth, permissions and plan mode can be changed right there. Progress, background jobs and subagents follow when there are any. Chat details gain a Background tab when jobs exist, and the header's status line counts the jobs still running.
-- **Pull requests of the workspace.** When the workspace is a GitHub repository and its branch has a pull request, Info shows a PR row: its number, how many checks passed and the review, with a dot for CI. Tap it for each check, the review, whether it can merge, and Open on GitHub. It refreshes while the panel is open and right after each turn. Public repositories need no sign-in; for a private one, sign in to GitHub from that row (it asks for the repo scope; the token stays on the device and only goes to GitHub).
+- **Pull requests of the workspace.** When the workspace is a GitHub repository and its branch has a pull request, Info shows a PR row: its number, how many checks passed and the review, with a dot for CI. Tap it for Open on GitHub; an open one also lists each check (up to 100), the review and whether it can merge. It refreshes while the panel is open and right after each turn. Public repositories need no sign-in; for a private one, sign in to GitHub from that row (it asks for the repo scope; the token stays on the device and only goes to GitHub).
 - **Chat history in the companion room.** The history opens half or full screen while she stays on stage (in a round window at the top left when full). In full mode her replies render Markdown, images and interactive components as in chats, files a turn left open right there, and the history can be filtered to images and files or her screen comments, and searched.
 - **Whole screen comments.** When she watches the screen outside the app, the floating bubble shows the whole comment, and tapping it opens the conversation she said it in, so you can answer.
 - **A risk notice before the plugin market.** The first visit explains the risks of third-party plugins and goes on once you confirm.

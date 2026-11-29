@@ -11,6 +11,8 @@ Plugins install on the current host. The top of the page says **Install to: This
 
 Two tabs: **Installed** and **Plugin market**. Installed shows your plugins and **DSH official** components; some official components need **Get** to install first. Pull down or tap refresh at the top right.
 
+The first time you open the plugin market, **Plugin marketplace risks and disclaimer** comes up: third-party plugins are submitted and maintained by their developers, and being listed or passing automated checks is no official endorsement or guarantee of safety. **I’ve read this. Continue** goes in and is not asked again; **Not now** stays out, and it asks again next time.
+
 ## Install
 
 <!-- nav: commonSettings,hubPlugins,pluginsMarketTitle -->
