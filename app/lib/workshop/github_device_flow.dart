@@ -7,8 +7,9 @@
 //                  until they approve, decline, or the code expires
 //   user()         GET api.github.com/user → the account's id and login
 //
-// No scope is requested, so the token can only read the public profile, which
-// is all the Worker checks. Both hosts go through the workshop's no-redirect
+// The workshop asks for no scope, so its token can only read the public
+// profile, which is all the Worker checks; the pull request account asks for
+// `repo` (state/pull_request/). Both hosts go through the workshop's no-redirect
 // transport, one per origin, and no token appears in an error or toString.
 
 import 'dart:convert';
@@ -54,8 +55,8 @@ class GitHubDeviceFlow {
     _api.close();
   }
 
-  Future<GitHubDeviceCode> requestCode(String clientId) async {
-    final m = await _form('/login/device/code', {'client_id': clientId, 'scope': ''});
+  Future<GitHubDeviceCode> requestCode(String clientId, {String scope = ''}) async {
+    final m = await _form('/login/device/code', {'client_id': clientId, 'scope': scope});
     if (const {'incorrect_client_credentials', 'device_flow_disabled'}.contains(m['error'])) {
       workshopInvalid('workshop_account_unconfigured');
     }
