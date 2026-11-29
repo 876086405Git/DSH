@@ -602,6 +602,30 @@
   "shellPanelHost": "主机",
   "shellPanelOpenFull": "打开完整页面",
   "shellPanelNoPlugins": "这段对话还没有插件面板",
+  "shellPanelTokensUsed": "已用 {tokens} tokens",
+  "@shellPanelTokensUsed": {
+    "placeholders": {
+      "tokens": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPanelMore": "还有 {count} 个",
+  "@shellPanelMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellPanelTodosLeft": "还有 {count} 项待办",
+  "@shellPanelTodosLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "shellQuickPanel": "快捷入口",
   "shellQuickPanelHint": "在「{path}」里调整",
   "@shellQuickPanelHint": {

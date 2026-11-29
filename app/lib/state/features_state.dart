@@ -47,10 +47,14 @@ final scheduleHistoryProvider = FutureProvider.autoDispose.family<ScheduleHistor
 // ── 后台任务 ──────────────────────────────────────────────────────────────────
 
 /// A session's background jobs (`job/list`): the whole set on every change,
-/// running ones first.
+/// running ones first. The chat header and side panel watch it, so like the
+/// header's schedules it waits for the Host to be ready (its ready event runs
+/// this again) instead of opening a connection of its own.
 final jobsProvider = StreamProvider.autoDispose.family<List<JobInfo>, String>((ref, sessionId) {
   final client = _client(ref);
   if (client == null) return const Stream.empty();
+  _refreshOn(ref, client, const {});
+  if (client.mux.state != DshConnectionState.connected) return const Stream.empty();
   return client.watchJobs(sessionId).map((jobs) {
     final sorted = [...jobs]
       ..sort((a, b) {

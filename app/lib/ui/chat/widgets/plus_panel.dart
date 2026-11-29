@@ -263,16 +263,46 @@ class PlusTile extends StatelessWidget {
 }
 
 /// 本对话: the preset (opens its page) and plan mode.
-class _ThisChatCard extends ConsumerStatefulWidget {
+class _ThisChatCard extends ConsumerWidget {
   const _ThisChatCard({required this.sessionId});
 
   final String sessionId;
 
   @override
-  ConsumerState<_ThisChatCard> createState() => _ThisChatCardState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final preset = ref.watch(sessionModesProvider(sessionId).select((m) => m.preset));
+    return ListPageCard(
+      title: l10n.nearbyThisChat,
+      margin: const EdgeInsets.symmetric(horizontal: PlusPanelMetrics.side),
+      children: [
+        ListPageRow(
+          title: l10n.featuresPermissions,
+          value: switch (preset) {
+            final preset? => permissionName(preset),
+            null => null,
+          },
+          onTap: () => SheetNavigator.of(context).push((_) => SessionPermissionPage(sessionId: sessionId)),
+        ),
+        PlanModeRow(sessionId: sessionId),
+      ],
+    );
+  }
 }
 
-class _ThisChatCardState extends ConsumerState<_ThisChatCard> {
+/// 计划模式 as a switch row: [sessionId]'s, switched with `/plan`. The ＋ panel and
+/// the side panel's 信息 both show it.
+class PlanModeRow extends ConsumerStatefulWidget {
+  const PlanModeRow({super.key, required this.sessionId, this.icon});
+
+  final String sessionId;
+  final IconData? icon;
+
+  @override
+  ConsumerState<PlanModeRow> createState() => _PlanModeRowState();
+}
+
+class _PlanModeRowState extends ConsumerState<PlanModeRow> {
   /// Asked for and not yet in the log (a switch mid-turn lands at the next
   /// step); null follows the log.
   bool? _plan;
@@ -295,30 +325,16 @@ class _ThisChatCardState extends ConsumerState<_ThisChatCard> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final modes = ref.watch(sessionModesProvider(widget.sessionId));
-    if (_plan == modes.plan) _plan = null;
-    final plan = _plan ?? modes.plan;
-    return ListPageCard(
-      title: l10n.nearbyThisChat,
-      margin: const EdgeInsets.symmetric(horizontal: PlusPanelMetrics.side),
-      children: [
-        ListPageRow(
-          title: l10n.featuresPermissions,
-          value: switch (modes.preset) {
-            final preset? => permissionName(preset),
-            null => null,
-          },
-          onTap: () => SheetNavigator.of(context).push((_) => SessionPermissionPage(sessionId: widget.sessionId)),
-        ),
-        MergeSemantics(
-          child: ListPageRow(
-            title: l10n.hubSessionPlanMode,
-            onTap: _busy ? null : () => unawaited(_togglePlan(!plan)),
-            trailing: Switch.adaptive(value: plan, onChanged: _busy ? null : (v) => unawaited(_togglePlan(v))),
-          ),
-        ),
-      ],
+    final logged = ref.watch(sessionModesProvider(widget.sessionId).select((m) => m.plan));
+    if (_plan == logged) _plan = null;
+    final plan = _plan ?? logged;
+    return MergeSemantics(
+      child: ListPageRow(
+        icon: widget.icon,
+        title: context.l10n.hubSessionPlanMode,
+        onTap: _busy ? null : () => unawaited(_togglePlan(!plan)),
+        trailing: Switch.adaptive(value: plan, onChanged: _busy ? null : (v) => unawaited(_togglePlan(v))),
+      ),
     );
   }
 }

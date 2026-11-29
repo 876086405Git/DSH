@@ -20,8 +20,9 @@ import 'detail_sheet.dart';
 /// - medium window: the two-height sheet ([sheet]);
 /// - phone: a page ([page]).
 ///
-/// [tab] picks the tab first; it is shared by all three forms.
-void openAdaptiveDetail(
+/// [tab] picks the tab first; it is shared by all three forms. Returns the form
+/// it took: the panel only when it shows beside the chat.
+DetailPresentation openAdaptiveDetail(
   BuildContext context, {
   required String sessionId,
   SessionTab? tab,
@@ -52,9 +53,12 @@ void openAdaptiveDetail(
       navigator.popUntil((route) => route.isFirst);
       final fold = toggle && layout.panelShown && tab == null;
       controller.setPanelOpen(!fold);
+      return DetailPresentation.panel;
     case DetailPresentation.page:
       navigator.push(MaterialPageRoute<void>(builder: page));
+      return DetailPresentation.page;
     case DetailPresentation.sheet || DetailPresentation.panel:
       showDetailSheet(context, builder: sheet, onWide: current ? () => controller.setPanelOpen(true) : null);
+      return DetailPresentation.sheet;
   }
 }

@@ -1,6 +1,7 @@
 {
   "chatBackgroundTaskNotice": "Background task notice",
   "chatBackgroundTaskMessage": "Background task message",
+  "chatHeaderJobs": "{count, plural, =1{1 background job} other{{count} background jobs}}",
   "chatDeclineQuestion": "Skip",
   "chatChats": "Chats",
   "chatViewChatDetails": "View chat details",

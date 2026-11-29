@@ -3,6 +3,10 @@
 // session (test/chat/support/run_info_fixture.dart). Regenerate with
 // `flutter test --update-goldens test/session/session_detail_test.dart`.
 
+import 'dart:async';
+
+import 'package:dsh_app/state/adaptive_layout_state.dart' show SessionDetailTabController, sessionDetailTabProvider;
+import 'package:dsh_app/state/features_state.dart' show jobsProvider;
 import 'package:dsh_app/state/session_detail_state.dart';
 import 'package:dsh_app/state/usage_state.dart';
 import 'package:dsh_app/state/workspace_state.dart';
@@ -12,6 +16,7 @@ import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:dsh_app/ui/chat/widgets/live_clock.dart';
 import 'package:dsh_app/ui/session/session_detail_page.dart';
 import 'package:dsh_app/ui/session/workspace_files.dart';
+import 'package:dsh_client/dsh_client.dart' show JobInfo;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +72,12 @@ const _usage = SessionUsage(
 const _goal = SessionGoal(objective: '修好登录的重复提交,并让测试覆盖连点', phase: 'active', roundsStarted: 2, maxRounds: 8);
 
 late FakeWorkspaceFiles _files;
+
+/// 后台 left selected on another chat.
+class _RememberedJobs extends SessionDetailTabController {
+  @override
+  SessionTab build() => SessionTab.jobs;
+}
 
 List<Override> _overrides(ChatHarness harness, {SessionPanels? panels}) => [
   ...harness.overrides,
@@ -147,6 +158,44 @@ void main() {
       await pumpFrames(tester, 8);
       expect(find.text('第 2 轮'), findsOneWidget);
       semantics.dispose();
+    });
+
+    testWidgets('后台 comes with the first background job, its count in the head', (tester) async {
+      usePhoneView(tester);
+      mockClipboard(tester);
+      final jobs = StreamController<List<JobInfo>>();
+      addTearDown(jobs.close);
+      final harness = ChatHarness(session: 's1', states: {'s1': runInfoState()}, usage: const {'s1': _usage});
+      await tester.pumpWidget(
+        testApp(
+          const SessionDetailPage(sessionId: 's1'),
+          overrides: [..._overrides(harness), jobsProvider.overrideWith((ref, id) => jobs.stream)],
+        ),
+      );
+      await pumpFrames(tester, 6);
+      expect(find.text('后台'), findsNothing);
+      jobs.add([const JobInfo(id: 'j1', kind: 'bash', label: 'npm run dev', status: 'running')]);
+      await pumpFrames(tester, 6);
+      expect(find.text('后台任务'), findsOneWidget, reason: 'the head counts the running job');
+      await tester.tap(find.text('后台'));
+      await pumpFrames(tester, 8);
+      expect(find.byType(JobsTab), findsOneWidget);
+      expect(find.text('npm run dev'), findsOneWidget);
+    });
+
+    testWidgets('a 后台 remembered from another chat does not carry into one without jobs', (tester) async {
+      usePhoneView(tester);
+      mockClipboard(tester);
+      final harness = ChatHarness(session: 's1', states: {'s1': runInfoState()}, usage: const {'s1': _usage});
+      await tester.pumpWidget(
+        testApp(
+          const SessionDetailPage(sessionId: 's1', mode: SessionDetailMode.sheet),
+          overrides: [..._overrides(harness), sessionDetailTabProvider.overrideWith(_RememberedJobs.new)],
+        ),
+      );
+      await pumpFrames(tester, 6);
+      expect(find.text('后台'), findsNothing);
+      expect(find.byType(TrajectoryTab), findsOneWidget);
     });
 
     testWidgets('changes: one row per file across turns → change page', (tester) async {

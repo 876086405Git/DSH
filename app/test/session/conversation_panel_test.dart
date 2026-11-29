@@ -5,7 +5,9 @@ import 'package:dsh_app/plugins/native/native_model.dart';
 import 'package:dsh_app/plugins/native/native_state.dart';
 import 'package:dsh_app/state/agents_state.dart';
 import 'package:dsh_app/state/chat_state.dart';
+import 'package:dsh_app/state/features_state.dart' show jobsProvider;
 import 'package:dsh_app/state/quick_panel_state.dart';
+import 'package:dsh_app/state/session_detail_state.dart';
 import 'package:dsh_app/ui/chat/chat_header.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
@@ -15,6 +17,7 @@ import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
 import 'package:dsh_app/ui/session/conversation_overview.dart';
 import 'package:dsh_app/ui/session/conversation_panel.dart';
 import 'package:dsh_app/ui/session/conversation_panes.dart';
+import 'package:dsh_app/ui/session/session_detail_page.dart' show ChangesTab, JobsTab;
 import 'package:dsh_app/ui/session/session_tab.dart';
 import 'package:dsh_app/ui/shell/drawer/drawer_destination.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
@@ -37,8 +40,29 @@ ChatState _chat() => ChatState(
   loading: false,
 );
 
-ChatHarness _harness({Map<String, ChatState>? states, List<Override> extra = const []}) =>
-    ChatHarness(session: 's1', states: states ?? {'s1': _chat()}, extra: extra);
+/// Fixed goal, plan and to-dos instead of the Host's projections.
+class _Panels extends SessionPanelsController {
+  _Panels(super.sessionId, this.panels);
+  final SessionPanels panels;
+
+  @override
+  SessionPanels build() => panels;
+}
+
+ChatHarness _harness({
+  Map<String, ChatState>? states,
+  List<Override> extra = const [],
+  SessionPanels panels = SessionPanels.empty,
+}) => ChatHarness(
+  session: 's1',
+  states: states ?? {'s1': _chat()},
+  extra: [sessionPanelsProvider.overrideWith2((id) => _Panels(id, panels)), ...extra],
+);
+
+const _jobs = [
+  JobInfo(id: 'j1', kind: 'bash', label: 'npm run dev', status: 'running'),
+  JobInfo(id: 'j2', kind: 'bash', label: 'flutter test', status: 'completed'),
+];
 
 void main() {
   setUpAll(() async {
@@ -65,6 +89,19 @@ void main() {
       final call = tester.getRect(find.byKey(const ValueKey('chat-call')));
       expect(call.left - title.right, lessThan(12), reason: 'a long title reaches the keys');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a background job still running is said under the title', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      mockClipboard(tester);
+      final harness = _harness(extra: [jobsProvider.overrideWith((ref, id) => Stream.value(_jobs))]);
+      await tester.pumpWidget(testApp(const ChatScreen(), overrides: harness.overrides));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final header = find.byType(ChatHeader);
+      expect(find.descendant(of: header, matching: find.textContaining('1 个后台任务')), findsOneWidget);
     });
 
     testWidgets('typing opens the composer: corners tighten, the model shows, then it folds', (tester) async {
@@ -351,9 +388,10 @@ void main() {
             ],
           ),
         );
+        expect(find.byKey(const ValueKey('overview-plan')), opens ? findsOneWidget : findsNothing);
         await tester.tap(find.byKey(const ValueKey('overview-model')), warnIfMissed: false);
         await tester.pumpAndSettle();
-        expect(find.text('思考深度'), opens ? findsOneWidget : findsNothing);
+        expect(find.text('管理模型'), opens ? findsOneWidget : findsNothing);
       });
     }
 
@@ -512,6 +550,94 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('信息 leads with the basics, and has a card only for what the conversation has', (tester) async {
+      await panel(tester);
+      for (final key in ['overview-title', 'overview-elapsed', 'overview-speed', 'overview-context', 'overview-plan']) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      expect(find.text('思考深度'), findsOneWidget);
+      for (final card in ['进度', '后台任务', '子代理']) {
+        expect(find.text(card), findsNothing, reason: card);
+      }
+    });
+
+    testWidgets('the title opens renaming; plan mode switches from 信息', (tester) async {
+      final harness = _harness();
+      await panel(tester, harness: harness);
+      await tester.tap(find.byKey(const ValueKey('overview-plan')));
+      await tester.pump();
+      expect(harness.controllers['s1']!.commandLines, ['/plan']);
+      await tester.tap(find.byKey(const ValueKey('overview-title')));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名对话'), findsOneWidget);
+    });
+
+    testWidgets('a figure opens its tab', (tester) async {
+      await panel(tester, harness: _harness(states: {'s1': conversationState()}));
+      await tester.tap(find.byKey(const ValueKey('overview-files')));
+      await pumpFrames(tester, 8);
+      expect(find.byType(ChangesTab), findsOneWidget);
+    });
+
+    testWidgets('信息 shows the goal and what is left to do, not what is done', (tester) async {
+      await panel(
+        tester,
+        harness: _harness(
+          panels: const SessionPanels(
+            goal: SessionGoal(objective: '修好登录的重复提交', phase: 'active', roundsStarted: 2, maxRounds: 8),
+            todos: [TodoItem('读代码', 'completed'), TodoItem('跑测试', 'in_progress'), TodoItem('写说明', 'pending')],
+          ),
+        ),
+      );
+      expect(find.text('进度'), findsOneWidget);
+      expect(find.text('修好登录的重复提交'), findsOneWidget);
+      expect(find.text('进行中 · 第 2 / 8 轮'), findsOneWidget);
+      expect(find.text('1/3'), findsOneWidget);
+      expect(find.text('跑测试'), findsOneWidget);
+      expect(find.text('写说明'), findsOneWidget);
+      expect(find.text('读代码'), findsNothing);
+    });
+
+    testWidgets('信息 lists the background jobs; their title opens the 后台 tab', (tester) async {
+      await panel(tester, harness: _harness(extra: [jobsProvider.overrideWith((ref, id) => Stream.value(_jobs))]));
+      await tester.pump();
+      expect(find.text('npm run dev'), findsOneWidget);
+      expect(find.text('flutter test'), findsOneWidget);
+      await tester.tap(find.text('1 个运行中'));
+      await pumpFrames(tester, 8);
+      expect(find.byType(JobsTab), findsOneWidget);
+    });
+
+    testWidgets('a full 信息 at a large text size still lays out', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await panel(
+        tester,
+        harness: _harness(
+          states: {'s1': conversationState()},
+          panels: const SessionPanels(
+            goal: SessionGoal(objective: '修好登录的重复提交,并让测试覆盖连点和弱网', phase: 'blocked', blockedReason: '等测试'),
+            planActive: true,
+            todos: [
+              TodoItem('一', 'in_progress'),
+              TodoItem('二', 'pending'),
+              TodoItem('三', 'pending'),
+              TodoItem('四', 'pending'),
+            ],
+          ),
+          extra: [jobsProvider.overrideWith((ref, id) => Stream.value(_jobs))],
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text('还有 1 项待办'),
+        200,
+        scrollable: find.descendant(of: find.byType(ConversationOverview), matching: find.byType(Scrollable)),
+      );
       expect(tester.takeException(), isNull);
     });
 

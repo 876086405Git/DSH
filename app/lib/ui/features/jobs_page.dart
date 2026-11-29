@@ -45,17 +45,6 @@ class JobsPage extends ConsumerWidget {
     final connected = ref.watch(activeConnectionProvider).value != null;
     final jobs = ref.watch(jobsProvider(sessionId));
     final list = jobs.value;
-    final live = [...?list?.where((j) => j.live)];
-    final ended = [...?list?.where((j) => !j.live)];
-    Widget row(JobInfo job) => _JobRow(
-      job: job,
-      now: now,
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => JobOutputPage(sessionId: sessionId, job: job),
-        ),
-      ),
-    );
     return AppPage.list(
       title: l10n.featuresJobs,
       subtitle: Text(l10n.featuresJobsSubtitle),
@@ -72,26 +61,57 @@ class JobsPage extends ConsumerWidget {
           const FeatureLoading()
         else if (list.isEmpty)
           FeatureMessage(icon: AppIcons.terminal, title: l10n.featuresJobsEmpty, body: l10n.featuresJobsEmptyHint)
-        else ...[
-          if (live.isNotEmpty)
-            ListPageCard(
-              title: l10n.commonInProgress,
-              children: [for (final (i, j) in live.indexed) FadeSlideIn(index: i, child: row(j))],
-            ),
-          if (live.isNotEmpty && ended.isNotEmpty) const SizedBox(height: 24),
-          if (ended.isNotEmpty)
-            ListPageCard(
-              title: l10n.featuresJobsEndedCount(ended.length),
-              children: [for (final (i, j) in ended.indexed) FadeSlideIn(index: live.length + i, child: row(j))],
-            ),
-        ],
+        else
+          JobCards(sessionId: sessionId, jobs: list, now: now),
       ],
     );
   }
 }
 
-class _JobRow extends StatelessWidget {
-  const _JobRow({required this.job, required this.onTap, this.now});
+/// Opens one job's streamed output.
+void openJobOutput(BuildContext context, String sessionId, JobInfo job) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => JobOutputPage(sessionId: sessionId, job: job),
+  ),
+);
+
+/// [jobs] (not empty) as 进行中 and 已结束 cards; a row opens its output. 后台任务
+/// and the 后台 tab of 对话详情 both show them this way.
+class JobCards extends StatelessWidget {
+  const JobCards({super.key, required this.sessionId, required this.jobs, this.now});
+
+  final String sessionId;
+  final List<JobInfo> jobs;
+  final DateTime? now;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final live = [...jobs.where((j) => j.live)];
+    final ended = [...jobs.where((j) => !j.live)];
+    Widget row(JobInfo job) => JobRow(job: job, now: now, onTap: () => openJobOutput(context, sessionId, job));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (live.isNotEmpty)
+          ListPageCard(
+            title: l10n.commonInProgress,
+            children: [for (final (i, j) in live.indexed) FadeSlideIn(index: i, child: row(j))],
+          ),
+        if (live.isNotEmpty && ended.isNotEmpty) const SizedBox(height: 24),
+        if (ended.isNotEmpty)
+          ListPageCard(
+            title: l10n.featuresJobsEndedCount(ended.length),
+            children: [for (final (i, j) in ended.indexed) FadeSlideIn(index: live.length + i, child: row(j))],
+          ),
+      ],
+    );
+  }
+}
+
+/// One job: its state as a dot, the command, how long it has run or took.
+class JobRow extends StatelessWidget {
+  const JobRow({super.key, required this.job, required this.onTap, this.now});
 
   final JobInfo job;
   final VoidCallback onTap;

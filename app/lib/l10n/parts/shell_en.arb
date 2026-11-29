@@ -274,6 +274,9 @@
   "shellPanelHost": "Host",
   "shellPanelOpenFull": "Open full page",
   "shellPanelNoPlugins": "No plugin panels for this chat yet",
+  "shellPanelTokensUsed": "{tokens} tokens used",
+  "shellPanelMore": "{count, plural, =1{1 more} other{{count} more}}",
+  "shellPanelTodosLeft": "{count, plural, =1{1 more to-do} other{{count} more to-dos}}",
   "shellQuickPanel": "Shortcuts",
   "shellQuickPanelHint": "Change these in {path}",
   "@shellQuickPanelHint": {

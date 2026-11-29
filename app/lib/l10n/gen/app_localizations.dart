@@ -6986,6 +6986,12 @@ abstract class L10n {
   /// **'后台任务消息'**
   String get chatBackgroundTaskMessage;
 
+  /// No description provided for @chatHeaderJobs.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个后台任务'**
+  String chatHeaderJobs(int count);
+
   /// No description provided for @chatDeclineQuestion.
   ///
   /// In zh, this message translates to:
@@ -19643,6 +19649,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'子代理'**
   String get hubTabSubagents;
+
+  /// No description provided for @hubTabJobs.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台'**
+  String get hubTabJobs;
+
+  /// No description provided for @hubSessionJobs.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台任务'**
+  String get hubSessionJobs;
 
   /// No description provided for @hubPlugins.
   ///
@@ -37799,6 +37817,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'这段对话还没有插件面板'**
   String get shellPanelNoPlugins;
+
+  /// No description provided for @shellPanelTokensUsed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已用 {tokens} tokens'**
+  String shellPanelTokensUsed(String tokens);
+
+  /// No description provided for @shellPanelMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'还有 {count} 个'**
+  String shellPanelMore(int count);
+
+  /// No description provided for @shellPanelTodosLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'还有 {count} 项待办'**
+  String shellPanelTodosLeft(int count);
 
   /// No description provided for @shellQuickPanel.
   ///
