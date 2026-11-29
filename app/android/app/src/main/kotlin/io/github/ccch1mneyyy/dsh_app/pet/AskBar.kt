@@ -357,23 +357,26 @@ internal class AskBarView(
     }
 
     /**
-     * Her conversation as it is kept, oldest first; [fade] brings it in. Empty hides it. A reply
-     * of hers that came in before it stays under it, unless it was kept just in time: then it
-     * goes on as that line.
+     * Her conversation as it is kept, oldest first; [fade] brings it in. Empty hides it. It was
+     * read as the chat opened, so what came here since (what the person sent, her replies as
+     * they came) stays under it; a reply of hers kept just in time goes on as that line.
      */
     fun setRecent(lines: List<AskTarget.AskLine>, fade: Boolean) {
         val waiting = typing != null
-        val saying = live.map { (key, view) -> key to view.text.toString() }
         setTyping(false)
+        val keys = live.entries.associate { (key, view) -> view to key }
+        val since = (0 until log.childCount).mapNotNull { log.getChildAt(it) as? TextView }
+            .map { Triple(it.tag == true, keys[it], it.text.toString()) }
         log.removeAllViews()
         live.clear()
         lastFromUser = null
         val hers = ArrayList<Pair<String, TextView>>()
         for (line in lines) add(line.user, line.text, animate = false).also { if (!line.user) hers += line.text to it }
-        for ((key, text) in saying) {
-            // Its ids are the overlay's, not the kept ones: the same words are the same line.
-            val kept = hers.indexOfLast { it.first == text }
-            live[key] = if (kept >= 0) hers.removeAt(kept).second else add(user = false, text = text, animate = false)
+        for ((user, key, text) in since) {
+            // Its ids are the overlay's, not the kept ones: the same words of hers are the same line.
+            val kept = if (user) -1 else hers.indexOfLast { it.first == text }
+            val view = if (kept >= 0) hers.removeAt(kept).second else add(user, text, animate = false)
+            if (key != null) live[key] = view
         }
         scroll.visibility = if (log.childCount == 0) GONE else VISIBLE
         if (waiting) setTyping(true)
@@ -439,6 +442,7 @@ internal class AskBarView(
             setTextColor(if (user) palette.onTonal else palette.ink)
             setPadding(context.dp(12f), context.dp(8f), context.dp(12f), context.dp(8f))
             background = shape(user)
+            tag = user
         }
         place(bubble, user, animate)
         return bubble

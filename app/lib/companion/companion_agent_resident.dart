@@ -4,6 +4,9 @@ part of 'companion_agent.dart';
 /// this phone: the room's full-mode log puts these between the host's turns.
 const companionScreenLinePrefix = 'screen:';
 
+/// The conversations a screen line of hers belongs to (see `screenLinePlace`).
+typedef CompanionScreenLinePlace = ({String? phone, String? host});
+
 /// A new screen line's id. It names the host session she was in (full mode;
 /// empty in light), so a full-mode log shows only its own, not those from
 /// before 重新开始.
@@ -47,11 +50,11 @@ extension CompanionAgentAmbient on CompanionAgent {
     }
     final visitCurrent = visit.captureCurrent();
     final role = visit.characterId;
-    final session = visit.screenLineSession;
+    final place = visit.screenLinePlace;
     final shown = await ui.presentLine(id: 'screen-quip:$observedAtMs', text: text, emotion: emotion, speak: true);
     // Her voice may have taken a while: a line said as one character is never kept as another's.
     if (shown && visitCurrent() && visit.characterId == role) {
-      visit.rememberScreenLine(text, session: session, app: app, scene: scene);
+      visit.rememberScreenLine(text, place: place, app: app, scene: scene);
     }
     return shown;
   }
@@ -209,7 +212,7 @@ extension CompanionAgentAmbient on CompanionAgent {
       final said = companionWithoutMarks(request.text);
       if (!current() || message == null || message.calls.isNotEmpty || said.isEmpty) return false;
       if (!await isCurrentObservation() || !current()) return false;
-      final session = visit.screenLineSession;
+      final place = visit.screenLinePlace;
       final shown = await ui.presentLine(
         id: 'screen-aside:$id',
         text: said,
@@ -219,7 +222,7 @@ extension CompanionAgentAmbient on CompanionAgent {
       if (shown && visitCurrent() && visit.characterId == role) {
         visit.rememberScreenLine(
           said,
-          session: session,
+          place: place,
           app: context['package_name'] as String?,
           scene: context['scene'] as String?,
         );

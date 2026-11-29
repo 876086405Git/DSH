@@ -1094,29 +1094,33 @@ class _CompanionAgentVisit {
     ], now: now);
   }
 
-  /// The host conversation a screen line of hers goes with (none in light
-  /// mode); read before she says it, as starting over may rebind it meanwhile.
-  String? get screenLineSession => light
-      ? null
-      : ref
-            .read(companionSessionsProvider.notifier)
-            .ofCharacter(ref.read(activeHostProvider), characterSourceKey)
-            ?.sessionId;
+  /// Where a screen line of hers goes: the conversation kept on this phone
+  /// and, in full mode, the host one. Read before she says it, as starting
+  /// over may move either meanwhile.
+  CompanionScreenLinePlace get screenLinePlace => (
+    phone: memory?.store.lightSessionId,
+    host: light
+        ? null
+        : ref
+              .read(companionSessionsProvider.notifier)
+              .ofCharacter(ref.read(activeHostProvider), characterSourceKey)
+              ?.sessionId,
+  );
 
   /// What she just said about the screen. It is a line of hers in the
   /// conversation kept on this phone (both modes keep it), so her floating
   /// chat and the room show it and the person can answer it there; and, for
   /// the next real turn in either mode, a note of where she said it. Only her
-  /// newest three notes: they never crowd out the person's own. [session]:
-  /// [screenLineSession] as it was when she said it.
-  void rememberScreenLine(String line, {required String? session, String? app, String? scene}) {
+  /// newest three notes: they never crowd out the person's own. [place]:
+  /// [screenLinePlace] as it was when she said it.
+  void rememberScreenLine(String line, {required CompanionScreenLinePlace place, String? app, String? scene}) {
     final said = companionWithoutMarks(line);
     final owner = memory;
     if (owner != null && said.isNotEmpty) {
       final now = clock();
       owner.store.submitMessage(
-        id: companionScreenLineId(session),
-        sessionId: owner.store.lightSessionId,
+        id: companionScreenLineId(place.host),
+        sessionId: place.phone ?? owner.store.lightSessionId,
         role: 'assistant',
         text: said,
         saidAtUtc: now.wallMs,
