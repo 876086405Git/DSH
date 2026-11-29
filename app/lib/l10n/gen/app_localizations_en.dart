@@ -18033,6 +18033,171 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get pullRequestRowTitle => 'PR';
+
+  @override
+  String get pullRequestDraft => 'Draft';
+
+  @override
+  String get pullRequestMerged => 'Merged';
+
+  @override
+  String get pullRequestClosed => 'Closed';
+
+  @override
+  String pullRequestChecksShort(int passed, int total) {
+    return 'CI $passed/$total';
+  }
+
+  @override
+  String get pullRequestConflicts => 'Conflicts';
+
+  @override
+  String get pullRequestChangesRequested => 'Changes requested';
+
+  @override
+  String get pullRequestApproved => 'Approved';
+
+  @override
+  String get pullRequestReviewRequired => 'Review required';
+
+  @override
+  String get pullRequestSignInValue => 'Sign in to see';
+
+  @override
+  String get pullRequestNoAccessValue => 'No access';
+
+  @override
+  String get pullRequestRateLimitedValue => 'GitHub rate limit';
+
+  @override
+  String get pullRequestCiFailing => 'Some checks failed';
+
+  @override
+  String get pullRequestCiRunning => 'Checks running';
+
+  @override
+  String get pullRequestCiPassing => 'All checks passed';
+
+  @override
+  String get pullRequestCiCancelled => 'A check was cancelled';
+
+  @override
+  String get pullRequestChecks => 'Checks';
+
+  @override
+  String pullRequestChecksFailed(int count) {
+    return '$count failed';
+  }
+
+  @override
+  String pullRequestChecksRunning(int count) {
+    return '$count running';
+  }
+
+  @override
+  String pullRequestChecksPassed(int count) {
+    return '$count passed';
+  }
+
+  @override
+  String pullRequestChecksCancelled(int count) {
+    return '$count cancelled';
+  }
+
+  @override
+  String pullRequestChecksSkipped(int count) {
+    return '$count skipped';
+  }
+
+  @override
+  String get pullRequestChecksNone => 'No checks on this commit';
+
+  @override
+  String get pullRequestChecksTruncated => 'Only the first 100 are listed';
+
+  @override
+  String get pullRequestReview => 'Review';
+
+  @override
+  String get pullRequestReviewNone => 'No reviews yet';
+
+  @override
+  String get pullRequestReviewWaiting => 'Waiting for review';
+
+  @override
+  String get pullRequestMerge => 'Merge';
+
+  @override
+  String get pullRequestMergeReady => 'Ready to merge';
+
+  @override
+  String get pullRequestMergeConflicts => 'Has conflicts to resolve';
+
+  @override
+  String get pullRequestMergeBlocked => 'Blocked by branch protection';
+
+  @override
+  String pullRequestMergeBehind(String base) {
+    return 'Behind $base';
+  }
+
+  @override
+  String get pullRequestMergeUnknown => 'GitHub is still checking';
+
+  @override
+  String get pullRequestOpenOnGitHub => 'Open on GitHub';
+
+  @override
+  String get pullRequestOpenFailed => 'Couldn\'t open the browser';
+
+  @override
+  String get pullRequestRefresh => 'Refresh';
+
+  @override
+  String get pullRequestStale => 'Can\'t reach GitHub right now. This is what it said last.';
+
+  @override
+  String pullRequestRateLimited(String time) {
+    return 'Without a sign-in, GitHub allows 60 requests an hour per network; more at $time. Signed in, it’s 5000 an hour.';
+  }
+
+  @override
+  String pullRequestSignInNeeded(String repo) {
+    return '$repo may be private. Sign in to GitHub to see its pull request and checks.';
+  }
+
+  @override
+  String pullRequestNoAccess(String login, String repo) {
+    return 'The GitHub account @$login can\'t see $repo. An organization may need to approve this app on GitHub first, or use an account with access.';
+  }
+
+  @override
+  String get pullRequestSignIn => 'Sign in to GitHub';
+
+  @override
+  String get pullRequestSwitchAccount => 'Use another account';
+
+  @override
+  String pullRequestSignedIn(String login) {
+    return 'Checked as @$login on GitHub';
+  }
+
+  @override
+  String get pullRequestAnonymous =>
+      'Not signed in to GitHub: public repositories only, and GitHub allows 60 requests an hour per network';
+
+  @override
+  String get pullRequestSignOut => 'Sign out';
+
+  @override
+  String get pullRequestSignInTitle => 'Sign in to GitHub for PRs';
+
+  @override
+  String get pullRequestSignInLead =>
+      'Signed in, private repositories\' pull requests and CI show too. GitHub\'s repo scope also allows writing; the app only uses it to read pull requests, checks and reviews. The token stays on this device and only goes to api.github.com. Revoke it any time in GitHub\'s Settings › Applications.';
+
+  @override
   String get readListUpdating => 'Updating · previous results';
 
   @override

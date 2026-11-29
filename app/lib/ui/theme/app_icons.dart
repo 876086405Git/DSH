@@ -284,6 +284,9 @@ abstract final class AppIcons {
   static const file = DshGlyphs.file;
   static const fileNew = DshGlyphs.filePlus;
   static const diff = DshGlyphs.gitDiff;
+
+  /// 工作区分支的 PR（侧栏信息）；字体里还没有 PR 专用字形，先用分叉。
+  static const pullRequest = DshGlyphs.gitFork;
   static const pdf = DshGlyphs.filePdf;
   static const image = DshGlyphs.image;
   static const videoFile = DshGlyphs.fileVideo;

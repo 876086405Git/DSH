@@ -31494,6 +31494,288 @@ abstract class L10n {
   /// **'第 {index} 张'**
   String plugViewGalleryPicture(int index);
 
+  /// No description provided for @pullRequestRowTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'PR'**
+  String get pullRequestRowTitle;
+
+  /// No description provided for @pullRequestDraft.
+  ///
+  /// In zh, this message translates to:
+  /// **'草稿'**
+  String get pullRequestDraft;
+
+  /// No description provided for @pullRequestMerged.
+  ///
+  /// In zh, this message translates to:
+  /// **'已合并'**
+  String get pullRequestMerged;
+
+  /// No description provided for @pullRequestClosed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭'**
+  String get pullRequestClosed;
+
+  /// No description provided for @pullRequestChecksShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'CI {passed}/{total}'**
+  String pullRequestChecksShort(int passed, int total);
+
+  /// No description provided for @pullRequestConflicts.
+  ///
+  /// In zh, this message translates to:
+  /// **'有冲突'**
+  String get pullRequestConflicts;
+
+  /// No description provided for @pullRequestChangesRequested.
+  ///
+  /// In zh, this message translates to:
+  /// **'要求修改'**
+  String get pullRequestChangesRequested;
+
+  /// No description provided for @pullRequestApproved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已批准'**
+  String get pullRequestApproved;
+
+  /// No description provided for @pullRequestReviewRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'待审'**
+  String get pullRequestReviewRequired;
+
+  /// No description provided for @pullRequestSignInValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录后可看'**
+  String get pullRequestSignInValue;
+
+  /// No description provided for @pullRequestNoAccessValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'看不到仓库'**
+  String get pullRequestNoAccessValue;
+
+  /// No description provided for @pullRequestRateLimitedValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 限流'**
+  String get pullRequestRateLimitedValue;
+
+  /// No description provided for @pullRequestCiFailing.
+  ///
+  /// In zh, this message translates to:
+  /// **'有检查失败'**
+  String get pullRequestCiFailing;
+
+  /// No description provided for @pullRequestCiRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查进行中'**
+  String get pullRequestCiRunning;
+
+  /// No description provided for @pullRequestCiPassing.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查全部通过'**
+  String get pullRequestCiPassing;
+
+  /// No description provided for @pullRequestCiCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'有检查被取消'**
+  String get pullRequestCiCancelled;
+
+  /// No description provided for @pullRequestChecks.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查'**
+  String get pullRequestChecks;
+
+  /// No description provided for @pullRequestChecksFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项失败'**
+  String pullRequestChecksFailed(int count);
+
+  /// No description provided for @pullRequestChecksRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项进行中'**
+  String pullRequestChecksRunning(int count);
+
+  /// No description provided for @pullRequestChecksPassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项通过'**
+  String pullRequestChecksPassed(int count);
+
+  /// No description provided for @pullRequestChecksCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项取消'**
+  String pullRequestChecksCancelled(int count);
+
+  /// No description provided for @pullRequestChecksSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项跳过'**
+  String pullRequestChecksSkipped(int count);
+
+  /// No description provided for @pullRequestChecksNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个提交没有检查'**
+  String get pullRequestChecksNone;
+
+  /// No description provided for @pullRequestChecksTruncated.
+  ///
+  /// In zh, this message translates to:
+  /// **'只列出了前 100 项'**
+  String get pullRequestChecksTruncated;
+
+  /// No description provided for @pullRequestReview.
+  ///
+  /// In zh, this message translates to:
+  /// **'评审'**
+  String get pullRequestReview;
+
+  /// No description provided for @pullRequestReviewNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有人评审'**
+  String get pullRequestReviewNone;
+
+  /// No description provided for @pullRequestReviewWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待评审'**
+  String get pullRequestReviewWaiting;
+
+  /// No description provided for @pullRequestMerge.
+  ///
+  /// In zh, this message translates to:
+  /// **'能否合并'**
+  String get pullRequestMerge;
+
+  /// No description provided for @pullRequestMergeReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'可以合并'**
+  String get pullRequestMergeReady;
+
+  /// No description provided for @pullRequestMergeConflicts.
+  ///
+  /// In zh, this message translates to:
+  /// **'有冲突，要先解决'**
+  String get pullRequestMergeConflicts;
+
+  /// No description provided for @pullRequestMergeBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'被分支保护拦着'**
+  String get pullRequestMergeBlocked;
+
+  /// No description provided for @pullRequestMergeBehind.
+  ///
+  /// In zh, this message translates to:
+  /// **'落后于 {base}'**
+  String pullRequestMergeBehind(String base);
+
+  /// No description provided for @pullRequestMergeUnknown.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 还在计算'**
+  String get pullRequestMergeUnknown;
+
+  /// No description provided for @pullRequestOpenOnGitHub.
+  ///
+  /// In zh, this message translates to:
+  /// **'在 GitHub 打开'**
+  String get pullRequestOpenOnGitHub;
+
+  /// No description provided for @pullRequestOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能打开浏览器'**
+  String get pullRequestOpenFailed;
+
+  /// No description provided for @pullRequestRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get pullRequestRefresh;
+
+  /// No description provided for @pullRequestStale.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时连不上 GitHub，下面是上次查到的。'**
+  String get pullRequestStale;
+
+  /// No description provided for @pullRequestRateLimited.
+  ///
+  /// In zh, this message translates to:
+  /// **'没登录时 GitHub 对同一网络每小时只给 60 次请求，{time} 后恢复。登录后每小时 5000 次。'**
+  String pullRequestRateLimited(String time);
+
+  /// No description provided for @pullRequestSignInNeeded.
+  ///
+  /// In zh, this message translates to:
+  /// **'{repo} 可能是私有仓库，登录 GitHub 后才能看到它的 PR 和检查。'**
+  String pullRequestSignInNeeded(String repo);
+
+  /// No description provided for @pullRequestNoAccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 账号 @{login} 看不到 {repo}。组织的仓库可能要先在 GitHub 上批准这个应用，或者换一个有权限的账号。'**
+  String pullRequestNoAccess(String login, String repo);
+
+  /// No description provided for @pullRequestSignIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录 GitHub'**
+  String get pullRequestSignIn;
+
+  /// No description provided for @pullRequestSwitchAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'换个账号'**
+  String get pullRequestSwitchAccount;
+
+  /// No description provided for @pullRequestSignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'用 GitHub 账号 @{login} 查询'**
+  String pullRequestSignedIn(String login);
+
+  /// No description provided for @pullRequestAnonymous.
+  ///
+  /// In zh, this message translates to:
+  /// **'没登录 GitHub：只能看公开仓库，GitHub 对同一网络每小时只给 60 次请求'**
+  String get pullRequestAnonymous;
+
+  /// No description provided for @pullRequestSignOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出'**
+  String get pullRequestSignOut;
+
+  /// No description provided for @pullRequestSignInTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录 GitHub 查看 PR'**
+  String get pullRequestSignInTitle;
+
+  /// No description provided for @pullRequestSignInLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录后能看私有仓库的 PR 和 CI。GitHub 的 repo 权限也包括写入，App 只用它读 PR、检查和评审；令牌只存在这台设备上，只发给 api.github.com。不用了可以在 GitHub 的「Settings › Applications」里撤销。'**
+  String get pullRequestSignInLead;
+
   /// No description provided for @readListUpdating.
   ///
   /// In zh, this message translates to:

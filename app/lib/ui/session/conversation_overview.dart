@@ -1,7 +1,7 @@
 // 信息: the conversation's basics first, all in view and the settable ones a tap from
 // changing: the title, its figures (time, steps, changed files, output speed) and
-// context use, then where and how it runs (workspace, model, thinking depth,
-// permissions, plan mode, preset, host, version). Below them, a card for each thing
+// context use, then where and how it runs (workspace and its branch's pull request,
+// model, thinking depth, permissions, plan mode, preset, host, version). Below them, a card for each thing
 // it has going (progress, background jobs, subagents), only once there is one; a
 // card's title opens the matching tab of 对话详情, which keeps the long lists.
 
@@ -46,6 +46,7 @@ import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../workspace/text_prompt.dart';
+import 'pull_request_panel.dart';
 import 'session_detail_page.dart';
 
 /// How many rows a card lists before 「还有 N 个」.
@@ -596,6 +597,8 @@ class _Basics extends ConsumerWidget {
             value: workspace,
             onTap: () => _openTab(context, sessionId, SessionTab.files),
           ),
+        // Its branch's pull request on GitHub, once there is one (or a way to see it).
+        if (workspace != null) PullRequestRow(sessionId: sessionId, under: under),
         setting(
           key: const ValueKey('overview-model'),
           icon: AppIcons.model,
