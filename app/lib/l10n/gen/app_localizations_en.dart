@@ -21765,6 +21765,11 @@ class L10nEn extends L10n {
   String get shellPanelNoPlugins => 'No plugin panels for this chat yet';
 
   @override
+  String shellPanelTokensUsed(String tokens) {
+    return '$tokens tokens used';
+  }
+
+  @override
   String shellPanelMore(int count) {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count more', one: '1 more');
     return '$_temp0';

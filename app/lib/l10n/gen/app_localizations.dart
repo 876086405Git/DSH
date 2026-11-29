@@ -37818,6 +37818,12 @@ abstract class L10n {
   /// **'这段对话还没有插件面板'**
   String get shellPanelNoPlugins;
 
+  /// No description provided for @shellPanelTokensUsed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已用 {tokens} tokens'**
+  String shellPanelTokensUsed(String tokens);
+
   /// No description provided for @shellPanelMore.
   ///
   /// In zh, this message translates to:

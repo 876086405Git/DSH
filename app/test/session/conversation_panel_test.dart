@@ -17,7 +17,7 @@ import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
 import 'package:dsh_app/ui/session/conversation_overview.dart';
 import 'package:dsh_app/ui/session/conversation_panel.dart';
 import 'package:dsh_app/ui/session/conversation_panes.dart';
-import 'package:dsh_app/ui/session/session_detail_page.dart' show JobsTab;
+import 'package:dsh_app/ui/session/session_detail_page.dart' show ChangesTab, JobsTab;
 import 'package:dsh_app/ui/session/session_tab.dart';
 import 'package:dsh_app/ui/shell/drawer/drawer_destination.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
@@ -388,9 +388,10 @@ void main() {
             ],
           ),
         );
+        expect(find.byKey(const ValueKey('overview-plan')), opens ? findsOneWidget : findsNothing);
         await tester.tap(find.byKey(const ValueKey('overview-model')), warnIfMissed: false);
         await tester.pumpAndSettle();
-        expect(find.text('思考深度'), opens ? findsOneWidget : findsNothing);
+        expect(find.text('管理模型'), opens ? findsOneWidget : findsNothing);
       });
     }
 
@@ -552,13 +553,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('信息 has a card only for what the conversation has', (tester) async {
+    testWidgets('信息 leads with the basics, and has a card only for what the conversation has', (tester) async {
       await panel(tester);
-      expect(find.text('上下文'), findsOneWidget);
-      expect(find.text('本对话'), findsOneWidget);
-      for (final card in ['进度', '后台任务', '子代理', '改动']) {
+      for (final key in ['overview-title', 'overview-elapsed', 'overview-speed', 'overview-context', 'overview-plan']) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      expect(find.text('思考深度'), findsOneWidget);
+      for (final card in ['进度', '后台任务', '子代理']) {
         expect(find.text(card), findsNothing, reason: card);
       }
+    });
+
+    testWidgets('the title opens renaming; plan mode switches from 信息', (tester) async {
+      final harness = _harness();
+      await panel(tester, harness: harness);
+      await tester.tap(find.byKey(const ValueKey('overview-plan')));
+      await tester.pump();
+      expect(harness.controllers['s1']!.commandLines, ['/plan']);
+      await tester.tap(find.byKey(const ValueKey('overview-title')));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名对话'), findsOneWidget);
+    });
+
+    testWidgets('a figure opens its tab', (tester) async {
+      await panel(tester, harness: _harness(states: {'s1': conversationState()}));
+      await tester.tap(find.byKey(const ValueKey('overview-files')));
+      await pumpFrames(tester, 8);
+      expect(find.byType(ChangesTab), findsOneWidget);
     });
 
     testWidgets('信息 shows the goal and what is left to do, not what is done', (tester) async {
@@ -588,12 +609,6 @@ void main() {
       await tester.tap(find.text('1 个运行中'));
       await pumpFrames(tester, 8);
       expect(find.byType(JobsTab), findsOneWidget);
-    });
-
-    testWidgets('信息 lists the changed files', (tester) async {
-      await panel(tester, harness: _harness(states: {'s1': conversationState()}));
-      expect(find.text('改动'), findsOneWidget);
-      expect(find.text('login_controller.dart'), findsOneWidget);
     });
 
     testWidgets('a full 信息 at a large text size still lays out', (tester) async {

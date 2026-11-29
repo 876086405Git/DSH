@@ -20573,6 +20573,11 @@ class L10nZh extends L10n {
   String get shellPanelNoPlugins => '这段对话还没有插件面板';
 
   @override
+  String shellPanelTokensUsed(String tokens) {
+    return '已用 $tokens tokens';
+  }
+
+  @override
   String shellPanelMore(int count) {
     return '还有 $count 个';
   }
