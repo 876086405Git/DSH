@@ -43,7 +43,7 @@ import '../../state/draft_store.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/engine_settings_state.dart' show engineSettingsProvider;
-import '../../state/features_state.dart' show agentPresetsProvider, permissionStateProvider;
+import '../../state/features_state.dart' show agentPresetsProvider, jobsProvider, permissionStateProvider;
 import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel;
 import '../../state/media_generation.dart';
 import '../../state/mention_state.dart';
@@ -1795,8 +1795,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // A subagent conversation: 「‹ 上级对话」 takes the menu key's place, so
     // the 新对话 key would have nothing to mirror.
     final isChild = sessionId != null && ref.watch(subagentParentProvider(sessionId).select((p) => p != null));
+    // A dev server still running after the turn: said under the title, as DSH Web's header does.
+    final liveJobs = sessionId == null
+        ? 0
+        : ref.watch(jobsProvider(sessionId).select((jobs) => jobs.value?.where((job) => job.live).length ?? 0));
     final headerDetails = [
       if (!local) hostLabel(host.kind, ref.watch(hostNameProvider(host))),
+      if (liveJobs > 0) l10n.chatHeaderJobs(liveJobs),
       if (narrow && !isChild)
         ?folderLabel(
           ref.watch(

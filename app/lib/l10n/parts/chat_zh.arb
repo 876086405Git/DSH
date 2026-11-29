@@ -1,6 +1,14 @@
 {
   "chatBackgroundTaskNotice": "后台任务通知",
   "chatBackgroundTaskMessage": "后台任务消息",
+  "chatHeaderJobs": "{count} 个后台任务",
+  "@chatHeaderJobs": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatDeclineQuestion": "不回答",
   "chatChats": "对话列表",
   "chatViewChatDetails": "查看对话详情",

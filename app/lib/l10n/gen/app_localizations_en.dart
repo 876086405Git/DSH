@@ -3963,6 +3963,17 @@ class L10nEn extends L10n {
   String get chatBackgroundTaskMessage => 'Background task message';
 
   @override
+  String chatHeaderJobs(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count background jobs',
+      one: '1 background job',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get chatDeclineQuestion => 'Skip';
 
   @override
@@ -11203,6 +11214,12 @@ class L10nEn extends L10n {
 
   @override
   String get hubTabSubagents => 'Subagents';
+
+  @override
+  String get hubTabJobs => 'Jobs';
+
+  @override
+  String get hubSessionJobs => 'Jobs';
 
   @override
   String get hubPlugins => 'Plugins';
@@ -21746,6 +21763,18 @@ class L10nEn extends L10n {
 
   @override
   String get shellPanelNoPlugins => 'No plugin panels for this chat yet';
+
+  @override
+  String shellPanelMore(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count more', one: '1 more');
+    return '$_temp0';
+  }
+
+  @override
+  String shellPanelTodosLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count more to-dos', one: '1 more to-do');
+    return '$_temp0';
+  }
 
   @override
   String get shellQuickPanel => 'Shortcuts';
