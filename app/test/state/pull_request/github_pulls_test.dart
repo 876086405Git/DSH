@@ -244,6 +244,26 @@ void main() {
         throwsA(isA<GitHubException>().having((e) => e.failure, 'failure', failure));
 
     await expectLater(GitHubPulls(_github({})).find(_git), fails(GitHubFailure.notFound));
+    // A secondary limit is a 403 with quota left and no retry-after.
+    final now = DateTime(2026, 11, 30, 12);
+    await expectLater(
+      GitHubPulls(
+        MockClient(
+          (_) async => http.Response(
+            '{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}',
+            403,
+            headers: {'x-ratelimit-remaining': '4000'},
+          ),
+        ),
+        token: 't',
+        now: () => now,
+      ).find(_git),
+      throwsA(
+        isA<GitHubException>()
+            .having((e) => e.failure, 'failure', GitHubFailure.rateLimited)
+            .having((e) => e.resetAt, 'resetAt', now.add(const Duration(minutes: 1))),
+      ),
+    );
     // An organization that has not approved the app answers 403 even to a token.
     await expectLater(
       GitHubPulls(
@@ -272,7 +292,6 @@ void main() {
     );
     expect(limited.remaining, 0);
 
-    final now = DateTime(2026, 11, 30, 12);
     await expectLater(
       GitHubPulls(
         MockClient((_) async => http.Response('', 429, headers: {'retry-after': '30'})),

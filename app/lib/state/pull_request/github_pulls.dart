@@ -321,7 +321,7 @@ class GitHubPulls {
         }
         return body;
       }
-      throw _failure(status, response.headers);
+      throw _failure(status, response.headers, response.body);
     }
   }
 
@@ -332,7 +332,7 @@ class GitHubPulls {
     }
   }
 
-  GitHubException _failure(int status, Map<String, String> headers) {
+  GitHubException _failure(int status, Map<String, String> headers, String body) {
     if (status == 401) return const GitHubException(GitHubFailure.unauthorized);
     if (status == 404) return const GitHubException(GitHubFailure.notFound);
     if (status == 403 || status == 429) {
@@ -340,6 +340,11 @@ class GitHubPulls {
       if (wait != null) return GitHubException(GitHubFailure.rateLimited, resetAt: _now().add(Duration(seconds: wait)));
       if (status == 429 || headers['x-ratelimit-remaining'] == '0') {
         return GitHubException(GitHubFailure.rateLimited, resetAt: resetAt);
+      }
+      // A secondary limit names itself in the message, with quota left and no
+      // retry-after; GitHub asks for at least a minute's wait.
+      if (body.toLowerCase().contains('secondary rate limit')) {
+        return GitHubException(GitHubFailure.rateLimited, resetAt: _now().add(const Duration(minutes: 1)));
       }
       // No access: a private repository without a token, or an organization
       // that has not approved this app for the token's account.
