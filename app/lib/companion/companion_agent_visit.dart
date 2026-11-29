@@ -223,12 +223,12 @@ class CompanionAgentResident {
   /// Retained API: local task speech has no model preparation.
   String? get preparingSignalId => null;
 
-  /// The floating composer reads the same role/cutoff-filtered transcript.
-  /// It keeps no second message list or cold replay queue.
+  /// The floating chat reads the same role/cutoff-filtered transcript, her
+  /// screen lines included. It keeps no second message list or cold replay queue.
   List<MemoryRow> get recentMessages {
     final owner = memory;
     if (owner == null) return const [];
-    return owner.store.modelMessages(sessionId: owner.store.lightSessionId, characterId: characterId, limit: 3);
+    return owner.store.modelMessages(sessionId: owner.store.lightSessionId, characterId: characterId, limit: 40);
   }
 
   Future<CompanionMemoryOwner> openMemory() =>
@@ -1094,15 +1094,43 @@ class _CompanionAgentVisit {
     ], now: now);
   }
 
-  /// What she just said about the screen, for the next real turn in either
-  /// mode. Only her newest three lines: they never crowd out the person's own.
-  void rememberScreenLine(String line, {String? app, String? scene}) {
+  /// The host conversation a screen line of hers goes with (none in light
+  /// mode); read before she says it, as starting over may rebind it meanwhile.
+  String? get screenLineSession => light
+      ? null
+      : ref
+            .read(companionSessionsProvider.notifier)
+            .ofCharacter(ref.read(activeHostProvider), characterSourceKey)
+            ?.sessionId;
+
+  /// What she just said about the screen. It is a line of hers in the
+  /// conversation kept on this phone (both modes keep it), so her floating
+  /// chat and the room show it and the person can answer it there; and, for
+  /// the next real turn in either mode, a note of where she said it. Only her
+  /// newest three notes: they never crowd out the person's own. [session]:
+  /// [screenLineSession] as it was when she said it.
+  void rememberScreenLine(String line, {required String? session, String? app, String? scene}) {
+    final said = companionWithoutMarks(line);
+    final owner = memory;
+    if (owner != null && said.isNotEmpty) {
+      final now = clock();
+      owner.store.submitMessage(
+        id: companionScreenLineId(session),
+        sessionId: owner.store.lightSessionId,
+        role: 'assistant',
+        text: said,
+        saidAtUtc: now.wallMs,
+        offsetMinutes: now.offsetMinutes,
+        characterId: characterId,
+      );
+      owner.changed();
+    }
     final earlier = [for (final event in events) if (event.kind == 'screen') event];
     if (earlier.length > 2) {
       final dropped = earlier.sublist(0, earlier.length - 2).toSet();
       events = [for (final event in events) if (!dropped.contains(event)) event];
     }
-    remember('screen', companionScreenNote(companionWithoutMarks(line), app: app, scene: scene));
+    remember('screen', companionScreenNote(said, app: app, scene: scene));
   }
 
   Future<CompanionSnapshot?> refreshKeeper() async {

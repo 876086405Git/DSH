@@ -87,11 +87,15 @@ List<CompanionLogEntry> companionLogFromLight(
 ];
 
 /// The log of her full-mode session: what the person said, what she said, and
-/// what she used on the host in between.
+/// what she used on the host in between. [asides] are what she said about the
+/// screen (kept on this phone, oldest first), each before the first turn that
+/// came after it; [olderToCome] while earlier turns are still to be fetched.
 List<CompanionLogEntry> companionLogFromChat(
   List<ChatItem> items, {
   Map<String, String> emotions = const {},
   Map<String, String> actions = const {},
+  List<({DateTime at, String text})> asides = const [],
+  bool olderToCome = false,
 }) {
   // Items don't change once made (an update is a new item), so what one reads
   // as is kept with it; her labels changing starts over.
@@ -105,9 +109,25 @@ List<CompanionLogEntry> companionLogFromChat(
     _readLabels = labels;
   }
   final out = <CompanionLogEntry>[];
+  var aside = 0;
+  var timed = false;
   for (final item in items) {
+    final at = switch (item) {
+      UserChatItem(:final time) => time,
+      AssistantChatItem(:final time) => time,
+      _ => null,
+    };
+    while (at != null && aside < asides.length && asides[aside].at.isBefore(at)) {
+      final line = asides[aside++];
+      // Older than every turn fetched so far: it waits for the turns around it.
+      if (timed || !olderToCome) out.add(CompanionLogEntry.her(line.text));
+    }
+    if (at != null) timed = true;
     final kept = _read[item] ??= [?_entryOf(item, emotions, actions)];
     out.addAll(kept);
+  }
+  for (final line in asides.skip(aside)) {
+    out.add(CompanionLogEntry.her(line.text));
   }
   return out;
 }

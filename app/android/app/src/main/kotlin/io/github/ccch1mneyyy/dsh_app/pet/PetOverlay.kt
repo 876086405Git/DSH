@@ -343,26 +343,43 @@ internal object PetOverlay {
     /** A real window acknowledgement, never an enqueue-as-shown receipt. */
     fun companionLine(id: String?, text: String?, emotion: String?, speaking: Boolean): Boolean {
         if (!companionResident || machine.appForeground || capture.inFlight || petView?.isAttachedToWindow != true ||
-            !systemShown || !interactive() || machine.bubbles.current(now())?.ask != null ||
-            answerState.bubbleId != null) return false
-        val words = PetPush.clean(text, 600) ?: return false
+            !systemShown || !interactive()) return false
         // One bubble per reply: a streaming reply's later words go into the bubble already out.
         val key = "companion:${id.orEmpty()}"
+        // Her chat is open: what she says goes into it, in place as it grows, instead of a bubble.
+        val chat = askView?.takeIf { askCompanion && it.isAttachedToWindow }
+        if (chat != null) {
+            val said = PetPush.cleanLines(text, AskTarget.MAX_RECENT_TEXT) ?: return false
+            chat.herLine(key, said)
+            askPet?.let { growAsk(chat, it) }
+            react(id, emotion, said.length, speaking)
+            return true
+        }
+        if (machine.bubbles.current(now())?.ask != null || answerState.bubbleId != null) return false
+        val words = PetPush.clean(text, 600) ?: return false
         // Put away during this reply: its later words stay tucked with her; a new reply brings her out.
         if (tucking.keeps(key)) return false
-        companionBubble = PetBubble(key, "companion", words, companionName, null, null, now() + 15_000)
+        val readMs = companionReadMs(words)
+        companionBubble = PetBubble(key, "companion", words, companionName, null, null, now() + readMs)
         evaluate()
         val shown = bubbleId == key && bubbleView?.isAttachedToWindow == true
-        if (shown) {
-            companionDisplayedId = id
-            if (companionReactedId != id && companionView?.companionLine(emotion ?: "neutral", words.length, speaking) == true) {
-                companionReactedId = id
-            }
-        }
+        if (shown) react(id, emotion, words.length, speaking)
         main.removeCallbacks(companionExpiry)
-        main.postDelayed(companionExpiry, 15_000)
+        main.postDelayed(companionExpiry, readMs)
         return shown
     }
+
+    /** Her body answers each reply once, when the stage could take it. */
+    private fun react(id: String?, emotion: String?, chars: Int, speaking: Boolean) {
+        companionDisplayedId = id
+        if (companionReactedId != id && companionView?.companionLine(emotion ?: "neutral", chars, speaking) == true) {
+            companionReactedId = id
+        }
+    }
+
+    /** Long enough to read her line: 15 s for a quip, about five characters a second more for longer ones, 40 s at most. */
+    private fun companionReadMs(words: String) =
+        (5_000L + 200L * words.codePointCount(0, words.length)).coerceIn(15_000L, 40_000L)
 
     private val companionExpiry = Runnable {
         companionBubble = null
@@ -370,8 +387,10 @@ internal object PetOverlay {
     }
 
     fun companionSpeech(id: String?, chars: Int, speaking: Boolean) {
-        if (!companionResident || id != companionDisplayedId || companionBubble?.id != bubbleId ||
-            bubbleView?.isAttachedToWindow != true || !interactive() || machine.appForeground) return
+        val inChat = askCompanion && askView?.hasLine("companion:${id.orEmpty()}") == true
+        val inBubble = companionBubble?.id == bubbleId && bubbleView?.isAttachedToWindow == true
+        if (!companionResident || id != companionDisplayedId || !(inChat || inBubble) || !interactive() ||
+            machine.appForeground) return
         companionView?.speech(chars.coerceAtLeast(0), speaking)
     }
 
@@ -1527,7 +1546,8 @@ internal object PetOverlay {
         val shown = petView?.shown?.name
         val place = bubblePlace(card, view.tailPx) ?: return
         view.setTail(place.tailAt, place.tail)
-        val params = baseParams(place.w, place.h, 0).apply { x = place.pos.x; y = place.pos.y }
+        val s = view.shadePx
+        val params = baseParams(place.w + 2 * s, place.h + 2 * s, 0).apply { x = place.pos.x - s; y = place.pos.y - s }
         try {
             val manager = wm ?: return
             if (!installWindow(ticket, view, manager, params)) return
@@ -1542,16 +1562,19 @@ internal object PetOverlay {
         bubbleCard = card
         bubbleFor = shown
         if (animationsOn()) {
-            // Comes out of the tail's side, towards where it rests.
+            // Comes out of the tail's side, towards where it rests, growing a little from the tail's tip.
             val d = ctx.dp(4f).toFloat()
             view.alpha = 0f
+            view.scaleX = 0.94f
+            view.scaleY = 0.94f
             when (place.tail) {
-                Tail.DOWN -> view.translationY = d
-                Tail.UP -> view.translationY = -d
-                Tail.RIGHT -> view.translationX = d
-                Tail.LEFT -> view.translationX = -d
+                Tail.DOWN -> { view.translationY = d; view.pivotX = (s + place.tailAt).toFloat(); view.pivotY = (s + place.h).toFloat() }
+                Tail.UP -> { view.translationY = -d; view.pivotX = (s + place.tailAt).toFloat(); view.pivotY = s.toFloat() }
+                Tail.RIGHT -> { view.translationX = d; view.pivotX = (s + place.w).toFloat(); view.pivotY = (s + place.tailAt).toFloat() }
+                Tail.LEFT -> { view.translationX = -d; view.pivotX = s.toFloat(); view.pivotY = (s + place.tailAt).toFloat() }
             }
-            view.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(200).setInterpolator(easing).start()
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+                .setDuration(220).setInterpolator(easing).start()
         }
     }
 
@@ -1594,12 +1617,14 @@ internal object PetOverlay {
         val place = bubblePlace(card, view.tailPx) ?: return
         bubbleMove?.cancel()
         view.setTail(place.tailAt, place.tail)
-        p.width = place.w
-        p.height = place.h
+        val s = view.shadePx
+        p.width = place.w + 2 * s
+        p.height = place.h + 2 * s
         val from = WindowPos(p.x, p.y)
-        if (force || !animationsOn() || from == place.pos) {
-            p.x = place.pos.x
-            p.y = place.pos.y
+        val to = WindowPos(place.pos.x - s, place.pos.y - s)
+        if (force || !animationsOn() || from == to) {
+            p.x = to.x
+            p.y = to.y
             update(view, p)
             return
         }
@@ -1609,8 +1634,8 @@ internal object PetOverlay {
             addUpdateListener { a ->
                 if (!alive(ticket) || bubbleParams !== p) return@addUpdateListener
                 val t = a.animatedValue as Float
-                p.x = (from.x + (place.pos.x - from.x) * t).roundToInt()
-                p.y = (from.y + (place.pos.y - from.y) * t).roundToInt()
+                p.x = (from.x + (to.x - from.x) * t).roundToInt()
+                p.y = (from.y + (to.y - from.y) * t).roundToInt()
                 update(view, p)
             }
             start()
@@ -1686,10 +1711,11 @@ internal object PetOverlay {
         bubbleCard = card
         val place = bubblePlace(card, view.tailPx) ?: return
         view.setTail(place.tailAt, place.tail)
-        p.width = place.w
-        p.height = place.h
-        p.x = place.pos.x
-        p.y = place.pos.y
+        val s = view.shadePx
+        p.width = place.w + 2 * s
+        p.height = place.h + 2 * s
+        p.x = place.pos.x - s
+        p.y = place.pos.y - s
         update(view, p)
     }
 
@@ -1932,6 +1958,15 @@ internal object PetOverlay {
     private var askView: AskBarView? = null
     private var askParams: WindowManager.LayoutParams? = null
 
+    /** What the bar sits beside: it grows around it as her chat fills. */
+    private var askPet: ScreenRect? = null
+
+    /**
+     * The bar's height as last asked of its window. Several of her words can come within one
+     * frame, before the window has that height: each grows from what was asked, not what is laid out.
+     */
+    private var askH = 0
+
     /** Where the bar sits with the keyboard down. */
     private var askY = 0
     private var askFresh = false
@@ -1966,7 +2001,12 @@ internal object PetOverlay {
         askFresh = fresh
         askCompanion = companion
         askTarget = null
-        val view = AskBarView(ctx, askListener(ticket))
+        if (companion) {
+            // Her line is in her chat now (and what she says next goes there): no bubble beside it.
+            companionBubble = null
+            main.removeCallbacks(companionExpiry)
+        }
+        val view = AskBarView(ctx, askListener(ticket), companion = companion, motion = animationsOn())
         view.input.setText(askDraft)
         view.setState(problem = true, sending = askDraftState.sending)
         view.input.setSelection(view.input.length())
@@ -1981,14 +2021,16 @@ internal object PetOverlay {
         // pet's keeps clear of every frame it may play.
         val pet = if (pv.companionGeometry != null) body else ScreenRect(at.x + pv.reach.left, body.top, at.x + pv.reach.right, body.bottom)
         val w = AskPlace.width(pet, dock.side, area, gap, margin, ctx.dp(ASK_MIN_DP), ctx.dp(ASK_MAX_DP))
-        val (_, h) = view.measureFor(w)
-        val pos = AskPlace.beside(pet, dock.side, w, h, area, gap, margin)
+        // The card is placed; its window is the card and the shadow round it.
+        val s = view.shadePx
+        val (_, h) = view.measureFor(w + 2 * s)
+        val pos = AskPlace.beside(pet, dock.side, w, h - 2 * s, area, gap, margin)
         // The one window that takes focus, and only while it is open: the keyboard needs it.
-        val params = baseParams(w, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply {
+        val params = baseParams(w + 2 * s, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply {
             flags = flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            x = pos.x
-            y = pos.y
+            x = pos.x - s
+            y = pos.y - s
         }
         try {
             val manager = wm ?: return
@@ -1999,7 +2041,9 @@ internal object PetOverlay {
         }
         askView = view
         askParams = params
-        askY = pos.y
+        askPet = pet
+        askH = h
+        askY = params.y
         dismissMenu()
         removeBubble()
         if (animationsOn()) {
@@ -2032,12 +2076,15 @@ internal object PetOverlay {
         val ctx = hostContext ?: return
         val area = safeArea()
         val margin = edge(ctx)
-        val before = view.height.takeIf { it > 0 } ?: view.measuredHeight
+        val s = view.shadePx
+        val before = askH
         val (_, h) = view.measureFor(p.width)
-        val pos = AskPlace.beside(pet, dock.side, p.width, h, area, ctx.dp(8f), margin)
+        if (h == before) return
+        askH = h
+        val pos = AskPlace.beside(pet, dock.side, p.width - 2 * s, h - 2 * s, area, ctx.dp(8f), margin)
         val lifted = p.y != askY
-        askY = pos.y
-        p.y = if (lifted) (p.y - (h - before)).coerceAtLeast(EdgeSnap.minY(area, margin)) else pos.y
+        askY = pos.y - s
+        p.y = if (lifted) (p.y - (h - before)).coerceAtLeast(EdgeSnap.minY(area, margin) - s) else askY
         update(view, p)
     }
 
@@ -2081,6 +2128,13 @@ internal object PetOverlay {
         override fun onIme(overlap: Int, visible: Boolean) {
             if (alive(ticket)) liftAsk(overlap, visible)
         }
+
+        override fun onOpenRoom() {
+            if (!alive(ticket)) return
+            removeAsk()
+            openCompanion()
+            evaluate()
+        }
     }
 
     /** Above the keyboard while it covers the bar, back in place once it goes. */
@@ -2090,8 +2144,31 @@ internal object PetOverlay {
         val ctx = hostContext ?: return
         // Use the laid-out position, not params.y (which may already contain a pending move).
         val location = IntArray(2).also(v::getLocationOnScreen)
+        val gap = ctx.dp(8f)
+        if (overlap > 0) {
+            // Taller than the room above the keyboard (a short screen, a long conversation): her
+            // conversation gives way, so the input comes up into view instead of staying under it.
+            val keyboardTop = location[1] + v.height - overlap
+            val room = keyboardTop - gap - EdgeSnap.minY(safeArea(), edge(ctx))
+            if (v.height > room && v.logHeight > 0) {
+                val log = (v.logHeight - (v.height - room)).coerceAtLeast(0)
+                val height = v.height - (v.logHeight - log)
+                v.logLimit = log
+                askH = height
+                p.y = (keyboardTop - gap - height).coerceAtLeast(EdgeSnap.minY(safeArea(), edge(ctx)))
+                update(v, p)
+                return
+            }
+        } else if (!visible && v.logLimit != null) {
+            // The keyboard is gone: her conversation as tall as it was, beside her again.
+            v.logLimit = null
+            p.y = askY
+            update(v, p)
+            v.post { if (askView === v) askPet?.let { growAsk(v, it) } }
+            return
+        }
         val y = when {
-            overlap > 0 -> AskPlace.lift(askY, location[1], overlap, ctx.dp(8f), safeArea(), edge(ctx))
+            overlap > 0 -> AskPlace.lift(askY, location[1], overlap, gap, safeArea(), edge(ctx))
             visible -> p.y
             else -> askY
         }
@@ -2123,13 +2200,20 @@ internal object PetOverlay {
             askView?.setState(sending = false)
             when {
                 r?.get("sent") == true -> {
-                    Log.i(TAG, "ask sent (${if (chat?.sessionId == null) "new chat" else "same chat"})")
+                    Log.i(TAG, "ask sent (${if (companion) "her chat" else if (chat?.sessionId == null) "new chat" else "same chat"})")
                     if (completion.cleared) {
                         // A reopened bar shares this draft. Clear its copy too so closing it
                         // cannot resurrect text the host already accepted.
                         askView?.input?.setText("")
                         prefs.edit().remove("ask_draft").apply()
-                        if (current) removeAsk()
+                    }
+                    if (current && companion) {
+                        // Her chat stays: the words go in at once, her answer follows into it.
+                        view.setStatus(null)
+                        view.userLine(text)
+                        askPet?.let { growAsk(view, it) }
+                    } else if (current && completion.cleared) {
+                        removeAsk()
                     }
                 }
                 r != null -> if (current) {
@@ -2160,6 +2244,7 @@ internal object PetOverlay {
         }
         askView = null
         askParams = null
+        askPet = null
         askTarget = null
     }
 

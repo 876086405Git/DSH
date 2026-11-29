@@ -3373,7 +3373,14 @@ void main() {
         ambient.acknowledgement!.complete(true);
         expect(await pending, isTrue);
         expect(visit.agent.running, isFalse);
-        expect(visit.memory.store.messages(), isEmpty);
+        // What she said is a line of hers in the conversation, never a memory source.
+        final screenLine = visit.memory.store.messages().single;
+        expect(screenLine['id'], startsWith(companionScreenLinePrefix));
+        expect(
+          [screenLine['session_id'], screenLine['role'], screenLine['text'], screenLine['character_id']],
+          [visit.memory.store.lightSessionId, 'assistant', '第二句观察。', resident.characterId],
+        );
+        expect(screenLine['extraction_reason'], 'not_real_user');
         expect(visit.memory.store.tasks(), isEmpty);
         for (final body in visit.requests) {
           expect(body.containsKey('tools'), isFalse);
@@ -3520,7 +3527,9 @@ void main() {
         expect(ambient.presented, hasLength(2));
         expect(ambient.presented.last.text, '书里的想法可以慢慢看。');
         expect(visit.agent.running, isFalse);
-        expect(store.messages(), screenMessages);
+        final afterLine = store.messages();
+        expect(afterLine.take(screenMessages.length), screenMessages);
+        expect(afterLine.skip(screenMessages.length).map((row) => row['text']), ['书里的想法可以慢慢看。']);
         expect(store.tasks(), screenTasks);
         expect(store.cards(), screenCards);
         expect(store.topicControls(), screenControls);

@@ -224,6 +224,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   bool _logOpen = false;
   bool _phoneLog = false;
   ({(CompanionMemoryStore, int, int, String?, String) key, List<CompanionLogEntry> entries})? _savedLightLog;
+  ({(CompanionMemoryStore, int, int, String?, String) key, List<({DateTime at, String text})> lines})? _savedScreenLines;
 
   /// What she's doing in her corner (the stage's word for it).
   String _home = 'idle';
@@ -2566,6 +2567,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     setState(() {
       _logOpen = false;
       _savedLightLog = null;
+      _savedScreenLines = null;
     });
     _stage.command('covered', {'on': false});
   }
@@ -2617,13 +2619,39 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     ];
   }
 
+  /// What she said about the screen in host session [session], kept on this
+  /// phone: the session never had these, so the full-mode log puts them
+  /// between its turns.
+  List<({DateTime at, String text})> _screenLines(String session) {
+    final store = _memoryOwner?.store;
+    if (store == null) return const [];
+    final role = _attachment.characterId;
+    final archive = store.archive;
+    final key = (store, archive['next_seq']! as int, archive['control_revision']! as int, role, session);
+    final previous = _savedScreenLines;
+    if (previous != null && previous.key == key) return previous.lines;
+    final lines = [
+      for (final row in store.messages())
+        if (companionScreenLineIn(row['id']! as String, session) && row['character_id'] == role)
+          (at: DateTime.fromMillisecondsSinceEpoch(row['said_at_utc']! as int, isUtc: true), text: row['text']! as String),
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    _savedScreenLines = (key: key, lines: lines);
+    return lines;
+  }
+
   Widget _log(String name) {
     final id = _sessionId;
     if (!_phoneLog && !_light && id != null) {
       final chat = ref.watch(chatProvider(id));
       return CompanionLog(
         key: ValueKey('log-host:$id'),
-        entries: companionLogFromChat(chat.items, emotions: _moves.emotionLabels, actions: _moves.actionLabels),
+        entries: companionLogFromChat(
+          chat.items,
+          emotions: _moves.emotionLabels,
+          actions: _moves.actionLabels,
+          asides: _screenLines(id),
+          olderToCome: chat.hasMoreHistory,
+        ),
         name: name,
         onClose: _closeLog,
         onOpenChat: _openFullChat,
