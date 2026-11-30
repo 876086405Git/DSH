@@ -114,6 +114,11 @@ class StarPromptDialog extends StatelessWidget {
   static const monthAsset = 'assets/star/star_month1.webp';
   static const monthPictureMax = 240.0;
 
+  /// The one-month sticker's words are Chinese: other languages keep the
+  /// whale girl with her star.
+  static String monthAssetFor(BuildContext context) =>
+      Localizations.localeOf(context).languageCode == 'zh' ? monthAsset : asset;
+
   /// The picture's side: 30 % of the height the dialog may take, within these.
   static const pictureMax = 192.0;
   static const pictureMin = 112.0;
@@ -150,7 +155,7 @@ class StarPromptDialog extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
-                  child: StarPicture(side: side, asset: month ? monthAsset : asset),
+                  child: StarPicture(side: side, asset: month ? monthAssetFor(context) : asset),
                 ),
                 const SizedBox(height: 14),
                 Semantics(

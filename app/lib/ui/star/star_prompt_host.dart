@@ -56,7 +56,11 @@ class _StarPromptHostState extends ConsumerState<StarPromptHost> {
     unawaited(
       controller.ready.then((_) {
         if (!mounted || !controller.monthDue) return;
-        _again = Timer.periodic(StarPromptRules.tick, (_) => _check());
+        _again = Timer.periodic(StarPromptRules.tick, (timer) {
+          // Past the window (the app open across midnight): no more looks.
+          if (!controller.monthDue) return timer.cancel();
+          _check();
+        });
         _check();
       }),
     );
@@ -87,7 +91,9 @@ class _StarPromptHostState extends ConsumerState<StarPromptHost> {
     }
     if (_settle != null) return;
     // Decoded by the time it comes up.
-    unawaited(precacheImage(AssetImage(_month ? StarPromptDialog.monthAsset : StarPromptDialog.asset), context));
+    unawaited(
+      precacheImage(AssetImage(_month ? StarPromptDialog.monthAssetFor(context) : StarPromptDialog.asset), context),
+    );
     _settle = Timer(StarPromptRules.settle, _maybeShow);
   }
 
