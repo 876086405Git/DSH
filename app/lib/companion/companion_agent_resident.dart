@@ -1,5 +1,22 @@
 part of 'companion_agent.dart';
 
+/// The id of every line she said about the screen in the conversation kept on
+/// this phone: the room's full-mode log puts these between the host's turns.
+const companionScreenLinePrefix = 'screen:';
+
+/// The conversations a screen line of hers belongs to (see `screenLinePlace`).
+typedef CompanionScreenLinePlace = ({String? phone, String? host});
+
+/// A new screen line's id. It names the host session she was in (full mode;
+/// empty in light), so a full-mode log shows only its own, not those from
+/// before 重新开始.
+String companionScreenLineId(String? hostSession) =>
+    '$companionScreenLinePrefix${hostSession ?? ''}:${companionMemoryId()}';
+
+/// Whether the screen line [messageId] was said in [hostSession].
+bool companionScreenLineIn(String messageId, String hostSession) =>
+    messageId.startsWith('$companionScreenLinePrefix$hostSession:');
+
 /// A real presentation endpoint. Notification delivery is not a visible frame.
 abstract interface class CompanionAgentAmbientUi {
   bool get presentationAvailable;
@@ -31,8 +48,14 @@ extension CompanionAgentAmbient on CompanionAgent {
     if (visit == null || !visit.active || running || ui == null || !ui.presentationAvailable || text.trim().isEmpty) {
       return false;
     }
+    final visitCurrent = visit.captureCurrent();
+    final role = visit.characterId;
+    final place = visit.screenLinePlace;
     final shown = await ui.presentLine(id: 'screen-quip:$observedAtMs', text: text, emotion: emotion, speak: true);
-    if (shown) visit.rememberScreenLine(text, app: app, scene: scene);
+    // Her voice may have taken a while: a line said as one character is never kept as another's.
+    if (shown && visitCurrent() && visit.characterId == role) {
+      visit.rememberScreenLine(text, place: place, app: app, scene: scene);
+    }
     return shown;
   }
 
@@ -186,17 +209,20 @@ extension CompanionAgentAmbient on CompanionAgent {
           return message == null ? null : (message: message, requestId: id);
         },
       );
-      if (!current() || message == null || message.calls.isNotEmpty || request.text.trim().isEmpty) return false;
+      final said = companionWithoutMarks(request.text);
+      if (!current() || message == null || message.calls.isNotEmpty || said.isEmpty) return false;
       if (!await isCurrentObservation() || !current()) return false;
+      final place = visit.screenLinePlace;
       final shown = await ui.presentLine(
         id: 'screen-aside:$id',
-        text: request.text,
+        text: said,
         emotion: context['emotion'] as String? ?? 'neutral',
         speak: true,
       );
-      if (shown) {
+      if (shown && visitCurrent() && visit.characterId == role) {
         visit.rememberScreenLine(
-          request.text,
+          said,
+          place: place,
           app: context['package_name'] as String?,
           scene: context['scene'] as String?,
         );

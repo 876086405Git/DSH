@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +11,7 @@ import '../../../state/chat_state.dart';
 import '../../../state/sessions_state.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
-import '../artifact_preview.dart' show ArtifactPreviewPage, ImageViewerPage;
+import '../artifact_preview.dart' show ArtifactPreviewPage, ImageViewerPage, openPreview;
 import '../render/markdown_image.dart' show MarkdownImageScope, workspaceImagePath;
 import '../tool_view.dart';
 import 'image_gallery.dart' show ViewerImage;
@@ -61,16 +63,24 @@ class ToolImages extends ConsumerWidget {
       final source = sources[index];
       if (source.path case final path?) {
         if (sessionId == null) return;
-        Navigator.of(context).push(
-          ArtifactPreviewPage.route(
-            sessionId: sessionId,
-            artifact: Artifact(path: path, origin: ArtifactOrigin.linked, turn: turn ?? 0, snapshotImage: turn != null),
+        unawaited(
+          openPreview(
+            context,
+            ArtifactPreviewPage(
+              sessionId: sessionId,
+              artifact: Artifact(
+                path: path,
+                origin: ArtifactOrigin.linked,
+                turn: turn ?? 0,
+                snapshotImage: turn != null,
+              ),
+            ),
           ),
         );
         return;
       }
       final initial = sources.take(index).where((source) => source.image != null && source.path == null).length;
-      Navigator.of(context).push(ImageViewerPage.galleryRoute(images: gallery, initial: initial));
+      unawaited(openPreview(context, ImageViewerPage.gallery(images: gallery, initial: initial)));
     }
 
     return LayoutBuilder(

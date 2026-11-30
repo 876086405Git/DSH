@@ -1,4 +1,5 @@
-// 用 GitHub 登录: the workshop's own sign-in (workshopAccountProvider).
+// 用 GitHub 登录: the workshop's own sign-in (workshopAccountProvider), and the
+// same sheet for the account pull requests are read with (pullRequestAccountProvider).
 //
 // GitHub's device flow: the sheet asks for a code as it opens, shows it large
 // enough to read off, and one button copies it and opens GitHub's page for it.
@@ -18,17 +19,36 @@ import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
 import '../theme/theme.dart';
 
-Future<void> showWorkshopSignInSheet(BuildContext context) =>
-    showAppSheet<void>(context, isScrollControlled: true, builder: (context) => const _SignInSheet());
+Future<void> showWorkshopSignInSheet(BuildContext context) => showGitHubSignInSheet(
+  context,
+  account: workshopAccountProvider,
+  title: context.l10n.workshopSignInTitle,
+  lead: context.l10n.workshopSignInLead,
+);
+
+/// The device-flow sheet for [account], headed [title] and [lead].
+Future<void> showGitHubSignInSheet(
+  BuildContext context, {
+  required NotifierProvider<WorkshopAccountController, WorkshopAccountState> account,
+  required String title,
+  required String lead,
+}) => showAppSheet<void>(
+  context,
+  isScrollControlled: true,
+  builder: (context) => _SignInSheet(account: account, title: title, lead: lead),
+);
 
 class _SignInSheet extends ConsumerStatefulWidget {
-  const _SignInSheet();
+  const _SignInSheet({required this.account, required this.title, required this.lead});
+
+  final NotifierProvider<WorkshopAccountController, WorkshopAccountState> account;
+  final String title, lead;
   @override
   ConsumerState<_SignInSheet> createState() => _SignInSheetState();
 }
 
 class _SignInSheetState extends ConsumerState<_SignInSheet> {
-  late final _account = ref.read(workshopAccountProvider.notifier);
+  late final _account = ref.read(widget.account.notifier);
 
   @override
   void initState() {
@@ -54,8 +74,8 @@ class _SignInSheetState extends ConsumerState<_SignInSheet> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final account = ref.watch(workshopAccountProvider);
-    ref.listen(workshopAccountProvider.select((value) => value.phase), (_, phase) {
+    final account = ref.watch(widget.account);
+    ref.listen(widget.account.select((value) => value.phase), (_, phase) {
       if (phase == WorkshopAccountPhase.signedIn) Navigator.of(context).maybePop();
     });
     final code = account.userCode, uri = account.verificationUri;
@@ -140,10 +160,10 @@ class _SignInSheetState extends ConsumerState<_SignInSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        SheetHeader(l10n.workshopSignInTitle),
+        SheetHeader(widget.title),
         Padding(
           padding: const EdgeInsets.fromLTRB(kSheetGutter, 4, kSheetGutter, 20),
-          child: Text(l10n.workshopSignInLead, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          child: Text(widget.lead, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: kSheetGutter),

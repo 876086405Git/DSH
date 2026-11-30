@@ -32,6 +32,8 @@
   "hubTabProgress": "Progress",
   "hubTabContext": "Context",
   "hubTabSubagents": "Subagents",
+  "hubTabJobs": "Jobs",
+  "hubSessionJobs": "Jobs",
   "hubPlugins": "Plugins",
   "hubSettingsFullAccessTitle": "Turn on Full access?",
   "hubSettingsFullAccessBody": "AI won’t ask before running commands or changing files.",

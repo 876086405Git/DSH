@@ -53,6 +53,22 @@
   "companionLogYou": "你",
   "companionLogOpenChat": "在主对话里看",
   "companionLogOlder": "加载更早的记录",
+  "companionLogSteps": "{count} 步",
+  "@companionLogSteps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "companionLogFilterAll": "全部",
+  "companionLogFilterMedia": "图片和文件",
+  "companionLogFilterScreen": "她看屏说的",
+  "companionLogSearch": "搜索聊天记录",
+  "companionLogNoMatch": "没有找到相关的记录。",
+  "companionLogScreenTag": "看屏",
+  "companionLogExpand": "展开聊天记录",
+  "companionLogCollapse": "回到小屋",
   "companionMenuHistory": "查看聊天记录",
   "companionMenuRestart": "清空对话",
   "companionMenuRestartHint": "开始一段新对话",

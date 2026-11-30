@@ -166,6 +166,12 @@ class PetPrefsController extends Notifier<PetPrefs> {
     return const PetPrefs(packExplicit: false);
   }
 
+  // Some preference stores return whole numbers as int, even for double settings.
+  static double? _readDouble(SharedPreferences prefs, String key) => switch (prefs.get(key)) {
+    num value => value.toDouble(),
+    _ => null,
+  };
+
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -196,9 +202,9 @@ class PetPrefsController extends Notifier<PetPrefs> {
             : noPetId,
         packExplicit: explicit,
         size: PetSize.fromName(prefs.getString(keys.size)),
-        customHeight: _customHeight(prefs.getDouble(keys.customHeight)),
+        customHeight: _customHeight(_readDouble(prefs, keys.customHeight)),
         quiet: prefs.getBool(keys.quiet) ?? false,
-        position: (prefs.getDouble(keys.position) ?? PetPrefs.defaultPosition).clamp(0.0, 1.0),
+        position: (_readDouble(prefs, keys.position) ?? PetPrefs.defaultPosition).clamp(0.0, 1.0),
         hiddenUntil: hidden == null ? null : DateTime.fromMillisecondsSinceEpoch(hidden),
         overlayRenderer: PetOverlayRenderer.fromName(prefs.getString(keys.renderer)),
         floatZoom: zoom,

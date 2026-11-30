@@ -3764,6 +3764,11 @@ class L10nZh extends L10n {
   String get chatBackgroundTaskMessage => '后台任务消息';
 
   @override
+  String chatHeaderJobs(int count) {
+    return '$count 个后台任务';
+  }
+
+  @override
   String get chatDeclineQuestion => '不回答';
 
   @override
@@ -5223,6 +5228,35 @@ class L10nZh extends L10n {
 
   @override
   String get companionLogOlder => '加载更早的记录';
+
+  @override
+  String companionLogSteps(int count) {
+    return '$count 步';
+  }
+
+  @override
+  String get companionLogFilterAll => '全部';
+
+  @override
+  String get companionLogFilterMedia => '图片和文件';
+
+  @override
+  String get companionLogFilterScreen => '她看屏说的';
+
+  @override
+  String get companionLogSearch => '搜索聊天记录';
+
+  @override
+  String get companionLogNoMatch => '没有找到相关的记录。';
+
+  @override
+  String get companionLogScreenTag => '看屏';
+
+  @override
+  String get companionLogExpand => '展开聊天记录';
+
+  @override
+  String get companionLogCollapse => '回到小屋';
 
   @override
   String get companionMenuHistory => '查看聊天记录';
@@ -10615,6 +10649,12 @@ class L10nZh extends L10n {
   String get hubTabSubagents => '子代理';
 
   @override
+  String get hubTabJobs => '后台';
+
+  @override
+  String get hubSessionJobs => '后台任务';
+
+  @override
   String get hubPlugins => '插件';
 
   @override
@@ -11974,6 +12014,19 @@ class L10nZh extends L10n {
 
   @override
   String get localEnvTavernDetail => '接回 DeepSeek 的对话也在这里 · 不用安装';
+
+  @override
+  String get marketDisclaimerTitle => '插件市场风险提示与免责声明';
+
+  @override
+  String get marketDisclaimerBody =>
+      '第三方插件由各自的开发者提交和维护。收录、上架或通过自动检查不代表 DSH Go 官方推荐，也不保证插件的安全性、隐私保护或兼容性。插件内的外部链接、推广及付费服务不是 DSH Go 官方服务。\n\n插件可能联网、加载远程内容，或在其运行权限范围内读取、修改或传输数据。安装或更新前，请核对开发者、插件来源、所需权限和隐私说明。不要向不可信的插件提供密码、API 密钥或其他敏感信息，也不要通过不明链接登录或付款。\n\n第三方开发者依法对其插件及服务承担相应责任。本声明不限制用户依法享有的权利，也不免除 DSH Go 依法应承担的责任。发现异常时，请停用插件并通过项目反馈渠道提交插件名称、版本和问题描述。请勿附带密钥或未脱敏的日志。';
+
+  @override
+  String get marketDisclaimerLeave => '暂不进入';
+
+  @override
+  String get marketDisclaimerAccept => '我已阅读，进入市场';
 
   @override
   String get marketSectionOfficial => '官方';
@@ -17149,6 +17202,170 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get pullRequestRowTitle => 'PR';
+
+  @override
+  String get pullRequestDraft => '草稿';
+
+  @override
+  String get pullRequestMerged => '已合并';
+
+  @override
+  String get pullRequestClosed => '已关闭';
+
+  @override
+  String pullRequestChecksShort(int passed, int total) {
+    return 'CI $passed/$total';
+  }
+
+  @override
+  String get pullRequestConflicts => '有冲突';
+
+  @override
+  String get pullRequestChangesRequested => '要求修改';
+
+  @override
+  String get pullRequestApproved => '已批准';
+
+  @override
+  String get pullRequestReviewRequired => '待审';
+
+  @override
+  String get pullRequestSignInValue => '登录后可看';
+
+  @override
+  String get pullRequestNoAccessValue => '看不到仓库';
+
+  @override
+  String get pullRequestRateLimitedValue => 'GitHub 限流';
+
+  @override
+  String get pullRequestCiFailing => '有检查失败';
+
+  @override
+  String get pullRequestCiRunning => '检查进行中';
+
+  @override
+  String get pullRequestCiPassing => '检查全部通过';
+
+  @override
+  String get pullRequestCiCancelled => '有检查被取消';
+
+  @override
+  String get pullRequestChecks => '检查';
+
+  @override
+  String pullRequestChecksFailed(int count) {
+    return '$count 项失败';
+  }
+
+  @override
+  String pullRequestChecksRunning(int count) {
+    return '$count 项进行中';
+  }
+
+  @override
+  String pullRequestChecksPassed(int count) {
+    return '$count 项通过';
+  }
+
+  @override
+  String pullRequestChecksCancelled(int count) {
+    return '$count 项取消';
+  }
+
+  @override
+  String pullRequestChecksSkipped(int count) {
+    return '$count 项跳过';
+  }
+
+  @override
+  String get pullRequestChecksNone => '这个提交没有检查';
+
+  @override
+  String get pullRequestChecksTruncated => '只列出了前 100 项';
+
+  @override
+  String get pullRequestReview => '评审';
+
+  @override
+  String get pullRequestReviewNone => '还没有人评审';
+
+  @override
+  String get pullRequestReviewWaiting => '等待评审';
+
+  @override
+  String get pullRequestMerge => '能否合并';
+
+  @override
+  String get pullRequestMergeReady => '可以合并';
+
+  @override
+  String get pullRequestMergeConflicts => '有冲突，要先解决';
+
+  @override
+  String get pullRequestMergeBlocked => '被分支保护拦着';
+
+  @override
+  String pullRequestMergeBehind(String base) {
+    return '落后于 $base';
+  }
+
+  @override
+  String get pullRequestMergeUnknown => 'GitHub 还在计算';
+
+  @override
+  String get pullRequestOpenOnGitHub => '在 GitHub 打开';
+
+  @override
+  String get pullRequestOpenFailed => '没能打开浏览器';
+
+  @override
+  String get pullRequestRefresh => '刷新';
+
+  @override
+  String get pullRequestStale => '暂时连不上 GitHub，下面是上次查到的。';
+
+  @override
+  String pullRequestRateLimited(String time) {
+    return '没登录时 GitHub 对同一网络每小时只给 60 次请求，$time 后恢复。登录后每小时 5000 次。';
+  }
+
+  @override
+  String pullRequestSignInNeeded(String repo) {
+    return '$repo 可能是私有仓库，登录 GitHub 后才能看到它的 PR 和检查。';
+  }
+
+  @override
+  String pullRequestNoAccess(String login, String repo) {
+    return 'GitHub 账号 @$login 看不到 $repo。组织的仓库可能要先在 GitHub 上批准这个应用，或者换一个有权限的账号。';
+  }
+
+  @override
+  String get pullRequestSignIn => '登录 GitHub';
+
+  @override
+  String get pullRequestSwitchAccount => '换个账号';
+
+  @override
+  String pullRequestSignedIn(String login) {
+    return '用 GitHub 账号 @$login 查询';
+  }
+
+  @override
+  String get pullRequestAnonymous => '没登录 GitHub：只能看公开仓库，GitHub 对同一网络每小时只给 60 次请求';
+
+  @override
+  String get pullRequestSignOut => '退出';
+
+  @override
+  String get pullRequestSignInTitle => '登录 GitHub 查看 PR';
+
+  @override
+  String get pullRequestSignInLead =>
+      '登录后能看私有仓库的 PR 和 CI。GitHub 的 repo 权限也包括写入，App 只用它读 PR、检查和评审；令牌只存在这台设备上，只发给 api.github.com。不用了可以在 GitHub 的「Settings › Applications」里撤销。';
+
+  @override
   String get readListUpdating => '更新中 · 上次结果';
 
   @override
@@ -20611,6 +20828,21 @@ class L10nZh extends L10n {
 
   @override
   String get shellPanelNoPlugins => '这段对话还没有插件面板';
+
+  @override
+  String shellPanelTokensUsed(String tokens) {
+    return '已用 $tokens tokens';
+  }
+
+  @override
+  String shellPanelMore(int count) {
+    return '还有 $count 个';
+  }
+
+  @override
+  String shellPanelTodosLeft(int count) {
+    return '还有 $count 项待办';
+  }
 
   @override
   String get shellQuickPanel => '快捷入口';

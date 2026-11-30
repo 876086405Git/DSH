@@ -469,7 +469,7 @@ class _ContextSection extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                _Bar(fraction: fraction, color: contextTone(context, fraction)),
+                UsageBar(fraction: fraction, color: contextTone(context, fraction)),
                 if (breakdown.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -493,8 +493,8 @@ class _ContextSection extends StatelessWidget {
 }
 
 /// 6 高的细条;占用变化时平滑走到新位置。
-class _Bar extends StatelessWidget {
-  const _Bar({required this.fraction, required this.color});
+class UsageBar extends StatelessWidget {
+  const UsageBar({super.key, required this.fraction, required this.color});
 
   final double fraction;
   final Color color;

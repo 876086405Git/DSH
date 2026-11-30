@@ -2295,6 +2295,14 @@
   "diagnosticsForAiFailed": "写不进去：本机运行时还没装好",
   "chatBackgroundTaskNotice": "后台任务通知",
   "chatBackgroundTaskMessage": "后台任务消息",
+  "chatHeaderJobs": "{count} 个后台任务",
+  "@chatHeaderJobs": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatDeclineQuestion": "不回答",
   "chatChats": "对话列表",
   "chatViewChatDetails": "查看对话详情",
@@ -3244,6 +3252,22 @@
   "companionLogYou": "你",
   "companionLogOpenChat": "在主对话里看",
   "companionLogOlder": "加载更早的记录",
+  "companionLogSteps": "{count} 步",
+  "@companionLogSteps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "companionLogFilterAll": "全部",
+  "companionLogFilterMedia": "图片和文件",
+  "companionLogFilterScreen": "她看屏说的",
+  "companionLogSearch": "搜索聊天记录",
+  "companionLogNoMatch": "没有找到相关的记录。",
+  "companionLogScreenTag": "看屏",
+  "companionLogExpand": "展开聊天记录",
+  "companionLogCollapse": "回到小屋",
   "companionMenuHistory": "查看聊天记录",
   "companionMenuRestart": "清空对话",
   "companionMenuRestartHint": "开始一段新对话",
@@ -6348,6 +6372,8 @@
   "hubTabProgress": "进度",
   "hubTabContext": "上下文",
   "hubTabSubagents": "子代理",
+  "hubTabJobs": "后台",
+  "hubSessionJobs": "后台任务",
   "hubPlugins": "插件",
   "hubSettingsFullAccessTitle": "开启完全权限？",
   "hubSettingsFullAccessBody": "AI 执行命令、改动文件前不再问你。",
@@ -7055,6 +7081,10 @@
   "localEnvChooseUseTitle": "想怎么用 dsh-Go？",
   "localEnvTavernTitle": "和角色聊天",
   "localEnvTavernDetail": "接回 DeepSeek 的对话也在这里 · 不用安装",
+  "marketDisclaimerTitle": "插件市场风险提示与免责声明",
+  "marketDisclaimerBody": "第三方插件由各自的开发者提交和维护。收录、上架或通过自动检查不代表 DSH Go 官方推荐，也不保证插件的安全性、隐私保护或兼容性。插件内的外部链接、推广及付费服务不是 DSH Go 官方服务。\n\n插件可能联网、加载远程内容，或在其运行权限范围内读取、修改或传输数据。安装或更新前，请核对开发者、插件来源、所需权限和隐私说明。不要向不可信的插件提供密码、API 密钥或其他敏感信息，也不要通过不明链接登录或付款。\n\n第三方开发者依法对其插件及服务承担相应责任。本声明不限制用户依法享有的权利，也不免除 DSH Go 依法应承担的责任。发现异常时，请停用插件并通过项目反馈渠道提交插件名称、版本和问题描述。请勿附带密钥或未脱敏的日志。",
+  "marketDisclaimerLeave": "暂不进入",
+  "marketDisclaimerAccept": "我已阅读，进入市场",
   "marketSectionOfficial": "官方",
   "marketSectionAdapted": "适配 DSH Go",
   "marketSectionAll": "全部",
@@ -10116,6 +10146,136 @@
       }
     }
   },
+  "pullRequestRowTitle": "PR",
+  "pullRequestDraft": "草稿",
+  "pullRequestMerged": "已合并",
+  "pullRequestClosed": "已关闭",
+  "pullRequestChecksShort": "CI {passed}/{total}",
+  "@pullRequestChecksShort": {
+    "placeholders": {
+      "passed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestConflicts": "有冲突",
+  "pullRequestChangesRequested": "要求修改",
+  "pullRequestApproved": "已批准",
+  "pullRequestReviewRequired": "待审",
+  "pullRequestSignInValue": "登录后可看",
+  "pullRequestNoAccessValue": "看不到仓库",
+  "pullRequestRateLimitedValue": "GitHub 限流",
+  "pullRequestCiFailing": "有检查失败",
+  "pullRequestCiRunning": "检查进行中",
+  "pullRequestCiPassing": "检查全部通过",
+  "pullRequestCiCancelled": "有检查被取消",
+  "pullRequestChecks": "检查",
+  "pullRequestChecksFailed": "{count} 项失败",
+  "@pullRequestChecksFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksRunning": "{count} 项进行中",
+  "@pullRequestChecksRunning": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksPassed": "{count} 项通过",
+  "@pullRequestChecksPassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksCancelled": "{count} 项取消",
+  "@pullRequestChecksCancelled": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksSkipped": "{count} 项跳过",
+  "@pullRequestChecksSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksNone": "这个提交没有检查",
+  "pullRequestChecksTruncated": "只列出了前 100 项",
+  "pullRequestReview": "评审",
+  "pullRequestReviewNone": "还没有人评审",
+  "pullRequestReviewWaiting": "等待评审",
+  "pullRequestMerge": "能否合并",
+  "pullRequestMergeReady": "可以合并",
+  "pullRequestMergeConflicts": "有冲突，要先解决",
+  "pullRequestMergeBlocked": "被分支保护拦着",
+  "pullRequestMergeBehind": "落后于 {base}",
+  "@pullRequestMergeBehind": {
+    "placeholders": {
+      "base": {
+        "type": "String"
+      }
+    }
+  },
+  "pullRequestMergeUnknown": "GitHub 还在计算",
+  "pullRequestOpenOnGitHub": "在 GitHub 打开",
+  "pullRequestOpenFailed": "没能打开浏览器",
+  "pullRequestRefresh": "刷新",
+  "pullRequestStale": "暂时连不上 GitHub，下面是上次查到的。",
+  "pullRequestRateLimited": "没登录时 GitHub 对同一网络每小时只给 60 次请求，{time} 后恢复。登录后每小时 5000 次。",
+  "@pullRequestRateLimited": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "pullRequestSignInNeeded": "{repo} 可能是私有仓库，登录 GitHub 后才能看到它的 PR 和检查。",
+  "@pullRequestSignInNeeded": {
+    "placeholders": {
+      "repo": {
+        "type": "String"
+      }
+    }
+  },
+  "pullRequestNoAccess": "GitHub 账号 @{login} 看不到 {repo}。组织的仓库可能要先在 GitHub 上批准这个应用，或者换一个有权限的账号。",
+  "@pullRequestNoAccess": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      }
+    }
+  },
+  "pullRequestSignIn": "登录 GitHub",
+  "pullRequestSwitchAccount": "换个账号",
+  "pullRequestSignedIn": "用 GitHub 账号 @{login} 查询",
+  "@pullRequestSignedIn": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "pullRequestAnonymous": "没登录 GitHub：只能看公开仓库，GitHub 对同一网络每小时只给 60 次请求",
+  "pullRequestSignOut": "退出",
+  "pullRequestSignInTitle": "登录 GitHub 查看 PR",
+  "pullRequestSignInLead": "登录后能看私有仓库的 PR 和 CI。GitHub 的 repo 权限也包括写入，App 只用它读 PR、检查和评审；令牌只存在这台设备上，只发给 api.github.com。不用了可以在 GitHub 的「Settings › Applications」里撤销。",
   "readListUpdating": "更新中 · 上次结果",
   "readListOffline": "离线 · 上次结果",
   "readListFailed": "未更新 · 上次结果",
@@ -12300,6 +12460,30 @@
   "shellPanelHost": "主机",
   "shellPanelOpenFull": "打开完整页面",
   "shellPanelNoPlugins": "这段对话还没有插件面板",
+  "shellPanelTokensUsed": "已用 {tokens} tokens",
+  "@shellPanelTokensUsed": {
+    "placeholders": {
+      "tokens": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPanelMore": "还有 {count} 个",
+  "@shellPanelMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellPanelTodosLeft": "还有 {count} 项待办",
+  "@shellPanelTodosLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "shellQuickPanel": "快捷入口",
   "shellQuickPanelHint": "在「{path}」里调整",
   "@shellQuickPanelHint": {

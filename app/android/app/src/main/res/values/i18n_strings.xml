@@ -135,6 +135,8 @@
     <string name="pet_wheel_settings">Settings</string>
     <!-- Her menu while she stays out of the app (她一直在) -->
     <string name="pet_companion_talk">Talk with her</string>
+    <string name="pet_companion_hint">Say something to her</string>
+    <string name="pet_companion_typing">She’s typing</string>
     <string name="pet_companion_room">Open her room</string>
     <string name="pet_companion_unwatch">Stop watching the screen</string>
     <string name="pet_companion_tuck">Tuck her to the edge</string>

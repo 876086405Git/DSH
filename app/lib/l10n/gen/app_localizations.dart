@@ -6986,6 +6986,12 @@ abstract class L10n {
   /// **'后台任务消息'**
   String get chatBackgroundTaskMessage;
 
+  /// No description provided for @chatHeaderJobs.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个后台任务'**
+  String chatHeaderJobs(int count);
+
   /// No description provided for @chatDeclineQuestion.
   ///
   /// In zh, this message translates to:
@@ -9655,6 +9661,60 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'加载更早的记录'**
   String get companionLogOlder;
+
+  /// No description provided for @companionLogSteps.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 步'**
+  String companionLogSteps(int count);
+
+  /// No description provided for @companionLogFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get companionLogFilterAll;
+
+  /// No description provided for @companionLogFilterMedia.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片和文件'**
+  String get companionLogFilterMedia;
+
+  /// No description provided for @companionLogFilterScreen.
+  ///
+  /// In zh, this message translates to:
+  /// **'她看屏说的'**
+  String get companionLogFilterScreen;
+
+  /// No description provided for @companionLogSearch.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索聊天记录'**
+  String get companionLogSearch;
+
+  /// No description provided for @companionLogNoMatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有找到相关的记录。'**
+  String get companionLogNoMatch;
+
+  /// No description provided for @companionLogScreenTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'看屏'**
+  String get companionLogScreenTag;
+
+  /// No description provided for @companionLogExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开聊天记录'**
+  String get companionLogExpand;
+
+  /// No description provided for @companionLogCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'回到小屋'**
+  String get companionLogCollapse;
 
   /// No description provided for @companionMenuHistory.
   ///
@@ -19686,6 +19746,18 @@ abstract class L10n {
   /// **'子代理'**
   String get hubTabSubagents;
 
+  /// No description provided for @hubTabJobs.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台'**
+  String get hubTabJobs;
+
+  /// No description provided for @hubSessionJobs.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台任务'**
+  String get hubSessionJobs;
+
   /// No description provided for @hubPlugins.
   ///
   /// In zh, this message translates to:
@@ -22247,6 +22319,30 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'接回 DeepSeek 的对话也在这里 · 不用安装'**
   String get localEnvTavernDetail;
+
+  /// No description provided for @marketDisclaimerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件市场风险提示与免责声明'**
+  String get marketDisclaimerTitle;
+
+  /// No description provided for @marketDisclaimerBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'第三方插件由各自的开发者提交和维护。收录、上架或通过自动检查不代表 DSH Go 官方推荐，也不保证插件的安全性、隐私保护或兼容性。插件内的外部链接、推广及付费服务不是 DSH Go 官方服务。\n\n插件可能联网、加载远程内容，或在其运行权限范围内读取、修改或传输数据。安装或更新前，请核对开发者、插件来源、所需权限和隐私说明。不要向不可信的插件提供密码、API 密钥或其他敏感信息，也不要通过不明链接登录或付款。\n\n第三方开发者依法对其插件及服务承担相应责任。本声明不限制用户依法享有的权利，也不免除 DSH Go 依法应承担的责任。发现异常时，请停用插件并通过项目反馈渠道提交插件名称、版本和问题描述。请勿附带密钥或未脱敏的日志。'**
+  String get marketDisclaimerBody;
+
+  /// No description provided for @marketDisclaimerLeave.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂不进入'**
+  String get marketDisclaimerLeave;
+
+  /// No description provided for @marketDisclaimerAccept.
+  ///
+  /// In zh, this message translates to:
+  /// **'我已阅读，进入市场'**
+  String get marketDisclaimerAccept;
 
   /// No description provided for @marketSectionOfficial.
   ///
@@ -31572,6 +31668,288 @@ abstract class L10n {
   /// **'第 {index} 张'**
   String plugViewGalleryPicture(int index);
 
+  /// No description provided for @pullRequestRowTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'PR'**
+  String get pullRequestRowTitle;
+
+  /// No description provided for @pullRequestDraft.
+  ///
+  /// In zh, this message translates to:
+  /// **'草稿'**
+  String get pullRequestDraft;
+
+  /// No description provided for @pullRequestMerged.
+  ///
+  /// In zh, this message translates to:
+  /// **'已合并'**
+  String get pullRequestMerged;
+
+  /// No description provided for @pullRequestClosed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭'**
+  String get pullRequestClosed;
+
+  /// No description provided for @pullRequestChecksShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'CI {passed}/{total}'**
+  String pullRequestChecksShort(int passed, int total);
+
+  /// No description provided for @pullRequestConflicts.
+  ///
+  /// In zh, this message translates to:
+  /// **'有冲突'**
+  String get pullRequestConflicts;
+
+  /// No description provided for @pullRequestChangesRequested.
+  ///
+  /// In zh, this message translates to:
+  /// **'要求修改'**
+  String get pullRequestChangesRequested;
+
+  /// No description provided for @pullRequestApproved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已批准'**
+  String get pullRequestApproved;
+
+  /// No description provided for @pullRequestReviewRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'待审'**
+  String get pullRequestReviewRequired;
+
+  /// No description provided for @pullRequestSignInValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录后可看'**
+  String get pullRequestSignInValue;
+
+  /// No description provided for @pullRequestNoAccessValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'看不到仓库'**
+  String get pullRequestNoAccessValue;
+
+  /// No description provided for @pullRequestRateLimitedValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 限流'**
+  String get pullRequestRateLimitedValue;
+
+  /// No description provided for @pullRequestCiFailing.
+  ///
+  /// In zh, this message translates to:
+  /// **'有检查失败'**
+  String get pullRequestCiFailing;
+
+  /// No description provided for @pullRequestCiRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查进行中'**
+  String get pullRequestCiRunning;
+
+  /// No description provided for @pullRequestCiPassing.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查全部通过'**
+  String get pullRequestCiPassing;
+
+  /// No description provided for @pullRequestCiCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'有检查被取消'**
+  String get pullRequestCiCancelled;
+
+  /// No description provided for @pullRequestChecks.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查'**
+  String get pullRequestChecks;
+
+  /// No description provided for @pullRequestChecksFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项失败'**
+  String pullRequestChecksFailed(int count);
+
+  /// No description provided for @pullRequestChecksRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项进行中'**
+  String pullRequestChecksRunning(int count);
+
+  /// No description provided for @pullRequestChecksPassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项通过'**
+  String pullRequestChecksPassed(int count);
+
+  /// No description provided for @pullRequestChecksCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项取消'**
+  String pullRequestChecksCancelled(int count);
+
+  /// No description provided for @pullRequestChecksSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项跳过'**
+  String pullRequestChecksSkipped(int count);
+
+  /// No description provided for @pullRequestChecksNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个提交没有检查'**
+  String get pullRequestChecksNone;
+
+  /// No description provided for @pullRequestChecksTruncated.
+  ///
+  /// In zh, this message translates to:
+  /// **'只列出了前 100 项'**
+  String get pullRequestChecksTruncated;
+
+  /// No description provided for @pullRequestReview.
+  ///
+  /// In zh, this message translates to:
+  /// **'评审'**
+  String get pullRequestReview;
+
+  /// No description provided for @pullRequestReviewNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有人评审'**
+  String get pullRequestReviewNone;
+
+  /// No description provided for @pullRequestReviewWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待评审'**
+  String get pullRequestReviewWaiting;
+
+  /// No description provided for @pullRequestMerge.
+  ///
+  /// In zh, this message translates to:
+  /// **'能否合并'**
+  String get pullRequestMerge;
+
+  /// No description provided for @pullRequestMergeReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'可以合并'**
+  String get pullRequestMergeReady;
+
+  /// No description provided for @pullRequestMergeConflicts.
+  ///
+  /// In zh, this message translates to:
+  /// **'有冲突，要先解决'**
+  String get pullRequestMergeConflicts;
+
+  /// No description provided for @pullRequestMergeBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'被分支保护拦着'**
+  String get pullRequestMergeBlocked;
+
+  /// No description provided for @pullRequestMergeBehind.
+  ///
+  /// In zh, this message translates to:
+  /// **'落后于 {base}'**
+  String pullRequestMergeBehind(String base);
+
+  /// No description provided for @pullRequestMergeUnknown.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 还在计算'**
+  String get pullRequestMergeUnknown;
+
+  /// No description provided for @pullRequestOpenOnGitHub.
+  ///
+  /// In zh, this message translates to:
+  /// **'在 GitHub 打开'**
+  String get pullRequestOpenOnGitHub;
+
+  /// No description provided for @pullRequestOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能打开浏览器'**
+  String get pullRequestOpenFailed;
+
+  /// No description provided for @pullRequestRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get pullRequestRefresh;
+
+  /// No description provided for @pullRequestStale.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时连不上 GitHub，下面是上次查到的。'**
+  String get pullRequestStale;
+
+  /// No description provided for @pullRequestRateLimited.
+  ///
+  /// In zh, this message translates to:
+  /// **'没登录时 GitHub 对同一网络每小时只给 60 次请求，{time} 后恢复。登录后每小时 5000 次。'**
+  String pullRequestRateLimited(String time);
+
+  /// No description provided for @pullRequestSignInNeeded.
+  ///
+  /// In zh, this message translates to:
+  /// **'{repo} 可能是私有仓库，登录 GitHub 后才能看到它的 PR 和检查。'**
+  String pullRequestSignInNeeded(String repo);
+
+  /// No description provided for @pullRequestNoAccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 账号 @{login} 看不到 {repo}。组织的仓库可能要先在 GitHub 上批准这个应用，或者换一个有权限的账号。'**
+  String pullRequestNoAccess(String login, String repo);
+
+  /// No description provided for @pullRequestSignIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录 GitHub'**
+  String get pullRequestSignIn;
+
+  /// No description provided for @pullRequestSwitchAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'换个账号'**
+  String get pullRequestSwitchAccount;
+
+  /// No description provided for @pullRequestSignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'用 GitHub 账号 @{login} 查询'**
+  String pullRequestSignedIn(String login);
+
+  /// No description provided for @pullRequestAnonymous.
+  ///
+  /// In zh, this message translates to:
+  /// **'没登录 GitHub：只能看公开仓库，GitHub 对同一网络每小时只给 60 次请求'**
+  String get pullRequestAnonymous;
+
+  /// No description provided for @pullRequestSignOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出'**
+  String get pullRequestSignOut;
+
+  /// No description provided for @pullRequestSignInTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录 GitHub 查看 PR'**
+  String get pullRequestSignInTitle;
+
+  /// No description provided for @pullRequestSignInLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录后能看私有仓库的 PR 和 CI。GitHub 的 repo 权限也包括写入，App 只用它读 PR、检查和评审；令牌只存在这台设备上，只发给 api.github.com。不用了可以在 GitHub 的「Settings › Applications」里撤销。'**
+  String get pullRequestSignInLead;
+
   /// No description provided for @readListUpdating.
   ///
   /// In zh, this message translates to:
@@ -37895,6 +38273,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'这段对话还没有插件面板'**
   String get shellPanelNoPlugins;
+
+  /// No description provided for @shellPanelTokensUsed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已用 {tokens} tokens'**
+  String shellPanelTokensUsed(String tokens);
+
+  /// No description provided for @shellPanelMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'还有 {count} 个'**
+  String shellPanelMore(int count);
+
+  /// No description provided for @shellPanelTodosLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'还有 {count} 项待办'**
+  String shellPanelTodosLeft(int count);
 
   /// No description provided for @shellQuickPanel.
   ///

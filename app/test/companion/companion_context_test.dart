@@ -35,6 +35,12 @@ void main() {
     final long = companionScreenNote('话' * 400, app: 'example.app');
     expect(long.runes, hasLength(160));
     expect(long, endsWith('…」'));
+    // Where she said it gives way before any of her words do.
+    final words = '话' * 140;
+    expect(
+      companionScreenNote(words, app: 'com.example.a.long.package.name', scene: 'reading'),
+      '你看着对方的屏幕主动说了：「$words」',
+    );
     for (final detail in [note, long]) {
       expect(CompanionContextEvent(id: 's', kind: 'screen', at: now, detail: detail).toJson()['detail'], detail);
     }

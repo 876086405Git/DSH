@@ -1449,6 +1449,56 @@
 
   const camera = { zoom: 1.2, x: 0, y: 0 };
 
+  // Where the app has put her (`place`): the whole room; the top of the screen
+  // over the half log; her head and shoulders in the full log's little window.
+  // A scale and a shift after the camera, in clip space, eased so she glides
+  // there. The person's pinch is the room's alone.
+  const placed = { s: 1, x: 0, y: 0 };
+  let placeTarget = { s: 1, x: 0, y: 0 };
+  let placeMode = 'room';
+  let placeArgs = null;
+
+  const placing = () =>
+    Math.abs(placeTarget.s - placed.s) > 0.001 ||
+    Math.abs(placeTarget.x - placed.x) > 0.001 ||
+    Math.abs(placeTarget.y - placed.y) > 0.001;
+
+  function placeTargetFor() {
+    if (placeMode === 'top') {
+      const share = clamp(Number(placeArgs?.share) || 0.45, 0.2, 1);
+      return { s: share, x: 0, y: 1 - share };
+    }
+    if (placeMode !== 'portrait' || !model) return { s: 1, x: 0, y: 0 };
+    // Her head and shoulders: the top of her drawn extent (the default zones put
+    // head and face in the top 30%), framed a little wider than the window.
+    const { core, matrix } = model;
+    let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+    for (let i = 0; i < core.getDrawableCount(); i++) {
+      if (core.getDrawableOpacity(i) <= 0 || !core.getDrawableDynamicFlagIsVisible(i)) continue;
+      const vertices = core.getDrawableVertices(i);
+      for (let j = 0; j < vertices.length; j += 2) {
+        const x = matrix.transformX(vertices[j]);
+        const y = matrix.transformY(vertices[j + 1]);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        bottom = Math.min(bottom, y);
+        top = Math.max(top, y);
+      }
+    }
+    const rect = canvas.getBoundingClientRect();
+    const height = top - bottom;
+    const radius = Number(placeArgs?.r);
+    if (!(height > 0) || !(radius > 0) || !(rect.width > 0) || !(rect.height > 0)) return { s: 1, x: 0, y: 0 };
+    const aspect = canvas.height / (canvas.width || 1);
+    const head = 0.34 * height;
+    const hx = ((left + right) / 2 - camera.x) * camera.zoom * aspect;
+    const hy = (top - head / 2 - camera.y) * camera.zoom;
+    const s = clamp(((radius / rect.height) * 4 * 1.15) / (head * camera.zoom), 0.05, 6);
+    const wx = (Number(placeArgs.cx) / rect.width) * 2 - 1;
+    const wy = 1 - (Number(placeArgs.cy) / rect.height) * 2;
+    return { s, x: wx - s * hx, y: wy - s * hy };
+  }
+
   function modelLift() {
     const float = REDUCED ? 0 : Math.sin(life.time * 0.85) * 0.011;
     return life.hop.x * 0.12 + float - home.rest * 0.025;
@@ -1465,17 +1515,18 @@
     const hopY = modelLift();
     const lean = modelShift();
     const m = new Fw.CubismMatrix44();
-    const sx = camera.zoom * aspect;
-    const sy = camera.zoom;
-    m.setMatrix(new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, (lean - camera.x) * sx, -camera.y * sy + hopY, 0, 1]));
+    const { s, x: px, y: py } = placed;
+    const sx = camera.zoom * aspect * s;
+    const sy = camera.zoom * s;
+    m.setMatrix(new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, (lean - camera.x) * sx + px, -camera.y * sy + hopY * s + py, 0, 1]));
     return m;
   }
 
   /** Client coordinates → model-matrix space. */
   function toModel(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const cx = ((clientX - rect.left) / rect.width) * 2 - 1;
-    const cy = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const cx = (((clientX - rect.left) / rect.width) * 2 - 1 - placed.x) / placed.s;
+    const cy = (1 - ((clientY - rect.top) / rect.height) * 2 - placed.y) / placed.s;
     const aspect = canvas.height / canvas.width;
     return {
       x: cx / (camera.zoom * aspect) + camera.x - modelShift(),
@@ -1487,8 +1538,8 @@
   function toScreen(x, y) {
     const rect = canvas.getBoundingClientRect();
     const aspect = canvas.height / (canvas.width || 1);
-    const cx = (x - camera.x + modelShift()) * camera.zoom * aspect;
-    const cy = (y - camera.y) * camera.zoom + modelLift();
+    const cx = (x - camera.x + modelShift()) * camera.zoom * aspect * placed.s + placed.x;
+    const cy = ((y - camera.y) * camera.zoom + modelLift()) * placed.s + placed.y;
     return [((cx + 1) / 2) * rect.width, ((1 - cy) / 2) * rect.height];
   }
 
@@ -1637,6 +1688,7 @@
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     touched();
     if (pointers.size === 2) {
+      if (placeMode !== 'room') return;
       const info = pinchInfo();
       camera.zoom = clamp(gesture.zoom * (info.distance / (gesture.pinch || 1)), 0.55, 3.2);
       const rect = canvas.getBoundingClientRect();
@@ -1681,8 +1733,10 @@
     // A pinch let go: this is where she stays, next visit too.
     if (gesture.pinching && pointers.size < 2) {
       gesture.pinching = false;
-      roomView = { zoom: camera.zoom, x: camera.x, y: camera.y };
-      post({ type: 'view', ...roomView });
+      if (placeMode === 'room') {
+        roomView = { zoom: camera.zoom, x: camera.x, y: camera.y };
+        post({ type: 'view', ...roomView });
+      }
     }
     if (!press || press.id !== e.pointerId) return;
     const quick = e.type === 'pointerup' && e.timeStamp - press.at < 420 && press.travel < 14;
@@ -1791,6 +1845,11 @@
       adapter = await loadAdapter();
       model.adapt(character, adapter);
       applyCharacter();
+      // Its framing may have moved the camera her window was worked out for.
+      if (placeMode !== 'room') {
+        placeTarget = placeTargetFor();
+        if (REDUCED) Object.assign(placed, placeTarget);
+      }
       post({ type: 'adapted', probe: probeReport() });
     },
     // Her invitation (shown in Flutter): a look at the cushion, bubbles from it
@@ -1803,6 +1862,16 @@
     prop: ({ name }) => showProp(name),
     covered: ({ on }) => {
       covered = on === true;
+    },
+    // Where her log leaves room for her: 'room' (all of it), 'top' (`share` of
+    // the screen from the top) or 'portrait' (a window at `cx`, `cy`, radius `r`,
+    // in CSS pixels of the stage).
+    place: (args) => {
+      placeMode = args.mode === 'top' || args.mode === 'portrait' ? args.mode : 'room';
+      placeArgs = args;
+      placeTarget = placeTargetFor();
+      if (REDUCED) Object.assign(placed, placeTarget);
+      touched();
     },
     pause: () => {
       nativePaused = true;
@@ -1862,6 +1931,11 @@
     canvas.width = width;
     canvas.height = height;
     model?.setRenderTargetSize(width, height);
+    // Her window was framed for the old shape.
+    if (placeMode === 'portrait') {
+      placeTarget = placeTargetFor();
+      if (REDUCED) Object.assign(placed, placeTarget);
+    }
   }
 
   function drawCharacter(view) {
@@ -1934,6 +2008,7 @@
       model?.moving ||
       life.patting ||
       home.show !== null ||
+      placing() ||
       scene.busy();
     const target = life.sleep > 0.9 || covered ? 12 : busy ? 60 : 30;
     if (ts - last < 1000 / target - 2) return;
@@ -1945,6 +2020,12 @@
     last = ts;
     life.hop.step(0, dt);
     resize();
+    if (placing()) {
+      const k = 1 - Math.exp(-dt * 9);
+      placed.s += (placeTarget.s - placed.s) * k;
+      placed.x += (placeTarget.x - placed.x) * k;
+      placed.y += (placeTarget.y - placed.y) * k;
+    }
     model.tick(dt, animate);
     drawCharacter(projection());
     moodMarks(ts);

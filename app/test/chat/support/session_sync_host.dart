@@ -128,6 +128,10 @@ class SyncHarness {
         'value': {'records': <Object?>[], 'hasMore': false},
       };
       host.onOpen = (socket, id, endpoint, payload) {
+        // The header watches the conversation's background jobs. Held unanswered, like
+        // the 'hold' follow: these tests close links on purpose, and a reply could
+        // land on a closed socket.
+        if (endpoint == 'job/list') return;
         if (endpoint != 'session/follow') throw StateError('Unexpected stream $endpoint');
         h.follows.add((socket: socket, id: id));
         switch (h.followMode) {

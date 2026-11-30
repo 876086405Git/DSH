@@ -11,7 +11,7 @@ The page is grouped: current chat, automations, plugins, community and sharing, 
 
 These need an open conversation; without one the page says **No chat open**:
 
-- Chat details: trajectory, changes, files, progress, context and subagents in one page.
+- Chat details: trajectory, changes, files, progress, context, subagents and background jobs in one page.
 - Produced files: what this conversation delivered, with preview, share and save.
 - Files: files in this conversation's workspace, see [Files and workspaces](17-workspaces.md).
 - Terminal: the workspace terminal, see [Terminal](16-terminal.md).

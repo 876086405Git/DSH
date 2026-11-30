@@ -32,6 +32,8 @@
   "hubTabProgress": "进度",
   "hubTabContext": "上下文",
   "hubTabSubagents": "子代理",
+  "hubTabJobs": "后台",
+  "hubSessionJobs": "后台任务",
   "hubPlugins": "插件",
   "hubSettingsFullAccessTitle": "开启完全权限？",
   "hubSettingsFullAccessBody": "AI 执行命令、改动文件前不再问你。",

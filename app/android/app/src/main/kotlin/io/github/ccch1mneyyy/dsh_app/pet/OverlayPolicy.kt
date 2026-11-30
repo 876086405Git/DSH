@@ -239,8 +239,17 @@ data class PetPush(
         private const val MAX_BUBBLE_MS = 60_000L
 
         /** Trimmed, whitespace folded, cut to [max] code points with an ellipsis; blank → null. */
-        fun clean(s: String?, max: Int): String? {
-            val t = s?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() } ?: return null
+        fun clean(s: String?, max: Int): String? = cut(s?.trim()?.replace(Regex("\\s+"), " "), max)
+
+        /** As [clean], but a chat message keeps its line breaks (at most one blank line between). */
+        fun cleanLines(s: String?, max: Int): String? = cut(
+            s?.replace(Regex("\\r\\n?"), "\n")?.replace(Regex("[ \\t\\x0B\\f]*\\n[ \\t\\x0B\\f]*"), "\n")
+                ?.replace(Regex("\\n{3,}"), "\n\n")?.replace(Regex("[ \\t\\x0B\\f]+"), " ")?.trim(),
+            max,
+        )
+
+        private fun cut(t: String?, max: Int): String? {
+            if (t.isNullOrEmpty()) return null
             if (t.codePointCount(0, t.length) <= max) return t
             return t.substring(0, t.offsetByCodePoints(0, max - 1)) + "…"
         }

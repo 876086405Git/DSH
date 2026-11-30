@@ -2,9 +2,13 @@ package io.github.ccch1mneyyy.dsh_app.pet
 
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.Editable
@@ -15,19 +19,27 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Where 问一句 sends, as Dart answers `askTarget` (docs/design/pets.md §2.7): the conversation the
  * pet stands for when it has one and it is idle ([current]), else a new chat on the host in use
  * ([fresh]); [problem] when nothing can be sent there (the engine is off, no host); whether the
- * offline voice model can take a recording ([voice]); for the resident companion, the light
- * session's last few messages, oldest first ([recent]).
+ * offline voice model can take a recording ([voice]); for the resident companion, her
+ * conversation's latest messages (the copy on this phone, her screen lines in it), oldest
+ * first ([recent]).
  */
 data class AskTarget(
     val current: AskChat?,
@@ -54,8 +66,8 @@ data class AskTarget(
         const val VOICE_MISSING = "missing"
         const val VOICE_OFF = "off"
         private const val MAX_LINE = 40
-        private const val MAX_RECENT = 3
-        private const val MAX_RECENT_TEXT = 300
+        private const val MAX_RECENT = 40
+        const val MAX_RECENT_TEXT = 4_000
 
         fun fromMap(raw: Any?): AskTarget? {
             val m = raw as? Map<*, *> ?: return null
@@ -77,7 +89,7 @@ data class AskTarget(
                     val row = r as? Map<*, *> ?: return@mapNotNull null
                     val role = row["role"] as? String
                     if (role != "user" && role != "assistant") return@mapNotNull null
-                    AskLine(role == "user", PetPush.clean(row["text"] as? String, MAX_RECENT_TEXT) ?: return@mapNotNull null)
+                    AskLine(role == "user", PetPush.cleanLines(row["text"] as? String, MAX_RECENT_TEXT) ?: return@mapNotNull null)
                 }.takeLast(MAX_RECENT),
             )
         }
@@ -111,9 +123,20 @@ object AskPlace {
  * 问一句's input bar (docs/design/pets.md §2.7): the target in one line with a 「新对话」 switch, the
  * text, hold-to-talk and send, a status line for what can't be done. A window of its own that
  * takes focus while it is open, so the keyboard comes; a touch outside or back closes it.
+ *
+ * For the resident [companion] it is her chat: her name and 去小屋 on top, her conversation over
+ * the input (hers on the left, the person's on the right, newest at the bottom, scrolled back for
+ * more). It stays open after a send: the person's words go in at once, then her reply as she
+ * says it ([herLine]).
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-internal class AskBarView(context: Context, private val listener: Listener) : LinearLayout(context) {
+internal class AskBarView(
+    context: Context,
+    private val listener: Listener,
+    private val companion: Boolean = false,
+    /** Whether things may move: the typing dots, a new line coming in. */
+    private val motion: Boolean = true,
+) : LinearLayout(context) {
     interface Listener {
         fun onSend(text: String)
         fun onSwitch()
@@ -125,25 +148,43 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
 
         /** The keyboard covers this much of the bar's bottom, px, and whether it is up at all. */
         fun onIme(overlap: Int, visible: Boolean)
+
+        /** 去小屋, on her chat. */
+        fun onOpenRoom()
     }
 
     private val palette = OverlayPalette.of(context)
+    private val card = BubbleBackground(
+        palette,
+        radius = context.dp(22f).toFloat(),
+        tailW = 0f,
+        tailH = 0f,
+        strokeW = context.dp(1f).coerceAtLeast(1).toFloat(),
+        shade = context.dp(SHADE_DP).toFloat(),
+    ).apply { tail = null }
+
+    /** The room round the card for its shadow, on every side: the window is this much larger. */
+    val shadePx: Int get() = card.shade.toInt()
+
     private val target = TextView(context).apply {
-        textSize = 12f
-        setTextColor(palette.muted)
+        if (companion) {
+            textSize = 15f
+            setTextColor(palette.ink)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        } else {
+            textSize = 12f
+            setTextColor(palette.muted)
+        }
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
-    private val switch = TextView(context).apply {
-        text = AppStrings.get(context, R.string.pet_new_chat)
-        textSize = 12f
-        gravity = Gravity.CENTER
-        minHeight = context.dp(28f)
-        setPadding(context.dp(10f), 0, context.dp(10f), 0)
-        isClickable = true
-        isFocusable = false
+    private val switch = pill(AppStrings.get(context, R.string.pet_new_chat)) { listener.onSwitch() }.apply {
         visibility = GONE
-        setOnClickListener { listener.onSwitch() }
+    }
+    private val room = pill(AppStrings.get(context, R.string.pet_wheel_room)) { listener.onOpenRoom() }.apply {
+        visibility = if (companion) VISIBLE else GONE
+        setTextColor(palette.onTonal)
+        background = GradientDrawable().apply { cornerRadius = context.dp(14f).toFloat(); setColor(palette.tonal) }
     }
     val input: EditText = object : EditText(context) {
         // Back with the keyboard up closes the bar at once, as phone control's input does.
@@ -158,9 +199,10 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
         textSize = 15f
         setTextColor(palette.ink)
         setHintTextColor(palette.muted)
-        hint = AppStrings.get(context, R.string.pet_ask_hint)
-        background = GradientDrawable().apply { cornerRadius = context.dp(14f).toFloat(); setColor(palette.pressed) }
-        setPadding(context.dp(12f), context.dp(9f), context.dp(12f), context.dp(9f))
+        hint = AppStrings.get(context, if (companion) R.string.pet_companion_hint else R.string.pet_ask_hint)
+        background = GradientDrawable().apply { cornerRadius = context.dp(20f).toFloat(); setColor(palette.field) }
+        minHeight = context.dp(40f)
+        setPadding(context.dp(14f), context.dp(9f), context.dp(14f), context.dp(9f))
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         maxLines = 4
@@ -184,35 +226,52 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
         visibility = GONE
     }
 
-    /** The resident companion's last few messages, between her name and the input. */
-    private val history = LinearLayout(context).apply {
-        orientation = VERTICAL
+    /** Her conversation, newest at the bottom: her chat only. */
+    private val log = LinearLayout(context).apply { orientation = VERTICAL }
+    private val scroll = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(logCap(), MeasureSpec.AT_MOST))
+    }.apply {
+        isFocusable = false
+        isVerticalScrollBarEnabled = false
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(context.dp(18f))
+        overScrollMode = OVER_SCROLL_NEVER
         visibility = GONE
+        addView(log, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
     }
+
+    /** Her lines still coming in, by the id Dart gave them: a growing reply changes in place. */
+    private val live = HashMap<String, TextView>()
+    private var lastFromUser: Boolean? = null
+    private var typing: View? = null
+    private var beforeTyping: Boolean? = null
+    private val typingTimeout = Runnable { setTyping(false) }
+
+    /** At the newest line: what comes in keeps it in view. Scrolled back, the place is kept. */
+    private var followEnd = true
     private var blocked = false
     private var busy = false
     private var listening = false
 
     init {
         orientation = VERTICAL
-        val pad = context.dp(12f)
-        setPadding(pad, context.dp(10f), pad, pad)
-        background = GradientDrawable().apply {
-            cornerRadius = context.dp(18f).toFloat()
-            setColor(palette.fill)
-            setStroke(context.dp(1f).coerceAtLeast(1), palette.stroke)
-        }
+        val s = shadePx
+        val pad = context.dp(14f)
+        setPadding(s + pad, s + context.dp(if (companion) 12f else 10f), s + pad, s + pad)
+        background = card
         val head = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(target, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         head.addView(switch, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(8f) })
-        addView(head, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(28f)))
-        addView(history, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(2f) })
+        head.addView(room, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(8f) })
+        addView(head, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(if (companion) 32f else 28f)))
+        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(8f) })
         val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.BOTTOM }
         row.addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         val size = context.dp(40f)
         row.addView(mic, LayoutParams(size, size).apply { marginStart = context.dp(8f) })
         row.addView(sendKey, LayoutParams(size, size).apply { marginStart = context.dp(8f) })
-        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(6f) })
+        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(if (companion) 10f else 6f) })
         addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(6f) })
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -240,6 +299,10 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
             }
             true
         }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> followEnd = !scroll.canScrollVertically(1) }
+        val keepEnd = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (followEnd) scroll.scrollTo(0, log.height) }
+        log.addOnLayoutChangeListener(keepEnd)
+        scroll.addOnLayoutChangeListener(keepEnd)
         if (Build.VERSION.SDK_INT >= 30) {
             setOnApplyWindowInsetsListener { _, insets ->
                 listener.onIme(insets.getInsets(WindowInsets.Type.ime()).bottom, insets.isVisible(WindowInsets.Type.ime()))
@@ -248,6 +311,35 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
         }
         setSwitch(on = false, shown = false)
         refreshKeys()
+    }
+
+    /** Her conversation is at most this tall, and within [logLimit]. */
+    private fun logCap(): Int =
+        minOf(context.dp(320f), (resources.displayMetrics.heightPixels * 0.32f).toInt(), logLimit ?: Int.MAX_VALUE)
+
+    /**
+     * How tall her conversation may be while the keyboard leaves only so much room above it: it
+     * gives way so the input stays in view. Null once the keyboard is down.
+     */
+    var logLimit: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            scroll.requestLayout()
+        }
+
+    /** Her conversation's height as laid out. */
+    val logHeight: Int get() = if (scroll.visibility == GONE) 0 else scroll.height
+
+    private fun pill(label: String, onTap: () -> Unit) = TextView(context).apply {
+        text = label
+        textSize = 12f
+        gravity = Gravity.CENTER
+        minHeight = context.dp(28f)
+        setPadding(context.dp(12f), 0, context.dp(12f), 0)
+        isClickable = true
+        isFocusable = false
+        setOnClickListener { onTap() }
     }
 
     private fun key(icon: Int, label: String) = ImageView(context).apply {
@@ -265,28 +357,123 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
     }
 
     /**
-     * [lines] above the input: hers at the start in ink, the person's at the end and muted, three
-     * lines each at most. Empty hides the panel; [fade] brings it in briefly.
+     * Her conversation as it is kept, oldest first; [fade] brings it in. Empty hides it. It was
+     * read as the chat opened, so what came here since (what the person sent, her replies as
+     * they came) stays under it; a reply of hers kept just in time goes on as that line.
      */
     fun setRecent(lines: List<AskTarget.AskLine>, fade: Boolean) {
-        history.removeAllViews()
-        history.visibility = if (lines.isEmpty()) GONE else VISIBLE
-        val indent = context.dp(28f)
-        lines.forEachIndexed { i, line ->
-            val row = TextView(context).apply {
-                text = line.text
-                textSize = 13f
-                setTextColor(if (line.user) palette.muted else palette.ink)
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = if (line.user) Gravity.END else Gravity.START
-                setPaddingRelative(if (line.user) indent else 0, 0, if (line.user) 0 else indent, 0)
-            }
-            history.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { if (i > 0) topMargin = context.dp(6f) })
+        val waiting = typing != null
+        setTyping(false)
+        val keys = live.entries.associate { (key, view) -> view to key }
+        val since = (0 until log.childCount).mapNotNull { log.getChildAt(it) as? TextView }
+            .map { Triple(it.tag == true, keys[it], it.text.toString()) }
+        log.removeAllViews()
+        live.clear()
+        lastFromUser = null
+        val hers = ArrayList<Pair<String, TextView>>()
+        for (line in lines) add(line.user, line.text, animate = false).also { if (!line.user) hers += line.text to it }
+        for ((user, key, text) in since) {
+            // Its ids are the overlay's, not the kept ones: the same words of hers are the same line.
+            val kept = if (user) -1 else hers.indexOfLast { it.first == text }
+            val view = if (kept >= 0) hers.removeAt(kept).second else add(user, text, animate = false)
+            if (key != null) live[key] = view
         }
+        scroll.visibility = if (log.childCount == 0) GONE else VISIBLE
+        if (waiting) setTyping(true)
+        followEnd = true
         if (fade && lines.isNotEmpty()) {
-            history.alpha = 0f
-            history.animate().alpha(1f).setDuration(150).start()
+            scroll.alpha = 0f
+            scroll.animate().alpha(1f).setDuration(160).start()
+        }
+    }
+
+    /** Her words for [key] (one reply, as it grows): changed in place when already shown, else a new line. */
+    fun herLine(key: String, text: String) {
+        val shown = live[key]
+        if (shown != null) {
+            if (shown.text.toString() != text) shown.text = text
+            return
+        }
+        setTyping(false)
+        live[key] = add(user = false, text = text, animate = motion)
+    }
+
+    fun hasLine(key: String) = key in live
+
+    /** What the person just sent, at once (scrolled to, wherever they were reading); she is about to answer. */
+    fun userLine(text: String) {
+        setTyping(false)
+        add(user = true, text = text, animate = motion)
+        followEnd = true
+        setTyping(true)
+    }
+
+    /**
+     * Three dots in her place while she thinks. Her first words take their place; a turn that
+     * never answers here (it failed, see the notification) takes them away after [TYPING_MS].
+     */
+    private fun setTyping(on: Boolean) {
+        removeCallbacks(typingTimeout)
+        typing?.let {
+            log.removeView(it)
+            typing = null
+            lastFromUser = beforeTyping
+            if (log.childCount == 0) scroll.visibility = GONE
+        }
+        if (!on) return
+        beforeTyping = lastFromUser
+        val holder = FrameLayout(context).apply {
+            background = shape(user = false)
+            setPadding(context.dp(14f), context.dp(13f), context.dp(14f), context.dp(13f))
+            contentDescription = AppStrings.get(context, R.string.pet_companion_typing)
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            addView(TypingDots(context, palette.muted, motion))
+        }
+        place(holder, user = false, animate = motion)
+        typing = holder
+        postDelayed(typingTimeout, TYPING_MS)
+    }
+
+    private fun add(user: Boolean, text: String, animate: Boolean): TextView {
+        val bubble = TextView(context).apply {
+            this.text = text
+            textSize = 14.5f
+            setLineSpacing(0f, 1.2f)
+            setTextColor(if (user) palette.onTonal else palette.ink)
+            setPadding(context.dp(12f), context.dp(8f), context.dp(12f), context.dp(8f))
+            background = shape(user)
+            tag = user
+        }
+        place(bubble, user, animate)
+        return bubble
+    }
+
+    /** Hers along the start, the person's along the end; the speaker's corner is tighter, as in a messenger. */
+    private fun shape(user: Boolean) = GradientDrawable().apply {
+        val r = context.dp(16f).toFloat()
+        val t = context.dp(5f).toFloat()
+        cornerRadii = if (user) floatArrayOf(r, r, r, r, t, t, r, r) else floatArrayOf(r, r, r, r, r, r, t, t)
+        setColor(if (user) palette.tonal else palette.field)
+    }
+
+    private fun place(v: View, user: Boolean, animate: Boolean) {
+        val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = if (user) Gravity.END else Gravity.START
+            // Close within one speaker's run, apart where the other one starts.
+            topMargin = when (lastFromUser) {
+                null -> 0
+                user -> context.dp(4f)
+                else -> context.dp(10f)
+            }
+            if (user) marginStart = context.dp(44f) else marginEnd = context.dp(44f)
+        }
+        log.addView(v, lp)
+        lastFromUser = user
+        scroll.visibility = VISIBLE
+        if (animate) {
+            v.alpha = 0f
+            v.translationY = context.dp(6f).toFloat()
+            v.animate().alpha(1f).translationY(0f).setDuration(200).setInterpolator(DecelerateInterpolator()).start()
         }
     }
 
@@ -296,7 +483,7 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
         switch.setTextColor(if (on) palette.onTonal else palette.ink)
         switch.background = GradientDrawable().apply {
             cornerRadius = context.dp(14f).toFloat()
-            setColor(if (on) palette.tonal else palette.fill)
+            setColor(if (on) palette.tonal else palette.surfaceTop)
             if (!on) setStroke(context.dp(1f).coerceAtLeast(1), palette.stroke)
         }
     }
@@ -308,12 +495,15 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
         status.visibility = if (text == null) GONE else VISIBLE
     }
 
-    /** [problem]: nothing can be sent now; [sending]: a send is on its way. */
+    /**
+     * [problem]: nothing can be sent now; [sending]: a send is on its way. Her chat keeps its input
+     * (and the keyboard) while a send goes: only the send key waits.
+     */
     fun setState(problem: Boolean = blocked, sending: Boolean = busy, listening: Boolean = this.listening) {
         blocked = problem
         busy = sending
         this.listening = listening
-        input.isEnabled = !sending
+        input.isEnabled = !sending || companion
         refreshKeys()
     }
 
@@ -321,9 +511,9 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
         val can = AskBarView.canSend(input.text?.toString(), blocked, busy, listening)
         sendKey.isEnabled = can
         sendKey.alpha = if (can) 1f else 0.4f
-        sendKey.background = circle(if (can) palette.accent else palette.pressed)
+        sendKey.background = circle(if (can) palette.accent else palette.field)
         sendKey.imageTintList = ColorStateList.valueOf(if (can) palette.onAccent else palette.muted)
-        mic.background = circle(if (listening) palette.accent else palette.pressed)
+        mic.background = circle(if (listening) palette.accent else palette.field)
         mic.imageTintList = ColorStateList.valueOf(if (listening) palette.onAccent else palette.ink)
         mic.isEnabled = !busy
     }
@@ -354,13 +544,22 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+        val s = shadePx
+        // The shadow round the card is this window's, but to the person it is outside the card.
+        val offCard = event.x < s || event.y < s || event.x > width - s || event.y > height - s
+        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE || event.actionMasked == MotionEvent.ACTION_DOWN && offCard) {
             listener.onClose()
             return true
         }
         return super.dispatchTouchEvent(event)
     }
 
+    override fun onDetachedFromWindow() {
+        removeCallbacks(typingTimeout)
+        super.onDetachedFromWindow()
+    }
+
+    /** The window's size at [width] (the card and its shadow). */
     fun measureFor(width: Int): Pair<Int, Int> {
         measure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
@@ -372,8 +571,58 @@ internal class AskBarView(context: Context, private val listener: Listener) : Li
     companion object {
         const val MAX_TEXT = 4_000
 
+        /** The panel's shadow falls this far round it. */
+        const val SHADE_DP = 10f
+
+        /** The typing dots go if no word of hers has come by then. */
+        private const val TYPING_MS = 90_000L
+
         /** Something typed, nothing in the way, nothing on its way, not recording. */
         fun canSend(text: String?, problem: Boolean, sending: Boolean, listening: Boolean): Boolean =
             !text.isNullOrBlank() && !problem && !sending && !listening
+    }
+}
+
+/** Three dots that rise in turn while she is about to answer; held still without motion. */
+@SuppressLint("ViewConstructor")
+private class TypingDots(context: Context, color: Int, private val motion: Boolean) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private val r = context.dp(3f).toFloat()
+    private val step = context.dp(9f).toFloat()
+    private var phase = 0f
+    private var spin: ValueAnimator? = null
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        setMeasuredDimension((2 * step + 2 * r).toInt() + 1, (2 * r).toInt() + 1)
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!motion) return
+        spin = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1_200L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        spin?.cancel()
+        spin = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        for (i in 0..2) {
+            // Each dot's turn is the first part of its cycle, a beat after the one before it.
+            val t = ((phase - i * 0.18f) % 1f + 1f) % 1f
+            val lift = if (!motion) 0.4f else if (t < 0.6f) sin(PI * t / 0.6f).toFloat() else 0f
+            paint.alpha = (255 * (0.35f + 0.65f * lift)).toInt()
+            canvas.drawCircle(r + i * step, height / 2f, r, paint)
+        }
     }
 }

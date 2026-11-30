@@ -310,15 +310,18 @@ class MarkdownBody extends StatefulWidget {
   }
 
   static void _preview(BuildContext context, String sessionId, String path) {
-    Navigator.of(context).push(
-      ArtifactPreviewPage.route(
-        sessionId: sessionId,
-        artifact: Artifact(
-          path: path,
-          origin: ArtifactOrigin.linked,
-          turn: MarkdownImageScope.maybeOf(context)?.turn ?? 0,
-          snapshotImage:
-              MarkdownImageScope.maybeOf(context)?.turn != null && artifactKindOf(path) == ArtifactKind.image,
+    unawaited(
+      openPreview(
+        context,
+        ArtifactPreviewPage(
+          sessionId: sessionId,
+          artifact: Artifact(
+            path: path,
+            origin: ArtifactOrigin.linked,
+            turn: MarkdownImageScope.maybeOf(context)?.turn ?? 0,
+            snapshotImage:
+                MarkdownImageScope.maybeOf(context)?.turn != null && artifactKindOf(path) == ArtifactKind.image,
+          ),
         ),
       ),
     );
@@ -813,7 +816,7 @@ class _MarkdownBodyState extends State<MarkdownBody> {
       markdown = MarkdownReplyScope(reply: false, child: markdown);
     }
     if (widget.reveal) markdown = _RevealStreaming(streaming: widget.streaming, blocks: _blocks, child: markdown);
-    if (widget.selectable) markdown = SelectionArea(child: markdown);
+    if (widget.selectable) markdown = SelectionArea(selectionControls: glassSelectionControls, child: markdown);
     return MarkdownImageFont(
       size: body.fontSize!,
       child: MarkdownGalleryScope(child: markdown),

@@ -195,7 +195,12 @@ class CompanionAlwaysOnOwner {
         'fresh': {'line': _name},
         'recent': [
           for (final row in _resident?.recentMessages ?? const <MemoryRow>[])
-            {'id': row['id'], 'role': row['role'], 'text': row['text']},
+            // As the room's log reads them: her marks out, the page's aside off the person's lines.
+            if ((row['role'] == 'user'
+                    ? companionSaidText(row['text']! as String)
+                    : companionWithoutMarks(row['text']! as String))
+                case final text when text.isNotEmpty)
+              {'id': row['id'], 'role': row['role'], 'text': text},
         ],
         if (!active) 'problem': 'Open the companion room to finish setup.',
       };
