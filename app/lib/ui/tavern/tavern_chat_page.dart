@@ -312,16 +312,13 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// each time, not for every piece that arrives.
   Timer? _canvasBeat;
   bool _canvasMissed = false;
-  int _feltLength = 0;
+  final _texture = StreamTexture();
 
   /// 声音与触感: the reply's beats as they show, felt while this page is in front; a new
   /// paragraph a little firmer than the words.
   void _feelBeat() {
-    final shown = _live.shown;
-    if (_feltLength > 0 && shown.length > _feltLength && (ModalRoute.isCurrentOf(context) ?? true) && Feel.textureDue) {
-      Feel.stream(streamBeatOf(shown, _feltLength));
-    }
-    _feltLength = shown.length;
+    final beat = _texture.next(_live.shown);
+    if (beat != null && (ModalRoute.isCurrentOf(context) ?? true)) Feel.stream(beat);
   }
 
   void _feedCanvasOnBeat() {

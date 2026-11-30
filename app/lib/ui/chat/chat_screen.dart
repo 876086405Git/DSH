@@ -231,6 +231,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   final _input = MentionTextController();
 
+  /// The reply streaming in, as its pieces feel (声音与触感).
+  final _texture = StreamTexture();
+
   /// The composer as plugin controls and ui.json capsules see it.
   late final _nativeHost = _ChatComposerHost(this);
 
@@ -783,7 +786,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       }
     }
 
-    Feel.cue(Cue.send);
     final sessionId = await _ensureSession(isCurrent: ownsDraft);
     if (sessionId == null || !ownsDraft() || _draftKey != sessionId) return;
     final chat = ref.read(chatProvider(sessionId).notifier);
@@ -840,6 +842,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       // A generation request, counted on top of its turn.
       if (ok && generate != null && mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.gen);
     }
+    // The send sound once it has really gone: not for a slash command, an @ pick, or a failed send.
+    if (ok) Feel.cue(Cue.send);
     if (!ok && _sameHost(client)) _giveBack(sessionId, typed, drafts, quote: quote);
   }
 
@@ -1799,10 +1803,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       // The reply coming in, felt while this page is the one in front: its words, its paragraphs
       // and code, its tools starting and coming back.
       ref.listen(chatProvider(sessionId).select(_streamingText), (previous, next) {
-        // Feel.textureDue first: working out the beat reads the whole reply.
-        if (previous != null && next != null && next.length > previous.length && inFront() && Feel.textureDue) {
-          Feel.stream(streamBeatOf(next, previous.length));
-        }
+        if (next == null) return _texture.reset();
+        final beat = _texture.next(next);
+        if (beat != null && inFront()) Feel.stream(beat);
       });
       ref.listen(chatProvider(sessionId).select(_toolBeats), (previous, next) {
         if (previous == null || !ref.read(chatProvider(sessionId)).running || !inFront()) return;
@@ -2354,7 +2357,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 else
                                   Composer(
                                     hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                                    // The send sound plays from _send, only once something really goes.
+                                    // The send sound plays from _send, once the message has gone.
                                     sendSound: false,
                                     controller: _input,
                                     groupId: _composerGroup,

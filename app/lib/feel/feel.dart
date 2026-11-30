@@ -10,6 +10,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
@@ -44,19 +45,54 @@ enum StreamBeat { words, paragraph, code }
 
 final _paragraphBreak = RegExp(r'\n[ \t]*\n|\n(?:#{1,6} |[-*+] |\d+[.)] |> )');
 
-/// What a streaming reply added since it was [before] long, for its texture: inside a code block
-/// crisp, a new paragraph (or list item, heading, quote, fence) a little firmer, words faint.
-StreamBeat streamBeatOf(String text, int before) {
-  // Enough of what came before for a break split across pieces (`Intro\n##`, then ` Heading`).
-  final from = (before - 8).clamp(0, text.length);
-  final added = text.substring(from);
-  // A break or fence already felt in the last piece isn't felt again: it must end in the new text.
-  final edge = before - from;
-  bool fresh(Pattern mark) => mark.allMatches(added).any((m) => m.end > edge);
-  if (fresh('```')) return StreamBeat.paragraph;
-  if ('```'.allMatches(text).length.isOdd) return StreamBeat.code;
-  if (fresh(_paragraphBreak)) return StreamBeat.paragraph;
-  return StreamBeat.words;
+/// A streaming reply's texture, piece by piece: inside a code block crisp, a new paragraph (or list
+/// item, heading, quote, fence) a little firmer, words faint. Each piece is read on its own and a
+/// few characters before it, so a long reply costs no more per piece than a short one.
+class StreamTexture {
+  /// How long the text was last time; -1 after a reset.
+  int _last = -1;
+
+  /// Its last few characters: the next text must go on from them to be the same reply.
+  String _tail = '';
+
+  /// Fences so far: odd while inside a code block.
+  int _fences = 0;
+
+  /// What [text] added since last time; null for the first piece after a reset, or for text that
+  /// isn't the last one grown (a new reply, a restored one: they look alike, so neither is felt).
+  StreamBeat? next(String text) {
+    final last = _last;
+    final grown = last >= 0 && text.length >= last && text.startsWith(_tail, last - _tail.length);
+    if (!grown) {
+      _fences = '```'.allMatches(text).length;
+      _remember(text);
+      return null;
+    }
+    if (text.length == last) return null;
+    // A match counts only if it ends in the new text, so nothing is felt twice: a fence split
+    // across pieces is found from 2 characters back, a break (`Intro\n##`, then ` Heading`) from 8.
+    Iterable<Match> fresh(Pattern mark, int back) =>
+        mark.allMatches(text, max(0, last - back)).where((m) => m.end > last);
+    final fences = fresh('```', 2).length;
+    _fences += fences;
+    _remember(text);
+    if (fences > 0) return StreamBeat.paragraph;
+    if (_fences.isOdd) return StreamBeat.code;
+    if (fresh(_paragraphBreak, 8).isNotEmpty) return StreamBeat.paragraph;
+    return StreamBeat.words;
+  }
+
+  /// The next text starts a new reply.
+  void reset() {
+    _last = -1;
+    _tail = '';
+    _fences = 0;
+  }
+
+  void _remember(String text) {
+    _last = text.length;
+    _tail = text.substring(max(0, text.length - 8));
+  }
 }
 
 /// A switch's onChanged with the toggle felt: `Switch(onChanged: feelToggle(set))`.
@@ -112,9 +148,12 @@ abstract final class Feel {
   /// The launch sound waiting for its file; [hush] drops it.
   static Object? _pendingLaunch;
 
-  /// Done once the launch sound can play, or once it is clear it won't. Set as [load] starts: it
-  /// runs alongside the first frames, so [launch] may come before it has reached the sounds.
+  /// Done once the launch sound is loaded, or once it is clear it won't be. Made as [load] starts:
+  /// that runs alongside the first frames, so [launch] may come before it has reached the sounds.
   static Completer<void>? _launchReady;
+
+  /// The launch sound reached the player.
+  static bool _launchLoaded = false;
 
   static void _launchSettled() {
     final ready = _launchReady;
@@ -124,7 +163,7 @@ abstract final class Feel {
   /// At startup: the stored choices, what the platform can do, the patterns, and the sounds when
   /// they are on (the launch sound first: it is the one wanted soonest).
   static Future<void> load() async {
-    _launchReady ??= Completer<void>();
+    _launchReady = Completer<void>();
     try {
       final stored = await SharedPreferences.getInstance();
       prefs.value = FeelPrefs(
@@ -189,14 +228,6 @@ abstract final class Feel {
     false => Haptic.toolFail,
   });
 
-  /// Whether a reply's texture beat could be felt now: a caller skips working out which one (over a
-  /// long reply's whole text) when none would be.
-  static bool get textureDue {
-    if (!prefs.value.haptics || !prefs.value.streamHaptics || !_inFront) return false;
-    final last = _lastTexture;
-    return last == null || clock.now().difference(last) >= breakGap;
-  }
-
   static void _texture(Haptic kind) {
     if (!prefs.value.streamHaptics) return;
     final now = clock.now();
@@ -217,6 +248,8 @@ abstract final class Feel {
       for (final beat in kind.beats)
         if (beat.swell == 0) beat,
     ];
+    // A swell alone is nothing Flutter's own can play.
+    if (taps.isEmpty) return;
     if (!_timedBeats) {
       // One beat, the strongest: the rhythm needs timers that would outlive a test.
       _flutterBeat(taps.reduce((a, b) => b.intensity > a.intensity ? b : a));
@@ -249,10 +282,10 @@ abstract final class Feel {
     unawaited(_channel.invokeMethod<void>('play', cue.file).catchError((Object _) {}));
   }
 
-  /// The launch screen's motion starts: its haptic, and its sound if that is ready within [wait]
+  /// The launch screen's motion starts: its haptic, and its sound if that is loaded within [wait]
   /// (late, it would no longer belong to the picture).
-  static Future<void> launch({bool withHaptic = true, Duration wait = const Duration(milliseconds: 250)}) async {
-    if (withHaptic) haptic(Haptic.launch);
+  static Future<void> launch({Duration wait = const Duration(milliseconds: 250)}) async {
+    haptic(Haptic.launch);
     final loading = _launchReady;
     if (!prefs.value.launchSound || loading == null) return;
     final pending = _pendingLaunch = Object();
@@ -267,7 +300,7 @@ abstract final class Feel {
     if (!identical(pending, _pendingLaunch)) return;
     _pendingLaunch = null;
     // The stored choice may have arrived while it waited.
-    if (ready && prefs.value.launchSound) cue(Cue.launch);
+    if (ready && _launchLoaded && prefs.value.launchSound) cue(Cue.launch);
   }
 
   /// Cuts [cue] short: on Android a sound still ringing stops (an iOS system sound plays out), and a
@@ -288,9 +321,11 @@ abstract final class Feel {
   static Future<void> _loadSounds() => _soundsLoading ??= _readSounds().then<void>(
     (ok) {
       if (!ok) _soundsLoading = null;
+      _launchSettled();
     },
     onError: (Object _) {
       _soundsLoading = null;
+      _launchSettled();
     },
   );
 
@@ -317,8 +352,11 @@ abstract final class Feel {
           files[cue.file] = file.path;
         }
         await _channel.invokeMethod<void>('load', files);
-        // After the first batch the launch sound is in.
-        _launchSettled();
+        // The first batch is the launch sound alone.
+        if (files.containsKey(Cue.launch.file)) {
+          _launchLoaded = true;
+          _launchSettled();
+        }
       }
       return true;
     } on FileSystemException {
@@ -344,5 +382,6 @@ abstract final class Feel {
     _lastTexture = null;
     _pendingLaunch = null;
     _launchReady = native ? (Completer<void>()..complete()) : null;
+    _launchLoaded = native;
   }
 }

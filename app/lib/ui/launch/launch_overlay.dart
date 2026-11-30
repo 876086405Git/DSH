@@ -183,8 +183,12 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
           _startCustom();
         } else if (!_reduced && !_play.isAnimating && _play.value == 0) {
           unawaited(_play.forward().then((_) => _c.motionDone()));
-          // Its landing felt and heard on the timeline (launch_motion.dart).
-          unawaited(Feel.launch());
+          // Its landing felt and heard on the timeline (launch_motion.dart), once: a layer remounted
+          // mid-motion plays the picture again, not the haptic and sound.
+          if (!_c.launchFelt) {
+            _c.launchFelt = true;
+            unawaited(Feel.launch());
+          }
         }
       case LaunchPhase.leaving:
         if (_leave.isAnimating || _leave.isCompleted) break;
@@ -217,8 +221,8 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
         },
       );
       unawaited(_custom.forward());
-      // A picture of the person's own has no landing to feel; a clip brings its own sound.
-      if (_c.custom?.kind != LaunchMediaKind.video) unawaited(Feel.launch(withHaptic: false));
+      // No launch haptic or sound: both are timed to the default motion's landing and light, which
+      // a picture of the person's own doesn't have; a clip brings its own sound.
     }
   }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:dsh_app/feel/feel.dart';
 import 'package:flutter/services.dart';
@@ -77,7 +79,6 @@ void main() {
     await Feel.launch();
     Feel.prefs.value = const FeelPrefs(launchSound: false);
     await Feel.launch();
-    await Feel.launch(withHaptic: false);
     await pumpEventQueue();
     expect(native, ['haptic launch', 'play launch', 'haptic launch']);
   });
@@ -87,24 +88,48 @@ void main() {
     final waiting = Feel.launch();
     Feel.hush(Cue.launch);
     await waiting;
-    await Feel.launch(withHaptic: false);
+    await Feel.launch();
     Feel.hush(Cue.launch);
     await pumpEventQueue();
-    expect(native, ['haptic launch', 'stop launch', 'play launch', 'stop launch']);
+    expect(native, ['haptic launch', 'stop launch', 'haptic launch', 'play launch', 'stop launch']);
+  });
+
+  test('a launch sound not loaded in time is not played late', () async {
+    SharedPreferences.setMockInitialValues({});
+    Feel.debugReset();
+    // The platform never answers: the sounds never load.
+    messenger.setMockMethodCallHandler(channel, (call) {
+      native.add('${call.method} ${call.arguments}');
+      return Completer<Object?>().future;
+    });
+    unawaited(Feel.load());
+    await Feel.launch(wait: const Duration(milliseconds: 20));
+    await pumpEventQueue();
+    expect(native, ['probe null']);
+  });
+
+  test('sounds that fail to load: the launch goes on quietly', () async {
+    SharedPreferences.setMockInitialValues({});
+    Feel.debugReset();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      native.add(call.method);
+      if (call.method == 'load') throw PlatformException(code: 'unavailable');
+      return call.method == 'probe' ? {'haptics': false, 'sounds': true} : null;
+    });
+    await expectLater(Feel.load(), completes);
+    await expectLater(Feel.launch(), completes);
+    await pumpEventQueue();
+    expect(native, isNot(contains('play')));
   });
 
   test('a reply\'s texture: at most every streamGap, a paragraph sooner, nothing when off', () async {
     Feel.debugReset(native: true);
     var now = DateTime(2026);
     withClock(Clock(() => now), () {
-      expect(Feel.textureDue, isTrue);
       Feel.stream();
       now = now.add(const Duration(milliseconds: 40));
-      // Too soon for any beat: the caller needn't work out which.
-      expect(Feel.textureDue, isFalse);
       Feel.stream(StreamBeat.code);
       now = now.add(const Duration(milliseconds: 10));
-      expect(Feel.textureDue, isTrue);
       Feel.stream(StreamBeat.paragraph);
       now = now.add(Feel.streamGap);
       Feel.tool();
@@ -112,47 +137,68 @@ void main() {
       Feel.tool(ok: false);
       Feel.prefs.value = const FeelPrefs(streamHaptics: false);
       now = now.add(Feel.streamGap);
-      expect(Feel.textureDue, isFalse);
       Feel.stream();
     });
     await pumpEventQueue();
     expect(native, ['haptic stream', 'haptic streamBreak', 'haptic toolStart', 'haptic toolFail']);
   });
 
-  group('what a streaming reply added', () {
-    test('words', () {
-      expect(streamBeatOf('Hello there', 5), StreamBeat.words);
+  group('a streaming reply, piece by piece', () {
+    /// The beat of each piece as it arrives.
+    List<StreamBeat?> felt(List<String> pieces) {
+      final texture = StreamTexture();
+      var text = '';
+      return [for (final piece in pieces) texture.next(text += piece)];
+    }
+
+    const words = StreamBeat.words;
+    const paragraph = StreamBeat.paragraph;
+    const code = StreamBeat.code;
+
+    test('the first piece is not felt; words after it faintly', () {
+      expect(felt(['Hello', ' there']), [null, words]);
     });
 
     test('a new paragraph, also when its two line breaks come in two pieces', () {
-      expect(streamBeatOf('One.\n\nTwo', 4), StreamBeat.paragraph);
-      expect(streamBeatOf('One.\n\nTwo', 5), StreamBeat.paragraph);
+      expect(felt(['One.', '\n\nTwo']), [null, paragraph]);
+      expect(felt(['One.\n', '\nTwo']), [null, paragraph]);
     });
 
     test('a break already felt is not felt again', () {
-      expect(streamBeatOf('One.\n\nTwo more', 9), StreamBeat.words);
+      expect(felt(['One.', '\n\nTwo', ' more']), [null, paragraph, words]);
     });
 
     test('a list item, a heading, a quote', () {
-      expect(streamBeatOf('Steps:\n- first', 6), StreamBeat.paragraph);
-      expect(streamBeatOf('Intro\n## Part', 5), StreamBeat.paragraph);
-      expect(streamBeatOf('So\n> quoted', 2), StreamBeat.paragraph);
+      expect(felt(['Steps:', '\n- first']), [null, paragraph]);
+      expect(felt(['Intro', '\n## Part']), [null, paragraph]);
+      expect(felt(['So', '\n> quoted']), [null, paragraph]);
     });
 
     test('a heading or numbered item whose marker came a piece before its space', () {
-      expect(streamBeatOf('Intro\n##', 5), StreamBeat.words);
-      expect(streamBeatOf('Intro\n## Heading', 8), StreamBeat.paragraph);
-      expect(streamBeatOf('Steps\n1.', 5), StreamBeat.words);
-      expect(streamBeatOf('Steps\n1. Item', 8), StreamBeat.paragraph);
-      // Felt once: the next piece is words again.
-      expect(streamBeatOf('Intro\n## Heading more', 16), StreamBeat.words);
+      expect(felt(['Intro', '\n##', ' Heading', ' more']), [null, words, paragraph, words]);
+      expect(felt(['Steps', '\n1.', ' Item']), [null, words, paragraph]);
     });
 
-    test('inside a code block crisp; its fences firmer', () {
-      expect(streamBeatOf('Look:\n```dart\n', 6), StreamBeat.paragraph);
-      expect(streamBeatOf('Look:\n```dart\nfinal a = 1;\n\nfinal b', 14), StreamBeat.code);
-      expect(streamBeatOf('```\ncode\n```', 9), StreamBeat.paragraph);
-      expect(streamBeatOf('```\ncode\n```\nafter', 13), StreamBeat.words);
+    test('inside a code block crisp; its fences firmer, each felt once', () {
+      expect(felt(['Look:', '\n```dart\n', 'final a = 1;\n\nfinal b', ';\n```', '\nafter']), [
+        null,
+        paragraph,
+        code,
+        paragraph,
+        words,
+      ]);
+      expect(felt(['Look:\n', '``', '`dart\n', 'x']), [null, words, paragraph, code]);
+    });
+
+    test('a new reply, or text that does not go on from the last, starts again unfelt', () {
+      final texture = StreamTexture();
+      expect(texture.next('```\nold code'), isNull);
+      expect(texture.next('```\nold code more'), code);
+      expect(texture.next('New'), isNull);
+      expect(texture.next('New words'), words);
+      expect(texture.next('Other words entirely'), isNull);
+      texture.reset();
+      expect(texture.next('Other words entirely, and more'), isNull);
     });
   });
 

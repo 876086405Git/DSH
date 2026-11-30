@@ -415,6 +415,10 @@ class LaunchController extends ChangeNotifier {
   /// The launch screen was tapped away.
   bool get skipped => _skipped;
 
+  /// The launch's haptic and sound have started (lib/ui/launch/launch_overlay.dart): a layer
+  /// remounted under this controller doesn't start them again.
+  bool launchFelt = false;
+
   /// A tap on the launch screen: it goes now.
   void skip() {
     if (_skipped || _phase == LaunchPhase.leaving || _phase == LaunchPhase.gone) return;
