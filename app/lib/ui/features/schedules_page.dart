@@ -301,9 +301,9 @@ class _ScheduleDetailPageState extends ConsumerState<ScheduleDetailPage> {
       ),
     );
     if (ok != true || !mounted) return;
-    Feel.thud();
     final client = ref.read(activeConnectionProvider).value?.client;
     if (client == null) return _toast(context.l10n.commonEngineUnreachable);
+    Feel.thud();
     setState(() => _busy = true);
     try {
       final deleted = await client.deleteSchedule(_current());

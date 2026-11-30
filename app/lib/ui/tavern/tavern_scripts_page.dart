@@ -11,6 +11,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_sheet.dart';
@@ -77,6 +78,7 @@ class TavernScriptsPage extends ConsumerWidget {
       message: l10n.tavernScriptDeleteMessage,
     );
     if (!ok || !context.mounted) return;
+    Feel.thud();
     await _change(context, () => ref.read(tavernProvider).deleteGlobalScript(entry.id));
   }
 

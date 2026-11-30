@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/workshop_catalog_state.dart';
 import '../../state/workshop_installed_state.dart';
@@ -48,6 +49,7 @@ class _WorkshopInstalledSliverState extends ConsumerState<WorkshopInstalledSlive
       case WorkshopInstalledUpdate(:final entry):
         _update(entry);
       case WorkshopInstalledUninstall(:final local):
+        Feel.thud();
         unawaited(_uninstall(local));
       case null:
         break;

@@ -117,8 +117,9 @@ Future<bool> deleteTavernCharacters(BuildContext context, WidgetRef ref, List<Ta
 }
 
 /// Deletes [characters] from the tavern first, all of them, then lets their
-/// files go: a slow file never holds a character back.
+/// files go: a slow file never holds a character back. One thud for them all.
 Future<void> _deleteCharacters(WidgetRef ref, List<TavernCharacter> characters) async {
+  Feel.thud();
   final tavern = ref.read(tavernProvider);
   final live2d = ref.read(tavernLive2dRootProvider);
   final chats = <TavernChatSummary>[];
@@ -147,6 +148,7 @@ Future<bool> deleteTavernChat(BuildContext context, WidgetRef ref, String chatId
   final l10n = context.l10n;
   final ok = await _confirmDelete(context, title: l10n.tavernDeleteChatTitle, message: l10n.tavernDeleteChatMessage);
   if (!ok) return false;
+  Feel.thud();
   await ref.read(tavernProvider).deleteChat(chatId);
   await forgetTavernBackground(chatId);
   return true;
@@ -175,14 +177,7 @@ Future<bool> _confirmDelete(
       content: Text(message),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(l10n.commonCancel)),
-        TextButton(
-          onPressed: () {
-            // A delete is a thud; another action (a backup's restore) only closes.
-            if (action == null) Feel.thud();
-            Navigator.of(context).pop(true);
-          },
-          child: Text(action ?? l10n.commonDelete),
-        ),
+        TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(action ?? l10n.commonDelete)),
       ],
     ),
   );

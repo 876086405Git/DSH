@@ -399,6 +399,7 @@ class _ResetRow extends ConsumerWidget {
       builder: (_) => _ResetDialog(harmony: harmony),
     );
     if (keep == null || !context.mounted) return;
+    Feel.thud();
     if (harmony) return resetOnHarmony(context, ref, keep);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -487,10 +488,7 @@ class _ResetDialogState extends State<_ResetDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonCancel)),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: colors.danger, foregroundColor: colors.onDanger),
-          onPressed: () {
-            Feel.thud();
-            Navigator.pop(context, _keep);
-          },
+          onPressed: () => Navigator.pop(context, _keep),
           child: Text(l10n.phoneEngineDeleteReset),
         ),
       ],

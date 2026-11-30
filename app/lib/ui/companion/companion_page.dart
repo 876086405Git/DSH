@@ -399,7 +399,6 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _answerRawErase(CompanionPendingRawErase? pending, {required bool erase}) {
     if (pending == null || !_attachment.isAttached) return;
     _acted();
-    if (erase) Feel.thud();
     final l10n = context.l10n;
     final CompanionRawEraseResult result;
     try {
@@ -408,6 +407,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _say(l10n.companionRawEraseGone);
       return;
     }
+    if (result.state == 'confirmed') Feel.thud();
     setState(() {});
     _say(switch (result.state) {
       'confirmed' => l10n.companionRawErased,

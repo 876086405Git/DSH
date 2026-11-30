@@ -233,6 +233,7 @@ class PhoneLinkExtrasSection extends ConsumerWidget {
   static Future<void> _clear(BuildContext context, PhoneLinkController link) async {
     final l10n = context.l10n;
     if (!await confirmDelete(context, title: l10n.iosPhoneLinkClearConfirm, body: l10n.iosPhoneLinkClearHint)) return;
+    Feel.thud();
     await link.run(PhoneLinkStep.clearPairing);
   }
 
