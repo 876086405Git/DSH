@@ -10,9 +10,9 @@ import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart' show MediaCost;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/media_generation.dart';
 import '../../common/app_sheet.dart';
@@ -62,7 +62,7 @@ class GenerateSheetController extends ValueNotifier<GenerateParams> {
   void apply(GenerateParams next, MediaCatalog catalog) {
     final fitted = next.fitTo(catalog);
     if (fitted == value) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     value = fitted;
     _byKind[fitted.kind] = fitted;
     onChanged(fitted);

@@ -7,8 +7,8 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/app_sheet.dart' show SheetDragHandle, SheetDismissal, SheetDismissScope;
 import '../../theme/theme.dart';
@@ -203,7 +203,7 @@ class _DetailSheetState extends State<_DetailSheet> with SingleTickerProviderSta
   }
 
   void _toggle() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     _settleTo(_snap.value >= 0.5 ? 0 : 1, _snap.velocity, AppMotion.layoutSpring);
   }
 

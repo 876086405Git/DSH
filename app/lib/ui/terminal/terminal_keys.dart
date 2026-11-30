@@ -7,9 +7,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart' show Terminal, TerminalKey;
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -384,7 +384,7 @@ class _KeyState extends State<_Key> with WidgetsBindingObserver {
       _timer = Timer(_lockAfter, () {
         if (!_ownsPress(pointer)) return;
         _held = true;
-        unawaited(HapticFeedback.selectionClick());
+        Feel.tick();
         widget.onLock?.call();
       });
     } else if (key.repeats) {
@@ -416,7 +416,7 @@ class _KeyState extends State<_Key> with WidgetsBindingObserver {
     final fire = _ownsPress(event.pointer) && !_held;
     _cancel();
     if (!fire) return;
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     widget.onKey(widget.extraKey);
   }
 

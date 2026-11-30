@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'package:dsh_client/dsh_client.dart';
 
 import '../companion/companion_signals.dart';
+import '../feel/feel.dart';
 import '../l10n/host_text.dart';
 import '../l10n/l10n.dart';
 import '../state/hosts_state.dart';
@@ -48,6 +49,24 @@ enum AlertKind {
 
   /// Waits on the person: the high-importance channel.
   bool get attention => this == approval || this == question;
+
+  /// 声音与触感 for an alert the person is shown (a banner, the pet's bubble,
+  /// the conversation on screen). A stop was their own doing: nothing.
+  void feel() {
+    switch (this) {
+      case done:
+        Feel.success();
+        Feel.cue(Cue.done);
+      case failed:
+        Feel.error();
+        Feel.cue(Cue.error);
+      case approval || question:
+        Feel.warning();
+        Feel.cue(Cue.notice);
+      case stopped:
+        break;
+    }
+  }
 
   /// Lock-screen text: nothing from the conversation.
   String get publicText => switch (this) {

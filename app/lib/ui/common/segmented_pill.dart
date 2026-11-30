@@ -6,8 +6,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../fx/gooey/gooey.dart';
 import '../theme/theme.dart';
 
@@ -97,7 +97,7 @@ class _SegmentedPillState<T> extends State<SegmentedPill<T>> {
     if (onChanged == null) return;
     final value = widget.segments[index].value;
     if (value != widget.selected) {
-      if (tick) HapticFeedback.selectionClick();
+      if (tick) Feel.tick();
       onChanged(value);
     }
   }
@@ -144,7 +144,7 @@ class _SegmentedPillState<T> extends State<SegmentedPill<T>> {
                 );
                 // One tick per segment crossed.
                 final under = ((next - SegmentedPill.inset) / segment).round();
-                if (fluid && under != current) HapticFeedback.selectionClick();
+                if (fluid && under != current) Feel.tick();
                 setState(() => _drag = (_drag ?? rest) + d.delta.dx);
               }
             : null,

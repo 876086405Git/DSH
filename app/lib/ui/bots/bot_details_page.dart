@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/bots_state.dart';
 import '../chat/chat_list.dart';
@@ -384,7 +385,7 @@ class BotColorPicker extends StatelessWidget {
       child: GestureDetector(
         key: ValueKey('color-$color'),
         onTap: () {
-          HapticFeedback.selectionClick();
+          Feel.tick();
           onPick(color);
         },
         child: SizedBox.square(

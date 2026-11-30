@@ -18,6 +18,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../share_code/conversation_share.dart';
 import '../../state/attachments.dart' show sessionImageProvider;
@@ -42,7 +43,7 @@ import 'replay_scope.dart';
 /// Opens the replay of [conversation] over the current page. [preview]: the
 /// sharer looking before sending (no 「接着聊」).
 Future<void> openConversationReplay(BuildContext context, DecodedConversation conversation, {bool preview = false}) {
-  HapticFeedback.selectionClick();
+  Feel.tick();
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => ReplayPage(share: conversation.share, assets: conversation.assets, preview: preview),
@@ -171,12 +172,12 @@ class _ReplayPageState extends ConsumerState<ReplayPage> with SingleTickerProvid
   }
 
   void _toggle() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     _playing ? _stop() : _play();
   }
 
   void _nextSpeed() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final i = ReplayPage.speeds.indexOf(_speed);
     setState(() => _speed = ReplayPage.speeds[(i + 1) % ReplayPage.speeds.length]);
   }

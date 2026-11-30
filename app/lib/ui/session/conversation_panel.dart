@@ -3,9 +3,9 @@
 // Everything else about a conversation is on the page behind its title.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/quick_panel_state.dart';
 import '../common/segmented_pill.dart';
@@ -175,7 +175,7 @@ class _Plugins extends ConsumerWidget {
                   label: p.label(),
                   selected: p.id == pane.id,
                   onTap: () {
-                    HapticFeedback.selectionClick();
+                    Feel.tick();
                     ref.read(conversationPluginProvider.notifier).select(p.id);
                   },
                 ),

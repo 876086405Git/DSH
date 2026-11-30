@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/agents_state.dart';
@@ -636,7 +637,7 @@ class GlassSegments extends StatelessWidget {
   final List<String> labels;
 
   void _select(int i) {
-    if (controller.index != i) HapticFeedback.selectionClick();
+    if (controller.index != i) Feel.tick();
     controller.animateTo(i);
   }
 

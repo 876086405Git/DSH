@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/brief_notice.dart';
 import '../common/side_insets.dart';
@@ -122,14 +123,14 @@ class _OutputPageState extends State<OutputPage> {
   void _toggleEnd() {
     // 一屏就放得下:没有可跳的,反向排还会让内容沉到底。
     if (!_fromEnd && _controller.hasClients && _controller.position.maxScrollExtent <= 0) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     setState(() => _fromEnd = !_fromEnd);
   }
 
   Future<void> _copyAll() async {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    HapticFeedback.lightImpact();
+    Feel.tap();
     await Clipboard.setData(ClipboardData(text: widget.ansi ? stripAnsi(widget.text) : widget.text));
     messenger?.showBriefNotice(l10n.chatOutputCopied);
   }

@@ -5,11 +5,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_dice.dart';
 import '../../tavern/tavern_preview.dart';
@@ -123,7 +123,7 @@ class _TavernDiceSheetState extends ConsumerState<TavernDiceSheet> {
         _roll = roll;
         _shown = '${roll.total}';
       });
-      unawaited(HapticFeedback.lightImpact());
+      Feel.tap();
     }
 
     if (AppMotion.reduced(context)) {
@@ -213,7 +213,7 @@ class _TavernDiceSheetState extends ConsumerState<TavernDiceSheet> {
       _roll = landed;
       _shown = landed == null ? null : '${landed.total}';
     });
-    if (landed != null) unawaited(HapticFeedback.lightImpact());
+    if (landed != null) Feel.tap();
   }
 
   /// 放弃这次: the roll not settled is let go; its result, whatever it was,

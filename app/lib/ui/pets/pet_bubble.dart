@@ -5,8 +5,8 @@
 // focusable, tappable.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../pets/pet_state.dart';
 import '../theme/theme.dart';
 
@@ -72,7 +72,7 @@ class PetBubbleView extends StatelessWidget {
           onTap: onTap == null
               ? null
               : () {
-                  HapticFeedback.selectionClick();
+                  Feel.tick();
                   onTap!();
                 },
           child: ConstrainedBox(

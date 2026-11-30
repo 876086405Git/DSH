@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import '../../feel/feel.dart';
 import 'schema_collapsed_groups.dart';
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -264,7 +265,7 @@ class SchemaFieldView extends ConsumerWidget {
             badge: badge,
             enabled: enabled,
             onTap: enabled ? () => unawaited(set(!on)) : null,
-            trailing: Switch.adaptive(value: on, onChanged: enabled ? (v) => unawaited(set(v)) : null),
+            trailing: Switch.adaptive(value: on, onChanged: feelToggle(enabled ? (v) => unawaited(set(v)) : null)),
           ),
         );
 

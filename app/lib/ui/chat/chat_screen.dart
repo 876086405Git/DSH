@@ -13,8 +13,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
-import '../../notify/chat_alerts.dart' show approvalText, questionText;
+import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
 import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
@@ -120,6 +121,15 @@ import 'widgets/quote_chip.dart';
 import 'widgets/read_only_bar.dart';
 import 'widgets/phone_skill_banner.dart';
 import 'widgets/unknown_results_banner.dart';
+
+/// A turn this long chimes when it finishes in the conversation on screen.
+const _feelDoneAfter = Duration(seconds: 10);
+
+/// How much of the reply has streamed in, -1 when nothing streams.
+int _streamedLength(ChatState s) => switch (s.items.lastOrNull) {
+  AssistantChatItem(streaming: true, :final text) => text.length,
+  _ => -1,
+};
 
 /// 聊天页:玻璃顶栏 + 消息列表 + 玻璃输入条。
 ///
@@ -1322,7 +1332,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       final params = GenerateParams.fromMeta(meta, catalog);
       final text = catalog.resolve(params.model, params.kind) == null ? null : params.tryMessage(prompt).text;
       if (text != null) {
-        HapticFeedback.selectionClick();
+        Feel.tick();
         await ref.read(chatProvider(sessionId).notifier).send(text);
         return;
       }
@@ -1439,7 +1449,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   Future<void> _runSlash(SlashCommand command, String line) async {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     switch (command.kind) {
       case SlashCommandKind.app:
         _input.clear();
@@ -1491,7 +1501,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   /// The header's 语音通话 key: a call with the conversation on screen.
   void _callFromHeader() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final scope = _draftScope;
     unawaited(_startCall(() => mounted && identical(_draftScope, scope)));
   }
@@ -1721,13 +1731,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         if (running) {
           _spoken = null;
         } else if (previous == true) {
-          final turns = ref.read(chatProvider(sessionId)).turns;
-          _spoken = switch (turns.lastOrNull?.endReason?.kind) {
-            'aborted' => l10n.commonStopped,
-            null || 'completed' || 'max-tokens' => l10n.chatTurnCompleted,
+          final last = ref.read(chatProvider(sessionId)).turns.lastOrNull;
+          final end = switch (last?.endReason?.kind) {
+            'aborted' => AlertKind.stopped,
+            null || 'completed' || 'max-tokens' => AlertKind.done,
+            _ => AlertKind.failed,
+          };
+          _spoken = switch (end) {
+            AlertKind.stopped => l10n.commonStopped,
+            AlertKind.done => l10n.chatTurnCompleted,
             _ => l10n.chatTurnError,
           };
+          // 声音与触感: a failure always; a finish only after a turn long
+          // enough to have looked away from (a quick reply was watched).
+          if (end != AlertKind.done || (last?.duration ?? Duration.zero) >= _feelDoneAfter) end.feel();
           ref.read(balanceProvider.notifier).refresh();
+        }
+      });
+      // Something waits on the person in the conversation on screen.
+      ref.listen(chatProvider(sessionId).select((s) => s.openApproval?.eventId), (previous, next) {
+        if (next != null && next != previous) AlertKind.approval.feel();
+      });
+      ref.listen(chatProvider(sessionId).select((s) => s.questions.lastOrNull?.eventId), (previous, next) {
+        if (next != null && next != previous) AlertKind.question.feel();
+      });
+      // The reply coming in, felt while this page is the one in front.
+      ref.listen(chatProvider(sessionId).select(_streamedLength), (previous, next) {
+        if (previous != null && previous >= 0 && next > previous && (ModalRoute.isCurrentOf(context) ?? true)) {
+          Feel.stream();
         }
       });
     }
@@ -2003,7 +2034,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         onNewChat: sessionId == null || isChild
                             ? null
                             : () {
-                                HapticFeedback.selectionClick();
+                                Feel.tick();
                                 ref.read(currentSessionProvider.notifier).select(null);
                               },
                         onCall: isChild ? null : _callFromHeader,

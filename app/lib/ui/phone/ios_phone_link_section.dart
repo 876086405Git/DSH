@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../phone/ios_phone_link.dart';
 import '../../state/ios_phone_link_state.dart';
@@ -171,9 +172,11 @@ class PhoneLinkSection extends ConsumerWidget {
           trailing: Switch.adaptive(
             value: status.enabled,
             // Off always works; on needs a record (the native side asks first).
-            onChanged: busy || (!status.enabled && !paired)
-                ? null
-                : (on) => run(on ? PhoneLinkStep.enable : PhoneLinkStep.disable),
+            onChanged: feelToggle(
+              busy || (!status.enabled && !paired)
+                  ? null
+                  : (on) => run(on ? PhoneLinkStep.enable : PhoneLinkStep.disable),
+            ),
           ),
         ),
         PhoneStepRow(
@@ -255,7 +258,9 @@ class PhoneLinkExtrasSection extends ConsumerWidget {
           subtitleMaxLines: 4,
           trailing: Switch.adaptive(
             value: status.xctestEnabled,
-            onChanged: busy ? null : (on) => unawaited(link.run(on ? PhoneLinkStep.xctestOn : PhoneLinkStep.xctestOff)),
+            onChanged: feelToggle(
+              busy ? null : (on) => unawaited(link.run(on ? PhoneLinkStep.xctestOn : PhoneLinkStep.xctestOff)),
+            ),
           ),
         ),
         if (status.xctestEnabled)

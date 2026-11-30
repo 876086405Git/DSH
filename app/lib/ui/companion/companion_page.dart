@@ -22,6 +22,7 @@ import '../../companion/companion_agent.dart';
 import '../../companion/companion_agent_task_ui.dart';
 import '../../companion/companion_always_on.dart' show companionAlwaysOnOwnerProvider;
 import '../../companion/companion_float.dart' show companionPackNameProvider;
+import '../../feel/feel.dart';
 import '../../state/companion_agent_state.dart';
 import '../../companion/companion_initiative.dart';
 import '../../companion/companion_initiative_owner.dart';
@@ -1536,7 +1537,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                   ),
                   Switch(
                     value: move.ai,
-                    onChanged: (ai) => change(move.copyWith(ai: ai)),
+                    onChanged: feelToggle((ai) => change(move.copyWith(ai: ai))),
                   ),
                 ],
               ),
@@ -4740,12 +4741,12 @@ class _AdaptSheetState extends State<_AdaptSheet> {
                     chevron: false,
                     trailing: Switch(
                       value: _auto ?? true,
-                      onChanged: _auto == null
+                      onChanged: feelToggle(_auto == null
                           ? null
                           : (on) {
                               setState(() => _auto = on);
                               unawaited(companionAdaptSetAuto(on));
-                            },
+                            }),
                     ),
                   ),
                 ],

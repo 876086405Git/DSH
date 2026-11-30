@@ -798,10 +798,13 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     // speaks up for those that would have reached the person.
     petHearAlert(ref, alert, bubble: delivery == AlertDelivery.pet || delivery == AlertDelivery.system);
     switch (delivery) {
-      case AlertDelivery.none || AlertDelivery.pet:
+      case AlertDelivery.none:
         return;
+      case AlertDelivery.pet:
+        alert.kind.feel();
       case AlertDelivery.banner:
         _banner = alert;
+        alert.kind.feel();
       case AlertDelivery.system:
         unawaited(_channel.show(postFor(alert)));
     }

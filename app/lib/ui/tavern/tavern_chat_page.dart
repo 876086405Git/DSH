@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../speech/read_aloud.dart';
 import '../../speech/voice_cloud.dart';
@@ -311,6 +312,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// each time, not for every piece that arrives.
   Timer? _canvasBeat;
   bool _canvasMissed = false;
+  int _feltLength = 0;
+
+  /// 声音与触感: the reply's beats as they show, felt while this page is in front.
+  void _feelBeat() {
+    final shown = _live.shown.length;
+    if (_feltLength > 0 && shown > _feltLength && (ModalRoute.isCurrentOf(context) ?? true)) Feel.stream();
+    _feltLength = shown;
+  }
 
   void _feedCanvasOnBeat() {
     if (!_canvasOn) return;
@@ -408,6 +417,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _voiceFlag = ref.read(voiceInputActiveProvider.notifier);
     _voice.addListener(_reportVoice);
     _live.addListener(_feedCanvasOnBeat);
+    _live.addListener(_feelBeat);
   }
 
   @override
@@ -425,6 +435,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     unawaited(_turn?.cancel());
     _stream.dispose();
     _live.removeListener(_feedCanvasOnBeat);
+    _live.removeListener(_feelBeat);
     _canvasBeat?.cancel();
     _live.dispose();
     _canvasStream.dispose();
@@ -921,7 +932,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       _openKeySettings();
       return;
     }
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     final text = _input.text;
     _input.clear();
     _countMessage();
@@ -1225,7 +1236,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// A card script's button: pressed in the page, where the script listens
   /// for it (eventOn(getButtonEvent(name))).
   void _pressScriptButton(String key, String name) {
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     final deliver = _canvasCalls.deliver;
     if (deliver == null) return;
     // One a script put in ST's places for buttons: clicked there.
@@ -1238,7 +1249,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
 
   void _sendQuick(String text) {
     if (_running) return;
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     _countMessage();
     if (_groupChat) {
       _runGroup(() => _tavern.sendGroup(widget.chatId, text), draft: text);
@@ -1310,7 +1321,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   void _continueLast() {
     final last = _messages?.lastOrNull;
     if (_running || last == null || last.role != TavernRole.character) return;
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     _run(() => _tavern.continueReply(widget.chatId, last.nodeId), continuing: true);
   }
 
@@ -1331,7 +1342,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// sent or stored; edit it, then send. Stop keeps what has arrived.
   void _impersonate() {
     if (_running) return;
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     _setDraft('');
     setState(() {
       _error = null;
@@ -1406,7 +1417,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       _run(() => _tavern.regenerate(widget.chatId, message.nodeId));
       return;
     }
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     final messages = _messages ?? const <TavernMessage>[];
     final later = messages.indexWhere((m) => m.nodeId == message.nodeId) < messages.length - 1;
     final l10n = context.l10n;

@@ -5,9 +5,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_bookmarks.dart';
 import '../../tavern/tavern_jump.dart';
@@ -40,7 +40,7 @@ class TavernBookmarksPage extends ConsumerWidget {
       await container.read(tavernBookmarksProvider(chatId).notifier).remove(mark.nodeId);
       return;
     }
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     container.read(tavernJumpProvider(chatId).notifier).go(mark.nodeId);
     if (page.mounted) page.pop();
   }

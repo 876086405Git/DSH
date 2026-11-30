@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../speech/read_aloud.dart';
 import '../../common/bleed.dart';
@@ -20,7 +21,7 @@ export 'message_menu.dart';
 Future<void> copyMessage(BuildContext context, String text, {bool toast = true}) async {
   final l10n = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  HapticFeedback.lightImpact();
+  Feel.tap();
   await Clipboard.setData(ClipboardData(text: text));
   if (toast) {
     messenger?.showBriefNotice(l10n.commonCopied);
@@ -118,7 +119,7 @@ class _ReplyActionRowState extends State<ReplyActionRow> {
       onPressed: busy
           ? null
           : () {
-              HapticFeedback.lightImpact();
+              Feel.tap();
               onTap();
             },
       style: style,
@@ -156,7 +157,7 @@ class _ReplyActionRowState extends State<ReplyActionRow> {
             key: const ValueKey('reply-share'),
             tooltip: l10n.commonShare,
             onPressed: () {
-              HapticFeedback.lightImpact();
+              Feel.tap();
               onShare();
             },
             style: style,
@@ -167,7 +168,7 @@ class _ReplyActionRowState extends State<ReplyActionRow> {
             key: const ValueKey('reply-read-aloud'),
             tooltip: reading == ReadAloudPhase.idle ? l10n.speechReadAloud : l10n.speechReadAloudStop,
             onPressed: () {
-              HapticFeedback.lightImpact();
+              Feel.tap();
               onReadAloud();
             },
             style: style.copyWith(

@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../share_code/conversation_export.dart';
 import '../../share_code/conversation_html.dart';
@@ -133,7 +134,7 @@ final class ArtifactSubject extends ShareSubject {
 /// Opens the share panel for [subject], at [scope] (default: the reply when
 /// there is one, otherwise the whole conversation).
 Future<void> showSharePanel(BuildContext context, ShareSubject subject, {ShareScope? scope}) {
-  HapticFeedback.selectionClick();
+  Feel.tick();
   final replay = switch (subject) {
     ConversationSubject(:final replay?) => replay.container,
     _ => null,
@@ -667,7 +668,7 @@ class SharePanelModel extends ChangeNotifier {
       if (built.tooLarge) return;
       final link = await maker.upload(conversationFileBytes(built.file.text), _expiry, title: built.share.title);
       _shared();
-      HapticFeedback.lightImpact();
+      Feel.tap();
       _link = link;
       if (_harmony) _error = link.locallySaved ? null : appL10n.remoteHostedCreatedUnsaved;
       _linkFor = key;
@@ -789,7 +790,7 @@ class SharePanelModel extends ChangeNotifier {
         await out.save(ConversationOut.fileName(built.share.title, _format), content, _format);
       }
       _shared();
-      HapticFeedback.lightImpact();
+      Feel.tap();
       _fileSaved = true;
       _doneTimer?.cancel();
       _doneTimer = Timer(const Duration(milliseconds: 2400), () {

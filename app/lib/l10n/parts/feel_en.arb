@@ -1,0 +1,11 @@
+{
+  "feelSection": "Sounds & haptics",
+  "feelHaptics": "Haptic feedback",
+  "feelHapticsHint": "A light vibration when you tap, switch or long-press",
+  "feelStreamHaptics": "Haptics while replying",
+  "feelStreamHapticsHint": "Light ticks as a reply comes in",
+  "feelSounds": "UI sounds",
+  "feelSoundsHint": "Short sounds when you send, when a long reply finishes, when something waits on you, on errors and for voice. Quiet while the phone is on silent",
+  "searchKwFeelHaptics": "vibration,vibrate,haptics,taptic,touch feedback",
+  "searchKwFeelSounds": "sound,sounds,sound effects,chime,audio,silent"
+}

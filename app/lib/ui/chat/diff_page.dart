@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/side_insets.dart';
 import '../shell/page_frame.dart';
@@ -78,7 +79,7 @@ class _ChangeDiffPageState extends State<ChangeDiffPage> {
   Future<void> _copyPatch() async {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    HapticFeedback.lightImpact();
+    Feel.tap();
     await Clipboard.setData(ClipboardData(text: widget.files[_index].patch));
     messenger?.showBriefNotice(l10n.activityDiffCopied);
   }

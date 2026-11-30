@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/expand_reveal.dart';
 import '../common/smooth_size.dart';
@@ -238,13 +239,14 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
   void _send() {
     if (!widget.connected || !widget.sessionReady || widget.busy) return;
-    HapticFeedback.lightImpact();
+    Feel.tap();
+    Feel.cue(Cue.send);
     widget.onSend();
   }
 
   void _stop() {
     if (!widget.connected || !widget.sessionReady || widget.busy || widget.stopping) return;
-    HapticFeedback.mediumImpact();
+    Feel.press();
     widget.onStop();
   }
 
@@ -963,7 +965,7 @@ class _SendButtonState extends State<_SendButton> {
             ? null
             : () {
                 setState(() => _pressed = false);
-                HapticFeedback.mediumImpact();
+                Feel.press();
                 widget.onLongPress!();
               },
         onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,

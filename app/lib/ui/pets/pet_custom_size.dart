@@ -6,9 +6,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_prefs.dart';
 import '../../pets/pet_signals.dart';
@@ -116,7 +116,7 @@ class _PetCustomSizePanelState extends ConsumerState<PetCustomSizePanel> {
               onChanged: (raw) {
                 final next = PetCustomSizePanel.snap(raw);
                 if (next == PetCustomSizePanel.snap(height)) return;
-                HapticFeedback.selectionClick();
+                Feel.tick();
                 setState(() => _draft = next);
               },
               onChangeEnd: (raw) {
