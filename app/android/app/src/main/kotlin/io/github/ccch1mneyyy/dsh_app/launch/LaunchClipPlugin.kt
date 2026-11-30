@@ -1,11 +1,15 @@
 package io.github.ccch1mneyyy.dsh_app.launch
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -25,8 +29,8 @@ import kotlin.concurrent.thread
  *   a sound track) and the first frame written as a PNG at `poster`; null when it isn't a playable
  *   video.
  * - `open {path, loop, volume}` → `{texture, rotation}` once prepared and the texture rotation is
- *   known. `volume` 0–1; heard only with the ringer on (silent and vibrate keep it quiet), mixed
- *   with whatever else plays (no audio focus taken).
+ *   known. `volume` 0–1; heard only with the ringer on (silent and vibrate keep it quiet, also when
+ *   switched while it plays), mixed with whatever else plays (no audio focus taken).
  * - `play {texture}` (again after `pause`: resumes); native → Dart `showing {texture}` at the first
  *   frame drawn, `done {texture}` at the end (never, looping).
  * - `pause {texture}`, `volume {texture, volume}`, `close {texture}`.
@@ -35,6 +39,14 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var methods: MethodChannel
     private lateinit var textures: TextureRegistry
     private var audio: AudioManager? = null
+    private var context: Context? = null
+
+    /** The ringer switched to silent, vibrate or back: every clip's volume follows it. */
+    private val ringer = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            for (clip in clips.values) applyVolume(clip)
+        }
+    }
     private val main = Handler(Looper.getMainLooper())
     private val clips = HashMap<Long, Clip>()
 
@@ -47,11 +59,23 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         textures = binding.textureRegistry
         audio = binding.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        context = binding.applicationContext
+        val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                binding.applicationContext.registerReceiver(ringer, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                binding.applicationContext.registerReceiver(ringer, filter)
+            }
+        }
         methods = MethodChannel(binding.binaryMessenger, "dsh/launch_clip").also { it.setMethodCallHandler(this) }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methods.setMethodCallHandler(null)
+        runCatching { context?.unregisterReceiver(ringer) }
+        context = null
         for (id in clips.keys.toList()) close(id)
     }
 

@@ -8691,7 +8691,7 @@
   "wallpaperFooterMedia": "Shown on home, in chats and in the drawer. Lighten applies in light mode, Dim in dark mode. Pictures (PNG, JPEG, WebP or GIF) up to 15 MB, MP4 videos up to 30 MB; a video loops, with its sound off unless you turn it up.",
   "wallpaperChanged": "Wallpaper changed",
   "wallpaperTooLarge": "The picture is over 15 MB",
-  "wallpaperOverLimit": "The video is over 30 MB",
+  "wallpaperOverLimit": "The file is over 30 MB",
   "wallpaperUnsupported": "Use a PNG, JPEG or WebP",
   "wallpaperUnsupportedMedia": "Use a PNG, JPEG, WebP, GIF or MP4",
   "wallpaperUnreadable": "Couldn’t read this picture",

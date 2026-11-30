@@ -168,7 +168,8 @@ class CustomWallpaper {
   CustomWallpaper withTone(Brightness brightness, double tone) =>
       brightness == Brightness.dark ? copyWith(dim: tone) : copyWith(lighten: tone);
 
-  /// A new picture in place of this one: how it sits starts over, the look is kept.
+  /// A new picture in place of this one: how it sits starts over, the look is kept; a clip's
+  /// sound starts silent again (another clip may be far louder).
   CustomWallpaper replacedBy({
     required String path,
     required int width,
@@ -190,7 +191,6 @@ class CustomWallpaper {
     play: play,
     poster: poster,
     audio: audio,
-    volume: volume,
   );
 
   Map<String, Object?> toJson() => {

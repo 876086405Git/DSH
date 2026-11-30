@@ -52263,7 +52263,7 @@ abstract class L10n {
   /// No description provided for @wallpaperOverLimit.
   ///
   /// In zh, this message translates to:
-  /// **'视频超过 30 MB'**
+  /// **'文件超过 30 MB'**
   String get wallpaperOverLimit;
 
   /// No description provided for @wallpaperUnsupported.

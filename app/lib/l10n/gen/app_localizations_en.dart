@@ -30223,7 +30223,7 @@ class L10nEn extends L10n {
   String get wallpaperTooLarge => 'The picture is over 15 MB';
 
   @override
-  String get wallpaperOverLimit => 'The video is over 30 MB';
+  String get wallpaperOverLimit => 'The file is over 30 MB';
 
   @override
   String get wallpaperUnsupported => 'Use a PNG, JPEG or WebP';

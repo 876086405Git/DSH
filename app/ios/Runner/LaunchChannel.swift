@@ -107,8 +107,11 @@ final class LaunchChannel {
 // MARK: - dsh/launch_clip
 
 /// The app's clips on a Flutter texture: a custom launch screen's, played once (the last frame
-/// stays), and a video wallpaper, looping. A clip is heard at its volume in the ambient session
-/// (the silent switch keeps it quiet, and it mixes with what else plays); at 0 it is muted.
+/// stays), and a video wallpaper, looping. A clip is heard at its volume only while the session is
+/// ambient (the silent switch keeps it quiet, and it mixes with what else plays); when speech or
+/// picture-in-picture has made it `.playback`, which ignores the switch, or at volume 0, it is
+/// muted. Paused, a clip gives its session membership back (background protection may need it); a
+/// looping one whose membership is taken (dictation) holds still and tries again each second.
 /// AVFoundation doesn't read WebM, so a WebM file is refused at `probe`.
 final class LaunchClipChannel {
   private static let posterSide: CGFloat = 1440
@@ -250,17 +253,63 @@ private final class LaunchClip: NSObject, FlutterTexture {
 
   /// 0–1; at 0 the player is muted.
   var volume: Float = 0 {
-    didSet {
-      player.volume = min(max(volume, 0), 1)
-      player.isMuted = volume <= 0
-    }
+    didSet { applyVolume() }
+  }
+
+  private var retry: Timer?
+
+  /// [volume], heard only in the ambient session.
+  private func applyVolume() {
+    player.volume = min(max(volume, 0), 1)
+    player.isMuted = volume <= 0 || AVAudioSession.sharedInstance().category != .ambient
   }
 
   init(url: URL, loop: Bool) {
     asset = AVURLAsset(url: url)
     self.loop = loop
     super.init()
-    audio.onRevoked = { [weak self] _ in self?.finish() }
+    audio.onRevoked = { [weak self] _ in self?.revoked() }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+  }
+
+  /// The session's category may have changed (speech, picture-in-picture): heard or muted again.
+  @objc private func routeChanged() {
+    onMain { [weak self] in self?.applyVolume() }
+  }
+
+  /// Joins the output group; false when something exclusive (recording) holds it.
+  private func takeSession() -> Bool {
+    if audio.isHeld, audio.isValid { return true }
+    if audio.isHeld { audio.release() }
+    audio.setOutputStop { [player] in player.pause() }
+    do { try audio.acquire() } catch { return false }
+    applyVolume()
+    return audio.isValid
+  }
+
+  /// The membership was taken: a launch clip is over; a wallpaper holds still and tries again.
+  private func revoked() {
+    guard loop, !over else { return finish() }
+    player.pause()
+    link?.isPaused = true
+    waitForSession()
+  }
+
+  private func waitForSession() {
+    guard retry == nil, wantPlay, !over else { return }
+    retry = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+      guard let self, self.wantPlay, !self.over else {
+        timer.invalidate()
+        self?.retry = nil
+        return
+      }
+      guard self.takeSession() else { return }
+      timer.invalidate()
+      self.retry = nil
+      self.link?.isPaused = false
+      self.player.play()
+    }
   }
 
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
@@ -295,8 +344,7 @@ private final class LaunchClip: NSObject, FlutterTexture {
     statusWatch = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
       onMain { self?.statusChanged() }
     }
-    player.volume = min(max(volume, 0), 1)
-    player.isMuted = volume <= 0
+    applyVolume()
     player.actionAtItemEnd = loop ? .none : .pause
     player.preventsDisplaySleepDuringVideoPlayback = false
     player.replaceCurrentItem(with: item)
@@ -326,7 +374,8 @@ private final class LaunchClip: NSObject, FlutterTexture {
     wantPlay = true
     guard prepared, !over else { return }
     if started {
-      // After [pause]: on from where it stopped.
+      // After [pause]: on from where it stopped, back in the output group.
+      guard takeSession() else { return waitForSession() }
       link?.isPaused = false
       player.play()
     } else {
@@ -336,9 +385,13 @@ private final class LaunchClip: NSObject, FlutterTexture {
 
   func pause() {
     wantPlay = false
+    retry?.invalidate()
+    retry = nil
     guard started, !over else { return }
     player.pause()
     link?.isPaused = true
+    // Out of the output group while it holds still.
+    audio.release()
   }
 
   private func start() {
@@ -347,13 +400,16 @@ private final class LaunchClip: NSObject, FlutterTexture {
     // With no other user this is ambient. When speech/PiP already owns an
     // output group, join without changing its configuration or activation.
     // Recording/exclusive media wins; this muted startup clip may be skipped.
-    do {
-      audio.setOutputStop { [player] in player.pause() }
-      try audio.acquire()
-    } catch { finish(); return }
+    let joined = takeSession()
+    if !joined, !loop { finish(); return }
     let link = CADisplayLink(target: self, selector: #selector(tick))
     link.add(to: .main, forMode: .common)
     self.link = link
+    if !joined {
+      // A wallpaper waits for the group to be free.
+      link.isPaused = true
+      return waitForSession()
+    }
     player.play()
     if !audio.isValid || over { player.pause(); finish() }
   }
@@ -400,6 +456,8 @@ private final class LaunchClip: NSObject, FlutterTexture {
 
   private func stopPumping() {
     over = true
+    retry?.invalidate()
+    retry = nil
     link?.invalidate()
     link = nil
     // Stop the output before releasing the session membership.

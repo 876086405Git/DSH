@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../themes/theme_pack.dart';
+import '../../wallpaper/clip_texture.dart';
 import '../../wallpaper/wallpaper_frames.dart';
 import '../../wallpaper/wallpaper_render.dart' show WallpaperBake;
 import 'backdrop_frame.dart';
@@ -160,13 +161,6 @@ class BackdropPicture {
   int get hashCode => Object.hash(image, from, fade, live, video);
 }
 
-/// A clip playing on a texture (lib/wallpaper/wallpaper_video.dart): its texture once a frame is
-/// on it (null before), and the quarter turns that set it upright. Notifies when either changes.
-abstract interface class BackdropClip implements Listenable {
-  int? get texture;
-  int get quarterTurns;
-}
-
 /// A clip over the bake of its first frame: what the bake did to its still (the framing, the
 /// blur, the tone), done to the playing texture as a layer of its own. [BackdropVeil] shows the
 /// same clip in its band, so the bars stay one with the page.
@@ -182,7 +176,7 @@ class BackdropVideo {
     this.tone = 0,
   });
 
-  final BackdropClip clip;
+  final ClipTexture clip;
 
   /// The clip's frame as shown (rotation applied).
   final Size size;

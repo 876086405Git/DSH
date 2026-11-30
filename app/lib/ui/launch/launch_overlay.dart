@@ -47,7 +47,8 @@ class LaunchLayer extends StatelessWidget {
 
 /// The app under the launch screen: built and laid out all along (it keeps its place and its
 /// state), but not painted while the launch screen covers it whole. Painted, its blurs ran every
-/// frame of the motion: 7–11 ms of raster on a phone, more than a 120 Hz frame has.
+/// frame of the motion: 7–11 ms of raster on a phone, more than a 120 Hz frame has. Its tickers
+/// hold still meanwhile too: a video wallpaper doesn't start (nor sound) behind the launch.
 class LaunchUnder extends StatefulWidget {
   const LaunchUnder({super.key, required this.child});
 
@@ -89,7 +90,11 @@ class _LaunchUnderState extends State<LaunchUnder> {
   @override
   Widget build(BuildContext context) {
     final phase = _controller?.phase;
-    return Offstage(offstage: phase == LaunchPhase.cover || phase == LaunchPhase.playing, child: widget.child);
+    final covered = phase == LaunchPhase.cover || phase == LaunchPhase.playing;
+    return TickerMode(
+      enabled: !covered,
+      child: Offstage(offstage: covered, child: widget.child),
+    );
   }
 }
 

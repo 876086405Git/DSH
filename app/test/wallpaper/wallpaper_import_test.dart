@@ -201,8 +201,8 @@ void main() {
         videos: true,
         probe: probe(audio: false),
       ).pick(previous: wallpaper.copyWith(volume: 0.6, blur: 0.8));
-      // The look (the volume with it) comes along; this clip has no sound to play.
-      expect((silent!.audio, silent.volume, silent.blur), (false, 0.6, 0.8));
+      // The look comes along; the sound starts silent again (and this clip has none).
+      expect((silent!.audio, silent.volume, silent.blur), (false, 0.0, 0.8));
     });
 
     test('a clip the platform can\'t read: refused, nothing left behind', () async {
@@ -226,7 +226,7 @@ void main() {
       expect(frame.plays(clip), isFalse, reason: 'motion reduced');
     });
 
-    test('the controller: a new clip drops the old one\'s files; the volume is kept', () async {
+    test('the controller: a new clip drops the old one\'s files and starts silent', () async {
       final container = ProviderContainer(
         overrides: [
           wallpaperImportProvider.overrideWithValue(
@@ -248,7 +248,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 2));
       expect(await notifier.choose(), isNull);
       final second = container.read(customWallpaperProvider).value!;
-      expect(second.volume, 0.4);
+      expect(second.volume, 0);
       for (final f in first.files) {
         expect(File(f).existsSync(), isFalse, reason: f);
       }

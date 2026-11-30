@@ -91,9 +91,26 @@ class LaunchClipChannel {
   }
 }
 
-/// A short clip as a launch picture.
+/// A short clip as a launch picture. With the app behind (or hidden) it holds where it is, its
+/// sound with it, and goes on in front.
 class LaunchClip extends LaunchMedia implements ClipListener {
-  LaunchClip._(this._poster, this._size, this._length, this._volume);
+  LaunchClip._(this._poster, this._size, this._length, this._volume) {
+    _life = AppLifecycleListener(onStateChange: _lifecycle);
+  }
+
+  late final AppLifecycleListener _life;
+  bool _held = false;
+
+  void _lifecycle(AppLifecycleState state) {
+    final behind = switch (state) {
+      AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached => true,
+      AppLifecycleState.resumed || AppLifecycleState.inactive => false,
+    };
+    final id = _texture;
+    if (id == null || !_wantPlay || _disposed || behind == _held) return;
+    _held = behind;
+    unawaited(behind ? LaunchClipChannel.instance.pause(id) : LaunchClipChannel.instance.play(id));
+  }
 
   final ui.Image _poster;
   final Size _size;
@@ -194,6 +211,7 @@ class LaunchClip extends LaunchMedia implements ClipListener {
   @override
   void dispose() {
     _disposed = true;
+    _life.dispose();
     _safety?.cancel();
     if (_texture case final id?) unawaited(LaunchClipChannel.instance.close(id));
     _poster.dispose();

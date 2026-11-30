@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../launch/launch_video.dart';
-import '../ui/theme/backdrop.dart' show BackdropClip;
+import 'clip_texture.dart';
 
 /// The wallpaper clip at [String] (its path), playing while watched.
 final wallpaperVideoProvider = Provider.autoDispose.family<WallpaperVideo, String>((ref, path) {
@@ -23,7 +23,7 @@ final wallpaperVideoProvider = Provider.autoDispose.family<WallpaperVideo, Strin
   return video;
 });
 
-class WallpaperVideo extends ChangeNotifier implements BackdropClip, ClipListener {
+class WallpaperVideo extends ChangeNotifier implements ClipTexture, ClipListener {
   WallpaperVideo(this.path, {LaunchClipChannel? channel}) : _channel = channel ?? LaunchClipChannel.instance {
     _life = AppLifecycleListener(onStateChange: _lifecycle);
     unawaited(_open());
