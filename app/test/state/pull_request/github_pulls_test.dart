@@ -251,6 +251,15 @@ void main() {
     const exact = WorkspaceGit(branch: 'feat/x', head: _repo, bases: [_repo], sha: 'merged9');
     expect((await GitHubPulls(_github(routes, seen: seen)).find(exact))?.number, 9);
     expect(seen, hasLength(1));
+    // An exact head counts however many older PRs the name had.
+    final many = {
+      ...routes,
+      '/pulls': (_) => [
+        for (var n = 1; n <= 4; n++)
+          _pull(number: n, state: 'closed', updated: '2026-11-0${5 - n}T00:00:00Z', sha: n == 4 ? 'merged9' : 'x$n'),
+      ],
+    };
+    expect((await GitHubPulls(_github(many)).find(exact))?.number, 4);
   });
 
   test("a gh-checked-out PR by its number, unless it is closed without the branch's commit", () async {

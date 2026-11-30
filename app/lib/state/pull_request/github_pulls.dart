@@ -201,6 +201,12 @@ class GitHubPulls {
       if (found.where((f) => f.$2['state'] == 'open').firstOrNull case (final repo, final pull)?) {
         return _status(repo, pull);
       }
+      // Its head is the branch's commit: no asking needed, however many there are.
+      final sha = git.sha;
+      if (found.where((f) => sha != null && _field(f.$2['head'], 'sha') == sha).firstOrNull
+          case (final repo, final pull)?) {
+        return _status(repo, pull);
+      }
       for (final (repo, pull) in found.where((f) => !rejected.contains(f.$2)).take(3)) {
         if (await _carries(repo, pull, git.sha)) return _status(repo, pull);
         rejected.add(pull);

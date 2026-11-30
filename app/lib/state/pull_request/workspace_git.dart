@@ -133,12 +133,14 @@ Future<WorkspaceGit?> readWorkspaceGit(HostFileReader read, String cwd) async {
   final tracking = remote(config['branch.$branch.remote']);
   final merge = config['branch.$branch.merge'] ?? '';
   // A branch made from `origin/main` tracks it but is pushed under its own
-  // name, so the remote it tracks counts only for that same name.
-  final pushed =
-      remote(config['branch.$branch.pushremote']) ??
-      remote(config['remote.pushdefault']) ??
-      (merge == 'refs/heads/$branch' ? tracking : null) ??
-      origin;
+  // name, so the remote it tracks counts only for that same name. Pushed off
+  // GitHub, it has no PR there (not origin's).
+  final pushed = remote(
+    config['branch.$branch.pushremote'] ??
+        config['remote.pushdefault'] ??
+        (merge == 'refs/heads/$branch' ? config['branch.$branch.remote'] : null) ??
+        'origin',
+  );
   if (pushed == null) return null;
   final pull = RegExp(r'^refs/pull/(\d+)/head$').firstMatch(merge);
   return WorkspaceGit(

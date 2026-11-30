@@ -169,6 +169,8 @@ void main() {
         '\tpushRemote = origin\n\tpushRemote = mine\n',
       );
       expect(pushed?.head, const GitHubRepo('me', 'app'));
+      // Pushed off GitHub: no PR, not origin's.
+      expect(await read('[branch "local"]\n\tpushRemote = https://gitlab.com/me/app.git\n'), isNull);
       // `gh pr checkout` of a fork's PR: the PR by number, on the base.
       final checkedOut = await read(
         '[branch "local"]\n\tremote = https://github.com/octo/app.git\n\tmerge = refs/pull/42/head\n',
