@@ -77,10 +77,11 @@ def paired_toolchain(a, sdk):
     """Bind the fixed build-node/build-runtimes records to actual build inputs.
 
     Their compiler hash is for the file passed as --clang; both scripts compile
-    C++ with the clang++ beside it. Accept a clang++ whose own bytes match that
-    hash, or the clang++ beside the recorded clang, which is the very compiler
-    those builds used even when --clang was a wrapper script. Any other wrapper
-    is not attested by those records.
+    C++ with the clang++ beside it, and runtimes.json's configure names both
+    paths. Accept a clang++ whose own bytes match that hash, or, when --clang
+    was a wrapper script, the very clang++ that configure names (any alias of
+    that file) while the clang it names still has the recorded bytes. Any
+    other wrapper is not attested by those records.
     """
     driver = a.node_cxx_driver.absolute()  # Preserve clang++ argv[0], not the symlink's basename.
     if not re.fullmatch(r'clang\+\+(?:-[0-9.]+)?', driver.name):
@@ -103,13 +104,17 @@ def paired_toolchain(a, sdk):
     compiler = node.get('compilerSha256')
     if not compiler or compiler != rt.get('compilerSha256'):
         raise ValueError('The Node and runtime records must name the same compiler')
-    recorded = [driver_id]
-    if driver.name == 'clang++' and driver_id['sha256'] != compiler:
-        recorded = [identity(p) for p in sorted(driver.parent.iterdir())
-                    if re.fullmatch(r'clang(?:-[0-9.]+)?', p.name) and p.is_file()]
-    recorded = next((item for item in recorded if item['sha256'] == compiler), None)
-    if recorded is None:
-        raise ValueError('The clang++ (or the clang beside it) must match the compiler hash in BOTH Node and runtime records')
+    recorded = driver_id
+    if driver_id['sha256'] != compiler:
+        configured = {key: value for key, _, value in
+                      (option.partition('=') for option in rt.get('configure', []) if isinstance(option, str))}
+        c, cxx = configured.get('-DCMAKE_C_COMPILER'), configured.get('-DCMAKE_CXX_COMPILER')
+        if not c or not cxx or not Path(cxx).is_file() or driver.resolve() != Path(cxx).resolve():
+            raise ValueError('The clang++ must match the compiler hash in BOTH Node and runtime records, '
+                             'or be the C++ compiler runtimes.json was configured with')
+        recorded = identity(c)
+        if recorded['sha256'] != compiler:
+            raise ValueError('The C compiler runtimes.json was configured with no longer has the recorded bytes')
     if (rt.get('llvmVersion'), rt.get('llvmSourceSha256')) != (LLVM_VERSION, LLVM_SOURCE_SHA256):
         raise ValueError('Requires the fixed LLVM 23.1.1 build-runtimes.py output')
     recorded_runtime = {k: rt.get(k) for k in ('llvmVersion', 'llvmSourceSha256', 'artifacts')}
