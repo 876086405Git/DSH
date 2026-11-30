@@ -100,7 +100,12 @@ class StarPromptRecord {
   final bool month;
 
   /// Whether the one-month ask is due on [today].
-  bool monthDueOn(DateTime today) => !month && today.isBefore(StarPromptRules.monthUntil.add(const Duration(days: 1)));
+  /// The phone's calendar day is compared, not an instant: a changed time
+  /// zone moves nothing.
+  bool monthDueOn(DateTime today) {
+    int day(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+    return !month && day(today) <= day(StarPromptRules.monthUntil);
+  }
 
   /// The time in front at which it asks next; null: never again.
   Duration? get nextAt {
