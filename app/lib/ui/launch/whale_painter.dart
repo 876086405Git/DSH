@@ -18,18 +18,18 @@ import '../theme/theme.dart';
 typedef _W = WhaleMotion;
 
 /// What the whale launch keeps between frames: its colours, the system's icon, and the
-/// wordmark's letters laid out once. [dispose] when the launch screen goes.
+/// wordmark's letters laid out once, in [text]'s family (the theme's body style: what a Text
+/// would inherit). [dispose] when the launch screen goes.
 class WhaleScene {
-  WhaleScene({required this.dark, this.icon})
+  WhaleScene({required this.dark, this.icon, TextStyle? text})
     : colours = dark ? WhaleColours.dark : WhaleColours.light,
       _letters = [
         for (final ch in AppInfo.name.split(''))
           TextPainter(
             text: TextSpan(
               text: ch,
-              style: AppType.wordmark(
-                size: WhaleMotion.wordmarkSize,
-                color: dark ? LaunchColors.paper : LaunchColors.ink,
+              style: (text ?? const TextStyle()).merge(
+                AppType.wordmark(size: WhaleMotion.wordmarkSize, color: dark ? LaunchColors.paper : LaunchColors.ink),
               ),
             ),
             textDirection: TextDirection.ltr,

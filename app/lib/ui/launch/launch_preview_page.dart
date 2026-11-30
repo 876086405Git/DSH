@@ -59,8 +59,8 @@ class LaunchPreviewPage extends StatefulWidget {
 
   final LaunchController controller;
 
-  /// The app being "ready": after the motion and a moment at rest.
-  static const rest = Duration(milliseconds: 2000);
+  /// The app being "ready": after the whale (4.3 s, whale_motion.dart) and a moment at rest.
+  static const rest = Duration(milliseconds: 4800);
 
   /// A custom picture plays its whole round, then this beat at rest.
   static const afterRound = Duration(milliseconds: 500);

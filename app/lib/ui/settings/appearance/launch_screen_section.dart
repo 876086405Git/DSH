@@ -363,7 +363,7 @@ class _DefaultMiniState extends State<_DefaultMini> {
     final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
     if (_scene?.dark != dark) {
       _scene?.dispose();
-      _scene = WhaleScene(dark: dark);
+      _scene = WhaleScene(dark: dark, text: Theme.of(context).textTheme.bodyMedium);
     }
     return _Screen(
       child: ColoredBox(

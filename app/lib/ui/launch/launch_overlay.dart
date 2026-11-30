@@ -256,7 +256,11 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
     // under the user's own picture: the system's icon, still.
     final whale = !cover && !_c.showsCustom && !reduced;
     final scene = whale
-        ? (_whale ??= WhaleScene(dark: snapshot.dark, icon: _c.systemIcon ? snapshot.icon : null))
+        ? (_whale ??= WhaleScene(
+            dark: snapshot.dark,
+            icon: _c.systemIcon ? snapshot.icon : null,
+            text: Theme.of(context).textTheme.bodyMedium,
+          ))
         : null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dshSystemOverlay(snapshot.dark ? Brightness.dark : Brightness.light),
