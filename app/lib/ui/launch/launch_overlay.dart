@@ -137,6 +137,7 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
   late final Animation<double> _shown = ReverseAnimation(CurvedAnimation(parent: _leave, curve: AppMotion.std));
   late final Animation<double> _customShown = CurvedAnimation(parent: _custom, curve: AppMotion.std);
   bool _mediaPlaying = false;
+  bool _hushed = false;
   WhaleScene? _whale;
 
   LaunchController get _c => widget.controller;
@@ -183,8 +184,11 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
   void _sync() {
     if (!mounted) return;
     switch (_c.phase) {
-      case LaunchPhase.cover || LaunchPhase.gone:
+      case LaunchPhase.cover:
         break;
+      case LaunchPhase.gone:
+        // Gone without fading (a preview closed): its sound and haptic go too.
+        _hush();
       case LaunchPhase.playing:
         if (_c.showsCustom) {
           _startCustom();
@@ -200,9 +204,7 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
       case LaunchPhase.leaving:
         if (_leave.isAnimating || _leave.isCompleted) break;
         _play.stop();
-        // Gone before the motion was over (a tap, or the app ready early): the launch sound goes with
-        // the picture it belongs to. After the motion its tail may ring out.
-        if (_play.value < 1) Feel.hush(Cue.launch);
+        _hush();
         if (_reduced) {
           _c.gone();
         } else {
@@ -210,6 +212,14 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
         }
     }
     setState(() {});
+  }
+
+  /// Gone before the motion was over (a tap, a preview closed): the launch sound and haptic go
+  /// with the picture they belong to. After the motion the sound's tail may ring out.
+  void _hush() {
+    if (_hushed || _play.value >= 1) return;
+    _hushed = true;
+    Feel.hush(Cue.launch);
   }
 
   /// The user's launch screen over the system picture, as soon as its first frame is decoded.
@@ -243,7 +253,10 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
     final reduced = _c.showsCustom ? _systemReduced : _reduced;
     if (_c.reduced != reduced) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _c.reduced = reduced;
+        if (!mounted) return;
+        _c.reduced = reduced;
+        // 减少动画 turned off mid-launch: the motion it held back starts now.
+        _sync();
       });
     }
     final snapshot = _c.snapshot;

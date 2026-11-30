@@ -26,6 +26,9 @@ final class FeelChannel {
   private var patterns: [String: CHHapticPattern] = [:]
   private let supportsHaptics = CHHapticEngine.capabilitiesForHardware().supportsHaptics
   private var engine: CHHapticEngine?
+  /// The player of each haptic last started, and a count that cancels its fallback's later beats.
+  private var players: [String: CHHapticPatternPlayer] = [:]
+  private var generations: [String: Int] = [:]
 
   init(messenger: any FlutterBinaryMessenger) {
     methods = FlutterMethodChannel(name: "dsh/feel", binaryMessenger: messenger)
@@ -48,7 +51,8 @@ final class FeelChannel {
         result(nil)
       case "stop":
         // A system sound can't be cut short once it plays; Dart still keeps one that hasn't started
-        // from starting (Feel.hush).
+        // from starting (Feel.hush). The haptic of that name stops (the launch's runs over two seconds).
+        if let name = call.arguments as? String { self.stopHaptic(name) }
         result(nil)
       case "stopPending":
         // Nothing waits here: a system sound plays when asked or not at all.
@@ -80,13 +84,23 @@ final class FeelChannel {
 
   private func haptic(_ name: String) {
     guard let list = beats[name], !list.isEmpty else { return }
+    generations[name, default: 0] += 1
     guard supportsHaptics, let pattern = pattern(name, list), let engine = startedEngine() else {
-      return generators(list)
+      return generators(list, name)
     }
     do {
-      try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
+      let player = try engine.makePlayer(with: pattern)
+      players[name] = player
+      try player.start(atTime: CHHapticTimeImmediate)
     } catch {
-      generators(list)
+      generators(list, name)
+    }
+  }
+
+  private func stopHaptic(_ name: String) {
+    generations[name, default: 0] += 1
+    if let player = players.removeValue(forKey: name) {
+      try? player.stop(atTime: CHHapticTimeImmediate)
     }
   }
 
@@ -139,7 +153,8 @@ final class FeelChannel {
   }
 
   /// No Core Haptics: each tap as the nearest generator, on time.
-  private func generators(_ list: [Beat]) {
+  private func generators(_ list: [Beat], _ name: String) {
+    let generation = generations[name, default: 0]
     for beat in list where beat.swell == 0 {
       let play = {
         switch (beat.intensity, beat.sharpness) {
@@ -152,7 +167,10 @@ final class FeelChannel {
       if beat.at == 0 {
         play()
       } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + beat.at, execute: play)
+        DispatchQueue.main.asyncAfter(deadline: .now() + beat.at) { [weak self] in
+          guard self?.generations[name] == generation else { return }
+          play()
+        }
       }
     }
   }

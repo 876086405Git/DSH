@@ -42,6 +42,10 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var methods: MethodChannel
     private lateinit var context: Context
     private var vibrator: Vibrator? = null
+
+    /** The last haptic started, and until when (uptime ms) it may still be playing. */
+    private var lastHaptic: String? = null
+    private var lastHapticUntil = 0L
     private var pool: SoundPool? = null
     private val sounds = HashMap<String, Int>()
     private val ready = HashSet<Int>()
@@ -139,6 +143,8 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             @Suppress("DEPRECATION")
             vibrator.vibrate(effect, SONIFICATION)
         }
+        lastHaptic = name
+        lastHapticUntil = SystemClock.uptimeMillis() + (patterns[name]?.maxOfOrNull { it.at + it.swell } ?: 0) + 150
     }
 
     private fun build(vibrator: Vibrator, beats: List<Beat>): VibrationEffect? {
@@ -295,9 +301,14 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     /**
      * Cuts [name] short if it is still ringing, or keeps it from starting if it is still decoding
-     * (the launch sound, when the launch screen is skipped).
+     * (the launch sound, when the launch screen is skipped); and the haptic of that name, if it is
+     * the one still playing (the launch's runs over two seconds).
      */
     private fun stop(name: String) {
+        if (lastHaptic == name && SystemClock.uptimeMillis() < lastHapticUntil) {
+            vibrator?.cancel()
+            lastHaptic = null
+        }
         sounds[name]?.let { wanted.remove(it) }
         val stream = playing.remove(name) ?: return
         pool?.stop(stream)
