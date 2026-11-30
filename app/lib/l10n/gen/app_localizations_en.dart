@@ -18063,6 +18063,9 @@ class L10nEn extends L10n {
   String get pullRequestClosed => 'Closed';
 
   @override
+  String get pullRequestOpen => 'Open';
+
+  @override
   String pullRequestChecksShort(int passed, int total) {
     return 'CI $passed/$total';
   }
@@ -18133,6 +18136,14 @@ class L10nEn extends L10n {
 
   @override
   String get pullRequestChecksTruncated => 'Only the first 100 are listed';
+
+  @override
+  String pullRequestChecksShowRest(int count) {
+    return '$count more';
+  }
+
+  @override
+  String get pullRequestChecksHideRest => 'Show less';
 
   @override
   String get pullRequestReview => 'Review';

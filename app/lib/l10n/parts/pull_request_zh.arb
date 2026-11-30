@@ -3,6 +3,7 @@
   "pullRequestDraft": "草稿",
   "pullRequestMerged": "已合并",
   "pullRequestClosed": "已关闭",
+  "pullRequestOpen": "开着",
   "pullRequestChecksShort": "CI {passed}/{total}",
   "@pullRequestChecksShort": {
     "placeholders": {
@@ -68,6 +69,15 @@
   },
   "pullRequestChecksNone": "这个提交没有检查",
   "pullRequestChecksTruncated": "只列出了前 100 项",
+  "pullRequestChecksShowRest": "其余 {count} 项",
+  "@pullRequestChecksShowRest": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksHideRest": "收起",
   "pullRequestReview": "评审",
   "pullRequestReviewNone": "还没有人评审",
   "pullRequestReviewWaiting": "等待评审",

@@ -17138,6 +17138,9 @@ class L10nZh extends L10n {
   String get pullRequestClosed => '已关闭';
 
   @override
+  String get pullRequestOpen => '开着';
+
+  @override
   String pullRequestChecksShort(int passed, int total) {
     return 'CI $passed/$total';
   }
@@ -17208,6 +17211,14 @@ class L10nZh extends L10n {
 
   @override
   String get pullRequestChecksTruncated => '只列出了前 100 项';
+
+  @override
+  String pullRequestChecksShowRest(int count) {
+    return '其余 $count 项';
+  }
+
+  @override
+  String get pullRequestChecksHideRest => '收起';
 
   @override
   String get pullRequestReview => '评审';

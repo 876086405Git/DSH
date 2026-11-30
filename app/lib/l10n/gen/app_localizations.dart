@@ -31548,6 +31548,12 @@ abstract class L10n {
   /// **'已关闭'**
   String get pullRequestClosed;
 
+  /// No description provided for @pullRequestOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'开着'**
+  String get pullRequestOpen;
+
   /// No description provided for @pullRequestChecksShort.
   ///
   /// In zh, this message translates to:
@@ -31667,6 +31673,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'只列出了前 100 项'**
   String get pullRequestChecksTruncated;
+
+  /// No description provided for @pullRequestChecksShowRest.
+  ///
+  /// In zh, this message translates to:
+  /// **'其余 {count} 项'**
+  String pullRequestChecksShowRest(int count);
+
+  /// No description provided for @pullRequestChecksHideRest.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起'**
+  String get pullRequestChecksHideRest;
 
   /// No description provided for @pullRequestReview.
   ///

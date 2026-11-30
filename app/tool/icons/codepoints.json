@@ -235,5 +235,7 @@
  "phone": 57577,
  "phoneDisconnect": 57578,
  "microphoneSlash": 57579,
- "ear": 57580
+ "ear": 57580,
+ "gitPullRequest": 57581,
+ "gitMerge": 57582
 }
