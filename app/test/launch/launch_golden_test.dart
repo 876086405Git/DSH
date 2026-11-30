@@ -39,13 +39,14 @@ void main() {
 
     testWidgets('light across the icon ($mode)', (tester) async {
       await handedOver(tester);
-      await tester.pump(const Duration(milliseconds: 920));
+      // 45% of the way through the sweep (600–1600 ms).
+      await tester.pump(const Duration(milliseconds: 1050));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/launch_sweep_$mode.png'));
     });
 
     testWidgets('at rest ($mode)', (tester) async {
       await handedOver(tester);
-      await tester.pump(const Duration(milliseconds: 1400));
+      await tester.pump(const Duration(milliseconds: 1840));
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/launch_rest_$mode.png'));
     });
   }

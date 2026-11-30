@@ -336,8 +336,7 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
     switch (phase) {
       case CallPhase.listening when _since == null:
         _since = DateTime.now();
-        Feel.tap();
-        Feel.cue(Cue.micOn);
+        Feel.moment(Haptic.micOn, Cue.micOn);
         // Anonymous usage statistics: a call got through (the microphone is on).
         ref.read(usageStatsProvider.notifier).count(UsageCount.call);
       case CallPhase.hearing:
@@ -345,8 +344,7 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
       case CallPhase.speaking:
         Feel.tap();
       case CallPhase.ended:
-        Feel.press();
-        Feel.cue(Cue.micOff);
+        Feel.moment(Haptic.micOff, Cue.micOff);
       default:
         break;
     }

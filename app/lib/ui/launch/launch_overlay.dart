@@ -13,6 +13,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../launch/custom_launch.dart';
 import '../../launch/launch_media.dart';
 import '../../launch/launch_motion.dart';
@@ -182,10 +183,19 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
           _startCustom();
         } else if (!_reduced && !_play.isAnimating && _play.value == 0) {
           unawaited(_play.forward().then((_) => _c.motionDone()));
+          // Its landing felt and heard on the timeline (launch_motion.dart), once: a layer remounted
+          // mid-motion plays the picture again, not the haptic and sound.
+          if (!_c.launchFelt) {
+            _c.launchFelt = true;
+            unawaited(Feel.launch());
+          }
         }
       case LaunchPhase.leaving:
         if (_leave.isAnimating || _leave.isCompleted) break;
         _play.stop();
+        // Gone before the motion was over (a tap, or the app ready early): the launch sound goes with
+        // the picture it belongs to. After the motion its tail may ring out.
+        if (_play.value < 1) Feel.hush(Cue.launch);
         if (_reduced) {
           _c.gone();
         } else {
@@ -212,6 +222,8 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
         },
       );
       unawaited(_custom.forward());
+      // No launch haptic or sound: both are timed to the default motion's landing and light, which
+      // a picture of the person's own doesn't have; a clip brings its own sound.
     }
   }
 

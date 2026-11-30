@@ -10708,26 +10708,37 @@ class L10nEn extends L10n {
   String get feelHaptics => 'Haptic feedback';
 
   @override
-  String get feelHapticsHint => 'A light vibration when you tap, switch or long-press';
+  String get feelHapticsHint =>
+      'A light tap when you press or switch; done, waiting for your OK, a question and an error each have their own rhythm';
 
   @override
   String get feelStreamHaptics => 'Haptics while replying';
 
   @override
-  String get feelStreamHapticsHint => 'Light ticks as a reply comes in';
+  String get feelStreamHapticsHint =>
+      'Felt as a reply comes in: words faintly, a new paragraph a little firmer, code crisper, a tap as each tool starts and returns';
 
   @override
   String get feelSounds => 'UI sounds';
 
   @override
   String get feelSoundsHint =>
-      'Short sounds when you send, when a long reply finishes, when something waits on you, on errors and for voice. Quiet while the phone is on silent';
+      'Short sounds when you send, when a long reply finishes, when something waits for your OK, for questions, errors, voice and switching modes. Quiet while the phone is on silent';
+
+  @override
+  String get feelLaunchSound => 'Launch sound';
+
+  @override
+  String get feelLaunchSoundHint => 'A short sound with the launch screen when the app opens';
 
   @override
   String get searchKwFeelHaptics => 'vibration,vibrate,haptics,taptic,touch feedback';
 
   @override
   String get searchKwFeelSounds => 'sound,sounds,sound effects,chime,audio,silent';
+
+  @override
+  String get searchKwFeelLaunchSound => 'launch sound,startup sound,splash,launch screen,chime';
 
   @override
   String get fileImageName => 'image';

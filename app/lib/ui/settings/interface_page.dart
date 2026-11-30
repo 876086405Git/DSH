@@ -154,13 +154,20 @@ class InterfacePage extends ConsumerWidget {
                 onChanged: feel.haptics ? (v) => unawaited(Feel.set(feel.copyWith(streamHaptics: v))) : null,
               ),
               // HarmonyOS has no player for them yet.
-              if (sounds)
+              if (sounds) ...[
                 SettingsSwitchTile(
                   spot: Spots.feelSounds,
                   subtitle: l10n.feelSoundsHint,
                   value: feel.sounds,
                   onChanged: (v) => unawaited(Feel.set(feel.copyWith(sounds: v))),
                 ),
+                SettingsSwitchTile(
+                  spot: Spots.feelLaunchSound,
+                  subtitle: l10n.feelLaunchSoundHint,
+                  value: feel.sounds && feel.launchSound,
+                  onChanged: feel.sounds ? (v) => unawaited(Feel.set(feel.copyWith(launchSound: v))) : null,
+                ),
+              ],
             ],
           ),
         ),

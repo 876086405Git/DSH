@@ -11,7 +11,7 @@
 //   交接完成           动画开始（launch_motion.dart）；8–11 首帧即开始
 //   RootGate 出界面    ready：自定义画面每次 App 冷启动都按它本身的长度播完一轮，不设上限，
 //                      引擎在跑、现起还是没开都一样（轻量模式也播，只有系统要求减少动画时停在
-//                      首帧、不等）；默认动画只在引擎这次现起时播完一遍（1.36 s，引擎先就绪
+//                      首帧、不等）；默认动画只在引擎这次现起时播完一遍（1.8 s，引擎先就绪
 //                      就提前收），引擎早已在跑、没自动启动、或轻量 / 减少动画时界面可用就收，
 //                      播到哪算哪。轻点屏幕随时跳过
 //
@@ -411,6 +411,10 @@ class LaunchController extends ChangeNotifier {
   /// round however long (the engine running, starting or off); the default motion on a cold start
   /// of the engine, until it ends or the engine answers. A tap ends either.
   bool get holds => _coldHold && !_motionDone;
+
+  /// The launch's haptic and sound have started (lib/ui/launch/launch_overlay.dart): a layer
+  /// remounted under this controller doesn't start them again.
+  bool launchFelt = false;
 
   /// A tap on the launch screen: it goes now.
   void skip() {

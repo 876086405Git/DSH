@@ -51,22 +51,17 @@ enum AlertKind {
   bool get attention => this == approval || this == question;
 
   /// 声音与触感 for an alert the person is shown (a banner, the pet's bubble,
-  /// the conversation on screen). A stop was their own doing: nothing.
-  void feel() {
-    switch (this) {
-      case done:
-        Feel.success();
-        Feel.cue(Cue.done);
-      case failed:
-        Feel.error();
-        Feel.cue(Cue.error);
-      case approval || question:
-        Feel.warning();
-        Feel.cue(Cue.notice);
-      case stopped:
-        break;
-    }
-  }
+  /// the conversation on screen), each its own rhythm (lib/feel/feel_patterns.dart):
+  /// done lands weak then strong, an approval knocks twice, a question's second
+  /// knock lifts, a failure falls three times. A stop was their own doing: one soft
+  /// beat, no sound.
+  void feel() => switch (this) {
+    done => Feel.moment(Haptic.success, Cue.done),
+    failed => Feel.moment(Haptic.error, Cue.error),
+    approval => Feel.moment(Haptic.approval, Cue.approval),
+    question => Feel.moment(Haptic.question, Cue.question),
+    stopped => Feel.moment(Haptic.stopped),
+  };
 
   /// Lock-screen text: nothing from the conversation.
   String get publicText => switch (this) {

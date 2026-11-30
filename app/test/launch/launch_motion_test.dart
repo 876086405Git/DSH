@@ -55,26 +55,26 @@ void main() {
     }
   });
 
-  test('one light crosses the icon between 560 and 1360 ms, left to right', () {
-    expect(at(560).sweep, isNull);
-    expect(at(1360).sweep, isNull);
+  test('one light crosses the icon between 600 and 1600 ms, left to right', () {
+    expect(at(600).sweep, isNull);
+    expect(at(1600).sweep, isNull);
     var last = 0.0;
-    for (var ms = 570; ms < 1360; ms += 10) {
+    for (var ms = 610; ms < 1600; ms += 10) {
       final s = at(ms).sweep!;
       expect(s, greaterThan(last));
       last = s;
     }
-    expect(at(960).sweep, closeTo(0.5, 0.01));
+    expect(at(1100).sweep, closeTo(0.5, 0.01));
   });
 
-  test('at rest from 1360 ms on', () {
-    for (final ms in [1360, 2000, 10000]) {
+  test('at rest from 1600 ms on, and still a moment more before it counts as done', () {
+    for (final ms in [1600, 1800, 2000, 10000]) {
       final f = at(ms);
       expect(f.icon, layout.settled);
       expect(f.wordmarkOpacity, 1);
       expect(f.sweep, isNull);
     }
-    expect(LaunchMotion.total, const Duration(milliseconds: 1360));
+    expect(LaunchMotion.total, const Duration(milliseconds: 1800));
   });
 
   test('follows a measured splash anywhere on the screen', () {

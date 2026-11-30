@@ -37,6 +37,9 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 Future<void> _openSheet(WidgetTester tester) async {
+  // At 320 dp and 1.3× text the row is below what the list has built yet.
+  final page = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down);
+  await tester.scrollUntilVisible(find.byKey(_itemsRow), 200, scrollable: page.first);
   await tester.ensureVisible(find.byKey(_itemsRow));
   await tester.pump();
   await tester.tap(find.byKey(_itemsRow));
