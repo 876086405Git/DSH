@@ -63,9 +63,11 @@ def exported(readelf, path):
 def paired_toolchain(a, sdk):
     """Bind the fixed build-node/build-runtimes records to actual build inputs.
 
-    Their compiler hash is for the underlying Clang executable. Accept its
-    clang++ invocation name only when the executable bytes match that hash;
-    arbitrary wrappers are not attested by those historical records.
+    Their compiler hash is for the file passed as --clang; both scripts compile
+    C++ with the clang++ beside it. Accept a clang++ whose own bytes match that
+    hash, or the clang++ beside the recorded clang, which is the very compiler
+    those builds used even when --clang was a wrapper script. Any other wrapper
+    is not attested by those records.
     """
     driver = a.node_cxx_driver.absolute()  # Preserve clang++ argv[0], not the symlink's basename.
     if not re.fullmatch(r'clang\+\+(?:-[0-9.]+)?', driver.name):
@@ -85,9 +87,16 @@ def paired_toolchain(a, sdk):
     for option in ('--dest-os=openharmony', '--dest-cpu=arm64', '--cross-compiling', '--shared'):
         if option not in node.get('configure', []):
             raise ValueError(f'libnode build report lacks {option}')
-    if (driver_id['sha256'] != node.get('compilerSha256') or
-            driver_id['sha256'] != rt.get('compilerSha256')):
-        raise ValueError('The clang++ executable must match the compiler hash in BOTH Node and runtime records')
+    compiler = node.get('compilerSha256')
+    if not compiler or compiler != rt.get('compilerSha256'):
+        raise ValueError('The Node and runtime records must name the same compiler')
+    recorded = [driver_id]
+    if driver.name == 'clang++' and driver_id['sha256'] != compiler:
+        recorded = [identity(p) for p in sorted(driver.parent.iterdir())
+                    if re.fullmatch(r'clang(?:-[0-9.]+)?', p.name) and p.is_file()]
+    recorded = next((item for item in recorded if item['sha256'] == compiler), None)
+    if recorded is None:
+        raise ValueError('The clang++ (or the clang beside it) must match the compiler hash in BOTH Node and runtime records')
     if (rt.get('llvmVersion'), rt.get('llvmSourceSha256')) != (LLVM_VERSION, LLVM_SOURCE_SHA256):
         raise ValueError('Requires the fixed LLVM 23.1.1 build-runtimes.py output')
     recorded_runtime = {k: rt.get(k) for k in ('llvmVersion', 'llvmSourceSha256', 'artifacts')}
@@ -131,10 +140,11 @@ def paired_toolchain(a, sdk):
         raise ValueError('Current SDK linker version differs from the actual libnode build record')
     c_driver = identity(a.sdk_c_compiler)
     Path(c_driver['path']).relative_to((sdk / 'llvm/bin').resolve(strict=True))
-    inputs = [node_record_id, runtime_record_id, driver_id, sdk_manifest_id,
-              linker_id, c_driver, *artifacts, *runtime_headers]
+    inputs = [node_record_id, runtime_record_id, driver_id, *([recorded] if recorded is not driver_id else []),
+              sdk_manifest_id, linker_id, c_driver, *artifacts, *runtime_headers]
     pair = {'status': 'EXPLICIT_DRIVER_AND_STATIC_RUNTIME_BOUND_TO_NODE_BUILD',
             'driverInvocationPath': str(driver), 'driverSHA256': driver_id['sha256'],
+            'recordedCompilerPath': recorded['path'],
             'driverVersion': version, 'nodeBuildRecordSHA256': node_record_id['sha256'],
             'runtimeRecordSHA256': runtime_record_id['sha256'],
             'target': 'aarch64-linux-ohos', 'runtimeRoot': str(runtime),
