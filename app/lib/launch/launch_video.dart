@@ -99,17 +99,42 @@ class LaunchClip extends LaunchMedia implements ClipListener {
   }
 
   late final AppLifecycleListener _life;
-  bool _held = false;
+
+  /// The app is behind (or hidden), as of the last change: the clip doesn't play meanwhile.
+  bool _behind = _isBehind(WidgetsBinding.instance.lifecycleState);
+
+  /// The player is running (asked to play, and not held).
+  bool _running = false;
+
+  /// The deadline's budget left, counted only while the clip runs.
+  final _ran = Stopwatch();
+
+  static bool _isBehind(AppLifecycleState? state) => switch (state) {
+    AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached => true,
+    _ => false,
+  };
 
   void _lifecycle(AppLifecycleState state) {
-    final behind = switch (state) {
-      AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached => true,
-      AppLifecycleState.resumed || AppLifecycleState.inactive => false,
-    };
+    _behind = _isBehind(state);
+    _follow();
+  }
+
+  /// Runs it while it is wanted and the app is in front, holds it otherwise; the deadline only
+  /// counts the time it runs.
+  void _follow() {
     final id = _texture;
-    if (id == null || !_wantPlay || _disposed || behind == _held) return;
-    _held = behind;
-    unawaited(behind ? LaunchClipChannel.instance.pause(id) : LaunchClipChannel.instance.play(id));
+    final run = id != null && _wantPlay && !_disposed && !_behind && _onDone != null;
+    if (run == _running) return;
+    _running = run;
+    _safety?.cancel();
+    if (run) {
+      _ran.start();
+      _safety = Timer(_length - _ran.elapsed, clipDone);
+      unawaited(LaunchClipChannel.instance.play(id));
+    } else {
+      _ran.stop();
+      if (id != null && !_disposed) unawaited(LaunchClipChannel.instance.pause(id));
+    }
   }
 
   final ui.Image _poster;
@@ -162,7 +187,7 @@ class LaunchClip extends LaunchMedia implements ClipListener {
     _texture = id;
     _rotation = opened.rotation;
     LaunchClipChannel.instance.listen(id, this);
-    if (_wantPlay) unawaited(LaunchClipChannel.instance.play(id));
+    _follow();
   }
 
   @override
@@ -175,8 +200,10 @@ class LaunchClip extends LaunchMedia implements ClipListener {
   @override
   void clipDone() {
     _safety?.cancel();
+    _ran.stop();
     final done = _onDone;
     _onDone = null;
+    _running = false;
     done?.call();
   }
 
@@ -203,9 +230,9 @@ class LaunchClip extends LaunchMedia implements ClipListener {
   void play({VoidCallback? onDone}) {
     if (_wantPlay) return;
     _wantPlay = true;
-    _onDone = onDone;
-    _safety = Timer(_length, clipDone);
-    if (_texture case final id?) unawaited(LaunchClipChannel.instance.play(id));
+    // Never null while it plays: the end is reported to someone.
+    _onDone = onDone ?? () {};
+    _follow();
   }
 
   @override

@@ -17764,7 +17764,7 @@
   "wallpaperChanged": "壁纸已更换",
   "wallpaperTooLarge": "图片超过 15 MB",
   "wallpaperOverLimit": "文件超过 30 MB",
-  "wallpaperUnsupported": "支持 PNG、JPEG 和 WebP",
+  "wallpaperUnsupported": "支持 PNG、JPEG、WebP 和 GIF",
   "wallpaperUnsupportedMedia": "支持 PNG、JPEG、WebP、GIF 和 MP4",
   "wallpaperUnreadable": "无法读取这张图片",
   "wallpaperUnavailable": "无法打开相册",

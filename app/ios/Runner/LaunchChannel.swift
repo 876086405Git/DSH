@@ -440,7 +440,8 @@ private final class LaunchClip: NSObject, FlutterTexture {
       guard let self else { return }
       if self.loop, !self.over {
         self.player.seek(to: .zero)
-        if self.wantPlay { self.player.play() }
+        // Through play(): back in the output group first, or waiting for it.
+        if self.wantPlay { self.play() }
       } else {
         self.finish()
       }

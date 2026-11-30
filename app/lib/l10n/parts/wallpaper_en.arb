@@ -22,7 +22,7 @@
   "wallpaperChanged": "Wallpaper changed",
   "wallpaperTooLarge": "The picture is over 15 MB",
   "wallpaperOverLimit": "The file is over 30 MB",
-  "wallpaperUnsupported": "Use a PNG, JPEG or WebP",
+  "wallpaperUnsupported": "Use a PNG, JPEG, WebP or GIF",
   "wallpaperUnsupportedMedia": "Use a PNG, JPEG, WebP, GIF or MP4",
   "wallpaperUnreadable": "Couldn’t read this picture",
   "wallpaperUnavailable": "Couldn’t open your photos",

@@ -52287,7 +52287,7 @@ abstract class L10n {
   /// No description provided for @wallpaperUnsupported.
   ///
   /// In zh, this message translates to:
-  /// **'支持 PNG、JPEG 和 WebP'**
+  /// **'支持 PNG、JPEG、WebP 和 GIF'**
   String get wallpaperUnsupported;
 
   /// No description provided for @wallpaperUnsupportedMedia.

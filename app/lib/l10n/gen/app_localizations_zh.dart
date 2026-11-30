@@ -28645,7 +28645,7 @@ class L10nZh extends L10n {
   String get wallpaperOverLimit => '文件超过 30 MB';
 
   @override
-  String get wallpaperUnsupported => '支持 PNG、JPEG 和 WebP';
+  String get wallpaperUnsupported => '支持 PNG、JPEG、WebP 和 GIF';
 
   @override
   String get wallpaperUnsupportedMedia => '支持 PNG、JPEG、WebP、GIF 和 MP4';

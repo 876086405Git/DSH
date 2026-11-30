@@ -30237,7 +30237,7 @@ class L10nEn extends L10n {
   String get wallpaperOverLimit => 'The file is over 30 MB';
 
   @override
-  String get wallpaperUnsupported => 'Use a PNG, JPEG or WebP';
+  String get wallpaperUnsupported => 'Use a PNG, JPEG, WebP or GIF';
 
   @override
   String get wallpaperUnsupportedMedia => 'Use a PNG, JPEG, WebP, GIF or MP4';
