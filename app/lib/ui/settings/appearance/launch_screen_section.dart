@@ -9,6 +9,7 @@
 //   适配方式                    ( 填满 | 居中 )     ┐
 //   调整位置                               ›     │
 //   背景色                        ◐ ● ○ ●         │ only while the custom one is in use
+//   播放声音 (a clip with sound only)          ◉     │
 //   更换图片或视频                         ›     ┘
 //   预览                                     ›
 
@@ -122,6 +123,14 @@ class _LaunchScreenSectionState extends ConsumerState<LaunchScreenSection> {
                 title: l10n.launchBackground,
                 value: LaunchBackdropSwatches(custom: custom, onChanged: (b) => unawaited(notifier.setBackdrop(b))),
               ),
+              if (custom != null && custom.hasSound)
+                SettingsSwitchTile(
+                  key: const ValueKey('launch-sound'),
+                  title: l10n.launchSound,
+                  subtitle: l10n.launchSoundHint,
+                  value: custom.sound,
+                  onChanged: (v) => unawaited(notifier.setSound(v)),
+                ),
               SettingsTile(title: l10n.launchReplace, onTap: _busy ? null : () => unawaited(_choose())),
             ],
           ),

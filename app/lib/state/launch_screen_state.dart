@@ -46,6 +46,13 @@ class CustomLaunchController extends AsyncNotifier<CustomLaunch?> {
     await _store(current.copyWith(backdrop: backdrop));
   }
 
+  /// A clip's sound on or off.
+  Future<void> setSound(bool sound) async {
+    final current = state.value;
+    if (current == null || current.sound == sound) return;
+    await _store(current.copyWith(sound: sound));
+  }
+
   /// Where the screen sits in a [LaunchFit.fill] picture.
   Future<void> frame({required double zoom, required double alignX, required double alignY}) async {
     final current = state.value;

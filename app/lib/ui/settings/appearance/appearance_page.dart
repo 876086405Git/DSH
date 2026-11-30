@@ -17,6 +17,7 @@ import '../../../state/android_features.dart';
 import '../../../state/appearance_state.dart';
 import '../../../state/settings_state.dart';
 import '../../../ui_config/ui_config.dart';
+import '../../../wallpaper/wallpaper_import.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/pressable.dart';
 import '../../shell/page_frame.dart';
@@ -120,7 +121,7 @@ class AppearancePage extends ConsumerWidget {
         ),
         SettingsSection(
           title: l10n.wallpaperTitle,
-          footer: Text(l10n.wallpaperFooter),
+          footer: Text(WallpaperImport.videosHere ? l10n.wallpaperFooterMedia : l10n.wallpaperFooter),
           children: [SpotAnchor(spot: Spots.wallpaper, child: const WallpaperSection())],
         ),
         if (includeThemePacks)

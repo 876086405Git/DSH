@@ -12178,6 +12178,12 @@ class L10nEn extends L10n {
   String get launchBackdropBlack => 'Black';
 
   @override
+  String get launchSound => 'Play sound';
+
+  @override
+  String get launchSoundHint => 'The video\'s own sound; quiet when your phone is on silent or vibrate';
+
+  @override
   String get launchReplace => 'Replace picture or video';
 
   @override
@@ -12257,7 +12263,7 @@ class L10nEn extends L10n {
   String get iconShortcutFailed => 'Couldn’t add it. Try again later.';
 
   @override
-  String get searchKwLaunchScreen => 'splash,startup,launch animation,opening screen';
+  String get searchKwLaunchScreen => 'splash,startup,launch animation,opening screen,launch sound,launch video';
 
   @override
   String get searchKwIconShortcut => 'shortcut,custom icon,home screen picture';
@@ -30196,6 +30202,18 @@ class L10nEn extends L10n {
   String get wallpaperPlayHint => 'Shows the first frame when motion is reduced';
 
   @override
+  String get wallpaperPlayVideo => 'Play video';
+
+  @override
+  String get wallpaperPlayVideoHint => 'Shows the first frame when motion is reduced or in Lightweight mode';
+
+  @override
+  String get wallpaperVolume => 'Video sound';
+
+  @override
+  String get wallpaperReplaceMedia => 'Replace picture or video';
+
+  @override
   String get wallpaperReplace => 'Replace picture';
 
   @override
@@ -30206,13 +30224,23 @@ class L10nEn extends L10n {
       'Shown on home, in chats and in the drawer. Lighten applies in light mode, Dim in dark mode. PNG, JPEG, WebP or GIF, up to 15 MB.';
 
   @override
+  String get wallpaperFooterMedia =>
+      'Shown on home, in chats and in the drawer. Lighten applies in light mode, Dim in dark mode. Pictures (PNG, JPEG, WebP or GIF) up to 15 MB, MP4 videos up to 30 MB; a video loops, with its sound off unless you turn it up.';
+
+  @override
   String get wallpaperChanged => 'Wallpaper changed';
 
   @override
   String get wallpaperTooLarge => 'The picture is over 15 MB';
 
   @override
-  String get wallpaperUnsupported => 'Use a PNG, JPEG or WebP';
+  String get wallpaperOverLimit => 'The file is over 30 MB';
+
+  @override
+  String get wallpaperUnsupported => 'Use a PNG, JPEG, WebP or GIF';
+
+  @override
+  String get wallpaperUnsupportedMedia => 'Use a PNG, JPEG, WebP, GIF or MP4';
 
   @override
   String get wallpaperUnreadable => 'Couldn’t read this picture';
@@ -30250,7 +30278,7 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwWallpaper =>
-      'background,background image,chat background,custom background,backdrop,blur,photo,animated,gif,live wallpaper';
+      'background,background image,chat background,custom background,backdrop,blur,photo,animated,gif,live wallpaper,video wallpaper,mp4,wallpaper sound';
 
   @override
   String get webTitle => 'DSH Web';

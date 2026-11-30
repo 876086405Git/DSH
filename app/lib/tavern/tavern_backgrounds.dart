@@ -24,7 +24,8 @@ Future<Directory> tavernBackgroundDirectory() async =>
     Directory('${(await getApplicationSupportDirectory()).path}/tavern/backgrounds').create(recursive: true);
 
 final tavernBackgroundImportProvider = Provider<WallpaperImport>(
-  (ref) => WallpaperImport(directory: tavernBackgroundDirectory),
+  // A chat's background is a still (its first frame), never a clip.
+  (ref) => WallpaperImport(directory: tavernBackgroundDirectory, videos: false),
 );
 
 /// One chat's picture, or null for none.

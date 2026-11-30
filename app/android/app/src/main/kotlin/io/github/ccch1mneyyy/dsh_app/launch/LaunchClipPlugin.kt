@@ -1,8 +1,15 @@
 package io.github.ccch1mneyyy.dsh_app.launch
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -14,34 +21,61 @@ import java.io.FileOutputStream
 import kotlin.concurrent.thread
 
 /**
- * A custom launch screen's clip (app/lib/launch/launch_video.dart): MethodChannel `dsh/launch_clip`.
- * The platform's MediaPlayer onto a Flutter texture, silent, played once; the last frame stays.
+ * The app's clips (app/lib/launch/launch_video.dart): MethodChannel `dsh/launch_clip`. The platform's
+ * MediaPlayer onto a Flutter texture: a custom launch screen's clip, played once (the last frame
+ * stays), and a video wallpaper, looping.
  *
- * - `probe {path, poster}` → `{durationMs, width, height}` (rotation applied) and the first frame
- *   written as a PNG at `poster`; null when it isn't a playable video.
- * - `open {path}` → `{texture, rotation}` once prepared and the texture rotation is known.
- * - `play {texture}`; native → Dart `showing {texture}` at the first frame drawn, `done {texture}`
- *   at the end.
- * - `close {texture}`.
+ * - `probe {path, poster}` → `{durationMs, width, height, audio}` (rotation applied; `audio`: it has
+ *   a sound track) and the first frame written as a PNG at `poster`; null when it isn't a playable
+ *   video.
+ * - `open {path, loop, volume}` → `{texture, rotation}` once prepared and the texture rotation is
+ *   known. `volume` 0–1; heard only with the ringer on (silent and vibrate keep it quiet, also when
+ *   switched while it plays), mixed with whatever else plays (no audio focus taken).
+ * - `play {texture}` (again after `pause`: resumes); native → Dart `showing {texture}` at the first
+ *   frame drawn, `done {texture}` at the end (never, looping).
+ * - `pause {texture}`, `volume {texture, volume}`, `close {texture}`.
  */
 class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var methods: MethodChannel
     private lateinit var textures: TextureRegistry
+    private var audio: AudioManager? = null
+    private var context: Context? = null
+
+    /** The ringer switched to silent, vibrate or back: every clip's volume follows it. */
+    private val ringer = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            for (clip in clips.values) applyVolume(clip)
+        }
+    }
     private val main = Handler(Looper.getMainLooper())
     private val clips = HashMap<Long, Clip>()
 
     private class Clip(val producer: TextureRegistry.SurfaceProducer, val player: MediaPlayer) {
         var prepared = false
         var wantPlay = false
+        var volume = 0f
     }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         textures = binding.textureRegistry
+        audio = binding.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        context = binding.applicationContext
+        val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                binding.applicationContext.registerReceiver(ringer, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                binding.applicationContext.registerReceiver(ringer, filter)
+            }
+        }
         methods = MethodChannel(binding.binaryMessenger, "dsh/launch_clip").also { it.setMethodCallHandler(this) }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methods.setMethodCallHandler(null)
+        runCatching { context?.unregisterReceiver(ringer) }
+        context = null
         for (id in clips.keys.toList()) close(id)
     }
 
@@ -59,12 +93,33 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     main.post { result.success(answer) }
                 }
             }
-            "open" -> open(call.argument<String>("path"), result)
+            "open" -> open(
+                call.argument<String>("path"),
+                loop = call.argument<Boolean>("loop") == true,
+                volume = call.argument<Number>("volume")?.toFloat() ?: 0f,
+                result = result,
+            )
             "play" -> {
                 val clip = clips[call.argument<Number>("texture")?.toLong() ?: -1L]
                 if (clip != null) {
                     clip.wantPlay = true
                     if (clip.prepared) startOrDone(clip)
+                }
+                result.success(clip != null)
+            }
+            "pause" -> {
+                val clip = clips[call.argument<Number>("texture")?.toLong() ?: -1L]
+                if (clip != null) {
+                    clip.wantPlay = false
+                    runCatching { if (clip.player.isPlaying) clip.player.pause() }
+                }
+                result.success(clip != null)
+            }
+            "volume" -> {
+                val clip = clips[call.argument<Number>("texture")?.toLong() ?: -1L]
+                if (clip != null) {
+                    clip.volume = call.argument<Number>("volume")?.toFloat() ?: 0f
+                    applyVolume(clip)
                 }
                 result.success(clip != null)
             }
@@ -76,14 +131,21 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun open(path: String?, result: MethodChannel.Result) {
+    /** [Clip.volume], or nothing with the ringer on silent or vibrate. */
+    private fun applyVolume(clip: Clip) {
+        val heard = audio?.ringerMode == AudioManager.RINGER_MODE_NORMAL
+        val v = if (heard) clip.volume.coerceIn(0f, 1f) else 0f
+        runCatching { clip.player.setVolume(v, v) }
+    }
+
+    private fun open(path: String?, loop: Boolean, volume: Float, result: MethodChannel.Result) {
         if (path == null || !File(path).isFile) {
             result.success(null)
             return
         }
         val producer = textures.createSurfaceProducer()
         val player = MediaPlayer()
-        val clip = Clip(producer, player)
+        val clip = Clip(producer, player).also { it.volume = volume }
         val id = producer.id()
         clips[id] = clip
         var rotation: Int? = if (producer.handlesCropAndRotation()) 0 else null
@@ -98,9 +160,15 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (clip.prepared) answer(mapOf("texture" to id, "rotation" to angle))
         }
         try {
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build(),
+            )
             player.setDataSource(path)
-            player.setVolume(0f, 0f)
-            player.isLooping = false
+            applyVolume(clip)
+            player.isLooping = loop
             producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
                 override fun onSurfaceAvailable() {
                     runCatching { player.setSurface(producer.surface) }
@@ -156,6 +224,8 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun startOrDone(clip: Clip) {
         try {
+            // The ringer may have changed since it was opened or paused.
+            applyVolume(clip)
             clip.player.start()
         } catch (_: Exception) {
             methods.invokeMethod("done", mapOf("texture" to clip.producer.id()))
@@ -178,6 +248,7 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
             val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             val (width, height) = LaunchClips.shown(w, h, rotation)
+            val sound = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
             val scaled = LaunchClips.posterSize(frame.width, frame.height).let { (pw, ph) ->
                 if (pw == frame.width && ph == frame.height) frame else Bitmap.createScaledBitmap(frame, pw, ph, true)
@@ -186,7 +257,7 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (scaled !== frame) scaled.recycle()
             frame.recycle()
             if (!encoded) return null
-            mapOf("durationMs" to ms.toInt(), "width" to width, "height" to height)
+            mapOf("durationMs" to ms.toInt(), "width" to width, "height" to height, "audio" to sound)
         } catch (_: Exception) {
             null
         } finally {

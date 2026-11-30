@@ -39,7 +39,7 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
     if (wallpaper == null) return problem ?? LaunchImportProblem.unreadable;
     await _store(wallpaper);
     // Only now: until the new one is saved, the old file is the one the next launch reads.
-    if (previous != null && previous.path != wallpaper.path) await WallpaperImport.removeFile(previous.path);
+    if (previous != null) await WallpaperImport.removeFiles(previous, kept: wallpaper);
     return null;
   }
 
@@ -93,7 +93,14 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
     await _store(current.copyWith(guard: guard));
   }
 
-  /// 播放动图, or its first frame only.
+  /// A clip's sound, 0 (silent) to 1.
+  Future<void> setVolume(double volume) async {
+    final current = await _current;
+    if (current == null || current.volume == volume) return;
+    await _store(current.copyWith(volume: volume.clamp(0.0, 1.0)));
+  }
+
+  /// 播放动图 / 播放视频, or its first frame only.
   Future<void> setPlay(bool play) async {
     final current = await _current;
     if (current == null || current.play == play) return;

@@ -1,7 +1,8 @@
 // 自定义壁纸的导入：就是启动画面那条链路（lib/launch/launch_import.dart：系统选择器 → 按字节
 // 上限流式拷进私有目录 → 看文件头认类型 → 解码一遍确认能读、取边缘色），换成壁纸的预算：
-// 只要照片、15 MB 以内、放 `<support>/wallpaper/`。动图（GIF、动画 WebP / PNG）记成动图：
-// 烘焙只取首帧，播放由 wallpaper_frames.dart 逐帧解码。
+// 图片 15 MB、视频 30 MB 以内，放 `<support>/wallpaper/`。动图（GIF、动画 WebP / PNG）记成动图：
+// 烘焙只取首帧，播放由 wallpaper_frames.dart 逐帧解码。视频（能播视频的平台才收：鸿蒙没有）
+// 由原生读出长宽、有没有声音，存下第一帧当 poster；播放见 wallpaper_video.dart。
 
 import 'dart:async';
 import 'dart:io';
@@ -15,21 +16,34 @@ import 'custom_wallpaper.dart';
 
 export '../launch/launch_import.dart' show LaunchImportProblem;
 
-/// Picks a photo and keeps a copy as the wallpaper.
+/// Picks a photo or a clip and keeps a copy as the wallpaper.
 class WallpaperImport {
-  WallpaperImport({NativeFilePlatform? platform, Future<Directory> Function()? directory, DateTime Function()? now})
-    : directory = directory ?? wallpaperDirectory,
-      _launch = LaunchImport(
-        platform: platform,
-        directory: directory ?? wallpaperDirectory,
-        now: now,
-        maxBytes: CustomWallpaper.maxBytes,
-        videos: false,
-        action: 'wallpaper',
-      );
+  WallpaperImport({
+    NativeFilePlatform? platform,
+    ClipProber? probeClip,
+    Future<Directory> Function()? directory,
+    DateTime Function()? now,
+    bool? videos,
+  }) : directory = directory ?? wallpaperDirectory,
+       _launch = LaunchImport(
+         platform: platform,
+         probeClip: probeClip,
+         directory: directory ?? wallpaperDirectory,
+         now: now,
+         maxBytes: (videos ?? videosHere) ? CustomWallpaper.maxVideoBytes : CustomWallpaper.maxBytes,
+         pictureLimit: CustomWallpaper.maxBytes,
+         videos: videos ?? videosHere,
+         action: 'wallpaper',
+       );
+
+  /// Clips are taken where the platform plays them (`dsh/launch_clip`): not on HarmonyOS.
+  static bool get videosHere => Platform.operatingSystem != 'ohos';
 
   final Future<Directory> Function() directory;
   final LaunchImport _launch;
+
+  /// Clips are taken (a picture up to 15 MB, a clip up to 30).
+  bool get videos => _launch.videos;
 
   /// `<app support>/wallpaper`: the app's own storage, not backed up, not visible to other apps.
   static Future<Directory> wallpaperDirectory() async {
@@ -37,7 +51,7 @@ class WallpaperImport {
     return Directory('${base.path}/wallpaper').create(recursive: true);
   }
 
-  /// The system picker (photos), then [keep].
+  /// The system picker (photos, and clips where they play), then [keep].
   Future<(CustomWallpaper?, LaunchImportProblem?)> pick({CustomWallpaper? previous}) async {
     final (launch, problem) = await _launch.pick();
     return _adopt(launch, problem, previous);
@@ -58,6 +72,7 @@ class WallpaperImport {
   ) async {
     if (launch == null) return (null, problem ?? LaunchImportProblem.unreadable);
     final animated = launch.kind == LaunchMediaKind.animation;
+    final poster = launch.kind == LaunchMediaKind.video ? launch.poster : null;
     final wallpaper =
         previous?.replacedBy(
           path: launch.path,
@@ -65,6 +80,8 @@ class WallpaperImport {
           height: launch.height,
           edge: launch.edge,
           animated: animated,
+          poster: poster,
+          audio: launch.audio,
         ) ??
         CustomWallpaper(
           path: launch.path,
@@ -72,6 +89,8 @@ class WallpaperImport {
           height: launch.height,
           edge: launch.edge,
           animated: animated,
+          poster: poster,
+          audio: launch.audio,
         );
     return (wallpaper, null);
   }
@@ -82,5 +101,13 @@ class WallpaperImport {
       final f = File(path);
       if (f.existsSync()) await f.delete();
     } catch (_) {}
+  }
+
+  /// Deletes [wallpaper]'s files (a clip and its poster), but none [kept] still uses.
+  static Future<void> removeFiles(CustomWallpaper wallpaper, {CustomWallpaper? kept}) async {
+    for (final path in wallpaper.files) {
+      if (kept?.files.contains(path) ?? false) continue;
+      await removeFile(path);
+    }
   }
 }
