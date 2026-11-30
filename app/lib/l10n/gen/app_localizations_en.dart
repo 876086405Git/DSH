@@ -16486,6 +16486,24 @@ class L10nEn extends L10n {
   String get pluginsSettingsReadOnly => 'This host’s settings are read-only';
 
   @override
+  String get pluginsImportLocal => 'Import from local file';
+
+  @override
+  String pluginsImportLocalConfirm(String name, String version) {
+    return 'Package: $name · Version: $version\n\nThe plugin code will run in the local engine on this phone.\n\nOnly install packages you trust.';
+  }
+
+  @override
+  String get pluginsImportLocalInvalid => 'Choose a .tgz DSH plugin made with npm pack.';
+
+  @override
+  String get pluginsImportLocalTooLarge =>
+      'Package too large: the archive can be up to 32 MB compressed and 128 MB unpacked.';
+
+  @override
+  String get pluginsImportLocalReadFailed => 'Couldn’t read or save the package. Select the file again.';
+
+  @override
   String get pluginsImportLocalOnly => 'Can only import to this phone';
 
   @override

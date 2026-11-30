@@ -26,6 +26,8 @@ If build scripts block the install, **Allow scripts and retry** appears. The scr
 
 Web-only plugins are hidden by default; use the button in the market to show them.
 
+The HarmonyOS local engine installs plugins from the npm registry only; it can’t import local files. When connected to a remote host, the app doesn’t upload plugin packages from your phone. If the host can access the file, you can install it there using DSH tools.
+
 ## Turn on or off, settings, update and uninstall
 
 - **Enable**: use the switch in the Installed list, or in the plugin's details. Some plugins need an engine restart.
