@@ -216,7 +216,7 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('a clip with sound: 播放声音, on until switched off; a silent clip has none', (tester) async {
+    testWidgets('a clip with sound: 播放声音, on until switched off', (tester) async {
       final poster = (await tester.runAsync(() => _photo(dir)))!;
       final clip = File('${dir.path}/c.mp4')..writeAsBytesSync(const [0]);
       await pump(
@@ -237,7 +237,11 @@ void main() {
       await tester.tap(sound);
       await tester.pumpAndSettle();
       expect((await SharedPreferences.getInstance()).getString(CustomLaunch.prefsKey), contains('"sound":false'));
+    });
 
+    testWidgets('a silent clip has no 播放声音', (tester) async {
+      final poster = (await tester.runAsync(() => _photo(dir)))!;
+      final clip = File('${dir.path}/c.mp4')..writeAsBytesSync(const [0]);
       await pump(
         tester,
         stored: CustomLaunch(kind: LaunchMediaKind.video, path: clip.path, poster: poster, width: 540, height: 960),

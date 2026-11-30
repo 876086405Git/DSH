@@ -176,7 +176,7 @@ void main() {
       await pump(tester);
       for (final (problem, text) in [
         (LaunchImportProblem.tooLarge, '图片超过 15 MB'),
-        (LaunchImportProblem.unsupported, '支持 PNG、JPEG 和 WebP'),
+        (LaunchImportProblem.unsupported, '支持 PNG、JPEG、WebP、GIF 和 MP4'),
         (LaunchImportProblem.unreadable, '无法读取这张图片'),
       ]) {
         import.next = (null, problem);
@@ -256,7 +256,7 @@ void main() {
       expect((stored.play, stored.guard), (false, false));
     });
 
-    testWidgets('a clip: 播放视频; 视频声音 for one with sound, stored when let go; none for a silent one', (tester) async {
+    testWidgets('a clip with sound: 播放视频, and 视频声音 stored when let go', (tester) async {
       final dir = Directory.systemTemp.createTempSync('wallpaper-clip');
       addTearDown(() => dir.deleteSync(recursive: true));
       final file = File('${dir.path}/w.mp4')..writeAsBytesSync(const [0]);
@@ -277,7 +277,12 @@ void main() {
       await settle(tester);
       expect((await CustomWallpaper.load())!.volume, 1);
       expect(find.text('更换图片或视频'), findsOne);
+    });
 
+    testWidgets('a silent clip: 播放视频, no 视频声音', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('wallpaper-clip');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/w.mp4')..writeAsBytesSync(const [0]);
       await pump(
         tester,
         stored: CustomWallpaper(path: file.path, width: 720, height: 1280, poster: brightFixture),
