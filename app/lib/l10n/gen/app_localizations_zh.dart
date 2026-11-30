@@ -15626,6 +15626,23 @@ class L10nZh extends L10n {
   String get pluginsSettingsReadOnly => '这台主机的设置是只读的';
 
   @override
+  String get pluginsImportLocal => '从本地导入';
+
+  @override
+  String pluginsImportLocalConfirm(String name, String version) {
+    return '包名：$name · 版本：$version\n\n插件代码会在这台手机的本机引擎中运行。\n\n请只安装你信任的软件包。';
+  }
+
+  @override
+  String get pluginsImportLocalInvalid => '请选择用 npm pack 打包的 .tgz DSH 插件。';
+
+  @override
+  String get pluginsImportLocalTooLarge => '软件包过大：压缩包不能超过 32 MB，解压后不能超过 128 MB。';
+
+  @override
+  String get pluginsImportLocalReadFailed => '没能读取或保存软件包，请重新选择文件。';
+
+  @override
   String get pluginsImportLocalOnly => '只能导入到本机';
 
   @override

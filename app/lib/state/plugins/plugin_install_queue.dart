@@ -10,6 +10,7 @@ class PluginInstallRequest {
     required this.spec,
     this.title,
     this.registry,
+    this.localArchive = false,
     this.replaceInstalled = false,
     this.finishesUpdate = false,
     this.approvedBuilds = const [],
@@ -21,6 +22,7 @@ class PluginInstallRequest {
   final String spec;
   final String? title;
   final String? registry;
+  final bool localArchive;
   final bool replaceInstalled;
 
   /// A retry of an update whose first attempt already removed the old copy.
@@ -44,6 +46,7 @@ class PluginInstallRequest {
     spec: spec,
     title: title,
     registry: registry,
+    localArchive: localArchive,
     finishesUpdate: replaceInstalled || finishesUpdate,
     approvedBuilds: builds,
     published: published,
@@ -172,12 +175,20 @@ class PluginInstallsController extends Notifier<Map<String, PluginInstallJob>> {
     }
     final host = _host;
     final running = state[request.name];
-    if (running != null && running.isActive) return _waitFor(running.requestId);
+    if (running != null && running.isActive) {
+      if (!request.localArchive) return _waitFor(running.requestId);
+      return Future.value(
+        running.copyWith(
+          phase: PluginInstallPhase.failed,
+          failure: PluginFailure(PluginFailureKind.inUse, appL10n.pluginsInstalling, appL10n.pluginsInstalling),
+        ),
+      );
+    }
     final job = PluginInstallJob(
       request: request,
       requestId: 'dsh-app-${DateTime.now().microsecondsSinceEpoch}-${_random.nextInt(1 << 32)}',
     );
-    if (host == null || !host.canInstall) {
+    if (host == null || !host.canInstall || (request.localArchive && !host.isLocal)) {
       final failed = job.copyWith(
         phase: PluginInstallPhase.failed,
         failure: host == null
@@ -303,6 +314,26 @@ class PluginInstallsController extends Notifier<Map<String, PluginInstallJob>> {
     }
 
     try {
+      if (job.request.localArchive) {
+        // A tarball with the same name but a different path can replace an
+        // existing dependency in pnpm. This action is an install, not an update.
+        final bundles = await client.listBundles();
+        if (_cancelledQueued.remove(requestId) || generation != _generation || !ref.mounted) {
+          return finish((j) => j.copyWith(phase: PluginInstallPhase.cancelled, failure: describeCancelled));
+        }
+        if (bundles.any((b) => b.name == name && (b.installed || b.availability != 'missing' || b.official))) {
+          return finish(
+            (j) => j.copyWith(
+              phase: PluginInstallPhase.failed,
+              failure: PluginFailure(
+                PluginFailureKind.alreadyInstalled,
+                appL10n.statePluginAlreadyInstalled,
+                appL10n.statePluginUninstallFirst,
+              ),
+            ),
+          );
+        }
+      }
       if (job.request.integrity case final expected?) {
         _update(name, requestId, (j) => j.copyWith(phase: PluginInstallPhase.verifying));
         final reported = await ref.read(npmIntegrityProvider)(name, expected.version);
@@ -385,7 +416,7 @@ class PluginInstallsController extends Notifier<Map<String, PluginInstallJob>> {
           client,
           requestId,
           name,
-          requireResult: host.isLocal && ref.read(operatingSystemProvider) == 'ohos',
+          requireResult: job.request.localArchive || (host.isLocal && ref.read(operatingSystemProvider) == 'ohos'),
         );
       }
       if (result.succeeded) {

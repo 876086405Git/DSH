@@ -82,6 +82,27 @@ void main() {
     });
   }
 
+  test('local import will not overwrite an installed bundle of the same name', () async {
+    final job = await container
+        .read(pluginInstallsProvider.notifier)
+        .install(const PluginInstallRequest(name: 'dsh-approval-gate', spec: '/local/package.tgz', localArchive: true));
+    expect(job.failure?.kind, PluginFailureKind.alreadyInstalled);
+    expect(carrier.argsOf('pluginManager/installBundle'), isEmpty);
+    expect(carrier.argsOf('pluginManager/removeBundle'), isEmpty);
+  });
+
+  test('local import enables a new bundle from the staged path', () async {
+    const request = PluginInstallRequest(name: 'local-fixture', spec: '/local/package.tgz', localArchive: true);
+    carrier.handlers['pluginManager/installBundle'] = (_) => installResult(target: request.name);
+    final job = await container.read(pluginInstallsProvider.notifier).install(request);
+
+    expect(job.phase, PluginInstallPhase.succeeded);
+    final args = carrier.argsOf('pluginManager/installBundle').single;
+    expect(args['spec'], request.spec);
+    expect(args['options'], containsPair('enabled', true));
+    expect(carrier.argsOf('pluginManager/removeBundle'), isEmpty);
+  });
+
   test('a verified update removes then installs the pinned version', () async {
     final result = container.read(pluginInstallsProvider.notifier).install(marketInstallRequest(entry, replace: true));
     integrity.complete(entry.listing!.integrity);
