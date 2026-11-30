@@ -8,7 +8,9 @@ import 'dart:ui' as ui;
 
 import 'package:dsh_app/launch/custom_launch.dart';
 import 'package:dsh_app/launch/launch_state.dart';
+import 'package:dsh_app/launch/whale_motion.dart';
 import 'package:dsh_app/ui/launch/launch_overlay.dart';
+import 'package:dsh_app/ui/launch/whale_painter.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -168,3 +170,11 @@ double opacityOf(WidgetTester tester, Finder finder) => tester.widget<Opacity>(f
 
 /// Angle helper for the sweep geometry.
 double degrees(double radians) => radians * 180 / math.pi;
+
+/// The default motion's canvas, while the whale plays.
+final whaleCanvas = find.byKey(LaunchOverlay.whaleKey);
+
+WhalePainter whaleOf(WidgetTester tester) => tester.widget<CustomPaint>(whaleCanvas).painter! as WhalePainter;
+
+/// How far into the whale's timeline the launch screen is, ms.
+double whaleMs(WidgetTester tester) => whaleOf(tester).progress.value * WhaleMotion.total.inMilliseconds;

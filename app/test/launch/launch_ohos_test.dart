@@ -50,7 +50,7 @@ void main() {
     snapshot.icon!.dispose();
   });
 
-  testWidgets('a cold engine holds the motion to its end, or until the engine is up; a running one doesn\'t', (tester) async {
+  testWidgets('the motion plays its round, the engine running, starting or answering meanwhile', (tester) async {
     Future<LaunchController> started({required bool coldEngine}) async {
       final snapshot = (await tester.runAsync(() => LaunchSnapshot.fromMap(_answer(coldEngine: coldEngine))))!;
       final controller = LaunchController(snapshot: snapshot, channel: FakeLaunchChannel());
@@ -62,16 +62,13 @@ void main() {
       return controller;
     }
 
-    final running = await started(coldEngine: false);
-    expect(running.phase, LaunchPhase.leaving);
-
-    final waits = await started(coldEngine: true);
-    expect(waits.phase, LaunchPhase.playing);
-    waits.motionDone();
-    expect(waits.phase, LaunchPhase.leaving);
-
-    final answered = await started(coldEngine: true);
-    answered.engineReady();
-    expect(answered.phase, LaunchPhase.leaving);
+    for (final coldEngine in [false, true]) {
+      final c = await started(coldEngine: coldEngine);
+      expect(c.phase, LaunchPhase.playing, reason: 'coldEngine $coldEngine');
+      c.engineReady();
+      expect(c.phase, LaunchPhase.playing, reason: 'coldEngine $coldEngine');
+      c.motionDone();
+      expect(c.phase, LaunchPhase.leaving, reason: 'coldEngine $coldEngine');
+    }
   });
 }

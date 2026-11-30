@@ -12,13 +12,19 @@ is in D major (D E F# A B), so they read as one family:
   rhythm       each sound keeps the beats of its haptic (lib/feel/feel_patterns.dart):
                what you hear and what you feel land together
 
-Quiet on purpose; the phone's own volume does the rest. Needs numpy.
+Water (the launch's whale) is made of bubbles, the way water actually sounds: each one rings
+once at a pitch set by its size, rising as it closes (van den Doel); a splash is a burst of them
+over a short hiss.
+
+Each sound draws its randomness from its own seed (its name), so changing one leaves the others
+byte for byte as they were. Quiet on purpose; the phone's own volume does the rest. Needs numpy.
 
     python3 app/tool/make_feel_sounds.py
 """
 
 import struct
 import wave
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -140,6 +146,78 @@ def fit(mono, length):
     return out
 
 
+def filt(x, low=None, high=None):
+    """Gentle 4th-order high-pass at `low` and low-pass at `high`, done in the spectrum."""
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    s = np.fft.rfft(x)
+    if low:
+        s *= 1 / (1 + (low / np.maximum(f, 1)) ** 4)
+    if high:
+        s *= 1 / (1 + (f / high) ** 4)
+    return np.fft.irfft(s, len(x))
+
+
+def norm(x):
+    return x / (np.max(np.abs(x)) or 1)
+
+
+def bubble(f0, decay, rise=0.25, length=None):
+    """One bubble: a sine that dies away while its pitch rises by `rise` over its life."""
+    length = length or min(0.4, decay * 7)
+    t = times(length)
+    f = f0 * (1 + rise * (1 - np.exp(-t / decay)))
+    return np.sin(2 * np.pi * np.cumsum(f) / RATE) * attack(t, 0.0012) * np.exp(-t / decay)
+
+
+def bubbles(length, count, fmin, fmax, spread, rate=None):
+    """A burst of bubbles: onsets crowd the start (`rate`) or spread evenly; big ones louder, longer."""
+    out = np.zeros(int(RATE * length))
+    for _ in range(count):
+        at = spread * (RNG.exponential(rate) if rate else RNG.uniform(0, 1))
+        if at > length - 0.05:
+            continue
+        size = RNG.uniform(0, 1) ** 1.6  # mostly small
+        b = bubble(fmax * (fmin / fmax) ** size, 0.008 + 0.03 * size, RNG.uniform(0.12, 0.4))
+        b *= (0.35 + 0.65 * size) * RNG.uniform(0.6, 1)
+        i = int(RATE * at)
+        out[i : i + len(b)] += b[: len(out) - i]
+    return out
+
+
+def hiss(length, low, high, decay, rise=0.003):
+    t = times(length)
+    return filt(RNG.standard_normal(len(t)), low, high) * attack(t, rise) * np.exp(-t / decay)
+
+
+def splash(length, count, fmin, fmax, spread, noise, decay, low=500, high=7000):
+    return norm(bubbles(length, count, fmin, fmax, spread, rate=0.35) + noise * norm(hiss(length, low, high, decay)))
+
+
+def plink(freq, level=1.0):
+    """A drop meeting water, tuned: a bubble that settles onto the note, with a little glass."""
+    t = times(0.5)
+    f = freq * (0.78 + 0.22 * (1 - np.exp(-t / 0.012)))
+    tone = np.sin(2 * np.pi * np.cumsum(f) / RATE) * attack(t, 0.001) * np.exp(-t / 0.075)
+    return (tone + glass(freq, 0.5, 0.11) * 0.35) * level
+
+
+def whale_call(length=0.62):
+    """A small, far-off call under the water: up, a lilt, and down; muffled."""
+    t = times(length)
+    x = t / length
+    f = 390 + 150 * np.sin(np.pi * np.minimum(x * 1.25, 1)) ** 1.4 - 70 * x**2
+    f *= 1 + 0.010 * np.sin(2 * np.pi * 5.5 * t) * x
+    phase = 2 * np.pi * np.cumsum(f) / RATE
+    tone = np.sin(phase) + 0.30 * np.sin(2 * phase) + 0.10 * np.sin(3 * phase)
+    return filt(tone * np.sin(np.pi * x) ** 1.3, 250, 1500)
+
+
+def sweep_pan(mono, p0, p1):
+    """`mono` moving across the stereo field from `p0` to `p1` as it plays."""
+    angle = (np.linspace(p0, p1, len(mono)) + 1) * np.pi / 4
+    return np.stack([mono * np.cos(angle), mono * np.sin(angle)])
+
+
 def room(mix, wet, size):
     """A small synthetic room: decaying noise whose highs fade first, different per side."""
     n = int(RATE * size)
@@ -239,16 +317,43 @@ def mic(up):
 
 
 def launch():
-    # The launch screen (lib/launch/launch_motion.dart): a breath while the icon settles,
-    # a warm D chord as it lands (620 ms), then the light crossing it left to right
-    # (600–1600 ms) is a little run of glass, F#6 A6 D7, moving across the stereo field with it.
-    mix = silence(2.8)
-    place(mix, pan(pad([NOTE["D4"], NOTE["A4"], NOTE["D5"]], 1.6, 0.6, 1.5) * 0.22, 0.0), 0.0)
-    place(mix, pan(breath(0.7, 0.58, 400, 3000) * 0.05, 0.0), 0.0)
-    place(mix, pan(glass(NOTE["D5"], 1.8, 0.7) * 0.55 + glass(NOTE["A5"], 1.8, 0.6) * 0.4, 0.0), 0.62)
-    for at, name, position, level in ((0.80, "F#6", -0.6, 0.22), (1.10, "A6", 0.0, 0.2), (1.40, "D7", 0.6, 0.18)):
-        place(mix, pan(glass(NOTE[name], 1.2, 0.5), position) * level, at)
-    return finish(room(mix, 0.3, 1.8), -13, 2.7)
+    # The launch screen's whale (lib/launch/whale_motion.dart), on its timeline: the icon hops into
+    # the water, a whale leaps out and becomes the mark, a bead lands, the letters come up out of the
+    # waterline, a light crosses. Water is bubbles; the music only marks the turns.
+    mix = silence(5.0)
+    # 0.14  the icon crouches and springs up: a soft wooden "tup" lifting a fifth
+    place(mix, pan(wood(NOTE["A5"], 0.3, 0.05, glide=(NOTE["E6"], 0.06)) * 0.12, 0.0), 0.14)
+    # 0.43  it drops into the water: one round bubble and a small splash
+    place(mix, pan(bubble(330, 0.05, 0.6, 0.4) * 0.38, 0.0), 0.43)
+    place(mix, pan(splash(0.5, 26, 900, 3800, 0.08, 0.35, 0.05) * 0.2, 0.0), 0.43)
+    # 0.55–1.0  under the surface: muffled bubbles drifting left, and a far-off call
+    place(mix, pan(filt(bubbles(0.6, 9, 500, 1400, 0.45), 200, 1800) * 0.1, -0.25), 0.55)
+    place(mix, sweep_pan(whale_call() * 0.10, 0.0, -0.45), 0.58)
+    # 1.00  the breach on the left: a bigger burst, the hiss of the water sheet, a little air
+    place(mix, pan(splash(0.7, 70, 700, 5200, 0.16, 0.7, 0.09, 600, 7000) * 0.55, -0.55), 0.99)
+    place(mix, sweep_pan(norm(breath(0.5, 0.18, 500, 3200)) * 0.05, -0.6, -0.25), 0.98)
+    # 1.10–1.35  water running off it, falling back in: a patter
+    place(mix, pan(bubbles(0.45, 14, 1500, 4200, 0.3) * 0.1, -0.45), 1.14)
+    # 1.38  at the top it blows: a short soft "pff", and the bead flung out bright
+    place(mix, pan(norm(hiss(0.35, 900, 5000, 0.07, 0.02)) * 0.09, -0.25), 1.37)
+    place(mix, pan((glass(NOTE["F#6"], 0.9, 0.2) * 0.5 + fit(bubble(1500, 0.02, 0.3), 0.9) * 0.3) * 0.26, -0.2), 1.42)
+    # 1.45–1.90  down and curling: a breath of air, then the chord's root swelling underneath
+    place(mix, sweep_pan(norm(breath(0.6, 0.3, 400, 2600)) * 0.035, -0.2, 0.05), 1.45)
+    place(mix, pan(pad([NOTE["D4"], NOTE["A4"], NOTE["D5"]], 0.45, 0.36, 0.45) * 0.1, 0.0), 1.55)
+    # 1.93  it is the mark: a soft weight, and the warm chord
+    place(mix, pan(felt(NOTE["D4"], 0.5, 0.09) * 0.22, 0.0), 1.93)
+    chord = glass(NOTE["D5"], 2.2, 0.75) * 0.5 + glass(NOTE["A5"], 2.2, 0.6) * 0.33 + glass(NOTE["F#5"], 2.2, 0.55) * 0.2
+    place(mix, pan(chord * 0.75, 0.0), 1.93)
+    # 2.25  the bead settles into its place: a glass drop
+    place(mix, pan(plink(NOTE["A6"], 0.32), 0.3), 2.25)
+    # 2.80…  the letters come up out of the waterline: drops, rising through the chord
+    for i, (at, name) in enumerate(((2.80, "D6"), (2.885, "E6"), (2.97, "F#6"), (3.14, "A6"), (3.225, "B6"))):
+        place(mix, pan(plink(NOTE[name]) * 0.17, -0.3 + 0.15 * i), at)
+    # 3.30–4.00  the light crosses: F#6 A6 D7, left to right with it, quieter each time
+    for at, name, position, level in ((3.50, "F#6", -0.6, 0.15), (3.65, "A6", 0.0, 0.13), (3.80, "D7", 0.6, 0.11)):
+        place(mix, pan(glass(NOTE[name], 1.2, 0.5) * level, position), at)
+    # Under 1 MB of PCM: Android's SoundPool won't take a longer sample.
+    return finish(room(mix, 0.22, 1.5), -14, 4.75)
 
 
 def mode_work():
@@ -352,5 +457,6 @@ if __name__ == "__main__":
         if old.stem not in SOUNDS:
             old.unlink()
     for name, make in SOUNDS.items():
+        RNG = np.random.default_rng([20261130, zlib.crc32(name.encode())])
         write(name, make())
         print(name)

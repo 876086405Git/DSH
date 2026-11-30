@@ -24,8 +24,6 @@ import '../../../launch/custom_launch.dart';
 import '../../../launch/launch_import.dart';
 import '../../../launch/launch_media.dart';
 import '../../../launch/launch_motion.dart';
-import '../../../state/app_icon_state.dart';
-import '../../../state/app_info.dart';
 import '../../../state/launch_screen_state.dart';
 import '../../common/brief_notice.dart';
 import '../../common/expand_reveal.dart';
@@ -33,10 +31,10 @@ import '../../common/pressable.dart';
 import '../../launch/launch_editor_page.dart';
 import '../../launch/launch_overlay.dart';
 import '../../launch/launch_preview_page.dart';
+import '../../launch/whale_painter.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../settings_widgets.dart';
-import 'app_icon_picker.dart';
 import 'appearance_page.dart';
 
 /// The card's rows.
@@ -342,56 +340,48 @@ class _Screen extends StatelessWidget {
   }
 }
 
-/// The default launch screen at rest, in the system's mode (the launch window follows the
-/// system, not the app's own setting).
-class _DefaultMini extends ConsumerWidget {
+/// The default launch screen at rest (the whale's last frame: the mark above the wordmark), in
+/// the system's mode (the launch window follows the system, not the app's own setting).
+class _DefaultMini extends StatefulWidget {
   const _DefaultMini();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  State<_DefaultMini> createState() => _DefaultMiniState();
+}
+
+class _DefaultMiniState extends State<_DefaultMini> {
+  WhaleScene? _scene;
+
+  @override
+  void dispose() {
+    _scene?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
-    final icon = ref.watch(appIconProvider).value;
+    if (_scene?.dark != dark) {
+      _scene?.dispose();
+      _scene = WhaleScene(dark: dark, text: Theme.of(context).textTheme.bodyMedium);
+    }
     return _Screen(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final size = constraints.biggest;
-          final cover = Rect.fromCenter(
-            center: size.center(Offset.zero),
-            width: LaunchMotion.iconSize,
-            height: LaunchMotion.iconSize,
-          );
-          final layout = LaunchLayout(cover: cover);
-          final settled = layout.settled;
-          return ColoredBox(
-            color: dark ? LaunchColors.nightTop : LaunchColors.mistTop,
-            child: Stack(
-              children: [
-                Positioned.fromRect(
-                  rect: settled,
-                  child: AppIconPreview(icon?.current ?? AppIcon.mist, size: settled.width, mask: icon?.mask),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: layout.wordmarkTop,
-                  height: layout.wordmarkHeight,
-                  child: Center(
-                    child: Text(
-                      AppInfo.name,
-                      maxLines: 1,
-                      softWrap: false,
-                      textScaler: TextScaler.noScaling,
-                      style: AppType.wordmark(
-                        size: LaunchMotion.wordmarkSize,
-                        color: dark ? LaunchColors.paper : LaunchColors.ink,
-                      ).copyWith(height: LaunchMotion.wordmarkLine),
-                    ),
-                  ),
-                ),
-              ],
+      child: ColoredBox(
+        color: dark ? LaunchColors.nightTop : LaunchColors.mistTop,
+        child: LayoutBuilder(
+          builder: (context, constraints) => CustomPaint(
+            size: constraints.biggest,
+            painter: WhalePainter(
+              scene: _scene!,
+              cover: Rect.fromCenter(
+                center: constraints.biggest.center(Offset.zero),
+                width: LaunchMotion.iconSize,
+                height: LaunchMotion.iconSize,
+              ),
+              progress: const AlwaysStoppedAnimation(1),
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }

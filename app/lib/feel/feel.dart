@@ -368,7 +368,8 @@ abstract final class Feel {
   }
 
   /// Cuts [cue] short: on Android a sound still ringing stops (an iOS system sound plays out), and a
-  /// launch sound still waiting for its file doesn't start, nor (on HarmonyOS) its haptic's beats.
+  /// launch sound still waiting for its file doesn't start. The launch's haptic stops with it: the
+  /// native side stops the haptic of the same name, and HarmonyOS's timed beats are cancelled here.
   static void hush(Cue cue) {
     if (cue == Cue.launch) {
       _pendingLaunch = null;
@@ -376,7 +377,7 @@ abstract final class Feel {
         timer.cancel();
       }
     }
-    if (!_nativeSounds) return;
+    if (!_nativeSounds && !_nativeHaptics) return;
     unawaited(_channel.invokeMethod<void>('stop', cue.file).catchError((Object _) {}));
   }
 
