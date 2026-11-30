@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -47,6 +48,9 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     /** The last stream each sound started, so [stop] can cut it short. */
     private val playing = HashMap<String, Int>()
+
+    /** Sounds asked for while still decoding, by load id: the name and when (uptime ms). */
+    private val wanted = HashMap<Int, Pair<String, Long>>()
     private val patterns = HashMap<String, List<Beat>>()
     private val effects = HashMap<String, VibrationEffect>()
     private var primitives: Primitives? = null
@@ -71,6 +75,7 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         sounds.clear()
         ready.clear()
         playing.clear()
+        wanted.clear()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -244,7 +249,15 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             .setAudioAttributes(SONIFICATION)
             .build()
             .also { created ->
-                created.setOnLoadCompleteListener { _, id, status -> if (status == 0) ready.add(id) }
+                created.setOnLoadCompleteListener { player, id, status ->
+                    val want = wanted.remove(id)
+                    if (status != 0) return@setOnLoadCompleteListener
+                    ready.add(id)
+                    // Asked for while it decoded (the launch sound, right after `load`): still in time?
+                    if (want != null && SystemClock.uptimeMillis() - want.second <= LATE_MS) {
+                        start(player, want.first, id)
+                    }
+                }
                 pool = created
             }
         for ((name, path) in files) {
@@ -255,21 +268,37 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun play(name: String) {
         val player = pool ?: return
-        val id = sounds[name]?.takeIf { it in ready } ?: return
+        val id = sounds[name] ?: return
+        if (id !in ready) {
+            // `load` answers before SoundPool has decoded: the sound starts once it has, if still in time.
+            wanted[id] = name to SystemClock.uptimeMillis()
+            return
+        }
+        start(player, name, id)
+    }
+
+    private fun start(player: SoundPool, name: String, id: Int) {
         val audio = context.getSystemService(AudioManager::class.java)
         if (audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         val stream = player.play(id, 1f, 1f, 1, 0, 1f)
         if (stream != 0) playing[name] = stream
     }
 
-    /** Cuts [name] short if it is still ringing (the launch sound, when the launch screen is skipped). */
+    /**
+     * Cuts [name] short if it is still ringing, or keeps it from starting if it is still decoding
+     * (the launch sound, when the launch screen is skipped).
+     */
     private fun stop(name: String) {
+        sounds[name]?.let { wanted.remove(it) }
         val stream = playing.remove(name) ?: return
         pool?.stop(stream)
     }
 
     companion object {
         private const val CHANNEL = "dsh/feel"
+
+        /** How late a sound asked for while decoding may still start, ms. */
+        private const val LATE_MS = 300L
         private val SONIFICATION: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
