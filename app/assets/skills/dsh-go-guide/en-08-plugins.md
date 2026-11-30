@@ -30,9 +30,6 @@ If you’re asking AI in a chat on the Android local engine to make a native plu
 
 ### Import from a local file (Android only)
 
-<!-- nav: commonSettings,hubPlugins,commonInstalled,pluginsImportLocal -->
-`Settings › Plugins › Installed › Import from local file`
-
 **Import from local file** appears at the top of the **Installed** tab when you’re connected to the local engine on Android and plugin installation is allowed.
 
 1. Tap the button and choose a `.tgz` file made with `npm pack`. The package’s `package.json` must declare `dsh.bundle`. ZIP files and folders aren’t supported. The limit is 32 MB compressed and 128 MB unpacked.

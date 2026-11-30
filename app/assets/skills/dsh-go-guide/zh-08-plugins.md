@@ -30,9 +30,6 @@
 
 ### 从本地导入（仅 Android）
 
-<!-- nav: commonSettings,hubPlugins,commonInstalled,pluginsImportLocal -->
-`设置 › 插件 › 已安装 › 从本地导入`
-
 连接 Android 本机引擎且允许安装插件时，**从本地导入**会显示在**已安装**页顶部。
 
 1. 点按钮，选择用 `npm pack` 打包的 `.tgz` 文件。包的 `package.json` 必须声明 `dsh.bundle`；不支持 ZIP 或目录。压缩包最多 32 MB，解压后最多 128 MB。
