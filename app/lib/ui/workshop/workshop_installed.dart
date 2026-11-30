@@ -49,7 +49,6 @@ class _WorkshopInstalledSliverState extends ConsumerState<WorkshopInstalledSlive
       case WorkshopInstalledUpdate(:final entry):
         _update(entry);
       case WorkshopInstalledUninstall(:final local):
-        Feel.thud();
         unawaited(_uninstall(local));
       case null:
         break;
@@ -76,6 +75,9 @@ class _WorkshopInstalledSliverState extends ConsumerState<WorkshopInstalledSlive
   }
 
   void _onRemoval(WorkshopRemovalState? before, WorkshopRemovalState now) {
+    // The uninstall was let through and the files go now (one held up by an
+    // install never gets here): the thud of a delete.
+    if (now.phase == WorkshopRemovalPhase.removing && before?.phase != WorkshopRemovalPhase.removing) Feel.thud();
     if (before?.phase != WorkshopRemovalPhase.removing) return;
     final l10n = context.l10n;
     switch (now.phase) {
