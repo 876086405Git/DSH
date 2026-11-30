@@ -7,6 +7,7 @@ import 'package:dsh_client/dsh_client.dart' show DshGoPanel, PluginBundle;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/native/native_capabilities.dart';
 import '../../../plugins/native/native_model.dart';
@@ -123,7 +124,7 @@ class NativePluginSection extends ConsumerWidget {
                       icon: _surfaceIcon(surface),
                       title: surface.label,
                       onTap: () => set(!on),
-                      trailing: Switch.adaptive(value: on, onChanged: set),
+                      trailing: Switch.adaptive(value: on, onChanged: feelToggle(set)),
                     ),
                   );
                 },
@@ -145,7 +146,7 @@ class NativePluginSection extends ConsumerWidget {
                     title: l10n.plugslotsVoiceSwitch,
                     subtitle: cannot ? l10n.harmonyPluginVoiceUnavailable : null,
                     onTap: cannot ? null : () => set(!on),
-                    trailing: Switch.adaptive(value: on && !cannot, onChanged: cannot ? null : set),
+                    trailing: Switch.adaptive(value: on && !cannot, onChanged: feelToggle(cannot ? null : set)),
                   ),
                 );
               },

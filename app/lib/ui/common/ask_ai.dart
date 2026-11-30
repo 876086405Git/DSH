@@ -6,9 +6,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/ask_ai.dart';
 import '../../state/compose_inbox.dart';
@@ -31,7 +31,7 @@ Future<void> askAi(BuildContext context, AskAiTopic topic) =>
 Future<void> askAiQuestion(BuildContext context, String question, {String guidePage = freeQuestionGuidePage}) async {
   final container = ProviderScope.containerOf(context, listen: false);
   if (!await DiscardGuard.confirmLeave(context) || !context.mounted) return;
-  unawaited(HapticFeedback.selectionClick());
+  Feel.tick();
   final host = container.read(activeHostProvider);
   final route = guideRouteFor(
     local: host.isLocal,

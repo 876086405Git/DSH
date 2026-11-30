@@ -8,9 +8,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/android_features.dart';
 import '../../../state/artifact_files.dart';
@@ -528,7 +528,7 @@ Future<ArtifactAction?> showArtifactMenu(
   // HarmonyOS has no /sdcard: a path that reads like one isn't in this phone's Downloads.
   // A turn snapshot can differ from the current file at its original path.
   final inDownloads = !harmony && !artifact.snapshotImage && artifact.inPhoneDownloads;
-  HapticFeedback.selectionClick();
+  Feel.tick();
   return showAppSheet<ArtifactAction>(
     context,
     isScrollControlled: true,

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../media/gallery.dart';
 import '../../common/brief_notice.dart';
@@ -43,7 +44,7 @@ Future<bool> saveImageToGallery(BuildContext context, ImageBytes load, {String? 
     failure = 'failed';
   }
   if (failure == null) {
-    HapticFeedback.lightImpact();
+    Feel.tap();
     messenger?.showBriefNotice(l10n.chatImageSavedToPhotos);
     return true;
   }

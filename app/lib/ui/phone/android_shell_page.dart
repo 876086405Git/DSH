@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../phone/android_shell_channel.dart';
 import '../../state/phone_state.dart';
@@ -215,7 +216,9 @@ class _AndroidShellPageState extends ConsumerState<AndroidShellPage> {
               trailing: Switch(
                 key: const ValueKey('android-shell-enable'),
                 value: _status.enabled,
-                onChanged: canEnable || (canSetup && _status.enabled) ? (value) => unawaited(_toggle(value)) : null,
+                onChanged: feelToggle(
+                  canEnable || (canSetup && _status.enabled) ? (value) => unawaited(_toggle(value)) : null,
+                ),
               ),
             ),
             ListPageRow(

@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/engine_settings_state.dart';
 import '../../../state/media_catalog.dart';
@@ -200,9 +201,11 @@ class MediaSettingsHome extends ConsumerWidget {
         subtitle: keySet ? summary : '$summary · ${l10n.mediaSettingsKeyMissing}',
         trailing: Switch.adaptive(
           value: service.enabled,
-          onChanged: editable
-              ? (on) => unawaited(mediaWriteService(editor, servicesField, services, service.copyWith(enabled: on)))
-              : null,
+          onChanged: feelToggle(
+            editable
+                ? (on) => unawaited(mediaWriteService(editor, servicesField, services, service.copyWith(enabled: on)))
+                : null,
+          ),
         ),
         onTap: () => unawaited(
           Navigator.of(context).push(

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/overlay_channel.dart';
 import '../common/list_page_row.dart';
@@ -73,7 +74,10 @@ class IosPetPipSection extends ConsumerWidget {
           icon: AppIcons.pet,
           title: l10n.iosPetPipTitle,
           subtitle: line,
-          trailing: Switch.adaptive(value: s.enabled, onChanged: (on) => unawaited(overlay.iosSetEnabled(on))),
+          trailing: Switch.adaptive(
+            value: s.enabled,
+            onChanged: feelToggle((on) => unawaited(overlay.iosSetEnabled(on))),
+          ),
         ),
         if (stopped)
           ListPageRow(
@@ -105,7 +109,7 @@ class IosPetPipSection extends ConsumerWidget {
               onTap: () => unawaited(overlay.iosSetAlwaysShow(!s.alwaysShow)),
               trailing: Switch.adaptive(
                 value: s.alwaysShow,
-                onChanged: (on) => unawaited(overlay.iosSetAlwaysShow(on)),
+                onChanged: feelToggle((on) => unawaited(overlay.iosSetAlwaysShow(on))),
               ),
             ),
           ),

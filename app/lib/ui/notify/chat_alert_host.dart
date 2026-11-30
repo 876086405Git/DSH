@@ -6,9 +6,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/notify_state.dart';
@@ -149,7 +149,7 @@ class _AlertBannerLayerState extends ConsumerState<AlertBannerLayer> {
 
   Future<void> _open(ChatAlert alert) async {
     if (!await DiscardGuard.confirmLeave(context) || !mounted) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final alerts = ref.read(chatAlertsProvider.notifier);
     alerts.dismissBanner(alert);
     Navigator.of(context, rootNavigator: true).popUntil((route) => route.isFirst);

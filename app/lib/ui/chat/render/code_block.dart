@@ -65,6 +65,7 @@ import 'package:re_highlight/languages/xml.dart';
 import 'package:re_highlight/languages/yaml.dart';
 import 'package:re_highlight/re_highlight.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/edge_fade.dart';
 import '../../common/fluid_bits.dart';
@@ -455,7 +456,7 @@ class _CodeBlockState extends State<CodeBlock> {
 
   void _copy() {
     Clipboard.setData(ClipboardData(text: _trimmedCode));
-    HapticFeedback.lightImpact();
+    Feel.tap();
     _setCopied(true);
     Future.delayed(const Duration(milliseconds: 1200), () {
       if (mounted) _setCopied(false);

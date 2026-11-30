@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../feel/feel.dart';
 import '../../../voice/live_words.dart';
 import '../../../l10n/l10n.dart';
 import '../../../speech/voice_cloud.dart';
@@ -415,7 +416,8 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (!_current(operation) || _engine != VoiceEngine.system || _switching || _phase != VoicePhase.starting) return;
-    HapticFeedback.lightImpact();
+    Feel.tap();
+    Feel.cue(Cue.micOn);
     _setPhase(VoicePhase.listening);
   }
 
@@ -455,7 +457,8 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     unawaited(_startLive(operation));
-    HapticFeedback.lightImpact();
+    Feel.tap();
+    Feel.cue(Cue.micOn);
     _setPhase(VoicePhase.listening);
     if (fallback) _say(VoiceMessage(appL10n.voiceFallbackStarted));
   }
@@ -475,7 +478,8 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!_current(operation) || _phase != VoicePhase.starting) return;
     unawaited(_startLive(operation));
-    HapticFeedback.lightImpact();
+    Feel.tap();
+    Feel.cue(Cue.micOn);
     _setPhase(VoicePhase.listening);
     if (_runMode == VoiceMode.auto) unawaited(_cloudNoticeOnce());
   }
@@ -585,7 +589,8 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> stop() async {
     if (_phase != VoicePhase.listening) return;
     final operation = _operation;
-    HapticFeedback.lightImpact();
+    Feel.tap();
+    Feel.cue(Cue.micOff);
     _setPhase(VoicePhase.transcribing);
     _stopLive();
     if (_engine == VoiceEngine.system) {

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_jump.dart';
 import '../../tavern/tavern_provider.dart';
@@ -219,7 +220,7 @@ class _Hit extends StatelessWidget {
                     final page = Navigator.of(context);
                     Navigator.of(sheet).pop();
                     await container.read(tavernProvider).selectSibling(chatId, message.nodeId, message.siblingIndex);
-                    unawaited(HapticFeedback.selectionClick());
+                    Feel.tick();
                     container.read(tavernJumpProvider(chatId).notifier).go(message.nodeId);
                     if (page.mounted) page.pop();
                   },

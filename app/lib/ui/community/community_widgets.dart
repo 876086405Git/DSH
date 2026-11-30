@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/community_state.dart';
 import '../../state/plugins_state.dart';
@@ -163,7 +164,7 @@ class _CommunityGroupSheetState extends State<CommunityGroupSheet> {
   }
 
   Future<void> _copy(String text) async {
-    HapticFeedback.lightImpact();
+    Feel.tap();
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     setState(() => _copied = true);

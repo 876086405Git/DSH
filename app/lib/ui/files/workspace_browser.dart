@@ -9,9 +9,9 @@ import 'dart:math' as math;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/artifact_files.dart';
 import '../../state/artifacts.dart';
@@ -128,7 +128,7 @@ class _WorkspaceBrowserState extends ConsumerState<WorkspaceBrowser> with Single
 
   void _go(String rel) {
     if (rel == _rel && !_searching) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final wasSearching = _searching;
     setState(() {
       _rel = rel;
@@ -732,7 +732,7 @@ class WorkspaceEntryRow extends StatelessWidget {
       onLongPressHint: l10n.botsMoreActions,
       child: GestureDetector(
         onLongPress: () {
-          HapticFeedback.mediumImpact();
+          Feel.press();
           onLongPress!();
         },
         child: row,
@@ -809,7 +809,7 @@ class _SearchSliver extends ConsumerWidget {
               onLongPressHint: l10n.botsMoreActions,
               child: GestureDetector(
                 onLongPress: () {
-                  HapticFeedback.mediumImpact();
+                  Feel.press();
                   hit.isDirectory ? onFolderMenu(hit.path) : onFileMenu(hit.path, null);
                 },
                 child: row,
@@ -853,7 +853,7 @@ Future<bool?> showWorkspaceFolderMenu(
   required String name,
   required String path,
 }) {
-  HapticFeedback.selectionClick();
+  Feel.tick();
   return showAppSheet<bool>(
     context,
     builder: (sheet) {

@@ -4,6 +4,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_state.dart';
 import '../../state/plugins_state.dart';
@@ -227,11 +228,13 @@ class BundleTile extends ConsumerWidget {
     } else if (switchable || readOnly && (bundle.installed || bundle.optional)) {
       trailing = Switch.adaptive(
         value: bundle.enabled,
-        onChanged: readOnly
-            ? null
-            : (v) {
-                if (currentBundle()) unawaited(togglePluginBundle(context, bundle, v));
-              },
+        onChanged: feelToggle(
+          readOnly
+              ? null
+              : (v) {
+                  if (currentBundle()) unawaited(togglePluginBundle(context, bundle, v));
+                },
+        ),
       );
     }
 

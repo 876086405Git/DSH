@@ -9,13 +9,13 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../companion/companion_float.dart';
 import '../../../companion/companion_pack.dart';
 import '../../../companion/companion_state.dart';
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../speech/speech_audio.dart';
 import '../../../speech/speech_settings.dart';
@@ -390,7 +390,7 @@ class _Card extends StatelessWidget {
         onTap: onTap == null
             ? null
             : () {
-                HapticFeedback.selectionClick();
+                Feel.tick();
                 onTap!();
               },
         child: AnimatedOpacity(

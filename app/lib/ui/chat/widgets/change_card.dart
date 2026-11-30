@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
@@ -168,6 +169,6 @@ Future<void> copyPath(BuildContext context, String path) async {
   final l10n = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   await Clipboard.setData(ClipboardData(text: path));
-  HapticFeedback.selectionClick();
+  Feel.tick();
   messenger?.showBriefNotice(l10n.chatPathCopied);
 }

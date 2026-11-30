@@ -8,9 +8,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../speech/speech_ui.dart';
 import '../../theme/theme.dart';
@@ -68,7 +68,7 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
     _selected = content?.plainText ?? '';
     final has = _selected.isNotEmpty;
     // 选词的那一下给个轻触觉:手柄弹出来的动画对不上手指,震动对得上。
-    if (!had && has) HapticFeedback.selectionClick();
+    if (!had && has) Feel.tick();
     if (had != has) updateKeepAlive();
   }
 

@@ -7,9 +7,9 @@ import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agents_state.dart' show hostSessionsProvider;
 import '../../state/composer_insert.dart';
@@ -91,7 +91,7 @@ class SkillUseActions extends ConsumerWidget {
 /// so the new conversation can load it too.
 void useSkill(BuildContext context, {required SkillInfo skill, required String sessionId, required SkillUse use}) {
   final container = ProviderScope.containerOf(context, listen: false);
-  unawaited(HapticFeedback.selectionClick());
+  Feel.tick();
   if (use == SkillUse.fresh) {
     final target = skillWorkspaceSwitch(
       skill: skill,

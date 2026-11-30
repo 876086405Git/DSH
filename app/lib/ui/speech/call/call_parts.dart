@@ -8,8 +8,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../theme/theme.dart';
 import 'call_visuals.dart';
 
@@ -86,7 +86,7 @@ class _CallKeyState extends State<CallKey> {
         onTap: widget.onTap == null
             ? null
             : () {
-                HapticFeedback.selectionClick();
+                Feel.tick();
                 widget.onTap!();
               },
         child: Column(

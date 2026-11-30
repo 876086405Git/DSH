@@ -6,8 +6,8 @@ import 'dart:async';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_notes.dart';
 import '../chat/dsh_ui/dsh_ui.dart';
@@ -103,7 +103,7 @@ class _MessagePickerState extends State<MessagePicker> {
   }
 
   void _toggle(String key) {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     setState(() => _picked.contains(key) ? _picked.remove(key) : _picked.add(key));
   }
 
@@ -137,7 +137,7 @@ class _MessagePickerState extends State<MessagePicker> {
     for (final i in picked) {
       if (anchor == index || (i - index).abs() < (anchor - index).abs()) anchor = i;
     }
-    HapticFeedback.mediumImpact();
+    Feel.press();
     _base = {..._picked};
     _anchor = anchor;
     _pointer = details.globalPosition;
@@ -149,7 +149,7 @@ class _MessagePickerState extends State<MessagePicker> {
     _pointer = details.globalPosition;
     final index = _rowAt(details.globalPosition);
     if (index != null && index != _last) {
-      HapticFeedback.selectionClick();
+      Feel.tick();
       _stretchTo(index);
     }
     _scrollAtEdge();

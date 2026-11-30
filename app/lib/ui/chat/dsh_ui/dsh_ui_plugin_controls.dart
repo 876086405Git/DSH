@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/expand_reveal.dart';
 import '../../theme/app_icons.dart';
@@ -953,7 +954,7 @@ class _PluginToggleState extends State<_PluginToggle> {
     final toggle = Switch.adaptive(
       key: const ValueKey('plugin-toggle-switch'),
       value: widget.value,
-      onChanged: widget.onChanged,
+      onChanged: feelToggle(widget.onChanged),
       focusNode: widget.focusNode,
     );
     return Theme(

@@ -10,6 +10,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_generation.dart';
 import '../../tavern/tavern_provider.dart';
@@ -259,7 +260,7 @@ class TavernPresetPage extends ConsumerWidget {
                     onTap: () => unawaited(showTavernPromptSheet(context, preset.name, presetId, prompt)),
                     trailing: Switch(
                       value: prompt.enabled,
-                      onChanged: (on) => unawaited(tavern.setPresetPromptEnabled(presetId, prompt.id, on)),
+                      onChanged: feelToggle((on) => unawaited(tavern.setPresetPromptEnabled(presetId, prompt.id, on))),
                     ),
                   ),
                 )

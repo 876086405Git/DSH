@@ -5,8 +5,8 @@
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/scroll_edge_fade.dart';
@@ -86,7 +86,7 @@ class _TodoBarState extends State<TodoBar> {
   final _currentRow = GlobalKey();
 
   void _toggle() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     setState(() => _open = !_open);
     if (_open) {
       // Bring the item being worked on into view once the list is laid out.
