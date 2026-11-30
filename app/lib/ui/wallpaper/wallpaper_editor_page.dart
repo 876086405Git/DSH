@@ -67,7 +67,7 @@ class _WallpaperEditorPageState extends ConsumerState<WallpaperEditorPage> {
   Future<void> _load() async {
     ui.Codec? codec;
     try {
-      final buffer = await ui.ImmutableBuffer.fromFilePath(widget.wallpaper.path);
+      final buffer = await ui.ImmutableBuffer.fromFilePath(widget.wallpaper.still);
       codec = await ui.instantiateImageCodecWithSize(
         buffer,
         getTargetSize: (w, h) {

@@ -11,6 +11,8 @@
   "launchBackdropEdge": "From picture",
   "launchBackdropWhite": "White",
   "launchBackdropBlack": "Black",
+  "launchSound": "Play sound",
+  "launchSoundHint": "The video's own sound; quiet when your phone is on silent or vibrate",
   "launchReplace": "Replace picture or video",
   "launchPreview": "Preview",
   "launchFooter": "Pictures and animations up to 8 MB, videos up to 30 MB. Plays through once on a cold start; tap to skip.",
@@ -36,6 +38,6 @@
   "iconShortcutSettings": "Settings",
   "iconShortcutUnsupported": "This home screen doesn’t take shortcuts",
   "iconShortcutFailed": "Couldn’t add it. Try again later.",
-  "searchKwLaunchScreen": "splash,startup,launch animation,opening screen",
+  "searchKwLaunchScreen": "splash,startup,launch animation,opening screen,launch sound,launch video",
   "searchKwIconShortcut": "shortcut,custom icon,home screen picture"
 }

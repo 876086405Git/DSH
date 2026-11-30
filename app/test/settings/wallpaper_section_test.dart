@@ -256,6 +256,37 @@ void main() {
       expect((stored.play, stored.guard), (false, false));
     });
 
+    testWidgets('a clip: 播放视频; 视频声音 for one with sound, stored when let go; none for a silent one', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('wallpaper-clip');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/w.mp4')..writeAsBytesSync(const [0]);
+      final clip = CustomWallpaper(path: file.path, width: 720, height: 1280, poster: brightFixture, audio: true);
+      await pump(tester, stored: clip);
+      await scrollToWallpaper(tester);
+      final play = find.byKey(const ValueKey('wallpaper-play'));
+      expect(find.descendant(of: play, matching: find.text('播放视频')), findsOne);
+      final volume = find.byKey(const ValueKey('wallpaper-volume'));
+      await tester.ensureVisible(volume);
+      await tester.pump();
+      expect(
+        find.descendant(of: volume, matching: find.text('0%')),
+        findsOne,
+        reason: 'silent at first',
+      );
+      await tester.drag(find.descendant(of: volume, matching: find.byType(Slider)), const Offset(2000, 0));
+      await settle(tester);
+      expect((await CustomWallpaper.load())!.volume, 1);
+      expect(find.text('更换图片或视频'), findsOne);
+
+      await pump(
+        tester,
+        stored: CustomWallpaper(path: file.path, width: 720, height: 1280, poster: brightFixture),
+      );
+      await scrollToWallpaper(tester);
+      expect(find.byKey(const ValueKey('wallpaper-play')), findsOne);
+      expect(find.byKey(const ValueKey('wallpaper-volume')), findsNothing);
+    });
+
     testWidgets('dark: the tone slider is 压暗', (tester) async {
       await pump(tester, stored: fixtureWallpaper(brightFixture), brightness: Brightness.dark);
       expect(find.descendant(of: find.byKey(const ValueKey('wallpaper-tone')), matching: find.text('压暗')), findsOne);

@@ -106,7 +106,9 @@ final class LaunchChannel {
 
 // MARK: - dsh/launch_clip
 
-/// A custom launch screen's clip on a Flutter texture: silent, played once, the last frame stays.
+/// The app's clips on a Flutter texture: a custom launch screen's, played once (the last frame
+/// stays), and a video wallpaper, looping. A clip is heard at its volume in the ambient session
+/// (the silent switch keeps it quiet, and it mixes with what else plays); at 0 it is muted.
 /// AVFoundation doesn't read WebM, so a WebM file is refused at `probe`.
 final class LaunchClipChannel {
   private static let posterSide: CGFloat = 1440
@@ -136,9 +138,20 @@ final class LaunchClipChannel {
         let answer = Self.probe(path: path, poster: poster)
         onMain { result(answer) }
       }
-    case "open": open(args["path"] as? String, result: result)
+    case "open":
+      open(
+        args["path"] as? String,
+        loop: (args["loop"] as? NSNumber)?.boolValue ?? false,
+        volume: (args["volume"] as? NSNumber)?.floatValue ?? 0,
+        result: result)
     case "play":
       clips[id]?.play()
+      result(clips[id] != nil)
+    case "pause":
+      clips[id]?.pause()
+      result(clips[id] != nil)
+    case "volume":
+      clips[id]?.volume = (args["volume"] as? NSNumber)?.floatValue ?? 0
       result(clips[id] != nil)
     case "close":
       close(id)
@@ -147,9 +160,10 @@ final class LaunchClipChannel {
     }
   }
 
-  private func open(_ path: String?, result: @escaping FlutterResult) {
+  private func open(_ path: String?, loop: Bool, volume: Float, result: @escaping FlutterResult) {
     guard let path, FileManager.default.isReadableFile(atPath: path) else { return result(nil) }
-    let clip = LaunchClip(url: URL(fileURLWithPath: path))
+    let clip = LaunchClip(url: URL(fileURLWithPath: path), loop: loop)
+    clip.volume = volume
     let id = textures.register(clip)
     clips[id] = clip
     clip.onFrame = { [weak self] in self?.textures.textureFrameAvailable(id) }
@@ -177,7 +191,7 @@ final class LaunchClipChannel {
 
   /// The length and the frame as shown (rotation applied), with the first frame written as a PNG
   /// at `poster`; nil when it isn't a video this phone can play. Blocks while the file is read.
-  private static func probe(path: String, poster: String) -> [String: Int]? {
+  private static func probe(path: String, poster: String) -> [String: Any]? {
     let asset = AVURLAsset(url: URL(fileURLWithPath: path))
     guard asset.isPlayable, let track = asset.tracks(withMediaType: .video).first else { return nil }
     let seconds = CMTimeGetSeconds(asset.duration)
@@ -193,7 +207,8 @@ final class LaunchClipChannel {
       let frame = try? generator.copyCGImage(at: .zero, actualTime: nil),
       savePNG(frame, to: URL(fileURLWithPath: poster))
     else { return nil }
-    return ["durationMs": Int((seconds * 1000).rounded()), "width": width, "height": height]
+    let audio = !asset.tracks(withMediaType: .audio).isEmpty
+    return ["durationMs": Int((seconds * 1000).rounded()), "width": width, "height": height, "audio": audio]
   }
 
   private static func savePNG(_ image: CGImage, to url: URL) -> Bool {
@@ -211,6 +226,7 @@ private final class LaunchClip: NSObject, FlutterTexture {
   var onDone: (() -> Void)?
 
   private let asset: AVURLAsset
+  private let loop: Bool
   private let player = AVPlayer()
   private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
     kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -232,8 +248,17 @@ private final class LaunchClip: NSObject, FlutterTexture {
   private var showing = false
   private var over = false
 
-  init(url: URL) {
+  /// 0–1; at 0 the player is muted.
+  var volume: Float = 0 {
+    didSet {
+      player.volume = min(max(volume, 0), 1)
+      player.isMuted = volume <= 0
+    }
+  }
+
+  init(url: URL, loop: Bool) {
     asset = AVURLAsset(url: url)
+    self.loop = loop
     super.init()
     audio.onRevoked = { [weak self] _ in self?.finish() }
   }
@@ -266,12 +291,13 @@ private final class LaunchClip: NSObject, FlutterTexture {
     self.item = item
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(ended), name: .AVPlayerItemDidPlayToEndTime, object: item)
-    center.addObserver(self, selector: #selector(ended), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
+    center.addObserver(self, selector: #selector(failed), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
     statusWatch = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
       onMain { self?.statusChanged() }
     }
-    player.isMuted = true
-    player.actionAtItemEnd = .pause
+    player.volume = min(max(volume, 0), 1)
+    player.isMuted = volume <= 0
+    player.actionAtItemEnd = loop ? .none : .pause
     player.preventsDisplaySleepDuringVideoPlayback = false
     player.replaceCurrentItem(with: item)
   }
@@ -298,7 +324,21 @@ private final class LaunchClip: NSObject, FlutterTexture {
 
   func play() {
     wantPlay = true
-    if prepared { start() }
+    guard prepared, !over else { return }
+    if started {
+      // After [pause]: on from where it stopped.
+      link?.isPaused = false
+      player.play()
+    } else {
+      start()
+    }
+  }
+
+  func pause() {
+    wantPlay = false
+    guard started, !over else { return }
+    player.pause()
+    link?.isPaused = true
   }
 
   private func start() {
@@ -333,9 +373,22 @@ private final class LaunchClip: NSObject, FlutterTexture {
     }
   }
 
-  /// Posted on any thread.
-  @objc private func ended() {
+  /// Posted on any thread: a clip that can't go on stops where it is, looping or not.
+  @objc private func failed() {
     onMain { [weak self] in self?.finish() }
+  }
+
+  /// Posted on any thread. A looping clip goes round again.
+  @objc private func ended() {
+    onMain { [weak self] in
+      guard let self else { return }
+      if self.loop, !self.over {
+        self.player.seek(to: .zero)
+        if self.wantPlay { self.player.play() }
+      } else {
+        self.finish()
+      }
+    }
   }
 
   private func finish() {

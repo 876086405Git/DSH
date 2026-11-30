@@ -11499,6 +11499,12 @@ class L10nZh extends L10n {
   String get launchBackdropBlack => '黑色';
 
   @override
+  String get launchSound => '播放声音';
+
+  @override
+  String get launchSoundHint => '视频自带的声音，手机静音或振动时不响';
+
+  @override
   String get launchReplace => '更换图片或视频';
 
   @override
@@ -11576,7 +11582,7 @@ class L10nZh extends L10n {
   String get iconShortcutFailed => '没能添加，稍后再试';
 
   @override
-  String get searchKwLaunchScreen => '开屏,启动动画,闪屏,开机画面,欢迎画面';
+  String get searchKwLaunchScreen => '开屏,启动动画,闪屏,开机画面,欢迎画面,启动声音,开屏视频';
 
   @override
   String get searchKwIconShortcut => '快捷方式,自定义图标,桌面图片,换图标';
@@ -28596,6 +28602,18 @@ class L10nZh extends L10n {
   String get wallpaperPlayHint => '减少动效时只显示第一帧';
 
   @override
+  String get wallpaperPlayVideo => '播放视频';
+
+  @override
+  String get wallpaperPlayVideoHint => '减少动效或轻量模式时只显示第一帧';
+
+  @override
+  String get wallpaperVolume => '视频声音';
+
+  @override
+  String get wallpaperReplaceMedia => '更换图片或视频';
+
+  @override
   String get wallpaperReplace => '更换图片';
 
   @override
@@ -28605,13 +28623,23 @@ class L10nZh extends L10n {
   String get wallpaperFooter => '用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。PNG、JPEG、WebP、GIF，15 MB 以内';
 
   @override
+  String get wallpaperFooterMedia =>
+      '用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。图片（PNG、JPEG、WebP、GIF）15 MB 以内，MP4 视频 30 MB 以内，循环播放，声音默认关闭';
+
+  @override
   String get wallpaperChanged => '壁纸已更换';
 
   @override
   String get wallpaperTooLarge => '图片超过 15 MB';
 
   @override
+  String get wallpaperOverLimit => '视频超过 30 MB';
+
+  @override
   String get wallpaperUnsupported => '支持 PNG、JPEG 和 WebP';
+
+  @override
+  String get wallpaperUnsupportedMedia => '支持 PNG、JPEG、WebP、GIF 和 MP4';
 
   @override
   String get wallpaperUnreadable => '无法读取这张图片';
@@ -28647,7 +28675,7 @@ class L10nZh extends L10n {
   String get wallpaperSampleTool => '查了 3 个天气来源';
 
   @override
-  String get searchKwWallpaper => '背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF';
+  String get searchKwWallpaper => '背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF,视频壁纸,MP4,壁纸声音';
 
   @override
   String get webTitle => 'DSH 网页版';
