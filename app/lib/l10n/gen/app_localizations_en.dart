@@ -22435,6 +22435,17 @@ class L10nEn extends L10n {
   String get starSettingsTitle => 'Star DSH Go on GitHub';
 
   @override
+  String get starMonthTitle => 'DSH Go is one month old⁠~';
+
+  @override
+  String get starMonthBody =>
+      'In its first month of public beta, DSH Go shipped 20+ releases and loads of new features, and it’s still free and open source. The more Stars, the more people find it — on its one-month birthday, would you give it one?';
+
+  @override
+  String get starMonthPlea =>
+      'Over 35,000 people have starred it already — yours is the one missing⁠~ Help make AI for everyone!';
+
+  @override
   String get hubStartPage => 'Start page';
 
   @override

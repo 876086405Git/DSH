@@ -44,13 +44,19 @@ enum StarPromptChoice {
 /// Shows the dialog, telling [hours] whole hours of use (0: half an hour) in
 /// the words of the [ask]th ask (0: the first), and acts on the answer: the
 /// star opens GitHub, it and 「已经点过啦」 end the prompt for good; anything
-/// else waits (the record already says it came up).
-Future<StarPromptChoice?> showStarPrompt(BuildContext context, {required int hours, int ask = 0}) async {
+/// else waits (the record already says it came up). [month]: the one-month
+/// ask's picture and words instead.
+Future<StarPromptChoice?> showStarPrompt(
+  BuildContext context, {
+  required int hours,
+  int ask = 0,
+  bool month = false,
+}) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(context);
   final choice = await showAppDialog<StarPromptChoice>(
     context: context,
-    builder: (_) => StarPromptDialog(hours: hours, ask: ask),
+    builder: (_) => StarPromptDialog(hours: hours, ask: ask, month: month),
   );
   switch (choice) {
     case StarPromptChoice.star:
@@ -79,13 +85,16 @@ Future<void> openStarProject(ProviderContainer container, ScaffoldMessengerState
 
 /// The dialog; pops a [StarPromptChoice].
 class StarPromptDialog extends StatelessWidget {
-  const StarPromptDialog({super.key, required this.hours, this.ask = 0});
+  const StarPromptDialog({super.key, required this.hours, this.ask = 0, this.month = false});
 
   /// Whole hours of use (0: half an hour).
   final int hours;
 
   /// Which ask this is (0: the first; [StarPromptRules.asks]): its words.
   final int ask;
+
+  /// The one-month ask (StarPromptRules.monthUntil): its sticker and words.
+  final bool month;
 
   /// The ask's two lines under the title: why, and the plea. Past the last,
   /// the last's.
@@ -99,6 +108,16 @@ class StarPromptDialog extends StatelessWidget {
 
   /// The picture: 576 px, the 192 dp it is drawn at most, at 3×.
   static const asset = 'assets/star/star_whale.webp';
+
+  /// The one-month sticker: 720 px, its 240 dp at 3× (it carries words, so
+  /// it is drawn larger).
+  static const monthAsset = 'assets/star/star_month1.webp';
+  static const monthPictureMax = 240.0;
+
+  /// The one-month sticker's words are Chinese: other languages keep the
+  /// whale girl with her star.
+  static String monthAssetFor(BuildContext context) =>
+      Localizations.localeOf(context).languageCode == 'zh' ? monthAsset : asset;
 
   /// The picture's side: 30 % of the height the dialog may take, within these.
   static const pictureMax = 192.0;
@@ -117,7 +136,7 @@ class StarPromptDialog extends StatelessWidget {
     final colors = DshColors.of(context);
     final l10n = context.l10n;
     final scale = MediaQuery.textScalerOf(context);
-    final (body, plea) = words(l10n, ask);
+    final (body, plea) = month ? (l10n.starMonthBody, l10n.starMonthPlea) : words(l10n, ask);
     const quietSize = Size.fromHeight(44);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
@@ -125,19 +144,24 @@ class StarPromptDialog extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final side = (constraints.maxHeight * 0.3).clamp(pictureMin, pictureMax);
+          final side = (constraints.maxHeight * (month ? 0.36 : 0.3)).clamp(
+            pictureMin,
+            month ? monthPictureMax : pictureMax,
+          );
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(gutter, 20, gutter, 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(child: StarPicture(side: side)),
+                Center(
+                  child: StarPicture(side: side, asset: month ? monthAssetFor(context) : asset),
+                ),
                 const SizedBox(height: 14),
                 Semantics(
                   header: true,
                   child: BalancedText(
-                    l10n.starPromptTitle(hours),
+                    month ? l10n.starMonthTitle : l10n.starPromptTitle(hours),
                     key: const ValueKey('star-title'),
                     style: theme.textTheme.titleLarge,
                   ),
@@ -245,9 +269,11 @@ class BalancedText extends StatelessWidget {
 /// never cropped. She rises in with a little bob; with animations off she is
 /// simply there.
 class StarPicture extends StatelessWidget {
-  const StarPicture({super.key, required this.side});
+  const StarPicture({super.key, required this.side, this.asset = StarPromptDialog.asset});
 
   final double side;
+
+  final String asset;
 
   /// The bob's length.
   static const entrance = Duration(milliseconds: 560);
@@ -268,7 +294,7 @@ class StarPicture extends StatelessWidget {
               gradient: RadialGradient(colors: [glow, glow.withValues(alpha: 0)], stops: const [0.3, 1]),
             ),
           ),
-          Image.asset(StarPromptDialog.asset, fit: BoxFit.contain, excludeFromSemantics: true),
+          Image.asset(asset, fit: BoxFit.contain, excludeFromSemantics: true),
         ],
       ),
     );

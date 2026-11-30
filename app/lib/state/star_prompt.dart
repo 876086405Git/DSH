@@ -2,7 +2,8 @@
 // app in front, the whale girl asks for a star on GitHub, in a dialog, when
 // the person is idle in the chat; 「下次再说」 asks again at 2, 5, 10 and 20
 // hours of use, each time in other words (the last says it is the last), and
-// that is all.
+// that is all. Apart from those, the public beta's first month is marked once
+// for everyone, starred or not ([StarPromptRules.monthUntil]).
 //
 // Off unless the build says `--dart-define=DSH_STAR_PROMPT=true`: off, nothing
 // here runs (no counting, no preferences). What is kept on the phone, in one
@@ -63,12 +64,25 @@ abstract final class StarPromptRules {
 
   /// Phone control just ended: the person is checking what it did.
   static const phoneCooldown = Duration(minutes: 2);
+
+  /// The one-month ask (public beta 2026-10-30): once for everyone, until the
+  /// end of this day (the phone's date).
+  static final monthUntil = DateTime(2026, 12, 14);
 }
+
+/// Today as the phone says (tests set it).
+final starPromptTodayProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 /// What the phone keeps for the prompt.
 @immutable
 class StarPromptRecord {
-  const StarPromptRecord({this.used = Duration.zero, this.shows = 0, this.askedAt, this.finished = false});
+  const StarPromptRecord({
+    this.used = Duration.zero,
+    this.shows = 0,
+    this.askedAt,
+    this.finished = false,
+    this.month = false,
+  });
 
   /// Time with the app in front (resumed), all launches together.
   final Duration used;
@@ -81,6 +95,17 @@ class StarPromptRecord {
 
   /// 「去 GitHub 点 Star」, 「已经点过啦」 or the settings row: never again.
   final bool finished;
+
+  /// The one-month ask came up (whatever the answer).
+  final bool month;
+
+  /// Whether the one-month ask is due on [today].
+  /// The phone's calendar day is compared, not an instant: a changed time
+  /// zone moves nothing.
+  bool monthDueOn(DateTime today) {
+    int day(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+    return !month && day(today) <= day(StarPromptRules.monthUntil);
+  }
 
   /// The time in front at which it asks next; null: never again.
   Duration? get nextAt {
@@ -101,12 +126,14 @@ class StarPromptRecord {
   /// Nothing more to ask: time is no longer counted.
   bool get over => nextAt == null;
 
-  StarPromptRecord copyWith({Duration? used, int? shows, Duration? askedAt, bool? finished}) => StarPromptRecord(
-    used: used ?? this.used,
-    shows: shows ?? this.shows,
-    askedAt: askedAt ?? this.askedAt,
-    finished: finished ?? this.finished,
-  );
+  StarPromptRecord copyWith({Duration? used, int? shows, Duration? askedAt, bool? finished, bool? month}) =>
+      StarPromptRecord(
+        used: used ?? this.used,
+        shows: shows ?? this.shows,
+        askedAt: askedAt ?? this.askedAt,
+        finished: finished ?? this.finished,
+        month: month ?? this.month,
+      );
 
   Map<String, Object?> toJson() => {
     'v': 2,
@@ -114,6 +141,7 @@ class StarPromptRecord {
     'shows': shows,
     'askedAtMs': ?askedAt?.inMilliseconds,
     'finished': finished,
+    if (month) 'month': true,
   };
 
   /// Null for anything that isn't a record this app wrote. One from the
@@ -129,6 +157,7 @@ class StarPromptRecord {
       shows: count(json['shows']),
       askedAt: asked is int && asked >= 0 ? Duration(milliseconds: asked) : null,
       finished: json['finished'] == true,
+      month: json['month'] == true,
     );
   }
 
@@ -138,10 +167,11 @@ class StarPromptRecord {
       other.used == used &&
       other.shows == shows &&
       other.askedAt == askedAt &&
-      other.finished == finished;
+      other.finished == finished &&
+      other.month == month;
 
   @override
-  int get hashCode => Object.hash(used, shows, askedAt, finished);
+  int get hashCode => Object.hash(used, shows, askedAt, finished, month);
 
   @override
   String toString() => 'StarPromptRecord(${toJson()})';
@@ -287,6 +317,16 @@ class StarPromptController extends Notifier<StarPromptRecord> {
 
   /// Whether the dialog may come up now.
   bool get due => _ready && state.due;
+
+  /// Whether the one-month ask may come up now.
+  bool get monthDue => _ready && state.monthDueOn(ref.read(starPromptTodayProvider)());
+
+  /// The one-month ask came up: never again, and the next regular ask is at
+  /// least [StarPromptRules.gap] later.
+  Future<void> monthShown() {
+    _note();
+    return _apply((r) => r.copyWith(month: true, askedAt: r.used));
+  }
 
   /// The dialog came up (written at once: a kill while it is up counts as
   /// 「下次再说」).

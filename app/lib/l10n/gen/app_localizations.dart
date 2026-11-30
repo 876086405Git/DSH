@@ -39000,6 +39000,24 @@ abstract class L10n {
   /// **'给 DSH Go 点个 star'**
   String get starSettingsTitle;
 
+  /// The one-month anniversary ask's title (shown once to everyone, the public beta's first month). The word joiner keeps the ~ with the word before it.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSH Go 满月啦⁠~'**
+  String get starMonthTitle;
+
+  /// No description provided for @starMonthBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'公测一个月，DSH Go 发了 20 多个版本、加了超多新功能，而且一直免费开源。Star 越多，就有越多人能发现它——满月这天，能不能点一颗支持一下？'**
+  String get starMonthBody;
+
+  /// No description provided for @starMonthPlea.
+  ///
+  /// In zh, this message translates to:
+  /// **'已经有 3.5 万多位朋友点亮了星星，就差你这一颗啦⁠~ 一起助力 AI 普惠的梦想！'**
+  String get starMonthPlea;
+
   /// No description provided for @hubStartPage.
   ///
   /// In zh, this message translates to:
