@@ -159,7 +159,7 @@ class GitHubPulls {
     if (git.pinned case (:final repo, :final number)) {
       try {
         if (await _get(repo, '/pulls/$number') case final Map<String, Object?> pull
-            when pull['state'] == 'open' || await _carries(repo, pull, git.sha)) {
+            when pull['state'] == 'open' || _isHead(pull, git.sha) || await _carries(repo, pull, git.sha!)) {
           return await _status(repo, pull);
         }
       } on GitHubException catch (error) {
@@ -201,14 +201,12 @@ class GitHubPulls {
       if (found.where((f) => f.$2['state'] == 'open').firstOrNull case (final repo, final pull)?) {
         return _status(repo, pull);
       }
-      // Its head is the branch's commit: no asking needed, however many there are.
-      final sha = git.sha;
-      if (found.where((f) => sha != null && _field(f.$2['head'], 'sha') == sha).firstOrNull
-          case (final repo, final pull)?) {
-        return _status(repo, pull);
-      }
-      for (final (repo, pull) in found.where((f) => !rejected.contains(f.$2)).take(3)) {
-        if (await _carries(repo, pull, git.sha)) return _status(repo, pull);
+      // Newest first. A head at the branch's commit needs no asking, however
+      // far down; reading a PR's commits is for the newest three.
+      var read = 0;
+      for (final (repo, pull) in found.where((f) => !rejected.contains(f.$2))) {
+        final carries = _isHead(pull, git.sha) || (read++ < 3 && await _carries(repo, pull, git.sha!));
+        if (carries) return _status(repo, pull);
         rejected.add(pull);
       }
       return null;
@@ -233,11 +231,14 @@ class GitHubPulls {
     return null;
   }
 
-  /// Whether a closed PR has [sha], the branch's commit: its head, or one of
-  /// its commits (the branch is behind what was merged; GitHub lists up to 250,
-  /// a page of 100 at a time). Unknown counts as yes.
-  Future<bool> _carries(GitHubRepo repo, Map<String, Object?> pull, String? sha) async {
-    if (sha == null || _field(pull['head'], 'sha') == sha) return true;
+  /// Whether [sha], the branch's commit, is where a PR's head is. Unknown
+  /// counts as yes.
+  static bool _isHead(Map<String, Object?> pull, String? sha) => sha == null || _field(pull['head'], 'sha') == sha;
+
+  /// Whether a closed PR has [sha] among its commits (the branch is behind what
+  /// was merged; GitHub lists up to 250, a page of 100 at a time).
+  Future<bool> _carries(GitHubRepo repo, Map<String, Object?> pull, String sha) async {
+    if (_isHead(pull, sha)) return true;
     final number = pull['number'];
     if (number is! int) return false;
     for (var page = 1; page <= 3; page++) {

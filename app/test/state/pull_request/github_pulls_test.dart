@@ -258,8 +258,22 @@ void main() {
         for (var n = 1; n <= 4; n++)
           _pull(number: n, state: 'closed', updated: '2026-11-0${5 - n}T00:00:00Z', sha: n == 4 ? 'merged9' : 'x$n'),
       ],
+      for (var n = 1; n <= 3; n++) '/pulls/$n/commits': (_) => <Object?>[],
     };
     expect((await GitHubPulls(_github(many)).find(exact))?.number, 4);
+    // Still newest first: a newer PR that has the commit wins over an older one headed at it.
+    final newer = {
+      ...routes,
+      '/pulls': (_) => [
+        _pull(number: 20, state: 'closed', updated: '2026-11-20T00:00:00Z', sha: 'later'),
+        _pull(number: 10, state: 'closed', updated: '2026-11-10T00:00:00Z', sha: 'merged9'),
+      ],
+      '/pulls/20/commits': (_) => [
+        {'sha': 'merged9'},
+        {'sha': 'later'},
+      ],
+    };
+    expect((await GitHubPulls(_github(newer)).find(exact))?.number, 20);
   });
 
   test("a gh-checked-out PR by its number, unless it is closed without the branch's commit", () async {

@@ -125,9 +125,12 @@ Future<WorkspaceGit?> readWorkspaceGit(HostFileReader read, String cwd) async {
   }
   if (branch == null) return null;
   final config = parseGitConfig(await read(_join(common, 'config')) ?? '');
-  // A branch's remote may be a URL itself (`gh pr checkout` of a fork's PR).
-  GitHubRepo? remote(String? name) =>
-      name == null ? null : gitHubRepoOf(config['remote.$name.url']) ?? gitHubRepoOf(name);
+  // A branch's remote may be a URL itself (`gh pr checkout` of a fork's PR);
+  // pushing goes to a remote's pushurl when it has one.
+  GitHubRepo? remote(String? name, {bool push = false}) => name == null
+      ? null
+      : gitHubRepoOf((push ? config['remote.$name.pushurl'] : null) ?? config['remote.$name.url']) ??
+            gitHubRepoOf(name);
   final origin = remote('origin');
   final upstream = remote('upstream');
   final tracking = remote(config['branch.$branch.remote']);
@@ -140,6 +143,7 @@ Future<WorkspaceGit?> readWorkspaceGit(HostFileReader read, String cwd) async {
         config['remote.pushdefault'] ??
         (merge == 'refs/heads/$branch' ? config['branch.$branch.remote'] : null) ??
         'origin',
+    push: true,
   );
   if (pushed == null) return null;
   final pull = RegExp(r'^refs/pull/(\d+)/head$').firstMatch(merge);
@@ -193,7 +197,7 @@ Map<String, String> parseGitConfig(String config) {
       value = value.substring(0, comment).trim();
     }
     final key = '$section.${pair.group(1)!.toLowerCase()}';
-    if (!section.startsWith('remote.') || !key.endsWith('.url') || !values.containsKey(key)) values[key] = value;
+    if (!section.startsWith('remote.') || !key.endsWith('url') || !values.containsKey(key)) values[key] = value;
   }
   return values;
 }

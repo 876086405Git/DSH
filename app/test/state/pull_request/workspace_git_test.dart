@@ -171,6 +171,12 @@ void main() {
       expect(pushed?.head, const GitHubRepo('me', 'app'));
       // Pushed off GitHub: no PR, not origin's.
       expect(await read('[branch "local"]\n\tpushRemote = https://gitlab.com/me/app.git\n'), isNull);
+      // A remote pushes to its pushurl.
+      final mirrored = await read(
+        '[remote "gl"]\n\turl = https://gitlab.com/me/app\n\tpushurl = https://github.com/me/fork\n'
+        '[branch "local"]\n\tpushRemote = gl\n',
+      );
+      expect(mirrored?.head, const GitHubRepo('me', 'fork'));
       // `gh pr checkout` of a fork's PR: the PR by number, on the base.
       final checkedOut = await read(
         '[branch "local"]\n\tremote = https://github.com/octo/app.git\n\tmerge = refs/pull/42/head\n',
