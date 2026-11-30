@@ -1,6 +1,6 @@
 // 冷启动与热启动：自定义画面每次 App 冷启动都按它本身的长度播完一轮，不设上限，引擎在跑、现起、
 // 没开，首页连远程主机，轻量模式都一样，只有系统要求减少动画时停在首帧、不等；默认动画只在引擎
-// 这次现起时播完（1.36 s，引擎先就绪就提前收），引擎早已在跑、首页连的是远程主机、或减少动画时，
+// 这次现起时播完（1.8 s，引擎先就绪就提前收），引擎早已在跑、首页连的是远程主机、或减少动画时，
 // 界面可用就收，一刻不拖。轻点随时跳过；热启动（进程还在）没有启动画面。时间点都按帧量出来。
 
 import 'dart:convert';
@@ -94,7 +94,7 @@ void main() {
       expect(c.phase, LaunchPhase.playing);
       expect(c.holds, isTrue);
       // Through the settle, the wordmark and the light: still there just before the end.
-      await wait(tester, 1100);
+      await wait(tester, 1500);
       expect(c.phase, LaunchPhase.playing);
       expect(find.byKey(LaunchMark.wordmarkKey), findsOneWidget);
       // The motion has come to rest: it leaves without waiting for the engine.
@@ -155,7 +155,7 @@ void main() {
       await c.handOver(const Rect.fromLTWH(115, 342, 160, 160), removed: true);
       await tester.pump();
       expect(c.phase, LaunchPhase.playing);
-      await wait(tester, 1300);
+      await wait(tester, 1740);
       expect(c.phase, LaunchPhase.playing);
       await wait(tester, 100);
       expect(c.phase, LaunchPhase.leaving);
@@ -250,7 +250,7 @@ void main() {
       final ui.Image still = (await tester.runAsync(() => flatImage(90, 160, const Color(0xFF2E5C8A))))!;
       c.useMedia(StillLaunchMedia(still));
       c.ready();
-      await wait(tester, 1300);
+      await wait(tester, 1740);
       expect(c.phase, LaunchPhase.playing);
       await wait(tester, 100);
       expect(c.phase, LaunchPhase.leaving);

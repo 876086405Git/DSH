@@ -56,6 +56,7 @@ final class AVAudioSession {
   func setCategory(_ category: Category, mode: Mode, options: CategoryOptions) throws {
     self.category = category; self.mode = mode; categoryOptions = options
   }
+  func setAllowHapticsAndSystemSoundsDuringRecording(_ value: Bool) throws {}
   func setActive(_ value: Bool, options: SetActiveOptions) throws {}
 }
 let AVAudioSessionInterruptionTypeKey = "interruption"
