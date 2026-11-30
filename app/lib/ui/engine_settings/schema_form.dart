@@ -256,6 +256,8 @@ class SchemaFieldView extends ConsumerWidget {
 
       case FieldKind.toggle:
         final on = (value ?? inherited) == true;
+        // The row and its switch alike: the toggle felt either way.
+        final change = feelToggle(enabled ? (v) => unawaited(set(v)) : null);
         return MergeSemantics(
           child: EngineFieldRow(
             icon: spec.icon,
@@ -264,8 +266,8 @@ class SchemaFieldView extends ConsumerWidget {
             subtitleColor: subtitleColor,
             badge: badge,
             enabled: enabled,
-            onTap: enabled ? () => unawaited(set(!on)) : null,
-            trailing: Switch.adaptive(value: on, onChanged: feelToggle(enabled ? (v) => unawaited(set(v)) : null)),
+            onTap: change == null ? null : () => change(!on),
+            trailing: Switch.adaptive(value: on, onChanged: change),
           ),
         );
 

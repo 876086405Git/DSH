@@ -109,7 +109,12 @@ class _ApiSwitch extends ConsumerWidget {
         subtitleColor: error != null ? colors.danger : null,
         badge: layer == FieldLayer.user && enabled ? modifiedBadge : null,
         enabled: enabled,
-        onTap: enabled ? () => toggle(!api) : null,
+        onTap: enabled
+            ? () {
+                Feel.toggle(!api);
+                toggle(!api);
+              }
+            : null,
         trailing: Switch.adaptive(value: api, onChanged: feelToggle(enabled ? toggle : null)),
       ),
     );

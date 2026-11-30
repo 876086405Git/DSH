@@ -178,6 +178,7 @@ class _SubagentSettingsPageState extends ConsumerState<SubagentSettingsPage> {
     final error = settings.errorOf(_enabled) ?? settings.errorOf(_allowed);
     final layer = settings.layerOf(_enabled);
     final enabledCopy = copyOf(SubagentSettingsPage.modelsNs, ['enabled']);
+    final change = feelToggle(canWrite && !saving ? (v) => _toggle(settings, v) : null);
     final switchRow = MergeSemantics(
       child: EngineFieldRow(
         title: enabledCopy.label!,
@@ -185,11 +186,8 @@ class _SubagentSettingsPageState extends ConsumerState<SubagentSettingsPage> {
         subtitleColor: error != null ? colors.danger : null,
         badge: layer == FieldLayer.user && canWrite ? modifiedBadge : null,
         enabled: canWrite && !saving,
-        onTap: canWrite && !saving ? () => _toggle(settings, !on) : null,
-        trailing: Switch.adaptive(
-          value: on,
-          onChanged: feelToggle(canWrite && !saving ? (v) => _toggle(settings, v) : null),
-        ),
+        onTap: change == null ? null : () => change(!on),
+        trailing: Switch.adaptive(value: on, onChanged: change),
       ),
     );
     final sections = <SchemaFormSection>[

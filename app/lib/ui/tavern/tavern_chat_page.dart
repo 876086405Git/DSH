@@ -314,11 +314,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   bool _canvasMissed = false;
   int _feltLength = 0;
 
-  /// 声音与触感: the reply's beats as they show, felt while this page is in front.
+  /// 声音与触感: the reply's beats as they show, felt while this page is in front; a new
+  /// paragraph a little firmer than the words.
   void _feelBeat() {
-    final shown = _live.shown.length;
-    if (_feltLength > 0 && shown > _feltLength && (ModalRoute.isCurrentOf(context) ?? true)) Feel.stream();
-    _feltLength = shown;
+    final shown = _live.shown;
+    if (_feltLength > 0 && shown.length > _feltLength && (ModalRoute.isCurrentOf(context) ?? true)) {
+      Feel.stream(streamBeatOf(shown, _feltLength));
+    }
+    _feltLength = shown.length;
   }
 
   void _feedCanvasOnBeat() {

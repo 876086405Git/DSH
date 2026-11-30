@@ -18711,7 +18711,7 @@ abstract class L10n {
   /// No description provided for @feelHapticsHint.
   ///
   /// In zh, this message translates to:
-  /// **'点按、切换、长按时轻轻震动'**
+  /// **'点按和切换时轻震；完成、等你确认、提问、出错各有自己的节奏'**
   String get feelHapticsHint;
 
   /// No description provided for @feelStreamHaptics.
@@ -18723,7 +18723,7 @@ abstract class L10n {
   /// No description provided for @feelStreamHapticsHint.
   ///
   /// In zh, this message translates to:
-  /// **'回复一段段出来时，跟着轻轻震动'**
+  /// **'回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下'**
   String get feelStreamHapticsHint;
 
   /// No description provided for @feelSounds.
@@ -18735,8 +18735,20 @@ abstract class L10n {
   /// No description provided for @feelSoundsHint.
   ///
   /// In zh, this message translates to:
-  /// **'发送、长回复完成、等你确认、出错和语音开关时的提示音；手机静音时不响'**
+  /// **'发送、长回复完成、等你确认、提问、出错、语音开关和切换模式时的提示音；手机静音时不响'**
   String get feelSoundsHint;
+
+  /// No description provided for @feelLaunchSound.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动音'**
+  String get feelLaunchSound;
+
+  /// No description provided for @feelLaunchSoundHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开 App 时，启动画面配一段短音'**
+  String get feelLaunchSoundHint;
 
   /// No description provided for @searchKwFeelHaptics.
   ///
@@ -18749,6 +18761,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'声音,音效,提示音,完成提示,静音,sound'**
   String get searchKwFeelSounds;
+
+  /// No description provided for @searchKwFeelLaunchSound.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动音,开机音,启动音效,启动动画,开屏,launch sound'**
+  String get searchKwFeelLaunchSound;
 
   /// No description provided for @fileImageName.
   ///

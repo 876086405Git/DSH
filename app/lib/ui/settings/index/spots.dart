@@ -993,6 +993,14 @@ abstract final class Spots {
     androidOnly: true,
     iosToo: true,
   );
+  static final feelLaunchSound = SettingSpot(
+    'feel-launch-sound',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelLaunchSound,
+    keywords: (l) => l.searchKwFeelLaunchSound,
+    androidOnly: true,
+    iosToo: true,
+  );
   static final quickPanel = SettingSpot(
     'quick-panel',
     page: SettingsPageId.interface,
@@ -1319,6 +1327,7 @@ final _rows = <SettingSpot>[
   Spots.feelHaptics,
   Spots.feelStreamHaptics,
   Spots.feelSounds,
+  Spots.feelLaunchSound,
   Spots.quickPanel,
   Spots.tableTint,
   Spots.webApp,

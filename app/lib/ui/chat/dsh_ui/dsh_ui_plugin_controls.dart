@@ -951,10 +951,12 @@ class _PluginToggleState extends State<_PluginToggle> {
       ),
     );
     final label = Text(widget.label, style: theme.textTheme.bodyLarge?.copyWith(color: colors.onSurface));
+    // The row and its switch alike: the toggle felt either way.
+    final change = feelToggle(widget.onChanged);
     final toggle = Switch.adaptive(
       key: const ValueKey('plugin-toggle-switch'),
       value: widget.value,
-      onChanged: feelToggle(widget.onChanged),
+      onChanged: change,
       focusNode: widget.focusNode,
     );
     return Theme(
@@ -973,7 +975,7 @@ class _PluginToggleState extends State<_PluginToggle> {
           splashFactory: NoSplash.splashFactory,
           onHover: (v) => setState(() => _hovered = v),
           onHighlightChanged: (v) => setState(() => _pressed = v),
-          onTap: widget.onChanged == null ? null : () => widget.onChanged!(!widget.value),
+          onTap: change == null ? null : () => change(!widget.value),
           child: LayoutBuilder(
             builder: (context, box) {
               if (box.maxWidth < dshUiPluginContentMinWidth(context)) {

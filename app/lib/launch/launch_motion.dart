@@ -4,11 +4,14 @@
 //             （系统阶段没画图标时，它在 0–320 ms 里淡入，Cubic(.2, 0, 0, 1)，边淡入边落定）
 //   0–640     落定：缩到 0.8，上移给字标让出半行（Cubic(.4, 0, .2, 1)：从静止起步、长尾减速）
 //   200–640   字标「DSH Go」：透明度 0 → 1，自下 10 升起（Cubic(0, 0, .2, 1)）
-//   560–1360  一道细光自左向右扫过图标一次（Cubic(.45, 0, .55, 1)）
-//   1360 起   静止，等界面可用
+//   600–1600  一道细光自左向右扫过图标一次（Cubic(.45, 0, .55, 1)）
+//   1600–1800 静止片刻，让开机音的尾音落下；1800 起等界面可用
 //   界面可用   整层 300 ms 淡出（AppMotion.std）；可能在任何时刻到来，不等动画播完
 //
-// 系统要求减少动画时只有静止的图标，界面可用就直接切走。
+// 声音与触感（lib/feel/feel.dart）跟着这条时间线：图标落定时（620 ms）轻轻一震、一声暖和的
+// D 和弦；细光扫过时三颗玻璃音从左声道走到右声道（800 / 1100 / 1400 ms），和光一起走。
+//
+// 系统要求减少动画时只有静止的图标，界面可用就直接切走，不震也不响。
 
 import 'package:flutter/animation.dart';
 
@@ -94,13 +97,13 @@ abstract final class LaunchMotion {
   static const wordmark = (200, 640);
 
   /// The light crossing the icon.
-  static const sweep = (560, 1360);
+  static const sweep = (600, 1600);
 
   /// The icon coming in, when the system's picture had none.
   static const iconIn = (0, 320);
 
-  /// Everything has come to rest.
-  static const total = Duration(milliseconds: 1360);
+  /// Everything has come to rest, and the launch sound's landing has rung out a little.
+  static const total = Duration(milliseconds: 1800);
 
   /// The whole layer fading away once the app is usable.
   static const leave = Duration(milliseconds: 300);

@@ -239,8 +239,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
   void _send() {
     if (!widget.connected || !widget.sessionReady || widget.busy) return;
-    Feel.tap();
-    Feel.cue(Cue.send);
+    // The page plays the sound once something really goes (not a slash command, not an @ pick).
+    Feel.haptic(Haptic.send);
     widget.onSend();
   }
 

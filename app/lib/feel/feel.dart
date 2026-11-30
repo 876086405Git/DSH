@@ -1,9 +1,12 @@
-// 声音与触感 (设置 → 界面): what the hand feels on a tap and what the ear hears
-// when something happens. Android and iOS go through `dsh/feel`
-// (android/.../feel/FeelPlugin.kt, ios/Runner/FeelChannel.swift), which plays
-// each kind as the phone's finest effect; without it (HarmonyOS, Android 9 and
-// older, tests) the haptics are Flutter's own HapticFeedback and there are no
-// sounds.
+// 声音与触感 (设置 → 界面): what the hand feels and the ear hears when something
+// happens. The haptics are a small grammar (feel_patterns.dart); the sounds
+// keep their beats (assets/sounds/, made by tool/make_feel_sounds.py).
+//
+// Android and iOS go through `dsh/feel` (android/.../feel/FeelPlugin.kt,
+// ios/Runner/FeelChannel.swift), which get every pattern once at startup and
+// play them as the phone's finest effects; without it (HarmonyOS, Android 9
+// and older, tests) each beat is Flutter's own HapticFeedback and there are no
+// sounds. Nothing is felt or heard with the app in the background.
 
 import 'dart:async';
 import 'dart:io';
@@ -14,44 +17,45 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// What a haptic means; the platform decides how it feels.
-enum Haptic {
-  /// A selection moved: a tab, a segment, a picker step, a drag across items.
-  tick,
+import 'feel_patterns.dart';
 
-  /// A light press: a button, a chip, a row's action.
-  tap,
+export 'feel_patterns.dart' show Haptic;
 
-  /// A firmer one: a long press opening a menu, a drag picking something up.
-  press,
-
-  /// The heaviest: a hold that went through.
-  thud,
-
-  /// A switch turned on, or off.
-  on,
-  off,
-
-  /// Done; waiting on you; failed.
-  success,
-  warning,
-  error,
-
-  /// A reply coming in ([Feel.stream]).
-  stream,
-}
-
-/// The UI sounds: assets/sounds/, made by tool/make_feel_sounds.py.
+/// The sounds: `assets/sounds/<file>.wav`.
 enum Cue {
   send('send'),
   done('done'),
-  notice('notice'),
+  approval('approval'),
+  question('question'),
   error('error'),
   micOn('mic_on'),
-  micOff('mic_off');
+  micOff('mic_off'),
+  launch('launch'),
+  modeWork('mode_work'),
+  modeCompanion('mode_companion'),
+  modeTavern('mode_tavern');
 
   const Cue(this.file);
   final String file;
+}
+
+/// What a reply adds as it streams in.
+enum StreamBeat { words, paragraph, code }
+
+final _paragraphBreak = RegExp(r'\n[ \t]*\n|\n(?:#{1,6} |[-*+] |\d+[.)] |> )');
+
+/// What a streaming reply added since it was [before] long, for its texture: inside a code block
+/// crisp, a new paragraph (or list item, heading, quote, fence) a little firmer, words faint.
+StreamBeat streamBeatOf(String text, int before) {
+  final from = (before - 2).clamp(0, text.length);
+  final added = text.substring(from);
+  final fences = '```'.allMatches(text).length;
+  if (added.contains('```')) return StreamBeat.paragraph;
+  if (fences.isOdd) return StreamBeat.code;
+  // A break already felt in the last piece isn't felt again.
+  final edge = before - from;
+  if (_paragraphBreak.allMatches(added).any((m) => m.end > edge)) return StreamBeat.paragraph;
+  return StreamBeat.words;
 }
 
 /// A switch's onChanged with the toggle felt: `Switch(onChanged: feelToggle(set))`.
@@ -64,18 +68,22 @@ ValueChanged<bool>? feelToggle(ValueChanged<bool>? onChanged) => onChanged == nu
 
 @immutable
 class FeelPrefs {
-  const FeelPrefs({this.haptics = true, this.streamHaptics = true, this.sounds = true});
+  const FeelPrefs({this.haptics = true, this.streamHaptics = true, this.sounds = true, this.launchSound = true});
 
   final bool haptics;
 
-  /// The light ticks while a reply streams in (under [haptics]).
+  /// The texture while a reply streams in: its words, paragraphs and tools (under [haptics]).
   final bool streamHaptics;
   final bool sounds;
 
-  FeelPrefs copyWith({bool? haptics, bool? streamHaptics, bool? sounds}) => FeelPrefs(
+  /// The launch screen's sound (under [sounds]).
+  final bool launchSound;
+
+  FeelPrefs copyWith({bool? haptics, bool? streamHaptics, bool? sounds, bool? launchSound}) => FeelPrefs(
     haptics: haptics ?? this.haptics,
     streamHaptics: streamHaptics ?? this.streamHaptics,
     sounds: sounds ?? this.sounds,
+    launchSound: launchSound ?? this.launchSound,
   );
 }
 
@@ -84,31 +92,41 @@ abstract final class Feel {
   static const _hapticsKey = 'feel.haptics';
   static const _streamKey = 'feel.stream_haptics';
   static const _soundsKey = 'feel.sounds';
+  static const _launchKey = 'feel.launch_sound';
 
-  /// The closest two [stream] ticks come: about eleven a second.
+  /// The closest two texture beats come: about eleven a second.
   static const streamGap = Duration(milliseconds: 90);
+
+  /// A paragraph's beat may come this soon after a word's.
+  static const breakGap = Duration(milliseconds: 45);
 
   /// The person's choices; the settings rows listen to it.
   static final prefs = ValueNotifier(const FeelPrefs());
 
   static bool _nativeHaptics = false;
   static bool _nativeSounds = false;
-  static bool _soundsLoaded = false;
-  static DateTime? _lastStream;
+  static Future<void>? _soundsLoading;
+  static DateTime? _lastTexture;
 
-  /// At startup: the stored choices, what the platform can do, and the
-  /// sounds when they are on.
+  /// At startup: the stored choices, what the platform can do, the patterns, and the sounds when
+  /// they are on (the launch sound first: it is the one wanted soonest).
   static Future<void> load() async {
     final stored = await SharedPreferences.getInstance();
     prefs.value = FeelPrefs(
       haptics: stored.getBool(_hapticsKey) ?? true,
       streamHaptics: stored.getBool(_streamKey) ?? true,
       sounds: stored.getBool(_soundsKey) ?? true,
+      launchSound: stored.getBool(_launchKey) ?? true,
     );
     try {
       final probe = await _channel.invokeMapMethod<String, Object?>('probe');
       _nativeHaptics = probe?['haptics'] == true;
       _nativeSounds = probe?['sounds'] == true;
+      if (_nativeHaptics) {
+        await _channel.invokeMethod<void>('patterns', {
+          for (final h in Haptic.values) h.name: [for (final b in h.beats) b.wire],
+        });
+      }
     } on MissingPluginException {
       return;
     }
@@ -123,6 +141,7 @@ abstract final class Feel {
       stored.setBool(_hapticsKey, value.haptics),
       stored.setBool(_streamKey, value.streamHaptics),
       stored.setBool(_soundsKey, value.sounds),
+      stored.setBool(_launchKey, value.launchSound),
     ]);
   }
 
@@ -131,40 +150,94 @@ abstract final class Feel {
   static void press() => haptic(Haptic.press);
   static void thud() => haptic(Haptic.thud);
   static void toggle(bool on) => haptic(on ? Haptic.on : Haptic.off);
-  static void success() => haptic(Haptic.success);
-  static void warning() => haptic(Haptic.warning);
-  static void error() => haptic(Haptic.error);
 
-  /// A reply grew: a light tick at most every [streamGap], only with the app
-  /// in front.
-  static void stream() {
-    if (!prefs.value.streamHaptics || !_inFront) return;
+  /// A haptic and its sound together: [cue] where there is one.
+  static void moment(Haptic kind, [Cue? sound]) {
+    haptic(kind);
+    if (sound != null) cue(sound);
+  }
+
+  /// A reply grew by [beat]: a texture beat at most every [streamGap] (a paragraph's sooner).
+  static void stream([StreamBeat beat = StreamBeat.words]) => _texture(switch (beat) {
+    StreamBeat.words => Haptic.stream,
+    StreamBeat.paragraph => Haptic.streamBreak,
+    StreamBeat.code => Haptic.streamCode,
+  });
+
+  /// A tool started, came back or failed while the reply is on screen.
+  static void tool({bool? ok}) => _texture(switch (ok) {
+    null => Haptic.toolStart,
+    true => Haptic.toolDone,
+    false => Haptic.toolFail,
+  });
+
+  static void _texture(Haptic kind) {
+    if (!prefs.value.streamHaptics) return;
     final now = clock.now();
-    final last = _lastStream;
-    if (last != null && now.difference(last) < streamGap) return;
-    _lastStream = now;
-    haptic(Haptic.stream);
+    final last = _lastTexture;
+    final gap = kind == Haptic.stream || kind == Haptic.streamCode ? streamGap : breakGap;
+    if (last != null && now.difference(last) < gap) return;
+    _lastTexture = now;
+    haptic(kind);
   }
 
   static void haptic(Haptic kind) {
-    if (!prefs.value.haptics) return;
+    if (!prefs.value.haptics || !_inFront) return;
     if (_nativeHaptics) {
-      unawaited(_channel.invokeMethod<void>('haptic', kind.name));
+      unawaited(_channel.invokeMethod<void>('haptic', kind.name).catchError((Object _) {}));
       return;
     }
-    unawaited(switch (kind) {
-      Haptic.tick || Haptic.off || Haptic.stream => HapticFeedback.selectionClick(),
-      Haptic.tap || Haptic.on => HapticFeedback.lightImpact(),
-      Haptic.press || Haptic.success || Haptic.warning => HapticFeedback.mediumImpact(),
-      Haptic.thud || Haptic.error => HapticFeedback.heavyImpact(),
-    });
+    final taps = [
+      for (final beat in kind.beats)
+        if (beat.swell == 0) beat,
+    ];
+    if (!_timedBeats) {
+      // One beat, the strongest: the rhythm needs timers that would outlive a test.
+      _flutterBeat(taps.reduce((a, b) => b.intensity > a.intensity ? b : a));
+      return;
+    }
+    for (final beat in taps) {
+      if (beat.at == 0) {
+        _flutterBeat(beat);
+      } else {
+        Timer(Duration(milliseconds: beat.at), () => _flutterBeat(beat));
+      }
+    }
   }
 
-  /// Plays [cue] when sounds are on and the app is in front. The ringer on
-  /// silent (or the iPhone's silent switch) keeps it quiet.
+  /// HarmonyOS has no `dsh/feel`: the beats are timed here.
+  static final _timedBeats = Platform.operatingSystem == 'ohos';
+
+  /// The nearest of Flutter's four.
+  static void _flutterBeat(Beat beat) => unawaited(switch (beat.intensity) {
+    < .42 => HapticFeedback.selectionClick(),
+    < .62 => HapticFeedback.lightImpact(),
+    < .85 => HapticFeedback.mediumImpact(),
+    _ => HapticFeedback.heavyImpact(),
+  });
+
+  /// Plays [cue] when sounds are on and the app is in front. The ringer on silent (or the
+  /// iPhone's silent switch) keeps it quiet.
   static void cue(Cue cue) {
     if (!prefs.value.sounds || !_nativeSounds || !_inFront) return;
-    unawaited(_channel.invokeMethod<void>('play', cue.file));
+    unawaited(_channel.invokeMethod<void>('play', cue.file).catchError((Object _) {}));
+  }
+
+  /// The launch screen's motion starts: its haptic, and its sound if that is ready within [wait]
+  /// (late, it would no longer belong to the picture).
+  static Future<void> launch({bool withHaptic = true, Duration wait = const Duration(milliseconds: 250)}) async {
+    if (withHaptic) haptic(Haptic.launch);
+    if (!prefs.value.launchSound) return;
+    final loading = _soundsLoading;
+    if (loading == null) return;
+    var ready = true;
+    await loading.timeout(
+      wait,
+      onTimeout: () {
+        ready = false;
+      },
+    );
+    if (ready) cue(Cue.launch);
   }
 
   static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
@@ -172,28 +245,48 @@ abstract final class Feel {
     _ => false,
   };
 
-  /// The native players read files: each sound goes to the cache once, named
-  /// by its size so a changed sound is a new file.
-  static Future<void> _loadSounds() async {
-    if (!_nativeSounds || _soundsLoaded) return;
-    _soundsLoaded = true;
+  static Future<void> _loadSounds() => _soundsLoading ??= _readSounds().then<void>((ok) {
+    // A full or unwritable cache: no sounds this time; turning them on again retries.
+    if (!ok) _soundsLoading = null;
+  });
+
+  /// The native players read files: each sound goes to the cache once, named by what is in it, and
+  /// is written whole before it takes that name.
+  static Future<bool> _readSounds() async {
+    if (!_nativeSounds) return true;
     try {
       final dir = Directory('${(await getApplicationCacheDirectory()).path}/sounds');
       await dir.create(recursive: true);
-      final files = <String, String>{};
-      for (final cue in Cue.values) {
-        final data = await rootBundle.load('assets/sounds/${cue.file}.wav');
-        final file = File('${dir.path}/${cue.file}-${data.lengthInBytes}.wav');
-        if (!file.existsSync()) {
-          await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+      // The launch sound alone first: the launch screen wants it within a few hundred ms.
+      final order = [Cue.launch, ...Cue.values.where((c) => c != Cue.launch)];
+      for (final batch in [order.take(1), order.skip(1)]) {
+        final files = <String, String>{};
+        for (final cue in batch) {
+          final data = await rootBundle.load('assets/sounds/${cue.file}.wav');
+          final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+          final file = File('${dir.path}/${cue.file}-${_digest(bytes)}.wav');
+          if (!file.existsSync()) {
+            final part = File('${file.path}.part');
+            await part.writeAsBytes(bytes, flush: true);
+            await part.rename(file.path);
+          }
+          files[cue.file] = file.path;
         }
-        files[cue.file] = file.path;
+        await _channel.invokeMethod<void>('load', files);
       }
-      await _channel.invokeMethod<void>('load', files);
+      return true;
     } on FileSystemException {
-      // A full or unwritable cache: no sounds this time; turning them on again retries.
-      _soundsLoaded = false;
+      return false;
     }
+  }
+
+  /// FNV-1a over the length and every 61st byte: a regenerated sound changes nearly all of them.
+  static String _digest(Uint8List bytes) {
+    var hash = 0x811c9dc5 ^ bytes.length;
+    for (var i = 0; i < bytes.length; i += 61) {
+      hash = ((hash ^ bytes[i]) * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16);
   }
 
   @visibleForTesting
@@ -201,7 +294,7 @@ abstract final class Feel {
     prefs.value = const FeelPrefs();
     _nativeHaptics = native;
     _nativeSounds = native;
-    _soundsLoaded = false;
-    _lastStream = null;
+    _soundsLoading = native ? Future.value() : null;
+    _lastTexture = null;
   }
 }

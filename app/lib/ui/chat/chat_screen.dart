@@ -122,14 +122,40 @@ import 'widgets/read_only_bar.dart';
 import 'widgets/phone_skill_banner.dart';
 import 'widgets/unknown_results_banner.dart';
 
-/// A turn this long chimes when it finishes in the conversation on screen.
+/// A turn this long lands with its full beat and chime when it finishes in the conversation on
+/// screen; a shorter one only settles, barely felt (it was watched).
 const _feelDoneAfter = Duration(seconds: 10);
 
-/// How much of the reply has streamed in, -1 when nothing streams.
-int _streamedLength(ChatState s) => switch (s.items.lastOrNull) {
-  AssistantChatItem(streaming: true, :final text) => text.length,
-  _ => -1,
+/// The reply streaming in, null when nothing streams.
+String? _streamingText(ChatState s) => switch (s.items.lastOrNull) {
+  AssistantChatItem(streaming: true, :final text) => text,
+  _ => null,
 };
+
+/// The current turn's tools: how many have started, come back, and failed.
+(int, int, int) _toolBeats(ChatState s) {
+  var started = 0;
+  var done = 0;
+  var failed = 0;
+  for (final item in s.items.reversed) {
+    if (item is UserChatItem) break;
+    if (item is! ToolChatItem) continue;
+    switch (item.status) {
+      // Not yet started, or waiting on the person (the approval's own knock says so).
+      case ToolStatus.streaming || ToolStatus.awaitingApproval:
+        break;
+      case ToolStatus.succeeded:
+        started++;
+        done++;
+      case ToolStatus.failed:
+        started++;
+        failed++;
+      case ToolStatus.running || ToolStatus.denied || ToolStatus.cancelled:
+        started++;
+    }
+  }
+  return (started, done, failed);
+}
 
 /// 聊天页:玻璃顶栏 + 消息列表 + 玻璃输入条。
 ///
@@ -756,6 +782,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       }
     }
 
+    Feel.cue(Cue.send);
     final sessionId = await _ensureSession(isCurrent: ownsDraft);
     if (sessionId == null || !ownsDraft() || _draftKey != sessionId) return;
     final chat = ref.read(chatProvider(sessionId).notifier);
@@ -1742,23 +1769,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             AlertKind.done => l10n.chatTurnCompleted,
             _ => l10n.chatTurnError,
           };
-          // 声音与触感: a failure always; a finish only after a turn long
-          // enough to have looked away from (a quick reply was watched).
-          if (end != AlertKind.done || (last?.duration ?? Duration.zero) >= _feelDoneAfter) end.feel();
+          // 声音与触感, while this conversation is the page in front (under a sheet the alerts
+          // say it, notify_state.dart): a failure always; a finish in full only after a turn
+          // long enough to have looked away from, else barely; a stop was the person's own.
+          if (ModalRoute.isCurrentOf(context) ?? true) {
+            switch (end) {
+              case AlertKind.done when (last?.duration ?? Duration.zero) < _feelDoneAfter:
+                Feel.haptic(Haptic.settle);
+              case AlertKind.stopped:
+                break;
+              default:
+                end.feel();
+            }
+          }
           ref.read(balanceProvider.notifier).refresh();
         }
       });
       // Something waits on the person in the conversation on screen.
+      bool inFront() => ModalRoute.isCurrentOf(context) ?? true;
       ref.listen(chatProvider(sessionId).select((s) => s.openApproval?.eventId), (previous, next) {
-        if (next != null && next != previous) AlertKind.approval.feel();
+        if (next != null && next != previous && inFront()) AlertKind.approval.feel();
       });
       ref.listen(chatProvider(sessionId).select((s) => s.questions.lastOrNull?.eventId), (previous, next) {
-        if (next != null && next != previous) AlertKind.question.feel();
+        if (next != null && next != previous && inFront()) AlertKind.question.feel();
       });
-      // The reply coming in, felt while this page is the one in front.
-      ref.listen(chatProvider(sessionId).select(_streamedLength), (previous, next) {
-        if (previous != null && previous >= 0 && next > previous && (ModalRoute.isCurrentOf(context) ?? true)) {
-          Feel.stream();
+      // The reply coming in, felt while this page is the one in front: its words, its paragraphs
+      // and code, its tools starting and coming back.
+      ref.listen(chatProvider(sessionId).select(_streamingText), (previous, next) {
+        if (previous != null && next != null && next.length > previous.length && inFront()) {
+          Feel.stream(streamBeatOf(next, previous.length));
+        }
+      });
+      ref.listen(chatProvider(sessionId).select(_toolBeats), (previous, next) {
+        if (previous == null || !ref.read(chatProvider(sessionId)).running || !inFront()) return;
+        if (next.$3 > previous.$3) {
+          Feel.tool(ok: false);
+        } else if (next.$2 > previous.$2) {
+          Feel.tool(ok: true);
+        } else if (next.$1 > previous.$1) {
+          Feel.tool();
         }
       });
     }
