@@ -173,6 +173,9 @@ abstract final class Feel {
   /// The launch sound reached the player.
   static bool _launchLoaded = false;
 
+  /// Done once the stored choices are read (made as [load] starts): [launch] decides with them.
+  static Completer<void>? _prefsLoaded;
+
   /// While there are native sounds: leaving the front drops any the player still holds back until
   /// they have loaded, so none starts behind the app.
   static AppLifecycleListener? _lifecycle;
@@ -185,6 +188,7 @@ abstract final class Feel {
   /// At startup: the stored choices, what the platform can do, the patterns, and the sounds when
   /// they are on (the launch sound first: it is the one wanted soonest).
   static Future<void> load() async {
+    final prefsLoaded = _prefsLoaded = Completer<void>();
     _launchReady = Completer<void>();
     try {
       final stored = await SharedPreferences.getInstance();
@@ -194,6 +198,7 @@ abstract final class Feel {
         sounds: stored.getBool(_soundsKey) ?? true,
         launchSound: stored.getBool(_launchKey) ?? true,
       );
+      prefsLoaded.complete();
       try {
         final probe = await _channel.invokeMapMethod<String, Object?>('probe');
         _nativeHaptics = probe?['haptics'] == true;
@@ -209,6 +214,7 @@ abstract final class Feel {
       }
       if (prefs.value.sounds) await _loadSounds();
     } finally {
+      if (!prefsLoaded.isCompleted) prefsLoaded.complete();
       _launchSettled();
     }
   }
@@ -282,13 +288,25 @@ abstract final class Feel {
       if (beat.at == 0) {
         _flutterBeat(beat);
       } else {
-        Timer(Duration(milliseconds: beat.at), () => _flutterBeat(beat));
+        final timers = _beatsToCome.putIfAbsent(kind, () => []);
+        late final Timer timer;
+        timer = Timer(Duration(milliseconds: beat.at), () {
+          timers.remove(timer);
+          _flutterBeat(beat);
+        });
+        timers.add(timer);
       }
     }
   }
 
   /// HarmonyOS has no `dsh/feel`: the beats are timed here.
-  static final _timedBeats = Platform.operatingSystem == 'ohos';
+  static bool _timedBeats = Platform.operatingSystem == 'ohos';
+
+  /// The timed beats still to come, by haptic: [hush] cancels the launch's.
+  static final _beatsToCome = <Haptic, List<Timer>>{};
+
+  @visibleForTesting
+  static set debugTimedBeats(bool value) => _timedBeats = value;
 
   /// The nearest of Flutter's four.
   static void _flutterBeat(Beat beat) => unawaited(switch (beat.intensity) {
@@ -308,28 +326,44 @@ abstract final class Feel {
   /// The launch screen's motion starts: its haptic, and its sound if that is loaded within [wait]
   /// (late, it would no longer belong to the picture).
   static Future<void> launch({Duration wait = const Duration(milliseconds: 250)}) async {
-    haptic(Haptic.launch);
-    final loading = _launchReady;
-    if (!prefs.value.launchSound || loading == null) return;
     final pending = _pendingLaunch = Object();
-    var ready = true;
-    await loading.future.timeout(
-      wait,
-      onTimeout: () {
-        ready = false;
-      },
-    );
+    final started = clock.now();
+    // Whether [done] is done, waiting for it until [wait] after the start at most.
+    Future<bool> settled(Completer<void>? done) async {
+      if (done == null) return false;
+      if (done.isCompleted) return true;
+      final left = wait - clock.now().difference(started);
+      if (left <= Duration.zero) return false;
+      var inTime = true;
+      await done.future.timeout(
+        left,
+        onTimeout: () {
+          inTime = false;
+        },
+      );
+      return inTime;
+    }
+
+    // The stored choices first (read or not by then, it goes on with what there is).
+    await settled(_prefsLoaded);
     // Skipped while it waited: the picture it belongs to is gone.
     if (!identical(pending, _pendingLaunch)) return;
+    haptic(Haptic.launch);
+    final ready = prefs.value.launchSound && await settled(_launchReady);
+    if (!identical(pending, _pendingLaunch)) return;
     _pendingLaunch = null;
-    // The stored choice may have arrived while it waited.
     if (ready && _launchLoaded && prefs.value.launchSound) cue(Cue.launch);
   }
 
   /// Cuts [cue] short: on Android a sound still ringing stops (an iOS system sound plays out), and a
-  /// launch sound still waiting for its file doesn't start.
+  /// launch sound still waiting for its file doesn't start, nor (on HarmonyOS) its haptic's beats.
   static void hush(Cue cue) {
-    if (cue == Cue.launch) _pendingLaunch = null;
+    if (cue == Cue.launch) {
+      _pendingLaunch = null;
+      for (final timer in _beatsToCome.remove(Haptic.launch) ?? const <Timer>[]) {
+        timer.cancel();
+      }
+    }
     if (!_nativeSounds) return;
     unawaited(_channel.invokeMethod<void>('stop', cue.file).catchError((Object _) {}));
   }
@@ -410,5 +444,13 @@ abstract final class Feel {
     _launchLoaded = native;
     _lifecycle?.dispose();
     _lifecycle = null;
+    _prefsLoaded = null;
+    _timedBeats = Platform.operatingSystem == 'ohos';
+    for (final timers in _beatsToCome.values) {
+      for (final timer in timers) {
+        timer.cancel();
+      }
+    }
+    _beatsToCome.clear();
   }
 }
