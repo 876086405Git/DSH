@@ -9,14 +9,27 @@ import subprocess
 import sys
 
 
-# Exact headers in the owner-provided SDK 26.0.0.38 small source packages.
-# These pins do not certify every file in a separately installed full SDK.
+# Exact image headers per SDK version: 26.0.0.38 from the owner-provided small
+# source packages (copied in runtime/tests/ohos/image-ndk-sdk26), 26.0.0.105 from
+# the release runner's full SDK, which differs from them in whitespace and line
+# wrapping only. These pins do not certify every file in a full SDK.
+_PIXELMAP = '079e7ac4247d473a0a415b1c06bf14d4b9c0a09664c99ea28633bff20ff3318e'
+_COLOR_SPACE = '89c5b8bcc8d3d843a6ab0f422edb278382a0168fd7a8de4321231d79a120fea2'
 SDK_HEADERS = {
-    'multimedia/image_framework/image/image_common.h': '17af7d879f65f4d02354b1f0a456f767f256aeafbc2f336908443fa405245698',
-    'multimedia/image_framework/image/image_source_native.h': '9a5ac06dcfc6e6b53cbc5b9e1a80b9551cec2b0dbbcdc865ac17fbf0b0c0289f',
-    'multimedia/image_framework/image/image_packer_native.h': 'e253e51a7887f5658a8e34a56ffb209aa7f687cd1f3fadf4a3eb55129aabaddd',
-    'multimedia/image_framework/image/pixelmap_native.h': '079e7ac4247d473a0a415b1c06bf14d4b9c0a09664c99ea28633bff20ff3318e',
-    'native_color_space_manager/native_color_space_manager.h': '89c5b8bcc8d3d843a6ab0f422edb278382a0168fd7a8de4321231d79a120fea2',
+    '26.0.0.38': {
+        'multimedia/image_framework/image/image_common.h': '17af7d879f65f4d02354b1f0a456f767f256aeafbc2f336908443fa405245698',
+        'multimedia/image_framework/image/image_source_native.h': '9a5ac06dcfc6e6b53cbc5b9e1a80b9551cec2b0dbbcdc865ac17fbf0b0c0289f',
+        'multimedia/image_framework/image/image_packer_native.h': 'e253e51a7887f5658a8e34a56ffb209aa7f687cd1f3fadf4a3eb55129aabaddd',
+        'multimedia/image_framework/image/pixelmap_native.h': _PIXELMAP,
+        'native_color_space_manager/native_color_space_manager.h': _COLOR_SPACE,
+    },
+    '26.0.0.105': {
+        'multimedia/image_framework/image/image_common.h': '06099407956320186a3d38e87bb2024f3f941c7ac632f80d7021edd014402944',
+        'multimedia/image_framework/image/image_source_native.h': '81461742ae5961ff2124339cecb46c746af2b635ee0f3c7e9f9be5a72f91011b',
+        'multimedia/image_framework/image/image_packer_native.h': '2100f1d6671bd8f3cb4a1e49eaf24490847111bd2a474c1aeca22838f86ae7b6',
+        'multimedia/image_framework/image/pixelmap_native.h': _PIXELMAP,
+        'native_color_space_manager/native_color_space_manager.h': _COLOR_SPACE,
+    },
 }
 ENTRIES = {'napi_register_module_v1', 'node_api_module_get_api_version_v1'}
 NODE_SOURCE_SHA256 = '4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231'
@@ -106,8 +119,8 @@ def paired_toolchain(a, sdk):
         raise ValueError('Node build record uses a different full N-API rename header')
     sdk_manifest_id = identity(sdk / 'oh-uni-package.json')
     sdk_manifest = json.loads((sdk / 'oh-uni-package.json').read_text())
-    if sdk_manifest.get('version') != '26.0.0.38':
-        raise ValueError('The full SDK must declare version 26.0.0.38')
+    if sdk_manifest.get('version') not in SDK_HEADERS:
+        raise ValueError(f'The full SDK must declare one of {", ".join(SDK_HEADERS)}')
     if (node.get('sdkManifestSha256') != sdk_manifest_id['sha256'] or
             node.get('sdkManifest') != sdk_manifest or rt.get('sdkManifest') != sdk_manifest):
         raise ValueError('Node/runtime records and current SDK manifest do not agree')
@@ -171,10 +184,13 @@ def main():
     readelf = a.readelf.absolute()  # llvm-readelf may link to llvm-readobj, which prints another format.
     readelf.resolve(strict=True).relative_to((sdk / 'llvm/bin').resolve(strict=True))
     inputs = [identity(sdk / 'build/cmake/ohos.toolchain.cmake'), identity(readelf)]
-    for name, expected in SDK_HEADERS.items():
+    sdk_version = json.loads((sdk / 'oh-uni-package.json').read_text()).get('version')
+    if sdk_version not in SDK_HEADERS:
+        raise ValueError(f'SDK {sdk_version} has no pinned image headers; known: {", ".join(SDK_HEADERS)}')
+    for name, expected in SDK_HEADERS[sdk_version].items():
         item = identity(sysroot / 'usr/include' / name)
         if item['sha256'] != expected:
-            raise ValueError(f'SDK 26.0.0.38 header mismatch: {name}')
+            raise ValueError(f'SDK {sdk_version} header mismatch: {name}')
         inputs.append(item)
     node_version = a.node_headers / 'node_version.h'
     version = node_version.read_text()
@@ -225,7 +241,7 @@ def main():
     audit = json.loads(subprocess.check_output(isolation, text=True))
     report = {'status': 'ELF_STATIC_CHECKS_PASSED' if consumer else 'BUILD_INPUTS_CHECKED',
               'scope': 'Header/ELF checks only; target loading and device behavior NOT_RUN',
-              'nodeVersion': '24.22.1', 'sdkHeaderReference': '26.0.0.38',
+              'nodeVersion': '24.22.1', 'sdkHeaderReference': sdk_version,
               'getterPolicy': 'destroy' if a.getter_policy == '1' else 'borrow',
               'toolchainPair': pair,
               'staticCxxConfigurationMatch': 'Recorded compiler/runtime/Node inputs agree; header and ELF checks are not full ABI proof',

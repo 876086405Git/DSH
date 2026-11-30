@@ -14,7 +14,7 @@ v2 的 CMake 只启用 `LANGUAGES C`。SDK toolchain 编译 `codec_ndk.c`、`con
 
 | 输入 | 实际要求 |
 | --- | --- |
-| 完整 SDK native 目录 | `oh-uni-package.json` 版本 26.0.0.38，真实 C toolchain / sysroot / linker / readelf / arm64 stubs。五份选定图片头继续固定 SHA。 |
+| 完整 SDK native 目录 | `oh-uni-package.json` 版本 26.0.0.38 或 26.0.0.105，真实 C toolchain / sysroot / linker / readelf / arm64 stubs。五份选定图片头按版本固定 SHA；26.0.0.105（发版 runner 的 SDK）与 .38 的差别只有空白和换行，接口声明相同。 |
 | Node 头 | 官方 24.22.1；现存隔离 verifier 核两份 API 头固定 SHA，另记录 types/version 等实际输入。 |
 | libnode 与 build.json | 本 App 实际隔离版 OH arm64 libnode.so，以及固定 `build-node.py` 产生的对应 build.json。实际库大小/SHA、Node 源 pin、OH arm64 configure、rename 摘要必须吻合。 |
 | `DSH_NODE_CXX_DRIVER` | 实际 `clang++`（可为指向同一 Clang 可执行文件的符号链接，或 clang++-版本号）。其底层文件 SHA，或与它同目录、名为 clang（或 clang-版本号）的文件 SHA，必须与 Node build.json 和 runtimes.json 的 compilerSha256 **同时一致**，并实际报告 23.1.1。后一种对应 `--clang` 传的是包装脚本的情形：两份记录存的是该脚本的摘要，而构建 C++ 用的正是它旁边的 clang++。保留 clang++ 的调用名；不把符号链接解析后的 clang 文件名直接用于 C++ 链接。 |
