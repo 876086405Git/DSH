@@ -34,7 +34,13 @@ enum Cue {
   launch('launch'),
   modeWork('mode_work'),
   modeCompanion('mode_companion'),
-  modeTavern('mode_tavern');
+  modeTavern('mode_tavern'),
+  on('switch_on'),
+  off('switch_off'),
+  press('press'),
+  thud('thud'),
+  stopped('stopped'),
+  settle('settle');
 
   const Cue(this.file);
   final String file;
@@ -233,9 +239,15 @@ abstract final class Feel {
 
   static void tick() => haptic(Haptic.tick);
   static void tap() => haptic(Haptic.tap);
-  static void press() => haptic(Haptic.press);
-  static void thud() => haptic(Haptic.thud);
-  static void toggle(bool on) => haptic(on ? Haptic.on : Haptic.off);
+
+  /// A long press opening a menu, or picking something up.
+  static void press() => moment(Haptic.press, Cue.press);
+
+  /// Something deleted, or a hold that went all the way.
+  static void thud() => moment(Haptic.thud, Cue.thud);
+
+  /// A switch turned [on] or off.
+  static void toggle(bool on) => on ? moment(Haptic.on, Cue.on) : moment(Haptic.off, Cue.off);
 
   /// A haptic and its sound together: [cue] where there is one.
   static void moment(Haptic kind, [Cue? sound]) {

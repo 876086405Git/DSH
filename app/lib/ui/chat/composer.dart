@@ -250,7 +250,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
   void _stop() {
     if (!widget.connected || !widget.sessionReady || widget.busy || widget.stopping) return;
-    Feel.press();
+    Feel.moment(Haptic.stopped, Cue.stopped);
     widget.onStop();
   }
 

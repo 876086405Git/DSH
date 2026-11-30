@@ -10723,7 +10723,7 @@ class L10nEn extends L10n {
 
   @override
   String get feelSoundsHint =>
-      'Short sounds when you send, when a long reply finishes, when something waits for your OK, for questions, errors, voice and switching modes. Quiet while the phone is on silent';
+      'Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. Quiet while the phone is on silent';
 
   @override
   String get feelLaunchSound => 'Launch sound';

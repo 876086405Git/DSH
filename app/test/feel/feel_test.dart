@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:dsh_app/feel/feel.dart';
@@ -72,6 +73,37 @@ void main() {
     Feel.moment(Haptic.error, Cue.error);
     await pumpEventQueue();
     expect(native, ['haptic question', 'play question']);
+  });
+
+  test('a long press, a thud and a switch are heard too; a tick and a tap only felt', () async {
+    Feel.debugReset(native: true);
+    Feel.press();
+    Feel.thud();
+    Feel.toggle(true);
+    Feel.toggle(false);
+    Feel.tick();
+    Feel.tap();
+    Feel.prefs.value = const FeelPrefs(sounds: false);
+    Feel.press();
+    await pumpEventQueue();
+    expect(native, [
+      'haptic press',
+      'play press',
+      'haptic thud',
+      'play thud',
+      'haptic on',
+      'play switch_on',
+      'haptic off',
+      'play switch_off',
+      'haptic tick',
+      'haptic tap',
+      'haptic press',
+    ]);
+  });
+
+  test('every sound has its file, and every file is a sound', () {
+    final files = Directory('assets/sounds').listSync().map((f) => f.uri.pathSegments.last).toSet();
+    expect(files, {for (final cue in Cue.values) '${cue.file}.wav'});
   });
 
   test('the launch: its haptic, and its sound unless that is turned off', () async {
