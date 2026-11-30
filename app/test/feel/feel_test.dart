@@ -97,10 +97,14 @@ void main() {
     Feel.debugReset(native: true);
     var now = DateTime(2026);
     withClock(Clock(() => now), () {
+      expect(Feel.textureDue, isTrue);
       Feel.stream();
       now = now.add(const Duration(milliseconds: 40));
+      // Too soon for any beat: the caller needn't work out which.
+      expect(Feel.textureDue, isFalse);
       Feel.stream(StreamBeat.code);
       now = now.add(const Duration(milliseconds: 10));
+      expect(Feel.textureDue, isTrue);
       Feel.stream(StreamBeat.paragraph);
       now = now.add(Feel.streamGap);
       Feel.tool();
@@ -108,6 +112,7 @@ void main() {
       Feel.tool(ok: false);
       Feel.prefs.value = const FeelPrefs(streamHaptics: false);
       now = now.add(Feel.streamGap);
+      expect(Feel.textureDue, isFalse);
       Feel.stream();
     });
     await pumpEventQueue();

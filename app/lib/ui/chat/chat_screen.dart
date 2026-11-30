@@ -1799,7 +1799,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       // The reply coming in, felt while this page is the one in front: its words, its paragraphs
       // and code, its tools starting and coming back.
       ref.listen(chatProvider(sessionId).select(_streamingText), (previous, next) {
-        if (previous != null && next != null && next.length > previous.length && inFront()) {
+        // Feel.textureDue first: working out the beat reads the whole reply.
+        if (previous != null && next != null && next.length > previous.length && inFront() && Feel.textureDue) {
           Feel.stream(streamBeatOf(next, previous.length));
         }
       });

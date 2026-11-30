@@ -318,7 +318,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// paragraph a little firmer than the words.
   void _feelBeat() {
     final shown = _live.shown;
-    if (_feltLength > 0 && shown.length > _feltLength && (ModalRoute.isCurrentOf(context) ?? true)) {
+    if (_feltLength > 0 && shown.length > _feltLength && (ModalRoute.isCurrentOf(context) ?? true) && Feel.textureDue) {
       Feel.stream(streamBeatOf(shown, _feltLength));
     }
     _feltLength = shown.length;

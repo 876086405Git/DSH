@@ -112,29 +112,43 @@ abstract final class Feel {
   /// The launch sound waiting for its file; [hush] drops it.
   static Object? _pendingLaunch;
 
+  /// Done once the launch sound can play, or once it is clear it won't. Set as [load] starts: it
+  /// runs alongside the first frames, so [launch] may come before it has reached the sounds.
+  static Completer<void>? _launchReady;
+
+  static void _launchSettled() {
+    final ready = _launchReady;
+    if (ready != null && !ready.isCompleted) ready.complete();
+  }
+
   /// At startup: the stored choices, what the platform can do, the patterns, and the sounds when
   /// they are on (the launch sound first: it is the one wanted soonest).
   static Future<void> load() async {
-    final stored = await SharedPreferences.getInstance();
-    prefs.value = FeelPrefs(
-      haptics: stored.getBool(_hapticsKey) ?? true,
-      streamHaptics: stored.getBool(_streamKey) ?? true,
-      sounds: stored.getBool(_soundsKey) ?? true,
-      launchSound: stored.getBool(_launchKey) ?? true,
-    );
+    _launchReady ??= Completer<void>();
     try {
-      final probe = await _channel.invokeMapMethod<String, Object?>('probe');
-      _nativeHaptics = probe?['haptics'] == true;
-      _nativeSounds = probe?['sounds'] == true;
-      if (_nativeHaptics) {
-        await _channel.invokeMethod<void>('patterns', {
-          for (final h in Haptic.values) h.name: [for (final b in h.beats) b.wire],
-        });
+      final stored = await SharedPreferences.getInstance();
+      prefs.value = FeelPrefs(
+        haptics: stored.getBool(_hapticsKey) ?? true,
+        streamHaptics: stored.getBool(_streamKey) ?? true,
+        sounds: stored.getBool(_soundsKey) ?? true,
+        launchSound: stored.getBool(_launchKey) ?? true,
+      );
+      try {
+        final probe = await _channel.invokeMapMethod<String, Object?>('probe');
+        _nativeHaptics = probe?['haptics'] == true;
+        _nativeSounds = probe?['sounds'] == true;
+        if (_nativeHaptics) {
+          await _channel.invokeMethod<void>('patterns', {
+            for (final h in Haptic.values) h.name: [for (final b in h.beats) b.wire],
+          });
+        }
+      } on MissingPluginException {
+        return;
       }
-    } on MissingPluginException {
-      return;
+      if (prefs.value.sounds) await _loadSounds();
+    } finally {
+      _launchSettled();
     }
-    if (prefs.value.sounds) await _loadSounds();
   }
 
   static Future<void> set(FeelPrefs value) async {
@@ -174,6 +188,14 @@ abstract final class Feel {
     true => Haptic.toolDone,
     false => Haptic.toolFail,
   });
+
+  /// Whether a reply's texture beat could be felt now: a caller skips working out which one (over a
+  /// long reply's whole text) when none would be.
+  static bool get textureDue {
+    if (!prefs.value.haptics || !prefs.value.streamHaptics || !_inFront) return false;
+    final last = _lastTexture;
+    return last == null || clock.now().difference(last) >= breakGap;
+  }
 
   static void _texture(Haptic kind) {
     if (!prefs.value.streamHaptics) return;
@@ -231,12 +253,11 @@ abstract final class Feel {
   /// (late, it would no longer belong to the picture).
   static Future<void> launch({bool withHaptic = true, Duration wait = const Duration(milliseconds: 250)}) async {
     if (withHaptic) haptic(Haptic.launch);
-    if (!prefs.value.launchSound) return;
-    final loading = _soundsLoading;
-    if (loading == null) return;
+    final loading = _launchReady;
+    if (!prefs.value.launchSound || loading == null) return;
     final pending = _pendingLaunch = Object();
     var ready = true;
-    await loading.timeout(
+    await loading.future.timeout(
       wait,
       onTimeout: () {
         ready = false;
@@ -245,7 +266,8 @@ abstract final class Feel {
     // Skipped while it waited: the picture it belongs to is gone.
     if (!identical(pending, _pendingLaunch)) return;
     _pendingLaunch = null;
-    if (ready) cue(Cue.launch);
+    // The stored choice may have arrived while it waited.
+    if (ready && prefs.value.launchSound) cue(Cue.launch);
   }
 
   /// Cuts [cue] short: on Android a sound still ringing stops (an iOS system sound plays out), and a
@@ -261,10 +283,16 @@ abstract final class Feel {
     _ => false,
   };
 
-  static Future<void> _loadSounds() => _soundsLoading ??= _readSounds().then<void>((ok) {
-    // A full or unwritable cache: no sounds this time; turning them on again retries.
-    if (!ok) _soundsLoading = null;
-  });
+  // A full or unwritable cache, or a sound or player that wouldn't load: no sounds this time;
+  // turning them on again retries.
+  static Future<void> _loadSounds() => _soundsLoading ??= _readSounds().then<void>(
+    (ok) {
+      if (!ok) _soundsLoading = null;
+    },
+    onError: (Object _) {
+      _soundsLoading = null;
+    },
+  );
 
   /// The native players read files: each sound goes to the cache once, named by what is in it, and
   /// is written whole before it takes that name.
@@ -289,6 +317,8 @@ abstract final class Feel {
           files[cue.file] = file.path;
         }
         await _channel.invokeMethod<void>('load', files);
+        // After the first batch the launch sound is in.
+        _launchSettled();
       }
       return true;
     } on FileSystemException {
@@ -313,5 +343,6 @@ abstract final class Feel {
     _soundsLoading = native ? Future.value() : null;
     _lastTexture = null;
     _pendingLaunch = null;
+    _launchReady = native ? (Completer<void>()..complete()) : null;
   }
 }
