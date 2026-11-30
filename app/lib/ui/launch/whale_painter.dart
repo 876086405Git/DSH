@@ -658,10 +658,17 @@ class WhalePainter extends CustomPainter {
 
     return Path()
       ..addPath(WhaleBody.body.path(sp.map), Offset.zero)
-      ..addPath(WhaleBody.dorsal.path(sp.map), Offset.zero)
+      ..addPath(_dorsalTurned.path(sp.map), Offset.zero)
       ..addPath(WhaleBody.fluke, Offset.zero, matrix4: hinge(WhaleBody.flukeAt, flap))
-      ..addPath(WhaleBody.flipper, Offset.zero, matrix4: hinge(WhaleBody.flipperAt, 0));
+      ..addPath(_flipperTurned, Offset.zero, matrix4: hinge(WhaleBody.flipperAt, 0));
   }
+
+  // The dorsal nub and the flipper are drawn the other way round from the body and the fluke:
+  // reversed here, so where they overlap the body the silhouette's windings add up, not cancel.
+  static final _dorsalTurned = PathCommands.parse('M44 -21 L64 -22 C60 -24 59 -26 60 -29 C54 -31 49 -27 44 -21 Z');
+  static final _flipperTurned = PathCommands.parse(
+    'M6 -3 L-4 -6 C-12 1 -22 9 -35 19 C-39 22 -43 24 -44 27 C-45 31 -38 31 -32 28 C-14 20 -2 9 6 -3 Z',
+  ).path();
 
   // ── Splashes ──
 
