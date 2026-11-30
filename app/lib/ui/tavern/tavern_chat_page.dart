@@ -1564,6 +1564,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
             message: l10n.tavernDeleteFromUndoable,
           );
           if (!ok || !mounted || _running) return;
+        } else {
+          // Unasked: the thud the confirmation would have made.
+          Feel.thud();
         }
         final token = await _tavern.deleteFrom(widget.chatId, message.nodeId);
         messenger.showUndoNotice(

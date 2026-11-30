@@ -383,7 +383,10 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
         ],
       ),
     );
-    if (ok == true) await model.stopLink();
+    if (ok != true) return;
+    // The page is taken down, as a delete on 我的分享 does.
+    Feel.thud();
+    await model.stopLink();
   }
 
   @override

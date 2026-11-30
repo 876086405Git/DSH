@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_backgrounds.dart';
 import '../../tavern/tavern_card_sites.dart';
@@ -174,7 +175,14 @@ Future<bool> _confirmDelete(
       content: Text(message),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(l10n.commonCancel)),
-        TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(action ?? l10n.commonDelete)),
+        TextButton(
+          onPressed: () {
+            // A delete is a thud; another action (a backup's restore) only closes.
+            if (action == null) Feel.thud();
+            Navigator.of(context).pop(true);
+          },
+          child: Text(action ?? l10n.commonDelete),
+        ),
       ],
     ),
   );

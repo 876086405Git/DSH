@@ -4,6 +4,7 @@
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
@@ -240,7 +241,7 @@ class _BotPickerSheetState extends State<_BotPickerSheet> {
   }
 }
 
-/// 「删除…？」 with a red confirm; true when confirmed.
+/// 「删除…？」 with a red confirm, felt and heard as a thud; true when confirmed.
 Future<bool> confirmDelete(BuildContext context, {required String title, required String body}) async {
   final ok = await showAppDialog<bool>(
     context: context,
@@ -254,7 +255,10 @@ Future<bool> confirmDelete(BuildContext context, {required String title, require
             backgroundColor: DshColors.of(dialog).danger,
             foregroundColor: DshColors.of(dialog).onDanger,
           ),
-          onPressed: () => Navigator.pop(dialog, true),
+          onPressed: () {
+            Feel.thud();
+            Navigator.pop(dialog, true);
+          },
           child: Text(context.l10n.commonDelete),
         ),
       ],

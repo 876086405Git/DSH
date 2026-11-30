@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_dialog.dart';
@@ -159,6 +160,7 @@ Future<bool> deleteTavernPersona(BuildContext context, WidgetRef ref, TavernPers
     ),
   );
   if (ok != true) return false;
+  Feel.thud();
   await ref.read(tavernProvider).deletePersona(persona.id);
   unawaited(_dropAvatar(persona.avatarPath));
   return true;

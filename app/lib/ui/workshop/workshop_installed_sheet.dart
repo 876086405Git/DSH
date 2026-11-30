@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/workshop_installed_state.dart';
 import '../../workshop/workshop_models.dart';
@@ -190,6 +191,7 @@ class WorkshopInstalledSheet extends ConsumerWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
+    Feel.thud();
     // The object the person was looking at when they said yes, unchanged.
     Navigator.of(context).pop(WorkshopInstalledUninstall(row.local));
   }

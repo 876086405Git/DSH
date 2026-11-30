@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
@@ -486,7 +487,10 @@ class _ResetDialogState extends State<_ResetDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonCancel)),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: colors.danger, foregroundColor: colors.onDanger),
-          onPressed: () => Navigator.pop(context, _keep),
+          onPressed: () {
+            Feel.thud();
+            Navigator.pop(context, _keep);
+          },
           child: Text(l10n.phoneEngineDeleteReset),
         ),
       ],

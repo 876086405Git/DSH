@@ -399,6 +399,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _answerRawErase(CompanionPendingRawErase? pending, {required bool erase}) {
     if (pending == null || !_attachment.isAttached) return;
     _acted();
+    if (erase) Feel.thud();
     final l10n = context.l10n;
     final CompanionRawEraseResult result;
     try {
@@ -2047,6 +2048,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final name = entry.character.name ?? l10n.companionDefaultName;
     final ok = await _confirm(l10n.companionRosterRemove, l10n.companionRosterRemoveConfirm(name));
     if (!ok || !mounted) return;
+    Feel.thud();
     try {
       await _store?.removeShelved(entry.key);
       unawaited(companionForgetIdentity(ref, entry.key));
@@ -3775,6 +3777,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _bundledHere ? l10n.companionMenuRemoveConfirmBundled : l10n.companionMenuRemoveConfirm,
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     // Removed on purpose: the pack inside the app doesn't come back by itself.
     unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_packRemovedKey, true)));
     setState(() {

@@ -5,6 +5,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/bots_state.dart';
 import '../../state/hosts_state.dart';
@@ -139,6 +140,7 @@ class _BotMemoryCardState extends ConsumerState<BotMemoryCard> {
     );
     if (!context.mounted || !scope.current(context, ref) || action == null) return;
     if (action == 'delete') {
+      Feel.thud();
       await _run(context, ref, scope, (api) => api.forgetMemory(entry, botId: botId, roomId: roomId));
       return;
     }

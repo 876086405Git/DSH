@@ -4,6 +4,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/engine_control.dart';
 import '../../state/hosts_state.dart';
@@ -397,6 +398,7 @@ Future<bool> removePluginBundle(BuildContext context, PluginBundle bundle, {Rout
   final route = ModalRoute.of(context);
   if (route != null && !route.isCurrent) return false;
   if (messenger == null || !messenger.mounted) return false;
+  Feel.thud();
   final removals = container.read(installedPluginsProvider.notifier);
   final intent = reserveUndoNotice(messenger);
   PendingPluginRemoval pending;

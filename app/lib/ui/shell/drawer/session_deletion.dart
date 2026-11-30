@@ -5,6 +5,7 @@ import 'package:dsh_client/dsh_client.dart' show SessionSummary;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/drawer_view_state.dart';
 import '../../../state/session_deletion_state.dart';
@@ -176,6 +177,8 @@ Future<void> deleteSessionsFlow(
   // Do not reinterpret an old selection as a newly created selection with the
   // same IDs while the confirmation was open.
   if (selection != null && !identical(ref.read(drawerSelectionProvider), selection)) return;
+  // One thud for the lot, however many were picked.
+  Feel.thud();
   final navigator = Navigator.of(context, rootNavigator: true);
   final progress = DialogRoute<void>(
     context: context,
