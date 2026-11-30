@@ -58,28 +58,45 @@ class StreamTexture {
   /// Fences so far: odd while inside a code block.
   int _fences = 0;
 
+  /// The run of backticks the text so far ends in: its third makes a fence, more are the same one.
+  int _tickRun = 0;
+
   /// What [text] added since last time; null for the first piece after a reset, or for text that
   /// isn't the last one grown (a new reply, a restored one: they look alike, so neither is felt).
   StreamBeat? next(String text) {
     final last = _last;
     final grown = last >= 0 && text.length >= last && text.startsWith(_tail, last - _tail.length);
     if (!grown) {
-      _fences = '```'.allMatches(text).length;
+      _fences = 0;
+      _tickRun = 0;
+      _fencesIn(text, 0);
       _remember(text);
       return null;
     }
     if (text.length == last) return null;
-    // A match counts only if it ends in the new text, so nothing is felt twice: a fence split
-    // across pieces is found from 2 characters back, a break (`Intro\n##`, then ` Heading`) from 8.
-    Iterable<Match> fresh(Pattern mark, int back) =>
-        mark.allMatches(text, max(0, last - back)).where((m) => m.end > last);
-    final fences = fresh('```', 2).length;
-    _fences += fences;
+    final fences = _fencesIn(text, last);
     _remember(text);
     if (fences > 0) return StreamBeat.paragraph;
     if (_fences.isOdd) return StreamBeat.code;
-    if (fresh(_paragraphBreak, 8).isNotEmpty) return StreamBeat.paragraph;
+    // A break counts only if it ends in the new text, so none is felt twice; it is looked for from
+    // 8 characters back, for one split across pieces (`Intro\n##`, then ` Heading`).
+    if (_paragraphBreak.allMatches(text, max(0, last - 8)).any((m) => m.end > last)) return StreamBeat.paragraph;
     return StreamBeat.words;
+  }
+
+  /// The fences [text] makes from [from] on, counted in: a run of backticks is a fence when its
+  /// third arrives, in whichever piece that is.
+  int _fencesIn(String text, int from) {
+    var fences = 0;
+    for (var i = from; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x60) {
+        if (++_tickRun == 3) fences++;
+      } else {
+        _tickRun = 0;
+      }
+    }
+    _fences += fences;
+    return fences;
   }
 
   /// The next text starts a new reply.
@@ -87,6 +104,7 @@ class StreamTexture {
     _last = -1;
     _tail = '';
     _fences = 0;
+    _tickRun = 0;
   }
 
   void _remember(String text) {

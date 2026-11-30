@@ -190,6 +190,11 @@ void main() {
       expect(felt(['Look:\n', '``', '`dart\n', 'x']), [null, words, paragraph, code]);
     });
 
+    test('a fence of four backticks, three then one, is one fence', () {
+      expect(felt(['Look:\n', '```', '`', 'dart\n', 'x']), [null, paragraph, code, code, code]);
+      expect(felt(['```\n', 'x\n', '```', '`', '\nafter']), [null, code, paragraph, words, words]);
+    });
+
     test('a new reply, or text that does not go on from the last, starts again unfelt', () {
       final texture = StreamTexture();
       expect(texture.next('```\nold code'), isNull);
