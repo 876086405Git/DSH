@@ -126,6 +126,9 @@ class _Bench {
   final opened = <Uri>[];
   var browser = true;
 
+  /// The phone's date: past the one-month window unless a test says.
+  DateTime today = DateTime(2027);
+
   ProviderContainer get container => ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
 
   /// [time] passes with the app in front; the next tick writes it down.
@@ -165,6 +168,7 @@ class _Bench {
   List<Override> get overrides => [
     starPromptStoreProvider.overrideWithValue(store),
     starPromptClockProvider.overrideWithValue(clock.call),
+    starPromptTodayProvider.overrideWithValue(() => today),
     starLinkOpenerProvider.overrideWithValue((uri) async {
       opened.add(uri);
       return browser;
@@ -214,9 +218,11 @@ Future<_Bench> _pumpHost(
   MemoryStarStore? store,
   bool gate = true,
   ValueNotifier<double>? drawer,
+  DateTime? today,
 }) async {
   _phoneSurface(tester);
   final bench = _Bench(tester, store ?? MemoryStarStore(record), TestClock());
+  if (today != null) bench.today = today;
   await tester.pumpWidget(
     _app(
       overrides: [starPromptGateProvider.overrideWithValue(gate), ...bench.overrides],
@@ -553,6 +559,105 @@ void main() {
       );
       await bench.settle();
       expect(find.text(_title(7)), findsOneWidget);
+    });
+  });
+
+  group('the one-month ask', () {
+    final inWindow = DateTime(2026, 11, 30, 21);
+    final zh = lookupL10n(AppLocale.zhCN);
+
+    testWidgets('comes once to everyone in the window, starred or not, with its own sticker and words', (tester) async {
+      for (final record in [null, const StarPromptRecord(finished: true), const StarPromptRecord(shows: 5)]) {
+        final bench = await _pumpHost(tester, record: record, today: inWindow);
+        await bench.settle();
+        expect(bench.showing, isTrue, reason: '$record');
+        expect(find.text(zh.starMonthTitle), findsOneWidget);
+        expect(find.text(zh.starMonthBody), findsOneWidget);
+        expect(find.text(zh.starMonthPlea), findsOneWidget);
+        expect(
+          find.byWidgetPredicate((w) => w is StarPicture && w.asset == StarPromptDialog.monthAsset),
+          findsOneWidget,
+        );
+        expect(bench.store.record!.month, isTrue);
+        await bench.tap('star-later');
+        await bench.use(const Duration(minutes: 1));
+        await bench.settle();
+        expect(bench.showing, isFalse, reason: 'once only');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('the last day still asks; the day after, never', (tester) async {
+      var bench = await _pumpHost(tester, today: DateTime(2026, 12, 14, 23, 59));
+      await bench.settle();
+      expect(bench.showing, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      bench = await _pumpHost(tester, today: DateTime(2026, 12, 15));
+      await bench.settle();
+      expect(bench.showing, isFalse);
+      expect(bench.store.record?.month ?? false, isFalse);
+    });
+
+    testWidgets('it takes the place of a regular ask due with it, and the next waits an hour', (tester) async {
+      final bench = await _pumpHost(tester, record: _due, today: inWindow);
+      await bench.settle();
+      expect(find.text(zh.starMonthTitle), findsOneWidget);
+      await bench.tap('star-later');
+      expect(bench.store.record, const StarPromptRecord(used: _halfHour, askedAt: _halfHour, month: true));
+      await bench.use(const Duration(minutes: 59));
+      await bench.settle();
+      expect(bench.showing, isFalse);
+      await bench.use(const Duration(minutes: 61));
+      await bench.settle();
+      expect(find.text(_title(2)), findsOneWidget);
+    });
+
+    testWidgets('去 GitHub 点 Star ends the regular asks too', (tester) async {
+      final bench = await _pumpHost(tester, today: inWindow);
+      await bench.settle();
+      await bench.tap('star-go');
+      expect(bench.opened, [_github]);
+      expect(bench.store.record!.finished, isTrue);
+    });
+
+    testWidgets('kept across launches; the switch off, never', (tester) async {
+      expect(
+        StarPromptRecord.fromJson(jsonDecode(jsonEncode(const StarPromptRecord(month: true).toJson()))),
+        const StarPromptRecord(month: true),
+      );
+      final bench = await _pumpHost(tester, gate: false, today: inWindow);
+      await bench.settle();
+      expect(bench.showing, isFalse);
+    });
+
+    testWidgets('360×640 at 1.3x text: whole, nothing cut', (tester) async {
+      _phoneSurface(tester, width: 360, height: 640);
+      final bench = _Bench(tester, MemoryStarStore(), TestClock());
+      await tester.pumpWidget(
+        _app(
+          overrides: bench.overrides,
+          scale: 1.3,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showStarPrompt(context, hours: 0, month: true),
+                  child: const Text('打开'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final picture = tester.getRect(_key('star-picture'));
+      expect(picture.width, inInclusiveRange(StarPromptDialog.pictureMin, StarPromptDialog.monthPictureMax));
+      // Taller than the screen: it scrolls to the last key.
+      await tester.ensureVisible(_key('star-later'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(_key('star-later')).bottom, lessThanOrEqualTo(640));
     });
   });
 
