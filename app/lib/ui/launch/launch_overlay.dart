@@ -217,7 +217,7 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
   /// Gone before the motion was over (a tap, a preview closed): the launch sound and haptic go
   /// with the picture they belong to. After the motion the sound's tail may ring out.
   void _hush() {
-    if (_hushed || _play.value >= 1) return;
+    if (_hushed || !_c.launchFelt || _play.value >= 1) return;
     _hushed = true;
     Feel.hush(Cue.launch);
   }

@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../launch/custom_launch.dart';
 import '../../launch/launch_state.dart';
 import '../theme/theme.dart';
@@ -102,7 +103,10 @@ class _LaunchPreviewPageState extends State<LaunchPreviewPage> {
   void dispose() {
     _timer?.cancel();
     _c.removeListener(_follow);
-    // Closed early (back): no timer left behind, and the picture's player is released.
+    // Closed early (back): no timer left behind, the picture's player is released, and the launch's
+    // sound and haptic stop with it (the overlay under this page has already let go of the
+    // controller, so it doesn't hear it go).
+    if (_c.phase != LaunchPhase.gone && _c.launchFelt) Feel.hush(Cue.launch);
     _c.gone();
     super.dispose();
   }
