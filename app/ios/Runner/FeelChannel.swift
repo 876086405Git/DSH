@@ -50,6 +50,9 @@ final class FeelChannel {
         // A system sound can't be cut short once it plays; Dart still keeps one that hasn't started
         // from starting (Feel.hush).
         result(nil)
+      case "stopPending":
+        // Nothing waits here: a system sound plays when asked or not at all.
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }

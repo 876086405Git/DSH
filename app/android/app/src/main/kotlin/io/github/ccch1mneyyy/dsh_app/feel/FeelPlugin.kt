@@ -107,6 +107,11 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 (call.arguments as? String)?.let(::stop)
                 result.success(null)
             }
+            "stopPending" -> {
+                // The app left the front: a sound still decoding doesn't start behind it.
+                wanted.clear()
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
@@ -186,12 +191,16 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val composition = VibrationEffect.startComposition()
         var cursor = 0 // where the last primitive ends, ms
         var added = 0
-        for (beat in beats) {
+        for ((index, beat) in beats.withIndex()) {
             val (id, scale, start) = if (beat.swell > 0) {
                 val rise = if (beat.swell >= 250) VibrationEffect.Composition.PRIMITIVE_SLOW_RISE else VibrationEffect.Composition.PRIMITIVE_QUICK_RISE
                 if (!motor.has(rise)) continue
-                // The swell ends where it should, however long this motor's rise is.
-                Triple(rise, beat.intensity.coerceIn(0.1f, 1f), max(beat.at, beat.at + beat.swell - motor.length(rise)))
+                // The swell ends where it should, however long this motor's rise is...
+                val from = max(beat.at, beat.at + beat.swell - motor.length(rise))
+                // ...or is left out if it would run into the next beat: the taps keep time with the sound.
+                val next = beats.getOrNull(index + 1)
+                if (next != null && max(cursor, from) + motor.length(rise) > next.at) continue
+                Triple(rise, beat.intensity.coerceIn(0.1f, 1f), from)
             } else {
                 val (id, scale) = tap(beat)
                 Triple(id, scale, beat.at)

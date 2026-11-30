@@ -412,9 +412,6 @@ class LaunchController extends ChangeNotifier {
   /// of the engine, until it ends or the engine answers. A tap ends either.
   bool get holds => _coldHold && !_motionDone;
 
-  /// The launch screen was tapped away.
-  bool get skipped => _skipped;
-
   /// The launch's haptic and sound have started (lib/ui/launch/launch_overlay.dart): a layer
   /// remounted under this controller doesn't start them again.
   bool launchFelt = false;

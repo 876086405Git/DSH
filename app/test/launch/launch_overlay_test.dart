@@ -5,10 +5,12 @@
 
 import 'dart:ui' as ui;
 
+import 'package:dsh_app/feel/feel.dart';
 import 'package:dsh_app/launch/launch_motion.dart';
 import 'package:dsh_app/launch/launch_state.dart';
 import 'package:dsh_app/ui/launch/launch_overlay.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -277,6 +279,30 @@ void main() {
       await tester.pump();
       expect(_icon, findsNothing);
       expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('its sound goes with it when it leaves mid-motion, and is played once', (tester) async {
+      const feel = MethodChannel('dsh/feel');
+      final felt = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(feel, (call) async {
+        felt.add('${call.method} ${call.arguments}');
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(feel, null);
+        Feel.debugReset();
+      });
+      Feel.debugReset(native: true);
+      final c = await played(tester);
+      // Remounted mid-motion: the picture plays on, the haptic and sound don't start again.
+      await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: launchApp(c)));
+      await tester.pump(const Duration(milliseconds: 200));
+      c.ready();
+      await tester.pump();
+      expect(c.phase, LaunchPhase.leaving);
+      expect(felt, ['haptic launch', 'play launch', 'stop launch']);
+      await _finish(tester, c);
     });
 
     testWidgets('ready, and the splash never handed over: gone after 200 ms more, not 700', (tester) async {

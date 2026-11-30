@@ -173,6 +173,10 @@ abstract final class Feel {
   /// The launch sound reached the player.
   static bool _launchLoaded = false;
 
+  /// While there are native sounds: leaving the front drops any the player still holds back until
+  /// they have loaded, so none starts behind the app.
+  static AppLifecycleListener? _lifecycle;
+
   static void _launchSettled() {
     final ready = _launchReady;
     if (ready != null && !ready.isCompleted) ready.complete();
@@ -194,6 +198,7 @@ abstract final class Feel {
         final probe = await _channel.invokeMapMethod<String, Object?>('probe');
         _nativeHaptics = probe?['haptics'] == true;
         _nativeSounds = probe?['sounds'] == true;
+        if (_nativeSounds) _lifecycle ??= AppLifecycleListener(onHide: _stopPending, onPause: _stopPending);
         if (_nativeHaptics) {
           await _channel.invokeMethod<void>('patterns', {
             for (final h in Haptic.values) h.name: [for (final b in h.beats) b.wire],
@@ -329,6 +334,8 @@ abstract final class Feel {
     unawaited(_channel.invokeMethod<void>('stop', cue.file).catchError((Object _) {}));
   }
 
+  static void _stopPending() => unawaited(_channel.invokeMethod<void>('stopPending').catchError((Object _) {}));
+
   static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
     null || AppLifecycleState.resumed => true,
     _ => false,
@@ -401,5 +408,7 @@ abstract final class Feel {
     _pendingLaunch = null;
     _launchReady = native ? (Completer<void>()..complete()) : null;
     _launchLoaded = native;
+    _lifecycle?.dispose();
+    _lifecycle = null;
   }
 }

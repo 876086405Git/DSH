@@ -317,6 +317,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// 声音与触感: the reply's beats as they show, felt while this page is in front; a new
   /// paragraph a little firmer than the words.
   void _feelBeat() {
+    // Cleared for the next reply: its first piece is a first piece again, unfelt.
+    if (_live.text.isEmpty) return _texture.reset();
     final beat = _texture.next(_live.shown);
     if (beat != null && (ModalRoute.isCurrentOf(context) ?? true)) Feel.stream(beat);
   }
