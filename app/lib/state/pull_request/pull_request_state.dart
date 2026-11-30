@@ -179,7 +179,7 @@ class PullRequestController extends Notifier<PullRequestLookup> {
       _schedule(pulls);
       return;
     }
-    final same = git == state.git;
+    final same = git.sameBranchAs(state.git);
     try {
       final pull = await pulls.find(git);
       if (stale()) return;

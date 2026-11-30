@@ -285,8 +285,10 @@ abstract final class AppIcons {
   static const fileNew = DshGlyphs.filePlus;
   static const diff = DshGlyphs.gitDiff;
 
-  /// 工作区分支的 PR（侧栏信息）；字体里还没有 PR 专用字形，先用分叉。
-  static const pullRequest = DshGlyphs.gitFork;
+  /// 工作区分支的 PR（侧栏信息）：开着、草稿、已关闭用它，靠颜色分；已合并用
+  /// [pullRequestMerged]。
+  static const pullRequest = DshGlyphs.gitPullRequest;
+  static const pullRequestMerged = DshGlyphs.gitMerge;
   static const pdf = DshGlyphs.filePdf;
   static const image = DshGlyphs.image;
   static const videoFile = DshGlyphs.fileVideo;

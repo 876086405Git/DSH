@@ -2,7 +2,10 @@
 // repositories answer without a token (60 requests an hour per network address);
 // with one, private repositories answer too and the limit is 5000.
 //
-//   GET /repos/{base}/pulls?head={owner}:{branch}&state=all   the PR, open one first
+//   GET /repos/{base}/pulls?head={owner}:{branch}&state=all   the PR, open one first,
+//                                                             from every base
+//   GET /repos/{base}/pulls/{n}/commits                       a closed one: is the
+//                                                             branch's commit in it
 //   GET /repos/{base}/pulls/{n}                               mergeable_state  ┐
 //   GET /repos/{base}/commits/{sha}/check-runs                checks           │ open
 //   GET /repos/{base}/commits/{sha}/status                    commit statuses  │ PRs
@@ -149,44 +152,80 @@ class GitHubPulls {
 
   bool get signedIn => _token != null;
 
-  /// The pull request of [git]'s branch: on the first of its bases that has one,
-  /// an open one over a newer closed one. Null when none has.
+  /// The pull request of [git]'s branch, from all of its bases: the newest open
+  /// one; else the newest closed or merged one that has the branch's commit (an
+  /// older PR of a reused branch name is not this work's). Null when none is.
   Future<PullRequestStatus?> find(WorkspaceGit git) async {
-    GitHubException? missing;
-    final bases = [...git.bases];
-    for (var i = 0; i < bases.length; i++) {
-      final base = bases[i];
-      final List<Object?> pulls;
+    if (git.pinned case (:final repo, :final number)) {
       try {
-        pulls = _list(
-          await _get(base, '/pulls', {
-            'head': '${git.head.owner}:${git.branch}',
-            'state': 'all',
-            'sort': 'updated',
-            'direction': 'desc',
-            'per_page': '100',
-          }),
-        );
+        if (await _get(repo, '/pulls/$number') case final Map<String, Object?> pull) return await _status(repo, pull);
+      } on GitHubException catch (error) {
+        if (error.failure != GitHubFailure.notFound) rethrow;
+      }
+    }
+    final found = <(GitHubRepo, Map<String, Object?>)>[];
+    GitHubException? missing;
+    final answered = <GitHubRepo>{};
+    Future<void> ask(GitHubRepo base) async {
+      try {
+        for (final ref in git.refs) {
+          final pulls = _list(
+            await _get(base, '/pulls', {
+              'head': '${git.head.owner}:$ref',
+              'state': 'all',
+              'sort': 'updated',
+              'direction': 'desc',
+              'per_page': '100',
+            }),
+          );
+          // GitHub drops a `head` it cannot read and lists every PR instead.
+          final label = '${git.head.owner}:$ref'.toLowerCase();
+          for (final pull in pulls.whereType<Map<String, Object?>>()) {
+            if ((_field(pull['head'], 'label') as String?)?.toLowerCase() == label) found.add((base, pull));
+          }
+        }
+        answered.add(base);
       } on GitHubException catch (error) {
         // A fork's parent may be private while the fork is not: ask the next.
         if (error.failure != GitHubFailure.notFound) rethrow;
         missing = error;
-        continue;
-      }
-      final maps = pulls.whereType<Map<String, Object?>>();
-      final pull = maps.where((p) => p['state'] == 'open').firstOrNull ?? maps.firstOrNull;
-      if (pull != null) return _status(base, pull);
-      missing = null;
-      // A clone of a fork knows only `origin`: its PRs are on the fork's parent.
-      if (base == git.head && bases.length == git.bases.length) {
-        final full = _field(_field(await _get(base, ''), 'parent'), 'full_name');
-        final names = full is String ? full.split('/') : const <String>[];
-        final parent = names.length == 2 ? GitHubRepo(names[0], names[1]) : null;
-        if (parent != null && !bases.contains(parent)) bases.add(parent);
       }
     }
-    if (missing != null) throw missing;
+
+    for (final base in git.bases) {
+      await ask(base);
+    }
+    // A clone of a fork knows only `origin`: its PRs are on the fork's parent.
+    if (found.isEmpty && answered.contains(git.head)) {
+      final full = _field(_field(await _get(git.head, ''), 'parent'), 'full_name');
+      final names = full is String ? full.split('/') : const <String>[];
+      final parent = names.length == 2 ? GitHubRepo(names[0], names[1]) : null;
+      if (parent != null && !git.bases.contains(parent)) await ask(parent);
+    }
+    if (found.isEmpty) {
+      if (answered.isEmpty && missing != null) throw missing!;
+      return null;
+    }
+    int updated(Map<String, Object?> pull) =>
+        DateTime.tryParse(pull['updated_at'] as String? ?? '')?.millisecondsSinceEpoch ?? 0;
+    found.sort((a, b) => updated(b.$2) - updated(a.$2));
+    if (found.where((f) => f.$2['state'] == 'open').firstOrNull case (final repo, final pull)?) {
+      return _status(repo, pull);
+    }
+    for (final (repo, pull) in found.take(3)) {
+      if (await _carries(repo, pull, git.sha)) return _status(repo, pull);
+    }
     return null;
+  }
+
+  /// Whether a closed PR has [sha], the branch's commit: its head, or one of
+  /// its commits (the branch is behind what was merged). Unknown counts as yes.
+  Future<bool> _carries(GitHubRepo repo, Map<String, Object?> pull, String? sha) async {
+    if (sha == null || _field(pull['head'], 'sha') == sha) return true;
+    final number = pull['number'];
+    if (number is! int) return false;
+    final commits = _list(await _get(repo, '/pulls/$number/commits', {'per_page': '100'}));
+    return commits.any((commit) => _field(commit, 'sha') == sha);
   }
 
   Future<PullRequestStatus> _status(GitHubRepo repo, Map<String, Object?> pull) async {

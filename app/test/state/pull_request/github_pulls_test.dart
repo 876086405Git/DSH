@@ -13,18 +13,23 @@ const _repo = GitHubRepo('octo', 'app');
 const _git = WorkspaceGit(branch: 'feat/x', head: _repo, bases: [_repo]);
 
 Map<String, Object?> _pull({
+  int number = 12,
   String state = 'open',
   bool draft = false,
   String? mergedAt,
+  String updated = '2026-11-29T10:00:00Z',
+  String label = 'octo:feat/x',
+  String sha = 'abc123',
   List<Object?> reviewers = const [],
 }) => {
-  'number': 12,
+  'number': number,
   'title': 'Add the PR row',
-  'html_url': 'https://github.com/octo/app/pull/12',
+  'html_url': 'https://github.com/octo/app/pull/$number',
   'state': state,
   'draft': draft,
   'merged_at': mergedAt,
-  'head': {'ref': 'feat/x', 'sha': 'abc123'},
+  'updated_at': updated,
+  'head': {'ref': label.split(':').last, 'label': label, 'sha': sha},
   'base': {'ref': 'main'},
   'requested_reviewers': reviewers,
   'requested_teams': <Object?>[],
@@ -197,6 +202,72 @@ void main() {
     expect(pull?.repo, const GitHubRepo('up', 'app'));
     expect(pull?.state, PullState.merged);
     expect(seen.last.queryParameters['head'], 'octo:feat/x');
+  });
+
+  test("an open PR on origin wins over the upstream's older closed one", () async {
+    const fork = WorkspaceGit(branch: 'feat/x', head: _repo, bases: [GitHubRepo('up', 'app'), _repo]);
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (path == '/repos/up/app/pulls') {
+        return http.Response(jsonEncode([_pull(number: 3, state: 'closed', updated: '2026-01-01T00:00:00Z')]), 200);
+      }
+      if (path.startsWith('/repos/octo/app')) {
+        final route = _openRoutes()[path.replaceFirst('/repos/octo/app', '')];
+        if (route != null) return http.Response(jsonEncode(route(request)), 200);
+      }
+      return http.Response('', 404);
+    });
+    final pull = (await GitHubPulls(client).find(fork))!;
+    expect((pull.number, pull.repo, pull.state), (12, _repo, PullState.open));
+  });
+
+  test("only PRs whose head is the branch count, whatever GitHub lists", () async {
+    final pulls = GitHubPulls(
+      _github({
+        '/pulls': (_) => [_pull(label: 'someone:feat/x'), _pull(label: 'octo:feat/other')],
+        '': (_) => {'fork': false},
+      }),
+    );
+    expect(await pulls.find(_git), isNull);
+  });
+
+  test("a closed PR shows only when it has the branch's commit", () async {
+    const ahead = WorkspaceGit(branch: 'feat/x', head: _repo, bases: [_repo], sha: 'new999');
+    const behind = WorkspaceGit(branch: 'feat/x', head: _repo, bases: [_repo], sha: 'old111');
+    final routes = <String, Object? Function(http.Request)>{
+      '/pulls': (_) => [_pull(number: 9, state: 'closed', mergedAt: '2026-11-01T00:00:00Z', sha: 'merged9')],
+      '/pulls/9/commits': (_) => [
+        {'sha': 'old111'},
+        {'sha': 'merged9'},
+      ],
+      '': (_) => {'fork': false},
+    };
+    // New work on a reused branch name: that old PR is not its.
+    expect(await GitHubPulls(_github(routes)).find(ahead), isNull);
+    // Behind what was merged (GitHub updated the branch): still its PR.
+    expect((await GitHubPulls(_github(routes)).find(behind))?.state, PullState.merged);
+    // The head itself needs no more asking.
+    final seen = <http.Request>[];
+    const exact = WorkspaceGit(branch: 'feat/x', head: _repo, bases: [_repo], sha: 'merged9');
+    expect((await GitHubPulls(_github(routes, seen: seen)).find(exact))?.number, 9);
+    expect(seen, hasLength(1));
+  });
+
+  test('the tracked name is asked too, and a gh-checked-out PR by its number', () async {
+    const tracked = WorkspaceGit(branch: 'local', head: _repo, bases: [_repo], tracked: 'feat/x');
+    final seen = <String>[];
+    final routes = _openRoutes()
+      ..['/pulls'] = (request) {
+        seen.add(request.url.queryParameters['head']!);
+        return request.url.queryParameters['head'] == 'octo:feat/x' ? [_pull()] : <Object?>[];
+      };
+    expect((await GitHubPulls(_github(routes)).find(tracked))?.number, 12);
+    expect(seen, ['octo:local', 'octo:feat/x']);
+
+    const pinned = WorkspaceGit(branch: 'pr-12', head: _repo, bases: [_repo], pinned: (repo: _repo, number: 12));
+    final asked = <http.Request>[];
+    expect((await GitHubPulls(_github(_openRoutes(), seen: asked)).find(pinned))?.number, 12);
+    expect(asked.every((r) => r.url.path != '/repos/octo/app/pulls'), isTrue);
   });
 
   test('an unchanged answer comes back from the cache on 304', () async {
