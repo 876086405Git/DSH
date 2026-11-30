@@ -46,6 +46,10 @@ final class FeelChannel {
       case "play":
         if let name = call.arguments as? String, let id = self.sounds[name] { AudioServicesPlaySystemSound(id) }
         result(nil)
+      case "stop":
+        // A system sound can't be cut short once it plays; Dart still keeps one that hasn't started
+        // from starting (Feel.hush).
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }

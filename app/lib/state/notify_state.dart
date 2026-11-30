@@ -233,9 +233,14 @@ AlertDelivery deliveryFor(
   if (!prefs.allows(alert.kind)) return AlertDelivery.none;
   // A lifecycle listener may still see the last foreground viewed target.
   if (!foreground) return AlertDelivery.system;
-  if (viewed != null && viewed.host == alert.host && viewed.sessionId == alert.sessionId) return AlertDelivery.none;
+  if (isViewedChat(viewed, alert.host, alert.sessionId)) return AlertDelivery.none;
   return petOnScreen ? AlertDelivery.pet : AlertDelivery.banner;
 }
+
+/// Whether [host]'s [sessionId] is the conversation being looked at ([viewedChatProvider]). Its
+/// alerts aren't delivered; the chat page feels them itself (lib/ui/chat/chat_screen.dart).
+bool isViewedChat(ChatTarget? viewed, HostRef host, String sessionId) =>
+    viewed != null && viewed.host == host && viewed.sessionId == sessionId;
 
 NotifyPost postFor(ChatAlert alert) => NotifyPost(
   group: notifyGroup(alert.host, alert.sessionId),

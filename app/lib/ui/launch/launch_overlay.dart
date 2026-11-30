@@ -189,6 +189,8 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
       case LaunchPhase.leaving:
         if (_leave.isAnimating || _leave.isCompleted) break;
         _play.stop();
+        // Tapped away: the launch sound goes with the picture it belongs to.
+        if (_c.skipped) Feel.hush(Cue.launch);
         if (_reduced) {
           _c.gone();
         } else {

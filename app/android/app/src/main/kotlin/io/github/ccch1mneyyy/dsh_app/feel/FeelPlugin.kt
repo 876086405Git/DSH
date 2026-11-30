@@ -44,6 +44,9 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var pool: SoundPool? = null
     private val sounds = HashMap<String, Int>()
     private val ready = HashSet<Int>()
+
+    /** The last stream each sound started, so [stop] can cut it short. */
+    private val playing = HashMap<String, Int>()
     private val patterns = HashMap<String, List<Beat>>()
     private val effects = HashMap<String, VibrationEffect>()
     private var primitives: Primitives? = null
@@ -67,6 +70,7 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         pool = null
         sounds.clear()
         ready.clear()
+        playing.clear()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -92,6 +96,10 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             "play" -> {
                 (call.arguments as? String)?.let(::play)
+                result.success(null)
+            }
+            "stop" -> {
+                (call.arguments as? String)?.let(::stop)
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -250,7 +258,14 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val id = sounds[name]?.takeIf { it in ready } ?: return
         val audio = context.getSystemService(AudioManager::class.java)
         if (audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-        player.play(id, 1f, 1f, 1, 0, 1f)
+        val stream = player.play(id, 1f, 1f, 1, 0, 1f)
+        if (stream != 0) playing[name] = stream
+    }
+
+    /** Cuts [name] short if it is still ringing (the launch sound, when the launch screen is skipped). */
+    private fun stop(name: String) {
+        val stream = playing.remove(name) ?: return
+        pool?.stop(stream)
     }
 
     companion object {

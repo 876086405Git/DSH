@@ -82,6 +82,17 @@ void main() {
     expect(native, ['haptic launch', 'play launch', 'haptic launch']);
   });
 
+  test('a skipped launch: its sound stops, and one still waiting for its file never starts', () async {
+    Feel.debugReset(native: true);
+    final waiting = Feel.launch();
+    Feel.hush(Cue.launch);
+    await waiting;
+    await Feel.launch(withHaptic: false);
+    Feel.hush(Cue.launch);
+    await pumpEventQueue();
+    expect(native, ['haptic launch', 'stop launch', 'play launch', 'stop launch']);
+  });
+
   test('a reply\'s texture: at most every streamGap, a paragraph sooner, nothing when off', () async {
     Feel.debugReset(native: true);
     var now = DateTime(2026);
@@ -121,6 +132,15 @@ void main() {
       expect(streamBeatOf('Steps:\n- first', 6), StreamBeat.paragraph);
       expect(streamBeatOf('Intro\n## Part', 5), StreamBeat.paragraph);
       expect(streamBeatOf('So\n> quoted', 2), StreamBeat.paragraph);
+    });
+
+    test('a heading or numbered item whose marker came a piece before its space', () {
+      expect(streamBeatOf('Intro\n##', 5), StreamBeat.words);
+      expect(streamBeatOf('Intro\n## Heading', 8), StreamBeat.paragraph);
+      expect(streamBeatOf('Steps\n1.', 5), StreamBeat.words);
+      expect(streamBeatOf('Steps\n1. Item', 8), StreamBeat.paragraph);
+      // Felt once: the next piece is words again.
+      expect(streamBeatOf('Intro\n## Heading more', 16), StreamBeat.words);
     });
 
     test('inside a code block crisp; its fences firmer', () {

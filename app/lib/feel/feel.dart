@@ -47,14 +47,15 @@ final _paragraphBreak = RegExp(r'\n[ \t]*\n|\n(?:#{1,6} |[-*+] |\d+[.)] |> )');
 /// What a streaming reply added since it was [before] long, for its texture: inside a code block
 /// crisp, a new paragraph (or list item, heading, quote, fence) a little firmer, words faint.
 StreamBeat streamBeatOf(String text, int before) {
-  final from = (before - 2).clamp(0, text.length);
+  // Enough of what came before for a break split across pieces (`Intro\n##`, then ` Heading`).
+  final from = (before - 8).clamp(0, text.length);
   final added = text.substring(from);
-  final fences = '```'.allMatches(text).length;
-  if (added.contains('```')) return StreamBeat.paragraph;
-  if (fences.isOdd) return StreamBeat.code;
-  // A break already felt in the last piece isn't felt again.
+  // A break or fence already felt in the last piece isn't felt again: it must end in the new text.
   final edge = before - from;
-  if (_paragraphBreak.allMatches(added).any((m) => m.end > edge)) return StreamBeat.paragraph;
+  bool fresh(Pattern mark) => mark.allMatches(added).any((m) => m.end > edge);
+  if (fresh('```')) return StreamBeat.paragraph;
+  if ('```'.allMatches(text).length.isOdd) return StreamBeat.code;
+  if (fresh(_paragraphBreak)) return StreamBeat.paragraph;
   return StreamBeat.words;
 }
 
@@ -107,6 +108,9 @@ abstract final class Feel {
   static bool _nativeSounds = false;
   static Future<void>? _soundsLoading;
   static DateTime? _lastTexture;
+
+  /// The launch sound waiting for its file; [hush] drops it.
+  static Object? _pendingLaunch;
 
   /// At startup: the stored choices, what the platform can do, the patterns, and the sounds when
   /// they are on (the launch sound first: it is the one wanted soonest).
@@ -230,6 +234,7 @@ abstract final class Feel {
     if (!prefs.value.launchSound) return;
     final loading = _soundsLoading;
     if (loading == null) return;
+    final pending = _pendingLaunch = Object();
     var ready = true;
     await loading.timeout(
       wait,
@@ -237,7 +242,18 @@ abstract final class Feel {
         ready = false;
       },
     );
+    // Skipped while it waited: the picture it belongs to is gone.
+    if (!identical(pending, _pendingLaunch)) return;
+    _pendingLaunch = null;
     if (ready) cue(Cue.launch);
+  }
+
+  /// Cuts [cue] short: on Android a sound still ringing stops (an iOS system sound plays out), and a
+  /// launch sound still waiting for its file doesn't start.
+  static void hush(Cue cue) {
+    if (cue == Cue.launch) _pendingLaunch = null;
+    if (!_nativeSounds) return;
+    unawaited(_channel.invokeMethod<void>('stop', cue.file).catchError((Object _) {}));
   }
 
   static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
@@ -296,5 +312,6 @@ abstract final class Feel {
     _nativeSounds = native;
     _soundsLoading = native ? Future.value() : null;
     _lastTexture = null;
+    _pendingLaunch = null;
   }
 }

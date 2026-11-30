@@ -50,6 +50,7 @@ import '../../state/media_generation.dart';
 import '../../state/mention_state.dart';
 import '../../state/models_state.dart';
 import '../../state/new_chat_modes.dart';
+import '../../state/notify_state.dart' show isViewedChat, viewedChatProvider;
 import '../../state/session_search.dart' show folderLabel;
 import '../../state/safe_mode_state.dart';
 import '../../state/session_modes.dart';
@@ -1785,14 +1786,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           ref.read(balanceProvider.notifier).refresh();
         }
       });
-      // Something waits on the person in the conversation on screen.
-      bool inFront() => ModalRoute.isCurrentOf(context) ?? true;
+      // Something waits on the person in the conversation they are looking at (a call's too):
+      // felt here exactly when the alerts don't deliver it (isViewedChat, notify_state.dart).
+      bool viewed() => isViewedChat(ref.read(viewedChatProvider), host, sessionId);
       ref.listen(chatProvider(sessionId).select((s) => s.openApproval?.eventId), (previous, next) {
-        if (next != null && next != previous && inFront()) AlertKind.approval.feel();
+        if (next != null && next != previous && viewed()) AlertKind.approval.feel();
       });
       ref.listen(chatProvider(sessionId).select((s) => s.questions.lastOrNull?.eventId), (previous, next) {
-        if (next != null && next != previous && inFront()) AlertKind.question.feel();
+        if (next != null && next != previous && viewed()) AlertKind.question.feel();
       });
+      bool inFront() => ModalRoute.isCurrentOf(context) ?? true;
       // The reply coming in, felt while this page is the one in front: its words, its paragraphs
       // and code, its tools starting and coming back.
       ref.listen(chatProvider(sessionId).select(_streamingText), (previous, next) {
@@ -2350,6 +2353,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 else
                                   Composer(
                                     hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
+                                    // The send sound plays from _send, only once something really goes.
+                                    sendSound: false,
                                     controller: _input,
                                     groupId: _composerGroup,
                                     // The page's context: Scaffold drops the keyboard inset below.
