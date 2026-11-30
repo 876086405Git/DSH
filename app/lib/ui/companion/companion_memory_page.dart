@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../companion/companion_memory.dart';
 import '../../companion/companion_memory_id.dart';
 import '../../companion/companion_widget.dart';
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
@@ -172,6 +173,7 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
       ),
     );
     if (!mounted || !identical(memory, widget.memory) || ok != true) return;
+    Feel.thud();
     await _write((store) => store.deleteCard(id: row['id']! as String, expectedRowRev: row['row_rev']! as int));
   }
 
@@ -196,6 +198,7 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
       ),
     );
     if (!mounted || !identical(memory, widget.memory) || ok != true) return;
+    Feel.thud();
     await _write((store) => store.clearNoticeMemories());
   }
 

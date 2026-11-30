@@ -241,6 +241,7 @@ Future<void> confirmDeleteSkill(BuildContext context, WidgetRef ref, String name
     ),
   );
   if (yes != true) return;
+  Feel.thud();
   try {
     await ref.read(phoneSkillsProvider.notifier).delete(name);
   } on PhoneSkillException catch (e) {

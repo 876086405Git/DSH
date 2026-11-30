@@ -12,6 +12,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/brief_notice.dart';
@@ -67,6 +68,7 @@ class TavernRegexPage extends ConsumerWidget {
       message: l10n.tavernDeleteChatMessage,
     );
     if (!ok) return;
+    Feel.thud();
     await ref.read(tavernProvider).deleteRegex(script.id);
     ref.invalidate(tavernRegexProvider);
   }

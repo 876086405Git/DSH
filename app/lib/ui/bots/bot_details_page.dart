@@ -62,6 +62,7 @@ class BotDetailsPage extends ConsumerWidget {
       body: context.l10n.botsDeleteBotBody,
     );
     if (!ok || !context.mounted || !scope.current(context, ref)) return;
+    Feel.thud();
     final navigator = Navigator.of(context);
     await _update(context, ref, scope, (api) => api.deleteBot(bot.id));
     // Removal is expected after success; only connection identity may govern navigation.

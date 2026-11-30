@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/goal_dock_state.dart';
 import '../../common/app_dialog.dart';
@@ -236,6 +237,7 @@ Future<void> runGoalActions(BuildContext context, WidgetRef ref, String sessionI
       problem = await controller.resume();
     case GoalAction.clear:
       if (!await confirmClearGoal(context, goal.goal.objective)) return;
+      Feel.thud();
       problem = await controller.clear();
   }
   if (problem != null && context.mounted) {

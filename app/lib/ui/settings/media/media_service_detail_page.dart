@@ -455,6 +455,7 @@ class _MediaServiceDetailBody extends ConsumerWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
+    Feel.thud();
     final defaultsField = FieldRef(ns, const ['defaults']);
     final nextDefaults = mediaDefaultsClearedFor(settings.valueOf(defaultsField), service.id);
     final editor = ref.read(engineSettingsProvider.notifier).edit(settings);

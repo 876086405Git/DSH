@@ -1547,6 +1547,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
           message: l10n.tavernDeleteOneMessage,
         );
         if (ok && mounted && !_running) {
+          Feel.thud();
           await _tavern.deleteMessage(widget.chatId, message.nodeId);
         }
       case _MessageAction.delete:
@@ -1565,6 +1566,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
           );
           if (!ok || !mounted || _running) return;
         }
+        Feel.thud();
         final token = await _tavern.deleteFrom(widget.chatId, message.nodeId);
         messenger.showUndoNotice(
           l10n.tavernDeletedCount(count),

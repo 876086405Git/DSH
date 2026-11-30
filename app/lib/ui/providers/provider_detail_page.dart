@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/providers_state.dart';
 import '../common/app_dialog.dart';
@@ -102,6 +103,7 @@ class _ProviderDetailPageState extends ConsumerState<ProviderDetailPage> {
       ),
     );
     if (ok != true || !mounted) return;
+    Feel.thud();
     setState(() => _deleting = true);
     try {
       await ref.read(providerActionsProvider).delete(provider);

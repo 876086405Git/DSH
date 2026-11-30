@@ -10,6 +10,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart';
 import '../../state/features_state.dart';
@@ -75,6 +76,7 @@ class AgentPresetsPage extends ConsumerWidget {
       ),
     );
     if (ok != true) return;
+    Feel.thud();
     try {
       final removed = await deletePresetBundle(ref, bundle);
       if (removed) {

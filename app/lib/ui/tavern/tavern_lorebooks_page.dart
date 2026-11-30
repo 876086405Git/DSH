@@ -11,6 +11,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_sheet.dart';
@@ -88,6 +89,7 @@ class TavernLorebooksPage extends ConsumerWidget {
       message: l10n.tavernLorebookDeleteMessage,
     );
     if (!ok) return;
+    Feel.thud();
     final tavern = ref.read(tavernProvider);
     // Out of every chat first, then gone.
     if (global.contains(book.id)) {

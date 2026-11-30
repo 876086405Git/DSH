@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../share_hosted/hosted_client.dart' show HostedShareError;
 import '../../share_hosted/hosted_link.dart';
@@ -98,6 +99,7 @@ class _HostedLinksPageState extends ConsumerState<HostedLinksPage> {
       ),
     );
     if (ok != true || !context.mounted) return;
+    Feel.thud();
     // Undo can come after the page closed: hold on to the notifier.
     final links = ref.read(hostedLinksProvider.notifier);
     final removed = await links.remove(link.id);

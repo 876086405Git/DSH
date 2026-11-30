@@ -10,6 +10,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../bots/bot_format.dart' show shortTime;
@@ -241,6 +242,7 @@ class TavernPresetsPage extends ConsumerWidget {
       message: l10n.tavernPresetDeleteMessage,
     );
     if (!ok) return;
+    Feel.thud();
     await ref.read(tavernProvider).deletePreset(preset.id);
     ref.invalidate(tavernPresetSelectionProvider);
   }

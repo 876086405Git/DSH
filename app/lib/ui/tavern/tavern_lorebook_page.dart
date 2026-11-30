@@ -423,6 +423,7 @@ class _TavernLorebookEntryPageState extends ConsumerState<TavernLorebookEntryPag
       message: l10n.tavernLorebookEntryDeleteMessage,
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     try {
       await widget.home.delete(ref.read(tavernProvider), entry.index);
     } on Object {

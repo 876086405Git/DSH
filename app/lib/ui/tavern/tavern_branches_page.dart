@@ -220,6 +220,7 @@ class _TavernBranchesPageState extends ConsumerState<TavernBranchesPage> {
       message: l10n.tavernBranchDeleteMessage(count),
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     final String token;
     try {
       token = await _tavern.deleteFrom(widget.chatId, branch.first.nodeId);

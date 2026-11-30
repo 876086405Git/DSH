@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/workshop_catalog_state.dart';
 import '../../state/workshop_installed_state.dart';
@@ -74,6 +75,9 @@ class _WorkshopInstalledSliverState extends ConsumerState<WorkshopInstalledSlive
   }
 
   void _onRemoval(WorkshopRemovalState? before, WorkshopRemovalState now) {
+    // The uninstall was let through and the files go now (one held up by an
+    // install never gets here): the thud of a delete.
+    if (now.phase == WorkshopRemovalPhase.removing && before?.phase != WorkshopRemovalPhase.removing) Feel.thud();
     if (before?.phase != WorkshopRemovalPhase.removing) return;
     final l10n = context.l10n;
     switch (now.phase) {
