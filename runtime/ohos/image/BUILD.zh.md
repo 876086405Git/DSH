@@ -14,17 +14,17 @@ v2 的 CMake 只启用 `LANGUAGES C`。SDK toolchain 编译 `codec_ndk.c`、`con
 
 | 输入 | 实际要求 |
 | --- | --- |
-| 完整 SDK native 目录 | `oh-uni-package.json` 版本 26.0.0.38，真实 C toolchain / sysroot / linker / readelf / arm64 stubs。五份选定图片头继续固定 SHA。 |
+| 完整 SDK native 目录 | `oh-uni-package.json` 版本 26.0.0.38 或 26.0.0.105，真实 C toolchain / sysroot / linker / readelf / arm64 stubs。五份选定图片头按版本固定 SHA；26.0.0.105（发版 runner 的 SDK）与 .38 的差别只有空白和换行，接口声明相同。 |
 | Node 头 | 官方 24.22.1；现存隔离 verifier 核两份 API 头固定 SHA，另记录 types/version 等实际输入。 |
 | libnode 与 build.json | 本 App 实际隔离版 OH arm64 libnode.so，以及固定 `build-node.py` 产生的对应 build.json。实际库大小/SHA、Node 源 pin、OH arm64 configure、rename 摘要必须吻合。 |
-| `DSH_NODE_CXX_DRIVER` | 实际 `clang++`（可为指向同一 Clang 可执行文件的符号链接，或 clang++-版本号）。其底层文件 SHA 必须与 Node build.json 和 runtimes.json 的 compilerSha256 **同时一致**，并实际报告 23.1.1。保留 clang++ 的调用名；不把符号链接解析后的 clang 文件名直接用于 C++ 链接。 |
+| `DSH_NODE_CXX_DRIVER` | 实际 `clang++`（可为指向同一 Clang 可执行文件的符号链接，或 clang++-版本号）。须实际报告 23.1.1，并满足以下两种配对之一（两份记录的 compilerSha256 必须相同）：（1）`--clang` 是 Clang 本身时，它的底层文件 SHA 与 compilerSha256 一致；（2）`--clang` 是包装脚本时，记录存的是该脚本的摘要，它的 SHA 不必一致，但它必须就是 runtimes.json 的 configure 里 `-DCMAKE_CXX_COMPILER` 记下的那个文件（或指向它的别名），且 `-DCMAKE_C_COMPILER` 记下的文件仍与 compilerSha256 一致。保留 clang++ 的调用名；不把符号链接解析后的 clang 文件名直接用于 C++ 链接。 |
 | `DSH_NODE_CXX_RUNTIME` | 固定 `build-runtimes.py` 的输出根。其 LLVM23.1.1/source pin、六项 static runtime/builtins/CRT 摘要须与 Node build.json 内 cxxRuntime 完全一致，并逐件核实际文件。 |
 | 完整 rename | 本仓库原字 `runtime/ohos/node/napi-rename.h`，沿用 `napi_isolation.py`；两个 addon 入口保留原名。 |
 | SDK 四库 | 显式 arm64 libimage_source.so、libpixelmap.so、libimage_packer.so、libnative_color_space_manager.so，位于同 SDK sysroot 的 arm64 目录，检查 ELF/SONAME。 |
 
 固定运行库的六项文件是 `lib/{libc++,libc++abi,libunwind}.a` 与 `clang-resource/lib/aarch64-linux-ohos/{libclang_rt.builtins.a,clang_rt.crtbegin.o,clang_rt.crtend.o}`。Node 和 runtime 记录必须描述同一组，当前实际文件也必须同字。SDK manifest 在两个构建记录与当前文件之间核合；SDK linker 的当前版本要与 Node 记录相同，实际 linker 摘要另记。
 
-旧记录的 compilerSha256 来自 `build-node.py --clang` 对底层 Clang 可执行文件的摘要。此配方接受相同可执行字节的 clang++ 调用入口，**不把任意 wrapper、不同字节的另一编译器或只有相同版本号视为配对**。若 owner 的编译器布局不满足这一已有记录可证明的关系，应补清真实来源并修订配方，不能改记录凑合或退回 SDK C++。
+旧记录的 compilerSha256 来自 `build-node.py --clang` 传入文件的摘要；`build-node.py` 和 `build-runtimes.py` 都用它旁边的 clang++ 编 C++。此配方接受相同可执行字节的 clang++ 调用入口，或 runtimes.json 的 configure 里记下的那个 clang++（`--clang` 为包装脚本时就是这种布局，且记下的 clang 仍须字节一致），**不把任意 wrapper、不同字节的另一编译器或只有相同版本号视为配对**。若 owner 的编译器布局不满足这一已有记录可证明的关系，应补清真实来源并修订配方，不能改记录凑合或退回 SDK C++。
 
 历史 runtimes.json 记录静态产物和 LLVM 源归档，未列全套安装头文件摘要。v2 记录当前 `__config` / `__config_site` / `version`，核 compiler-rt include 链接指向该 driver 的资源头；不倒填完整历史头摘要，也不宣称这些校验单独证明全部 C++ ABI。
 
