@@ -445,7 +445,7 @@ class _PullChecksState extends State<_PullChecks> {
             chevron: false,
             onTap: () => setState(() => _all = !_all),
           ),
-        if (widget.pull.checksTruncated && _all)
+        if (widget.pull.checksTruncated && (_all || rest == 0))
           ListPageRow(icon: AppIcons.info, title: l10n.pullRequestChecksTruncated),
       ],
     );

@@ -10,8 +10,8 @@
 //   <common>/config        [remote "origin"] url = …    (where branches are pushed)
 //                          [remote "upstream"] url = …  (a fork's parent)
 //                          [branch "<branch>"]          (where this one is pushed,
-//                            remote / pushRemote / merge  under which name, or the
-//                                                        PR `gh pr checkout` made)
+//                            remote / pushRemote / merge  or the PR `gh pr
+//                                                        checkout` made)
 //   <common>/refs/heads/<branch>, packed-refs           (the branch's commit)
 //
 // The workspace may be a folder inside the checkout, so `.git` is looked for from
@@ -43,26 +43,17 @@ class GitHubRepo {
 /// A checkout on a branch whose remote is on GitHub.
 @immutable
 class WorkspaceGit {
-  const WorkspaceGit({
-    required this.branch,
-    required this.head,
-    required this.bases,
-    this.tracked,
-    this.sha,
-    this.pinned,
-  });
+  const WorkspaceGit({required this.branch, required this.head, required this.bases, this.sha, this.pinned});
 
-  /// The local branch.
+  /// The local branch; its PR's head has the same name.
   final String branch;
 
-  /// Where the branch is pushed: its own remote, else `origin`.
+  /// Where the branch is pushed: its push remote, the remote it tracks under
+  /// its own name, else `origin`.
   final GitHubRepo head;
 
   /// Where its pull request may be: a fork's `upstream`, `origin`, [head].
   final List<GitHubRepo> bases;
-
-  /// The remote branch it tracks, when that has another name.
-  final String? tracked;
 
   /// The branch's commit, when it could be read.
   final String? sha;
@@ -70,23 +61,19 @@ class WorkspaceGit {
   /// The PR `gh pr checkout` checked out (`merge = refs/pull/<n>/head`).
   final ({GitHubRepo repo, int number})? pinned;
 
-  /// Names its PR's head may have on GitHub: its own, then the tracked one.
-  List<String> get refs => [branch, if (tracked case final tracked? when tracked != branch) tracked];
-
   /// The same branch of the same repositories, whatever commit it is on.
   bool sameBranchAs(WorkspaceGit? other) =>
       other != null &&
       other.branch == branch &&
       other.head == head &&
       listEquals(other.bases, bases) &&
-      other.tracked == tracked &&
       other.pinned == pinned;
 
   @override
   bool operator ==(Object other) => other is WorkspaceGit && sameBranchAs(other) && other.sha == sha;
 
   @override
-  int get hashCode => Object.hash(branch, head, Object.hashAll(bases), tracked, sha, pinned);
+  int get hashCode => Object.hash(branch, head, Object.hashAll(bases), sha, pinned);
 }
 
 /// Reads one file of the Host; null when there is none at [path] (missing, or a
@@ -144,17 +131,20 @@ Future<WorkspaceGit?> readWorkspaceGit(HostFileReader read, String cwd) async {
   final origin = remote('origin');
   final upstream = remote('upstream');
   final tracking = remote(config['branch.$branch.remote']);
-  final pushed =
-      remote(config['branch.$branch.pushremote']) ?? remote(config['remote.pushdefault']) ?? tracking ?? origin;
-  if (pushed == null) return null;
   final merge = config['branch.$branch.merge'] ?? '';
+  // A branch made from `origin/main` tracks it but is pushed under its own
+  // name, so the remote it tracks counts only for that same name.
+  final pushed =
+      remote(config['branch.$branch.pushremote']) ??
+      remote(config['remote.pushdefault']) ??
+      (merge == 'refs/heads/$branch' ? tracking : null) ??
+      origin;
+  if (pushed == null) return null;
   final pull = RegExp(r'^refs/pull/(\d+)/head$').firstMatch(merge);
   return WorkspaceGit(
     branch: branch,
     head: pushed,
     bases: {?upstream, ?origin, ?tracking, pushed}.toList(),
-    // Only when it is pushed where it is tracked, under the tracked name.
-    tracked: pushed == tracking ? branchRef.firstMatch(merge)?.group(1) : null,
     sha: await _commitOf(read, common, branch),
     pinned: pull != null && tracking != null ? (repo: tracking, number: int.parse(pull.group(1)!)) : null,
   );
@@ -174,7 +164,8 @@ Future<String?> _commitOf(HostFileReader read, String common, String branch) asy
 
 /// A git config's values by git's own key: `section.subsection.name`, section
 /// and name in lower case (`remote.origin.url`, `branch.feat/x.merge`,
-/// `remote.pushdefault`). The first value of a key is kept.
+/// `remote.pushdefault`). As in git, a later value of a key wins, except a
+/// remote's url: its first one is where it fetches from.
 Map<String, String> parseGitConfig(String config) {
   final values = <String, String>{};
   String? section;
@@ -199,7 +190,8 @@ Map<String, String> parseGitConfig(String config) {
       // `url = git@github.com:o/r.git # work`: the rest of the line is a comment.
       value = value.substring(0, comment).trim();
     }
-    values.putIfAbsent('$section.${pair.group(1)!.toLowerCase()}', () => value);
+    final key = '$section.${pair.group(1)!.toLowerCase()}';
+    if (!section.startsWith('remote.') || !key.endsWith('.url') || !values.containsKey(key)) values[key] = value;
   }
   return values;
 }

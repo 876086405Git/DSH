@@ -145,7 +145,7 @@ void main() {
       expect((await readWorkspaceGit(host.read, '/w'))?.branch, 'feat/x');
     });
 
-    test("where the branch is pushed and under which name, from its config", () async {
+    test('where the branch is pushed, from its config', () async {
       Future<WorkspaceGit?> read(String branchConfig) => readWorkspaceGit(
         _host({
           '/w/.git/HEAD': 'ref: refs/heads/local',
@@ -156,17 +156,19 @@ void main() {
         }).read,
         '/w',
       );
-      // Tracking another name on its own remote: both names are asked, there.
-      final tracked = await read('[branch "local"]\n\tremote = mine\n\tmerge = refs/heads/feat/x\n');
+      // Tracking itself on another remote: pushed there.
+      final tracked = await read('[branch "local"]\n\tremote = mine\n\tmerge = refs/heads/local\n');
       expect(tracked?.head, const GitHubRepo('me', 'app'));
       expect(tracked?.bases, const [GitHubRepo('octo', 'app'), GitHubRepo('me', 'app')]);
-      expect(tracked?.refs, ['local', 'feat/x']);
-      // Pushed elsewhere than it is tracked: the tracked name is not its PR's.
+      // Made from another branch it still tracks: pushed under its own name to origin.
+      final started = await read('[branch "local"]\n\tremote = mine\n\tmerge = refs/heads/develop\n');
+      expect(started?.head, const GitHubRepo('octo', 'app'));
+      // A push remote wins; the last of a repeated setting counts.
       final pushed = await read(
-        '[branch "local"]\n\tremote = origin\n\tmerge = refs/heads/main\n\tpushRemote = mine\n',
+        '[branch "local"]\n\tremote = origin\n\tmerge = refs/heads/local\n'
+        '\tpushRemote = origin\n\tpushRemote = mine\n',
       );
       expect(pushed?.head, const GitHubRepo('me', 'app'));
-      expect(pushed?.refs, ['local']);
       // `gh pr checkout` of a fork's PR: the PR by number, on the base.
       final checkedOut = await read(
         '[branch "local"]\n\tremote = https://github.com/octo/app.git\n\tmerge = refs/pull/42/head\n',

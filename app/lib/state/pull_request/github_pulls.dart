@@ -158,7 +158,10 @@ class GitHubPulls {
   Future<PullRequestStatus?> find(WorkspaceGit git) async {
     if (git.pinned case (:final repo, :final number)) {
       try {
-        if (await _get(repo, '/pulls/$number') case final Map<String, Object?> pull) return await _status(repo, pull);
+        if (await _get(repo, '/pulls/$number') case final Map<String, Object?> pull
+            when pull['state'] == 'open' || await _carries(repo, pull, git.sha)) {
+          return await _status(repo, pull);
+        }
       } on GitHubException catch (error) {
         if (error.failure != GitHubFailure.notFound) rethrow;
       }
@@ -166,23 +169,21 @@ class GitHubPulls {
     final found = <(GitHubRepo, Map<String, Object?>)>[];
     GitHubException? missing;
     final answered = <GitHubRepo>{};
+    // GitHub drops a `head` it cannot read and lists every PR instead.
+    final label = '${git.head.owner}:${git.branch}'.toLowerCase();
     Future<void> ask(GitHubRepo base) async {
       try {
-        for (final ref in git.refs) {
-          final pulls = _list(
-            await _get(base, '/pulls', {
-              'head': '${git.head.owner}:$ref',
-              'state': 'all',
-              'sort': 'updated',
-              'direction': 'desc',
-              'per_page': '100',
-            }),
-          );
-          // GitHub drops a `head` it cannot read and lists every PR instead.
-          final label = '${git.head.owner}:$ref'.toLowerCase();
-          for (final pull in pulls.whereType<Map<String, Object?>>()) {
-            if ((_field(pull['head'], 'label') as String?)?.toLowerCase() == label) found.add((base, pull));
-          }
+        final pulls = _list(
+          await _get(base, '/pulls', {
+            'head': '${git.head.owner}:${git.branch}',
+            'state': 'all',
+            'sort': 'updated',
+            'direction': 'desc',
+            'per_page': '100',
+          }),
+        );
+        for (final pull in pulls.whereType<Map<String, Object?>>()) {
+          if ((_field(pull['head'], 'label') as String?)?.toLowerCase() == label) found.add((base, pull));
         }
         answered.add(base);
       } on GitHubException catch (error) {
@@ -192,40 +193,53 @@ class GitHubPulls {
       }
     }
 
+    int updated(Map<String, Object?> pull) =>
+        DateTime.tryParse(pull['updated_at'] as String? ?? '')?.millisecondsSinceEpoch ?? 0;
+    final rejected = <Map<String, Object?>>{};
+    Future<PullRequestStatus?> pick() async {
+      found.sort((a, b) => updated(b.$2) - updated(a.$2));
+      if (found.where((f) => f.$2['state'] == 'open').firstOrNull case (final repo, final pull)?) {
+        return _status(repo, pull);
+      }
+      for (final (repo, pull) in found.where((f) => !rejected.contains(f.$2)).take(3)) {
+        if (await _carries(repo, pull, git.sha)) return _status(repo, pull);
+        rejected.add(pull);
+      }
+      return null;
+    }
+
     for (final base in git.bases) {
       await ask(base);
     }
-    // A clone of a fork knows only `origin`: its PRs are on the fork's parent.
-    if (found.isEmpty && answered.contains(git.head)) {
+    if (await pick() case final pull?) return pull;
+    // A clone of a fork knows only `origin`: its PRs are on the fork's parent
+    // (even when the fork has an old closed one of its own).
+    if (answered.contains(git.head)) {
       final full = _field(_field(await _get(git.head, ''), 'parent'), 'full_name');
       final names = full is String ? full.split('/') : const <String>[];
       final parent = names.length == 2 ? GitHubRepo(names[0], names[1]) : null;
-      if (parent != null && !git.bases.contains(parent)) await ask(parent);
+      if (parent != null && !git.bases.contains(parent)) {
+        await ask(parent);
+        return pick();
+      }
     }
-    if (found.isEmpty) {
-      if (answered.isEmpty && missing != null) throw missing!;
-      return null;
-    }
-    int updated(Map<String, Object?> pull) =>
-        DateTime.tryParse(pull['updated_at'] as String? ?? '')?.millisecondsSinceEpoch ?? 0;
-    found.sort((a, b) => updated(b.$2) - updated(a.$2));
-    if (found.where((f) => f.$2['state'] == 'open').firstOrNull case (final repo, final pull)?) {
-      return _status(repo, pull);
-    }
-    for (final (repo, pull) in found.take(3)) {
-      if (await _carries(repo, pull, git.sha)) return _status(repo, pull);
-    }
+    if (answered.isEmpty && missing != null) throw missing!;
     return null;
   }
 
   /// Whether a closed PR has [sha], the branch's commit: its head, or one of
-  /// its commits (the branch is behind what was merged). Unknown counts as yes.
+  /// its commits (the branch is behind what was merged; GitHub lists up to 250,
+  /// a page of 100 at a time). Unknown counts as yes.
   Future<bool> _carries(GitHubRepo repo, Map<String, Object?> pull, String? sha) async {
     if (sha == null || _field(pull['head'], 'sha') == sha) return true;
     final number = pull['number'];
     if (number is! int) return false;
-    final commits = _list(await _get(repo, '/pulls/$number/commits', {'per_page': '100'}));
-    return commits.any((commit) => _field(commit, 'sha') == sha);
+    for (var page = 1; page <= 3; page++) {
+      final commits = _list(await _get(repo, '/pulls/$number/commits', {'per_page': '100', 'page': '$page'}));
+      if (commits.any((commit) => _field(commit, 'sha') == sha)) return true;
+      if (commits.length < 100) break;
+    }
+    return false;
   }
 
   Future<PullRequestStatus> _status(GitHubRepo repo, Map<String, Object?> pull) async {
