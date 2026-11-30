@@ -115,8 +115,17 @@ enum Haptic {
 
   // ── Arrivals: a swell over the visual wind-up, then the beat as it goes ──
 
-  /// The launch screen: a breath while the icon settles, a soft landing (lib/launch/launch_motion.dart).
-  launch([Beat.swell(0, 560, .22, .20), Beat(620, .60, .35)]),
+  /// The launch screen's whale (lib/launch/whale_motion.dart): the icon drops into the water, the
+  /// whale breaks out of it, it lands as the mark, the bead settles against it. Every gap under a
+  /// second: Android's compositions take no longer pause between primitives.
+  launch([
+    Beat(430, .32, .30),
+    Beat.swell(760, 240, .20, .25),
+    Beat(1000, .50, .35),
+    Beat.swell(1620, 290, .22, .20),
+    Beat(1930, .62, .30),
+    Beat(2250, .30, .85),
+  ]),
 
   /// Back to 工作: crisp, like the tools it holds.
   modeWork([Beat.swell(0, 420, .25, .60), Beat(480, .78, .85)]),

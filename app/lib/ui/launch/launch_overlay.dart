@@ -1,8 +1,8 @@
 // 启动画面: the layer over the whole app at a cold start (lib/launch/launch_state.dart has the
-// story). Its first frame is the system's launch picture redrawn pixel for pixel; then the icon
-// settles above the wordmark and a fine light crosses it once (lib/launch/launch_motion.dart),
-// or the user's own launch screen fades in and plays once. The moment the app is usable the
-// whole layer fades away, wherever the motion has got to.
+// story). Its first frame is the system's launch picture redrawn pixel for pixel; then a small
+// whale leaps out of the water and becomes the mark (lib/launch/whale_motion.dart), or the user's
+// own launch screen fades in and plays once. Once that has played and the app is usable, the whole
+// layer fades away; a tap ends it at any moment.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -18,17 +18,19 @@ import '../../launch/custom_launch.dart';
 import '../../launch/launch_media.dart';
 import '../../launch/launch_motion.dart';
 import '../../launch/launch_state.dart';
+import '../../launch/whale_motion.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/app_info.dart';
 import '../theme/theme.dart';
+import 'whale_painter.dart';
 
 /// Where the launch screen goes: over everything in the app (MaterialApp.builder), for as long
 /// as [LaunchController.active] has one. Always in the tree, so the app under it keeps its place.
 ///
 /// On a cold start it also tells the launch screen when this phone's engine is up
-/// ([LaunchController.engineReady]): the motion needn't finish once the engine answers. Without
-/// a launch screen (or on a warm start) it reads nothing.
+/// ([LaunchController.engineReady]), for its timeline's log. Without a launch screen (or on a warm
+/// start) it reads nothing.
 class LaunchLayer extends StatelessWidget {
   const LaunchLayer({super.key});
 
@@ -121,17 +123,21 @@ class LaunchOverlay extends StatefulWidget {
   /// The layer's tap target (a tap skips the launch screen).
   static const skipKey = ValueKey('launch-skip');
 
+  /// The default motion's canvas (lib/ui/launch/whale_painter.dart).
+  static const whaleKey = ValueKey('launch-whale');
+
   @override
   State<LaunchOverlay> createState() => _LaunchOverlayState();
 }
 
 class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateMixin {
-  late final AnimationController _play = AnimationController(vsync: this, duration: LaunchMotion.total);
+  late final AnimationController _play = AnimationController(vsync: this, duration: WhaleMotion.total);
   late final AnimationController _custom = AnimationController(vsync: this, duration: LaunchMotion.customIn);
   late final AnimationController _leave = AnimationController(vsync: this, duration: LaunchMotion.leave);
   late final Animation<double> _shown = ReverseAnimation(CurvedAnimation(parent: _leave, curve: AppMotion.std));
   late final Animation<double> _customShown = CurvedAnimation(parent: _custom, curve: AppMotion.std);
   bool _mediaPlaying = false;
+  WhaleScene? _whale;
 
   LaunchController get _c => widget.controller;
 
@@ -163,6 +169,7 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
     _play.dispose();
     _custom.dispose();
     _leave.dispose();
+    _whale?.dispose();
     super.dispose();
   }
 
@@ -183,7 +190,7 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
           _startCustom();
         } else if (!_reduced && !_play.isAnimating && _play.value == 0) {
           unawaited(_play.forward().then((_) => _c.motionDone()));
-          // Its landing felt and heard on the timeline (launch_motion.dart), once: a layer remounted
+          // Felt and heard on the whale's timeline (whale_motion.dart), once: a layer remounted
           // mid-motion plays the picture again, not the haptic and sound.
           if (!_c.launchFelt) {
             _c.launchFelt = true;
@@ -222,8 +229,8 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
         },
       );
       unawaited(_custom.forward());
-      // No launch haptic or sound: both are timed to the default motion's landing and light, which
-      // a picture of the person's own doesn't have; a clip brings its own sound.
+      // No launch haptic or sound: both are timed to the whale's splashes and landing, which a
+      // picture of the person's own doesn't have; a clip brings its own sound.
     }
   }
 
@@ -241,10 +248,16 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
     }
     final snapshot = _c.snapshot;
     final media = MediaQuery.of(context);
-    final layout = LaunchLayout(cover: _c.iconSquare(media.size, media.devicePixelRatio));
+    final square = _c.iconSquare(media.size, media.devicePixelRatio);
     final leaving = _c.phase == LaunchPhase.leaving;
     final cover = _c.phase == LaunchPhase.cover;
     final custom = _c.custom;
+    // The default motion, once the system has handed over: the whale. Before it, with 减少动画, or
+    // under the user's own picture: the system's icon, still.
+    final whale = !cover && !_c.showsCustom && !reduced;
+    final scene = whale
+        ? (_whale ??= WhaleScene(dark: snapshot.dark, icon: _c.systemIcon ? snapshot.icon : null))
+        : null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dshSystemOverlay(snapshot.dark ? Brightness.dark : Brightness.light),
       child: IgnorePointer(
@@ -267,28 +280,27 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
                     fit: StackFit.expand,
                     children: [
                       LaunchBackground(snapshot: snapshot),
-                      AnimatedBuilder(
-                        animation: _play,
-                        builder: (context, _) {
-                          final frame = layout.at(LaunchMotion.total * _play.value);
-                          return LaunchMark(
-                            snapshot: snapshot,
-                            frame: frame,
-                            layout: layout,
-                            showWordmark: !_c.showsCustom,
-                            // The system's picture had the icon: it is there from the start. Else
-                            // nothing at first (the page alone, like the system's), then it comes
-                            // in with the motion; a custom picture takes its place instead.
-                            iconOpacity: _c.systemIcon
-                                ? 1
-                                : cover || _c.showsCustom
-                                ? 0
-                                : _reduced
-                                ? 1
-                                : frame.iconFade,
-                          );
-                        },
-                      ),
+                      if (scene != null)
+                        RepaintBoundary(
+                          child: CustomPaint(
+                            key: LaunchOverlay.whaleKey,
+                            painter: WhalePainter(scene: scene, cover: square, progress: _play),
+                          ),
+                        )
+                      else
+                        LaunchMark(
+                          snapshot: snapshot,
+                          icon: square,
+                          // The system's picture had the icon: it is there from the start. Else
+                          // nothing at first (the page alone, like the system's); with 减少动画 it is
+                          // simply there once the launch screen takes over. A custom picture takes
+                          // its place instead.
+                          iconOpacity: _c.systemIcon
+                              ? 1
+                              : cover || _c.showsCustom
+                              ? 0
+                              : 1,
+                        ),
                       if (custom != null && _c.media != null)
                         FadeTransition(
                           opacity: _customShown,
@@ -326,118 +338,55 @@ class LaunchBackground extends StatelessWidget {
         );
 }
 
-/// The icon at [frame] (with the light crossing it) and the wordmark under it.
+/// The system's icon, still, in its square: the launch window's picture before the motion, and
+/// all there is with 减少动画.
 class LaunchMark extends StatelessWidget {
-  const LaunchMark({
-    super.key,
-    required this.snapshot,
-    required this.frame,
-    required this.layout,
-    this.showWordmark = true,
-    this.iconOpacity = 1,
-  });
+  const LaunchMark({super.key, required this.snapshot, required this.icon, this.iconOpacity = 1});
 
   final LaunchSnapshot snapshot;
-  final LaunchFrame frame;
-  final LaunchLayout layout;
-  final bool showWordmark;
 
-  /// How much of the icon shows (it comes in when the system's picture had none).
+  /// The icon's square, logical pixels in the screen.
+  final Rect icon;
+
+  /// How much of the icon shows (none when the system's picture had none).
   final double iconOpacity;
 
   static const iconKey = ValueKey('launch-icon');
-  static const wordmarkKey = ValueKey('launch-wordmark');
 
   @override
   Widget build(BuildContext context) {
-    final icon = snapshot.icon;
+    final image = snapshot.icon;
     return Stack(
       fit: StackFit.expand,
       children: [
         Positioned.fromRect(
-          rect: frame.icon,
+          rect: icon,
           child: Opacity(
             opacity: iconOpacity,
-            child: CustomPaint(
-              key: iconKey,
-              painter: icon == null || iconOpacity == 0 ? null : _IconPainter(icon, frame.sweep),
-            ),
+            child: CustomPaint(key: iconKey, painter: image == null || iconOpacity == 0 ? null : _IconPainter(image)),
           ),
         ),
-        if (showWordmark && frame.wordmarkOpacity > 0)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: layout.wordmarkTop + frame.wordmarkRise,
-            height: layout.wordmarkHeight,
-            child: Opacity(
-              key: wordmarkKey,
-              opacity: frame.wordmarkOpacity,
-              child: Center(
-                child: Text(
-                  AppInfo.name,
-                  maxLines: 1,
-                  softWrap: false,
-                  // A logo, not a line of reading: the same size at every text scale.
-                  textScaler: TextScaler.noScaling,
-                  style: AppType.wordmark(
-                    size: LaunchMotion.wordmarkSize,
-                    color: snapshot.dark ? LaunchColors.paper : LaunchColors.ink,
-                  ).copyWith(height: LaunchMotion.wordmarkLine),
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }
 }
 
-/// The launch icon, and when [sweep] is set a soft band of light across it at that point
-/// (0 → 1, left to right), lit only where the icon is.
+/// The launch icon, filling its square.
 class _IconPainter extends CustomPainter {
-  _IconPainter(this.image, this.sweep);
+  _IconPainter(this.image);
 
   final ui.Image image;
-  final double? sweep;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final dst = Offset.zero & size;
-    final src = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
-    final paint = Paint()..filterQuality = FilterQuality.medium;
-    final sweep = this.sweep;
-    if (sweep == null) {
-      canvas.drawImageRect(image, src, dst, paint);
-      return;
-    }
-    canvas
-      ..saveLayer(dst, Paint())
-      ..drawImageRect(image, src, dst, paint);
-    final w = size.width;
-    final band = w * LaunchMotion.sweepWidth;
-    final x = -0.5 * w + sweep * 2 * w;
-    const white = Color(0xFFFFFFFF);
-    final shader = LinearGradient(
-      colors: [
-        white.withValues(alpha: 0),
-        white.withValues(alpha: LaunchMotion.sweepPeak),
-        white.withValues(alpha: 0),
-      ],
-      transform: const GradientRotation(LaunchMotion.sweepTilt),
-    ).createShader(Rect.fromLTWH(x - band / 2, -size.height, band, size.height * 3));
-    canvas
-      ..drawRect(
-        dst,
-        Paint()
-          ..shader = shader
-          ..blendMode = BlendMode.srcATop,
-      )
-      ..restore();
-  }
+  void paint(Canvas canvas, Size size) => canvas.drawImageRect(
+    image,
+    Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+    Offset.zero & size,
+    Paint()..filterQuality = FilterQuality.medium,
+  );
 
   @override
-  bool shouldRepaint(_IconPainter old) => old.image != image || old.sweep != sweep;
+  bool shouldRepaint(_IconPainter old) => old.image != image;
 }
 
 /// The user's launch screen: the picture on its background, filling the screen or whole and

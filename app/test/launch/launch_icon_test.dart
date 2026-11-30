@@ -1,6 +1,7 @@
-// 启动画面从头到尾只出现用户选的图标：系统阶段没画图标（Android 8–12、13+ 的第一次启动、或带
-// 自定义画面）时首帧也不画，动画开头再把所选图标淡入；系统画了图标（13+ 已换成所选图标的启动
-// 主题）时首帧原样接上。四款图标逐款出 golden，自定义画面接在它自己的纯色系统画面后面。
+// 启动画面的第一帧接上系统画的：系统阶段没画图标（Android 8–12、13+ 的第一次启动、或带自定义
+// 画面）时首帧也不画，鲸鱼动画开头把鲸尾图形直接淡入；系统画了图标（13+ 已换成所选图标的启动
+// 主题）时首帧原样接上，随后它的圆底淡出、换成鲸尾图形。四款图标逐款出 golden，自定义画面接在它
+// 自己的纯色系统画面后面。
 //
 //   flutter test --update-goldens test/launch/launch_icon_test.dart
 
@@ -88,7 +89,7 @@ void main() {
   });
 
   group('the system showed no icon (the page alone)', () {
-    testWidgets('first frame: the page, no icon at all; then the chosen icon comes in', (tester) async {
+    testWidgets('first frame: the page, no icon at all; then the mark comes in by itself', (tester) async {
       final c = await start(tester, systemIcon: false);
       expect(c.phase, LaunchPhase.cover);
       expect(_iconOpacity(tester), 0);
@@ -98,14 +99,11 @@ void main() {
       expect(c.phase, LaunchPhase.playing);
       expect(channel.calls, isNot(contains('reveal')));
       await tester.pump();
-      // In over 320 ms, as it settles.
+      // No plate to dissolve: the whale starts from the plain mark, centred on the system's square.
+      expect(whaleOf(tester).scene.icon, isNull);
+      expect(whaleOf(tester).cover, _systemRect);
       await tester.pump(const Duration(milliseconds: 120));
-      final mid = _iconOpacity(tester);
-      expect(mid, inExclusiveRange(0.2, 1));
-      await tester.pump(const Duration(milliseconds: 220));
-      expect(_iconOpacity(tester), 1);
-      // In the system's square, settling as before.
-      expect(tester.getRect(_icon).center.dx, closeTo(_systemRect.center.dx, 0.01));
+      expect(whaleMs(tester), closeTo(120, 1));
       await finish(tester, c);
     });
 
@@ -116,8 +114,7 @@ void main() {
       expect(_iconOpacity(tester), 0);
       await tester.pump();
       expect(c.phase, LaunchPhase.playing);
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(_iconOpacity(tester), 1);
+      expect(whaleOf(tester).scene.icon, isNull);
       await finish(tester, c);
     });
 
@@ -139,7 +136,9 @@ void main() {
         expect(_iconOpacity(tester), 1);
         await c.handOver(_systemRect, removed: true);
         await tester.pump();
-        expect(_iconOpacity(tester), 1);
+        // The whale starts on that same icon, in the same square, and dissolves its plate.
+        expect(whaleOf(tester).scene.icon, same(c.snapshot.icon));
+        expect(whaleOf(tester).cover, _systemRect);
         await finish(tester, c);
       });
     }

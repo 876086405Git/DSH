@@ -4,6 +4,7 @@
 
 import 'package:dsh_app/app.dart';
 import 'package:dsh_app/launch/launch_state.dart';
+import 'package:dsh_app/launch/whale_motion.dart';
 import 'package:dsh_app/launch/startup_trace.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
@@ -162,12 +163,10 @@ void main() {
     }, variant: ios);
   });
 
-  testWidgets('the app root tells a held cold start when this phone\'s engine is running', (tester) async {
+  testWidgets('the app root notes when this phone\'s engine is running; the whale plays on', (tester) async {
     usePhone(tester);
-    final c = LaunchController(
-      snapshot: snapshotFor(sdk: 30, systemSplash: false, coldEngine: true),
-      channel: FakeLaunchChannel(),
-    );
+    final channel = FakeLaunchChannel();
+    final c = LaunchController(snapshot: snapshotFor(sdk: 30, systemSplash: false, coldEngine: true), channel: channel);
     LaunchController.active.value = c;
     final runtime = RecordingRuntime(
       const LocalRuntimeState(
@@ -196,8 +195,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(c.phase, LaunchPhase.leaving);
-    await tester.pump(const Duration(milliseconds: 400));
+    expect(channel.marks, contains('engine'));
+    expect(c.phase, LaunchPhase.playing);
+    for (var t = 0; t < WhaleMotion.total.inMilliseconds + 400; t += 20) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
     await tester.pump();
     expect(LaunchController.active.value, isNull);
   });
@@ -221,7 +223,7 @@ void main() {
     // Providers settling at launch build the root again, mid-motion.
     await _rebuildRoot(tester);
     await _rebuildRoot(tester);
-    for (var t = 0; t < 2000; t += 20) {
+    for (var t = 0; t < WhaleMotion.total.inMilliseconds + 700; t += 20) {
       await tester.pump(const Duration(milliseconds: 20));
     }
     expect(LaunchController.active.value, isNull);

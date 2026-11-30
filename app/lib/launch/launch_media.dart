@@ -8,7 +8,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import 'custom_launch.dart';
-import 'launch_motion.dart';
 import 'launch_video.dart';
 
 /// One custom launch picture, ready to show: its first frame is decoded.
@@ -23,8 +22,8 @@ abstract class LaunchMedia extends ChangeNotifier {
   /// come to rest.
   void play({VoidCallback? onDone});
 
-  /// A still's "round": as long as the default motion, so a cold start shows it as long.
-  static const stillRound = LaunchMotion.total;
+  /// A still's "round": long enough to be seen, short enough not to be waited on.
+  static const stillRound = Duration(milliseconds: 1800);
 
   /// Opens [custom] for a screen of [screen] physical pixels; null when it can't be read
   /// (missing, damaged, not what it says it is).

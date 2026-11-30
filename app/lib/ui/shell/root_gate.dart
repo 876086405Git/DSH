@@ -411,14 +411,13 @@ class _RootGateState extends ConsumerState<RootGate> {
       }
     }
     if (child is! _Splash && !_launchReady) {
-      // 启动画面: the first page is up. A warm start's launch screen goes now; a cold start of
-      // this phone's engine finishes its motion first (or goes when the engine is up).
+      // 启动画面: the first page is up. The launch screen goes once its motion has played its round.
       _launchReady = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         StartupTrace.mark('first page');
         final launch = LaunchController.active.value;
         if (launch == null) return StartupTrace.finished();
-        launch.ready(waitsForEngine: ref.read(activeHostProvider).isLocal);
+        launch.ready();
       });
     }
     return AnimatedSwitcher(

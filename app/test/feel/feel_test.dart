@@ -130,14 +130,19 @@ void main() {
     Feel.debugReset();
     Feel.debugTimedBeats = true;
     unawaited(Feel.launch());
-    await tester.pump(const Duration(milliseconds: 700));
-    // The landing at 620 ms; the swell before it is nothing Flutter's own can play.
-    expect(flutter, ['HapticFeedbackType.lightImpact']);
+    await tester.pump(const Duration(milliseconds: 2400));
+    // Into the water, out of it, the landing, the bead; the swells are nothing Flutter's own can play.
+    expect(flutter, [
+      'HapticFeedbackType.selectionClick',
+      'HapticFeedbackType.lightImpact',
+      'HapticFeedbackType.mediumImpact',
+      'HapticFeedbackType.selectionClick',
+    ]);
     flutter.clear();
     unawaited(Feel.launch());
     await tester.pump(const Duration(milliseconds: 100));
     Feel.hush(Cue.launch);
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 2400));
     expect(flutter, isEmpty);
   });
 
