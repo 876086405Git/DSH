@@ -1776,11 +1776,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           };
           // 声音与触感, while this conversation is the page in front (under a sheet the alerts
           // say it, notify_state.dart): a failure always; a finish in full only after a turn
-          // long enough to have looked away from, else barely; a stop was the person's own.
+          // long enough to have looked away from, else barely; a stop was the person's own, felt
+          // and heard at the stop key (composer.dart).
           if (ModalRoute.isCurrentOf(context) ?? true) {
             switch (end) {
               case AlertKind.done when (last?.duration ?? Duration.zero) < _feelDoneAfter:
-                Feel.haptic(Haptic.settle);
+                Feel.moment(Haptic.settle, Cue.settle);
               case AlertKind.stopped:
                 break;
               default:

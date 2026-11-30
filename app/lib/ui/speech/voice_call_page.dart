@@ -218,7 +218,8 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
     ref.listenManual(voiceSettingsProvider, (_, _) => unawaited(_call.refreshRecognizer()));
     ref.listenManual(cloudAsrProvider, (_, _) => unawaited(_call.refreshRecognizer()));
     ref.listenManual(callSettingsProvider.select((s) => s.pause), (_, pause) => _call.setPause(pause));
-    Feel.press();
+    // Felt only: the call's sounds are the microphone's own, as it opens and closes (_arrived).
+    Feel.haptic(Haptic.press);
     _enter.forward();
     unawaited(_start());
   }
@@ -403,7 +404,8 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
   }
 
   void _hangUp() {
-    Feel.thud();
+    // Heard as the microphone closing (_arrived).
+    Feel.haptic(Haptic.thud);
     _call.hangUp();
   }
 

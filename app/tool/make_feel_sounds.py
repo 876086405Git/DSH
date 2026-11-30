@@ -124,6 +124,22 @@ def breath(length, rise, low, high):
     return out * env
 
 
+def drop(f0, f1, length=0.3, decay=0.035, glide=0.025):
+    """A bubble's pop: a pure tone sweeping from f0 to f1 over `glide`, gone within a few `decay`s."""
+    t = times(length)
+    x = np.clip(t / glide, 0, 1)
+    f = f0 * (f1 / f0) ** (1 - (1 - x) ** 2)
+    return np.sin(2 * np.pi * np.cumsum(f) / RATE) * attack(t, 0.002) * np.exp(-t / decay)
+
+
+def fit(mono, length):
+    """`mono` cut or padded with silence to `length` seconds, to add to a note of that length."""
+    n = int(RATE * length)
+    out = np.zeros(n)
+    out[: min(n, len(mono))] = mono[:n]
+    return out
+
+
 def room(mix, wet, size):
     """A small synthetic room: decaying noise whose highs fade first, different per side."""
     n = int(RATE * size)
@@ -266,6 +282,51 @@ def mode_tavern():
     return finish(room(mix, 0.2, 0.9), -13, 1.2)
 
 
+def switch(on):
+    # A switch on: a small bright tick that lifts, E6 wood then A6 glass 30 ms on, one beat to the
+    # hand. Off: the same tick lower and duller, A5 wood then E5 felt.
+    mix = silence(0.4)
+    if on:
+        place(mix, pan(wood(NOTE["E6"], 0.2, 0.03) * 0.5, 0), 0.0)
+        place(mix, pan(glass(NOTE["A6"], 0.3, 0.05) * 0.7, 0), 0.03)
+    else:
+        place(mix, pan(wood(NOTE["A5"], 0.2, 0.03) * 0.6, 0), 0.0)
+        place(mix, pan(felt(NOTE["E5"], 0.3, 0.05) * 0.6, 0), 0.03)
+    return finish(room(mix, 0.08, 0.3), -23 if on else -25, 0.32)
+
+
+def press():
+    # A long press opening a menu, or picking something up: a soft bubble pop with a touch of D6.
+    mix = silence(0.45)
+    place(mix, pan(fit(drop(420, 880, 0.3, 0.05), 0.4) * 0.6 + glass(NOTE["D6"], 0.4, 0.06) * 0.25, 0), 0.0)
+    return finish(room(mix, 0.1, 0.35), -22, 0.38)
+
+
+def thud():
+    # Something deleted, a hold that went all the way: a low knock on wood, A3 with D4 felt.
+    mix = silence(0.55)
+    place(mix, pan(wood(NOTE["A3"], 0.5, 0.09) + felt(NOTE["D4"], 0.5, 0.08) * 0.5, 0), 0.0)
+    return finish(room(mix, 0.1, 0.4), -20, 0.48)
+
+
+def stopped():
+    # You stopped a reply: two soft felt notes stepping down, A5 then F#5 (90 ms).
+    mix = silence(0.6)
+    place(mix, pan(felt(NOTE["A5"], 0.4, 0.07) * 0.8, 0), 0.0)
+    place(mix, pan(felt(NOTE["F#5"], 0.5, 0.12), 0), 0.09)
+    return finish(room(mix, 0.12, 0.45), -22, 0.55)
+
+
+def settle():
+    # A short reply ended while you watched: one quiet glass note, D6 with a little A6, much softer
+    # than "done".
+    mix = silence(0.8)
+    place(mix, pan(glass(NOTE["D6"], 0.7, 0.22) * 0.8 + glass(NOTE["A6"], 0.7, 0.18) * 0.15, 0), 0.0)
+    return finish(room(mix, 0.18, 0.6), -25, 0.75)
+
+
+# One random generator runs through them in this order: a new sound goes at the end, so the others
+# come out byte for byte the same.
 SOUNDS = {
     "send": send,
     "done": done,
@@ -278,6 +339,12 @@ SOUNDS = {
     "mode_work": mode_work,
     "mode_companion": mode_companion,
     "mode_tavern": mode_tavern,
+    "switch_on": lambda: switch(True),
+    "switch_off": lambda: switch(False),
+    "press": press,
+    "thud": thud,
+    "stopped": stopped,
+    "settle": settle,
 }
 
 if __name__ == "__main__":

@@ -18735,7 +18735,7 @@ abstract class L10n {
   /// No description provided for @feelSoundsHint.
   ///
   /// In zh, this message translates to:
-  /// **'发送、长回复完成、等你确认、提问、出错、语音开关和切换模式时的提示音；手机静音时不响'**
+  /// **'发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响'**
   String get feelSoundsHint;
 
   /// No description provided for @feelLaunchSound.

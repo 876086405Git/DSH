@@ -762,9 +762,9 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
       ..removeWhere((t) => now.difference(t) > PetMetrics.tickleWithin)
       ..add(now);
     if (_taps.length >= PetMetrics.annoyedTaps && pack.reactions.containsKey('annoyed')) {
-      // Tapped through a whole tickle and on: that is enough.
+      // Tapped through a whole tickle and on: that is enough (felt; the knock is for deletes).
       _taps.clear();
-      Feel.thud();
+      Feel.haptic(Haptic.thud);
       _play(pack.reactionOutOf('annoyed', PetLayer.random));
       return;
     }
