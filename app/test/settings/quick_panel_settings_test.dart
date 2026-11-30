@@ -37,6 +37,8 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 Future<void> _openSheet(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(_itemsRow));
+  await tester.pump();
   await tester.tap(find.byKey(_itemsRow));
   await _settle(tester);
   expect(find.byType(QuickPanelItemsSheet), findsOneWidget);
