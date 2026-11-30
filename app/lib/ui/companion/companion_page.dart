@@ -407,7 +407,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _say(l10n.companionRawEraseGone);
       return;
     }
-    if (result.state == 'confirmed') Feel.thud();
+    // Her 删掉 confirmed it (a 保留 tapped after that is told it already went, without a thud).
+    if (erase && result.state == 'confirmed') Feel.thud();
     setState(() {});
     _say(switch (result.state) {
       'confirmed' => l10n.companionRawErased,
