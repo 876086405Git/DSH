@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
+
 /** What a tool call returns to the model: one text block, optionally an image, and the MCP error flag. */
 class ToolOutput(
     val text: String,
@@ -10,6 +12,7 @@ class ToolOutput(
     // Associated by the native producer with this call only; never serialized into MCP.
     internal var nativeReplyCommit: PhoneReplyCommit? = null
     internal var focusObservation: FocusObservation? = null
+    internal var nativePlanResult: PhonePlanResult? = null
 }
 
 /** Host attribution, separate from tool arguments. It is not an approval or a task lease. */

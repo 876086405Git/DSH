@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone
 
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillOutcomes
+import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTrace
 
 /**
  * Per-launch session admission. The registry lock protects attribution, pending calls and screen/App
@@ -33,6 +34,7 @@ class PhoneTaskSessions(
     private val screenRecoveryReady: () -> Boolean = { false },
     // Connection preparation precedes any new screen lease and runs outside registry/Tasks locks.
     private val prepareBackground: (Task, PhoneTasks.Owner) -> String? = { _, _ -> null },
+    private val trace: PhoneTrace? = null,
 ) {
     internal class SkillScope(val owner: PhoneTasks.Owner, val draftEpoch: Long, val launchEpoch: Long) {
         var endOwner: PhoneTasks.Owner? = null
@@ -77,7 +79,8 @@ class PhoneTaskSessions(
             internal set
     }
     class Admission internal constructor(internal val task: Task?, internal val epoch: Long, internal val refusal: String? = null,
-        internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long) {
+        internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long,
+        internal val caller: PhoneCaller? = null) {
         @Volatile internal var expired = false
         internal var runner: Thread? = null // Protected by this Admission, including interrupt and detach.
     }
@@ -192,19 +195,19 @@ class PhoneTaskSessions(
         return synchronized(lock) {
             if (attribution?.runLifecycle == 1) modernCallerSeen = true
             // l10n:keep agent resource admission
-            if (selfCheck != null) return Admission(null, epoch, "本地自检正在占用手机，请稍后重试。", startedAt = startedAt)
+            if (selfCheck != null) return Admission(null, epoch, "本地自检正在占用手机，请稍后重试。", startedAt = startedAt, caller = attribution)
             // Runtime reset / an old task still winding down refuses this one call only.
             if (resetting || retiring.any { it.cancelling })
-                return Admission(null, epoch, "手机操控正在重置，这一条没有执行；稍后再试。", startedAt = startedAt) // l10n:keep agent reset result
+                return Admission(null, epoch, "手机操控正在重置，这一条没有执行；稍后再试。", startedAt = startedAt, caller = attribution) // l10n:keep agent reset result
             // B1 attribution alone does not prove the client can deliver an exact run end.
             val caller = attribution?.takeIf { it.runLifecycle == 1 }
             val key = Key(caller?.sessionId, caller?.runId)
             if (caller != null) {
-                if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt)
-                if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt)
+                if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution)
+                if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution)
                 if (caller.sessionId in stoppedSessions && !recoverScreenStop(key, screenReady && readinessEpoch == epoch))
-                    return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt)
-                if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt)
+                    return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution)
+                if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt, caller = attribution)
             }
             val task = entries.getOrPut(key) {
                 val tasks = PhoneTasks(clock = clock, idleMs = Long.MAX_VALUE, idSource = idSource)
@@ -212,7 +215,7 @@ class PhoneTaskSessions(
             }
             if (!blocked(task) && !task.closing) lastAdmitted[task.sessionId] = task
             task.pending++
-            Admission(task, epoch, startedAt = startedAt)
+            Admission(task, epoch, startedAt = startedAt, caller = attribution)
         }
     }
 
@@ -243,7 +246,10 @@ class PhoneTaskSessions(
         outcomes: PhoneSkillOutcomes?): ToolOutput {
         synchronized(admission) { admission.runner = Thread.currentThread() }
         try {
-            return runAdmitted(admission, name, args, replay, selections, outcomes)
+            return if (trace == null) runAdmitted(admission, name, args, replay, selections, outcomes)
+            else trace.call(admission.task?.tasks, admission.caller, name, admission.startedAt) {
+                runAdmitted(admission, name, args, replay, selections, outcomes)
+            }
         } finally {
             synchronized(admission) {
                 admission.runner = null
@@ -289,6 +295,7 @@ class PhoneTaskSessions(
             if (remainingMs(admission) <= 0) return deadlineOutput()
             owner = when (val b = task.tasks.begin(admission.scopeEpoch)) {
                 is PhoneTasks.Begin.Go -> {
+                    trace?.bind(b.owner)
                     if (b.newTask) {
                         // A legacy idle rollover can create a scope before its old inactive
                         // listener settles. Do not overwrite that old trace/resource identity.
@@ -384,22 +391,27 @@ class PhoneTaskSessions(
                 // A timed-out Future can return before its device body. Keep the task's
                 // execution slot and screen leases until that exact owner physically drains.
                 val completedCall = prepared
-                val drained = {
-                    synchronized(lock) {
-                        if (completedCall != null && completedCall.borrowedMainForBackgroundOpen &&
-                            completedCall.backgroundOpenConfirmed && live(admission) && !blocked(task) &&
-                            !task.closing && mainHolder === task) {
-                            task.tasks.runIfCurrent(completedCall.owner) { mainHolder = null }
-                        }
-                        // Keep this execution slot until the exact original MAIN decision is committed.
-                        task.activeWorker = null
-                        task.running = false
-                        clearWaiting(task)
-                        lock.notifyAll()
-                    }
-                    settled(task)
-                }
                 val original = executionWorker
+                val traceDrained = if (original == null) null else trace?.retainUntilDrained()
+                val drained = {
+                    try {
+                        synchronized(lock) {
+                            if (completedCall != null && completedCall.borrowedMainForBackgroundOpen &&
+                                completedCall.backgroundOpenConfirmed && live(admission) && !blocked(task) &&
+                                !task.closing && mainHolder === task) {
+                                task.tasks.runIfCurrent(completedCall.owner) { mainHolder = null }
+                            }
+                            // Keep this execution slot until the exact original MAIN decision is committed.
+                            task.activeWorker = null
+                            task.running = false
+                            clearWaiting(task)
+                            lock.notifyAll()
+                        }
+                        settled(task)
+                    } finally {
+                        traceDrained?.invoke()
+                    }
+                }
                 if (original == null) drained() else original.afterDrained(task.tasks, drained)
             } else settled(task)
             changed()
