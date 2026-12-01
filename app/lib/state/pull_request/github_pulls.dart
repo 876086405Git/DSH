@@ -196,13 +196,25 @@ class GitHubPulls {
     int updated(Map<String, Object?> pull) =>
         DateTime.tryParse(pull['updated_at'] as String? ?? '')?.millisecondsSinceEpoch ?? 0;
     final rejected = <Map<String, Object?>>{};
+    void newestFirst() => found.sort((a, b) => updated(b.$2) - updated(a.$2));
     Future<PullRequestStatus?> pick() async {
-      found.sort((a, b) => updated(b.$2) - updated(a.$2));
-      if (found.where((f) => f.$2['state'] == 'open').firstOrNull case (final repo, final pull)?) {
-        return _status(repo, pull);
+      newestFirst();
+      for (var i = 0; i < found.length; i++) {
+        final (repo, listed) = found[i];
+        if (listed['state'] != 'open') continue;
+        final number = listed['number'];
+        if (number is! int) throw const GitHubException(GitHubFailure.unavailable);
+        final detail = await _get(repo, '/pulls/$number');
+        if (detail is! Map<String, Object?> || detail['number'] != number) {
+          throw const GitHubException(GitHubFailure.unavailable);
+        }
+        // A push or close can land between the list and this detail. Its head owns the checks.
+        found[i] = (repo, detail);
+        if (detail['state'] == 'open') return _status(repo, detail);
       }
       // Newest first. A head at the branch's commit needs no asking, however
       // far down; reading a PR's commits is for the newest three.
+      newestFirst(); // A just-closed detail may be newer than every closed entry in the list.
       var read = 0;
       for (final (repo, pull) in found.where((f) => !rejected.contains(f.$2))) {
         final carries = _isHead(pull, git.sha) || (read++ < 3 && await _carries(repo, pull, git.sha!));
@@ -282,8 +294,7 @@ class GitHubPulls {
     );
     final sha = head['sha'];
     if ((state != PullState.open && state != PullState.draft) || sha is! String) return status();
-    final [detail, runs, statuses, reviews] = await Future.wait([
-      _get(repo, '/pulls/$number'),
+    final [runs, statuses, reviews] = await Future.wait([
       _get(repo, '/commits/$sha/check-runs', {'per_page': '100'}),
       _get(repo, '/commits/$sha/status', {'per_page': '100'}),
       _get(repo, '/pulls/$number/reviews', {'per_page': '100'}),
@@ -315,7 +326,7 @@ class GitHubPulls {
         _list(reviews),
         requested: _list(pull['requested_reviewers']).isNotEmpty || _list(pull['requested_teams']).isNotEmpty,
       ),
-      merge: switch (_field(detail, 'mergeable_state')) {
+      merge: switch (pull['mergeable_state']) {
         'clean' || 'has_hooks' || 'unstable' => MergeState.ready,
         'dirty' => MergeState.conflicts,
         'blocked' => MergeState.blocked,
