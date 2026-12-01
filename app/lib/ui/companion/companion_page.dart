@@ -3332,16 +3332,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                         FutureBuilder<CompanionMemoryOwner>(
                           future: memory,
                           builder: (sheet, snapshot) => switch (snapshot.data) {
-                            final owner? => ListenableBuilder(
-                              listenable: owner,
-                              builder: (sheet, _) => SettingsSwitchTile(
-                                tinted: false,
-                                title: l10n.companionScreenMemory,
-                                subtitle: l10n.companionScreenMemoryHint,
-                                value: owner.screenMemoryEnabled,
-                                onChanged: (on) => unawaited(owner.setScreenMemoryEnabled(on)),
-                              ),
-                            ),
+                            final owner? => _ScreenMemorySwitch(owner),
                             _ => const SizedBox.shrink(),
                           },
                         ),
@@ -4794,4 +4785,44 @@ class _RenderMeasured extends RenderProxyBox {
     _said = height;
     WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
+}
+
+/// 看屏时的事也记住. A choice that could not be saved is said here, in the
+/// sheet (a page snackbar would sit under it), and only the latest change
+/// decides what it says. The choice itself already holds for this run.
+class _ScreenMemorySwitch extends StatefulWidget {
+  const _ScreenMemorySwitch(this.owner);
+
+  final CompanionMemoryOwner owner;
+
+  @override
+  State<_ScreenMemorySwitch> createState() => _ScreenMemorySwitchState();
+}
+
+class _ScreenMemorySwitchState extends State<_ScreenMemorySwitch> {
+  bool _notSaved = false;
+  int _attempt = 0;
+
+  Future<void> _change(bool on) async {
+    final attempt = ++_attempt;
+    var saved = true;
+    try {
+      await widget.owner.setScreenMemoryEnabled(on);
+    } on Object {
+      saved = false;
+    }
+    if (mounted && attempt == _attempt) setState(() => _notSaved = !saved);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.owner,
+    builder: (context, _) => SettingsSwitchTile(
+      tinted: false,
+      title: context.l10n.companionScreenMemory,
+      subtitle: _notSaved ? context.l10n.companionScreenMemoryNotSaved : context.l10n.companionScreenMemoryHint,
+      value: widget.owner.screenMemoryEnabled,
+      onChanged: (on) => unawaited(_change(on)),
+    ),
+  );
 }

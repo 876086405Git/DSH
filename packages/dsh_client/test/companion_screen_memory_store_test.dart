@@ -252,6 +252,86 @@ void main() {
     );
   });
 
+  for (final committed in [false, true]) {
+    test('turning off after ${committed ? 'a tool commit' : 'dispatch'} consumes only the served mixed scope', () {
+      final servedRole = character;
+      say('screen:host:served', '今晚一起看完这集了。');
+      say('served-user', '是啊，今晚我们一起看完了这一集。', role: 'user');
+      character = store.ensureCompanionCharacter(sourceKey: 'local:unserved')['id']! as String;
+      say('unserved-user', '我喜欢红茶。', role: 'user');
+      final turn = begin(claim(), role: servedRole);
+      final turnId = turn['id']! as String;
+      String dispatch() {
+        final request = store.reserveAgentMaintenanceRequest(
+          turnId: turnId,
+          provider: 'deepseek',
+          model: 'deepseek-flash',
+          inputTokens: 100,
+          outputTokens: 100,
+        )!;
+        store.markRequestSent(request);
+        return request;
+      }
+
+      var request = dispatch();
+      String? savedCard;
+      if (committed) {
+        // The Worker settles the first physical answer before executing its tool.
+        store.finishRequest(request, terminal: 'complete');
+        final saved = write(turn, 'first-remember', 'remember', {
+          'source': 'served-user',
+          'collection': 'our_story',
+          'kind': 'episode',
+          'text': '今晚我们一起看完了这一集。',
+        });
+        expect(saved.applied, isTrue);
+        savedCard = saved.targetId;
+        request = dispatch();
+      }
+      store.setScreenMemoryEnabled(false);
+      expect(store.isAgentTurnCurrent(turnId), isFalse);
+      expect(
+        write(turn, 'late-remember', 'remember', {
+          'source': 'served-user',
+          'collection': 'our_story',
+          'text': '今晚我们一起看完了这一集。',
+        }).code,
+        'turn_closed',
+      );
+      store.finishRequest(request, terminal: 'cancelled');
+      // Both Worker finally and the adapter close settle this same old turn.
+      store.finishAgentMaintenance(turnId: turnId, complete: false);
+      store.finishAgentMaintenance(turnId: turnId, complete: false);
+      final rows = {for (final row in store.messages()) row['id']! as String: row};
+      expect(rows['screen:host:served']!['extraction_reason'], 'screen_memory_disabled');
+      expect(rows['served-user']!['extraction_state'], 'skipped');
+      expect(rows['served-user']!['extraction_reason'], 'maintenance_incomplete');
+      expect(rows['unserved-user']!['extraction_state'], 'pending');
+      expect(store.cards().map((row) => row['id']), committed ? [savedCard] : isEmpty);
+
+      final unserved = begin(claim(), role: character);
+      expect((unserved['sources'] as List).map((row) => (row as MemoryRow)['id']), ['unserved-user']);
+      expect(
+        write(unserved, 'unserved-remember', 'remember', {
+          'source': 'unserved-user',
+          'text': '喜欢红茶。',
+        }).applied,
+        isTrue,
+      );
+      store.finishAgentMaintenance(turnId: unserved['id']! as String, complete: true);
+      expect(
+        store.nextAgentMaintenance(
+          kind: 'extract',
+          offsetMinutes: 0,
+          estimateTokens: (text) => (text.runes.length / 4).ceil(),
+          forceTail: true,
+        ),
+        isNull,
+      );
+      expect(store.cards().where((row) => row['collection'] == 'our_story'), hasLength(committed ? 1 : 0));
+    });
+  }
+
   test('turning off screen memory leaves a user-only extraction alive', () {
     say('user-only', '我喜欢红茶。', role: 'user');
     final turn = begin(claim(), role: character);

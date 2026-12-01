@@ -53,6 +53,18 @@
 
 沿原“她多主动”的开关、额度、间隔和房间条件，再限回访每滚动 24 小时最多一次。夜深、正聊天、存在审批、已取消或主题不允许时不问。呈现前再核；实际展示才记已问，展示结果不明也不自动重投。沉默不重开，明确另约才有新机会。持久机会与一次短暂展示票分开，不能把整段等待时间当作页面票的有效期。
 
+### 共同片段的可选搭话
+
+已经生效的 `our_story` 和近日日记也可成为一句自然搭话的话题。它们不是用户邀请，不写 `memory_followups`、不调用 `ask_later`、不伪造用户来源。真实应约机会仍优先；没有这类机会才选择最近两个已完成本地日期内的一张当前记忆，交给模型选择一句话或 `silent`。共同片段按来源时刻、日记按原 `local_day` 取窗口；只读当前角色的私有片段与共享日记，主题须为正常，来源／引用、现实范围、状态和有效期都要成立。
+
+搭话沿现有 `initiative.requestSignal` 的静默时段、可展示条件、频率、准备、展示和回执，不抢占正在等待的其他 signal。拟文共用原辅助 worker、`followup` 请求类别及其 2,000 输入／128 输出预留；不会因此生成一项应约待问。材料只有当前记忆正文和时间、人设与当前时刻，模型可保持安静，也不得把看屏观察当成用户偏好、立场或原话。模型质量与实际设备展示分别验收，确定格式不能保证内容自然或语义正确。
+
+展示仍记入同一 `memory_initiative_spends`。记忆 signal 的一次 reservation ID 为 `memory:<摘要>:<现成随机ID>`；摘要是角色加共同片段 card ID／row revision，或角色加日记日期的固定长度 SHA256。查同一摘要的非 `released` 记录与新增 reservation 在现成 `BEGIN IMMEDIATE` 事务内完成。`shown`、`unknown`、冷恢复的 `reserved → unknown` 都阻止同话题自动重投；明确未展示的 `released` 可再申请，但取得新的随机尾，旧回执不能结算新尝试。此处没有新增队列、表、列或 schema 版本，旧 17 版仍把这些记录作为普通 signal 计入预算。
+
+每次异步返回和实际呈现前都复核 card row revision、控制版本、角色与原时间窗口。纠正、来源失效、删除和切换角色会挡住旧句；已经显示的原票只延续其现有短暂展示规则。共同片段的新修订可在原频率限制下重新成为话题；日记对每个角色每个日期只消费一次，之后同一天的日记整理或纠正不再触发第二次主动搭话，普通聊天仍立即读取当前正文。沉默或拟文失败只在这次机会内略过，不消耗展示额度，也不建立永久重放任务。
+
+代码入口为 `nextMemoryInitiative`／`memoryInitiativeCard`、Visit 的 `requestFollowup`、worker 的 `memoryInitiative` 和原 initiative owner。存储与双连接回归见 `packages/dsh_client/test/companion_memory_initiative_store_test.dart`；实际模型请求和展示链回归见 `app/test/companion/companion_memory_worker_test.dart` 与 `companion_agent_visit_test.dart`。
+
 ### C．闲时只整理已有卡
 
 有新增或改动、又有待比较的等义候选才整理。本地只直接合完全相同且条件可核相同的条目；语义近似交给模型，只能保留指定目标已有的原句，不能写第三种改写、标过去、创作日记或推断计划结果。

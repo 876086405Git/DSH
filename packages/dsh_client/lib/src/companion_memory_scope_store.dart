@@ -148,6 +148,114 @@ extension CompanionMemoryScopeStore on CompanionMemoryStore {
     ];
   }
 
+  /// A recent episode or completed-day diary is an optional topic, never an
+  /// ask_later invitation. Like the fixed diary layer, use the last two
+  /// completed local dates. Nothing is queued or consumed by this read.
+  MemoryRow? nextMemoryInitiative({
+    required int nowMs,
+    required int offsetMinutes,
+    required String? characterId,
+    Set<String> excludedKeys = const {},
+  }) {
+    _checkMemoryCharacter(characterId);
+    final local = DateTime.fromMillisecondsSinceEpoch(nowMs + offsetMinutes * 60000, isUtc: true);
+    final today = DateTime.utc(local.year, local.month, local.day);
+    final first = today.subtract(const Duration(days: 2));
+    final cards =
+        _memoryDomainCards(
+          characterId,
+          where:
+              "AND c.status='current' AND t.mode='normal' AND "
+              "((c.collection='our_story' AND c.source_at_ms>=? AND c.source_at_ms<?) OR "
+              "(c.collection='diary' AND c.local_day>=? AND c.local_day<?))",
+          args: [
+            first.millisecondsSinceEpoch - offsetMinutes * 60000,
+            today.millisecondsSinceEpoch - offsetMinutes * 60000,
+            first.toIso8601String().substring(0, 10),
+            today.toIso8601String().substring(0, 10),
+          ],
+          includeEvidence: false,
+        )..sort((a, b) {
+          final time = (b['source_at_ms']! as int).compareTo(a['source_at_ms']! as int);
+          return time != 0 ? time : (a['id']! as String).compareTo(b['id']! as String);
+        });
+    for (final card in cards) {
+      if (!_memoryInitiativeEligible(card, nowMs)) continue;
+      final key = _memoryInitiativeKey(card, characterId);
+      if (excludedKeys.contains(key) || _memoryInitiativeSpent(key)) continue;
+      final sourceDay = card['collection'] == 'diary'
+          ? DateTime.parse('${card['local_day']}T00:00:00Z')
+          : DateTime.fromMillisecondsSinceEpoch((card['source_at_ms']! as int) + offsetMinutes * 60000, isUtc: true);
+      final day = DateTime.utc(sourceDay.year, sourceDay.month, sourceDay.day).millisecondsSinceEpoch;
+      return {
+        'key': key,
+        'card_id': card['id'],
+        'card_rev': card['row_rev'],
+        'character_id': characterId,
+        'control_revision': archive['control_revision'],
+        'opens_at_ms': day + 86400000 - offsetMinutes * 60000,
+        'expires_at_ms': day + 3 * 86400000 - offsetMinutes * 60000,
+      };
+    }
+    return null;
+  }
+
+  /// Read current wording for a captured topic. A shown receipt does not
+  /// invalidate its existing eight-second display; only selection/reservation
+  /// checks consumption. Correction, forgetting and role changes do fence it.
+  MemoryRow? memoryInitiativeCard(MemoryRow captured, {required int nowMs, required String? characterId}) {
+    _checkMemoryCharacter(characterId);
+    if (captured['character_id'] != characterId ||
+        captured['control_revision'] != archive['control_revision'] ||
+        nowMs < (captured['opens_at_ms']! as int) ||
+        nowMs >= (captured['expires_at_ms']! as int)) {
+      return null;
+    }
+    final cards = _memoryDomainCards(
+      characterId,
+      where: "AND c.id=? AND c.row_rev=? AND c.collection IN ('our_story','diary')",
+      args: [captured['card_id'], captured['card_rev']],
+      includeEvidence: false,
+    );
+    if (cards.isEmpty) return null;
+    final card = cards.single;
+    return _memoryInitiativeEligible(card, nowMs) && _memoryInitiativeKey(card, characterId) == captured['key']
+        ? card
+        : null;
+  }
+
+  bool isMemoryInitiativeCurrent(MemoryRow captured, {required int nowMs, required String? characterId}) =>
+      memoryInitiativeCard(captured, nowMs: nowMs, characterId: characterId) != null;
+
+  bool _memoryInitiativeEligible(MemoryRow card, int at) =>
+      card['status'] == 'current' &&
+      card['topic_mode'] == 'normal' &&
+      isMemoryContextEligible(card, nowMs: at) &&
+      _memoryReferencesCurrent(card['id']! as String);
+
+  // The existing spend ID carries a fixed-length, non-text topic identity.
+  // Diary organization may revise the same day repeatedly: one shown day per
+  // recipient stays spent. Stories may supply a new topic after a revision.
+  String _memoryInitiativeKey(MemoryRow card, String? characterId) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            characterId,
+            card['collection'],
+            if (card['collection'] == 'diary') card['local_day'] else ...[card['id'], card['row_rev']],
+          ]),
+        ),
+      )
+      .toString();
+
+  bool _memoryInitiativeSpent(String key) {
+    final prefix = 'memory:$key:';
+    return _db.select(
+      "SELECT 1 FROM memory_initiative_spends WHERE kind='signal' AND state!='released' AND substr(id,1,?)=? LIMIT 1",
+      [prefix.length, prefix],
+    ).isNotEmpty;
+  }
+
   /// A failed candidate is skipped only for the caller's current opportunity;
   /// it is not marked asked and cannot prevent a later eligible candidate.
   MemoryRow? nextAgentFollowup({

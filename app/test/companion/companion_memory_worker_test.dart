@@ -172,6 +172,18 @@ class _Phone {
     return store.nextFollowup(nowMs: now)!;
   }
 
+  MemoryRow sharedTopic() {
+    final character = store.ensureCompanionCharacter(sourceKey: 'local:shared-topic')['id']! as String;
+    final source = store.submitMessage(id: 'shared-topic-source', sessionId: store.lightSessionId,
+      text: '一起看了海边灯塔那一集。', saidAtUtc: now - 86400000, offsetMinutes: 480, characterId: character);
+    final turn = store.beginAgentTurn(messageId: source['id']! as String, expectedSourceRev: 1, shownCardRevisions: const {});
+    final remembered = store.applyAgentMemoryTool(turnId: turn['id']! as String, callId: 'shared-topic',
+      toolName: 'remember', input: {'collection': 'our_story', 'kind': 'episode', 'text': '一起看了海边灯塔那一集。'});
+    expect(remembered.applied, isTrue);
+    store.closeAgentTurn(turn['id']! as String);
+    return store.nextMemoryInitiative(nowMs: now, offsetMinutes: 480, characterId: character)!;
+  }
+
   void pair({bool exact = false}) {
     say('s1', '酸奶我只买原味。');
     if (!exact) say('s2', '我买酸奶一直只选原味。');
@@ -383,6 +395,68 @@ void main() {
     expect(phone.store.followups().single['state'], 'pending');
     expect(phone.store.isFollowupCurrent(capture, nowMs: phone.now), isTrue);
   });
+
+  for (final silent in [false, true]) {
+    test('shared memory wording sends current memory without a user invitation: silent=$silent', () async {
+      final phone = _Phone();
+      final captured = phone.sharedTopic();
+      final worker = phone.withHttp((request) async {
+        final body = jsonDecode(request.body) as Map;
+        expect(body['system'], companionMemoryInitiativePrompt);
+        expect(body['max_tokens'], 128);
+        expect(body.containsKey('tools'), isFalse);
+        final input = jsonDecode(((body['messages']! as List).single as Map)['content']! as String) as Map;
+        expect((input['memory']! as Map)['text'], '一起看了海边灯塔那一集。');
+        expect((input['memory']! as Map)['collection'], 'our_story');
+        expect(input.containsKey('invitation'), isFalse);
+        expect(input.containsKey('message_id'), isFalse);
+        expect(input.containsKey('support'), isFalse);
+        return _reply(silent ? '{"action":"silent","text":""}' : '{"action":"line","text":"那集的灯塔镜头还挺特别的。"}');
+      });
+      expect(await worker.memoryInitiative(captured, persona: '自然简短', offsetMinutes: 480, isCurrent: () => true),
+        silent ? null : '那集的灯塔镜头还挺特别的。');
+      expect(phone.store.followups(), isEmpty);
+      expect(phone.db.select('SELECT * FROM memory_initiative_spends'), isEmpty, reason: 'wording is not presentation');
+      final receipt = phone.store.requests().single;
+      expect(receipt['category'], 'followup');
+      expect(receipt['batch_id'], 'memory:${captured['key']}:${captured['card_rev']}');
+      expect(receipt['state'], 'finished');
+      expect((receipt['raw_usage']! as Map)['final_usage'], _usage);
+    });
+  }
+
+  for (final change in ['correction', 'deletion', 'recipient']) {
+    test('shared memory wording discards a late response after $change', () async {
+      final phone = _Phone();
+      final captured = phone.sharedTopic();
+      final started = Completer<void>();
+      final reply = Completer<http.Response>();
+      var recipientCurrent = true;
+      final worker = phone.withHttp((request) {
+        started.complete();
+        return reply.future;
+      });
+      final wording = worker.memoryInitiative(captured, persona: '自然简短', offsetMinutes: 480,
+        isCurrent: () => recipientCurrent);
+      await started.future;
+      if (change == 'recipient') {
+        recipientCurrent = false;
+      } else {
+        final card = phone.store.cards().single;
+        if (change == 'deletion') {
+          phone.store.deleteCard(id: card['id']! as String, expectedRowRev: card['row_rev']! as int);
+        } else {
+          phone.store.saveManual(CompanionMemory(id: card['id']! as String, text: '一起看的是港口那一集。', kind: 'episode', keywords: const []),
+            expectedRowRev: card['row_rev']! as int, currentValueChange: true, realityKnown: true);
+        }
+      }
+      reply.complete(_reply('{"action":"line","text":"昨天那集的灯塔后来怎么样了？"}'));
+      expect(await wording, isNull);
+      expect(phone.db.select('SELECT * FROM memory_initiative_spends'), isEmpty);
+      expect(phone.store.requests().single['sent_at_ms'], isNotNull);
+      expect((phone.store.requests().single['raw_usage']! as Map)['final_usage'], _usage);
+    });
+  }
 
   test('A2 safe exact local consolidation needs no credentials and an oversized model envelope leaves other cards untouched', () async {
     final exact = _Phone()..pair(exact: true);
@@ -820,7 +894,7 @@ void main() {
       }
       return _reply('Done.');
     });
-    expect(await worker.consolidate(), CompanionMemoryWork.committed);
+    expect(await worker.consolidate(offsetMinutes: 480), CompanionMemoryWork.committed);
     expect(phone.store.cards(), hasLength(1));
     final receipts = phone.store.requests();
     expect(receipts, hasLength(2));
@@ -833,10 +907,10 @@ void main() {
     expect(phone.db.select('SELECT closed FROM memory_agent_turns').single['closed'], 1);
     final card = phone.store.cards().single;
     phone.store.setPinned(id: card['id'] as String, expectedRowRev: card['row_rev'] as int, pinned: true);
-    expect(await worker.consolidate(), CompanionMemoryWork.idle);
+    expect(await worker.consolidate(offsetMinutes: 480), CompanionMemoryWork.idle);
     expect(calls, 2, reason: 'a changed card cannot buy a second daily parent');
     phone.now += 86400001;
-    expect(await worker.consolidate(), CompanionMemoryWork.committed);
+    expect(await worker.consolidate(offsetMinutes: 480), CompanionMemoryWork.committed);
     expect(calls, 3);
   });
 
@@ -857,20 +931,24 @@ void main() {
         }
         return _reply('Done.');
       });
-      expect(await worker.consolidate(), CompanionMemoryWork.committed);
+      expect(await worker.consolidate(offsetMinutes: 480), CompanionMemoryWork.committed);
       expect(phone.store.cards(), hasLength(1));
       expect(calls, 2);
       final unchanged = Map<String, Object?>.from(phone.store.cards().single);
       phone.now += 86400001;
-      expect(await worker.consolidate(), CompanionMemoryWork.idle);
+      expect(await worker.consolidate(offsetMinutes: 480), CompanionMemoryWork.idle);
       expect(calls, 2, reason: 'the date and the prior maintenance write are not new evidence');
       expect(phone.store.cards().single, unchanged);
       expect(phone.db.select('SELECT id FROM memory_agent_maintenance_claims'), hasLength(1));
       phone.say('new-day-source', '今天练了新的一首小曲。');
-      expect(await worker.consolidate(), CompanionMemoryWork.idle, reason: 'the new source day is not complete yet');
+      expect(
+        await worker.consolidate(offsetMinutes: 480),
+        CompanionMemoryWork.idle,
+        reason: 'the new source day is not complete yet',
+      );
       expect(calls, 2);
       phone.now += const Duration(days: 1).inMilliseconds;
-      expect(await worker.consolidate(), CompanionMemoryWork.committed);
+      expect(await worker.consolidate(offsetMinutes: 480), CompanionMemoryWork.committed);
       expect(calls, 3, reason: 'an unprocessed completed day with a real source is a new diary opportunity');
       expect(phone.db.select('SELECT id FROM memory_agent_maintenance_claims'), hasLength(2));
       final receipts = phone.store.requests();

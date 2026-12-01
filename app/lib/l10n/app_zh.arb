@@ -4347,6 +4347,7 @@
   "companionScreenVisionModel": "看图使用的模型",
   "companionScreenMemory": "看屏时的事也记住",
   "companionScreenMemoryHint": "一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记",
+  "companionScreenMemoryNotSaved": "这个选择没能保存，重启后可能会恢复原样",
   "companionScreenVisionChoose": "选择支持图片的模型",
   "companionScreenVisionAvailable": "所选模型能看图；开着本机文字识别时才会发图，图片不会保存",
   "companionScreenVisionChecking": "正在检查所选模型，先只用文字",

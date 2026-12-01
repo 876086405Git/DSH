@@ -13566,6 +13566,12 @@ abstract class L10n {
   /// **'一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记'**
   String get companionScreenMemoryHint;
 
+  /// No description provided for @companionScreenMemoryNotSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个选择没能保存，重启后可能会恢复原样'**
+  String get companionScreenMemoryNotSaved;
+
   /// No description provided for @companionScreenVisionChoose.
   ///
   /// In zh, this message translates to:

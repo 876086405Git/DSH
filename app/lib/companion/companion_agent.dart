@@ -131,6 +131,7 @@ class CompanionAgent extends ChangeNotifier {
   void Function(String)? onScreenUserText;
   void Function(String requestId, int atMs, double? estimatedCny)? onScreenCost;
   void Function()? onScreenRouteChanged;
+  void Function()? onScreenCancelled;
 
   final http.Client Function() _client;
   final String Function() _apiKey;
@@ -758,6 +759,7 @@ class CompanionAgent extends ChangeNotifier {
   /// the original owner; neither a new turn nor a new window inherits it.
   void cancelScreenObservation() {
     _asideGeneration++;
+    onScreenCancelled?.call();
     _asideAbort?.abort();
     final aside = _asideRequest;
     if (aside != null) {

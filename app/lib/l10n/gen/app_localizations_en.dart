@@ -7767,6 +7767,9 @@ class L10nEn extends L10n {
       'What you saw together, what she said and how you answered become shared memories and her diary';
 
   @override
+  String get companionScreenMemoryNotSaved => 'This choice was not saved and may go back after a restart';
+
+  @override
   String get companionScreenVisionChoose => 'Choose a model that accepts images';
 
   @override

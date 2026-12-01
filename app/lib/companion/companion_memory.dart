@@ -81,11 +81,13 @@ class CompanionMemoryOwner extends ChangeNotifier {
 
   bool get screenMemoryEnabled => store.screenMemoryEnabled;
 
+  /// Applies at once; throws when the choice could not be kept for the next
+  /// launch (Android's commit() can report false instead of throwing).
   Future<void> setScreenMemoryEnabled(bool enabled) async {
     store.setScreenMemoryEnabled(enabled);
     changed();
     final preferences = await SharedPreferences.getInstance();
-    await preferences.setBool(_screenMemoryKey, enabled);
+    if (!await preferences.setBool(_screenMemoryKey, enabled)) throw StateError('screen memory choice not saved');
   }
 
   /// The Store owns the one plan. A projection never offers it or notifies
@@ -218,6 +220,16 @@ class CompanionMemoryOwner extends ChangeNotifier {
     required bool Function() isCurrent,
   }) => identical(_room, room) && _roomReady
       ? _worker!.followup(captured, persona: persona, offsetMinutes: offsetMinutes, isCurrent: isCurrent)
+      : Future.value(null);
+
+  Future<String?> memoryInitiative(
+    Object room,
+    MemoryRow captured, {
+    required String persona,
+    required int offsetMinutes,
+    required bool Function() isCurrent,
+  }) => identical(_room, room) && _roomReady
+      ? _worker!.memoryInitiative(captured, persona: persona, offsetMinutes: offsetMinutes, isCurrent: isCurrent)
       : Future.value(null);
 
   Future<CompanionMemoryWork> consolidate(Object room, {int? offsetMinutes}) async {

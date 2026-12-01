@@ -1427,16 +1427,28 @@ class _CompanionAgentVisit {
       followupAttempts.clear();
     }
     MemoryRow? opportunity;
+    var fromMemory = false;
     try {
       opportunity = owner.store.nextAgentFollowup(nowMs: now.wallMs, characterId: role, excludedIds: followupAttempts);
+      if (opportunity == null) {
+        // A real invitation has priority. Ordinary shared memories may supply
+        // an optional topic without ever becoming ask_later invitations.
+        opportunity = owner.store.nextMemoryInitiative(
+          nowMs: now.wallMs, offsetMinutes: now.offsetMinutes, characterId: role, excludedKeys: followupAttempts,
+        );
+        fromMemory = true;
+      }
     } on Object {
       return;
     }
     if (opportunity == null) return;
     final captured = opportunity;
+    final attempt = (fromMemory ? captured['key'] : captured['id'])! as String;
     final visitCurrent = captureCurrent();
     final candidate = CompanionInitiativeSignal(
-      id: 'followup:${captured['id']}:${captured['row_rev']}:${captured['control_revision']}',
+      id: fromMemory
+          ? 'memory:$attempt:${captured['card_rev']}:${captured['control_revision']}'
+          : 'followup:${captured['id']}:${captured['row_rev']}:${captured['control_revision']}',
       contextKey: view.contextKey,
       expiresAtMonoMs: now.monoMs + math.min(120000, (captured['expires_at_ms']! as int) - now.wallMs),
     );
@@ -1447,7 +1459,9 @@ class _CompanionAgentVisit {
         !followupRetired &&
         identical(initiativeUi, target) &&
         candidate.contextKey == target.initiativeView.contextKey &&
-        owner.store.isAgentFollowupCurrent(captured, nowMs: clock().wallMs, characterId: role);
+        (fromMemory
+            ? owner.store.isMemoryInitiativeCurrent(captured, nowMs: clock().wallMs, characterId: role)
+            : owner.store.isAgentFollowupCurrent(captured, nowMs: clock().wallMs, characterId: role));
     String? line;
     String? notificationTicket;
     final notify = switch (target) {
@@ -1455,7 +1469,7 @@ class _CompanionAgentVisit {
       _ => null,
     };
     void recordPresented() {
-      if (role == null) return;
+      if (role == null || fromMemory) return;
       try {
         final shown = owner.store.followups().singleWhere((row) => row['id'] == captured['id']);
         if (shown['state'] != 'asked' || shown['presented_at_ms'] is! int) return;
@@ -1476,16 +1490,18 @@ class _CompanionAgentVisit {
       target.initiativeRoom,
       view,
       candidate,
-      followupId: captured['id']! as String,
+      followupId: fromMemory ? null : captured['id']! as String,
+      memoryCandidate: fromMemory ? captured : null,
       isCurrent: current,
       prepare: () async {
         // A failed preparation is skipped for this opportunity, not marked
         // asked. The next observation may consider another eligible card.
-        followupAttempts.add(captured['id']! as String);
+        followupAttempts.add(attempt);
         await ref.read(companionPersonaProvider.notifier).ready;
         if (!current() || !presentable(target.initiativeView)) return false;
         final persona = ref.read(companionPersonaProvider);
-        line = await owner.followup(
+        final wording = fromMemory ? owner.memoryInitiative : owner.followup;
+        line = await wording(
           this,
           captured,
           persona:
@@ -1509,7 +1525,7 @@ class _CompanionAgentVisit {
       },
       present: (display) {
         if (!current() || line == null || !target.presentFollowup(display, line!)) return false;
-        if (role != null) {
+        if (role != null && !fromMemory) {
           // The initiative owner settles its real shown receipt synchronously
           // after this callback. Record only after that settlement, while the
           // original phone database is still retained.
@@ -1525,7 +1541,7 @@ class _CompanionAgentVisit {
           : (display) async {
               if (!current() || line == null) return false;
               notificationTicket = display.ticket.id;
-              return notify.deliverFollowup(id: 'followup:${captured['id']}', text: line!);
+              return notify.deliverFollowup(id: fromMemory ? 'memory:$attempt' : 'followup:${captured['id']}', text: line!);
             },
       retainDelivery: (future) {
         owner.retainReceipt(

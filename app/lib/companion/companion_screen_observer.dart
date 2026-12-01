@@ -18,6 +18,8 @@ class CompanionScreenObserver {
     agent.onScreenCost = _costCallback;
     _routeCallback = _routeChanged;
     agent.onScreenRouteChanged = _routeCallback;
+    _cancelCallback = _retireSample;
+    agent.onScreenCancelled = _cancelCallback;
     state.addListener(_schedule);
   }
   final CompanionAgent agent;
@@ -28,6 +30,7 @@ class CompanionScreenObserver {
   late final void Function(String) _userCallback;
   late final void Function(String, int, double?) _costCallback;
   late final void Function() _routeCallback;
+  late final void Function() _cancelCallback;
   StreamSubscription<dynamic>? _subscription;
   Timer? _timer;
   bool _active = false;
@@ -103,6 +106,7 @@ class CompanionScreenObserver {
     if (agent.onScreenUserText == _userCallback) agent.onScreenUserText = null;
     if (agent.onScreenCost == _costCallback) agent.onScreenCost = null;
     if (agent.onScreenRouteChanged == _routeCallback) agent.onScreenRouteChanged = null;
+    if (agent.onScreenCancelled == _cancelCallback) agent.onScreenCancelled = null;
     state.dispose();
   }
 
@@ -209,9 +213,14 @@ class CompanionScreenObserver {
     return route;
   }
 
-  void _cancel() {
+  // Agent stop/restart also retires a decoded quip waiting on a native reply.
+  // This callback only drops the sample; it never cancels the Agent again.
+  void _retireSample() {
     _generation++;
     _inFlightSample = null;
+  }
+
+  void _cancel() {
     agent.cancelScreenObservation();
   }
 

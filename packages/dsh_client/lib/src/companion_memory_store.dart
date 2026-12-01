@@ -373,23 +373,35 @@ class CompanionMemoryStore {
     if (screenMemoryEnabled == enabled) return;
     if (!enabled) {
       _transaction(() {
-        for (final claim in _db.select('''
-          SELECT p.id,p.kind FROM memory_agent_maintenance_claims p
-          WHERE p.state='claimed' AND EXISTS(
-            SELECT 1 FROM json_each(p.source_revisions) s JOIN memory_messages m ON m.id=s.key
-            WHERE m.role='assistant' AND substr(m.id,1,7)='screen:'
-          )
-        ''')) {
-          _db.execute("UPDATE memory_agent_maintenance_claims SET state='interrupted' WHERE id=?", [claim['id']]);
-          _db.execute('UPDATE memory_agent_turns SET closed=1 WHERE claim_id=?', [claim['id']]);
-          if (claim['kind'] == 'extract') _dropBatch(claim['id'] as String);
-        }
         _db.execute('''
           UPDATE memory_events SET state='skipped',reason='screen_memory_disabled',batch_id=NULL
           WHERE state='pending' AND message_id IN (
             SELECT id FROM memory_messages WHERE role='assistant' AND substr(id,1,7)='screen:'
           )
         ''');
+        for (final claim in _db.select('''
+          SELECT p.* FROM memory_agent_maintenance_claims p
+          WHERE p.state='claimed' AND EXISTS(
+            SELECT 1 FROM json_each(p.source_revisions) s JOIN memory_messages m ON m.id=s.key
+            WHERE m.role='assistant' AND substr(m.id,1,7)='screen:'
+          )
+        ''')) {
+          if (claim['kind'] == 'extract') {
+            // A mixed scope may already have remembered its user source.
+            // Keep ordinary cancellation's consumption before closing the turn;
+            // a scope never sent or changed must still be available to extract.
+            for (final turn in _db.select('SELECT * FROM memory_agent_turns WHERE claim_id=? AND closed=0', [
+              claim['id'],
+            ])) {
+              if (_agentMaintenanceEffectPossible(turn)) {
+                _skipIncompleteAgentSources(claim, turn['character_id'] as String?);
+              }
+            }
+          }
+          _db.execute("UPDATE memory_agent_maintenance_claims SET state='interrupted' WHERE id=?", [claim['id']]);
+          _db.execute('UPDATE memory_agent_turns SET closed=1 WHERE claim_id=?', [claim['id']]);
+          if (claim['kind'] == 'extract') _dropBatch(claim['id'] as String);
+        }
         _advanceCursor();
       });
     }
@@ -3141,7 +3153,11 @@ class CompanionMemoryStore {
     String? followupId,
     String? noticeEventId,
     String? noticePersonId,
+    MemoryRow? memoryCandidate,
   }) {
+    if (memoryCandidate != null && (kind != 'signal' || followupId != null || noticeEventId != null)) {
+      throw ArgumentError('A memory topic must be its own signal');
+    }
     if (noticeEventId != null) {
       _noticeIdentity(noticeEventId);
       if (noticePersonId != null) _noticeIdentity(noticePersonId);
@@ -3169,6 +3185,15 @@ class CompanionMemoryStore {
       if (noticeEventId != null && !_noticeMaySpeak(eventId: noticeEventId, personId: noticePersonId, nowMs: nowMs)) {
         return null;
       }
+      if (memoryCandidate != null &&
+          (!isMemoryInitiativeCurrent(
+                memoryCandidate,
+                nowMs: nowMs,
+                characterId: memoryCandidate['character_id'] as String?,
+              ) ||
+              _memoryInitiativeSpent(memoryCandidate['key']! as String))) {
+        return null;
+      }
       if (kind == 'followup') {
         if (spent.any((row) => row['kind'] == 'followup')) return null;
         final rows = _db.select('SELECT * FROM memory_followups WHERE id=?', [followupId]);
@@ -3177,7 +3202,10 @@ class CompanionMemoryStore {
         }
         _db.execute("UPDATE memory_followups SET state='reserved' WHERE id=?", [followupId]);
       }
-      final id = _createId();
+      // Released attempts get a fresh suffix. An old render receipt can
+      // never settle a later attempt, while this transaction serializes the
+      // topic check with its ordinary shared presentation reservation.
+      final id = memoryCandidate == null ? _createId() : 'memory:${memoryCandidate['key']}:${_createId()}';
       _db.execute(
         '''
         INSERT INTO memory_initiative_spends(id,opportunity_id,kind,reserved_at_ms,state) VALUES(?,?,?,?,'reserved')

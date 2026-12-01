@@ -7300,6 +7300,9 @@ class L10nZh extends L10n {
   String get companionScreenMemoryHint => '一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记';
 
   @override
+  String get companionScreenMemoryNotSaved => '这个选择没能保存，重启后可能会恢复原样';
+
+  @override
   String get companionScreenVisionChoose => '选择支持图片的模型';
 
   @override

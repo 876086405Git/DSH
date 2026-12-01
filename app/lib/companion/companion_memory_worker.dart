@@ -278,11 +278,60 @@ class CompanionMemoryWorker {
       'now_utc': DateTime.fromMillisecondsSinceEpoch(nowMilliseconds(), isUtc: true).toIso8601String(),
       'offset_minutes': offsetMinutes,
     });
+    return _initiativeLine(
+      system: companionMemoryFollowupPrompt,
+      input: input,
+      batchId: 'followup:${captured['id']}:${captured['row_rev']}',
+      current: current,
+    );
+  }
+
+  /// An optional memory topic carries no invented invitation or user source.
+  Future<String?> memoryInitiative(
+    MemoryRow captured, {
+    required String persona,
+    required int offsetMinutes,
+    required bool Function() isCurrent,
+  }) async {
+    final role = captured['character_id'] as String?;
+    bool current() =>
+        isCurrent() && store.isMemoryInitiativeCurrent(captured, nowMs: nowMilliseconds(), characterId: role);
+    if (busy || !isCurrent()) return null;
+    final card = store.memoryInitiativeCard(captured, nowMs: nowMilliseconds(), characterId: role);
+    if (card == null) return null;
+    return _initiativeLine(
+      system: companionMemoryInitiativePrompt,
+      input: jsonEncode({
+        'memory': {
+          'collection': card['collection'],
+          'text': card['text'],
+          'source_at_utc': DateTime.fromMillisecondsSinceEpoch(
+            card['source_at_ms']! as int,
+            isUtc: true,
+          ).toIso8601String(),
+          if (card['local_day'] != null) 'local_day': card['local_day'],
+        },
+        'persona': persona,
+        'now_utc': DateTime.fromMillisecondsSinceEpoch(nowMilliseconds(), isUtc: true).toIso8601String(),
+        'offset_minutes': offsetMinutes,
+      }),
+      batchId: 'memory:${captured['key']}:${captured['card_rev']}',
+      current: current,
+    );
+  }
+
+  Future<String?> _initiativeLine({
+    required String system,
+    required String input,
+    required String batchId,
+    required bool Function() current,
+  }) async {
+    if (busy || !current()) return null;
     // A small complete input or silence; do not cut an original qualification
     // or persona to make it fit. These are implementation caps, not billing.
     const inputLimit = 2000;
     const outputLimit = 128;
-    if (estimateTokens('$companionMemoryFollowupPrompt\n$input') > inputLimit) {
+    if (estimateTokens('$system\n$input') > inputLimit) {
       return null;
     }
     // Own the lane before asynchronous Host discovery. A second opportunity
@@ -302,14 +351,14 @@ class CompanionMemoryWorker {
         model: route.model,
         inputTokens: inputLimit,
         outputTokens: outputLimit,
-        batchId: 'followup:${captured['id']}:${captured['row_rev']}',
+        batchId: batchId,
       );
       reserved = requestId;
       if (requestId == null) return null;
       final reply = await route.call(
         requestId: requestId,
         category: 'followup',
-        system: companionMemoryFollowupPrompt,
+        system: system,
         input: input,
         maxTokens: outputLimit,
         cancelled: cancelled.future,

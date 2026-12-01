@@ -117,6 +117,7 @@ class _SignalRequest {
     this.present,
     this.hide,
     this.followupId,
+    this.memoryCandidate,
     this.prepare,
     this.cancelPrepare,
     this.deliver,
@@ -131,6 +132,7 @@ class _SignalRequest {
   final bool Function(CompanionInitiativeDisplay) present;
   final void Function(String) hide;
   final String? followupId;
+  final MemoryRow? memoryCandidate;
   final Future<bool> Function()? prepare;
   final void Function()? cancelPrepare;
   final Future<bool> Function(CompanionInitiativeDisplay)? deliver;
@@ -336,6 +338,7 @@ class CompanionInitiative {
     required void Function(String) hide,
     bool nightCareEnabled = false,
     String? followupId,
+    MemoryRow? memoryCandidate,
     Future<bool> Function()? prepare,
     void Function()? cancelPrepare,
     Future<bool> Function(CompanionInitiativeDisplay)? deliver,
@@ -349,7 +352,7 @@ class CompanionInitiative {
         !identical(room, _room) ||
         candidate.contextKey != view.contextKey ||
         _signal?.candidate.id == candidate.id ||
-        (followupId != null && _signal != null)) {
+        ((followupId != null || memoryCandidate != null) && _signal != null)) {
       return false;
     }
     final previous = _signal;
@@ -363,6 +366,7 @@ class CompanionInitiative {
       present,
       hide,
       followupId,
+      memoryCandidate,
       prepare,
       cancelPrepare,
       deliver,
@@ -525,6 +529,7 @@ class CompanionInitiative {
           maxPerDay: controller.pace.maxPerDay,
           gapMs: controller.pace.gapMs,
           followupId: request?.followupId,
+          memoryCandidate: request?.memoryCandidate,
           noticeEventId: request?.noticeEventId,
           noticePersonId: request?.noticePersonId,
         );

@@ -19,6 +19,7 @@ import 'package:dsh_app/companion/companion_moves.dart';
 import 'package:dsh_app/companion/companion_notice_channel.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_public_lookup.dart';
+import 'package:dsh_app/companion/companion_screen_observer.dart';
 import 'package:dsh_app/companion/companion_signal_consent.dart';
 import 'package:dsh_app/companion/companion_signals.dart';
 import 'package:dsh_app/companion/companion_state.dart';
@@ -461,6 +462,62 @@ class _AmbientUi extends _RoomUi implements CompanionAgentAmbientUi {
   void stopSpeech() {}
 }
 
+// A decoded screen reading waits on an actual MethodChannel future. The
+// Agent/Observer/SQLite path is real; pixels, native leases and UI are ports.
+class _ScreenSamplePort {
+  static const phone = MethodChannel('dsh/phone');
+  static const states = MethodChannel('dsh/companion_screen/state');
+  final noted = Completer<void>();
+  final releaseNote = Completer<void>();
+  bool valid = true;
+  bool resident = false;
+  int samples = 0;
+
+  Map<String, Object?> get state => {
+    'enabled': true,
+    'resident_active': resident,
+    'generation': 1,
+    'frequency': 'live',
+    'vision_enabled': false,
+  };
+
+  void install() {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(states, (_) async => null);
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      final args = call.arguments as Map?;
+      if (call.method == 'companionScreenState') {
+        if (args?['op'] == 'resident') resident = args?['active'] == true;
+        if (args?['op'] == 'note' && !noted.isCompleted) {
+          noted.complete();
+          await releaseNote.future;
+        }
+        return {...state, if (args?['op'] == 'permit') 'allowed': true};
+      }
+      if (call.method == 'companionScreenSample') {
+        if (args?['validate'] != null) return {'status': valid ? 'valid' : 'stale'};
+        return {
+          'status': 'observed',
+          'sample_id': 'screen-sample-${++samples}',
+          'text': '正在看第八集。',
+          'package_name': 'test.video',
+          'observed_at_ms': DateTime.now().millisecondsSinceEpoch,
+          'capture_method': 'tree',
+          'busy': false,
+        };
+      }
+      return null;
+    });
+  }
+
+  void close() {
+    if (!releaseNote.isCompleted) releaseNote.complete();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phone, null);
+    messenger.setMockMethodCallHandler(states, null);
+  }
+}
+
 class _NotificationUi extends _RoomUi implements CompanionAgentNotificationUi {
   _NotificationUi(this.agent, this.enabled);
   final CompanionAgent agent;
@@ -759,6 +816,21 @@ Future<_Visit> _shownOffer(List<http.Response> replies) async {
   return visit;
 }
 
+MemoryRow _sharedMemoryTopic(_Visit visit, int at) {
+  visit.attachment.updateCharacter(const CompanionCharacter(name: '伙伴'), const CompanionMoves(),
+    sourceKey: 'local:shared-memory-initiative');
+  final store = visit.memory.store;
+  final source = store.submitMessage(id: 'shared-episode-source', sessionId: store.lightSessionId,
+    text: '一起看了海边灯塔那一集。', saidAtUtc: at - 86400000, offsetMinutes: 0,
+    characterId: visit.attachment.characterId);
+  final turn = store.beginAgentTurn(messageId: source['id']! as String, expectedSourceRev: 1, shownCardRevisions: const {});
+  final remembered = store.applyAgentMemoryTool(turnId: turn['id']! as String, callId: 'shared-episode',
+    toolName: 'remember', input: {'collection': 'our_story', 'kind': 'episode', 'text': '一起看了海边灯塔那一集。'});
+  expect(remembered.applied, isTrue);
+  store.closeAgentTurn(turn['id']! as String);
+  return store.cards().singleWhere((card) => card['id'] == remembered.targetId);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(
@@ -937,6 +1009,106 @@ void main() {
     expect(visit.requests, isEmpty);
     expect(visit.userSource['text'], _raw);
   });
+
+  for (final boundary in ['restart', 'submit preparation', 'host route', 'native stale']) {
+    test('screen observer retires classified quip on $boundary', () async {
+      Map<String, Object?> reading(String text) => {
+        'scene': 'video',
+        'mood': 'calm',
+        'salience': 0.4,
+        'busy': false,
+        'quip': text,
+        'emotion': 'neutral',
+      };
+      const oldQuip = '第八集这句还挺好笑。';
+      const freshQuip = '这一幕接上前面的伏笔了。';
+      final visit = await _Visit.open([
+        _message(words: jsonEncode(reading(oldQuip))),
+        _message(words: boundary == 'submit preparation' ? '我在听。' : jsonEncode(reading(freshQuip))),
+      ]);
+      const character = CompanionCharacter(name: '伙伴');
+      const sourceKey = 'builtin:companion/whale-girl';
+      visit.attachment.updateCharacter(character, const CompanionMoves(), sourceKey: sourceKey);
+      final ambient = _AmbientUi();
+      final resident = visit.agent.retainAlwaysOn(
+        root: Future.value(visit.root),
+        character: character,
+        moves: const CompanionMoves(),
+        sourceKey: sourceKey,
+        ui: ambient,
+        mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+      );
+      final native = _ScreenSamplePort()..install();
+      final observer = CompanionScreenObserver(agent: visit.agent);
+      final clockEntered = Completer<void>();
+      final releaseClock = Completer<void>();
+      Future<void>? input;
+      try {
+        observer.start();
+        await native.noted.future.timeout(const Duration(seconds: 5));
+        expect(visit.requests, hasLength(1));
+        expect(visit.agent.running, isFalse, reason: 'classification is decoded; only native note is held');
+        switch (boundary) {
+          case 'restart':
+            final before = visit.memory.store.lightSessionId;
+            await visit.attachment.restart();
+            expect(visit.memory.store.lightSessionId, isNot(before));
+          case 'submit preparation':
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_reminders, (
+              call,
+            ) async {
+              if (call.method == 'clock') {
+                clockEntered.complete();
+                await releaseClock.future;
+                return {'utcMs': visit.clockAt, 'zoneId': 'Asia/Shanghai', 'offsetSeconds': 28800};
+              }
+              return null;
+            });
+            input = resident.submit('先听我说这一件事。', fromFloat: true);
+            await clockEntered.future.timeout(const Duration(seconds: 5));
+            expect(visit.attachment.preparing, isTrue);
+            expect(visit.agent.running, isFalse);
+          case 'host route':
+            visit.agent.screenRouteChanged();
+          case 'native stale':
+            native.valid = false;
+        }
+        native.releaseNote.complete();
+        // Drain the held native callback and its async continuations. There is
+        // no speech wait or presentation delay in this regression fixture.
+        await Future<void>.delayed(Duration.zero);
+        expect(ambient.presented, isEmpty);
+        expect(visit.memory.store.messages().where((row) => (row['id']! as String).startsWith('screen:')), isEmpty);
+        expect(observer.state.value['enabled'], isTrue);
+        if (boundary == 'submit preparation') {
+          releaseClock.complete();
+          await input;
+          expect(visit.requests, hasLength(2));
+          expect(resident.recentMessages.map((row) => row['text']), ['先听我说这一件事。', '我在听。']);
+        }
+        if (boundary == 'restart') {
+          // The same Observer and timer still work after the real 5-second
+          // live cadence; cancellation must not permanently disable watching.
+          ambient.entered = Completer<void>();
+          await ambient.entered!.future.timeout(const Duration(seconds: 8));
+          await Future<void>.delayed(Duration.zero);
+          expect(visit.requests, hasLength(2));
+          expect(ambient.presented.single.text, freshQuip);
+          expect(resident.recentMessages.single['text'], freshQuip);
+        }
+      } finally {
+        if (!native.releaseNote.isCompleted) native.releaseNote.complete();
+        if (!releaseClock.isCompleted) releaseClock.complete();
+        await input;
+        observer.dispose();
+        await Future<void>.delayed(Duration.zero);
+        native.close();
+        resident.close();
+        await visit.close();
+      }
+      expect(visit.agent.onScreenCancelled, isNull);
+    });
+  }
 
   test('notice visit keeps an unrelated user task ordinary after an actually shown offer', () async {
     final visit = await _shownOffer([_message(words: '可以。')]);
@@ -2708,6 +2880,100 @@ void main() {
       visit.memory.removeListener(ownerChanged);
       await visit.close();
     }
+  });
+
+  for (final silent in [false, true]) {
+    test('public shared memory initiative uses the existing quiet and display ledger: silent=$silent', () async {
+      SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': true});
+      var wall = _now, mono = 0;
+      var configured = false;
+      final room = _FollowupUi();
+      final requests = <Map>[];
+      final transport = CompanionLightMemoryTransport(
+        apiKey: () => configured ? 'controlled-test-key' : '',
+        client: () => MockClient((request) async {
+          requests.add(jsonDecode(request.body) as Map);
+          return _message(words: jsonEncode(silent
+            ? {'action': 'silent', 'text': ''}
+            : {'action': 'line', 'text': '那集灯塔的镜头还挺特别的。'}));
+        }),
+      );
+      final visit = await _Visit.open(const [], roomUi: room,
+        clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: () => transport);
+      _sharedMemoryTopic(visit, wall);
+      visit.memory.changed();
+      await pumpEventQueue();
+      expect(visit.memory.working, isFalse);
+      configured = true;
+      room.visible = true;
+      visit.attachment.observe(room.initiativeView);
+      await pumpEventQueue();
+      expect(requests, isEmpty, reason: 'a memory does not bypass the quiet period');
+      wall += 46000;
+      mono += 46000;
+      visit.attachment.observe(room.initiativeView);
+      await _until(() => requests.length == 1 && !visit.memory.working);
+      await pumpEventQueue();
+      expect(requests.single['system'], companionMemoryInitiativePrompt);
+      final input = jsonDecode(((requests.single['messages']! as List).single as Map)['content']! as String) as Map;
+      expect((input['memory']! as Map)['text'], '一起看了海边灯塔那一集。');
+      expect(input.containsKey('invitation'), isFalse);
+      expect(visit.memory.store.followups(), isEmpty);
+      final spends = visit.database.select('SELECT * FROM memory_initiative_spends');
+      if (silent) {
+        expect(room.lines, isEmpty);
+        expect(spends, isEmpty);
+      } else {
+        expect(room.lines, ['那集灯塔的镜头还挺特别的。']);
+        expect(spends, hasLength(1));
+        expect(spends.single['kind'], 'signal');
+        expect(spends.single['opportunity_id'], isNull);
+        expect(spends.single['state'], 'shown');
+        expect(spends.single['id'], startsWith('memory:'));
+      }
+      visit.attachment.observe(room.initiativeView);
+      await pumpEventQueue();
+      expect(requests, hasLength(1), reason: 'shown is durably consumed; silent is not retried in this opportunity');
+    });
+  }
+
+  test('public shared memory initiative does not present an old sentence after a correction during wording', () async {
+    SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': true});
+    var wall = _now, mono = 0;
+    var configured = false;
+    final room = _FollowupUi();
+    final started = Completer<void>();
+    final reply = Completer<http.Response>();
+    final transport = CompanionLightMemoryTransport(
+      apiKey: () => configured ? 'controlled-test-key' : '',
+      client: () => MockClient((request) {
+        started.complete();
+        return reply.future;
+      }),
+    );
+    final visit = await _Visit.open(const [], roomUi: room,
+      clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: () => transport);
+    final remembered = _sharedMemoryTopic(visit, wall);
+    visit.memory.changed();
+    await pumpEventQueue();
+    configured = true;
+    room.visible = true;
+    visit.attachment.observe(room.initiativeView);
+    wall += 46000;
+    mono += 46000;
+    visit.attachment.observe(room.initiativeView);
+    await started.future.timeout(const Duration(seconds: 5));
+    visit.memory.store.saveManual(CompanionMemory(id: remembered['id']! as String,
+      text: '一起看的是港口那一集。', kind: 'episode', keywords: const []),
+      expectedRowRev: remembered['row_rev']! as int, currentValueChange: true, realityKnown: true);
+    visit.memory.changed();
+    reply.complete(_message(words: '{"action":"line","text":"昨天那集的灯塔后来怎么样了？"}'));
+    await _until(() => !visit.memory.working);
+    await pumpEventQueue();
+    expect(room.lines, isEmpty);
+    expect(visit.database.select('SELECT * FROM memory_initiative_spends'), isEmpty);
+    expect(visit.memory.store.memoryRetrievalCandidates(characterId: visit.attachment.characterId).single['text'],
+      '一起看的是港口那一集。');
   });
 
   test(

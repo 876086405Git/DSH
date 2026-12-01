@@ -2242,6 +2242,7 @@
   "companionScreenVisionModel": "Model for screen images",
   "companionScreenMemory": "Remember what you watch together",
   "companionScreenMemoryHint": "What you saw together, what she said and how you answered become shared memories and her diary",
+  "companionScreenMemoryNotSaved": "This choice was not saved and may go back after a restart",
   "companionScreenVisionChoose": "Choose a model that accepts images",
   "companionScreenVisionAvailable": "The selected model can see images; they're sent only while on-device text recognition is on, and never saved",
   "companionScreenVisionChecking": "Checking the selected model; text only for now",
