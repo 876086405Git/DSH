@@ -217,7 +217,7 @@ void main() {
       () => SearchSessions(sampleSearchSessions(), sampleArchivedSessions()),
     );
 
-    ProviderContainer containerWith(FakeContentSearch? backend) {
+    ProviderContainer containerWith(SessionContentSearch? backend) {
       final container = ProviderContainer(
         overrides: [sessionContentSearchProvider.overrideWithValue(backend), sessionsOverride],
       );
@@ -521,6 +521,92 @@ void main() {
       await tester.pump(Duration.zero); // Riverpod's own refresh tick
     });
 
+    for (final timely in [true, false]) {
+      testWidgets('a slow successful Host keeps its page when the corpus finishes in time: $timely', (tester) async {
+        final hostReady = Completer<void>();
+        final corpusReady = Completer<void>();
+        final carrier = FakePluginCarrier()
+          ..handlers['session/search'] = (_) async {
+            await hostReady.future;
+            return {
+              'items': [
+                {'sessionId': 's1', 'snippet': 'Host'},
+              ],
+            };
+          };
+        final client = DshClient.withCarrier(carrier);
+        addTearDown(client.close);
+        var corpusCalls = 0;
+        final c = containerWith(
+          HostContentSearch(
+            client,
+            fallbackSearch: (_) async {
+              corpusCalls++;
+              await corpusReady.future;
+              return (items: <ContentHit>[(sessionId: 's2', snippet: 'corpus')], hasMore: false);
+            },
+          ),
+        );
+        type(c, '公园');
+        await tester.pump(SessionSearchController.debounce);
+        const remaining = Duration(seconds: 1);
+        await tester.pump(SessionSearchController.timeout - remaining);
+        hostReady.complete();
+        await tester.pump();
+        expect(corpusCalls, 1);
+        if (timely) {
+          corpusReady.complete();
+          await tester.pump();
+        }
+        await tester.pump(remaining);
+        final page = c.read(sessionSearchProvider);
+        expect(page.content, ContentSearchStatus.ready);
+        expect(page.hits.map((h) => h.sessionId), timely ? ['s1', 's2'] : ['s1']);
+        if (!timely) {
+          corpusReady.complete();
+          await tester.pump();
+          expect(c.read(sessionSearchProvider).hits, page.hits);
+        }
+      });
+    }
+
+    for (final end in ['deadline', 'new query', 'dispose']) {
+      testWidgets('a Host answer after $end starts no optional projection reads', (tester) async {
+        final lateHost = Completer<void>();
+        final carrier = FakePluginCarrier()
+          ..handlers['session/search'] = (_) async {
+            await lateHost.future;
+            return {'items': []};
+          };
+        final client = DshClient.withCarrier(carrier);
+        addTearDown(client.close);
+        var corpusCalls = 0;
+        final backend = HostContentSearch(
+          client,
+          fallbackSearch: (_) async {
+            corpusCalls++;
+            return null;
+          },
+        );
+        final c = ProviderContainer(overrides: [sessionContentSearchProvider.overrideWithValue(backend)]);
+        c.listen(sessionSearchProvider, (_, _) {});
+        if (end != 'dispose') addTearDown(c.dispose);
+        type(c, '公园');
+        await tester.pump(SessionSearchController.debounce);
+        switch (end) {
+          case 'deadline':
+            await tester.pump(SessionSearchController.timeout);
+          case 'new query':
+            type(c, '');
+          case 'dispose':
+            c.dispose();
+        }
+        lateHost.complete();
+        await tester.pump();
+        expect(corpusCalls, 0);
+      });
+    }
+
     testWidgets('a Host that never answers times out into a failure', (tester) async {
       final backend = FakeContentSearch()..gate = Completer<void>();
       final c = containerWith(backend);
@@ -580,6 +666,93 @@ void main() {
     expect(searchDateLabel(DateTime(2026, 10, 23, 23, 59), searchNow), '昨天');
     expect(searchDateLabel(DateTime(2026, 10, 3), searchNow), '10月3日');
     expect(searchDateLabel(DateTime(2025, 12, 30), searchNow), '2025/12/30');
+  });
+
+  group('supplementing successful Host search for Han substrings', () {
+    late List<ContentHit> hostHits;
+    late bool hostMore;
+    late int rpcCalls;
+    late int corpusCalls;
+    late FallbackContentSearch corpusSearch;
+    late HostContentSearch search;
+    ContentHit hit(String id) => (sessionId: id, snippet: 'corpus $id');
+
+    setUp(() {
+      hostHits = [(sessionId: 'token', snippet: 'Host snippet')];
+      hostMore = false;
+      rpcCalls = 0;
+      corpusCalls = 0;
+      corpusSearch = (_) async => (items: [hit('token'), hit('substring')], hasMore: false);
+      final carrier = FakePluginCarrier()
+        ..handlers['session/search'] = (_) {
+          rpcCalls++;
+          return {
+            'items': [
+              for (final h in hostHits) {'sessionId': h.sessionId, 'snippet': h.snippet},
+            ],
+            'hasMore': hostMore,
+          };
+        };
+      final client = DshClient.withCarrier(carrier);
+      addTearDown(client.close);
+      search = HostContentSearch(
+        client,
+        fallbackSearch: (query) {
+          corpusCalls++;
+          return corpusSearch(query);
+        },
+      );
+    });
+
+    test('fills an empty page and keeps a partial page’s rank and snippets', () async {
+      hostHits = [];
+      final empty = await search.search('测试');
+      expect(empty.items, [hit('token'), hit('substring')]);
+      hostHits = [(sessionId: 'first', snippet: 'first Host hit'), (sessionId: 'token', snippet: 'Host snippet')];
+      final partial = await search.search('公园');
+      expect(partial.items, [...hostHits, hit('substring')]);
+      expect(partial.hasMore, isFalse);
+    });
+
+    test('mixed queries include supplementary Han; other scripts use only the Host', () async {
+      for (final query in ['hello', 'かな', '한글', '😀', '']) {
+        expect((await search.search(query)).items, hostHits);
+      }
+      expect(corpusCalls, 0);
+      expect((await search.search('x𠀀5')).items, [...hostHits, hit('substring')]);
+    });
+
+    test('a full page or a Host continuation needs no additional search', () async {
+      hostMore = true;
+      expect((await search.search('公园')).hasMore, isTrue);
+      hostMore = false;
+      hostHits = List.generate(20, (i) => hit('h$i'));
+      final page = await search.search('公园');
+      expect(page.items, hostHits);
+      expect(page.hasMore, isFalse);
+      expect(corpusCalls, 0);
+    });
+
+    test('limits distinct sessions and keeps evidence of more matches', () async {
+      final matches = List.generate(20, (i) => hit('c$i'));
+      corpusSearch = (_) async => (items: matches, hasMore: false);
+      final capped = await search.search('公园');
+      expect(capped.items, [...hostHits, ...matches.take(19)]);
+      expect(capped.hasMore, isTrue);
+      hostHits = [matches.first];
+      expect((await search.search('公园')).hasMore, isFalse);
+      corpusSearch = (_) async => (items: matches, hasMore: true);
+      expect((await search.search('公园')).hasMore, isTrue);
+    });
+
+    test('an unavailable corpus keeps the successful page and permits the next Host RPC', () async {
+      corpusSearch = (_) async => throw searchDisabled;
+      expect((await search.search('公园')).items, hostHits);
+      corpusSearch = (_) async => null;
+      expect((await search.search('公园')).items, hostHits);
+      expect(rpcCalls, 2);
+      expect(corpusCalls, 2);
+    });
   });
 
   group('user-message and turn-outline corpus search', () {

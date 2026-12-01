@@ -24,6 +24,9 @@ import 'sessions_state.dart';
 /// One Host content hit: the session and a plain-text excerpt around the match.
 typedef ContentHit = ({String sessionId, String snippet});
 
+typedef _ContentPage = ({List<ContentHit> items, bool hasMore});
+const _contentPageLimit = 20;
+
 /// A half-open UTF-16 range `[start, end)` in the original text.
 typedef MatchRange = ({int start, int end});
 
@@ -508,7 +511,7 @@ bool _isLowSurrogate(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
   String query,
   Iterable<SessionSummary> sessions,
   Map<String, SessionSearchCorpusEntry> corpus, {
-  int limit = 20,
+  int limit = _contentPageLimit,
 }) {
   final rawTerms = [
     for (final term in foldForSearch(query).split(RegExp(r'\s+')))
@@ -681,6 +684,7 @@ class HostContentSearch implements SessionContentSearch {
   final DshClient client;
   final FallbackContentSearch? fallbackSearch;
 
+  static final _han = RegExp(r'\p{Script=Han}', unicode: true);
   static final _unsupported = Expando<bool>('sessionContentSearchUnsupported');
   static final _rpcUnsupported = Expando<bool>('sessionSearchRpcUnsupported');
 
@@ -692,11 +696,14 @@ class HostContentSearch implements SessionContentSearch {
   void markUnsupported() => _unsupported[client] = true;
 
   @override
-  Future<({List<ContentHit> items, bool hasMore})> search(String query) async {
+  Future<({List<ContentHit> items, bool hasMore})> search(String query) => _search(query);
+
+  Future<_ContentPage> _search(String query, {bool Function(_ContentPage)? acceptHostPage}) async {
     final rpcDisabled = _rpcUnsupported[client] == true || !client.supportsEndpoint('session/search');
     if (!rpcDisabled) {
+      final _ContentPage page;
       try {
-        return await client.searchSessionsPage(query);
+        page = await client.searchSessionsPage(query);
       } catch (error) {
         if (!isContentSearchUnsupported(error)) rethrow;
         _rpcUnsupported[client] = true;
@@ -704,6 +711,28 @@ class HostContentSearch implements SessionContentSearch {
         if (fallback != null) return fallback;
         rethrow;
       }
+      final supplement = fallbackSearch;
+      if (supplement == null || page.hasMore || page.items.length >= _contentPageLimit || !_han.hasMatch(query)) {
+        return page;
+      }
+      if (acceptHostPage?.call(page) == false) return page;
+      final _ContentPage? extra;
+      try {
+        extra = await supplement(query);
+      } catch (_) {
+        return page;
+      }
+      if (extra == null) return page;
+      final seen = {for (final hit in page.items) hit.sessionId};
+      final items = [
+        ...page.items,
+        for (final hit in extra.items)
+          if (seen.add(hit.sessionId)) hit,
+      ];
+      return (
+        items: items.take(_contentPageLimit).toList(),
+        hasMore: extra.hasMore || items.length > _contentPageLimit,
+      );
     }
     final fallback = await fallbackSearch?.call(query);
     if (fallback != null) return fallback;
@@ -988,7 +1017,26 @@ class SessionSearchController extends Notifier<SessionSearchState> {
 
   Future<void> _run(SessionContentSearch backend, String query, int generation) async {
     try {
-      final page = await backend.search(query).timeout(timeout);
+      // The same deadline covers both searches. A slow optional supplement may
+      // finish later, but the Host's successful page already belongs to this query.
+      _ContentPage? hostPage;
+      var expired = false;
+      bool acceptHostPage(_ContentPage page) {
+        if (expired || !ref.mounted || generation != _generation) return false;
+        hostPage = page;
+        return true;
+      }
+
+      final search = backend is HostContentSearch
+          ? backend._search(query, acceptHostPage: acceptHostPage)
+          : backend.search(query);
+      final page = await search.timeout(
+        timeout,
+        onTimeout: () {
+          expired = true;
+          return hostPage ?? (throw TimeoutException('Future not completed', timeout));
+        },
+      );
       if (!ref.mounted || generation != _generation) return;
       state = state.copyWith(content: ContentSearchStatus.ready, hits: page.items, hasMore: page.hasMore);
     } catch (error) {
