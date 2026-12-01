@@ -260,7 +260,20 @@ internal class PhoneSkillStore(
         return (listOf(Version(at, old.body, old.script)) + old.versions).take(5)
     }
 
-    private fun occupied(name: String) = load(name)?.body != null || Files.exists(skillDir(name), NOFOLLOW_LINKS)
+    private fun occupied(name: String): Boolean {
+        val old = load(name)
+        if (old?.body != null) return true
+        val dir = skillDir(name)
+        // Reclaim only the exact derived mirror of this confirmed deletion.
+        if (old != null && Files.exists(dir, NOFOLLOW_LINKS)) {
+            val mirror = dir.resolve(".state.json")
+            if (Files.isRegularFile(mirror, NOFOLLOW_LINKS) && children(dir).singleOrNull() == mirror &&
+                fileHash(mirror) == skillFingerprint(stateMirror(old)))
+                Files.delete(mirror)
+            removeEmpty(dir)
+        }
+        return Files.exists(dir, NOFOLLOW_LINKS)
+    }
 
     private fun drafts(): List<PhoneSkillPending> {
         val path = pendingFile
