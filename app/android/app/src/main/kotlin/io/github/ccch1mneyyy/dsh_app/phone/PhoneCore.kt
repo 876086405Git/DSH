@@ -100,15 +100,19 @@ class PhoneCore(
         internal val replayOutcomes: PhoneSkillOutcomes? = null,
         internal val replayDriver: PhoneDriver? = null,
         private val replayApp: PhoneAppIdentity? = null,
+        private val plannedApps: Set<PhoneAppIdentity> = emptySet(),
+        private val backgroundPlanOpen: Boolean = false,
     ) {
         // Only Sessions reads/writes acquisition under its registry lock; never a Core-wide grant.
         internal var borrowedMainForBackgroundOpen = false
         @Volatile internal var backgroundOpenConfirmed = false
         val knownApp: PhoneAppIdentity? get() = (launch?.target as? SystemTarget.Known)?.app?.identity ?: replayApp
+        val knownApps: Set<PhoneAppIdentity> get() = plannedApps + listOfNotNull(knownApp)
+        val borrowsMainForBackgroundOpen: Boolean get() =
+            (name == PhoneToolCatalog.OPEN && args.bool("background") == true) || backgroundPlanOpen
         // A MAIN observation has no trustworthy window UID. BG open only queries the
         // selected package on MAIN before moving it; its actual target is checked by T1a.
-        val unknownApp: Boolean get() = PhoneScreen.MAIN in screens &&
-            !(name == PhoneToolCatalog.OPEN && args.bool("background") == true)
+        val unknownApp: Boolean get() = PhoneScreen.MAIN in screens && !borrowsMainForBackgroundOpen
     }
 
     /** Only a first claimed native Selection reaches this path; public args never construct it. */

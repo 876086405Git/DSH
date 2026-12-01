@@ -56,7 +56,7 @@ class PhoneTaskSessions(
         internal var cleanupRetryTaskId: Long? = null
         // Full requested set while waiting; holders can change before this waiter wakes.
         internal var waitingScreens: List<PhoneScreen> = emptyList()
-        internal var waitingApp: PhoneAppIdentity? = null
+        internal var waitingApps: Set<PhoneAppIdentity> = emptySet()
         internal var waitingUnknownApp = false
         internal var waitingSince: Long? = null
         internal var waitingOwner: PhoneTasks.Owner? = null
@@ -416,13 +416,13 @@ class PhoneTaskSessions(
     private fun blocked(task: Task) = task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested || task.sessionId != null && (task.stopped || task.sessionId in stoppedSessions)
     private fun stopped() = ToolOutput(PhoneTasks.STOPPED_MESSAGE + "。", isError = true)
 
-    private fun appBlockers(task: Task, known: PhoneAppIdentity?, unknown: Boolean): List<Task> =
+    private fun appBlockers(task: Task, known: Set<PhoneAppIdentity>, unknown: Boolean): List<Task> =
         appHolders.filter { holder -> holder !== task && (unknown ||
-            known != null && (holder.holdsUnknownApp || holder.heldApps.any {
-                it.packageName == known.packageName || it.uid == known.uid
+            known.isNotEmpty() && (holder.holdsUnknownApp || holder.heldApps.any { held ->
+                known.any { it.packageName == held.packageName || it.uid == held.uid }
             })) }
 
-    private fun mandatoryBlockers(task: Task, needed: List<PhoneScreen>, known: PhoneAppIdentity?, unknown: Boolean): Set<Task> =
+    private fun mandatoryBlockers(task: Task, needed: List<PhoneScreen>, known: Set<PhoneAppIdentity>, unknown: Boolean): Set<Task> =
         (listOfNotNull(mainHolder?.takeIf { PhoneScreen.MAIN in needed && it !== task }) +
             appBlockers(task, known, unknown)).toSet()
 
@@ -441,7 +441,7 @@ class PhoneTaskSessions(
         while (remaining.isNotEmpty()) {
             val retainedBackground = backgroundHolders.count { it in remaining }
             val removable = remaining.filter { candidate ->
-                mandatoryBlockers(candidate, candidate.waitingScreens, candidate.waitingApp,
+                mandatoryBlockers(candidate, candidate.waitingScreens, candidate.waitingApps,
                     candidate.waitingUnknownApp).none { it in remaining } &&
                     (!needsBackgroundSlot(candidate, candidate.waitingScreens) || limit > 0 && retainedBackground < limit)
             }
@@ -453,7 +453,7 @@ class PhoneTaskSessions(
 
     private fun clearWaiting(task: Task) {
         task.waitingScreens = emptyList()
-        task.waitingApp = null
+        task.waitingApps = emptySet()
         task.waitingUnknownApp = false
         task.waitingSince = null
         task.waitingOwner = null
@@ -461,9 +461,9 @@ class PhoneTaskSessions(
 
     private fun awaitResources(a: Admission, call: PhoneCore.PreparedCall): String? {
         val needed = call.screens
-        val known = call.knownApp
+        val known = call.knownApps
         val unknown = call.unknownApp
-        if (needed.isEmpty() && known == null && !unknown) return null
+        if (needed.isEmpty() && known.isEmpty() && !unknown) return null
         val started = clock()
         val until = started + 30_000
         val task = checkNotNull(a.task)
@@ -472,13 +472,13 @@ class PhoneTaskSessions(
         // without holding either monitor across platform work.
         fun acquire(): String? = synchronized(a) {
             if (remainingMs(a) <= 0) return@synchronized deadlineOutput().text
-            call.borrowedMainForBackgroundOpen = call.name == PhoneToolCatalog.OPEN &&
-                call.args.bool("background") == true && PhoneScreen.MAIN in needed && mainHolder == null
+            call.borrowedMainForBackgroundOpen = call.borrowsMainForBackgroundOpen &&
+                PhoneScreen.MAIN in needed && mainHolder == null
             if (PhoneScreen.MAIN in needed) mainHolder = task
             if (PhoneScreen.BACKGROUND in needed) backgroundHolders += task
-            if (known != null) task.heldApps += known
+            task.heldApps += known
             if (unknown) task.holdsUnknownApp = true
-            if (known != null || unknown) appHolders += task
+            if (known.isNotEmpty() || unknown) appHolders += task
             task.resourcesReleased = false
             task.resourceTaskId = call.owner.taskId
             null
@@ -486,15 +486,15 @@ class PhoneTaskSessions(
         synchronized(lock) {
             if (remainingMs(a) <= 0) return deadlineOutput().text
             if (!current()) return PhoneTasks.STOPPED_MESSAGE
-            if (known != null && known !in task.heldApps && task.heldApps.size >= MAX_APPS_PER_SCOPE)
-                return "本任务已保留 16 个应用身份，请结束并清理本任务后再打开其他应用。" // l10n:keep agent resource result
+            if ((task.heldApps + known).size > MAX_APPS_PER_SCOPE)
+                return "本任务最多可保留 16 个应用身份，请结束并清理本任务后再打开其他应用。" // l10n:keep agent resource result
             val limit = backgroundCapacity()
             if (needsBackgroundSlot(task, needed) && limit == 0) return BACKGROUND_UNAVAILABLE
             if (mandatoryBlockers(task, needed, known, unknown).isEmpty() &&
                 (!needsBackgroundSlot(task, needed) || backgroundHolders.size < limit)) return acquire()
             // Whole request, not the first blocker: another holder can appear before wakeup.
             task.waitingScreens = needed
-            task.waitingApp = known
+            task.waitingApps = known
             task.waitingUnknownApp = unknown
             task.waitingSince = started
             task.waitingOwner = call.owner
@@ -701,9 +701,10 @@ class PhoneTaskSessions(
         val state = task.retired ?: task.tasks.snapshot()
         val at = clock()
         val extra = synchronized(lock) {
-            val waitingApp = if (task.waitingSince == null || appBlockers(task, task.waitingApp, task.waitingUnknownApp).isEmpty()) null
+            val waitingApp = if (task.waitingSince == null || appBlockers(task, task.waitingApps, task.waitingUnknownApp).isEmpty()) null
                 else if (task.waitingUnknownApp) mapOf("kind" to "unknown")
-                else mapOf("kind" to "known", "packageName" to checkNotNull(task.waitingApp).packageName)
+                else task.waitingApps.firstOrNull { appBlockers(task, setOf(it), false).isNotEmpty() }
+                    ?.let { mapOf("kind" to "known", "packageName" to it.packageName) }
             mapOf("sessionId" to task.sessionId, "runId" to task.runId,
             "identity" to if (task.sessionId == null) "legacy" else "session",
             "backgroundSlot" to (task in backgroundHolders),
