@@ -6,23 +6,23 @@
 
 最新共存版 APK 在 Releases 里，不用自己构建：
 
-**[⬇️ DSH Go 共存版 v1.5.0 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)**
+**[⬇️ DSH Go 共存版 v1.6.1 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.6.1)**
 
 ```
-文件：dsh-go-1.5.0-coexist-arm64.apk
-大小：686.4 MB（719,768,801 字节）
-SHA-256：a668d946923793187c03b43e6648a0a4b9e4cda64cb9fb57d5dcc5f122a77f6c
+文件：dsh-go-1.6.1-coexist-arm64.apk
+大小：689.5 MB（722,969,220 字节）
+SHA-256：7a5c26b9f31ffe5a2f9209684b10ad1571e402f64716f020f5717ecc74c4e0dc
 ```
 
 国内直连慢或超时的话，在下载地址前加 `https://gh-proxy.com/`：
 
 ```
-https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v1.5.0/dsh-go-1.5.0-coexist-arm64.apk
+https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v1.6.1/dsh-go-1.6.1-coexist-arm64.apk
 ```
 
-旧版本兜底：[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）、[coexist-v1.1.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.1.0)（1.1.0）。
+旧版本兜底：[coexist-v1.5.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)（1.5.0）、[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）、[coexist-v1.1.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.1.0)（1.1.0）。
 
-> Release 标签用 `coexist-` 前缀（`coexist-v1.5.0`），和本仓库插件的 `v1.5.0` 区分开。
+> Release 标签用 `coexist-` 前缀（`coexist-v1.6.1`），和本仓库插件的 `v1.6.1` 区分开。
 
 ---
 > **和本仓库 `main` 分支的关系**：`main` 是「DSH 插件集合」（`plugins/` 下三个独立 DSH 桌面插件），和这个分支**内容零重叠、互不影响**。这个分支是完整的 Android 应用源码，不含任何插件代码。
@@ -124,9 +124,9 @@ flutter pub get
 flutter build apk --release \
   --flavor arm64 \
   --target-platform android-arm64 \
-  --build-name 1.5.0 \
+  --build-name 1.6.1 \
   --build-number <构建号> \
-  --dart-define=DSH_APP_VERSION=1.5.0+<构建号> \
+  --dart-define=DSH_APP_VERSION=1.6.1+<构建号> \
   --dart-define=DSH_COEXIST_BUILD=true
 ```
 
@@ -192,12 +192,12 @@ flutter build apk --release \
 
 | 项 | 值 |
 |---|---|
-| 官方基线 | `v1.5.0`（`f1e83213f`）；本分支基于它合并，当前 HEAD 见下表 |
+| 官方基线 | `v1.6.1`（`f990e0694`）；本分支基于它合并，当前 HEAD 见下表 |
 | 本分支 HEAD | 见 `git log -1`（随文档一起提交，不写死 SHA） |
-| versionName / versionCode | `1.5.0` / `11302101` |
-| APK 体积 / SHA-256 | 686.4 MB（719,768,801 字节）/ `a668d946923793187c03b43e6648a0a4b9e4cda64cb9fb57d5dcc5f122a77f6c` |
+| versionName / versionCode | `1.6.1` / `12011203` |
+| APK 体积 / SHA-256 | 689.5 MB（722,969,220 字节）/ `7a5c26b9f31ffe5a2f9209684b10ad1571e402f64716f020f5717ecc74c4e0dc` |
 | 备份分支 | `backup/coexist-v1.3.0-1126-0157`（1.3.0 状态，回滚用） |
-| 真机验证 | Redmi 25053RT47C（Android 17 / arm64-v8a）：1.5.0 已安装并实际使用，正常（2026-11-30） |
+| 真机验证 | Redmi 25053RT47C（Android 17 / arm64-v8a）：1.6.1 已安装、启动与引擎正常（2026-12-01）；提示词增强改写与语音识别未手动验 |
 | v1.4.0 升级中的修复 | 官方 v1.4.0 给 `_apply` 加了 `input.text != _draftText` 守卫，移植的内置模型分支漏写 `_draftText`，转写结果会丢失；已补（见提交 `fix(voice)`） |
 
 ---
