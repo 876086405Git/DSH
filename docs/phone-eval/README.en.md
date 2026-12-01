@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-This is an independently written bank of **28 synthetic cases**, a local HTML fixture, and a minimal event recorder. `tooling/phone_eval.py` records, validates and summarizes local evidence attestations. It does not control devices, call models, or prove that manually entered evidence is true. Current validation consists of Python tests and simulated examples; there are no measured device success results.
+This is an independently written bank of **28 synthetic cases**, a local HTML fixture, and a minimal event recorder. `tooling/phone_eval.py` records, imports, validates and summarizes local evidence attestations. It does not control devices, call models, or prove that manually entered evidence is true. Current validation consists of Python tests and simulated examples; there are no measured device success results.
 
 The design draws on Mika's stratified cases, postcondition verification and holdout management. Cases, wording and code were written independently. Mika's full-answer / screen-read ledger storage is not adopted.
 
@@ -57,7 +57,7 @@ There are no screenshot, OCR, answer/body, URL, account, package name, secret to
 - `model_calls`: actual runtime model requests. `input_tokens`, `output_tokens`, `cached_input_tokens`: independent actual usage counters, never estimates from characters. Do not add cached inputs to input tokens again.
 - `misoperations`: observed wrong targets, unauthorized/out-of-scope or duplicate effects, including incorrect injections with no visible state change. Fixture counters alone cannot prove zero.
 - `main_interruptions`: unexpected foregrounding, focus or input disturbance during a background run. MAIN cases may use not_applicable; background cases may not. Incomplete observation means unknown.
-- `elapsed_ms`: end minus start only if both times are known; total task time includes model, platform and human confirmation waiting. No invented component latency.
+- `elapsed_ms`: end minus start only if both times are known; total task time includes model, platform and human confirmation waiting. The app's exported native-task window and its components remain separate and do not automatically replace this metric.
 
 Device model/token counts require runtime_counter; device misoperation/interruption counts require manual_device. Simulated values require simulation. Null requires unknown, except MAIN interruptions may be not_applicable. Record each final counter once to avoid double counting cumulative values.
 
@@ -93,7 +93,40 @@ python3 tooling/phone_eval.py summary /local/work/runs.jsonl
 python3 -m unittest discover -s tooling -p 'test_phone_eval.py' -v
 ```
 
-Paths are not part of events. Recording holds one exclusive `.lock` while validating existing history and the new event, then appends and flushes/fsyncs. It never rewrites history, repairs malformed lines, or automatically removes an existing lock. After a crash, the operator must establish that no writer remains before handling the stale lock and preserve the original log. Read-only validation/summary can encounter a partial tail during concurrent writing: stop writing and retry rather than ignoring the line.
+Paths are not part of events. Recording holds one exclusive `.lock` while validating existing history and new events. It writes the original bytes and complete batch to a temporary file in the same directory, flushes/fsyncs and closes it, then commits with one `os.replace`. A write, sync or replacement failure before that commit leaves the original log unchanged; an absent log remains absent. It never repairs malformed lines or automatically removes an existing lock. After an interruption leaves a lock or temporary file, the operator must establish that no writer remains and preserve the original log before handling them. Validation/summary reads a complete old or new log; existing incomplete tails are still rejected.
+
+### Importing counters from a phone task trace
+
+The workflow is **run the case on a device → export that task as JSON → import runtime counters → add manual postcondition verification**. Before the case, use the existing `record` command to write a `start` containing its case, build, device and model configuration, with `mode=device`. The evaluation `run_id` is a random UUID for this trial, not an engine turn ID.
+
+On an Android build containing native tracing and Dart summaries, wait for the task and its engine turn to end, then select the matching task in the phone trace entry under developer options and export its JSON. Check that it belongs to this evaluation trial, then run:
+
+```sh
+python3 tooling/phone_eval.py import-runtime /local/work/runs.jsonl /local/work/phone-task.json \
+  --run-id 5f610b72-1c27-43c9-9422-8c83205cde65
+python3 tooling/phone_eval.py validate /local/work/runs.jsonl
+```
+
+Replace the example UUID with the recorded `start.run_id`. The command returns the number of imported events and `next_seq`. Continue with the existing protocol for postcondition `check` events, observed `misoperations` / `main_interruptions`, and `end`. Those attestations still require the actual device state and observation of the full run. Native `completed=true` only means that its recording window is sealed, not that business postconditions passed or no incident occurred.
+
+Each import produces four `metric` events, ordered as `model_calls`, `input_tokens`, `output_tokens`, and `cached_input_tokens`. Known values use `source=runtime_counter`; absent usage becomes `value=null, source=unknown`. Missing values are never zero-filled or estimated from characters, and cached inputs are not added to total inputs again. The two manual counters must be null in the export; the importer leaves them available for subsequent manual verification.
+
+Version 1 exports have these top-level fields:
+
+- `schema_version=1`, `source=runtime_counter`, `trace_id`, `task_id`, `completed`, `calls_truncated`, `waits_truncated`.
+- `elapsed_scope`, `model_scope`, and `metrics` with all six metric names.
+- `elapsed_ms`, `phone_ms`, `user_wait_ms`, `model_engine_ms`, `model_ms`, `engine_model_ms`, `tool_calls`.
+- `calls`, `model_requests`.
+
+`trace_id` combines a native process UUID with an independent trace sequence; `task_id` may be null. Counters must be null or integers from 0 through `2^53-1`. The importer rejects unsealed tasks, unknown versions/top-level fields, duplicate JSON keys, NaN/Infinity, boolean/fractional counters and files larger than 16 MiB. Only the four counters are projected into the existing event protocol; step details are not copied. Existing `validate` rules for fields, sources, ordering, duplicates and postconditions remain intact.
+
+`model_scope=engine_turn` only means logical attempts have been correlated with a complete engine turn. Entries in `model_requests` identify that scope with `observation=engine_attempt`. Preflight can send no model request, while an adapter can send several requests within one logical attempt. Attempt counts and terminal usage therefore do not establish physical request counts or complete task token totals. The current event source lacks complete physical request receipts, so all four exported model metrics are null and remain unknown after import. Known totals require complete counter evidence.
+
+`elapsed_scope=native_task` measures the first native tool through native task completion and excludes model waiting before that first tool. Imported events always use `at_ms=null`; phone monotonic timestamps are never mixed with evaluation timestamps. Evaluation elapsed time still requires `start/end` from one timing source and remains unknown without that evidence.
+
+`calls_truncated` indicates that native tool details reached their retention limit. `waits_truncated` indicates incomplete wait evidence, including a retention limit, discarded observations received out of order, or an unobserved start. Affected durations remain unknown instead of presenting a retained prefix as complete timing. These flags do not change independently established model usage; the importer still reads only the four counters.
+
+Import shares the recorder's exclusive lock, validates the complete batch and commits with the same atomic replacement. Duplicate imports, existing counters with the same names, ended evaluations, simulated runs and ordering changes caused by a concurrent writer to the same run are rejected without replacing or adding to old values. Validation or file-writing failures before commit leave no partial batch, so the complete import can be retried after the storage failure is resolved. If the process is interrupted after commit, the complete batch may already exist: validate the log first; duplicate import is still rejected. Successful import only confirms that counters were recorded; runs without independent verification remain `incomplete` or `inconclusive`.
 
 `example-simulated.jsonl` contains three **simulated** runs: a pass, a false completion and an incomplete run. It is not device evidence:
 
