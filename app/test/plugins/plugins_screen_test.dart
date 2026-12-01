@@ -67,6 +67,116 @@ void main() {
     }
   });
 
+  testWidgets('all build packages and the permission warning can be read on a short screen', (tester) async {
+    const request = PluginInstallRequest(name: 'offline-only', spec: '/imports/package.tgz', localArchive: true);
+    final builds = [for (var i = 1; i <= 8; i++) 'native-dependency-$i'];
+    carrier.handlers['pluginManager/listBundles'] = (_) => [];
+    carrier.handlers['pluginManager/installBundle'] = (args) => (args['options']! as Map).containsKey('approvedBuilds')
+        ? installResult(target: request.name)
+        : installResult(target: request.name, application: 'failed', kind: 'build-blocked', pendingBuilds: builds);
+
+    await pumpScreen(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(PluginsScreen)));
+    await container.read(pluginInstallsProvider.notifier).install(request);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('允许构建脚本并重试'));
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(1440, 720); // 720 × 360 logical, still at 2×.
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final body = find.descendant(of: find.byType(AlertDialog), matching: find.byType(SingleChildScrollView));
+    await tester.drag(body, const Offset(0, -420));
+    await tester.pumpAndSettle();
+    expect(find.text('• ${builds.last}').hitTestable(), findsOneWidget);
+    expect(find.textContaining('只在你信任这个插件时允许').hitTestable(), findsOneWidget);
+    expect(carrier.argsOf('pluginManager/installBundle'), hasLength(1));
+
+    await tester.tap(find.widgetWithText(FilledButton, '允许并重试').hitTestable());
+    await tester.pumpAndSettle();
+    final calls = carrier.argsOf('pluginManager/installBundle');
+    expect(calls, hasLength(2));
+    expect((calls.last['options']! as Map)['approvedBuilds'], builds);
+  });
+
+  for (final scenario in ['confirm', 'replace archive', 'switch host']) {
+    testWidgets('a blocked local import can be approved from Installed: $scenario', (tester) async {
+      const name = 'offline-only';
+      const first = PluginInstallRequest(name: name, spec: '/imports/first/package.tgz', localArchive: true);
+      const second = PluginInstallRequest(name: name, spec: '/imports/second/package.tgz', localArchive: true);
+      const pending = 'offline-only@file:imports/first/package.tgz';
+      var installed = false;
+      carrier.handlers['pluginManager/listBundles'] = (_) => [if (installed) bundleJson(name)];
+      carrier.handlers['pluginManager/installBundle'] = (args) {
+        if ((args['options']! as Map).containsKey('approvedBuilds')) {
+          installed = true;
+          return installResult(target: name);
+        }
+        return installResult(
+          target: name,
+          application: 'failed',
+          kind: 'build-blocked',
+          pendingBuilds: [args['spec'] == first.spec ? pending : 'offline-only@file:imports/second/package.tgz'],
+        );
+      };
+      await pumpScreen(tester);
+      final container = ProviderScope.containerOf(tester.element(find.byType(PluginsScreen)));
+      final queue = container.read(pluginInstallsProvider.notifier);
+      final job = await queue.install(first);
+      expect(job.failure?.canApproveBuilds, isTrue);
+      await tester.pumpAndSettle();
+
+      final retry = find.text('允许构建脚本并重试');
+      expect(retry, findsOneWidget);
+      if (scenario == 'confirm') {
+        carrier.handlers['pluginManager/listBundles'] = (_) => throw const DshRemoteException('OFFLINE', 'offline');
+        await expectLater(
+          container.read(installedPluginsProvider.notifier).refresh(),
+          throwsA(isA<DshRemoteException>()),
+        );
+        await tester.pumpAndSettle();
+        expect(container.read(pluginListViewProvider).readOnly, isTrue);
+        expect(retry, findsNothing);
+        carrier.handlers['pluginManager/listBundles'] = (_) => [if (installed) bundleJson(name)];
+        await container.read(installedPluginsProvider.notifier).refresh();
+        await tester.pumpAndSettle();
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(find.text('• $pending'), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, '取消'));
+        await tester.pumpAndSettle();
+        expect(carrier.argsOf('pluginManager/installBundle'), hasLength(1));
+      }
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.text('• $pending'), findsOneWidget);
+      if (scenario == 'replace archive') {
+        await queue.install(second);
+        await tester.pumpAndSettle();
+      } else if (scenario == 'switch host') {
+        container.read(activeHostProvider.notifier).select(HostRef.ssh('other'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.widgetWithText(FilledButton, '允许并重试'));
+      await tester.pumpAndSettle();
+
+      final calls = carrier.argsOf('pluginManager/installBundle');
+      final approved = calls.where((args) => (args['options']! as Map).containsKey('approvedBuilds'));
+      if (scenario == 'confirm') {
+        expect(approved.single['spec'], first.spec);
+        expect((approved.single['options']! as Map)['approvedBuilds'], [pending]);
+        expect(find.widgetWithText(BundleTile, name), findsOneWidget);
+        expect(retry, findsNothing);
+      } else {
+        expect(approved, isEmpty);
+        if (scenario == 'replace archive') {
+          expect(calls.map((args) => args['spec']), [first.spec, second.spec]);
+          expect(container.read(pluginInstallsProvider)[name]!.request.spec, second.spec);
+        }
+      }
+    });
+  }
+
   Finder card(String title) => find.widgetWithText(MarketCard, title);
 
   Finder cardButton(String title) => find.descendant(of: card(title), matching: find.byType(PluginInstallButton));
