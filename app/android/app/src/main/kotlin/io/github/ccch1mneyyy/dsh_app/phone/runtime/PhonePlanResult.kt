@@ -19,18 +19,21 @@ data class PlanStepResult(
     /** The input parameter name, never the input text. */
     val textParameter: String? = null,
     val resolveMs: Long = 0,
-    val actMs: Long = 0,
-    val waitMs: Long = 0,
+    val actMs: Long? = 0,
+    val waitMs: Long? = 0,
     val waitedFor: WaitedFor = WaitedFor.NONE,
     val skipped: Boolean = false,
     /** Collection output only; ordinary action messages must not copy input text here. */
     val output: String? = null,
+    /** False only for a dispatched call whose completion receipt was interrupted or lost. */
+    val completed: Boolean = true,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),
         "resolve_ms" to resolveMs, "act_ms" to actMs, "wait_ms" to waitMs, "waited_for" to waitedFor.wire,
         "skipped" to skipped,
     ).apply {
+        if (!completed) put("completed", false)
         if (textParameter != null) put("text_parameter", textParameter)
         if (output != null) put("output", output)
     }

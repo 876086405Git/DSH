@@ -1,0 +1,264 @@
+package io.github.ccch1mneyyy.dsh_app.phone.runtime
+
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.ElementKind
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
+
+/** Sequential execution only; physical actions and their authorization stay in the host. */
+internal class PhoneInterpreter(
+    private val host: RuntimeHost,
+    private val progress: (RuntimeProgress) -> Unit = {},
+) {
+    fun run(plan: PhonePlan, remainingMs: () -> Long, legacy: Boolean = false): PhonePlanResult {
+        var frame: RuntimeFrame? = null
+        var frameCurrent = false
+        var currentStep = 1
+        val results = mutableListOf<PlanStepResult>()
+        var message: String? = null
+        fun checkpoint() = progress(RuntimeProgress(currentStep, frame?.snapshot?.text, results.toList()))
+        fun finish(outcome: PlanOutcome, at: Int?, candidates: List<PlanCandidate> = emptyList(),
+                   reason: String? = message): PhonePlanResult {
+            checkpoint()
+            return PhonePlanResult(outcome, at, candidates, frame?.snapshot?.text, results.toList(), reason)
+        }
+        fun check() = host.check() ?: if (remainingMs() <= 0) RuntimeStop(PlanOutcome.TIMEOUT) else null
+
+        checkpoint()
+        // Bind before dispatch changes the latest screen. Failed bindings stop only at their own step.
+        val prepared = try {
+            plan.steps.map { step ->
+                val start = host.nowMs()
+                Prepared(if (legacy) Bound.Value(step) else bindStep(step), host.nowMs() - start)
+            }
+        } catch (error: InterruptedException) {
+            if (legacy) throw error
+            Thread.currentThread().interrupt()
+            return finish(if (remainingMs() <= 0) PlanOutcome.TIMEOUT else PlanOutcome.STOPPED, 1, reason = null)
+        } catch (error: Exception) {
+            if (legacy) throw error
+            return finish(PlanOutcome.STOPPED, 1, reason = failureMessage(error))
+        }
+        for ((index, item) in prepared.withIndex()) {
+            val number = index + 1
+            currentStep = number
+            checkpoint()
+            val original = plan.steps[index]
+            try {
+                check()?.let { return finish(it.outcome, number, reason = it.message) }
+                val started = host.nowMs()
+                var resolved: PlanSelector.Literal? = null
+                fun record(resolveMs: Long, dispatch: RuntimeDispatch? = null, elapsed: Long = 0,
+                           skipped: Boolean = false) {
+                    val waitMs = dispatch?.waitMs ?: 0
+                    if (results.lastOrNull()?.let { it.step == number && !it.completed } == true) results.removeAt(results.lastIndex)
+                    results += PlanStepResult(number, original.action.name, resolved,
+                        if (original.action is PlanAction.Type) "text_$number" else null,
+                        resolveMs, if (original.action is PlanAction.Wait || original.action is PlanAction.Read) 0 else (elapsed - waitMs).coerceAtLeast(0),
+                        waitMs, dispatch?.waitedFor ?: WaitedFor.NONE, skipped, dispatch?.output)
+                    checkpoint()
+                }
+                val step = when (val bound = item.bound) {
+                    is Bound.Value -> bound.value
+                    is Bound.Failed -> {
+                        val skip = original.optional && bound.target && bound.outcome == PlanOutcome.NOT_FOUND
+                        if (!skip && frame == null) {
+                            val read = host.observe()
+                            frame = read.frame ?: frame
+                            frameCurrent = read.frame != null
+                            if (read.outcome != PlanOutcome.DONE) {
+                                record(item.bindMs + host.nowMs() - started)
+                                return finish(read.outcome, number, read.candidates, read.message)
+                            }
+                        }
+                        record(item.bindMs + host.nowMs() - started, skipped = skip)
+                        if (skip) continue
+                        return finish(bound.outcome, number, bound.candidates)
+                    }
+                }
+                var action = step.action
+                val condition = when (action) {
+                    is PlanAction.Wait -> if (step.expect == null) action.until else PlanCondition.AllOf(listOf(action.until, step.expect))
+                    else -> step.expect
+                }
+                val selector = selector(action)
+                val needsFrame = selector != null || action is PlanAction.Type || action is PlanAction.Scroll ||
+                    action is PlanAction.Wait || action is PlanAction.Read || condition?.needsBaseline() == true
+                if (!legacy && (action is PlanAction.Wait || action is PlanAction.Read || !frameCurrent && needsFrame)) {
+                    val read = host.observe()
+                    frame = read.frame ?: frame
+                    frameCurrent = read.frame != null
+                    if (read.outcome != PlanOutcome.DONE) {
+                        record(item.bindMs + host.nowMs() - started)
+                        return finish(read.outcome, number, read.candidates, read.message)
+                    }
+                    if (!frameCurrent) {
+                        record(item.bindMs + host.nowMs() - started)
+                        return finish(PlanOutcome.STOPPED, number)
+                    }
+                }
+                var target: ScreenElement? = null
+                if (!legacy && selector != null) {
+                    when (val found = PhoneSelector.resolve(selector, frame!!.formatted)) {
+                        is SelectorResolution.Found -> { target = found.element; resolved = found.resolved }
+                        SelectorResolution.NotFound -> {
+                            record(item.bindMs + host.nowMs() - started, skipped = step.optional)
+                            if (step.optional) continue
+                            return finish(PlanOutcome.NOT_FOUND, number)
+                        }
+                        is SelectorResolution.Ambiguous -> {
+                            record(item.bindMs + host.nowMs() - started)
+                            return finish(PlanOutcome.AMBIGUOUS, number, found.candidates)
+                        }
+                    }
+                }
+                if (!legacy && action is PlanAction.Type && selector == null) {
+                    val current = frame!!
+                    val focused = current.formatted.elements.filter { it.kind == ElementKind.INPUT && it.focused }
+                    when (focused.size) {
+                        0 -> {
+                            record(item.bindMs + host.nowMs() - started, skipped = step.optional)
+                            if (step.optional) continue
+                            return finish(PlanOutcome.NOT_FOUND, number)
+                        }
+                        1 -> {
+                            val focus = focused.single()
+                            val found = PhoneSelector.resolve(PlanSelector.Id(current.snapshot.id, focus.id),
+                                current.formatted, current.snapshot.id) as SelectorResolution.Found
+                            target = focus
+                            resolved = found.resolved
+                            action = action.copy(on = resolved)
+                        }
+                        else -> {
+                            record(item.bindMs + host.nowMs() - started)
+                            return finish(PlanOutcome.AMBIGUOUS, number,
+                                focused.map { PlanCandidate(it.id, it.label, "input", "window=w${it.windowId}") })
+                        }
+                    }
+                }
+                val before = frame.takeIf { frameCurrent }
+                val wait = RuntimeWait(remainingMs, step.timeoutMs,
+                    condition?.let { expected -> { current: RuntimeFrame -> RuntimeConditions.check(expected, current, before) } })
+                val resolveMs = item.bindMs + host.nowMs() - started
+                check()?.let {
+                    record(resolveMs)
+                    return finish(it.outcome, number, reason = it.message)
+                }
+                val dispatchedAt = host.nowMs()
+                results += PlanStepResult(number, original.action.name, resolved,
+                    if (original.action is PlanAction.Type) "text_$number" else null,
+                    resolveMs, actMs = null, waitMs = null, completed = false)
+                checkpoint()
+                val dispatch = when (action) {
+                    PlanAction.Read -> if (condition == null) RuntimeDispatch(frame = frame) else host.await(frame!!, wait)
+                    is PlanAction.Wait -> host.await(frame!!, wait)
+                    else -> host.dispatch(action, before, target, wait)
+                }
+                frame = dispatch.frame ?: frame
+                frameCurrent = dispatch.frame != null
+                message = dispatch.message
+                record(resolveMs, dispatch, host.nowMs() - dispatchedAt)
+                if (dispatch.outcome != PlanOutcome.DONE) return finish(dispatch.outcome, number, dispatch.candidates)
+                check()?.let { return finish(it.outcome, number, reason = it.message) }
+                if (dispatch.waitedFor == WaitedFor.TIMEOUT) {
+                    return finish(if (condition == null) PlanOutcome.TIMEOUT else PlanOutcome.EXPECT_FAILED, number)
+                }
+                if (condition != null) {
+                    when (val verified = frame.takeIf { frameCurrent }?.let { RuntimeConditions.check(condition, it, before) } ?: ConditionCheck.Pending) {
+                        ConditionCheck.Met -> Unit
+                        ConditionCheck.Pending -> return finish(PlanOutcome.EXPECT_FAILED, number)
+                        is ConditionCheck.Ambiguous -> return finish(PlanOutcome.AMBIGUOUS, number, verified.candidates)
+                    }
+                }
+            } catch (error: InterruptedException) {
+                if (legacy) throw error
+                Thread.currentThread().interrupt()
+                return finish(if (remainingMs() <= 0) PlanOutcome.TIMEOUT else PlanOutcome.STOPPED, number, reason = null)
+            } catch (error: Exception) {
+                if (legacy) throw error
+                return finish(PlanOutcome.STOPPED, number, reason = failureMessage(error))
+            }
+        }
+        return finish(PlanOutcome.DONE, null)
+    }
+
+    // l10n:keep agent tool result
+    private fun failureMessage(error: Exception) =
+        "手机操作出错：${error.javaClass.simpleName}${error.message?.let { "：$it" } ?: ""}"
+
+    private fun bindStep(step: PlanStep): Bound<PlanStep> = bindAction(step.action).flatMap { action ->
+        val expected = step.expect?.let(::bindCondition) ?: Bound.Value(null)
+        expected.map { step.copy(action = action, expect = it) }
+    }
+
+    private fun bindAction(action: PlanAction): Bound<PlanAction> = when (action) {
+        is PlanAction.Tap -> bindSelector(action.on).target().map { action.copy(on = it) }
+        is PlanAction.Type -> if (action.on == null) Bound.Value(action) else bindSelector(action.on).target().map { action.copy(on = it) }
+        is PlanAction.Scroll -> if (action.on == null) Bound.Value(action) else bindSelector(action.on).target().map { action.copy(on = it) }
+        is PlanAction.Collect -> bindSelector(action.on).target().map { action.copy(on = it) }
+        is PlanAction.Wait -> bindCondition(action.until).map { action.copy(until = it) }
+        else -> Bound.Value(action)
+    }
+
+    private fun bindSelector(selector: PlanSelector): Bound<PlanSelector.Literal> {
+        fun referenceId(value: PlanSelector): String? = when (value) {
+            is PlanSelector.Id -> value.screen
+            is PlanSelector.Literal -> value.within?.let(::referenceId)
+        }
+        val id = referenceId(selector) ?: return Bound.Value(selector as PlanSelector.Literal)
+        val reference = host.reference(id) ?: return Bound.Failed(PlanOutcome.NOT_FOUND)
+        val literal = PhoneSelector.bind(selector, reference.snapshot.id, reference.formatted)
+            ?: return Bound.Failed(PlanOutcome.NOT_FOUND)
+        return Bound.Value(literal)
+    }
+
+    private fun bindCondition(condition: PlanCondition): Bound<PlanCondition> = when (condition) {
+        is PlanCondition.Exists -> bindSelector(condition.selector).map { condition.copy(selector = it) }
+        is PlanCondition.Gone -> bindSelector(condition.selector).map { condition.copy(selector = it) }
+        is PlanCondition.TextEquals -> bindSelector(condition.selector).map { condition.copy(selector = it) }
+        is PlanCondition.AnyOf -> bindConditions(condition.conditions).map { condition.copy(conditions = it) }
+        is PlanCondition.AllOf -> bindConditions(condition.conditions).map { condition.copy(conditions = it) }
+        else -> Bound.Value(condition)
+    }
+
+    private fun bindConditions(conditions: List<PlanCondition>): Bound<List<PlanCondition>> {
+        val result = mutableListOf<PlanCondition>()
+        for (condition in conditions) when (val bound = bindCondition(condition)) {
+            is Bound.Value -> result += bound.value
+            is Bound.Failed -> return bound
+        }
+        return Bound.Value(result)
+    }
+
+    private fun selector(action: PlanAction): PlanSelector? = when (action) {
+        is PlanAction.Tap -> action.on
+        is PlanAction.Type -> action.on
+        is PlanAction.Scroll -> action.on
+        is PlanAction.Collect -> action.on
+        else -> null
+    }
+
+    private fun PlanCondition.needsBaseline(): Boolean = when (this) {
+        PlanCondition.Changed -> true
+        is PlanCondition.AnyOf -> conditions.any { it.needsBaseline() }
+        is PlanCondition.AllOf -> conditions.any { it.needsBaseline() }
+        else -> false
+    }
+
+    private data class Prepared(val bound: Bound<PlanStep>, val bindMs: Long)
+    private sealed interface Bound<out T> {
+        data class Value<T>(val value: T) : Bound<T>
+        data class Failed(val outcome: PlanOutcome, val candidates: List<PlanCandidate> = emptyList(),
+                          val target: Boolean = false) : Bound<Nothing>
+    }
+    private inline fun <T, R> Bound<T>.map(transform: (T) -> R): Bound<R> = when (this) {
+        is Bound.Value -> Bound.Value(transform(value))
+        is Bound.Failed -> this
+    }
+    private inline fun <T, R> Bound<T>.flatMap(transform: (T) -> Bound<R>): Bound<R> = when (this) {
+        is Bound.Value -> transform(value)
+        is Bound.Failed -> this
+    }
+    private fun <T> Bound<T>.target(): Bound<T> = when (this) {
+        is Bound.Value -> this
+        is Bound.Failed -> copy(target = true)
+    }
+}
