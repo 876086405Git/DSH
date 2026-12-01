@@ -3780,13 +3780,14 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
 
   Future<void> _restart() async {
     final l10n = context.l10n;
+    final current = _currentRoom();
     final ok = await _confirm(l10n.companionMenuRestart, l10n.companionMenuRestartLightConfirm);
-    if (!ok || !mounted || !_attachment.isAttached) return;
+    if (!ok || !mounted || !current()) return;
     _hush();
     _settleTimer?.cancel();
     try {
       await _attachment.restart();
-    } on DshException catch (error) {
+    } on Object catch (error) {
       if (mounted && _attachment.isAttached) failed(error);
       return;
     }
