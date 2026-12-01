@@ -110,7 +110,7 @@ class SshHostLink implements HostLink {
   Timer? _keepAlive;
   int _missedPings = 0;
   bool _closed = false;
-  bool _recovering = false;
+  Future<DshClient>? _recovery;
   bool _needsRelogin = false;
   bool _forceRestart = false;
 
@@ -158,6 +158,8 @@ class SshHostLink implements HostLink {
     if (_closed) return Future.error(StateError('link closed'));
     final client = _client;
     if (client != null && _status.isConnected) return Future.value(client);
+    final recovery = _recovery;
+    if (recovery != null) return recovery;
     return _opening ??= _openFirst().whenComplete(() => _opening = null);
   }
 
@@ -487,15 +489,24 @@ class SshHostLink implements HostLink {
   }
 
   void _lost(HostLinkError reason) {
-    if (_closed || _recovering || _status.phase == HostLinkPhase.failed) return;
+    if (_closed || _recovery != null || _status.phase == HostLinkPhase.failed) return;
     if (_status.phase != HostLinkPhase.connected) return;
     _teardownTransport();
     unawaited(_recover(reason).then((_) {}, onError: (_) {}));
   }
 
   /// Reconnect loop with backoff. Resolves with the (possibly new) client.
-  Future<DshClient> _recover(HostLinkError reason) async {
-    _recovering = true;
+  Future<DshClient> _recover(HostLinkError reason) {
+    final pending = _recovery;
+    if (pending != null) return pending;
+    // Status listeners can call open() as soon as the retry loop emits.
+    final result = Completer<DshClient>();
+    _recovery = result.future;
+    result.complete(_runRecovery(reason));
+    return result.future;
+  }
+
+  Future<DshClient> _runRecovery(HostLinkError reason) async {
     var last = reason;
     try {
       while (!_closed) {
@@ -539,7 +550,7 @@ class SshHostLink implements HostLink {
       }
       throw StateError('link closed');
     } finally {
-      _recovering = false;
+      _recovery = null;
     }
   }
 
@@ -548,7 +559,7 @@ class SshHostLink implements HostLink {
     if (_config.dshMode != SshDshMode.managed) {
       return Future.error(StateError('attach-only cannot restart DSH'));
     }
-    if (_opening != null || _recovering) return Future.error(StateError('link is busy'));
+    if (_opening != null || _recovery != null) return Future.error(StateError('link is busy'));
     _forceRestart = true;
     _needsRelogin = true;
     _teardownTransport();
