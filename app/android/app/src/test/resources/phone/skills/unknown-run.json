@@ -1,0 +1,35 @@
+{
+  "plan": {
+    "steps": [
+      {
+        "do": "tap",
+        "on": {
+          "screen": "s1",
+          "id": 4
+        }
+      }
+    ]
+  },
+  "result": {
+    "outcome": "timeout",
+    "steps": [
+      {
+        "step": 1,
+        "do": "tap",
+        "resolved": {
+          "text": "提交",
+          "role": "button"
+        }
+      }
+    ],
+    "stopped_at": 1
+  },
+  "observations": [
+    {
+      "step": 1,
+      "observedExpect": {
+        "changed": true
+      }
+    }
+  ]
+}
