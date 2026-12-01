@@ -30,6 +30,7 @@ import '../../wallpaper/wallpaper_look.dart';
 import '../../wallpaper/wallpaper_render.dart';
 import '../../wallpaper/wallpaper_video.dart';
 import '../chat/chat_header.dart' show ChatHeader;
+import '../launch/launch_overlay.dart' show LaunchUnder;
 import '../theme/theme.dart';
 
 class WallpaperBackdrop extends ConsumerStatefulWidget {
@@ -182,9 +183,11 @@ class _WallpaperBackdropState extends ConsumerState<WallpaperBackdrop> with Sing
       if (!baked.isLoading) _take(baked.value, ref.watch(customWallpaperProvider).value);
     }
     final shown = _shown;
-    // A page under another one's route doesn't tick, and doesn't decode either.
+    // A page under another one's route doesn't tick, and doesn't decode either; nor does the app
+    // under the launch screen (a clip would be heard behind it).
     final on = frame.copyWith(lightweight: lightweight);
-    final plays = shown != null && on.plays(shown) && TickerMode.valuesOf(context).enabled;
+    final plays =
+        shown != null && on.plays(shown) && TickerMode.valuesOf(context).enabled && !LaunchUnder.covers(context);
     final picture = _image == null && !_fading
         ? null
         : BackdropPicture(

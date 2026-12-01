@@ -354,24 +354,36 @@ void main() {
     expect(c.phase, LaunchPhase.gone);
   });
 
-  testWidgets('the app under it is laid out but not painted until the layer leaves', (tester) async {
+  testWidgets('the app under it is laid out but not painted until the layer leaves; it says so', (tester) async {
     final c = await start(tester, sdk: 30, systemSplash: false);
     await tester.pump();
     expect(c.phase, LaunchPhase.playing);
     LaunchController.active.value = c;
     addTearDown(() => LaunchController.active.value = null);
+    final covered = <bool>[];
     await tester.pumpWidget(
-      const Directionality(
+      Directionality(
         textDirection: TextDirection.ltr,
-        child: LaunchUnder(child: Text('app')),
+        child: LaunchUnder(
+          child: Builder(
+            builder: (context) {
+              covered.add(LaunchUnder.covers(context));
+              // Still ticking (a TickerMode off would stop its providers too).
+              expect(TickerMode.valuesOf(context).enabled, isTrue);
+              return const Text('app');
+            },
+          ),
+        ),
       ),
     );
     expect(find.text('app'), findsNothing);
     expect(find.text('app', skipOffstage: false), findsOneWidget);
+    expect(covered.last, isTrue);
     c.skip();
     await tester.pump();
     expect(c.phase, LaunchPhase.leaving);
     expect(find.text('app'), findsOneWidget);
+    expect(covered.last, isFalse);
   });
 
   testWidgets('the home under it is built all along and keeps its state', (tester) async {
