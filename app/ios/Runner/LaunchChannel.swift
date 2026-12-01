@@ -324,7 +324,8 @@ private final class LaunchClip: NSObject, FlutterTexture {
 
   func prepare(_ done: @escaping (Bool) -> Void) {
     answer = done
-    asset.loadValuesAsynchronously(forKeys: ["playable", "tracks"]) { [weak self] in
+    // The duration too: AVPlayerLooper reads it, and would load it on the main thread.
+    asset.loadValuesAsynchronously(forKeys: ["playable", "tracks", "duration"]) { [weak self] in
       onMain { self?.assetLoaded() }
     }
   }
@@ -332,7 +333,8 @@ private final class LaunchClip: NSObject, FlutterTexture {
   private func assetLoaded() {
     guard !over else { return }
     var failure: NSError?
-    let loaded = asset.statusOfValue(forKey: "tracks", error: &failure) == .loaded && asset.isPlayable
+    let loaded = asset.statusOfValue(forKey: "tracks", error: &failure) == .loaded
+      && asset.statusOfValue(forKey: "duration", error: &failure) == .loaded && asset.isPlayable
     guard loaded, let track = asset.tracks(withMediaType: .video).first else { return reply(false) }
     let item = AVPlayerItem(asset: asset)
     // A phone records turned, with the turn in the track: the texture needs it upright.

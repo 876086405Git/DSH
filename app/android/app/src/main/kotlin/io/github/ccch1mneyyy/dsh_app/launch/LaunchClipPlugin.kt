@@ -59,6 +59,9 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private class Clip(val producer: TextureRegistry.SurfaceProducer, val player: ExoPlayer) {
         var prepared = false
         var volume = 0f
+
+        /** Its first frame is on the texture (ExoPlayer draws it once ready, before it plays). */
+        var rendered = false
     }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -168,7 +171,10 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         fun publish() {
             val angle = rotation ?: return
-            if (clip.prepared) answer(mapOf("texture" to id, "rotation" to angle))
+            if (!clip.prepared || answered) return
+            answer(mapOf("texture" to id, "rotation" to angle))
+            // Dart listens for this texture as soon as it has the answer, before the next message.
+            if (clip.rendered) methods.invokeMethod("showing", mapOf("texture" to id))
         }
         try {
             player.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
@@ -189,7 +195,9 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
 
                 override fun onRenderedFirstFrame() {
-                    methods.invokeMethod("showing", mapOf("texture" to id))
+                    clip.rendered = true
+                    // Before the answer nobody listens for this texture yet: publish() says it then.
+                    if (answered) methods.invokeMethod("showing", mapOf("texture" to id))
                 }
 
                 override fun onPlaybackStateChanged(state: Int) {
