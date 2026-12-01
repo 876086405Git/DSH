@@ -3,7 +3,7 @@
 ## 触发条件与证据
 
 自定义渠道使用 OpenAI Chat Completions 协议和百炼或千问官方的
-`/compatible-mode/v1` 地址，模型声明支持思考，且没有显式设置
+`/compatible-mode/v1` 地址或 Coding Plan 官方 `/v1` 地址，模型声明支持思考，且没有显式设置
 `compat.supportsDeveloperRole`。DSH 0.2.2-rc.1 的适配器会把模型的
 `reasoningEfforts` 映射转换为 `reasoning: true`；pi-ai 1.5.0 原有自动检测
 没有识别这组端点，因而将系统指令写成 `developer`。
@@ -37,6 +37,14 @@
 - `maas.qianwenaiapi.com` 与 `cn-beijing.maas.qianwenaiapi.com`；
 - `{WorkspaceId}.{region}.maas.aliyuncs.com`，workspace 与 region 各占一个域名标签。
 
+[#2192](https://github.com/ccch1mneyyy/dsh-Go/issues/2192) 报告 Coding Plan
+专用端点也拒绝 `developer`。其域名与路径未命中原规则。依据
+[北京地域官方地址](https://help.aliyun.com/zh/model-studio/base-url)与
+[新加坡地域官方地址](https://www.alibabacloud.com/help/en/model-studio/base-url)，
+同样对 `coding.dashscope.aliyuncs.com` 和 `coding-intl.dashscope.aliyuncs.com`
+的 HTTPS 默认端口、`/v1` 或 `/v1/` 路径应用该默认角色规则。
+相似域名、非默认端口、HTTP 与其他路径不在此匹配范围。
+
 沿用已有 URL 解析，接受域名大小写及显式 `:443` 的等价写法。
 显式 `model.compat.supportsDeveloperRole` 继续覆盖自动结果。
 其余兼容字段、请求参数、消息正文及用户选择的地址保持原样；自建代理仍按
@@ -64,5 +72,11 @@ DSH_TEST_PREFIX=/path/to/prefix node --test runtime/tests/piai-dashscope-system-
 没有真实前缀时测试明确 skip；语法检查或函数级探针不能替代 SDK 请求捕获，
 请求捕获也不能替代百炼服务端验收。
 
-本轮局部检查完成了唯一非空 hunk、SHA256、JS 语法及原函数/表达式前后探针；
-真实前缀的 SDK 捕获提交本机完整 Linux CI，实际执行结果以回执为准。
+Coding Plan 回归用例覆盖两个地域、尾斜线、域名大小写与显式 `:443`、
+显式角色配置，以及相似域名、端口、协议与路径的非目标对照。
+在锁定原始输入严格应用 Android 基底全覆片后，16 项中新增的四项端点
+用例失败，其余 12 项通过；修复后 Android 与 OHOS 各 16 项通过。
+
+两个目标均从锁定原始输入重记并严格复验全覆片链（Android 231 片、OHOS 268 片）；
+各自与 Google、Mistral 的请求体对照合跑，40 项全部通过，无跳过。
+上述结果只覆盖 SDK 出站请求构造，真实 Coding Plan 服务和完整应用仍需联调。

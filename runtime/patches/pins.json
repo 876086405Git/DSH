@@ -775,8 +775,8 @@
     "ohos-provider-body-timeout.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": {
-          "after": "c117c1627bd2b08af6d071b3ae1d236c76d17852824b3ea1c7d94d855d65eaa0",
-          "before": "74585638619cfec03393d04da4f3f7211d5009bef24daaf7f771309e19ec6592"
+          "after": "3a93511157f44c9cbe684995e330214ca5923ce7f2ae0db7260a6d59311f6068",
+          "before": "1a65c936cdca3109677e100f9907fbb0a93b0337cbf9a60d525417e2bc736214"
         }
       }
     },
@@ -915,7 +915,7 @@
     "piai-dashscope-system-role.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": {
-          "after": "74585638619cfec03393d04da4f3f7211d5009bef24daaf7f771309e19ec6592",
+          "after": "1a65c936cdca3109677e100f9907fbb0a93b0337cbf9a60d525417e2bc736214",
           "before": "0f90990333c18d9470b3bb02148159cbcbe754e0e7238cba577da0c012d7ba8f"
         }
       }
