@@ -61,6 +61,25 @@ void main() {
     expect(tavernSearchSnippet('「进来吧。」', '林晚'), ('「进来吧。」', '', ''));
   });
 
+  test('a body hit keeps its highlight when repeated spaces are shown on one line', () {
+    expect(tavernSearchSnippet('演出甲  乙落幕', '甲  乙'), ('演出', '甲 乙', '落幕'));
+    expect(tavernSearchSnippet('  演出\n甲  乙\t落幕  ', '甲  乙'), ('演出 ', '甲 乙', ' 落幕'));
+  });
+
+  test('only the literal occurrence is highlighted across lines', () {
+    expect(tavernSearchSnippet('A城\nB区在左侧；应去A城 B区右侧', 'A城 B区'), ('A城 B区在左侧；应去', 'A城 B区', '右侧'));
+  });
+
+  test('a speaker-only hit does not highlight a Unicode case variant in the body', () {
+    expect(tavernSearchSnippet('MÖWE从窗边飞过。', 'möwe'), ('MÖWE从窗边飞过。', '', ''));
+    expect(tavernSearchSnippet('MÖWE从窗边飞过。', 'mÖwe'), ('', 'MÖWE', '从窗边飞过。'));
+  });
+
+  test('cutting the lead-in keeps a whole emoji at the boundary', () {
+    final tail = '雨' * 19;
+    expect(tavernSearchSnippet('前文🌊$tail🌟到了', '🌟'), ('…🌊$tail', '🌟', '到了'));
+  });
+
   testWidgets('a word finds every message with it, newest first, and says how many', (tester) async {
     final (tavern, chat) = await _chat(tester);
     await _pump(tester, tavern, TavernSearchPage(chatId: chat));
