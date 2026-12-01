@@ -77,6 +77,11 @@ class ScreenElement(
     val key: String,
     /** Masked content and state, not just the stable action-target identity. */
     internal val observationKey: String = fingerprint,
+    /** Independent, masked content description for literal selectors; not input contents. */
+    val description: String? = null,
+    /** Readable, masked INPUT content; null for secrets or unknown content, not an empty-value claim. */
+    val value: String? = null,
+    val focused: Boolean = false,
 )
 
 class FormattedScreen(
@@ -303,6 +308,13 @@ object ScreenFormat {
             horizontal = horizontal, viewId = node.viewId, sensitiveWord = sensitive, listId = listId, parentId = parentId,
             fingerprint = fingerprint(), key = key,
             observationKey = observationKey(),
+            description = clean(node.desc)?.let { clip(it, FULL_CAP) },
+            value = when {
+                kind != ElementKind.INPUT || node.password || secret -> null
+                node.showingHint -> ""
+                else -> content
+            },
+            focused = kind == ElementKind.INPUT && node.focused,
         )
     }
 
