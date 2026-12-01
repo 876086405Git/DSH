@@ -121,6 +121,43 @@ void main() {
     });
   });
 
+  // ssh-keygen -p -Z aes{128,256}-gcm@openssh.com -a 2 on the Ed25519 fixture.
+  for (final bits in [128, 256]) {
+    group('OpenSSH AES-$bits-GCM private-key import', () {
+      final encrypted = fixture('ssh-ed25519/id_ed25519_aes${bits}_gcm');
+
+      test('opens the original key', () {
+        final reopened = SSHKeyPair.fromPem(encrypted, passphrase).single;
+        expect(reopened.toPublicKey().encode(),
+            parse(sources['Ed25519']!).toPublicKey().encode());
+      });
+
+      test('preserves the encrypted envelope', () {
+        final pem = SSHPem.decode(encrypted);
+        final repacked = OpenSSHKeyPairs.decode(pem.content).toPem();
+        expect(SSHPem.decode(repacked).content, pem.content);
+      });
+
+      test('rejects a wrong passphrase and changes to ciphertext or tag', () {
+        expect(() => SSHKeyPair.fromPem(encrypted, 'wrong'),
+            throwsA(isA<SSHKeyDecryptError>()));
+        for (final offsetFromEnd in [17, 1]) {
+          final pem = SSHPem.decode(encrypted);
+          pem.content[pem.content.length - offsetFromEnd] ^= 1;
+          expect(() => SSHKeyPair.fromPem(pem.encode(), passphrase),
+              throwsA(isA<SSHKeyDecryptError>()));
+        }
+      });
+
+      test('rejects a truncated authentication tag as an invalid key', () {
+        final pem = SSHPem.decode(encrypted);
+        final truncated =
+            Uint8List.sublistView(pem.content, 0, pem.content.length - 1);
+        expect(() => OpenSSHKeyPairs.decode(truncated), throwsFormatException);
+      });
+    });
+  }
+
   group('ssh-keygen interoperability', () {
     final sshKeygen = _findSshKeygen();
 
