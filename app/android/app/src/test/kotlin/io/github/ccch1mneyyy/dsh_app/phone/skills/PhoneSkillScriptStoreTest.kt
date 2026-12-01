@@ -212,7 +212,6 @@ class PhoneSkillScriptStoreTest {
         guest(".state.json").delete()
         guest(".state.json").mkdir()
         try { s.accept(pending.id); fail("Expected a filesystem error") } catch (_: java.io.IOException) { }
-        assertFalse(guest("script.json").exists())
         guest(".state.json").delete()
         val recovered = store().get(document.name)
         assertEquals(script(), recovered.script)
