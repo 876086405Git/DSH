@@ -398,18 +398,20 @@ class L2sMigrationTest {
     @Test fun aLimitedCopyIgnoresLaunchMarginAndLeavesOtherNamesAndStoreIntact() {
         file("root/source", "kept")
         link("root/source", "root/selected")
-        link("root/source", "root/unselected")
+        link("root/source", "data/unselected")
         val before = storeEntries()
 
-        val result = L2sMigration(root, {}, { 0 }, within = File(root, "root/selected")).run()
+        val result = unreadable("data") {
+            L2sMigration(root, {}, { 0 }, within = File(root, "root/selected")).run()
+        }
 
         assertEquals(L2sMigration.Result.Done(1, 0), result)
         assertTrue(regular("root/selected"))
-        assertTrue(symlink("root/source") && symlink("root/unselected"))
+        assertTrue(symlink("root/source") && symlink("data/unselected"))
         assertEquals(before, storeEntries())
         File(root, "root/selected").writeText("independent")
         assertEquals("kept", text("root/source"))
-        assertEquals("kept", text("root/unselected"))
+        assertEquals("kept", text("data/unselected"))
     }
 
     @Test fun limitedCopiesResumeAfterFlushOrPublicationInterruption() {
@@ -609,17 +611,27 @@ class L2sMigrationTest {
         }
     }
 
-    @Test fun anUnreadablePlaceholderOnTheWayToABindKeepsEveryStoredFile() {
-        file("root/a", "x")
-        link("root/a", "root/b")
+    @Test fun anUnreadableBindAncestorKeepsHiddenNamesReadableUntilTheWholeTreeCanBeScanned() {
+        file("root/a", "shared")
+        link("root/a", "data/another-package/b")
         Files.write(store.resolve(".l2s.gone0001.0002"), "orphan".toByteArray())
-        // The rootfs alias (`-b <rootfs>:<rootfs>`) puts its placeholder chain under data/.
-        val alias = "/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs"
-        val result = unreadable("data") { migrate(binds = BINDS + alias) }
-        assertEquals(L2sMigration.Result.Done(links = 2, removed = 0), result)
-        assertTrue(regular("root/a") && regular("root/b"))
-        assertEquals(listOf(".l2s.gone0001.0002"), storeEntries())
-        assertEquals(DirectLaunch.INCOMPATIBLE, DirectLaunch.compatibilityReason(root))
+        val before = storeEntries()
+        val binds = BINDS + "/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs"
+
+        repeat(2) {
+            val result = unreadable("data") { migrate(binds = binds) }
+            assertEquals("shared", text("data/another-package/b"))
+            assertEquals(L2sMigration.Result.Done(0, 0), result)
+            assertEquals(before, storeEntries())
+            assertEquals(DirectLaunch.INCOMPATIBLE, DirectLaunch.compatibilityReason(root))
+        }
+
+        assertEquals(L2sMigration.Result.Done(2, 1), migrate(binds = binds))
+        for (name in listOf("root/a", "data/another-package/b")) {
+            assertTrue(regular(name))
+            assertEquals("shared", text(name))
+        }
+        assertNull(DirectLaunch.compatibilityReason(root))
     }
 
     @Test fun readableBindTargetsAreNotWalkedAndOddLinksAreLeftAlone() {

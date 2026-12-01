@@ -80,13 +80,13 @@ class L2sMigration(
         }
 
         val groups = LinkedHashMap<Path, Group>()
-        // An unreadable bind ancestor or a damaged store chain can hide references.
-        // In that case keep all leftovers instead of declaring them orphaned.
+        // A damaged store chain can hide references to otherwise unexplained entries.
         var keepOrphans = false
         val danglingNames = HashMap<String, MutableList<Path>>()
         // Every name lies in the rootfs: PRoot moves a file into the store by rename, so a
         // file elsewhere (/sdcard, /storage) never becomes a fake link. Other unreadable
         // directories abort the walk: a name missed there would make its file look orphaned.
+        var incompleteScan = false
         val start = within?.toPath()?.toAbsolutePath()?.normalize() ?: root
         Files.walkFileTree(start, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes) =
@@ -96,7 +96,12 @@ class L2sMigration(
             override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
                 // PRoot's placeholder for a bind (system, apex on Android 16 can't be listed).
                 if (file in binds) return FileVisitResult.CONTINUE
-                if (binds.any { it.startsWith(file) }) { keepOrphans = true; return FileVisitResult.CONTINUE }
+                if (binds.any { it.startsWith(file) }) {
+                    if (within != null) return FileVisitResult.CONTINUE
+                    // A sibling of the bind may still name any stored file.
+                    incompleteScan = true
+                    return FileVisitResult.TERMINATE
+                }
                 throw exc
             }
 
@@ -153,6 +158,7 @@ class L2sMigration(
         // Reset keeps only the selected files; actual copy failures remain retryable.
         // The full-launch spare-space requirement must not block a small kept item.
         if (within == null) {
+            if (incompleteScan) return Result.Done(0, 0)
             val need = groups.values.sumOf { blocks(Files.size(it.stored)) * (it.names.size - 1) }
             if (need > 0) {
                 val free = freeBytes()
