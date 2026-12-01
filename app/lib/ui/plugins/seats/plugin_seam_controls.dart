@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/seams/seams.dart';
 import '../../../plugins/seams/seat_preferences.dart';
@@ -105,7 +106,7 @@ class _PluginSeamControlsState extends ConsumerState<PluginSeamControls> {
                 trailing: Switch(
                   key: const ValueKey('plugin-overlay-switch'),
                   value: enabled,
-                  onChanged: canToggle ? (value) => unawaited(_setOverlay(host, value)) : null,
+                  onChanged: feelToggle(canToggle ? (value) => unawaited(_setOverlay(host, value)) : null),
                 ),
               ),
             ),

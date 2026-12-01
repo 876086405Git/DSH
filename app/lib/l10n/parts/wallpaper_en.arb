@@ -11,12 +11,19 @@
   "wallpaperGuardMotionHint": "While an animation plays, only text colours are adjusted; nothing is laid over the picture",
   "wallpaperPlay": "Play animation",
   "wallpaperPlayHint": "Shows the first frame when motion is reduced",
+  "wallpaperPlayVideo": "Play video",
+  "wallpaperPlayVideoHint": "Shows the first frame when motion is reduced or in Lightweight mode",
+  "wallpaperVolume": "Video sound",
+  "wallpaperReplaceMedia": "Replace picture or video",
   "wallpaperReplace": "Replace picture",
   "wallpaperPreview": "Preview",
   "wallpaperFooter": "Shown on home, in chats and in the drawer. Lighten applies in light mode, Dim in dark mode. PNG, JPEG, WebP or GIF, up to 15 MB.",
+  "wallpaperFooterMedia": "Shown on home, in chats and in the drawer. Lighten applies in light mode, Dim in dark mode. Pictures (PNG, JPEG, WebP or GIF) up to 15 MB, MP4 videos up to 30 MB; a video loops, with its sound off unless you turn it up.",
   "wallpaperChanged": "Wallpaper changed",
   "wallpaperTooLarge": "The picture is over 15 MB",
-  "wallpaperUnsupported": "Use a PNG, JPEG or WebP",
+  "wallpaperOverLimit": "The file is over 30 MB",
+  "wallpaperUnsupported": "Use a PNG, JPEG, WebP or GIF",
+  "wallpaperUnsupportedMedia": "Use a PNG, JPEG, WebP, GIF or MP4",
   "wallpaperUnreadable": "Couldn’t read this picture",
   "wallpaperUnavailable": "Couldn’t open your photos",
   "wallpaperBroken": "Can’t be read",
@@ -28,5 +35,5 @@
   "wallpaperSampleAnswer": "Yes. Saturday afternoon is sunny with a light breeze and waves under half a metre, the best day this week.",
   "wallpaperSampleNote": "It cools down fast in the evening, so bring a light jacket.",
   "wallpaperSampleTool": "Checked 3 weather sources",
-  "searchKwWallpaper": "background,background image,chat background,custom background,backdrop,blur,photo,animated,gif,live wallpaper"
+  "searchKwWallpaper": "background,background image,chat background,custom background,backdrop,blur,photo,animated,gif,live wallpaper,video wallpaper,mp4,wallpaper sound"
 }

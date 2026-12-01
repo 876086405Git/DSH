@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_packs.dart';
 import '../../tavern/tavern_provider.dart';
@@ -440,7 +441,7 @@ class _TavernPackBindingsPageState extends ConsumerState<TavernPackBindingsPage>
             : Switch(
                 key: ValueKey('tavern-pack-binding-on-${row.id}'),
                 value: row.enabled,
-                onChanged: _busy ? null : (value) => _edit(() => row.enabled = value),
+                onChanged: feelToggle(_busy ? null : (value) => _edit(() => row.enabled = value)),
               ),
         chevron: false,
         onTap: _busy ? null : () => unawaited(_rowActions(row, installed)),

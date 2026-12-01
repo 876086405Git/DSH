@@ -5,8 +5,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/sheet_files.dart';
 import '../theme/theme.dart';
@@ -158,7 +158,7 @@ class _SheetTableState extends State<SheetTable> {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
-          HapticFeedback.selectionClick();
+          Feel.tick();
           setState(() => _selected = selected ? null : (r, c));
         },
         child: Container(

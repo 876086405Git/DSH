@@ -15,6 +15,7 @@ import 'package:dsh_remote/dsh_remote.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/relay/dsh_remote_backend.dart';
 import '../../remote/session_backup/backup_store.dart';
@@ -410,7 +411,9 @@ class _SessionBackupPageState extends ConsumerState<SessionBackupPage> {
                         if (value == 'delete') {
                           unawaited(
                             _run(() async {
-                              if (await _confirm(l10n.backupDeleteConfirm)) await store.delete(b);
+                              if (!await _confirm(l10n.backupDeleteConfirm)) return;
+                              Feel.thud();
+                              await store.delete(b);
                             }),
                           );
                         }

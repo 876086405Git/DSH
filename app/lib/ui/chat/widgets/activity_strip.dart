@@ -6,9 +6,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/run_pulse.dart';
@@ -193,7 +193,7 @@ class _ActivityStripState extends State<ActivityStrip> {
   }
 
   void _showStats() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     _statsTimer?.cancel();
     _statsTimer = Timer(ActivityStrip.statsFor, () {
       if (mounted) setState(() => _statsTimer = null);

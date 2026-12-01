@@ -13,8 +13,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
-import '../../notify/chat_alerts.dart' show approvalText, questionText;
+import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
 import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
@@ -51,6 +52,7 @@ import '../../state/media_generation.dart';
 import '../../state/mention_state.dart';
 import '../../state/models_state.dart';
 import '../../state/new_chat_modes.dart';
+import '../../state/notify_state.dart' show isViewedChat, viewedChatProvider;
 import '../../state/session_search.dart' show folderLabel;
 import '../../state/safe_mode_state.dart';
 import '../../state/session_modes.dart';
@@ -125,6 +127,41 @@ import 'widgets/read_only_bar.dart';
 import 'widgets/phone_skill_banner.dart';
 import 'widgets/unknown_results_banner.dart';
 
+/// A turn this long lands with its full beat and chime when it finishes in the conversation on
+/// screen; a shorter one only settles, barely felt (it was watched).
+const _feelDoneAfter = Duration(seconds: 10);
+
+/// The reply streaming in, null when nothing streams.
+String? _streamingText(ChatState s) => switch (s.items.lastOrNull) {
+  AssistantChatItem(streaming: true, :final text) => text,
+  _ => null,
+};
+
+/// The current turn's tools: how many have started, come back, and failed.
+(int, int, int) _toolBeats(ChatState s) {
+  var started = 0;
+  var done = 0;
+  var failed = 0;
+  for (final item in s.items.reversed) {
+    if (item is UserChatItem) break;
+    if (item is! ToolChatItem) continue;
+    switch (item.status) {
+      // Not yet started, or waiting on the person (the approval's own knock says so).
+      case ToolStatus.streaming || ToolStatus.awaitingApproval:
+        break;
+      case ToolStatus.succeeded:
+        started++;
+        done++;
+      case ToolStatus.failed:
+        started++;
+        failed++;
+      case ToolStatus.running || ToolStatus.denied || ToolStatus.cancelled:
+        started++;
+    }
+  }
+  return (started, done, failed);
+}
+
 /// 聊天页:玻璃顶栏 + 消息列表 + 玻璃输入条。
 ///
 /// 读 [currentSessionProvider];为 null 时是"新对话"空状态,第一次发送时
@@ -197,6 +234,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   final _input = MentionTextController();
+
+  /// The reply streaming in, as its pieces feel (声音与触感).
+  final _texture = StreamTexture();
 
   /// The composer as plugin controls and ui.json capsules see it.
   late final _nativeHost = _ChatComposerHost(this);
@@ -965,6 +1005,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       // A generation request, counted on top of its turn.
       if (ok && generate != null && mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.gen);
     }
+    // The send sound once it has really gone: not for a slash command, an @ pick, or a failed send.
+    if (ok) Feel.cue(Cue.send);
     if (!ok && _sameHost(client)) _giveBack(sessionId, typed, drafts, quote: quote);
   }
 
@@ -1485,7 +1527,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       final params = GenerateParams.fromMeta(meta, catalog);
       final text = catalog.resolve(params.model, params.kind) == null ? null : params.tryMessage(prompt).text;
       if (text != null) {
-        HapticFeedback.selectionClick();
+        Feel.tick();
         await ref.read(chatProvider(sessionId).notifier).send(text);
         return;
       }
@@ -1602,7 +1644,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   Future<void> _runSlash(SlashCommand command, String line) async {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     switch (command.kind) {
       case SlashCommandKind.app:
         _input.clear();
@@ -1654,7 +1696,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   /// The header's 语音通话 key: a call with the conversation on screen.
   void _callFromHeader() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final scope = _draftScope;
     unawaited(_startCall(() => mounted && identical(_draftScope, scope)));
   }
@@ -1885,13 +1927,59 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         if (running) {
           _spoken = null;
         } else if (previous == true) {
-          final turns = ref.read(chatProvider(sessionId)).turns;
-          _spoken = switch (turns.lastOrNull?.endReason?.kind) {
-            'aborted' => l10n.commonStopped,
-            null || 'completed' || 'max-tokens' => l10n.chatTurnCompleted,
+          final last = ref.read(chatProvider(sessionId)).turns.lastOrNull;
+          final end = switch (last?.endReason?.kind) {
+            'aborted' => AlertKind.stopped,
+            null || 'completed' || 'max-tokens' => AlertKind.done,
+            _ => AlertKind.failed,
+          };
+          _spoken = switch (end) {
+            AlertKind.stopped => l10n.commonStopped,
+            AlertKind.done => l10n.chatTurnCompleted,
             _ => l10n.chatTurnError,
           };
+          // 声音与触感, while this conversation is the page in front (under a sheet the alerts
+          // say it, notify_state.dart): a failure always; a finish in full only after a turn
+          // long enough to have looked away from, else barely; a stop was the person's own, felt
+          // and heard at the stop key (composer.dart).
+          if (ModalRoute.isCurrentOf(context) ?? true) {
+            switch (end) {
+              case AlertKind.done when (last?.duration ?? Duration.zero) < _feelDoneAfter:
+                Feel.moment(Haptic.settle, Cue.settle);
+              case AlertKind.stopped:
+                break;
+              default:
+                end.feel();
+            }
+          }
           ref.read(balanceProvider.notifier).refresh();
+        }
+      });
+      // Something waits on the person in the conversation they are looking at (a call's too):
+      // felt here exactly when the alerts don't deliver it (isViewedChat, notify_state.dart).
+      bool viewed() => isViewedChat(ref.read(viewedChatProvider), host, sessionId);
+      ref.listen(chatProvider(sessionId).select((s) => s.openApproval?.eventId), (previous, next) {
+        if (next != null && next != previous && viewed()) AlertKind.approval.feel();
+      });
+      ref.listen(chatProvider(sessionId).select((s) => s.questions.lastOrNull?.eventId), (previous, next) {
+        if (next != null && next != previous && viewed()) AlertKind.question.feel();
+      });
+      bool inFront() => ModalRoute.isCurrentOf(context) ?? true;
+      // The reply coming in, felt while this page is the one in front: its words, its paragraphs
+      // and code, its tools starting and coming back.
+      ref.listen(chatProvider(sessionId).select(_streamingText), (previous, next) {
+        if (next == null) return _texture.reset();
+        final beat = _texture.next(next);
+        if (beat != null && inFront()) Feel.stream(beat);
+      });
+      ref.listen(chatProvider(sessionId).select(_toolBeats), (previous, next) {
+        if (previous == null || !ref.read(chatProvider(sessionId)).running || !inFront()) return;
+        if (next.$3 > previous.$3) {
+          Feel.tool(ok: false);
+        } else if (next.$2 > previous.$2) {
+          Feel.tool(ok: true);
+        } else if (next.$1 > previous.$1) {
+          Feel.tool();
         }
       });
     }
@@ -2167,7 +2255,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         onNewChat: sessionId == null || isChild
                             ? null
                             : () {
-                                HapticFeedback.selectionClick();
+                                Feel.tick();
                                 ref.read(currentSessionProvider.notifier).select(null);
                               },
                         onCall: isChild ? null : _callFromHeader,
@@ -2434,6 +2522,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 else
                                   Composer(
                                     hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
+                                    // The send sound plays from _send, once the message has gone.
+                                    sendSound: false,
                                     controller: _input,
                                     groupId: _composerGroup,
                                     // The page's context: Scaffold drops the keyboard inset below.

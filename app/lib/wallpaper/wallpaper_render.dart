@@ -46,13 +46,15 @@ class WallpaperFrame {
   /// The performance profile's lightweight mode: less blur, fewer pixels.
   final bool lightweight;
 
-  /// An animated picture may play here (motion isn't reduced).
+  /// An animated picture or a clip may play here (motion isn't reduced).
   final bool motion;
 
-  /// Whether [wallpaper] is an animation this device could play: one whose frames are too
-  /// large to keep decoding isn't ([WallpaperBake.motionSide]).
-  bool playable(CustomWallpaper wallpaper) =>
-      wallpaper.animated && math.max(wallpaper.width, wallpaper.height) <= WallpaperBake.motionSideFor(lightweight);
+  /// Whether [wallpaper] moves on this device: a clip, but not in the lightweight profile (its
+  /// frames come at the video's rate, blurred); an animation, unless its frames are too large to
+  /// keep decoding ([WallpaperBake.motionSide]).
+  bool playable(CustomWallpaper wallpaper) => wallpaper.video
+      ? !lightweight
+      : wallpaper.animated && math.max(wallpaper.width, wallpaper.height) <= WallpaperBake.motionSideFor(lightweight);
 
   /// Whether [wallpaper] plays on this screen rather than showing its first frame.
   bool plays(CustomWallpaper wallpaper) => motion && wallpaper.play && playable(wallpaper);
@@ -234,12 +236,13 @@ class WallpaperRenderer {
     }
 
     final cached = _source;
-    if (cached != null && cached.path == w.path) {
+    // A clip is baked from its poster.
+    if (cached != null && cached.path == w.still) {
       if (cached.image.width + 1 >= target(cached.intrinsicWidth, cached.intrinsicHeight)) return cached.image;
     }
     ui.Codec? codec;
     try {
-      final buffer = await ui.ImmutableBuffer.fromFilePath(w.path);
+      final buffer = await ui.ImmutableBuffer.fromFilePath(w.still);
       var iw = 0, ih = 0;
       codec = await ui.instantiateImageCodecWithSize(
         buffer,
@@ -254,7 +257,7 @@ class WallpaperRenderer {
       final image = (await codec.getNextFrame()).image;
       decodes++;
       release();
-      _source = _Decoded(w.path, image, iw, ih);
+      _source = _Decoded(w.still, image, iw, ih);
       return image;
     } catch (error) {
       debugPrint('wallpaper: unreadable: $error');

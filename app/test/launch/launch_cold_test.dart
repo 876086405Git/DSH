@@ -1,7 +1,6 @@
-// 冷启动与热启动：自定义画面每次 App 冷启动都按它本身的长度播完一轮，不设上限，引擎在跑、现起、
-// 没开，首页连远程主机，轻量模式都一样，只有系统要求减少动画时停在首帧、不等；默认动画只在引擎
-// 这次现起时播完（1.36 s，引擎先就绪就提前收），引擎早已在跑、首页连的是远程主机、或减少动画时，
-// 界面可用就收，一刻不拖。轻点随时跳过；热启动（进程还在）没有启动画面。时间点都按帧量出来。
+// 冷启动与热启动：每次 App 冷启动都把动画播完一轮再收——自定义画面按它本身的长度，不设上限；默认的
+// 小鲸鱼 4.3 s——引擎在跑、现起、没开，首页连远程主机都一样。只有减少动画时（默认动画在轻量手机上也
+// 算）停在静止的图标、不等。轻点随时跳过；热启动（进程还在）没有启动画面。时间点都按帧量出来。
 
 import 'dart:convert';
 import 'dart:io';
@@ -11,6 +10,7 @@ import 'package:dsh_app/launch/custom_launch.dart';
 import 'package:dsh_app/launch/launch_media.dart';
 import 'package:dsh_app/launch/launch_motion.dart';
 import 'package:dsh_app/launch/launch_state.dart';
+import 'package:dsh_app/launch/whale_motion.dart';
 import 'package:dsh_app/ui/launch/launch_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,8 +84,10 @@ void main() {
     expect(warm!.coldEngine, isFalse);
   });
 
+  final total = WhaleMotion.total.inMilliseconds;
+
   group('cold start', () {
-    testWidgets('plays the whole motion although the app was ready early, then goes at once', (tester) async {
+    testWidgets('plays the whole whale although the app was ready early, then goes at once', (tester) async {
       final c = await start(tester, cold: true);
       expect(c.phase, LaunchPhase.playing);
       await wait(tester, 200);
@@ -93,11 +95,11 @@ void main() {
       await tester.pump();
       expect(c.phase, LaunchPhase.playing);
       expect(c.holds, isTrue);
-      // Through the settle, the wordmark and the light: still there just before the end.
-      await wait(tester, 1100);
+      // Through the leap, the landing, the letters and the light: still there just before the end.
+      await wait(tester, total - 300);
       expect(c.phase, LaunchPhase.playing);
-      expect(find.byKey(LaunchMark.wordmarkKey), findsOneWidget);
-      // The motion has come to rest: it leaves without waiting for the engine.
+      expect(whaleCanvas, findsOneWidget);
+      // The motion has come to rest: it leaves.
       await wait(tester, 120);
       expect(c.phase, LaunchPhase.leaving);
       await wait(tester, LaunchMotion.leave.inMilliseconds + 40);
@@ -109,53 +111,46 @@ void main() {
       c.ready();
       await wait(tester, 100);
       expect(c.phase, LaunchPhase.playing);
-      // A new State under the same controller, as swapping a widget above it makes. iOS holds a
-      // cold start for the motion alone until the engine runs, and a first run has no engine.
+      // A new State under the same controller, as swapping a widget above it makes.
       await tester.pumpWidget(KeyedSubtree(key: const ValueKey('remounted'), child: launchApp(c)));
-      await wait(tester, (LaunchMotion.total + LaunchMotion.leave).inMilliseconds + 200);
+      await wait(tester, total + LaunchMotion.leave.inMilliseconds + 200);
       expect(c.phase, LaunchPhase.gone);
       expect(channel.calls, contains('done'));
     });
 
-    testWidgets('the engine up before the motion ends: it goes then', (tester) async {
+    testWidgets('the engine answering is noted, and doesn\'t cut the whale short', (tester) async {
       final c = await start(tester, cold: true);
       await wait(tester, 200);
       c.ready();
       await wait(tester, 300);
-      expect(c.phase, LaunchPhase.playing);
       c.engineReady();
       await tester.pump();
-      expect(c.phase, LaunchPhase.leaving);
+      expect(c.phase, LaunchPhase.playing);
       expect(channel.marks, containsAllInOrder(['firstFrame', 'ready', 'engine']));
     });
 
-    testWidgets('the engine up before the app is ready: ready goes at once', (tester) async {
-      final c = await start(tester, cold: true);
-      c.engineReady();
-      await wait(tester, 100);
+    testWidgets('the engine already running (a warm start of it): still the whole whale', (tester) async {
+      final c = await start(tester, cold: false);
+      await wait(tester, 200);
       c.ready();
       await tester.pump();
-      expect(c.phase, LaunchPhase.leaving);
-    });
-
-    testWidgets('a first page on a remote host doesn\'t wait for this phone\'s engine', (tester) async {
-      final c = await start(tester, cold: true);
-      await wait(tester, 100);
-      c.ready(waitsForEngine: false);
-      await tester.pump();
+      expect(c.holds, isTrue);
+      await wait(tester, total - 300);
+      expect(c.phase, LaunchPhase.playing);
+      await wait(tester, 120);
       expect(c.phase, LaunchPhase.leaving);
     });
 
     testWidgets('Android 12+: waits for the splash before it plays, then plays it all', (tester) async {
       final c = await start(tester, cold: true, systemSplash: true);
       c.ready();
-      // Not the warm start's 200 ms: the motion must not start under the splash.
+      // Not straight on: the motion must not start under the splash.
       await wait(tester, 300);
       expect(c.phase, LaunchPhase.cover);
       await c.handOver(const Rect.fromLTWH(115, 342, 160, 160), removed: true);
       await tester.pump();
       expect(c.phase, LaunchPhase.playing);
-      await wait(tester, 1300);
+      await wait(tester, total - 60);
       expect(c.phase, LaunchPhase.playing);
       await wait(tester, 100);
       expect(c.phase, LaunchPhase.leaving);
@@ -210,7 +205,7 @@ void main() {
       expect(c.phase, LaunchPhase.leaving);
     });
 
-    testWidgets('custom that can\'t be read: the default motion\'s rules', (tester) async {
+    testWidgets('custom that can\'t be read: the whale instead, played through', (tester) async {
       // A clip without its poster doesn't open.
       final c = await start(tester, cold: false, custom: _custom);
       c.ready();
@@ -219,6 +214,9 @@ void main() {
       await c.openMedia(const Size(780, 1688));
       await tester.pump();
       expect(c.mediaFailed, isTrue);
+      expect(c.phase, LaunchPhase.playing);
+      expect(whaleCanvas, findsOneWidget);
+      await wait(tester, total + 40);
       expect(c.phase, LaunchPhase.leaving);
     });
 
@@ -245,12 +243,12 @@ void main() {
       expect(c.phase, LaunchPhase.gone);
     });
 
-    testWidgets('a custom still stays as long as the default motion', (tester) async {
+    testWidgets('a custom still stays its round, 1.8 s', (tester) async {
       final c = await start(tester, cold: true, custom: _custom);
       final ui.Image still = (await tester.runAsync(() => flatImage(90, 160, const Color(0xFF2E5C8A))))!;
       c.useMedia(StillLaunchMedia(still));
       c.ready();
-      await wait(tester, 1300);
+      await wait(tester, 1740);
       expect(c.phase, LaunchPhase.playing);
       await wait(tester, 100);
       expect(c.phase, LaunchPhase.leaving);
@@ -259,13 +257,13 @@ void main() {
 
   group('custom, whatever the engine is doing', () {
     /// A 5 s clip, the app ready 200 ms in: the layer stays until the clip ends, then goes.
-    Future<void> wholeRound(WidgetTester tester, LaunchController c, {bool waitsForEngine = true}) async {
+    Future<void> wholeRound(WidgetTester tester, LaunchController c) async {
       final clip = _Clip();
       c.useMedia(clip);
       await tester.pump();
       expect(clip.started, isTrue);
       await wait(tester, 200);
-      c.ready(waitsForEngine: waitsForEngine);
+      c.ready();
       await tester.pump();
       expect(c.holds, isTrue);
       await wait(tester, 4600);
@@ -279,10 +277,6 @@ void main() {
 
     testWidgets('the engine already running (or not started at all): its whole round', (tester) async {
       await wholeRound(tester, await start(tester, cold: false, custom: _custom));
-    });
-
-    testWidgets('a first page on a remote host: its whole round', (tester) async {
-      await wholeRound(tester, await start(tester, cold: true, custom: _custom), waitsForEngine: false);
     });
 
     testWidgets('a light phone (the app\'s own 减少动画, not the system\'s): its whole round', (tester) async {
@@ -342,21 +336,12 @@ void main() {
       expect(c.phase, LaunchPhase.gone);
     });
 
-    testWidgets('warm start (the engine already ran): goes the moment the app is ready', (tester) async {
-      final c = await start(tester, cold: false);
-      await wait(tester, 200);
-      c.ready();
-      await tester.pump();
-      expect(c.holds, isFalse);
-      expect(c.phase, LaunchPhase.leaving);
-    });
-
     testWidgets('a light phone keeps the default motion to its first frame: gone the moment the app is ready', (
       tester,
     ) async {
       final c = await start(tester, cold: false, reduceMotion: true);
       await wait(tester, 200);
-      expect(find.byKey(LaunchMark.wordmarkKey), findsNothing);
+      expect(whaleCanvas, findsNothing);
       c.ready();
       await tester.pump();
       expect(c.phase, LaunchPhase.gone);

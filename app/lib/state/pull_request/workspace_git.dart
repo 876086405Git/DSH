@@ -2,11 +2,17 @@
 // out, read from its `.git` through the Host's workspace files (the reads the 文件
 // tab makes), so every host answers without git on its PATH or a bridge route:
 //
-//   <dir>/.git/HEAD        ref: refs/heads/<branch>     (a detached HEAD has no PR)
+//   <dir>/.git/HEAD        ref: refs/heads/<branch>     (detached: no PR, unless a
+//                                                        rebase names the branch in
+//                                                        rebase-merge/head-name)
 //   <dir>/.git             gitdir: <path>               (a linked worktree: HEAD is
 //                                                        there, config in commondir)
-//   <common>/config        [remote "origin"] url = …    (where the branch is pushed)
-//                          [remote "upstream"] url = …  (a fork's parent, asked first)
+//   <common>/config        [remote "origin"] url = …    (where branches are pushed)
+//                          [remote "upstream"] url = …  (a fork's parent)
+//                          [branch "<branch>"]          (where this one is pushed,
+//                            remote / pushRemote / merge  or the PR `gh pr
+//                                                        checkout` made)
+//   <common>/refs/heads/<branch>, packed-refs           (the branch's commit)
 //
 // The workspace may be a folder inside the checkout, so `.git` is looked for from
 // the cwd up. Files outside the workspace can be read (only listing is fenced in).
@@ -37,23 +43,37 @@ class GitHubRepo {
 /// A checkout on a branch whose remote is on GitHub.
 @immutable
 class WorkspaceGit {
-  const WorkspaceGit({required this.branch, required this.head, required this.bases});
+  const WorkspaceGit({required this.branch, required this.head, required this.bases, this.sha, this.pinned});
 
+  /// The local branch; its PR's head has the same name.
   final String branch;
 
-  /// Where the branch is pushed (`origin`).
+  /// Where the branch is pushed: its push remote, the remote it tracks under
+  /// its own name, else `origin`.
   final GitHubRepo head;
 
-  /// Where its pull request may be, in the order to ask: a fork's `upstream`
-  /// first, then [head] itself.
+  /// Where its pull request may be: a fork's `upstream`, `origin`, [head].
   final List<GitHubRepo> bases;
 
-  @override
-  bool operator ==(Object other) =>
-      other is WorkspaceGit && other.branch == branch && other.head == head && listEquals(other.bases, bases);
+  /// The branch's commit, when it could be read.
+  final String? sha;
+
+  /// The PR `gh pr checkout` checked out (`merge = refs/pull/<n>/head`).
+  final ({GitHubRepo repo, int number})? pinned;
+
+  /// The same branch of the same repositories, whatever commit it is on.
+  bool sameBranchAs(WorkspaceGit? other) =>
+      other != null &&
+      other.branch == branch &&
+      other.head == head &&
+      listEquals(other.bases, bases) &&
+      other.pinned == pinned;
 
   @override
-  int get hashCode => Object.hash(branch, head, Object.hashAll(bases));
+  bool operator ==(Object other) => other is WorkspaceGit && sameBranchAs(other) && other.sha == sha;
+
+  @override
+  int get hashCode => Object.hash(branch, head, Object.hashAll(bases), sha, pinned);
 }
 
 /// Reads one file of the Host; null when there is none at [path] (missing, or a
@@ -73,57 +93,101 @@ HostFileReader workspaceFileReader(DshClient client, String sessionId) => (path)
 /// The checkout [cwd] is in, or null: not in one, on no branch, or not pushed
 /// to GitHub.
 Future<WorkspaceGit?> readWorkspaceGit(HostFileReader read, String cwd) async {
-  String? head, common;
+  String? head, gitDir, common;
   String? dir = _trimSeparators(cwd);
   // Deep enough for any real project; a path that is not in a checkout ends at
   // the root well before.
   for (var depth = 0; dir != null && depth < 24 && head == null; depth++, dir = _parent(dir)) {
-    final gitDir = _join(dir, '.git');
-    head = await read(_join(gitDir, 'HEAD'));
+    final dotGit = _join(dir, '.git');
+    head = await read(_join(dotGit, 'HEAD'));
     if (head != null) {
-      common = gitDir;
+      gitDir = common = dotGit;
       break;
     }
-    final link = await read(gitDir);
+    final link = await read(dotGit);
     if (link == null) continue;
     final target = RegExp(r'^gitdir:\s*(.+?)\s*$', multiLine: true).firstMatch(link)?.group(1);
     if (target == null) return null;
-    final linked = _resolve(dir, target);
-    head = await read(_join(linked, 'HEAD'));
+    gitDir = _resolve(dir, target);
+    head = await read(_join(gitDir, 'HEAD'));
     if (head == null) return null;
-    final commondir = (await read(_join(linked, 'commondir')))?.trim();
-    common = commondir == null || commondir.isEmpty ? linked : _resolve(linked, commondir);
+    final commondir = (await read(_join(gitDir, 'commondir')))?.trim();
+    common = commondir == null || commondir.isEmpty ? gitDir : _resolve(gitDir, commondir);
   }
-  if (head == null || common == null) return null;
-  final branch = RegExp(r'^ref:\s*refs/heads/(\S+)').firstMatch(head.trim())?.group(1);
+  if (head == null || gitDir == null || common == null) return null;
+  final branchRef = RegExp(r'^refs/heads/(\S+)');
+  var branch = RegExp(r'^ref:\s*refs/heads/(\S+)').firstMatch(head.trim())?.group(1);
+  // Mid-rebase HEAD is detached; the branch being rebased is written down.
+  for (final rebase in const ['rebase-merge', 'rebase-apply']) {
+    if (branch != null) break;
+    final name = await read(_join(_join(gitDir, rebase), 'head-name'));
+    branch = name == null ? null : branchRef.firstMatch(name.trim())?.group(1);
+  }
   if (branch == null) return null;
-  final remotes = parseGitRemotes(await read(_join(common, 'config')) ?? '');
-  final origin = gitHubRepoOf(remotes['origin']);
-  if (origin == null) return null;
-  final upstream = gitHubRepoOf(remotes['upstream']);
+  final config = parseGitConfig(await read(_join(common, 'config')) ?? '');
+  // A branch's remote may be a URL itself (`gh pr checkout` of a fork's PR);
+  // pushing goes to a remote's pushurl when it has one.
+  GitHubRepo? remote(String? name, {bool push = false}) => name == null
+      ? null
+      : gitHubRepoOf((push ? config['remote.$name.pushurl'] : null) ?? config['remote.$name.url']) ??
+            gitHubRepoOf(name);
+  final origin = remote('origin');
+  final upstream = remote('upstream');
+  final tracking = remote(config['branch.$branch.remote']);
+  final merge = config['branch.$branch.merge'] ?? '';
+  // A branch made from `origin/main` tracks it but is pushed under its own
+  // name, so the remote it tracks counts only for that same name. Pushed off
+  // GitHub, it has no PR there (not origin's).
+  final pushed = remote(
+    config['branch.$branch.pushremote'] ??
+        config['remote.pushdefault'] ??
+        (merge == 'refs/heads/$branch' ? config['branch.$branch.remote'] : null) ??
+        'origin',
+    push: true,
+  );
+  if (pushed == null) return null;
+  final pull = RegExp(r'^refs/pull/(\d+)/head$').firstMatch(merge);
   return WorkspaceGit(
     branch: branch,
-    head: origin,
-    bases: [if (upstream != null && upstream != origin) upstream, origin],
+    head: pushed,
+    bases: {?upstream, ?origin, ?tracking, pushed}.toList(),
+    sha: await _commitOf(read, common, branch),
+    pinned: pull != null && tracking != null ? (repo: tracking, number: int.parse(pull.group(1)!)) : null,
   );
 }
 
-/// `[remote "<name>"] url` of a git config, by remote name.
-Map<String, String> parseGitRemotes(String config) {
-  final remotes = <String, String>{};
-  String? remote;
-  final section = RegExp(r'^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]');
+/// The commit [branch] is on: its loose ref, else its line in packed-refs.
+Future<String?> _commitOf(HostFileReader read, String common, String branch) async {
+  final sha = RegExp(r'^[0-9a-f]{40}(?:[0-9a-f]{24})?$');
+  final loose = (await read(_join(common, 'refs/heads/$branch')))?.trim();
+  if (loose != null && sha.hasMatch(loose)) return loose;
+  for (final line in (await read(_join(common, 'packed-refs')) ?? '').split('\n')) {
+    final [value, ...name] = line.trim().split(' ');
+    if (name.join(' ') == 'refs/heads/$branch' && sha.hasMatch(value)) return value;
+  }
+  return null;
+}
+
+/// A git config's values by git's own key: `section.subsection.name`, section
+/// and name in lower case (`remote.origin.url`, `branch.feat/x.merge`,
+/// `remote.pushdefault`). As in git, a later value of a key wins, except a
+/// remote's url: its first one is where it fetches from.
+Map<String, String> parseGitConfig(String config) {
+  final values = <String, String>{};
+  String? section;
+  final header = RegExp(r'^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]');
   final entry = RegExp(r'^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$');
   for (final raw in config.split('\n')) {
     final line = raw.trim();
     if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) continue;
-    if (section.firstMatch(line) case final header?) {
-      remote = header.group(1)!.toLowerCase() == 'remote' ? header.group(2)?.replaceAll(r'\"', '"') : null;
+    if (header.firstMatch(line) case final match?) {
+      final sub = match.group(2)?.replaceAll(r'\"', '"').replaceAll(r'\\', r'\');
+      section = '${match.group(1)!.toLowerCase()}${sub == null ? '' : '.$sub'}';
       continue;
     }
-    if (remote == null) continue;
+    if (section == null) continue;
     final pair = entry.firstMatch(line);
-    if (pair == null || pair.group(1)!.toLowerCase() != 'url') continue;
+    if (pair == null) continue;
     var value = pair.group(2)!.trim();
     if (value.startsWith('"')) {
       final end = value.indexOf('"', 1);
@@ -132,10 +196,17 @@ Map<String, String> parseGitRemotes(String config) {
       // `url = git@github.com:o/r.git # work`: the rest of the line is a comment.
       value = value.substring(0, comment).trim();
     }
-    remotes.putIfAbsent(remote, () => value);
+    final key = '$section.${pair.group(1)!.toLowerCase()}';
+    if (!section.startsWith('remote.') || !key.endsWith('url') || !values.containsKey(key)) values[key] = value;
   }
-  return remotes;
+  return values;
 }
+
+/// `[remote "<name>"] url` of a git config, by remote name.
+Map<String, String> parseGitRemotes(String config) => {
+  for (final MapEntry(:key, :value) in parseGitConfig(config).entries)
+    if (RegExp(r'^remote\.(.+)\.url$').firstMatch(key) case final match?) match.group(1)!: value,
+};
 
 final _owner = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$');
 final _name = RegExp(r'^[A-Za-z0-9._-]{1,100}$');

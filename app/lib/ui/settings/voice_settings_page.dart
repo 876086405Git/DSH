@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../companion/companion_voice_source.dart';
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../speech/speech_audio.dart';
 import '../../speech/speech_settings.dart';
@@ -538,6 +539,7 @@ class VoiceModelCard extends ConsumerWidget {
       ),
     );
     if (ok != true) return;
+    Feel.thud();
     final controller = ref.read(voiceModelProvider.notifier);
     final deleted = await controller.delete();
     if (!deleted && context.mounted) {
@@ -730,7 +732,9 @@ class StreamingAsrModelCard extends ConsumerWidget {
         ],
       ),
     );
-    if (ok == true) await controller.delete();
+    if (ok != true) return;
+    Feel.thud();
+    await controller.delete();
   }
 }
 

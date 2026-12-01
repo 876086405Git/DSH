@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../phone/phone_channel.dart';
 import '../../state/composer_insert.dart';
@@ -124,7 +124,7 @@ class PhoneSkillDetailPage extends ConsumerWidget {
               icon: AppIcons.chat,
               title: l10n.phoneSkillUseInChat,
               onTap: () {
-                unawaited(HapticFeedback.selectionClick());
+                Feel.tick();
                 Navigator.of(context).popUntil((route) => route.isFirst);
                 ref.read(composerInsertProvider.notifier).request(ComposerInsert.skill(skill.name, sessionId: null));
               },

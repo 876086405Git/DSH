@@ -12,8 +12,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../share_code/conversation_share.dart' show DecodedConversation, maxConversationFileBytes;
 import '../common/app_dialog.dart';
@@ -344,7 +344,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
   }
 
   Future<void> _copy() async {
-    HapticFeedback.lightImpact();
+    Feel.tap();
     await _model.copyLink();
     if (!mounted) return;
     setState(() => _copied = true);
@@ -383,7 +383,10 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
         ],
       ),
     );
-    if (ok == true) await model.stopLink();
+    if (ok != true) return;
+    // The page is taken down, as a delete on 我的分享 does.
+    Feel.thud();
+    await model.stopLink();
   }
 
   @override

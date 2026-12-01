@@ -120,6 +120,8 @@ abstract final class DshGlyphs {
   static const gearSix = IconData(0xe03c, fontFamily: family);
   static const gitDiff = IconData(0xe091, fontFamily: family);
   static const gitFork = IconData(0xe023, fontFamily: family);
+  static const gitMerge = IconData(0xe0ee, fontFamily: family);
+  static const gitPullRequest = IconData(0xe0ed, fontFamily: family);
   static const globe = IconData(0xe07c, fontFamily: family);
   static const globeHemisphereWest = IconData(0xe0ab, fontFamily: family);
   static const graduationCap = IconData(0xe0dd, fontFamily: family);
@@ -355,6 +357,8 @@ abstract final class DshGlyphs {
     'gearSix': gearSix,
     'gitDiff': gitDiff,
     'gitFork': gitFork,
+    'gitMerge': gitMerge,
+    'gitPullRequest': gitPullRequest,
     'globe': globe,
     'globeHemisphereWest': globeHemisphereWest,
     'graduationCap': graduationCap,

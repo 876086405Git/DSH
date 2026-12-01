@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/ssh/ssh_link.dart';
 import '../../state/android_features.dart';
@@ -415,6 +416,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       ),
     );
     if (ok != true) return;
+    Feel.thud();
     await ref.read(hostsProvider.notifier).removeSsh(_id);
     if (mounted) Navigator.of(context).pop();
   }

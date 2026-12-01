@@ -20,6 +20,7 @@ import '../../companion/companion_call.dart';
 import '../../companion/companion_state.dart' show companionSessionsProvider;
 import '../../companion/companion_voice.dart';
 import '../../companion/companion_voice_source.dart';
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../performance/performance_state.dart';
 import '../../state/android_features.dart' show operatingSystemProvider;
@@ -217,7 +218,8 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
     ref.listenManual(voiceSettingsProvider, (_, _) => unawaited(_call.refreshRecognizer()));
     ref.listenManual(cloudAsrProvider, (_, _) => unawaited(_call.refreshRecognizer()));
     ref.listenManual(callSettingsProvider.select((s) => s.pause), (_, pause) => _call.setPause(pause));
-    HapticFeedback.mediumImpact();
+    // Felt only: the call's sounds are the microphone's own, as it opens and closes (_arrived).
+    Feel.haptic(Haptic.press);
     _enter.forward();
     unawaited(_start());
   }
@@ -335,15 +337,15 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
     switch (phase) {
       case CallPhase.listening when _since == null:
         _since = DateTime.now();
-        HapticFeedback.lightImpact();
+        Feel.moment(Haptic.micOn, Cue.micOn);
         // Anonymous usage statistics: a call got through (the microphone is on).
         ref.read(usageStatsProvider.notifier).count(UsageCount.call);
       case CallPhase.hearing:
-        HapticFeedback.selectionClick();
+        Feel.tick();
       case CallPhase.speaking:
-        HapticFeedback.lightImpact();
+        Feel.tap();
       case CallPhase.ended:
-        HapticFeedback.mediumImpact();
+        Feel.moment(Haptic.micOff, Cue.micOff);
       default:
         break;
     }
@@ -402,7 +404,8 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
   }
 
   void _hangUp() {
-    HapticFeedback.heavyImpact();
+    // Heard as the microphone closing (_arrived).
+    Feel.haptic(Haptic.thud);
     _call.hangUp();
   }
 
@@ -494,7 +497,7 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
         onTapCancel: () => setState(() => _pressed = false),
         onTap: _call.phase == CallPhase.speaking
             ? () {
-                HapticFeedback.lightImpact();
+                Feel.tap();
                 _call.skip();
               }
             : null,
@@ -522,7 +525,7 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
         );
 
   void _openTranscript() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     unawaited(showCallTranscript(context, _call));
   }
 
@@ -917,7 +920,7 @@ class _RoundKeyState extends State<_RoundKey> {
         onTap: onTap == null
             ? null
             : () {
-                HapticFeedback.selectionClick();
+                Feel.tick();
                 onTap();
               },
         child: AnimatedScale(

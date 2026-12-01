@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/engine_settings_state.dart';
 import '../theme/theme.dart';
@@ -108,8 +109,13 @@ class _ApiSwitch extends ConsumerWidget {
         subtitleColor: error != null ? colors.danger : null,
         badge: layer == FieldLayer.user && enabled ? modifiedBadge : null,
         enabled: enabled,
-        onTap: enabled ? () => toggle(!api) : null,
-        trailing: Switch.adaptive(value: api, onChanged: enabled ? toggle : null),
+        onTap: enabled
+            ? () {
+                Feel.toggle(!api);
+                toggle(!api);
+              }
+            : null,
+        trailing: Switch.adaptive(value: api, onChanged: feelToggle(enabled ? toggle : null)),
       ),
     );
   }

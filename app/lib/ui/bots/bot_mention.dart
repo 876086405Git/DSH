@@ -12,6 +12,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/smooth_size.dart';
 import '../theme/app_icons.dart';
@@ -114,7 +115,7 @@ class BotMentionController extends ChangeNotifier {
   void pick(BotMentionOption option) {
     final q = _query;
     if (q == null) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final text = input.text;
     final end = input.selection.baseOffset.clamp(q.start, text.length);
     final inserted = '${option.insert} ';
@@ -128,7 +129,7 @@ class BotMentionController extends ChangeNotifier {
   /// The 「@」 key: starts a mention at the caret (after a space when the
   /// caret follows a word), which opens the picker.
   void start() {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final value = input.value;
     final text = value.text;
     final selection = value.selection;

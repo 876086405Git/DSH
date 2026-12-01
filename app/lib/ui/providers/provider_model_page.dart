@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/providers_state.dart';
 import '../chat/model_sheet.dart' show effortLabel;
@@ -524,7 +525,7 @@ class FieldSwitch extends StatelessWidget {
     offset: const Offset(trackInset, 0),
     child: SwitchTheme(
       data: SwitchTheme.of(context).copyWith(materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
-      child: Switch.adaptive(value: value, onChanged: onChanged),
+      child: Switch.adaptive(value: value, onChanged: feelToggle(onChanged)),
     ),
   );
 }

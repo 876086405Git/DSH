@@ -15,9 +15,9 @@ import 'dart:math' as math;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart';
 import '../../state/header_schedule_state.dart';
@@ -106,7 +106,7 @@ class _HeaderScheduleCapState extends ConsumerState<HeaderScheduleCap> with _Ret
   void _open(HeaderSchedules schedules) {
     final sessionId = schedules.sessionId;
     if (sessionId == null) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     unawaited(showHeaderSchedules(context, sessionId: sessionId, tasks: schedules.tasks));
   }
 
@@ -373,7 +373,7 @@ class _ScheduleTaskSheetPageState extends ConsumerState<ScheduleTaskSheetPage> w
     try {
       await runScheduleNow(client, _task, timeZone: ref.read(deviceTimeZoneProvider).value);
       if (!mounted) return;
-      HapticFeedback.selectionClick();
+      Feel.tick();
       // The instruction lands in this conversation, right under the sheet.
       Navigator.of(context).pop();
     } on Object {

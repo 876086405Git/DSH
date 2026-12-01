@@ -18,7 +18,7 @@ endif()
 
 get_filename_component(_repository "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(DSH_REPOSITORY "${_repository}" CACHE PATH "Repository containing the unchanged N-API verifier and rename header")
-set(DSH_OHOS_SDK_NATIVE "" CACHE PATH "Complete SDK 26.0.0.38 native directory")
+set(DSH_OHOS_SDK_NATIVE "" CACHE PATH "Complete SDK 26.0.0.38 or 26.0.0.105 native directory")
 set(DSH_NODE_HEADERS "" CACHE PATH "Exact Node 24.22.1 include/node directory")
 set(DSH_NODE_LIBRARY "" CACHE FILEPATH "Actual isolated OH arm64 libnode.so used by this app")
 set(DSH_NODE_BUILD_JSON "" CACHE FILEPATH "Matching build-node.py build.json for the exact libnode")

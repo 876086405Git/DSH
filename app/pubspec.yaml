@@ -20,7 +20,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # dsh-go: only the version name is kept here. `+1` is a placeholder: the
 # versionCode is the build minute, stamped by tooling/build-apk.sh (see
 # docs/release.md「构建号」). Don't bump it by hand.
-version: 1.5.0+1
+version: 1.6.1+1
 
 environment:
   sdk: ^3.13.4
@@ -188,6 +188,8 @@ flutter:
     # The star prompt's whale girl (lib/ui/star/star_prompt_dialog.dart), 576px WebP.
     - assets/star/
     - assets/islands/
+    # 声音与触感 (lib/feel/feel.dart), made by tool/make_feel_sounds.py.
+    - assets/sounds/
     # 伙伴小屋's page (lib/ui/companion). Its Live2D runtime and models are a
     # separate download, see docs/design/companion.md.
     - assets/companion/

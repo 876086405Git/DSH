@@ -972,6 +972,35 @@ abstract final class Spots {
     title: (l) => l.hubChatSuggestions,
     keywords: (l) => l.searchKwChatSuggestions,
   );
+  static final feelHaptics = SettingSpot(
+    'feel-haptics',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelHaptics,
+    keywords: (l) => l.searchKwFeelHaptics,
+  );
+  static final feelStreamHaptics = SettingSpot(
+    'feel-stream-haptics',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelStreamHaptics,
+    keywords: (l) => l.searchKwFeelHaptics,
+  );
+  // HarmonyOS has no player for them yet (lib/feel/feel.dart).
+  static final feelSounds = SettingSpot(
+    'feel-sounds',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelSounds,
+    keywords: (l) => l.searchKwFeelSounds,
+    androidOnly: true,
+    iosToo: true,
+  );
+  static final feelLaunchSound = SettingSpot(
+    'feel-launch-sound',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelLaunchSound,
+    keywords: (l) => l.searchKwFeelLaunchSound,
+    androidOnly: true,
+    iosToo: true,
+  );
   static final quickPanel = SettingSpot(
     'quick-panel',
     page: SettingsPageId.interface,
@@ -1295,6 +1324,10 @@ final _rows = <SettingSpot>[
   Spots.uiMode,
   Spots.hardwareEnterSends,
   Spots.chatSuggestions,
+  Spots.feelHaptics,
+  Spots.feelStreamHaptics,
+  Spots.feelSounds,
+  Spots.feelLaunchSound,
   Spots.quickPanel,
   Spots.tableTint,
   Spots.webApp,

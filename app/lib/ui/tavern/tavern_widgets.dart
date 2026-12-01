@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_backgrounds.dart';
 import '../../tavern/tavern_card_sites.dart';
@@ -116,8 +117,9 @@ Future<bool> deleteTavernCharacters(BuildContext context, WidgetRef ref, List<Ta
 }
 
 /// Deletes [characters] from the tavern first, all of them, then lets their
-/// files go: a slow file never holds a character back.
+/// files go: a slow file never holds a character back. One thud for them all.
 Future<void> _deleteCharacters(WidgetRef ref, List<TavernCharacter> characters) async {
+  Feel.thud();
   final tavern = ref.read(tavernProvider);
   final live2d = ref.read(tavernLive2dRootProvider);
   final chats = <TavernChatSummary>[];
@@ -146,6 +148,7 @@ Future<bool> deleteTavernChat(BuildContext context, WidgetRef ref, String chatId
   final l10n = context.l10n;
   final ok = await _confirmDelete(context, title: l10n.tavernDeleteChatTitle, message: l10n.tavernDeleteChatMessage);
   if (!ok) return false;
+  Feel.thud();
   await ref.read(tavernProvider).deleteChat(chatId);
   await forgetTavernBackground(chatId);
   return true;

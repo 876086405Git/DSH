@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/engine_settings_state.dart';
 import '../theme/app_icons.dart';
@@ -141,7 +142,7 @@ class _SequenceFieldSheetState extends ConsumerState<SequenceFieldSheet> {
         title: Text(title),
         value: value == true,
         contentPadding: EdgeInsets.zero,
-        onChanged: enabled ? (next) => setState(() => _draft[index] = next) : null,
+        onChanged: feelToggle(enabled ? (next) => setState(() => _draft[index] = next) : null),
       );
     }
     if (kind == FieldKind.choice) {

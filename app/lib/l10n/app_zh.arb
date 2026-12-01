@@ -6179,6 +6179,18 @@
   },
   "featuresPermissionResetHint": "新对话的默认权限已失效",
   "featuresPermissionResetDefault": "恢复默认",
+  "feelSection": "声音与触感",
+  "feelHaptics": "触感反馈",
+  "feelHapticsHint": "点按和切换时轻震；完成、等你确认、提问、出错各有自己的节奏",
+  "feelStreamHaptics": "回复输出时轻震",
+  "feelStreamHapticsHint": "回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下",
+  "feelSounds": "界面音效",
+  "feelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响",
+  "feelLaunchSound": "启动音",
+  "feelLaunchSoundHint": "打开 App 时，启动画面配一段短音",
+  "searchKwFeelHaptics": "震动,振动,触感,触觉,马达,线性马达,haptic",
+  "searchKwFeelSounds": "声音,音效,提示音,完成提示,静音,sound",
+  "searchKwFeelLaunchSound": "启动音,开机音,启动音效,启动动画,开屏,launch sound",
   "fileImageName": "图片",
   "fileSharedText": "分享的文字.txt",
   "fileChatFallback": "对话",
@@ -6856,6 +6868,8 @@
   "launchBackdropEdge": "取自图片",
   "launchBackdropWhite": "白色",
   "launchBackdropBlack": "黑色",
+  "launchSound": "播放声音",
+  "launchSoundHint": "视频自带的声音，手机静音或振动时不响",
   "launchReplace": "更换图片或视频",
   "launchPreview": "预览",
   "launchFooter": "图片、动图 8 MB 以内，视频 30 MB 以内。冷启动时完整播放一遍，轻点可跳过",
@@ -6888,7 +6902,7 @@
   "iconShortcutSettings": "去设置",
   "iconShortcutUnsupported": "这个桌面不支持添加快捷方式",
   "iconShortcutFailed": "没能添加，稍后再试",
-  "searchKwLaunchScreen": "开屏,启动动画,闪屏,开机画面,欢迎画面",
+  "searchKwLaunchScreen": "开屏,启动动画,闪屏,开机画面,欢迎画面,启动声音,开屏视频",
   "searchKwIconShortcut": "快捷方式,自定义图标,桌面图片,换图标",
   "linuxTitle": "Linux 环境",
   "linuxSubtitle": "在手机里运行 gh、Python、git 等命令行工具",
@@ -8986,6 +9000,21 @@
   "pluginsSettingsReadFailed": "没能读取这台主机的设置",
   "pluginsSettingUnavailable": "这台主机没有这项设置",
   "pluginsSettingsReadOnly": "这台主机的设置是只读的",
+  "pluginsImportLocal": "从本地导入",
+  "pluginsImportLocalConfirm": "包名：{name} · 版本：{version}\n\n插件代码会在这台手机的本机引擎中运行。\n\n请只安装你信任的软件包。",
+  "@pluginsImportLocalConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsImportLocalInvalid": "请选择用 npm pack 打包的 .tgz DSH 插件。",
+  "pluginsImportLocalTooLarge": "软件包过大：压缩包不能超过 32 MB，解压后不能超过 128 MB。",
+  "pluginsImportLocalReadFailed": "没能读取或保存软件包，请重新选择文件。",
   "pluginsImportLocalOnly": "只能导入到本机",
   "pluginsReplaceSkill": "替换同名技能",
   "pluginsReplaceContent": "替换现有内容",
@@ -10150,6 +10179,7 @@
   "pullRequestDraft": "草稿",
   "pullRequestMerged": "已合并",
   "pullRequestClosed": "已关闭",
+  "pullRequestOpen": "开着",
   "pullRequestChecksShort": "CI {passed}/{total}",
   "@pullRequestChecksShort": {
     "placeholders": {
@@ -10215,6 +10245,15 @@
   },
   "pullRequestChecksNone": "这个提交没有检查",
   "pullRequestChecksTruncated": "只列出了前 100 项",
+  "pullRequestChecksShowRest": "其余 {count} 项",
+  "@pullRequestChecksShowRest": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksHideRest": "收起",
   "pullRequestReview": "评审",
   "pullRequestReviewNone": "还没有人评审",
   "pullRequestReviewWaiting": "等待评审",
@@ -12664,6 +12703,12 @@
   "starPromptDone": "已经点过啦",
   "starPromptLater": "下次再说",
   "starSettingsTitle": "给 DSH Go 点个 star",
+  "starMonthTitle": "DSH Go 满月啦⁠~",
+  "@starMonthTitle": {
+    "description": "The one-month anniversary ask's title (shown once to everyone, the public beta's first month). The word joiner keeps the ~ with the word before it."
+  },
+  "starMonthBody": "公测一个月，DSH Go 发了 20 多个版本、加了超多新功能，而且一直免费开源。Star 越多，就有越多人能发现它——满月这天，能不能点一颗支持一下？",
+  "starMonthPlea": "已经有 3.5 万多位朋友点亮了星星，就差你这一颗啦⁠~ 一起助力 AI 普惠的梦想！",
   "hubStartPage": "起始页",
   "hubChatSuggestions": "聊天建议",
   "hubChatSuggestionsHint": "显示起始页的聊天建议",
@@ -17760,12 +17805,19 @@
   "wallpaperGuardMotionHint": "播放动图时只调文字颜色，画面不加遮罩",
   "wallpaperPlay": "播放动图",
   "wallpaperPlayHint": "减少动效时只显示第一帧",
+  "wallpaperPlayVideo": "播放视频",
+  "wallpaperPlayVideoHint": "减少动效或轻量模式时只显示第一帧",
+  "wallpaperVolume": "视频声音",
+  "wallpaperReplaceMedia": "更换图片或视频",
   "wallpaperReplace": "更换图片",
   "wallpaperPreview": "预览",
   "wallpaperFooter": "用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。PNG、JPEG、WebP、GIF，15 MB 以内",
+  "wallpaperFooterMedia": "用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。图片（PNG、JPEG、WebP、GIF）15 MB 以内，MP4 视频 30 MB 以内，循环播放，声音默认关闭",
   "wallpaperChanged": "壁纸已更换",
   "wallpaperTooLarge": "图片超过 15 MB",
-  "wallpaperUnsupported": "支持 PNG、JPEG 和 WebP",
+  "wallpaperOverLimit": "文件超过 30 MB",
+  "wallpaperUnsupported": "支持 PNG、JPEG、WebP 和 GIF",
+  "wallpaperUnsupportedMedia": "支持 PNG、JPEG、WebP、GIF 和 MP4",
   "wallpaperUnreadable": "无法读取这张图片",
   "wallpaperUnavailable": "无法打开相册",
   "wallpaperBroken": "无法读取",
@@ -17777,7 +17829,7 @@
   "wallpaperSampleAnswer": "适合。周六午后晴，风力 2 级，浪高不到半米，是这周最好的一天。",
   "wallpaperSampleNote": "傍晚降温明显，带一件薄外套。",
   "wallpaperSampleTool": "查了 3 个天气来源",
-  "searchKwWallpaper": "背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF",
+  "searchKwWallpaper": "背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF,视频壁纸,MP4,壁纸声音",
   "webTitle": "DSH 网页版",
   "webSshAppOnly": "经 SSH 隧道的地址只能在 App 内打开",
   "webRelayUnavailable": "经 DSH Remote 中转时打不开网页版，请在那台电脑上打开",

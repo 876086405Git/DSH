@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../themes/theme_pack.dart';
+import '../../wallpaper/clip_texture.dart';
 import '../../wallpaper/wallpaper_frames.dart';
 import '../../wallpaper/wallpaper_render.dart' show WallpaperBake;
 import 'backdrop_frame.dart';
@@ -109,6 +110,19 @@ class _AppBackdropState extends State<AppBackdrop> {
               ),
             ),
           ),
+          if (picture?.video case final video?)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: FadeTransition(
+                    opacity: picture!.fade,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => _ClipLayer(video: video, area: constraints.biggest),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Material(type: MaterialType.transparency, child: widget.child),
         ],
       ),
@@ -122,15 +136,17 @@ class _AppBackdropState extends State<AppBackdrop> {
 /// they must outlive it.
 ///
 /// [live]: the picture moves. Its frames are painted in place of [image], which stays up until
-/// the first one is decoded.
+/// the first one is decoded. [video]: a clip plays over [image] (its poster's bake) once its
+/// first frame is on the texture.
 @immutable
 class BackdropPicture {
-  const BackdropPicture({required this.image, this.from, this.fade = kAlwaysCompleteAnimation, this.live});
+  const BackdropPicture({required this.image, this.from, this.fade = kAlwaysCompleteAnimation, this.live, this.video});
 
   final ui.Image? image;
   final ui.Image? from;
   final Animation<double> fade;
   final BackdropLive? live;
+  final BackdropVideo? video;
 
   @override
   bool operator ==(Object other) =>
@@ -138,10 +154,133 @@ class BackdropPicture {
       other.image == image &&
       other.from == from &&
       other.fade == fade &&
-      other.live == live;
+      other.live == live &&
+      other.video == video;
 
   @override
-  int get hashCode => Object.hash(image, from, fade, live);
+  int get hashCode => Object.hash(image, from, fade, live, video);
+}
+
+/// A clip over the bake of its first frame: what the bake did to its still (the framing, the
+/// blur, the tone), done to the playing texture as a layer of its own. [BackdropVeil] shows the
+/// same clip in its band, so the bars stay one with the page.
+@immutable
+class BackdropVideo {
+  const BackdropVideo({
+    required this.clip,
+    required this.size,
+    required this.window,
+    required this.veilTop,
+    required this.veilBottom,
+    this.sigma = 0,
+    this.tone = 0,
+  });
+
+  final ClipTexture clip;
+
+  /// The clip's frame as shown (rotation applied).
+  final Size size;
+
+  /// The part of a frame the screen shows, in fractions of the frame.
+  final Rect window;
+
+  /// The page's gradient: under the clip, and [tone] (0–1) of it over it.
+  final Color veilTop;
+  final Color veilBottom;
+  final double tone;
+
+  /// The blur's σ, in dp.
+  final double sigma;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BackdropVideo &&
+      other.clip == clip &&
+      other.size == size &&
+      other.window == window &&
+      other.veilTop == veilTop &&
+      other.veilBottom == veilBottom &&
+      other.sigma == sigma &&
+      other.tone == tone;
+
+  @override
+  int get hashCode => Object.hash(clip, size, window, veilTop, veilBottom, sigma, tone);
+}
+
+/// [video] laid over a page [area] large, as the bake lays its still: the screen-shaped part of
+/// its window covers the page, blurred, the page's gradient under it and [BackdropVideo.tone] of
+/// it over it. Nothing until the clip's first frame is on the texture.
+class _ClipLayer extends StatelessWidget {
+  const _ClipLayer({required this.video, required this.area});
+
+  final BackdropVideo video;
+  final Size area;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: video.clip,
+    builder: (context, _) {
+      final id = video.clip.texture;
+      if (id == null || area.isEmpty || video.size.isEmpty) return const SizedBox.shrink();
+      final w = video.size.width, h = video.size.height;
+      final shown = Rect.fromLTRB(
+        video.window.left * w,
+        video.window.top * h,
+        video.window.right * w,
+        video.window.bottom * h,
+      );
+      final window = _BackdropPainter._cover(shown.size, area, 0).shift(shown.topLeft);
+      final scale = area.width / window.width;
+      Color toned(Color c) => c.withValues(alpha: c.a * video.tone);
+      Widget clip = RotatedBox(
+        quarterTurns: video.clip.quarterTurns,
+        child: Texture(textureId: id, filterQuality: FilterQuality.medium),
+      );
+      if (video.sigma > 0) {
+        clip = ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(sigmaX: video.sigma, sigmaY: video.sigma),
+          child: clip,
+        );
+      }
+      return ClipRect(
+        child: Stack(
+          clipBehavior: Clip.hardEdge,
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [video.veilTop, video.veilBottom],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: -window.left * scale,
+              top: -window.top * scale,
+              width: w * scale,
+              height: h * scale,
+              child: clip,
+            ),
+            if (video.tone > 0)
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [toned(video.veilTop), toned(video.veilBottom)],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 /// A moving [BackdropPicture]: the frame up now, and what the bake did to its still (the
@@ -736,33 +875,142 @@ class BackdropVeil extends StatelessWidget {
     final s = DshSurfaces.of(context);
     final frame = BackdropFrame.maybeOf(context);
     final scope = _BackdropScope.of(context);
+    final area = frame?.area ?? MediaQuery.sizeOf(context);
+    final origin = frame?.origin ?? Offset.zero;
+    final band = CustomPaint(
+      size: Size.infinite,
+      painter: _VeilPainter(
+        solidHeight: solidHeight,
+        feather: feather,
+        fromTop: fromTop,
+        backdrop: _BackdropPainter(
+          top: s.backdropTop,
+          bottom: s.backdropBottom,
+          glowPrimary: glow ? s.glowPrimary : null,
+          glowSecondary: glow ? s.glowSecondary : null,
+          area: area,
+          origin: origin,
+          picture: scope?.picture,
+          // The backdrop's own, its decoded picture with it; a band with no backdrop over it
+          // still gets the theme's glows and texture.
+          pack: scope == null ? _PackLook.of(context) : scope.pack,
+        ),
+      ),
+    );
+    final video = scope?.picture?.video;
     return IgnorePointer(
       // A layer of its own: a moving picture's next frame repaints the band, not the bars and
       // the list around it.
       child: RepaintBoundary(
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _VeilPainter(
-            solidHeight: solidHeight,
-            feather: feather,
-            fromTop: fromTop,
-            backdrop: _BackdropPainter(
-              top: s.backdropTop,
-              bottom: s.backdropBottom,
-              glowPrimary: glow ? s.glowPrimary : null,
-              glowSecondary: glow ? s.glowSecondary : null,
-              area: frame?.area ?? MediaQuery.sizeOf(context),
-              origin: frame?.origin ?? Offset.zero,
-              picture: scope?.picture,
-              // The backdrop's own, its decoded picture with it; a band with no backdrop over it
-              // still gets the theme's glows and texture.
-              pack: scope == null ? _PackLook.of(context) : scope.pack,
-            ),
-          ),
-        ),
+        child: video == null
+            ? band
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  band,
+                  _VideoBand(
+                    video: video,
+                    fade: scope!.picture!.fade,
+                    area: area,
+                    origin: origin,
+                    solidHeight: solidHeight,
+                    feather: feather,
+                    fromTop: fromTop,
+                  ),
+                ],
+              ),
       ),
     );
   }
+}
+
+/// [BackdropVeil]'s band of a playing clip: the clip laid out over the whole backdrop (from the
+/// page's [origin] in it), shown only in the band, feathered as the band is.
+class _VideoBand extends StatelessWidget {
+  const _VideoBand({
+    required this.video,
+    required this.fade,
+    required this.area,
+    required this.origin,
+    required this.solidHeight,
+    required this.feather,
+    required this.fromTop,
+  });
+
+  final BackdropVideo video;
+  final Animation<double> fade;
+  final Size area;
+  final Offset origin;
+  final ValueListenable<double> solidHeight;
+  final double feather;
+  final bool fromTop;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final page = constraints.biggest;
+      return ValueListenableBuilder<double>(
+        valueListenable: solidHeight,
+        builder: (context, solid, _) {
+          final band = (solid + feather).clamp(0.0, page.height);
+          if (band <= 0) return const SizedBox.shrink();
+          final rect = fromTop
+              ? Rect.fromLTWH(0, 0, page.width, band)
+              : Rect.fromLTWH(0, page.height - band, page.width, band);
+          final edge = (feather / band).clamp(0.0, 1.0);
+          // The veil's eased ramp, as a mask over the band.
+          const samples = 8;
+          final stops = <double>[];
+          final colors = <Color>[];
+          for (var i = 0; i <= samples; i++) {
+            final t = i / samples;
+            final alpha = Curves.easeInOutCubic.transform(t);
+            stops.add(fromTop ? 1 - edge + edge * t : edge * t);
+            colors.add(Colors.black.withValues(alpha: fromTop ? 1 - alpha : alpha));
+          }
+          if (fromTop) {
+            stops.insert(0, 0);
+            colors.insert(0, Colors.black);
+          } else {
+            stops.add(1);
+            colors.add(Colors.black);
+          }
+          return Stack(
+            children: [
+              Positioned.fromRect(
+                rect: rect,
+                child: FadeTransition(
+                  opacity: fade,
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (bounds) => LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: colors,
+                      stops: stops,
+                    ).createShader(bounds),
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: area.width,
+                        maxWidth: area.width,
+                        minHeight: area.height,
+                        maxHeight: area.height,
+                        child: Transform.translate(
+                          offset: -origin - rect.topLeft,
+                          child: _ClipLayer(video: video, area: area),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
 }
 
 /// A fixed height for [BackdropVeil.top].

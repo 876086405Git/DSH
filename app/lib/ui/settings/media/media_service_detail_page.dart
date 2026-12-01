@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/engine_settings_state.dart';
 import '../../../state/media_catalog.dart';
@@ -174,7 +175,7 @@ class _MediaServiceDetailBody extends ConsumerWidget {
         subtitle: l10n.mediaSettingsEnabledHint,
         trailing: Switch.adaptive(
           value: service.enabled,
-          onChanged: editable ? (on) => unawaited(save(service.copyWith(enabled: on))) : null,
+          onChanged: feelToggle(editable ? (on) => unawaited(save(service.copyWith(enabled: on))) : null),
         ),
       ),
     );
@@ -204,7 +205,9 @@ class _MediaServiceDetailBody extends ConsumerWidget {
           subtitle: note,
           trailing: Switch.adaptive(
             value: on,
-            onChanged: editable && !last ? (value) => unawaited(save(service.withModel(id, on: value))) : null,
+            onChanged: feelToggle(
+              editable && !last ? (value) => unawaited(save(service.withModel(id, on: value))) : null,
+            ),
           ),
         ),
       );
@@ -452,6 +455,7 @@ class _MediaServiceDetailBody extends ConsumerWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
+    Feel.thud();
     final defaultsField = FieldRef(ns, const ['defaults']);
     final nextDefaults = mediaDefaultsClearedFor(settings.valueOf(defaultsField), service.id);
     final editor = ref.read(engineSettingsProvider.notifier).edit(settings);

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/bots_state.dart';
 import '../common/app_sheet.dart';
@@ -62,7 +63,7 @@ class _NewRoomSheetState extends ConsumerState<NewRoomSheet> {
   }
 
   void _toggle(String id) {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     setState(() {
       _error = null;
       if (_picked.contains(id)) {

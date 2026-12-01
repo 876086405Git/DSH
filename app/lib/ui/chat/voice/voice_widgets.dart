@@ -3,8 +3,8 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
@@ -110,7 +110,7 @@ class VoiceCancelKey extends StatelessWidget {
       label: l10n.chatCancelVoiceInput,
       child: InkResponse(
         onTap: () {
-          HapticFeedback.selectionClick();
+          Feel.tick();
           onPressed();
         },
         radius: 22,

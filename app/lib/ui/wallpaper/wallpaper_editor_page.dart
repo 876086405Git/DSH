@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/wallpaper_state.dart';
 import '../../wallpaper/custom_wallpaper.dart';
@@ -66,7 +67,7 @@ class _WallpaperEditorPageState extends ConsumerState<WallpaperEditorPage> {
   Future<void> _load() async {
     ui.Codec? codec;
     try {
-      final buffer = await ui.ImmutableBuffer.fromFilePath(widget.wallpaper.path);
+      final buffer = await ui.ImmutableBuffer.fromFilePath(widget.wallpaper.still);
       codec = await ui.instantiateImageCodecWithSize(
         buffer,
         getTargetSize: (w, h) {
@@ -133,7 +134,7 @@ class _WallpaperEditorPageState extends ConsumerState<WallpaperEditorPage> {
   void _reset() {
     final screen = _screen;
     if (screen == null || _picture == null) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     _transform.value = _matrixFor(screen, 1, 0, 0);
   }
 

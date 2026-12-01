@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/artifacts.dart' show saveWindowDismissed;
 import '../../usage/usage_stats.dart';
@@ -172,7 +173,7 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
       _saved = busy == _Busy.saving && error == null && !dismissed;
     });
     if (_saved) {
-      HapticFeedback.lightImpact();
+      Feel.tap();
       _savedReset?.cancel();
       _savedReset = Timer(const Duration(milliseconds: 2400), () {
         if (mounted) setState(() => _saved = false);

@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../../feel/feel.dart';
 import '../common/field_paste.dart';
 import 'numeric_edit_math.dart';
 
@@ -312,7 +313,7 @@ class _NumberFieldSheetState extends State<NumberFieldSheet> with _AcknowledgedS
   }
 
   void _step(int direction) {
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final step = widget.meta.step;
     final storedStep = step != null && step.isFinite && step != 0
         ? step.abs()
@@ -478,7 +479,7 @@ class _NumberFieldSheetState extends State<NumberFieldSheet> with _AcknowledgedS
                   : (v) {
                       final index = ((v - _min!) / _sliderStep).round();
                       final snapped = decimalStepValue(_min!, _sliderStep, index) ?? v;
-                      if (snapped != stored) HapticFeedback.selectionClick();
+                      if (snapped != stored) Feel.tick();
                       _setStored(snapped);
                     },
             ),
@@ -1545,7 +1546,7 @@ class _ObjectItemPageState extends State<_ObjectItemPage> {
             title: label,
             trailing: Switch.adaptive(
               value: _draft[key] == true || (_draft[key] == null && node.effective.meta.defaultValue == true),
-              onChanged: (v) => setState(() => _draft = {..._draft, key: v}),
+              onChanged: feelToggle((v) => setState(() => _draft = {..._draft, key: v})),
             ),
           ),
         );

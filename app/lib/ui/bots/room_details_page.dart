@@ -6,6 +6,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/bots_state.dart';
 import '../common/app_sheet.dart';
@@ -115,6 +116,7 @@ class RoomDetailsPage extends ConsumerWidget {
       body: context.l10n.botsDeleteRoomBody,
     );
     if (!ok || !context.mounted || !scope.current(context, ref)) return;
+    Feel.thud();
     final navigator = Navigator.of(context);
     await _update(context, ref, scope, (api) => api.deleteRoom(room.id));
     // Removal is expected after success; only connection identity may govern navigation.

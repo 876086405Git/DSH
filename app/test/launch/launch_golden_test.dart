@@ -1,5 +1,7 @@
-// 启动画面 goldens, light and dark: the hand-over frame (the system splash redrawn), the light
-// halfway across the icon, and the lockup at rest. Drawn with the shipped launcher icon.
+// 启动画面 goldens, light and dark: the hand-over frame (the system splash redrawn), then the
+// whale's story at its turns: the icon dropping in, the shadow under the water, the breach, the
+// blow and the bead, the whale's outline becoming the mark's, the letters coming up, the lockup at
+// rest. Drawn with the shipped launcher icon.
 //
 //   flutter test --update-goldens test/launch/launch_golden_test.dart
 
@@ -32,21 +34,31 @@ void main() {
       return c;
     }
 
+    Future<void> finish(WidgetTester tester, LaunchController c) async {
+      c
+        ..skip()
+        ..ready();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
     testWidgets('hand-over frame ($mode)', (tester) async {
-      await handedOver(tester);
+      final c = await handedOver(tester);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/launch_handover_$mode.png'));
+      await finish(tester, c);
     });
 
-    testWidgets('light across the icon ($mode)', (tester) async {
-      await handedOver(tester);
-      await tester.pump(const Duration(milliseconds: 920));
-      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/launch_sweep_$mode.png'));
-    });
-
-    testWidgets('at rest ($mode)', (tester) async {
-      await handedOver(tester);
-      await tester.pump(const Duration(milliseconds: 1400));
-      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/launch_rest_$mode.png'));
-    });
+    // The plate fading off the icon as it crouches; dropping into the water; its shadow under the
+    // surface; the breach; the blow and the bead flung free; its outline halfway to the mark's; the
+    // mark lit along its edge, the bead coming down; the letters; at rest.
+    for (final ms in [120, 420, 780, 1120, 1480, 1800, 2080, 3050, 4300]) {
+      testWidgets('the whale at $ms ms ($mode)', (tester) async {
+        final c = await handedOver(tester);
+        await tester.pump(Duration(milliseconds: ms));
+        expect(whaleMs(tester), closeTo(ms, 1));
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/launch_whale_${ms}_$mode.png'));
+        await finish(tester, c);
+      });
+    }
   }
 }

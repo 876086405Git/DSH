@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_quick_replies.dart';
 import '../common/app_dialog.dart';
@@ -53,7 +54,10 @@ class TavernQuickRepliesPage extends ConsumerWidget {
                     key: ValueKey('tavern-qr-delete-$i'),
                     tooltip: l10n.commonDelete,
                     icon: Icon(AppIcons.delete, size: 18, color: DshColors.of(context).textTertiary),
-                    onPressed: () => unawaited(store.removeAt(i)),
+                    onPressed: () {
+                      Feel.thud();
+                      unawaited(store.removeAt(i));
+                    },
                   ),
                   onTap: () async {
                     final text = await _editReply(context, reply);

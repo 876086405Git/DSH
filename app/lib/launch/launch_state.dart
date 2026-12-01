@@ -8,12 +8,11 @@
 //   main()             begin：系统画了什么（图标像素、方块大小、底色）→ 首帧原样画出
 //   首帧               Android 12+：系统启动画面盖在首帧上，原生量出它的图标位置送来
 //                      （systemSplash）→ 按量到的位置再画一帧 → reveal：系统画面淡出
-//   交接完成           动画开始（launch_motion.dart）；8–11 首帧即开始
-//   RootGate 出界面    ready：自定义画面每次 App 冷启动都按它本身的长度播完一轮，不设上限，
-//                      引擎在跑、现起还是没开都一样（轻量模式也播，只有系统要求减少动画时停在
-//                      首帧、不等）；默认动画只在引擎这次现起时播完一遍（1.36 s，引擎先就绪
-//                      就提前收），引擎早已在跑、没自动启动、或轻量 / 减少动画时界面可用就收，
-//                      播到哪算哪。轻点屏幕随时跳过
+//   交接完成           动画开始（默认是小鲸鱼跳进图标，whale_motion.dart）；8–11 首帧即开始
+//   RootGate 出界面    ready：每次 App 冷启动都把动画播完一轮再收，不管引擎在跑、现起还是没开：
+//                      自定义画面按它本身的长度，不设上限（轻量模式也播，只有系统要求减少动画时
+//                      停在首帧、不等）；默认动画 4.3 s（轻量 / 减少动画时只有静止的图标，界面
+//                      可用就收）。轻点屏幕随时跳过
 //
 // 系统阶段画不画图标（systemIcon）：清单里的启动主题画不了用户选的桌面图标（activity-alias
 // 不能各有主题），所以只铺页面底色；Android 13+ 由原生把下一次启动的启动主题换成所选图标
@@ -68,7 +67,7 @@ class LaunchSnapshot {
 
   /// A cold start of the engine (native `LaunchEngine.cold`): it wasn't running when this
   /// process's first activity was created, and the app's early start (LaunchStart) is starting
-  /// it now. Nothing can be asked until it answers, so the launch screen plays its whole motion.
+  /// it now. The launch screen notes on its timeline when it answers.
   final bool coldEngine;
 
   /// The system's launch window shows [icon] (Android 13+ with the chosen icon's own splash theme).
@@ -238,7 +237,6 @@ class LaunchController extends ChangeNotifier {
   bool _firstFrame = false;
   bool _handingOver = false;
   Timer? _handOverTimer;
-  bool _waitsForEngine = true;
   bool _engineReady = false;
   bool _motionDone = false;
   bool _reduced = false;
@@ -374,14 +372,11 @@ class LaunchController extends ChangeNotifier {
     _play();
   }
 
-  /// The app is usable (RootGate shows its first page). A custom picture plays its round first;
-  /// the default motion finishes first only on a cold start of the engine, unless the engine is up
-  /// sooner; otherwise the launch screen leaves now. [waitsForEngine]: the first page talks to this
-  /// phone's engine (not a remote host's).
-  void ready({bool waitsForEngine = true}) {
+  /// The app is usable (RootGate shows its first page). The motion plays its round first (the
+  /// user's picture, or the default whale); with nothing playing (减少动画) it leaves now.
+  void ready() {
     if (_ready) return;
     _ready = true;
-    _waitsForEngine = waitsForEngine;
     if (native) unawaited(channel.mark('ready'));
     if (_phase == LaunchPhase.playing) {
       _leaveIfDone();
@@ -401,16 +396,18 @@ class LaunchController extends ChangeNotifier {
   /// The longest [LaunchSnapshot.motionAfterReady] holds the still picture for an app not ready.
   static const readyCap = Duration(milliseconds: 1200);
 
-  /// What the launch screen still covers (before the hand-over too), with motion allowed: the
-  /// user's own picture on every cold start of the app, whatever the engine is doing (opening, then
-  /// its whole round); the default motion only while this phone's engine starts cold.
-  bool get _coldHold =>
-      !_skipped && !_reduced && (showsCustom || (snapshot.coldEngine && _waitsForEngine && !_engineReady));
+  /// What the launch screen still covers (before the hand-over too), with motion allowed: its
+  /// whole round on every cold start of the app, whatever the engine is doing (the user's own
+  /// picture opening, then however long it is; the default whale, 4.3 s).
+  bool get _coldHold => !_skipped && !_reduced;
 
-  /// Whether the launch screen stays although the app is ready: a custom picture for its whole
-  /// round however long (the engine running, starting or off); the default motion on a cold start
-  /// of the engine, until it ends or the engine answers. A tap ends either.
+  /// Whether the launch screen stays although the app is ready: until its motion has played its
+  /// round (the engine running, starting or off). A tap ends it.
   bool get holds => _coldHold && !_motionDone;
+
+  /// The launch's haptic and sound have started (lib/ui/launch/launch_overlay.dart): a layer
+  /// remounted under this controller doesn't start them again.
+  bool launchFelt = false;
 
   /// A tap on the launch screen: it goes now.
   void skip() {
@@ -422,12 +419,11 @@ class LaunchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The engine answers (its phase is running): a cold start's motion needn't finish.
+  /// The engine answers (its phase is running): a point on the launch timeline's log.
   void engineReady() {
     if (_engineReady) return;
     _engineReady = true;
     if (native) unawaited(channel.mark('engine'));
-    _leaveIfDone();
   }
 
   /// The motion has come to rest (the default one played through, or the custom picture its

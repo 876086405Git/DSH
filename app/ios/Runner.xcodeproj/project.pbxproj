@@ -68,6 +68,7 @@
 		D5480000000000000000C041 /* IOSPhoneActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000C040 /* IOSPhoneActions.swift */; };
 		D5480000000000000000C043 /* IOSPhoneBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000C042 /* IOSPhoneBridge.swift */; };
 		D5480000000000000000C021 /* PerformanceChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000C020 /* PerformanceChannel.swift */; };
+		D5480000000000000000FE02 /* FeelChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000FE01 /* FeelChannel.swift */; };
 		D5480000000000000000C023 /* DiagnosticsChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000C022 /* DiagnosticsChannel.swift */; };
 		D5480000000000000000C025 /* UsageChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000C024 /* UsageChannel.swift */; };
 		D5480000000000000000C027 /* LaunchChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000C026 /* LaunchChannel.swift */; };
@@ -237,6 +238,7 @@
 		D5480000000000000000C040 /* IOSPhoneActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPhoneActions.swift; sourceTree = "<group>"; };
 		D5480000000000000000C042 /* IOSPhoneBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPhoneBridge.swift; sourceTree = "<group>"; };
 		D5480000000000000000C020 /* PerformanceChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceChannel.swift; sourceTree = "<group>"; };
+		D5480000000000000000FE01 /* FeelChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeelChannel.swift; sourceTree = "<group>"; };
 		D5480000000000000000C022 /* DiagnosticsChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsChannel.swift; sourceTree = "<group>"; };
 		D5480000000000000000C024 /* UsageChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageChannel.swift; sourceTree = "<group>"; };
 		D5480000000000000000C026 /* LaunchChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchChannel.swift; sourceTree = "<group>"; };
@@ -473,6 +475,7 @@
 				D5480000000000000000C040 /* IOSPhoneActions.swift */,
 				D5480000000000000000C042 /* IOSPhoneBridge.swift */,
 				D5480000000000000000C020 /* PerformanceChannel.swift */,
+				D5480000000000000000FE01 /* FeelChannel.swift */,
 				D5480000000000000000C022 /* DiagnosticsChannel.swift */,
 				D5480000000000000000C024 /* UsageChannel.swift */,
 				D5480000000000000000C026 /* LaunchChannel.swift */,
@@ -844,6 +847,7 @@
 				D5480000000000000000C041 /* IOSPhoneActions.swift in Sources */,
 				D5480000000000000000C043 /* IOSPhoneBridge.swift in Sources */,
 				D5480000000000000000C021 /* PerformanceChannel.swift in Sources */,
+				D5480000000000000000FE02 /* FeelChannel.swift in Sources */,
 				D5480000000000000000C023 /* DiagnosticsChannel.swift in Sources */,
 				D5480000000000000000C025 /* UsageChannel.swift in Sources */,
 				D5480000000000000000C027 /* LaunchChannel.swift in Sources */,

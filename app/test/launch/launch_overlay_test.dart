@@ -1,31 +1,37 @@
 // 启动画面: the overlay sampled frame by frame. Its first frame must be the system picture
 // (same square, same pixels' place), it follows Android 12+'s measured splash before the
-// splash fades, it plays only after the hand-over, and it goes the moment the app is ready —
-// never waiting for the motion.
+// splash fades, it plays only after the hand-over, and it plays the whale through before it goes
+// — unless tapped away, or with 减少动画, when it goes the moment the app is ready.
 
 import 'dart:ui' as ui;
 
-import 'package:dsh_app/launch/launch_motion.dart';
+import 'package:dsh_app/feel/feel.dart';
 import 'package:dsh_app/launch/launch_state.dart';
+import 'package:dsh_app/launch/whale_motion.dart';
 import 'package:dsh_app/ui/launch/launch_overlay.dart';
+import 'package:dsh_app/ui/launch/whale_painter.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
 
 final _icon = find.byKey(LaunchMark.iconKey);
 
-/// How much of the icon shows (it comes in when the system's picture had none).
+/// How much of the icon shows (none when the system's picture had none).
 double _iconOpacity(WidgetTester tester) =>
     tester.widget<Opacity>(find.ancestor(of: _icon, matching: find.byType(Opacity)).first).opacity;
-final _wordmark = find.byKey(LaunchMark.wordmarkKey);
 
 /// Where the system centres a 320 px icon on the 780 × 1688 px phone: (230, 684) px.
 const _systemRect = Rect.fromLTWH(115, 342, 160, 160);
 
-/// Lets a test end mid-launch: the layer leaves and nothing is left waiting.
+final _total = WhaleMotion.total.inMilliseconds;
+
+/// Lets a test end mid-launch: tapped away, and nothing is left waiting.
 Future<void> _finish(WidgetTester tester, LaunchController c) async {
-  c.ready();
+  c
+    ..skip()
+    ..ready();
   await tester.pump(const Duration(seconds: 1));
   await tester.pump(const Duration(seconds: 1));
 }
@@ -69,7 +75,7 @@ void main() {
       // Whole physical pixels: the icon's pixels land 1:1 on the screen's.
       expect(_systemRect.left * 2 % 1, 0);
       expect(_systemRect.top * 2 % 1, 0);
-      expect(_wordmark, findsNothing);
+      expect(whaleCanvas, findsNothing);
       expect(c.phase, LaunchPhase.cover);
       expect(channel.marks, ['firstFrame']);
       await _finish(tester, c);
@@ -94,8 +100,13 @@ void main() {
       expect(rectOf(tester, _icon), _systemRect);
       await tester.pump();
       expect(c.phase, LaunchPhase.playing);
+      // The whale takes over from the system's icon, in its square.
+      expect(_icon, findsNothing);
+      expect(whaleOf(tester).cover, _systemRect);
+      expect(whaleOf(tester).scene.icon, icon);
       await tester.pump(const Duration(milliseconds: 640));
-      expect(tester.getRect(_icon).width, closeTo(128, 0.01));
+      expect(whaleMs(tester), closeTo(640, 1));
+      await _finish(tester, c);
     });
 
     testWidgets('HarmonyOS: the still picture holds until the app is ready, then the motion plays', (tester) async {
@@ -108,8 +119,12 @@ void main() {
       await tester.pump();
       expect(c.phase, LaunchPhase.playing);
       await tester.pump(const Duration(milliseconds: 640));
-      expect(tester.getRect(_icon).width, closeTo(128, 0.01));
+      expect(whaleMs(tester), closeTo(640, 1));
       c.engineReady();
+      await tester.pump();
+      // The engine answering is only noted: the motion plays on.
+      expect(c.phase, LaunchPhase.playing);
+      expect(channel.marks, contains('engine'));
       await _finish(tester, c);
     });
 
@@ -131,18 +146,18 @@ void main() {
       await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: launchApp(c)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 640));
-      expect(tester.getRect(_icon).width, closeTo(128, 0.01));
+      expect(whaleMs(tester), closeTo(640, 1));
       await _finish(tester, c);
     });
 
-    testWidgets('dark: the night page colour and a light wordmark', (tester) async {
+    testWidgets('dark: the night page colour and the dark whale', (tester) async {
       final c = await start(tester, dark: true, sdk: 30, systemSplash: false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 700));
       expect(c.phase, LaunchPhase.playing);
-      final text = tester.widget<Text>(find.descendant(of: _wordmark, matching: find.byType(Text)));
-      expect(text.style!.color, const Color(0xFFE6E9F0));
-      expect(text.data, 'DSH Go');
+      expect(whaleOf(tester).scene.dark, isTrue);
+      expect(whaleOf(tester).scene.colours, same(WhaleColours.dark));
+      await _finish(tester, c);
     });
   });
 
@@ -156,7 +171,7 @@ void main() {
       await _finish(tester, c);
     });
 
-    testWidgets('follows the measured splash before it fades, then plays', (tester) async {
+    testWidgets('follows the measured splash before it fades, then plays there', (tester) async {
       final c = await start(tester);
       // A vendor's splash: a little higher and smaller than AOSP's.
       const vendor = Rect.fromLTWH(125, 300, 140, 140);
@@ -170,13 +185,9 @@ void main() {
       await handing;
       expect(channel.calls, contains('reveal'));
       expect(c.phase, LaunchPhase.playing);
-      expect(rectOf(tester, _icon), vendor);
-      await tester.pump(const Duration(milliseconds: 640));
-      final settled = LaunchLayout(cover: vendor).settled;
-      final r = tester.getRect(_icon);
-      expect(r.width, closeTo(settled.width, 0.01));
-      expect(r.center.dx, closeTo(settled.center.dx, 0.01));
-      expect(r.center.dy, closeTo(settled.center.dy, 0.01));
+      await tester.pump();
+      expect(whaleOf(tester).cover, vendor);
+      await _finish(tester, c);
     });
 
     testWidgets('a splash exactly where the first frame drew it: no redraw, no fade, plays at once', (tester) async {
@@ -185,13 +196,13 @@ void main() {
       expect(c.phase, LaunchPhase.playing);
       expect(channel.calls, isNot(contains('reveal')));
       await tester.pump();
-      expect(rectOf(tester, _icon), _systemRect);
+      expect(whaleOf(tester).cover, _systemRect);
       await tester.pump(const Duration(milliseconds: 640));
-      expect(tester.getRect(_icon).width, closeTo(128, 0.01));
+      expect(whaleMs(tester), closeTo(640, 1));
       await _finish(tester, c);
     });
 
-    testWidgets('a splash measured without an icon: the page alone, then the icon comes in', (tester) async {
+    testWidgets('a splash measured without an icon: the page alone, then the mark comes in by itself', (tester) async {
       final c = await start(tester);
       final handing = c.handOver(null);
       await tester.pump();
@@ -201,9 +212,8 @@ void main() {
       await handing;
       expect(c.phase, LaunchPhase.playing);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 700));
-      expect(_iconOpacity(tester), 1);
-      expect(_wordmark, findsOneWidget);
+      // No plate to dissolve: the whale's scene has no system icon.
+      expect(whaleOf(tester).scene.icon, isNull);
       await _finish(tester, c);
     });
 
@@ -213,10 +223,11 @@ void main() {
       expect(c.phase, LaunchPhase.cover);
       await tester.pump(const Duration(milliseconds: 20));
       expect(c.phase, LaunchPhase.playing);
+      await _finish(tester, c);
     });
   });
 
-  group('keyframes after the hand-over', () {
+  group('after the hand-over', () {
     Future<LaunchController> played(WidgetTester tester, {bool dark = false}) async {
       final c = await start(tester, dark: dark);
       final handing = c.handOver(_systemRect);
@@ -228,64 +239,82 @@ void main() {
       return c;
     }
 
-    testWidgets('0 / 320 / 640 / 1360 ms', (tester) async {
-      await played(tester);
-      final layout = LaunchLayout(cover: _systemRect);
-      final samples = <int, (double width, double cy, double word)>{};
-      var t = 0;
-      for (final ms in [0, 320, 640, 1360]) {
-        await tester.pump(Duration(milliseconds: ms - t));
-        t = ms;
-        final r = tester.getRect(_icon);
-        final word = _wordmark.evaluate().isEmpty ? 0.0 : opacityOf(tester, _wordmark);
-        samples[ms] = (r.width, r.center.dy, word);
-      }
-      expect(samples[0]!.$1, closeTo(160, 0.01));
-      expect(samples[0]!.$3, 0);
-      expect(samples[320]!.$1, inExclusiveRange(128, 144));
-      expect(samples[320]!.$3, greaterThan(0.3));
-      expect(samples[640]!.$1, closeTo(128, 0.01));
-      expect(samples[640]!.$2, closeTo(layout.settled.center.dy, 0.01));
-      expect(samples[640]!.$3, 1);
-      expect(samples[1360]!.$1, closeTo(128, 0.01));
-      // The wordmark sits under the icon, centred on the screen.
-      final word = tester.getRect(_wordmark);
-      expect(word.top, closeTo(layout.wordmarkTop, 0.01));
-      expect(word.center.dx, closeTo(195, 0.01));
-    });
-
-    testWidgets('ready leaves at once, mid-motion, and lets taps through while fading', (tester) async {
+    testWidgets('ready mid-motion: the whale plays to its end, then the layer goes', (tester) async {
       final c = await played(tester);
       await tester.pump(const Duration(milliseconds: 200));
       c.ready();
       await tester.pump();
-      expect(c.phase, LaunchPhase.leaving);
+      expect(c.phase, LaunchPhase.playing);
       expect(channel.marks, containsAllInOrder(['firstFrame', 'handedOver', 'ready']));
+      await tester.pump(Duration(milliseconds: _total - 300));
+      expect(c.phase, LaunchPhase.playing);
+      expect(whaleMs(tester), closeTo(_total - 100, 20));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(c.phase, LaunchPhase.leaving);
       // The home under it already takes taps.
       final ignore = tester.widget<IgnorePointer>(
         find.descendant(of: find.byType(LaunchOverlay), matching: find.byType(IgnorePointer)).first,
       );
       expect(ignore.ignoring, isTrue);
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(c.phase, LaunchPhase.gone);
+      expect(channel.calls, contains('done'));
+      await tester.pump();
+      expect(whaleCanvas, findsNothing);
+      expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('a tap leaves at once, mid-motion, and lets taps through while fading', (tester) async {
+      final c = await played(tester);
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.tap(find.byKey(LaunchOverlay.skipKey));
+      await tester.pump();
+      expect(c.phase, LaunchPhase.leaving);
       final fade = tester.widget<FadeTransition>(
         find.descendant(of: find.byType(LaunchOverlay), matching: find.byType(FadeTransition)).first,
       );
       await tester.pump(const Duration(milliseconds: 150));
       expect(fade.opacity.value, inExclusiveRange(0, 1));
+      // The whale holds where it was while the layer fades.
+      expect(whaleMs(tester), closeTo(1200, 20));
+      c.ready();
       await tester.pump(const Duration(milliseconds: 160));
       expect(c.phase, LaunchPhase.gone);
-      expect(channel.calls, contains('done'));
-      await tester.pump();
-      expect(_icon, findsNothing);
-      expect(find.text('home'), findsOneWidget);
     });
 
-    testWidgets('ready, and the splash never handed over: gone after 200 ms more, not 700', (tester) async {
+    testWidgets('its sound goes with it when it is tapped away mid-motion, and is played once', (tester) async {
+      const feel = MethodChannel('dsh/feel');
+      final felt = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(feel, (call) async {
+        felt.add('${call.method} ${call.arguments}');
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(feel, null);
+        Feel.debugReset();
+      });
+      Feel.debugReset(native: true);
+      final c = await played(tester);
+      // Remounted mid-motion: the picture plays on, the haptic and sound don't start again.
+      await tester.pumpWidget(KeyedSubtree(key: UniqueKey(), child: launchApp(c)));
+      await tester.pump(const Duration(milliseconds: 200));
+      c.skip();
+      await tester.pump();
+      expect(c.phase, LaunchPhase.leaving);
+      expect(felt, ['haptic launch', 'play launch', 'stop launch']);
+      await _finish(tester, c);
+    });
+
+    testWidgets('ready, and the splash never handed over: it plays after 700 ms, then its whole round', (tester) async {
       final c = await start(tester);
       await tester.pump(const Duration(milliseconds: 100));
       c.ready();
-      await tester.pump(const Duration(milliseconds: 190));
+      await tester.pump(const Duration(milliseconds: 590));
       expect(c.phase, LaunchPhase.cover);
       await tester.pump(const Duration(milliseconds: 20));
+      expect(c.phase, LaunchPhase.playing);
+      await tester.pump(Duration(milliseconds: _total + 20));
       expect(c.phase, LaunchPhase.leaving);
       await tester.pump(const Duration(milliseconds: 320));
       await tester.pump();
@@ -293,7 +322,7 @@ void main() {
       expect(channel.calls, contains('done'));
     });
 
-    testWidgets('ready before the hand-over: the splash still fades first, then straight out', (tester) async {
+    testWidgets('ready before the hand-over: the splash still fades first, then the whole motion', (tester) async {
       final c = await start(tester);
       c.ready();
       await tester.pump();
@@ -304,6 +333,9 @@ void main() {
       await tester.pump();
       await handing;
       expect(channel.calls, contains('reveal'));
+      expect(c.phase, LaunchPhase.playing);
+      await tester.pump();
+      await tester.pump(Duration(milliseconds: _total + 20));
       expect(c.phase, LaunchPhase.leaving);
       await tester.pump(const Duration(milliseconds: 320));
       expect(c.phase, LaunchPhase.gone);
@@ -316,25 +348,42 @@ void main() {
     expect(c.phase, LaunchPhase.playing);
     await tester.pump(const Duration(milliseconds: 800));
     expect(rectOf(tester, _icon), _systemRect);
-    expect(_wordmark, findsNothing);
+    expect(whaleCanvas, findsNothing);
     c.ready();
     await tester.pump();
     expect(c.phase, LaunchPhase.gone);
   });
 
-  testWidgets('the app under it is laid out but not painted until the layer leaves', (tester) async {
+  testWidgets('the app under it is laid out but not painted until the layer leaves; it says so', (tester) async {
     final c = await start(tester, sdk: 30, systemSplash: false);
     await tester.pump();
     expect(c.phase, LaunchPhase.playing);
     LaunchController.active.value = c;
     addTearDown(() => LaunchController.active.value = null);
-    await tester.pumpWidget(const Directionality(textDirection: TextDirection.ltr, child: LaunchUnder(child: Text('app'))));
+    final covered = <bool>[];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: LaunchUnder(
+          child: Builder(
+            builder: (context) {
+              covered.add(LaunchUnder.covers(context));
+              // Still ticking (a TickerMode off would stop its providers too).
+              expect(TickerMode.valuesOf(context).enabled, isTrue);
+              return const Text('app');
+            },
+          ),
+        ),
+      ),
+    );
     expect(find.text('app'), findsNothing);
     expect(find.text('app', skipOffstage: false), findsOneWidget);
+    expect(covered.last, isTrue);
     c.skip();
     await tester.pump();
     expect(c.phase, LaunchPhase.leaving);
     expect(find.text('app'), findsOneWidget);
+    expect(covered.last, isFalse);
   });
 
   testWidgets('the home under it is built all along and keeps its state', (tester) async {
@@ -342,7 +391,7 @@ void main() {
     expect(find.text('home', skipOffstage: false), findsOneWidget);
     await tester.pump();
     c.ready();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(Duration(milliseconds: _total + 400));
     await tester.pump();
     expect(find.text('home'), findsOneWidget);
   });

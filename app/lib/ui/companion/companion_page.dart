@@ -22,6 +22,7 @@ import '../../companion/companion_agent.dart';
 import '../../companion/companion_agent_task_ui.dart';
 import '../../companion/companion_always_on.dart' show companionAlwaysOnOwnerProvider;
 import '../../companion/companion_float.dart' show companionPackNameProvider;
+import '../../feel/feel.dart';
 import '../../state/companion_agent_state.dart';
 import '../../companion/companion_initiative.dart';
 import '../../companion/companion_initiative_owner.dart';
@@ -406,6 +407,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _say(l10n.companionRawEraseGone);
       return;
     }
+    // Her 删掉 confirmed it (a 保留 tapped after that is told it already went, without a thud).
+    if (erase && result.state == 'confirmed') Feel.thud();
     setState(() {});
     _say(switch (result.state) {
       'confirmed' => l10n.companionRawErased,
@@ -1536,7 +1539,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                   ),
                   Switch(
                     value: move.ai,
-                    onChanged: (ai) => change(move.copyWith(ai: ai)),
+                    onChanged: feelToggle((ai) => change(move.copyWith(ai: ai))),
                   ),
                 ],
               ),
@@ -2046,6 +2049,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final name = entry.character.name ?? l10n.companionDefaultName;
     final ok = await _confirm(l10n.companionRosterRemove, l10n.companionRosterRemoveConfirm(name));
     if (!ok || !mounted) return;
+    Feel.thud();
     try {
       await _store?.removeShelved(entry.key);
       unawaited(companionForgetIdentity(ref, entry.key));
@@ -3774,6 +3778,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _bundledHere ? l10n.companionMenuRemoveConfirmBundled : l10n.companionMenuRemoveConfirm,
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     // Removed on purpose: the pack inside the app doesn't come back by itself.
     unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_packRemovedKey, true)));
     setState(() {
@@ -4740,12 +4745,12 @@ class _AdaptSheetState extends State<_AdaptSheet> {
                     chevron: false,
                     trailing: Switch(
                       value: _auto ?? true,
-                      onChanged: _auto == null
+                      onChanged: feelToggle(_auto == null
                           ? null
                           : (on) {
                               setState(() => _auto = on);
                               unawaited(companionAdaptSetAuto(on));
-                            },
+                            }),
                     ),
                   ),
                 ],

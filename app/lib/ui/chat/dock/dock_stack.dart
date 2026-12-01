@@ -8,11 +8,11 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
@@ -155,7 +155,7 @@ class _DockStackState extends ConsumerState<DockStack> with TickerProviderStateM
         : v < -DockStackMetrics.turnVelocity || moved < -0.35
         ? _swipeFrom - 1
         : _swipeFrom;
-    if (target != _swipeFrom) HapticFeedback.selectionClick();
+    if (target != _swipeFrom) Feel.tick();
     _turnTo(target);
   }
 

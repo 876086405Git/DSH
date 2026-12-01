@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
@@ -398,6 +399,7 @@ class _ResetRow extends ConsumerWidget {
       builder: (_) => _ResetDialog(harmony: harmony),
     );
     if (keep == null || !context.mounted) return;
+    Feel.thud();
     if (harmony) return resetOnHarmony(context, ref, keep);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);

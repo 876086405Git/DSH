@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/list_page_row.dart';
 import '../common/expand_reveal.dart';
@@ -437,7 +437,7 @@ class OverlayOpacityRow extends StatelessWidget {
                 onChanged: (v) {
                   final next = v.round();
                   if (next == percent) return;
-                  HapticFeedback.selectionClick();
+                  Feel.tick();
                   onChanged(next);
                 },
               ),

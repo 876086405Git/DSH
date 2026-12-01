@@ -9,6 +9,8 @@ import 'package:dsh_app/state/account_state.dart';
 import 'package:dsh_app/state/pull_request/pull_request_state.dart';
 import 'package:dsh_app/state/workshop_account_state.dart';
 import 'package:dsh_app/ui/session/pull_request_panel.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
+import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,11 +81,11 @@ void main() {
       expect(pullRequestRowValue(en, lookup, signedIn: false), '#12 · CI 1/3 · Review required');
     });
 
-    test('conflicts come before the review; a closed PR says only that', () {
+    test('conflicts come before the review; the state is the glyph, not words', () {
       final conflicted = _pull(merge: MergeState.conflicts, review: ReviewDecision.approved);
       expect(pullRequestRowValue(zh, PullRequestLookup(git: _git, pull: conflicted), signedIn: false), '#12 · 有冲突');
       final merged = _pull(state: PullState.merged, checks: _checks, review: ReviewDecision.approved);
-      expect(pullRequestRowValue(zh, PullRequestLookup(git: _git, pull: merged), signedIn: false), '#12 · 已合并');
+      expect(pullRequestRowValue(zh, PullRequestLookup(git: _git, pull: merged), signedIn: false), '#12');
       expect(
         pullRequestRowValue(
           zh,
@@ -93,7 +95,7 @@ void main() {
           ),
           signedIn: false,
         ),
-        '#12 · 草稿',
+        '#12',
       );
     });
 
@@ -175,15 +177,29 @@ void main() {
       );
       expect(find.text('#12 · CI 1/3 · 要求修改'), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == '有检查失败'), findsOneWidget);
+      // The state is the glyph: the PR one, green, read out as 开着.
+      final glyph = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == '开着');
+      expect(glyph, findsOneWidget);
+      final icon = tester.widget<Icon>(find.descendant(of: glyph, matching: find.byType(Icon)));
+      expect(icon.icon, AppIcons.pullRequest);
+      expect(icon.color, DshColors.of(tester.element(glyph)).success);
 
       await tester.tap(find.byKey(const ValueKey('overview-pull-request')));
       await tester.pumpAndSettle();
       expect(find.text('#12 Add the PR row'), findsOneWidget);
-      expect(find.text('feat/x → main · octo/app'), findsOneWidget);
+      expect(find.text('开着 · feat/x → main · octo/app'), findsOneWidget);
       expect(find.text('检查 · 1 项失败 · 1 项进行中 · 1 项通过 · 1 项跳过'), findsOneWidget);
+      // Only the failed check until the rest are asked for.
+      expect(find.text('test'), findsOneWidget);
+      for (final name in ['lint', 'build', 'docs']) {
+        expect(find.text(name), findsNothing);
+      }
+      await tester.tap(find.text('其余 3 项'));
+      await tester.pumpAndSettle();
       for (final name in ['test', 'lint', 'build', 'docs']) {
         expect(find.text(name), findsOneWidget);
       }
+      expect(find.text('收起'), findsOneWidget);
       expect(find.text('要求修改'), findsOneWidget);
       expect(find.text('被分支保护拦着'), findsOneWidget);
       expect(find.text('用 GitHub 账号 @octocat 查询'), findsOneWidget);
@@ -198,6 +214,35 @@ void main() {
         Uri.parse('https://github.com/octo/app/pull/12'),
       ]);
       expect(refreshes, ['s1']);
+    });
+
+    testWidgets('a merged PR is the purple merge glyph; all passed folds every check', (tester) async {
+      await pump(
+        tester,
+        PullRequestLookup(
+          git: _git,
+          pull: _pull(state: PullState.merged),
+        ),
+      );
+      final glyph = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == '已合并');
+      expect(
+        tester.widget<Icon>(find.descendant(of: glyph, matching: find.byType(Icon))).icon,
+        AppIcons.pullRequestMerged,
+      );
+      expect(find.text('#12'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await pump(
+        tester,
+        PullRequestLookup(
+          git: _git,
+          pull: _pull(checks: _checks.skip(2).toList()),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('overview-pull-request')));
+      await tester.pumpAndSettle();
+      expect(find.text('build'), findsNothing);
+      expect(find.text('其余 2 项'), findsOneWidget);
     });
 
     testWidgets('a private repository offers the sign-in and the branch on GitHub', (tester) async {

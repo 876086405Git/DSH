@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_state.dart';
 import '../../plugins/seams/seams.dart' show PluginSeat, SeatPlacement, Slots, seatPlanProvider;
@@ -503,7 +504,7 @@ class BundleSheet extends ConsumerWidget {
                         onTap: () => unawaited(togglePluginBundle(context, bundle, !bundle.enabled)),
                         trailing: Switch.adaptive(
                           value: bundle.enabled,
-                          onChanged: (v) => unawaited(togglePluginBundle(context, bundle, v)),
+                          onChanged: feelToggle((v) => unawaited(togglePluginBundle(context, bundle, v))),
                         ),
                       ),
                     ),

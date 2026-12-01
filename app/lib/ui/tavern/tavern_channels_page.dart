@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/provider_keys.dart';
 import '../../state/providers_state.dart';
@@ -271,6 +272,7 @@ class _TavernChannelEditPageState extends ConsumerState<TavernChannelEditPage> {
       body: l10n.tavernChannelDeleteMessage,
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     await ref.read(tavernSettingsProvider.notifier).deleteChannel(channel.id);
     _saved = true;
     if (mounted) Navigator.of(context).pop();

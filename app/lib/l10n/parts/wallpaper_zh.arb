@@ -11,12 +11,19 @@
   "wallpaperGuardMotionHint": "播放动图时只调文字颜色，画面不加遮罩",
   "wallpaperPlay": "播放动图",
   "wallpaperPlayHint": "减少动效时只显示第一帧",
+  "wallpaperPlayVideo": "播放视频",
+  "wallpaperPlayVideoHint": "减少动效或轻量模式时只显示第一帧",
+  "wallpaperVolume": "视频声音",
+  "wallpaperReplaceMedia": "更换图片或视频",
   "wallpaperReplace": "更换图片",
   "wallpaperPreview": "预览",
   "wallpaperFooter": "用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。PNG、JPEG、WebP、GIF，15 MB 以内",
+  "wallpaperFooterMedia": "用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。图片（PNG、JPEG、WebP、GIF）15 MB 以内，MP4 视频 30 MB 以内，循环播放，声音默认关闭",
   "wallpaperChanged": "壁纸已更换",
   "wallpaperTooLarge": "图片超过 15 MB",
-  "wallpaperUnsupported": "支持 PNG、JPEG 和 WebP",
+  "wallpaperOverLimit": "文件超过 30 MB",
+  "wallpaperUnsupported": "支持 PNG、JPEG、WebP 和 GIF",
+  "wallpaperUnsupportedMedia": "支持 PNG、JPEG、WebP、GIF 和 MP4",
   "wallpaperUnreadable": "无法读取这张图片",
   "wallpaperUnavailable": "无法打开相册",
   "wallpaperBroken": "无法读取",
@@ -28,5 +35,5 @@
   "wallpaperSampleAnswer": "适合。周六午后晴，风力 2 级，浪高不到半米，是这周最好的一天。",
   "wallpaperSampleNote": "傍晚降温明显，带一件薄外套。",
   "wallpaperSampleTool": "查了 3 个天气来源",
-  "searchKwWallpaper": "背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF"
+  "searchKwWallpaper": "背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF,视频壁纸,MP4,壁纸声音"
 }

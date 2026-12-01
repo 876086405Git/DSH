@@ -13,8 +13,10 @@
 //   提亮 (light) / 压暗 (dark)              20%     │
 //   ━━━━━━●─────────────────────────────────       │
 //   自动保证文字清晰                          ◉     │
-//   播放动图 (an animated picture only)       ◉     │
-//   更换图片                                 ›     ┘
+//   播放动图 / 播放视频 (an animation or a clip) ◉   │
+//   视频声音 (a clip with sound)              0%     │
+//   ━●──────────────────────────────────────       │
+//   更换图片 / 更换图片或视频                  ›     ┘
 //   预览                                     ›
 //
 // The custom phone shows the real bake (small), redone as a slider moves; the backdrop behind
@@ -59,6 +61,9 @@ class _WallpaperSectionState extends ConsumerState<WallpaperSection> {
 
   /// The wallpaper as a slider being dragged has it; null when nothing is being dragged.
   CustomWallpaper? _draft;
+
+  /// The volume slider while it is held (the sound isn't in the bake: nothing is redrawn for it).
+  double? _volume;
 
   /// The custom phone's picture: the real bake, small. [_thumbFor] is what it was baked from.
   ui.Image? _thumb;
@@ -118,6 +123,8 @@ class _WallpaperSectionState extends ConsumerState<WallpaperSection> {
     if (_busy) return;
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    // Read now: the page may be gone when the picker returns.
+    final videos = ref.read(wallpaperImportProvider).videos;
     setState(() => _busy = true);
     LaunchImportProblem? problem;
     try {
@@ -129,9 +136,10 @@ class _WallpaperSectionState extends ConsumerState<WallpaperSection> {
       null => l10n.wallpaperChanged,
       LaunchImportProblem.cancelled => null,
       LaunchImportProblem.unavailable => l10n.wallpaperUnavailable,
-      // overLimit is the launch screen's (next to clips); a photos-only import says tooLarge.
-      LaunchImportProblem.tooLarge || LaunchImportProblem.overLimit => l10n.wallpaperTooLarge,
-      LaunchImportProblem.unsupported => l10n.wallpaperUnsupported,
+      // A picture over 15 MB; a clip over 30 (only where clips are taken).
+      LaunchImportProblem.tooLarge => l10n.wallpaperTooLarge,
+      LaunchImportProblem.overLimit => l10n.wallpaperOverLimit,
+      LaunchImportProblem.unsupported => videos ? l10n.wallpaperUnsupportedMedia : l10n.wallpaperUnsupported,
       LaunchImportProblem.unreadable => l10n.wallpaperUnreadable,
     };
     if (text != null) messenger?.showBriefNotice(text);
@@ -203,17 +211,28 @@ class _WallpaperSectionState extends ConsumerState<WallpaperSection> {
                 value: stored?.guard ?? true,
                 onChanged: (v) => unawaited(notifier.setGuard(v)),
               ),
-              if (stored != null && onDevice.playable(stored))
+              if (stored != null && (stored.video || onDevice.playable(stored)))
                 SettingsSwitchTile(
                   key: const ValueKey('wallpaper-play'),
-                  title: l10n.wallpaperPlay,
-                  subtitle: l10n.wallpaperPlayHint,
+                  title: stored.video ? l10n.wallpaperPlayVideo : l10n.wallpaperPlay,
+                  subtitle: stored.video ? l10n.wallpaperPlayVideoHint : l10n.wallpaperPlayHint,
                   value: stored.play,
                   onChanged: (v) => unawaited(notifier.setPlay(v)),
                 ),
+              if (stored != null && stored.video && stored.audio)
+                WallpaperSliderRow(
+                  key: const ValueKey('wallpaper-volume'),
+                  title: l10n.wallpaperVolume,
+                  value: _volume ?? stored.volume,
+                  onChanged: (v) => setState(() => _volume = v),
+                  onChangeEnd: (v) {
+                    setState(() => _volume = null);
+                    unawaited(notifier.setVolume(v));
+                  },
+                ),
               SettingsTile(
                 key: const ValueKey('wallpaper-replace'),
-                title: l10n.wallpaperReplace,
+                title: ref.read(wallpaperImportProvider).videos ? l10n.wallpaperReplaceMedia : l10n.wallpaperReplace,
                 onTap: _busy ? null : () => unawaited(_choose()),
               ),
             ],

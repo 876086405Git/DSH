@@ -99,7 +99,8 @@ void main() {
         CustomLaunch.prefsKey:
             '{"kind":"${stored.kind.name}","path":"${stored.path}",'
             '"width":${stored.width},"height":${stored.height},"fit":"${stored.fit.name}",'
-            '"backdrop":"${stored.backdrop.name}","on":${stored.on}${stored.edge == null ? '' : ',"edge":${stored.edge}'}}',
+            '"backdrop":"${stored.backdrop.name}","on":${stored.on}${stored.edge == null ? '' : ',"edge":${stored.edge}'}'
+            '${stored.poster == null ? '' : ',"poster":"${stored.poster}"'}${stored.audio ? ',"audio":true' : ''}}',
     });
     usePhoneSurface(tester);
     await tester.pumpWidget(
@@ -213,6 +214,39 @@ void main() {
       expect(raw, contains('"backdrop":"edge"'));
       expect(selected(tester, '取自图片'), isTrue);
       handle.dispose();
+    });
+
+    testWidgets('a clip with sound: 播放声音, on until switched off', (tester) async {
+      final poster = (await tester.runAsync(() => _photo(dir)))!;
+      final clip = File('${dir.path}/c.mp4')..writeAsBytesSync(const [0]);
+      await pump(
+        tester,
+        stored: CustomLaunch(
+          kind: LaunchMediaKind.video,
+          path: clip.path,
+          poster: poster,
+          width: 540,
+          height: 960,
+          audio: true,
+        ),
+      );
+      final sound = find.byKey(const ValueKey('launch-sound'));
+      await tester.ensureVisible(sound);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: sound, matching: find.text('播放声音')), findsOne);
+      await tester.tap(sound);
+      await tester.pumpAndSettle();
+      expect((await SharedPreferences.getInstance()).getString(CustomLaunch.prefsKey), contains('"sound":false'));
+    });
+
+    testWidgets('a silent clip has no 播放声音', (tester) async {
+      final poster = (await tester.runAsync(() => _photo(dir)))!;
+      final clip = File('${dir.path}/c.mp4')..writeAsBytesSync(const [0]);
+      await pump(
+        tester,
+        stored: CustomLaunch(kind: LaunchMediaKind.video, path: clip.path, poster: poster, width: 540, height: 960),
+      );
+      expect(find.byKey(const ValueKey('launch-sound')), findsNothing);
     });
 
     testWidgets('调整位置: drag and 完成 stores framing; 复原 centres it again', (tester) async {

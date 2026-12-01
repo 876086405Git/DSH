@@ -10,6 +10,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/android_features.dart';
@@ -196,8 +197,11 @@ class _PermissionPageState extends ConsumerState<PermissionPage> {
             child: ListPageRow(
               spot: Spots.phoneFiles,
               subtitle: l10n.hubSettingsPhoneFilesHint,
-              onTap: () => unawaited(_onPhoneFiles(!phoneFiles)),
-              trailing: Switch.adaptive(value: phoneFiles, onChanged: (v) => unawaited(_onPhoneFiles(v))),
+              onTap: () {
+                Feel.toggle(!phoneFiles);
+                unawaited(_onPhoneFiles(!phoneFiles));
+              },
+              trailing: Switch.adaptive(value: phoneFiles, onChanged: feelToggle((v) => unawaited(_onPhoneFiles(v)))),
             ),
           ),
         // The control itself stays on 手机操控: this opens it at that row.

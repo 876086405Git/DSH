@@ -16,8 +16,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../feel/feel.dart';
 import '../theme/theme.dart';
 
 class HoldToConfirmButton extends StatefulWidget {
@@ -78,14 +78,14 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton> with SingleTi
   void _onStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed || _done || _pointer == null) return;
     _done = true;
-    unawaited(HapticFeedback.heavyImpact());
+    Feel.thud();
     widget.onConfirmed();
   }
 
   void _down(PointerDownEvent e) {
     if (!widget.enabled || _pointer != null || _done) return;
     _pointer = e.pointer;
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     unawaited(_fill.forward());
   }
 

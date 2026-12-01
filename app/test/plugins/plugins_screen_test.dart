@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/plugins_state.dart';
@@ -41,6 +42,30 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('local import is offered only for a writable Android local engine', (tester) async {
+    usePhoneView(tester);
+    for (final (os, kind, safe, visible) in [
+      ('android', HostKind.local, false, true),
+      ('android', HostKind.local, true, false),
+      ('android', HostKind.ssh, false, false),
+      ('ohos', HostKind.local, false, false),
+      ('ios', HostKind.local, false, false),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        testApp(
+          const PluginsScreen(),
+          overrides: [
+            ...pluginOverrides(fakeHost(client, kind: kind), safeMode: safe),
+            operatingSystemProvider.overrideWithValue(os),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('从本地导入'), visible ? findsOneWidget : findsNothing);
+    }
+  });
 
   Finder card(String title) => find.widgetWithText(MarketCard, title);
 

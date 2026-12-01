@@ -4,9 +4,12 @@
 
 import 'package:dsh_app/app.dart';
 import 'package:dsh_app/launch/launch_state.dart';
+import 'package:dsh_app/launch/whale_motion.dart';
 import 'package:dsh_app/launch/startup_trace.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/onboarding_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/launch/launch_overlay.dart';
 import 'package:dsh_app/ui/shell/root_gate.dart';
@@ -79,6 +82,50 @@ void main() {
     // The engine was asked to start, and nobody waited for it.
     expect(runtime.starts, ['start']);
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  // Riverpod stops a consumer under a TickerMode that is off from hearing its providers: the app
+  // under the launch screen was under one (#2286), so RootGate never saw the engine's state arrive,
+  // never said it was ready, and the launch screen waited for a tap after the whale.
+  testWidgets('RootGate under the launch screen: the state it waits for comes mid-motion, the layer goes', (
+    tester,
+  ) async {
+    usePhone(tester);
+    final channel = FakeLaunchChannel();
+    final c = LaunchController(snapshot: snapshotFor(sdk: 30, systemSplash: false, coldEngine: true), channel: channel);
+    LaunchController.active.value = c;
+    final runtime = RecordingRuntime(const LocalRuntimeState());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          localConnectionProvider.overrideWith(FakeConnection.new),
+          onboardingPrefsProvider.overrideWith(FakeOnboardingPrefs.new),
+          localRuntimeProvider.overrideWith(() => runtime),
+          settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true, apiKey: 'key'))),
+        ],
+        child: const DshApp(
+          home: RootGate(home: Scaffold(body: Text('home'))),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(c.phase, LaunchPhase.playing);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(channel.marks, isNot(contains('ready')));
+    runtime.emit(
+      const LocalRuntimeState(
+        loaded: true,
+        status: RuntimeStatus(phase: RuntimePhase.installed, bundledVersion: 'r1', installedVersion: 'r1'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(channel.marks, contains('ready'));
+    for (var t = 600; t < WhaleMotion.total.inMilliseconds + 700; t += 20) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(LaunchController.active.value, isNull);
+    expect(find.text('home'), findsOneWidget);
   });
 
   group('the startup watch on iOS', () {
@@ -162,12 +209,10 @@ void main() {
     }, variant: ios);
   });
 
-  testWidgets('the app root tells a held cold start when this phone\'s engine is running', (tester) async {
+  testWidgets('the app root notes when this phone\'s engine is running; the whale plays on', (tester) async {
     usePhone(tester);
-    final c = LaunchController(
-      snapshot: snapshotFor(sdk: 30, systemSplash: false, coldEngine: true),
-      channel: FakeLaunchChannel(),
-    );
+    final channel = FakeLaunchChannel();
+    final c = LaunchController(snapshot: snapshotFor(sdk: 30, systemSplash: false, coldEngine: true), channel: channel);
     LaunchController.active.value = c;
     final runtime = RecordingRuntime(
       const LocalRuntimeState(
@@ -196,8 +241,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(c.phase, LaunchPhase.leaving);
-    await tester.pump(const Duration(milliseconds: 400));
+    expect(channel.marks, contains('engine'));
+    expect(c.phase, LaunchPhase.playing);
+    for (var t = 0; t < WhaleMotion.total.inMilliseconds + 400; t += 20) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
     await tester.pump();
     expect(LaunchController.active.value, isNull);
   });
@@ -221,7 +269,7 @@ void main() {
     // Providers settling at launch build the root again, mid-motion.
     await _rebuildRoot(tester);
     await _rebuildRoot(tester);
-    for (var t = 0; t < 2000; t += 20) {
+    for (var t = 0; t < WhaleMotion.total.inMilliseconds + 700; t += 20) {
       await tester.pump(const Duration(milliseconds: 20));
     }
     expect(LaunchController.active.value, isNull);

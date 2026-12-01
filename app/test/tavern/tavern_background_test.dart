@@ -109,12 +109,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tavern-chat-background')));
     await tester.pumpAndSettle();
     expect(_shown(tester), isNull);
-    expect(find.text('支持 PNG、JPEG 和 WebP'), findsNothing);
+    expect(find.text('支持 PNG、JPEG、WebP 和 GIF'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('tavern-chat-background')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('支持 PNG、JPEG 和 WebP'), findsOneWidget);
+    expect(find.text('支持 PNG、JPEG、WebP 和 GIF'), findsOneWidget);
     expect(_shown(tester), isNull);
     await tester.pumpAndSettle(const Duration(seconds: 5));
   });

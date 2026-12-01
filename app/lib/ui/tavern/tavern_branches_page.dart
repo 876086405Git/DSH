@@ -10,9 +10,9 @@ import 'dart:async';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/app_sheet.dart';
@@ -220,6 +220,7 @@ class _TavernBranchesPageState extends ConsumerState<TavernBranchesPage> {
       message: l10n.tavernBranchDeleteMessage(count),
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     final String token;
     try {
       token = await _tavern.deleteFrom(widget.chatId, branch.first.nodeId);
@@ -249,7 +250,7 @@ class _TavernBranchesPageState extends ConsumerState<TavernBranchesPage> {
       return;
     }
     // Back to the story, now on that branch, felt as a swipe to another reply is.
-    unawaited(HapticFeedback.selectionClick());
+    Feel.tick();
     if (mounted) navigator.pop();
     messenger?.showBriefNotice(l10n.tavernBranchSwitched);
   }

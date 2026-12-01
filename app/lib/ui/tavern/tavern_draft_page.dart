@@ -9,6 +9,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_authoring.dart';
 import '../../tavern/tavern_provider.dart';
@@ -391,6 +392,7 @@ class _TavernDraftPageState extends ConsumerState<TavernDraftPage> {
     final l10n = context.l10n;
     final draft = _draft!;
     if (!await confirmDelete(context, title: l10n.tavernDraftDeleteTitle, body: l10n.tavernDraftDeleteBody)) return;
+    Feel.thud();
     try {
       await _tavern.deleteAuthoringDraft(draft.id, draftRevision: draft.draftRevision);
     } on TavernAuthoringException catch (e) {

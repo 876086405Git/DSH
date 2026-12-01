@@ -1,6 +1,7 @@
 // The workspace's pull request in the side panel's 信息: one row in the basics
-// (「#123 · CI 4/5 · 待审」, a dot for how CI stands) and, a tap away, a sheet with
-// each check, the review, whether it can merge and 「在 GitHub 打开」.
+// (its state as the glyph's colour, 「#123 · CI 4/5 · 待审」, a dot for how CI
+// stands) and, a tap away, a sheet with the failing checks (the rest a tap
+// further), the review, whether it can merge and 「在 GitHub 打开」.
 //
 // The row only shows once there is something to say: a pull request, or a way to
 // see one (sign in for a private repository, wait out GitHub's hourly limit). A
@@ -26,14 +27,9 @@ import '../workshop/workshop_sign_in.dart' show showGitHubSignInSheet;
 /// What the row says, or null when it should not show.
 String? pullRequestRowValue(L10n l10n, PullRequestLookup lookup, {required bool signedIn}) {
   if (lookup.pull case final pull?) {
+    // The state is the row's glyph (pullStateGlyph).
     return [
       '#${pull.number}',
-      switch (pull.state) {
-        PullState.draft => l10n.pullRequestDraft,
-        PullState.merged => l10n.pullRequestMerged,
-        PullState.closed => l10n.pullRequestClosed,
-        PullState.open => null,
-      },
       if (pull.live && pull.counted > 0) l10n.pullRequestChecksShort(pull.count(CheckOutcome.passed), pull.counted),
       if (pull.live) _attention(l10n, pull),
     ].nonNulls.join(' · ');
@@ -44,6 +40,36 @@ String? pullRequestRowValue(L10n l10n, PullRequestLookup lookup, {required bool 
     GitHubFailure.rateLimited => l10n.pullRequestRateLimitedValue,
     _ => null,
   };
+}
+
+String pullStateLabel(L10n l10n, PullState state) => switch (state) {
+  PullState.open => l10n.pullRequestOpen,
+  PullState.draft => l10n.pullRequestDraft,
+  PullState.merged => l10n.pullRequestMerged,
+  PullState.closed => l10n.pullRequestClosed,
+};
+
+/// A PR's state as GitHub (and Claude) draw it: the PR glyph green while open,
+/// grey as a draft, red once closed; merged is the merge glyph in purple.
+(IconData, Color) pullStateGlyph(BuildContext context, PullState state) {
+  final colors = DshColors.of(context);
+  return switch (state) {
+    PullState.open => (AppIcons.pullRequest, colors.success),
+    PullState.draft => (AppIcons.pullRequest, colors.textTertiary),
+    PullState.closed => (AppIcons.pullRequest, colors.danger),
+    PullState.merged => (
+      AppIcons.pullRequestMerged,
+      Theme.of(context).brightness == Brightness.dark ? const Color(0xFFA371F7) : const Color(0xFF8250DF),
+    ),
+  };
+}
+
+Widget _stateGlyph(BuildContext context, PullState state, {double size = 20}) {
+  final (icon, color) = pullStateGlyph(context, state);
+  return Semantics(
+    label: pullStateLabel(context.l10n, state),
+    child: Icon(icon, size: size, color: color),
+  );
 }
 
 /// The one thing about an open PR most worth knowing after its checks.
@@ -104,6 +130,10 @@ class PullRequestRow extends ConsumerWidget {
     return ListPageRow(
       key: const ValueKey('overview-pull-request'),
       icon: AppIcons.pullRequest,
+      leading: switch (lookup.pull) {
+        final pull? => _stateGlyph(context, pull.state),
+        null => null,
+      },
       title: l10n.pullRequestRowTitle,
       badge: standing == null
           ? null
@@ -243,17 +273,28 @@ class PullRequestSheet extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (pull != null)
-                    note(
-                      [
-                        switch (pull.state) {
-                          PullState.draft => l10n.pullRequestDraft,
-                          PullState.merged => l10n.pullRequestMerged,
-                          PullState.closed => l10n.pullRequestClosed,
-                          PullState.open => null,
-                        },
-                        '${pull.head} → ${pull.base}',
-                        pull.repo.toString(),
-                      ].nonNulls.join(' · '),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: ExcludeSemantics(child: _stateGlyph(context, pull.state, size: 16)),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              [
+                                pullStateLabel(l10n, pull.state),
+                                '${pull.head} → ${pull.base}',
+                                pull.repo.toString(),
+                              ].join(' · '),
+                              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ?failure,
                   if (pull != null && pull.live) ..._live(context, ref, pull),
@@ -292,22 +333,12 @@ class PullRequestSheet extends ConsumerWidget {
         if (pull.count(outcome) case final count when count > 0) text(count),
     ].join(' · ');
     return [
-      SheetGroup(
+      _PullChecks(
+        // Folded again for another PR, not on every refresh of this one.
+        key: ValueKey(pull.url),
+        pull: pull,
         title: summary.isEmpty ? l10n.pullRequestChecks : '${l10n.pullRequestChecks} · $summary',
-        children: [
-          if (pull.checks.isEmpty) ListPageRow(icon: AppIcons.pending, title: l10n.pullRequestChecksNone),
-          for (final check in pull.checks)
-            ListPageRow(
-              icon: _outcomeIcon(check.outcome),
-              iconColor: _outcomeColor(context, check.outcome),
-              title: check.name,
-              onTap: switch (check.url) {
-                final url? => () => unawaited(_open(context, ref, url)),
-                null => null,
-              },
-            ),
-          if (pull.checksTruncated) ListPageRow(icon: AppIcons.info, title: l10n.pullRequestChecksTruncated),
-        ],
+        open: (url) => unawaited(_open(context, ref, url)),
       ),
       SheetGroup(
         children: [
@@ -322,7 +353,7 @@ class PullRequestSheet extends ConsumerWidget {
             },
           ),
           ListPageRow(
-            icon: AppIcons.pullRequest,
+            icon: AppIcons.pullRequestMerged,
             title: l10n.pullRequestMerge,
             value: switch (pull.merge) {
               MergeState.ready => l10n.pullRequestMergeReady,
@@ -367,6 +398,56 @@ class PullRequestSheet extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The checks: the failed ones, the rest folded behind one row.
+class _PullChecks extends StatefulWidget {
+  const _PullChecks({super.key, required this.pull, required this.title, required this.open});
+
+  final PullRequestStatus pull;
+  final String title;
+  final void Function(Uri url) open;
+
+  @override
+  State<_PullChecks> createState() => _PullChecksState();
+}
+
+class _PullChecksState extends State<_PullChecks> {
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final checks = widget.pull.checks;
+    final failed = checks.where((check) => check.outcome == CheckOutcome.failed).toList();
+    final rest = checks.length - failed.length;
+    return SheetGroup(
+      title: widget.title,
+      children: [
+        if (checks.isEmpty) ListPageRow(icon: AppIcons.pending, title: l10n.pullRequestChecksNone),
+        for (final check in _all ? checks : failed)
+          ListPageRow(
+            icon: _outcomeIcon(check.outcome),
+            iconColor: _outcomeColor(context, check.outcome),
+            title: check.name,
+            onTap: switch (check.url) {
+              final url? => () => widget.open(url),
+              null => null,
+            },
+          ),
+        if (rest > 0)
+          ListPageRow(
+            key: const ValueKey('pull-request-checks-more'),
+            icon: _all ? AppIcons.collapse : AppIcons.expand,
+            title: _all ? l10n.pullRequestChecksHideRest : l10n.pullRequestChecksShowRest(rest),
+            chevron: false,
+            onTap: () => setState(() => _all = !_all),
+          ),
+        if (widget.pull.checksTruncated && (_all || rest == 0))
+          ListPageRow(icon: AppIcons.info, title: l10n.pullRequestChecksTruncated),
+      ],
     );
   }
 }

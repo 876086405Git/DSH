@@ -9,6 +9,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../common/brief_notice.dart';
@@ -201,7 +202,7 @@ class TavernBookEntryRow extends StatelessWidget {
                 ),
               ),
             ),
-            Switch(value: on, onChanged: onEnabled),
+            Switch(value: on, onChanged: feelToggle(onEnabled)),
           ],
         ),
       ),
@@ -422,6 +423,7 @@ class _TavernLorebookEntryPageState extends ConsumerState<TavernLorebookEntryPag
       message: l10n.tavernLorebookEntryDeleteMessage,
     );
     if (!ok || !mounted) return;
+    Feel.thud();
     try {
       await widget.home.delete(ref.read(tavernProvider), entry.index);
     } on Object {

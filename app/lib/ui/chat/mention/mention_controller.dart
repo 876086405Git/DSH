@@ -8,6 +8,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/mention_state.dart';
 import 'mention_syntax.dart';
@@ -395,7 +396,7 @@ class MentionPickerController extends ChangeNotifier {
   void pick(MentionItem item) {
     if (!_canSelect(item)) return;
     final q = _query!;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final sid = sessionId();
     recents.record(
       MentionRecent(
@@ -413,7 +414,7 @@ class MentionPickerController extends ChangeNotifier {
   void drill(MentionItem item) {
     if (!item.drillable || !_canSelect(item)) return;
     final q = _query!;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final text = input.text;
     final next = text.replaceRange(q.start, q.end, item.mention);
     final caret = q.start + item.mention.length;

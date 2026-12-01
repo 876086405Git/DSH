@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_library.dart';
 import '../../pets/pet_pack.dart';
@@ -168,6 +169,7 @@ class _PetPickerState extends ConsumerState<PetPicker> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final ok = await confirmDelete(context, title: l10n.botsPetRemoveTitle(pack.name), body: l10n.botsPetRemoveBody);
     if (!ok || !mounted) return;
+    Feel.thud();
     try {
       // On failure the pet stays, chosen again if it was (UserPetsController.remove).
       await ref.read(userPetsProvider.notifier).remove(pack.id);

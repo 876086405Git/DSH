@@ -17,9 +17,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../pets/pet_mood.dart';
 import '../../pets/pet_overlay_bridge.dart';
 import '../../pets/pet_pack.dart';
@@ -752,7 +752,7 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     if (pet.state == PetStateName.sleeping || pet.state == PetStateName.waking) return;
     // Ringing: a tap goes to see what waits, like the bubble.
     if (pet.state == PetStateName.notification && pet.target != null) {
-      HapticFeedback.selectionClick();
+      Feel.tick();
       final question = ref.read(petPendingProvider).where((p) => p.target == pet.target).firstOrNull?.question ?? false;
       widget.onReveal?.call(pet.target!, question ? PetBubbleKind.question : PetBubbleKind.approval);
       return;
@@ -762,15 +762,15 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
       ..removeWhere((t) => now.difference(t) > PetMetrics.tickleWithin)
       ..add(now);
     if (_taps.length >= PetMetrics.annoyedTaps && pack.reactions.containsKey('annoyed')) {
-      // Tapped through a whole tickle and on: that is enough.
+      // Tapped through a whole tickle and on: that is enough (felt; the knock is for deletes).
       _taps.clear();
-      HapticFeedback.heavyImpact();
+      Feel.haptic(Haptic.thud);
       _play(pack.reactionOutOf('annoyed', PetLayer.random));
       return;
     }
     if (_taps.length >= PetMetrics.tickleTaps) {
       // Tapping on keeps the tickle going.
-      HapticFeedback.lightImpact();
+      Feel.tap();
       _play(pack.reactionOutOf('tickle', PetLayer.random));
       return;
     }
@@ -779,7 +779,7 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
       _play(pack.reactionOutOf('tickle', PetLayer.random));
       return;
     }
-    HapticFeedback.selectionClick();
+    Feel.tick();
     final left = details.localPosition.dx < pack.anchorX * _scale;
     _play(pack.reactionOutOf(left ? 'tapLeft' : 'tapRight', PetLayer.random));
   }
@@ -787,7 +787,7 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
   void _onDragStart(DragStartDetails details) {
     final spot = _spot;
     if (spot == null) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     ref.read(petInteractionProvider.notifier).touch();
     _roamTimer?.cancel();
     _idleTimer?.cancel();

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
@@ -86,7 +87,7 @@ class _SystemActionsPageState extends ConsumerState<SystemActionsPage> {
           trailing: Switch(
             key: const ValueKey('system-actions-switch'),
             value: state.enabled,
-            onChanged: state.loaded && !_toggling ? (v) => unawaited(_onToggle(v)) : null,
+            onChanged: feelToggle(state.loaded && !_toggling ? (v) => unawaited(_onToggle(v)) : null),
           ),
         ),
         const SizedBox(height: 10),

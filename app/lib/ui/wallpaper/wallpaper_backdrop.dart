@@ -8,8 +8,10 @@
 // switched that off (CustomWallpaper.guard).
 //
 // An animated picture plays (lib/wallpaper/wallpaper_frames.dart) over the bake of its first
-// frame, each frame painted by the backdrop's own painter. It doesn't with motion reduced, the
-// animation switched off, or this page covered by another; the bake alone shows then.
+// frame, each frame painted by the backdrop's own painter. A clip plays (wallpaper_video.dart) on
+// a texture over the bake of its poster, a layer of its own. Neither does with motion reduced, the
+// playing switched off, the lightweight profile on (a clip), or this page covered by another; the
+// bake alone shows then.
 //
 // [WallpaperBackdrop.scene] does the same for a page's own picture (a tavern chat's background)
 // in place of the app's wallpaper: the gradient when it has none. A scene is always the guarded
@@ -26,7 +28,9 @@ import '../../wallpaper/custom_wallpaper.dart';
 import '../../wallpaper/wallpaper_frames.dart';
 import '../../wallpaper/wallpaper_look.dart';
 import '../../wallpaper/wallpaper_render.dart';
+import '../../wallpaper/wallpaper_video.dart';
 import '../chat/chat_header.dart' show ChatHeader;
+import '../launch/launch_overlay.dart' show LaunchUnder;
 import '../theme/theme.dart';
 
 class WallpaperBackdrop extends ConsumerStatefulWidget {
@@ -135,6 +139,28 @@ class _WallpaperBackdropState extends ConsumerState<WallpaperBackdrop> with Sing
     );
   }
 
+  /// [wallpaper]'s clip as it plays over the bake of its poster for [frame].
+  BackdropVideo _video(CustomWallpaper wallpaper, WallpaperFrame frame) {
+    // One player however many pages show it; it stops when none does.
+    final clip = ref.watch(wallpaperVideoProvider(wallpaper.path))..volume = wallpaper.volume;
+    final window = wallpaper.window(frame.size);
+    final look = frame.look;
+    return BackdropVideo(
+      clip: clip,
+      size: Size(wallpaper.width.toDouble(), wallpaper.height.toDouble()),
+      window: Rect.fromLTRB(
+        window.left / wallpaper.width,
+        window.top / wallpaper.height,
+        window.right / wallpaper.width,
+        window.bottom / wallpaper.height,
+      ),
+      veilTop: look.veilTop,
+      veilBottom: look.veilBottom,
+      sigma: WallpaperBake.sigmaOf(wallpaper, frame),
+      tone: wallpaper.toneFor(look.brightness).clamp(0.0, 1.0) * WallpaperBake.maxTone,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final frame = WallpaperBackdrop.frameOf(context);
@@ -157,16 +183,19 @@ class _WallpaperBackdropState extends ConsumerState<WallpaperBackdrop> with Sing
       if (!baked.isLoading) _take(baked.value, ref.watch(customWallpaperProvider).value);
     }
     final shown = _shown;
-    // A page under another one's route doesn't tick, and doesn't decode either.
+    // A page under another one's route doesn't tick, and doesn't decode either; nor does the app
+    // under the launch screen (a clip would be heard behind it).
     final on = frame.copyWith(lightweight: lightweight);
-    final plays = shown != null && on.plays(shown) && TickerMode.valuesOf(context).enabled;
+    final plays =
+        shown != null && on.plays(shown) && TickerMode.valuesOf(context).enabled && !LaunchUnder.covers(context);
     final picture = _image == null && !_fading
         ? null
         : BackdropPicture(
             image: _image,
             from: _from,
             fade: _fading ? _fade : kAlwaysCompleteAnimation,
-            live: plays ? _live(shown, on) : null,
+            live: plays && !shown.video ? _live(shown, on) : null,
+            video: plays && shown.video ? _video(shown, on) : null,
           );
     final theme = Theme.of(context);
     final guard = _image != null && (shown?.guard ?? true);

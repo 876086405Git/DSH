@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../launch/custom_launch.dart';
 import '../../state/launch_screen_state.dart';
@@ -135,7 +136,7 @@ class _LaunchEditorPageState extends ConsumerState<LaunchEditorPage> {
   void _reset() {
     final screen = _screen;
     if (screen == null || _picture == null) return;
-    HapticFeedback.selectionClick();
+    Feel.tick();
     _transform.value = _matrixFor(screen, 1, 0, 0);
   }
 

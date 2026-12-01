@@ -96,7 +96,7 @@
     },
     {
       "path": "app/test/support/bundle.dart",
-      "sha256": "d18cc5eefcd1ca038ab3f54e7ef66652a8ec92a948345368aaa3ad77af0c296f"
+      "sha256": "c59d1e292e2a6ad93c9c226b0f4f96881b7844411cfaa1cc43cffe7730b285db"
     },
     {
       "path": "app/test/support/bundle_widgets.dart",

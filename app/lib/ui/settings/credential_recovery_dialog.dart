@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../secrets/secure_storage.dart';
 import '../../state/android_features.dart';
@@ -32,6 +33,7 @@ Future<void> confirmCredentialRecovery(BuildContext context, WidgetRef ref) asyn
     ),
   );
   if (ok != true || !context.mounted) return;
+  Feel.thud();
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     await recovery.recover();

@@ -6,8 +6,8 @@
 // with the picture as the preview.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/app_sheet.dart';
 import '../../settings/settings_widgets.dart' show SettingsTile;
@@ -81,7 +81,7 @@ Future<MessageAction?> showMessageMenu(
   required List<MessageAction> actions,
   List<MenuGroup> extra = const [],
 }) {
-  HapticFeedback.mediumImpact();
+  Feel.press();
   final ordered = [
     for (final action in MessageAction.values)
       if (actions.contains(action)) action,
@@ -131,7 +131,7 @@ Future<ImageAction?> showImageMenu(
   String? name,
   List<ImageAction> actions = ImageAction.values,
 }) {
-  HapticFeedback.mediumImpact();
+  Feel.press();
   return showAppSheet<ImageAction>(
     context,
     isScrollControlled: true,

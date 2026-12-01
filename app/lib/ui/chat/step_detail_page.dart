@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/chat_state.dart';
 import '../common/app_sheet.dart';
@@ -698,7 +699,7 @@ class CodeSection extends StatelessWidget {
               style: IconButton.styleFrom(minimumSize: const Size(40, 40), foregroundColor: dsh.textTertiary),
               onPressed: () async {
                 final messenger = ScaffoldMessenger.maybeOf(context);
-                HapticFeedback.lightImpact();
+                Feel.tap();
                 await Clipboard.setData(ClipboardData(text: text));
                 messenger?.showBriefNotice(l10n.activityStepCopiedSection(title));
               },
