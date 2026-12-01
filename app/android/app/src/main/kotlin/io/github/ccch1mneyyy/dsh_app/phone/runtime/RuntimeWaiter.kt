@@ -1,0 +1,79 @@
+package io.github.ccch1mneyyy.dsh_app.phone.runtime
+
+/** Monotonic time and an event cursor, captured before each read so a late event is not lost. */
+internal interface RuntimeWaitClock {
+    data class Stamp(val count: Long, val atMs: Long)
+    fun nowMs(): Long
+    fun stamp(): Stamp
+    fun awaitChange(since: Long, deadlineMs: Long, cancelled: () -> Boolean)
+}
+
+internal data class RuntimeWaitResult<T>(val value: T, val waitMs: Long, val waitedFor: WaitedFor)
+
+/** Reads on events and at a confirmation/deadline, never in a periodic polling loop. */
+internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
+    fun <T> await(
+        since: Long,
+        firstMs: Long,
+        quietMs: Long,
+        timeoutMs: Long,
+        cancelled: () -> Boolean,
+        read: () -> T,
+        ready: (T) -> Boolean,
+        same: (T, T) -> Boolean,
+        changed: (T) -> Boolean,
+        expect: ((T) -> Boolean)? = null,
+        unfinishedMs: Long = 0,
+    ): RuntimeWaitResult<T> {
+        val start = clock.nowMs()
+        val settleDeadline = start + timeoutMs
+        var deadline = settleDeadline
+        var unfinished = false
+        var cursor = clock.stamp().count
+        if (cancelled()) throw InterruptedException()
+        var value = read()
+        var stableAt = clock.nowMs() + CONFIRM_MS
+        var confirmed = false
+        fun result(reason: WaitedFor) = RuntimeWaitResult(value, clock.nowMs() - start, reason)
+        while (true) {
+            if (cancelled()) throw InterruptedException()
+            val now = clock.nowMs()
+            if (expect != null && now <= deadline && expect(value)) return result(WaitedFor.EXPECT)
+            val stamp = clock.stamp()
+            val legacyAt = minOf(settleDeadline,
+                if (stamp.count == since) start + firstMs else stamp.atMs + quietMs)
+            val usable = ready(value)
+            // Preserve the old empty-tree allowance, but wake on an event instead of retrying
+            // four times at fixed intervals. It starts when the old first/quiet wait would end.
+            if (expect == null && !usable && !unfinished && now >= legacyAt) {
+                if (unfinishedMs == 0L) return result(WaitedFor.TIMEOUT)
+                unfinished = true
+                deadline = now + unfinishedMs
+            }
+            if (now >= deadline) return result(WaitedFor.TIMEOUT)
+            if (expect == null && usable) {
+                if (confirmed && changed(value) && now >= stableAt) return result(WaitedFor.STABLE)
+                // A click event alone does not prove a response. Keep the old wait in this case.
+                if (!changed(value) && now >= legacyAt) return result(WaitedFor.STABLE)
+            }
+            val next = when {
+                expect != null || unfinished && !usable -> deadline
+                !usable -> legacyAt
+                changed(value) -> stableAt
+                else -> legacyAt
+            }
+            clock.awaitChange(cursor, minOf(next, deadline), cancelled)
+            if (cancelled()) throw InterruptedException()
+            cursor = clock.stamp().count
+            val current = read()
+            confirmed = usable && ready(current) && same(value, current)
+            if (!confirmed) stableAt = clock.nowMs() + CONFIRM_MS
+            value = current
+        }
+    }
+
+    companion object {
+        /** Two equal, usable observations separated by this interval can confirm a changed UI. */
+        internal const val CONFIRM_MS = 100L
+    }
+}

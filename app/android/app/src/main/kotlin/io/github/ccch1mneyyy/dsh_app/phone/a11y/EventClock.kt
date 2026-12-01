@@ -2,13 +2,14 @@ package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
 import android.os.Looper
 import android.os.SystemClock
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWaitClock
 
 /**
  * Counts accessibility events (delivered on the main thread) so a worker thread can
- * wait for the UI to settle after an action: the first change, then a quiet gap.
+ * wait for a new observation after an action without polling the tree.
  * Waiting on the main thread would block event delivery, so there it returns at once.
  */
-internal class EventClock {
+internal class EventClock : RuntimeWaitClock {
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val lock = Object() // java.lang.Object for wait / notifyAll
 
@@ -44,26 +45,20 @@ internal class EventClock {
     fun contentChangedSince(packageName: String?, since: Long): Boolean =
         packageName != null && (contentAt[packageName] ?: Long.MIN_VALUE) > since
 
-    /**
-     * Waits for the first event after [since] (up to [firstMs]), then until [quietMs] pass
-     * without events; never longer than [maxMs] in total. True if anything happened.
-     */
-    fun settle(since: Long, firstMs: Long, quietMs: Long, maxMs: Long, cancelled: () -> Boolean = { false }): Boolean {
-        if (Looper.myLooper() == Looper.getMainLooper()) return count != since
-        val start = SystemClock.uptimeMillis()
-        val deadline = start + maxMs
+    override fun nowMs(): Long = SystemClock.uptimeMillis()
+
+    override fun stamp(): RuntimeWaitClock.Stamp = synchronized(lock) {
+        RuntimeWaitClock.Stamp(count, lastAt)
+    }
+
+    override fun awaitChange(since: Long, deadlineMs: Long, cancelled: () -> Boolean) {
+        if (Looper.myLooper() == Looper.getMainLooper()) return
         synchronized(lock) {
             while (count == since) {
-                val left = minOf(start + firstMs, deadline) - SystemClock.uptimeMillis()
-                if (left <= 0 || cancelled()) return false
+                val left = deadlineMs - SystemClock.uptimeMillis()
+                if (left <= 0 || cancelled()) return
+                // Cancellation is checked without recapturing the tree between events.
                 lock.wait(minOf(left, 100))
-            }
-            while (true) {
-                val now = SystemClock.uptimeMillis()
-                if (now >= deadline || cancelled()) return true
-                val quietLeft = lastAt + quietMs - now
-                if (quietLeft <= 0) return true
-                lock.wait(minOf(quietLeft, deadline - now, 100).coerceAtLeast(1))
             }
         }
     }
