@@ -495,7 +495,7 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
   }
 
   @override
-  Future<void> selectSibling(String chatId, String nodeId, int index) async =>
+  Future<void> selectSibling(String chatId, String nodeId, [int? index]) async =>
       (await _ready).selectSibling(chatId, nodeId, index);
 
   @override

@@ -1078,9 +1078,10 @@ abstract interface class Tavern {
 
   // Editing the tree -----------------------------------------------------------
 
-  /// Makes sibling [index] of [nodeId] current (and its subtree's remembered
-  /// path below it).
-  Future<void> selectSibling(String chatId, String nodeId, int index);
+  /// Makes [nodeId] current, following the remembered path below it. With an
+  /// explicit [index], selects that sibling of [nodeId] instead. Both forms
+  /// publish MESSAGE_SWIPED with the selected node's current sibling index.
+  Future<void> selectSibling(String chatId, String nodeId, [int? index]);
 
   /// Selects any visible node in this chat, cancelling and awaiting its active
   /// turn first. By default the path stops exactly at [nodeId]: its first

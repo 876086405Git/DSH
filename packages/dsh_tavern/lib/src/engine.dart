@@ -3616,15 +3616,18 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   }
 
   @override
-  Future<void> selectSibling(String chatId, String nodeId, int index) => _operation(() async {
+  Future<void> selectSibling(String chatId, String nodeId, [int? index]) => _operation(() async {
     String? previous;
     late String selected;
+    late int swipeId;
     await _withMutation(chatId, () {
       _store.transaction(() {
-        final parent = _store.node(chatId, nodeId).message.parentId;
+        final target = _store.node(chatId, nodeId).message;
+        final parent = target.parentId;
+        swipeId = index ?? target.siblingIndex;
         previous = parent == null ? _store.chat(chatId).selectedRootId : _store.node(chatId, parent).selectedChildId;
-        _store.selectSibling(chatId, nodeId, index);
-        selected = _store.children(chatId, parent)[index].message.nodeId;
+        _store.selectSibling(chatId, nodeId, swipeId);
+        selected = index == null ? nodeId : _store.children(chatId, parent)[swipeId].message.nodeId;
         _restoreVariables(chatId);
       });
       _liveVariables.remove(chatId);
@@ -3637,7 +3640,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         {
           'oldRef': previous == null ? null : {'chatId': chatId, 'nodeId': previous},
           'newRef': {'chatId': chatId, 'nodeId': selected},
-          'swipeId': index,
+          'swipeId': swipeId,
         },
       ],
     );

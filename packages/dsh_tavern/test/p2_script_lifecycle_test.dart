@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:test/test.dart';
@@ -818,6 +819,64 @@ void main() {
     expect(turn.values.whereType<TavernTurnDone>().single.hookIssues, isNotEmpty);
     expect(h.requests, hasLength(1));
   }, timeout: const Timeout(Duration(seconds: 15)));
+
+  test('native sibling selection by identity restores descendants and reports the current swipe', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Branches');
+    final jsonl = [
+      {'chat_metadata': {}},
+      {
+        'name': 'Guide',
+        'is_user': false,
+        'mes': 'B',
+        'swipes': ['A', 'B', 'C'],
+        'swipe_id': 1,
+      },
+      {'name': 'You', 'is_user': true, 'mes': 'child of B'},
+    ].map(jsonEncode).join('\n');
+    final imported = await h.engine.importChats(character, [
+      TavernChatFile(fileName: 'branches.jsonl', bytes: Uint8List.fromList(utf8.encode('$jsonl\n'))),
+    ]);
+    final chat = imported.chatIds.single;
+    final nodes = {for (final n in await h.engine.tree(chat)) n.preview: n.nodeId};
+    final b = nodes['B']!;
+    final c = nodes['C']!;
+    expect((await h.engine.path(chat)).first.siblingIndex, 1);
+    await h.engine.deleteFrom(chat, nodes['A']!);
+    await h.context(chat, characterId: character);
+    final host = ScriptHost();
+    h.bridge.attachHost(host);
+    final watched = ScriptEvents(h.bridge.watchEvents(chatId: chat));
+    Future<void> expectSwipe(String oldId, String newId, int index) async {
+      final event = await watched.until(
+        (e) => e.name == 'MESSAGE_SWIPED' && e.phase == 'acknowledged' && e.dispatch.nodeRef?.nodeId == newId,
+      );
+      expect(event.dispatch.nodeRef, TavernScriptMessageRef(chatId: chat, nodeId: newId));
+      expect(event.dispatch.swipeId, index);
+      expect(event.dispatch.args, [
+        {
+          'oldRef': {'chatId': chat, 'nodeId': oldId},
+          'newRef': {'chatId': chat, 'nodeId': newId},
+          'swipeId': index,
+        },
+      ]);
+    }
+
+    // An explicit position still selects another sibling. B's old position belongs to C now.
+    await h.engine.selectSibling(chat, b, 1);
+    expect((await h.engine.path(chat)).single.nodeId, c);
+    await expectSwipe(b, c, 1);
+    await h.engine.selectSibling(chat, b);
+    expect((await h.engine.path(chat)).map((n) => n.nodeId), [b, nodes['child of B']]);
+    await expectSwipe(c, b, 0);
+
+    final other = await h.engine.createChat(character);
+    await expectLater(h.engine.selectSibling(other, b), throwsStateError);
+    await expectLater(h.engine.selectSibling(chat, nodes['A']!), throwsStateError);
+    await expectLater(h.engine.selectSibling(chat, b, 2), throwsRangeError);
+    expect(host.deliveries.where((e) => e.name == 'MESSAGE_SWIPED'), hasLength(2));
+    expect((await h.engine.path(chat)).map((n) => n.nodeId), [b, nodes['child of B']]);
+  });
 
   test('raw CRUD maps its own events without fabricating sent received or rendered events', () async {
     final h = await ScriptFixture.open();

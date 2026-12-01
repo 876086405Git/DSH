@@ -34,7 +34,7 @@ class TavernBookmarksPage extends ConsumerWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final page = Navigator.of(context);
     try {
-      await container.read(tavernProvider).selectSibling(chatId, mark.nodeId, mark.siblingIndex);
+      await container.read(tavernProvider).selectSibling(chatId, mark.nodeId);
     } on Object {
       messenger?.showBriefNotice(l10n.tavernBookmarkGone);
       await container.read(tavernBookmarksProvider(chatId).notifier).remove(mark.nodeId);
