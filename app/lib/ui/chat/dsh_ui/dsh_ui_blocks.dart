@@ -1377,12 +1377,16 @@ class DshUiPictureViewer extends InheritedWidget {
 /// The bytes behind [provider], as PNG: saving or sharing a plugin's own
 /// (asset) picture, whose original bytes the app never holds.
 Future<Uint8List> dshUiImageBytes(ImageProvider provider) async {
-  final completer = Completer<ui.Image>();
+  final completer = Completer<ImageInfo>();
   final stream = provider.resolve(ImageConfiguration.empty);
   late final ImageStreamListener listener;
   listener = ImageStreamListener(
     (info, _) {
-      if (!completer.isCompleted) completer.complete(info.image.clone());
+      if (completer.isCompleted) {
+        info.dispose();
+      } else {
+        completer.complete(info);
+      }
       stream.removeListener(listener);
     },
     onError: (error, stack) {
@@ -1391,12 +1395,12 @@ Future<Uint8List> dshUiImageBytes(ImageProvider provider) async {
     },
   );
   stream.addListener(listener);
-  final image = await completer.future;
+  final info = await completer.future;
   try {
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    final data = await info.image.toByteData(format: ui.ImageByteFormat.png);
     if (data == null) throw StateError('no bytes');
     return data.buffer.asUint8List();
   } finally {
-    image.dispose();
+    info.dispose();
   }
 }

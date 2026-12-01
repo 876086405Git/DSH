@@ -4,16 +4,38 @@
 // Regenerate with
 // `flutter test --update-goldens test/plugins/view/plugin_view_figures_test.dart`.
 
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_blocks.dart';
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_model.dart';
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_plugin_figures.dart';
 import 'package:dsh_app/ui/chat/media/media_viewer.dart';
 import 'package:dsh_app/ui/chat/widgets/image_actions.dart' show GallerySaveButton;
 import 'package:dsh_app/ui/plugins/view/plugin_view.dart';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
+
+/// A gallery asset whose first frame can arrive after the export starts.
+/// The test owns the stream in place of the global image cache.
+class _GalleryAsset extends ImageProvider<_GalleryAsset> {
+  _GalleryAsset(this.frames);
+  final ImageStreamCompleter frames;
+
+  @override
+  Future<_GalleryAsset> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
+
+  @override
+  void resolveStreamForKey(
+    ImageConfiguration configuration,
+    ImageStream stream,
+    _GalleryAsset key,
+    ImageErrorListener handleError,
+  ) => stream.setCompleter(frames);
+}
 
 const _sea =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAEd0lEQVR42u3aaztVWxTA8fHt6qR0U6GQy3YLkaQkFbkUJaUL3aOESLZ7ZLvfEqFQKNXJqdPFOV9gnjHX8aI3c/S0tr3WtJ/xPP9P8HuxnjXHGHBj6N/rg/9g1waw5dL+5dK+5ZK+HyW9P65iPd+vYN3fL3d9wy65vhW7vhZ3fr34FPv7QoesqP1L0ZMv57G2z4VY6+dzLX9hZ5uxpYKmpYLGpfzGT/kNn85gzj9P18vyHn/Ecus+5j76kIPVfsiufZ9d8/7UQ2wxq3oxq2oxs+pdZuW7k9iDtycqZMfvL2AZ9xYyyuePYWXz6WVz6Xfnjt7B3qTdNrr1+shN2eEbs1jq9dnUazOHsNKZlNLplJLpg1exV8lXjC6/PHBJllQ8hSVenEq8MLkfK5pMKJpIOD8BrEPoxBcaQKyj0okvfAGsQ+jEn5NArKPUiUMg1iF04s6OA+sQOvsKxoF1CB0DiHXUOrH5Y8A6hI4BxDpqnZgzY8A6hE7M6efAOoSOBGIdQic6zwBiHZVOdN4osA6hE5U7CqxD6ETlIBDrqHUic54B6xA6kdkSaA3oNM8JrOmN0WvROCtrmJE5p4XzlfCQjiN7BHTWaVkQLfPilzr12EvxeEq2ujqOUwaQ1+jUTcpWUceRNQIa6rQijVmdugnx6IVsVXQisobBK3Vqx2Xu60RkDoO36tSMiZrnwk2dcAnkvToPsVHhjk74ySHwgq8yoVM9KtzRCTuBQF6tU/1MVI8I0zoSyOt1qrBhYU4n7Pgg6PCv7GmdSgQypROKQGviJeGmTuWQMKcTmiGBvF/nwaDMhM7eYwNg+xvdGp2KAWFCxwCye4JhjY4E+n2dkPQBsH2+Y41ORb8woROS3g+2T7+s0bnfJ0zohBztB9tng9boYCZ0gtMQyO7JqTU693qFCZ3gtD6wfa5sjY4E+n2doCMGkL1Td2t0ynuECR0JZPtOwhqd8m5hQifocC/YvrGxRgczobMntRd02Gdpq2MAabDt87ROWZcwp7P7UA/osAv1tA5mTscA0mNTrKdOYEoP6LNH11An8GA36HNl4Amduy7hjo4E0uoGQzedgGQJpNeFilY6AcldoOH9jj46/gcQSNfrJru+yj/r+Cd1gc63X7br+Ce5YE1cxnnuJUHr7Ep0wVq8GzQ3GzShYwCxjlpn5/5OYB1CZwWIdVQ6OxM6gXUInR3xT4F1CB0JxDqEjl8cArGOWscvrgNYh9Dx24dArKPW2R7bAaxD6GyPbQfWIXS2xbQD6xA6/wOxjlJnW/QTYB1CZ+sKEOsodLZGIRDrqHW2RLYB6xA6K0Cso9LZ4mgD1iF0NjtagXUInc0RrcA6hI5vOAKxjlrHN7wFWIfQ8Q1DINZR62xCINYhdDaFNgPrEDoSiHUInY17JRDrKHU2hjQB6xA6PitArKPQ8QlGINZR6/gENwLrEDobggwg1lHpSCDWIXQ27GkA1iF0/tjdAKxD6BhArKPWWR/oBNYhdAwg1lHrrA9wAusQOusC6oF1CJ11/vX/Afik/lkoo6XgAAAAAElFTkSuQmCC';
@@ -344,6 +366,43 @@ void main() {
       await pumpFrames(tester);
       expect(actions, isEmpty);
       expect(find.text('2 / 4'), findsOneWidget);
+    });
+
+    testWidgets('exporting cold and cached gallery assets releases each delivered frame', (tester) async {
+      await tester.runAsync(() async {
+        for (final width in [12, 24]) {
+          final recorder = ui.PictureRecorder();
+          ui.Canvas(recorder).drawColor(const ui.Color(0xff246888), ui.BlendMode.src);
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(width, 8);
+          picture.dispose();
+          final firstFrame = Completer<ImageInfo>();
+          final frames = OneFrameImageStreamCompleter(firstFrame.future);
+          final asset = _GalleryAsset(frames);
+          var detached = 0;
+          try {
+            final keepAlive = frames.keepAlive();
+            try {
+              for (var i = 0; i < 3; i++) {
+                frames.addOnLastListenerRemovedCallback(() => detached++);
+                final exported = dshUiImageBytes(asset);
+                if (i == 0) firstFrame.complete(ImageInfo(image: image.clone()));
+                expect((await exported).take(4), [0x89, 0x50, 0x4e, 0x47]);
+              }
+            } finally {
+              keepAlive.dispose();
+            }
+            expect(detached, 3);
+            expect(
+              image.debugGetOpenHandleStackTraces(),
+              hasLength(1),
+              reason: 'only the fixture still owns the image',
+            );
+          } finally {
+            image.dispose();
+          }
+        }
+      });
     });
 
     testWidgets('the viewer shows a plugin\'s pictures with its name, no capsule', (tester) async {
