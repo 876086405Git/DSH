@@ -236,6 +236,7 @@ def load_runtime_counters(path):
     require(type(data.get("schema_version")) is int and data["schema_version"] == 1, "invalid_runtime_version")
     require(data.get("source") == "runtime_counter", "invalid_runtime_source")
     require(data.get("completed") is True, "runtime_task_not_complete")
+    require(data.get("model_scope") in ("unknown", "engine_turn"), "unsupported_model_scope")
     task_id, trace_id = data.get("task_id"), data.get("trace_id")
     require(task_id is None or integer(task_id), "invalid_runtime_identity")
     require(isinstance(trace_id, str) and re.fullmatch(r"[a-f0-9-]{36}-[1-9][0-9]{0,18}", trace_id)
@@ -246,6 +247,10 @@ def load_runtime_counters(path):
     require(all(value is None or integer(value) for value in metrics.values()), "invalid_metric_value")
     require(metrics["misoperations"] is None and metrics["main_interruptions"] is None,
             "runtime_safety_requires_manual_evidence")
+    if data["model_scope"] == "unknown":
+        require(all(metrics[name] is None for name in RUNTIME_METRICS), "unknown_model_scope_has_counters")
+    if metrics["input_tokens"] is not None and metrics["cached_input_tokens"] is not None:
+        require(metrics["cached_input_tokens"] <= metrics["input_tokens"], "cached_input_exceeds_input")
     # Project only counters. Native timing, selectors and other details never enter this log.
     return {name: metrics[name] for name in RUNTIME_METRICS}
 

@@ -293,7 +293,11 @@ class PhoneEvalTest(unittest.TestCase):
                     task_id=7, completed=True, calls_truncated=False, waits_truncated=False, elapsed_scope="native_task",
                     model_scope="engine_turn", elapsed_ms=650, phone_ms=400, user_wait_ms=200,
                     model_engine_ms=50, model_ms=None, engine_model_ms=900, tool_calls=2,
-                    calls=[], model_requests=[], metrics=dict(model_calls=3, input_tokens=1200,
+                    calls=[dict(index=0, tool="screen", start_ms=0, end_ms=400, user_wait_ms=0,
+                                outcome="success", response_chars=0, has_image=False, steps_truncated=False, steps=[]),
+                           dict(index=1, tool="handoff", start_ms=450, end_ms=650, user_wait_ms=200,
+                                outcome="success", response_chars=0, has_image=False, steps_truncated=False, steps=[])],
+                    model_requests=[], metrics=dict(model_calls=3, input_tokens=1200,
                         output_tokens=80, cached_input_tokens=400, misoperations=None, main_interruptions=None))
         data.update(changes)
         return data
@@ -335,7 +339,8 @@ class PhoneEvalTest(unittest.TestCase):
         variants = [self.runtime_export(**change) for change in (
             {"completed": False}, {"completed": 1}, {"schema_version": True}, {"schema_version": 2},
             {"source": "simulation"}, {"trace_id": "private-test"}, {"task_id": True},
-            {"screen_text": "private-test"}, {"metrics": []})]
+            {"screen_text": "private-test"}, {"metrics": []}, {"model_scope": "private-test"},
+            {"model_scope": None}, {"model_scope": []})]
         for name in ev.RUNTIME_METRICS:
             for value in (-1, True, 1.5, 2**53, "private-test", [], {}):
                 data = self.runtime_export(); data["metrics"][name] = value; variants.append(data)
@@ -353,6 +358,65 @@ class PhoneEvalTest(unittest.TestCase):
                     export.write_text(json.dumps(data))
                     with self.assertRaises(ev.Invalid): ev.import_runtime(path, export, start["run_id"], self.cases)
                     self.assertEqual(path.read_bytes(), before)
+
+    def test_cli_rejects_unknown_scope_counters_without_writing(self):
+        for name in ev.RUNTIME_METRICS:
+            for value in (0, 1):
+                with self.subTest(name=name, value=value), tempfile.TemporaryDirectory() as directory:
+                    path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                    start = self.start(mode="device"); ev.record(path, start, self.cases)
+                    before = path.read_bytes()
+                    data = self.runtime_export(model_scope="unknown", metrics=dict.fromkeys(ev.METRICS))
+                    data["metrics"][name] = value
+                    export.write_text(json.dumps(data))
+                    reply = subprocess.run([sys.executable, str(Path(ev.__file__)), "import-runtime", str(path),
+                                            str(export), "--run-id", start["run_id"]], text=True, capture_output=True)
+                    self.assertEqual(path.read_bytes(), before)
+                    self.assertEqual(reply.returncode, 2)
+                    self.assertEqual(json.loads(reply.stderr), {"error": "unknown_model_scope_has_counters"})
+
+    def test_import_keeps_unknown_scope_null_and_scoped_zero(self):
+        for scope, value in (("unknown", None), ("engine_turn", None), ("engine_turn", 0)):
+            with self.subTest(scope=scope, value=value), tempfile.TemporaryDirectory() as directory:
+                path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                start = self.start(mode="device"); ev.record(path, start, self.cases)
+                data = self.runtime_export(model_scope=scope, metrics=dict.fromkeys(ev.METRICS))
+                data["metrics"].update(dict.fromkeys(ev.RUNTIME_METRICS, value))
+                export.write_text(json.dumps(data))
+                ev.import_runtime(path, export, start["run_id"], self.cases)
+                events = ev.read_events(path)[1:]
+                self.assertEqual([event["value"] for event in events], [value] * 4)
+                self.assertEqual([event["source"] for event in events],
+                                 ["unknown" if value is None else "runtime_counter"] * 4)
+
+    def test_cli_rejects_cached_input_above_input_without_writing(self):
+        for total, cached in ((0, 1), (1200, 1201)):
+            with self.subTest(total=total, cached=cached), tempfile.TemporaryDirectory() as directory:
+                path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                start = self.start(mode="device"); ev.record(path, start, self.cases)
+                before = path.read_bytes()
+                data = self.runtime_export()
+                data["metrics"].update(input_tokens=total, cached_input_tokens=cached)
+                export.write_text(json.dumps(data))
+                reply = subprocess.run([sys.executable, str(Path(ev.__file__)), "import-runtime", str(path),
+                                        str(export), "--run-id", start["run_id"]], text=True, capture_output=True)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(reply.returncode, 2)
+                self.assertEqual(json.loads(reply.stderr), {"error": "cached_input_exceeds_input"})
+
+    def test_import_preserves_cache_zero_equality_and_partial_unknowns(self):
+        for total, cached in ((0, 0), (1200, 1200), (None, 1), (1, None)):
+            with self.subTest(total=total, cached=cached), tempfile.TemporaryDirectory() as directory:
+                path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                start = self.start(mode="device"); ev.record(path, start, self.cases)
+                data = self.runtime_export()
+                data["metrics"].update(input_tokens=total, cached_input_tokens=cached)
+                export.write_text(json.dumps(data))
+                ev.import_runtime(path, export, start["run_id"], self.cases)
+                events = {event["name"]: event for event in ev.read_events(path)[1:]}
+                for name, value in (("input_tokens", total), ("cached_input_tokens", cached)):
+                    self.assertEqual(events[name]["value"], value)
+                    self.assertEqual(events[name]["source"], "unknown" if value is None else "runtime_counter")
 
     def test_import_preserves_exact_integer_boundary_zero_and_unknown(self):
         with tempfile.TemporaryDirectory() as directory:
