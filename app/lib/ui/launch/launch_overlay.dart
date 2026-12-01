@@ -47,15 +47,31 @@ class LaunchLayer extends StatelessWidget {
 
 /// The app under the launch screen: built and laid out all along (it keeps its place and its
 /// state), but not painted while the launch screen covers it whole. Painted, its blurs ran every
-/// frame of the motion: 7–11 ms of raster on a phone, more than a 120 Hz frame has. Its tickers
-/// hold still meanwhile too: a video wallpaper doesn't start (nor sound) behind the launch.
+/// frame of the motion: 7–11 ms of raster on a phone, more than a 120 Hz frame has.
+///
+/// Not under a TickerMode that is off: Riverpod stops a consumer there from hearing its providers,
+/// so RootGate never saw the app's settings arrive, never said it was ready, and the launch screen
+/// waited for a tap. What mustn't start behind the launch screen asks [covers] (a video wallpaper,
+/// which would be heard).
 class LaunchUnder extends StatefulWidget {
   const LaunchUnder({super.key, required this.child});
 
   final Widget child;
 
+  /// The launch screen covers [context] (under a [LaunchUnder]) whole, for now.
+  static bool covers(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Covered>()?.covered ?? false;
+
   @override
   State<LaunchUnder> createState() => _LaunchUnderState();
+}
+
+class _Covered extends InheritedWidget {
+  const _Covered({required this.covered, required super.child});
+
+  final bool covered;
+
+  @override
+  bool updateShouldNotify(_Covered old) => old.covered != covered;
 }
 
 class _LaunchUnderState extends State<LaunchUnder> {
@@ -91,8 +107,8 @@ class _LaunchUnderState extends State<LaunchUnder> {
   Widget build(BuildContext context) {
     final phase = _controller?.phase;
     final covered = phase == LaunchPhase.cover || phase == LaunchPhase.playing;
-    return TickerMode(
-      enabled: !covered,
+    return _Covered(
+      covered: covered,
       child: Offstage(offstage: covered, child: widget.child),
     );
   }
