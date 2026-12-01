@@ -18,6 +18,7 @@ Flutter 的 `MethodChannel` 能编译通过，即使 iOS 没有注册同名通�
 | `dsh/media_video` | 缺原生解码/纹理；页面明确说明不可在 App 内播放，并保留相册保存与外部打开 | **仍需实现 iOS 视频预览** |
 | `dsh/paste` | 仅 OHOS（`PasteReader.ohos`）：系统粘贴按钮；其他平台用 Flutter 剪贴板 | 无需移植 |
 | `dsh/phone/preview` | Android 后台预览流 | iOS 后台预览能力未对齐 |
+| `dsh/phone/trace` | 手机操控按步计时的导出，只在 Android 开发者选项里 | iOS 没有同一套原生手机操控，暂不移植 |
 | `dsh/picture_shortcut` | 缺失时返回“不支持” | iOS 快捷方式用另一入口 |
 | `dsh/secrets` | iOS 使用 Keychain 的 FlutterSecureStorage | 无需移植 OHOS 密钥接口 |
 | `dsh/streaming_asr` | 仅 OHOS（`operatingSystemProvider == 'ohos'`）：系统流式识别做实时字幕；iOS 走 `dsh/voice` 与模型 | 无需移植 |
