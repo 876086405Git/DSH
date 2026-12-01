@@ -80,4 +80,32 @@ class PhonePlanResultTest {
         assertEquals("第一页的条目\n第二页的条目", json["output"])
         assertFalse(json.containsKey("text_parameter"))
     }
+
+    @Test fun nativeMeasurementsAndVerifiedContextNeverEnterPublicJson() {
+        val expected = PlanCondition.Exists(PlanSelector.Literal(text = "internal expected target"))
+        for (completed in listOf(true, false)) {
+            val step = PlanStepResult(1, "tap", completed = completed,
+                waitEventCount = 123, treeNodeVisits = 456, packageAfter = "internal.package",
+                satisfiedExpect = expected, targetSensitive = false, inputLabel = "internal input name")
+            assertEquals(123L, step.waitEventCount)
+            assertEquals(456L, step.treeNodeVisits)
+            assertEquals("internal.package", step.packageAfter)
+            assertEquals(expected, step.satisfiedExpect)
+            val publicOnly = step.copy(waitEventCount = null, treeNodeVisits = null,
+                packageAfter = null, satisfiedExpect = null, targetSensitive = null, inputLabel = null)
+            assertEquals(publicOnly.toJson(), step.toJson())
+            val result = PhonePlanResult(PlanOutcome.DONE, steps = listOf(step)).toJson()
+            val publicResult = PhonePlanResult(PlanOutcome.DONE, steps = listOf(publicOnly)).toJson()
+            assertEquals(publicResult, result)
+            val json = Json.write(result)
+            for (field in listOf("waitEventCount", "wait_event_count", "treeNodeVisits", "tree_node_visits",
+                "packageAfter", "package_after", "satisfiedExpect", "satisfied_expect",
+                "targetSensitive", "target_sensitive", "inputLabel", "input_label")) {
+                assertFalse(field, json.contains(field))
+            }
+            assertFalse(json.contains("internal.package"))
+            assertFalse(json.contains("internal expected target"))
+            assertFalse(json.contains("internal input name"))
+        }
+    }
 }

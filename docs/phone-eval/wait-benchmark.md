@@ -6,9 +6,9 @@
 
 ## 源码与可重复入口
 
-所测等待逻辑来自 `08d2e7bcfcd19285e8caf189b5df64e4f56a85c6`，包括派发前新观察基线以及保留列表加载窗口的修正。实际调用 [RuntimeWaiter](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/runtime/RuntimeWaiter.kt)、[ActionObservations / CollectionWaitPolicy](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/a11y/ScreenObservation.kt)。旧策略保留 `04aab0ac3010f69118dc5e4fcdb83ea30426a253` 的等待语义，25 场景主表与事件附表逐字保持既有基准。
+本次测量执行 `afd383e1ec63e472d8a24a00fcadea0745350c82` 中的 Core、[RuntimeWaiter](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/runtime/RuntimeWaiter.kt) 与模拟驱动；派发前新观察基线和列表加载窗口延续 `08d2e7bcfcd19285e8caf189b5df64e4f56a85c6` 的修正。适配器实际调用 [ActionObservations / CollectionWaitPolicy](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/a11y/ScreenObservation.kt)。动作与收集的旧策略保留 `04aab0ac3010f69118dc5e4fcdb83ea30426a253` 的等待语义；两侧启动均使用当前 Core 的等待接缝。既有旧策略主表与事件附表保持不变。
 
-`ScriptedPhoneDriver` 仍替代 Android 设备层；本片未修改生产等待器。其新适配把每次 `read` 接到原来的捕获入口，保留最后一次捕获供动作结果或下一轮收集使用。全局按键没有派发前捕获，不能借用旧屏作为动作响应的证据；启动场景继续走真实 `PhoneCore.SystemApi` 与 `env.sleep`，没有改换入口。
+`ScriptedPhoneDriver` 仍替代 Android 设备层；本次基线更新没有修改生产等待器。其新适配把每次 `read` 接到原来的捕获入口，保留最后一次捕获供动作结果或下一轮收集使用。全局按键没有派发前捕获，不能借用旧屏作为动作响应的证据；启动场景走真实 `PhoneCore.SystemApi`，由 Core 调用 `awaitRuntime`，模拟驱动再调用生产等待器，不再经过 `env.sleep`。启动的 `fixedFallback` 保留未观察到实际新树时的首次等待边界，不以早到事件和安静间隔代替页面变化。
 
 在正常 Android JVM 工具链中执行：
 
@@ -37,7 +37,7 @@ python3 tooling/phone_compare.py app/build/reports/phone-benchmark/events.tsv ap
 |---|---:|---:|---:|---:|---:|
 | `background-collect-one` | 2 | 1 → 1 | 0 → 0 | 303 | 405 → 405 |
 | `background-read` | 1 | 1 → 1 | 0 → 0 | 190 | 205 → 205 |
-| `cold-start-popup` | 3 | 7 → 11 | 1960 → 1550 | 623 | 2655 → 2265 |
+| `cold-start-popup` | 3 | 10 → 14 | 1730 → 1320 | 623 | 2440 → 2050 |
 | `collect-repeat-stop` | 2 | 5 → 9 | 1660 → 1640 | 498 | 2125 → 2125 |
 | `collect-until` | 2 | 5 → 9 | 860 → 840 | 678 | 1325 → 1325 |
 | `continuous-feed` | 2 | 4 → 6 | 3000 → 170 | 401 | 3440 → 620 |
@@ -72,6 +72,7 @@ elapsed_ms = 模型脚本时间 + 派发脚本时间 + screen_reads × 5 + wait_
 两侧只替换等待策略，因此差值还满足 `Δelapsed_ms = 5 × Δscreen_reads + Δwait_ms`。
 
 - 普通单次变更（如 `duplicate-buttons`）多读 2 次，等待少 205 ms，总时长少 195 ms。不是把新增捕获免费化。
+- `cold-start-popup` 的启动已接入 Core 的实际等待。与采用固定启动等待的旧记录相比，两种策略各多读 3 次、少等 230 ms，总时长各少 215 ms；动作、确认、输出字符和总事件数不变。运行时策略的最后一条事件从 2000 ms 桶移到 1000 ms 桶，不代表事件被删去。
 - `collect-until` 与 `collect-repeat-stop` 均多读 4 次；等待各少 20 ms，恰被 20 ms 捕获替代，总时长不变。生产 `CollectionWaitPolicy` 禁止凭两次相同条目提前结束，重复页的加载窗口也保留。
 - `toggle-setting` 没有无障碍事件；动作后新树已变，实际等待器经两次一致观察完成确认。静默树更新本身仍不会唤醒 `awaitChange`。
 - `continuous-feed` 在原目标内容已经读到后较早结束。原侧交付 30 个事件，新侧交付 2 个，剩余事件在任务结束后尚未发生；这不证明系统总事件数减少。`web-page-two` 同理，后两条夹具噪声还未交付。
@@ -82,13 +83,13 @@ elapsed_ms = 模型脚本时间 + 派发脚本时间 + screen_reads × 5 + wait_
 | 指标 | 前 | 后 | 差值 |
 |---|---:|---:|---:|
 | `model_calls` | 58 | 58 | +0 |
-| `screen_reads` | 111 | 161 | +50 |
-| `wait_ms` | 18300 | 9805 | -8495 |
+| `screen_reads` | 114 | 164 | +50 |
+| `wait_ms` | 18070 | 9575 | -8495 |
 | `output_chars` | 10917 | 10917 | +0 |
 | `user_wait_ms` | 3500 | 3500 | +0 |
-| `elapsed_ms` | 34815 | 26570 | -8245 |
+| `elapsed_ms` | 34600 | 26355 | -8245 |
 | `confirmations` | 16 | 16 | +0 |
-| `capture_nodes` | 765 | 1136 | +371 |
+| `capture_nodes` | 786 | 1157 | +371 |
 | `dispatches` | 28 | 28 | +0 |
 | `handoffs` | 3 | 3 | +0 |
 | `ocr_calls` | 2 | 2 | +0 |

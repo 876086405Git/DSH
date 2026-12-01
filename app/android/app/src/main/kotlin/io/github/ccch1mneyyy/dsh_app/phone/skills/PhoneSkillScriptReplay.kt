@@ -43,6 +43,7 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
             private val script: PhoneSkillScript,
             private val appsChanged: Boolean,
         ) : Preparation {
+            val readStamp = PhoneSkillReadStamp(name, fingerprint)
             private var settled = false
             private var finished: Reply.Finished? = null
 
@@ -50,9 +51,15 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
                 finished?.let { return it }
                 check(!settled) { "This skill execution has already failed." }
                 val done = result.outcome == PlanOutcome.DONE
-                val completed = if (done) script.steps.size else {
-                    val stopped = requireNotNull(result.stoppedAt) { "Missing runtime stop position." }
+                val stopped = result.stoppedAt.takeUnless { done }
+                val completed = if (done) script.steps.size else if (stopped != null) {
                     (stopped - 1).also { require(it in script.steps.indices) { "Invalid runtime stop position." } }
+                } else {
+                    // A final read-policy refusal is outside any failed plan step. Keep only
+                    // the contiguous returned prefix; do not invent a failing instruction.
+                    result.steps.take(script.steps.size).withIndex().takeWhile { (index, step) ->
+                        step.step == index + 1 && step.completed
+                    }.count()
                 }
                 val outcome = when (result.outcome) {
                     PlanOutcome.DONE -> "ok"
@@ -61,8 +68,8 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
                 }
                 val needsRelearn = appsChanged && outcome == "miss"
                 val reply = Reply.Finished(result, script.steps.take(completed),
-                    if (done) null else script.steps[completed],
-                    if (done) emptyList() else script.steps.drop(completed + 1), needsRelearn)
+                    if (stopped == null) null else script.steps[completed],
+                    if (done) emptyList() else script.steps.drop(completed + if (stopped == null) 0 else 1), needsRelearn)
                 settled = true
                 return try {
                     record(outcome, needsRelearn)
@@ -71,6 +78,11 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
                     // An IO failure may follow a committed count. Never repeat either actions or accounting.
                     reply.copy(accountingUncertain = true)
                 }.also { finished = it }
+            }
+
+            /** Original runtime retired. Called on its worker; no old or replacement root is read. */
+            fun closeWithoutAccounting() {
+                settled = true
             }
 
             fun fail(failure: Exception): Nothing {
@@ -94,7 +106,11 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
             val needsRelearn: Boolean, val accountingUncertain: Boolean = false) : Reply
     }
 
-    fun prepare(name: String, params: Map<*, *>, currentApps: List<PhoneSkillScript.App> = emptyList()): Preparation {
+    fun prepare(name: String, params: Map<*, *>, currentApps: List<PhoneSkillScript.App> = emptyList()): Preparation =
+        prepare(name, params) { currentApps }
+
+    /** Resolve metadata only for this already-parsed script, on the same store worker. */
+    fun prepare(name: String, params: Map<*, *>, currentApps: (Set<String>) -> List<PhoneSkillScript.App>): Preparation {
         if (!PhoneSkillDocument.validName(name)) return Preparation.NotStarted(NotStartedReason.NOT_FOUND)
         val saved = try { store.get(name) } catch (problem: PhoneSkillProblem) {
             if (problem.code != "changed") throw problem
@@ -115,8 +131,9 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
         val plan = try { script.bind(values) } catch (_: IllegalArgumentException) {
             return Preparation.NotStarted(NotStartedReason.INVALID_PARAMETERS)
         }
+        val apps = currentApps(script.apps.map { it.packageName }.toSet())
         val changed = script.apps.any { compiled ->
-            val current = currentApps.firstOrNull { it.packageName == compiled.packageName }
+            val current = apps.firstOrNull { it.packageName == compiled.packageName }
             current != null && (compiled.version != null && current.version != null && compiled.version != current.version ||
                 compiled.signature != null && current.signature != null && compiled.signature != current.signature)
         }

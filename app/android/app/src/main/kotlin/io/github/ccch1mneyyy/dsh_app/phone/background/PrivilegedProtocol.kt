@@ -166,6 +166,7 @@ object Proto {
     // parallel element arrays (index i ↔ element id i+1)
     const val A_ROLE = "role"
     const val A_LABEL = "label"
+    const val A_INPUT_LABEL = "inputLabel"
     const val A_VIEW_ID = "viewId"
     const val A_STATES = "states"       // states joined by \u0001
     const val A_FLAGS = "flags"         // bit0 password, 1 secret, 2 editable, 3 clickable,

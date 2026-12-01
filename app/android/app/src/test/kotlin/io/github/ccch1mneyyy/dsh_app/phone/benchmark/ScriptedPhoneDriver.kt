@@ -2,7 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.benchmark
 
 import io.github.ccch1mneyyy.dsh_app.phone.*
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
-import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWaiter
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
 
 internal enum class BenchmarkWaitPolicy { BASELINE, RUNTIME }
 
@@ -101,6 +101,44 @@ internal class ScriptedPhoneDriver(
         published.id, text, DeviceFrame.LABEL, DeviceFrame.PACKAGE, poorTree = published.formatted.poorTree,
         readPackages = setOf(DeviceFrame.PACKAGE),
     )
+
+    private fun runtimeFrame(published: Published): RuntimeFrame {
+        val observed = published.frame.observation()
+        return RuntimeFrame(snapshot(published), published.formatted,
+            listOf("keyboard:${published.frame.keyboard}") + observed.elements,
+            published.frame.windows.isNotEmpty() && published.frame.windows.all { it.root != null },
+            hasSecretFields = observed.hasSecretFields)
+    }
+
+    override fun runtimeFrame(screenId: String): RuntimeFrame? =
+        latest?.takeIf { it.id == screenId }?.let(::runtimeFrame)
+
+    /** Main launch wait: real predicate and first-read baseline, simulated capture and event delivery. */
+    override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch {
+        val beforeEvents = clock.eventCount
+        val beforeNodes = captureNodes
+        var baseline: ScreenObservation? = null
+        var condition: ConditionCheck? = null
+        val waited = RuntimeWaiter(clock).await(
+            since = beforeEvents, firstMs = 1_200, quietMs = 300,
+            timeoutMs = minOf(3_000, wait.timeoutMs ?: 3_000, wait.remainingMs()).coerceAtLeast(0),
+            cancelled = { Thread.currentThread().isInterrupted || wait.remainingMs() <= 0 },
+            read = { capture().also { if (baseline == null) baseline = it.observation() } },
+            ready = { it.windows.isNotEmpty() && ScreenFormat.textCount(it.windows) >= ScreenFormat.POOR_TREE },
+            same = { a, b -> a.observation().sameState(b.observation()) },
+            changed = { !it.observation().sameState(checkNotNull(baseline)) },
+            expect = wait.condition?.let { expected -> { frame: DeviceFrame ->
+                val formatted = ScreenFormat.format(ScreenInput("${screen.prefix}0", DeviceFrame.LABEL,
+                    DeviceFrame.PACKAGE, 400, 800, frame.keyboard, frame.windows))
+                condition = expected(runtimeFrame(Published("${screen.prefix}0", formatted, frame)))
+                condition != ConditionCheck.Pending
+            } },
+            fixedFallback = true,
+        )
+        return RuntimeDispatch(frame = runtimeFrame(publish(waited.value)), waitMs = waited.waitMs,
+            waitedFor = waited.waitedFor, candidates = (condition as? ConditionCheck.Ambiguous)?.candidates.orEmpty(),
+            waitEventCount = clock.eventCount - beforeEvents, treeNodeVisits = captureNodes - beforeNodes)
+    }
 
     override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot {
         check(!image) { "Image capture is outside this fixture" }
@@ -201,7 +239,7 @@ internal class ScriptedPhoneDriver(
         return ActionResult(true, "Fixture $tool accepted. $note", snapshot(current, text), screenChanged = changed)
     }
 
-    /** MAIN open is routed by real PhoneCore through SystemApi, followed by its own env.sleep. */
+    /** MAIN open is routed by real PhoneCore through SystemApi, then [awaitRuntime]. */
     fun launch() { begin(PhoneToolCatalog.OPEN, null) }
 
     fun afterUser(next: DeviceFrame?) { next?.let { frame = it } }

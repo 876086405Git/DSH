@@ -444,6 +444,17 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         return result
     }
 
+    /** Return an exact prepared invocation to this worker even after retirement. A false flag
+     * permits memory-only close, never storage access. No replacement store/root is constructed. */
+    internal fun <T> completePhoneSkill(origin: PhoneSkillOrigin, work: (Boolean) -> T): CompletableFuture<T> {
+        val result = CompletableFuture<T>()
+        worker.execute {
+            try { result.complete(work(phoneSkillOriginCurrent(origin))) }
+            catch (e: Exception) { result.completeExceptionally(e) }
+        }
+        return result
+    }
+
     /** Uses the existing rootfs worker. The only descriptor input is the native reviewed table;
      * private UI/JSON never supplies it. An empty table has no executable App registration.
      * Caller keeps this same origin for pending/claim checks, outside registry/Tasks locks. */

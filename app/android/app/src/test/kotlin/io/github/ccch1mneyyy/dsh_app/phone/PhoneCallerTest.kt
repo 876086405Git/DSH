@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneCallerTest {
+    @Test fun nativeInterjectionsDoNotChangeThePublicMcpReply() {
+        val output = ToolOutput("unchanged text", isError = true, image = byteArrayOf(1, 2), imageMime = "image/png")
+        assertTrue(output.nativeInterjections.isEmpty())
+        val server = McpServer(emptyList(), { _, _, _ -> output })
+        val request = request(1, caller("A"))
+        val before = server.handle(request)
+        output.nativeInterjections = listOf("private native value", "second\nline", "second\nline")
+        assertEquals(before, server.handle(request))
+        assertFalse(checkNotNull(before).contains("private native value"))
+        assertEquals(setOf("content", "isError"), McpServer.toolResult(output).keys)
+    }
+
     private fun request(id: Int, caller: Any?, includeCaller: Boolean = true, args: Map<String, Any?> = emptyMap()): String =
         Json.write(mapOf("jsonrpc" to "2.0", "id" to id, "method" to "tools/call", "params" to buildMap {
             put("name", "screen")

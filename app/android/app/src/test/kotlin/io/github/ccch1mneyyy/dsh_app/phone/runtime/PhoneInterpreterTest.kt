@@ -44,6 +44,10 @@ class PhoneInterpreterTest {
         var observeFailure: RuntimeStop? = null
         var dispatchFailure: RuntimeStop? = null
         var collection: String? = null
+        var observeTreeNodes: Long? = null
+        var observeWaitEvents: Long? = 0
+        var dispatchTreeNodes: Long? = null
+        var waitEvents: Long? = null
         val actions = mutableListOf<PlanAction>()
         val targets = mutableListOf<Int?>()
         val references = mutableMapOf(current.snapshot.id to current)
@@ -60,7 +64,7 @@ class PhoneInterpreterTest {
             now += 2
             if (observes == interruptObserveAt) interrupt()
             return observeFailure?.let { RuntimeDispatch(it.outcome, message = it.message) }
-                ?: RuntimeDispatch(frame = current)
+                ?: RuntimeDispatch(frame = current, waitEventCount = observeWaitEvents, treeNodeVisits = observeTreeNodes)
         }
         override fun reference(screenId: String): RuntimeFrame? {
             if (interruptReference) interrupt()
@@ -74,6 +78,7 @@ class PhoneInterpreterTest {
             if (actions.size == interruptDispatchAt) interrupt()
             if (actions.size == platformFailureAt) throw IllegalStateException("disconnected")
             dispatchFailure?.let { return RuntimeDispatch(it.outcome, current, it.message) }
+            wait.onBeforeDispatch?.invoke(current)
             if (nextFrames.isNotEmpty()) current = nextFrames.removeFirst()
             // Driver snapshots may replace the reference cache; plans already bound their ids.
             references.clear()
@@ -94,7 +99,8 @@ class PhoneInterpreterTest {
             now += waited
             return RuntimeDispatch(frame = current, waitMs = waited,
                 waitedFor = if (check == ConditionCheck.Pending) WaitedFor.TIMEOUT
-                    else if (check != null) WaitedFor.EXPECT else WaitedFor.STABLE)
+                    else if (check != null) WaitedFor.EXPECT else WaitedFor.STABLE,
+                waitEventCount = waitEvents, treeNodeVisits = dispatchTreeNodes)
         }
     }
     private fun execute(host: Host, vararg steps: PlanStep, budget: Long = 1_000, legacy: Boolean = false) =
@@ -110,6 +116,122 @@ class PhoneInterpreterTest {
         assertEquals(listOf(2L, 0L), result.steps.map { it.resolveMs })
         assertEquals(listOf(3L, 3L), result.steps.map { it.actMs })
         assertEquals(listOf(5L, 5L), result.steps.map { it.waitMs })
+    }
+
+    @Test fun nativeCountsIncludeResolutionAndDispatchButDoNotRecountAReusedFrame() {
+        val host = Host(frame()).apply {
+            observeTreeNodes = 7
+            observeWaitEvents = 2
+            dispatchTreeNodes = 11
+            waitEvents = 3
+        }
+        val result = execute(host, tap(), tap())
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(1, host.observes)
+        assertEquals(listOf(18L, 11L), result.steps.map { it.treeNodeVisits })
+        assertEquals(listOf(5L, 3L), result.steps.map { it.waitEventCount })
+    }
+
+    @Test fun unknownNativeCountsStayUnknownInsteadOfBecomingZeroOrPartialTotals() {
+        for ((observed, dispatched) in listOf(null to 11L, 7L to null, null to null)) {
+            val host = Host(frame()).apply {
+                observeTreeNodes = observed
+                dispatchTreeNodes = dispatched
+            }
+            val step = execute(host, tap()).steps.single()
+            assertNull(step.treeNodeVisits)
+            assertNull(step.waitEventCount)
+        }
+    }
+
+    @Test fun anUnknownEventCountInEitherPhaseKeepsTheStepTotalUnknown() {
+        for ((observed, dispatched) in listOf(null to 3L, 2L to null, null to null)) {
+            val host = Host(frame()).apply {
+                observeWaitEvents = observed
+                waitEvents = dispatched
+            }
+            assertNull(execute(host, tap()).steps.single().waitEventCount)
+        }
+    }
+
+    @Test fun readOnlyCountsTheObservationWithoutDispatchOrASecondWait() {
+        val host = Host(frame()).apply {
+            observeTreeNodes = 7
+            observeWaitEvents = 2
+        }
+        val result = execute(host, PlanStep(PlanAction.Read))
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(7L, result.steps.single().treeNodeVisits)
+        assertEquals(2L, result.steps.single().waitEventCount)
+        assertEquals(0, host.awaits)
+    }
+
+    @Test fun packageAfterDescribesTheNewFrameAndDoesNotReuseAnOldOneWithoutAReceipt() {
+        val host = Host(frame()).apply {
+            nextFrames += frame("s2", pkg = "new.app")
+            dispatchFrameNullAt = 2
+        }
+        val result = execute(host, tap(), tap())
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(listOf("new.app", null), result.steps.map { it.packageAfter })
+        assertEquals(host.current.snapshot.text, result.screen)
+    }
+
+    @Test fun onlyTheExplicitSatisfiedExpectationIsRetainedInternally() {
+        val expected = PlanCondition.Exists(PlanSelector.Literal(text = "next"))
+        val host = Host(frame())
+        val result = execute(host,
+            PlanStep(PlanAction.Wait(PlanCondition.App("example.app"))),
+            PlanStep(PlanAction.Wait(PlanCondition.App("example.app")), expected),
+            tap(),
+            tap(expect = PlanCondition.Exists(PlanSelector.Literal(text = "missing"))))
+        assertEquals(PlanOutcome.EXPECT_FAILED, result.outcome)
+        assertEquals(listOf(null, expected, null, null), result.steps.map { it.satisfiedExpect })
+        assertEquals(listOf("example.app", "example.app", "example.app", null),
+            result.steps.map { it.packageAfter })
+    }
+
+    @Test fun rejectedDispatchCannotPublishPostconditionsFromItsReturnedFrame() {
+        for (outcome in listOf(PlanOutcome.DENIED, PlanOutcome.SENSITIVE, PlanOutcome.STOPPED, PlanOutcome.TIMEOUT)) {
+            val host = Host(frame()).apply { dispatchFailure = RuntimeStop(outcome) }
+            val result = execute(host, tap(expect = PlanCondition.App("example.app")))
+            assertEquals(outcome, result.outcome)
+            assertNull(result.steps.single().packageAfter)
+            assertNull(result.steps.single().satisfiedExpect)
+        }
+    }
+
+    @Test fun skippedTargetsDoNotTurnTheResolvingFrameIntoPostconditions() {
+        val result = execute(Host(frame()), tap("absent", optional = true))
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertTrue(result.steps.single().skipped)
+        assertNull(result.steps.single().packageAfter)
+        assertNull(result.steps.single().satisfiedExpect)
+    }
+
+    @Test fun ambiguousOrMissingReturnedFramesKeepPostconditionsUnknown() {
+        val ambiguous = Host(frame()).apply {
+            nextFrames += frame("s2", nodes = listOf(button("next"), button("next", 100)))
+        }
+        val missing = Host(frame()).apply { dispatchFrameNullAt = 1 }
+        for ((host, outcome) in listOf(ambiguous to PlanOutcome.AMBIGUOUS, missing to PlanOutcome.EXPECT_FAILED)) {
+            val result = execute(host, tap(expect = PlanCondition.TextEquals(PlanSelector.Literal(text = "next"), "next")))
+            assertEquals(outcome, result.outcome)
+            assertNull(result.steps.single().packageAfter)
+            assertNull(result.steps.single().satisfiedExpect)
+        }
+    }
+
+    @Test fun verifiedExpectationsRetainBoundLiteralsAndTheWholeSatisfiedAnyCondition() {
+        val host = Host(frame())
+        val expected = PlanCondition.AnyOf(listOf(PlanCondition.Exists(PlanSelector.Id("s1", 1)),
+            PlanCondition.App("another.app")))
+        val result = execute(host, tap(expect = expected))
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        val retained = result.steps.single().satisfiedExpect as PlanCondition.AnyOf
+        assertTrue((retained.conditions.first() as PlanCondition.Exists).selector is PlanSelector.Literal)
+        assertEquals(PlanCondition.App("another.app"), retained.conditions.last())
+        assertEquals("example.app", result.steps.single().packageAfter)
     }
 
     @Test fun anUnmetSecondExpectationPreventsTheThirdDispatch() {

@@ -2,8 +2,7 @@
 # Delivered synthetic events only; 1000 ms buckets from scenario start. Noise labels are fixture inputs.
 scenario	bucket_start_ms	event_type	events	wait_events	noise_events
 cold-start-popup	0	content_changed	1	1	0
-cold-start-popup	1000	content_changed	2	2	0
-cold-start-popup	2000	content_changed	1	1	0
+cold-start-popup	1000	content_changed	3	3	0
 collect-repeat-stop	0	content_changed	2	2	0
 collect-until	0	content_changed	2	2	0
 continuous-feed	0	content_changed	2	2	0

@@ -6,9 +6,9 @@ The same 25 scenarios, model scripts, device event queues and goal assertions ru
 
 ## Source and reproduction
 
-The measured waiting logic comes from `08d2e7bcfcd19285e8caf189b5df64e4f56a85c6`, including fresh pre-dispatch observations and preserved collection loading allowances. The adapter calls the actual [RuntimeWaiter](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/runtime/RuntimeWaiter.kt) and [ActionObservations / CollectionWaitPolicy](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/a11y/ScreenObservation.kt). The baseline preserves the waiting semantics of `04aab0ac3010f69118dc5e4fcdb83ea30426a253`; both existing 25-scenario baseline resources remain byte-for-byte unchanged.
+This measurement executes Core, [RuntimeWaiter](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/runtime/RuntimeWaiter.kt) and the simulated driver from `afd383e1ec63e472d8a24a00fcadea0745350c82`. Fresh pre-dispatch observations and preserved collection loading allowances retain the corrections from `08d2e7bcfcd19285e8caf189b5df64e4f56a85c6`. The adapter calls the actual [ActionObservations / CollectionWaitPolicy](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/a11y/ScreenObservation.kt). Baseline actions and collection preserve the waiting semantics of `04aab0ac3010f69118dc5e4fcdb83ea30426a253`; launch uses the current Core waiting seam on both sides. Both existing baseline resources remain byte-for-byte unchanged.
 
-`ScriptedPhoneDriver` still replaces Android device interfaces. This change does not modify the production waiter. Each runtime `read` goes through the original capture seam, and its final capture is reused for the action result or next collection iteration. Global keys have no pre-dispatch capture, so a previously published screen cannot establish an action response. Launch still uses real `PhoneCore.SystemApi` and `env.sleep`, without changing its entry point.
+`ScriptedPhoneDriver` still replaces Android device interfaces. This baseline refresh does not modify the production waiter. Each runtime `read` goes through the original capture seam, and its final capture is reused for the action result or next collection iteration. Global keys have no pre-dispatch capture, so a previously published screen cannot establish an action response. Launch uses real `PhoneCore.SystemApi`, then Core calls `awaitRuntime`, which invokes the production waiter through the simulated driver instead of using `env.sleep`. Launch uses `fixedFallback` to retain the first-wait boundary when no actual new tree is observed; an early event and quiet interval cannot substitute for a changed page.
 
 With the normal Android JVM toolchain:
 
@@ -37,7 +37,7 @@ The Kotlin benchmark main accepts `--runtime` for the new policy and `--events` 
 |---|---:|---:|---:|---:|---:|
 | `background-collect-one` | 2 | 1 → 1 | 0 → 0 | 303 | 405 → 405 |
 | `background-read` | 1 | 1 → 1 | 0 → 0 | 190 | 205 → 205 |
-| `cold-start-popup` | 3 | 7 → 11 | 1960 → 1550 | 623 | 2655 → 2265 |
+| `cold-start-popup` | 3 | 10 → 14 | 1730 → 1320 | 623 | 2440 → 2050 |
 | `collect-repeat-stop` | 2 | 5 → 9 | 1660 → 1640 | 498 | 2125 → 2125 |
 | `collect-until` | 2 | 5 → 9 | 860 → 840 | 678 | 1325 → 1325 |
 | `continuous-feed` | 2 | 4 → 6 | 3000 → 170 | 401 | 3440 → 620 |
@@ -72,6 +72,7 @@ elapsed_ms = scripted model time + scripted dispatch time + screen_reads × 5 + 
 Only the wait policy changes, so `Δelapsed_ms = 5 × Δscreen_reads + Δwait_ms` also holds.
 
 - An ordinary single transition such as `duplicate-buttons` adds 2 reads and removes 205 ms of waiting, saving 195 ms overall. Extra captures are charged.
+- `cold-start-popup` now uses Core's actual launch wait. Compared with the earlier fixed-launch-wait records, each policy adds 3 reads and removes 230 ms of waiting, saving 215 ms overall. Actions, confirmations, output characters and total events are unchanged. The runtime policy's final event moves from the 2000 ms bucket to the 1000 ms bucket; no event is removed.
 - Both collection scenarios add 4 reads and remove 20 ms of waiting. The added 20 ms of capture exactly cancels the change, leaving elapsed time unchanged. Production `CollectionWaitPolicy` prevents early completion based on two equal rows and retains the repeated-page loading allowance.
 - `toggle-setting` emits no accessibility event. The changed tree is confirmed by two equal observations. A silent tree update itself still cannot wake `awaitChange`.
 - `continuous-feed` finishes earlier after reading the same target content. The baseline delivers 30 events and the runtime policy delivers 2; queued later events have not occurred by completion. This does not show fewer system-wide events. The last two noise events in `web-page-two` are likewise not delivered yet.
@@ -82,13 +83,13 @@ These totals simply add the 25 fixed fixtures for reconciliation. They are not a
 | Metric | Before | After | Change |
 |---|---:|---:|---:|
 | `model_calls` | 58 | 58 | +0 |
-| `screen_reads` | 111 | 161 | +50 |
-| `wait_ms` | 18300 | 9805 | -8495 |
+| `screen_reads` | 114 | 164 | +50 |
+| `wait_ms` | 18070 | 9575 | -8495 |
 | `output_chars` | 10917 | 10917 | +0 |
 | `user_wait_ms` | 3500 | 3500 | +0 |
-| `elapsed_ms` | 34815 | 26570 | -8245 |
+| `elapsed_ms` | 34600 | 26355 | -8245 |
 | `confirmations` | 16 | 16 | +0 |
-| `capture_nodes` | 765 | 1136 | +371 |
+| `capture_nodes` | 786 | 1157 | +371 |
 | `dispatches` | 28 | 28 | +0 |
 | `handoffs` | 3 | 3 | +0 |
 | `ocr_calls` | 2 | 2 | +0 |

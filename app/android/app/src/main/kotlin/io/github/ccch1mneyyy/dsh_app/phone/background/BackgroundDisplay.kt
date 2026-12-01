@@ -6,6 +6,7 @@ import android.os.SystemClock
 import io.github.ccch1mneyyy.dsh_app.phone.ActionResult
 import io.github.ccch1mneyyy.dsh_app.phone.Availability
 import io.github.ccch1mneyyy.dsh_app.phone.CollectResult
+import io.github.ccch1mneyyy.dsh_app.phone.CollectRejection
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneDriver
@@ -22,6 +23,13 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrResult
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrVisual
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.MlKitLocalOcr
 import io.github.ccch1mneyyy.dsh_app.phone.VisualTarget
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDispatch
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverResult
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverWait
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeStop
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
 
 /**
  * BACKGROUND [PhoneDriver] (screen ids `b<n>`): reads and drives the trusted virtual display
@@ -66,6 +74,55 @@ class BackgroundDisplay internal constructor(
     private var lastScreenId: String? = null
     private var lastElements: List<Element> = emptyList()
     private var previousLabels: Set<String> = emptySet()
+    private val runtimeWaits = RuntimeDriverWait()
+    private val collecting = ThreadLocal<Boolean>()
+    @Volatile private var lastRuntime: RuntimeFrame? = null
+    private var lastRuntimeResponse: Bundle? = null
+
+    override fun runtimeFrame(screenId: String): RuntimeFrame? =
+        lastRuntime?.takeIf { it.snapshot.id == screenId && lastScreenId == screenId && !resourceIo.previewClosed() }
+
+    override fun runtimeBaseline(): RuntimeFrame? = baselineCapture()?.second
+
+    private fun baselineCapture(): Pair<Bundle, RuntimeFrame>? {
+        if (currentTarget == null) return null
+        return try {
+            val response = readRuntimeResponse(invalidateOnFailure = false)
+            response to privateRuntimeFrame(response)
+        }
+        catch (error: InterruptedException) { Thread.currentThread().interrupt(); throw error }
+        catch (_: Exception) { null } // Missing evidence cannot create a new refusal or an old-frame baseline.
+    }
+
+    private fun runtimeBeforeDispatch(): ActionResult? {
+        if (collecting.get() == true) return null
+        val scope = runtimeWaits.current() ?: return null
+        val refused = BackgroundRuntime.beforeDispatch(scope.request, ::baselineCapture,
+            { it.second }, { publishRuntimeResponse(it.first) })
+        if (refused != null) scope.recordStop(RuntimeStop(PlanOutcome.SENSITIVE, refused.message))
+        return refused
+    }
+
+    override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T): RuntimeDriverResult<T> =
+        runtimeWaits.within(wait, block)
+
+    override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch {
+        fun await(): RuntimeDispatch {
+            val scope = checkNotNull(runtimeWaits.current())
+            if (scope.request.condition == null) {
+                val snapshot = observeFrame(true, false, false)
+                return RuntimeDispatch(frame = runtimeFrame(snapshot.id))
+            }
+            val before = scope.waitMs
+            val response = runtimePostRead(lastRuntimeResponse)
+            val snapshot = if (response == null) lastRuntime?.snapshot
+                else if (response === lastRuntimeResponse) lastRuntime?.snapshot
+                else publishRuntimeResponse(response)
+            return RuntimeDispatch(frame = snapshot?.let { runtimeFrame(it.id) }, waitMs = scope.waitMs - before,
+                waitedFor = scope.waitedFor, candidates = scope.candidates)
+        }
+        return if (runtimeWaits.current() == null) runtimeWaits.within(wait, ::await).value else await()
+    }
 
     override fun availability(): Availability {
         if (Build.VERSION.SDK_INT < BackgroundPolicy.MIN_SDK)
@@ -84,57 +141,62 @@ class BackgroundDisplay internal constructor(
 
     override fun open(target: PhoneAppIdentity): ActionResult = open(target) { true }
 
-    override fun open(target: PhoneAppIdentity, allowed: () -> Boolean): ActionResult = try {
-        resourceIo.call {
-            if (!allowed()) throw NotAdmitted()
-            clearSnapshot()
-            resourceIo.commitObservation {
-                currentTarget = target
-                openedTarget = target
-            }
-            check(mayUse()) { Reasons.of("deviceUnavailable") }
-            val active = channel()
-            val request = Bundle().apply {
-                putString(Proto.OP, Proto.OP_LAUNCH)
-                putInt(Proto.RELEASE_RECEIPT, 1)
-                putString(Proto.OWNER, ownerToken)
-                putTarget(this, target)
-                putInt(Proto.SHORT_SIDE, 720)
-                putString(Proto.VIEWPORT_PRESET, viewport.preset)
-                putBoolean(Proto.LOCAL_VISUAL, true)
-                putInt(Proto.WANT_IMAGE, 0)
-            }
-            val response = if (resourceIo.peer() == null) {
-                // Optional features only: a missing field turns that feature off, never the screen.
-                val probe = active.execute(Bundle().apply { putString(Proto.OP, Proto.OP_PROBE) })
-                coordinateSupported = probe.get(Proto.BACKGROUND_COORDINATES) is Int &&
-                    probe.getInt(Proto.BACKGROUND_COORDINATES) == 1
-                afterVisualSupported = BackgroundAfterVisual.supported(probe.get(Proto.AFTER_LOCAL_VISUAL))
-                navigationSupported = BackgroundNavigationProtocol.supported(probe.get(Proto.REPLAY_NAVIGATION))
-                check(mayUse() && !resourceIo.previewClosed()) { Reasons.of("deviceUnavailable") }
-                // The first request creates the screen and pins this peer before any transport write.
-                OwnerScopeProtocol.first(resourceIo, active, request) { commit ->
-                    admitUse {
-                        if (!allowed()) throw NotAdmitted()
-                        commit()
-                    }
+    override fun open(target: PhoneAppIdentity, allowed: () -> Boolean): ActionResult {
+        return try {
+            if (allowed()) runtimeBeforeDispatch()?.let { return it }
+            val response = resourceIo.call {
+                if (!allowed()) throw NotAdmitted()
+                clearSnapshot()
+                resourceIo.commitObservation {
+                    currentTarget = target
+                    openedTarget = target
                 }
-            } else OwnerScopeProtocol.execute(active, ownerToken, request) {
-                check(admitUse {
-                    if (!allowed()) throw NotAdmitted()
-                    resourceIo.checkDispatch()
-                }) { Reasons.of("deviceUnavailable") }
+                check(mayUse()) { Reasons.of("deviceUnavailable") }
+                val active = channel()
+                val request = Bundle().apply {
+                    putString(Proto.OP, Proto.OP_LAUNCH)
+                    putInt(Proto.RELEASE_RECEIPT, 1)
+                    putString(Proto.OWNER, ownerToken)
+                    putTarget(this, target)
+                    putInt(Proto.SHORT_SIDE, 720)
+                    putString(Proto.VIEWPORT_PRESET, viewport.preset)
+                    putBoolean(Proto.LOCAL_VISUAL, true)
+                    putInt(Proto.WANT_IMAGE, 0)
+                }
+                val response = if (resourceIo.peer() == null) {
+                    // Optional features only: a missing field turns that feature off, never the screen.
+                    val probe = active.execute(Bundle().apply { putString(Proto.OP, Proto.OP_PROBE) })
+                    coordinateSupported = probe.get(Proto.BACKGROUND_COORDINATES) is Int &&
+                        probe.getInt(Proto.BACKGROUND_COORDINATES) == 1
+                    afterVisualSupported = BackgroundAfterVisual.supported(probe.get(Proto.AFTER_LOCAL_VISUAL))
+                    navigationSupported = BackgroundNavigationProtocol.supported(probe.get(Proto.REPLAY_NAVIGATION))
+                    check(mayUse() && !resourceIo.previewClosed()) { Reasons.of("deviceUnavailable") }
+                    // The first request creates the screen and pins this peer before any transport write.
+                    OwnerScopeProtocol.first(resourceIo, active, request) { commit ->
+                        admitUse {
+                            if (!allowed()) throw NotAdmitted()
+                            commit()
+                        }
+                    }
+                } else OwnerScopeProtocol.execute(active, ownerToken, request) {
+                    check(admitUse {
+                        if (!allowed()) throw NotAdmitted()
+                        resourceIo.checkDispatch()
+                    }) { Reasons.of("deviceUnavailable") }
+                }
+                onResourceReady(active)
+                response
             }
-            onResourceReady(active)
+            // Decode on the invocation thread: condition sampling must neither lose its scope nor re-enter the IO lane.
             val result = toResult(response, target, "已在后台屏打开") // l10n:keep agent screen protocol
             result.copy(backgroundOpenConfirmed = result.ok && TargetIdentity.backgroundOpenConfirmed(target,
                 response.get(Proto.OK), response.get(Proto.BACKGROUND_OPEN_EVIDENCE), response.get(Proto.DISPLAY_ID),
                 response.get(Proto.TARGET_IDENTITY_VERSION), response.get(Proto.PKG), response.get(Proto.TARGET_UID)))
+        } catch (error: Throwable) {
+            clearSnapshot()
+            if (resourceIo.peer() == null) resourceIo.seal()
+            if (error is NotAdmitted) ActionResult(false, PhoneTasks.STOPPED_MESSAGE) else throw error
         }
-    } catch (error: Throwable) {
-        clearSnapshot()
-        if (resourceIo.peer() == null) resourceIo.seal()
-        if (error is NotAdmitted) ActionResult(false, PhoneTasks.STOPPED_MESSAGE) else throw error
     }
 
     override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot = observeFrame(detail, image, true)
@@ -172,7 +234,7 @@ class BackgroundDisplay internal constructor(
     }
 
     private fun ocrSnapshot(response: Bundle, target: PhoneAppIdentity, markNew: Boolean, image: Boolean,
-                            result: LocalOcrVisual.Output?, ocrEpoch: Long?): ScreenSnapshot {
+                            result: LocalOcrVisual.Output?, ocrEpoch: Long?, runtimeAfter: Boolean = false): ScreenSnapshot {
         var local = result
         val epochCurrent = ocrEpoch == null || localOcr?.enabledEpoch() == ocrEpoch
         if (!epochCurrent && local != null) local = LocalOcrVisual.Output(
@@ -184,7 +246,7 @@ class BackgroundDisplay internal constructor(
         val onlyOcr = ocrEpoch.takeIf { !image && epochCurrent && local?.hasPoints == true && local?.sensitiveText != true }
         return snapshot(response, target, markNew = markNew, publishImage = image && local?.sensitiveText != true,
             localText = local, coordinatesAllowed = local?.sensitiveText != true && (image || (epochCurrent && local?.hasPoints == true)),
-            ocrOnlyEpoch = onlyOcr)
+            ocrOnlyEpoch = onlyOcr, runtimeAfter = runtimeAfter)
     }
 
     private fun localReadAllowed(target: PhoneAppIdentity): Boolean = !Thread.currentThread().isInterrupted &&
@@ -274,6 +336,25 @@ class BackgroundDisplay internal constructor(
 
     override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?,
                          allowed: () -> Boolean, canRead: (String?) -> Boolean): CollectResult {
+        val previous = collecting.get()
+        if (allowed()) runtimeBeforeDispatch()?.let {
+            return CollectResult(emptyList(), 0, it.message, it.screen, it.screen?.readPackages.orEmpty(),
+                rejection = CollectRejection.READ_REFUSED)
+        }
+        collecting.set(true)
+        val result = try { collectPages(screenId, listElementId, maxPages, until, allowed, canRead) }
+        finally { if (previous == null) collecting.remove() else collecting.set(previous) }
+        val scope = runtimeWaits.current()
+        if (previous == true || scope?.request?.condition == null || !allowed() ||
+            result.stopReason !in setOf("listEnd", "pageLimit", "untilMatched")) return result
+        val observed = if (result.screen == null) runtimePostRead(null)?.let(::publishRuntimeResponse)
+            else awaitRuntime(scope.request).frame?.snapshot
+        if (observed == null) return result
+        return result.copy(screen = observed, readPackages = result.readPackages + observed.readPackages)
+    }
+
+    private fun collectPages(screenId: String, listElementId: Int, maxPages: Int, until: String?,
+                             allowed: () -> Boolean, canRead: (String?) -> Boolean): CollectResult {
         if (!allowed()) return CollectResult(emptyList(), 0, PhoneTasks.STOPPED_MESSAGE, null)
         check(screenId == lastScreenId) { Reasons.of("staleSnapshot") }
         val source = currentTarget?.packageName
@@ -329,6 +410,7 @@ class BackgroundDisplay internal constructor(
             isSecretField = e.isSecretField,
             isEditable = e.isEditable,
             viewId = e.viewId,
+            inputLabel = e.inputLabel,
         )
     }
 
@@ -498,6 +580,7 @@ class BackgroundDisplay internal constructor(
             is PhoneAction.TapXY -> return performCoordinates(action, target, allowed, after)
         }
         // l10n:keep agent screen protocol
+        if (allowed()) runtimeBeforeDispatch()?.let { return it }
         val response = try {
             dispatch(allowed) { OwnerScopeProtocol.execute(channel(), ownerToken, request, it) }
         } catch (error: Exception) { clearSnapshot(); throw error }
@@ -565,7 +648,11 @@ class BackgroundDisplay internal constructor(
         }
         val snap = try {
             afterSnapshot(response, after)
-        } catch (_: Exception) { clearSnapshot(); null } // The gesture acknowledgement already exists.
+        } catch (error: Exception) {
+            clearSnapshot()
+            if (runtimeCondition()) throw error
+            null // The legacy gesture acknowledgement already exists.
+        }
         if (snap == null) coordinateImage.invalidateScope()
         // l10n:keep agent coordinate protocol
         return ActionResult(true, "后台坐标手势已结束（不表示业务成功）" + backgroundVisualNote(result.change), snap)
@@ -586,6 +673,8 @@ class BackgroundDisplay internal constructor(
         lastScreenId = null
         lastElements = emptyList()
         previousLabels = emptySet()
+        lastRuntime = null
+        lastRuntimeResponse = null
         return true
     }
 
@@ -614,6 +703,8 @@ class BackgroundDisplay internal constructor(
         lastScreenId = null
         lastElements = emptyList()
         previousLabels = emptySet()
+        lastRuntime = null
+        lastRuntimeResponse = null
     }
 
     private data class AfterRead(val started: Long, val epoch: Long?, val target: PhoneAppIdentity, val requested: Boolean)
@@ -629,7 +720,7 @@ class BackgroundDisplay internal constructor(
         if (shown != null) {
             val observed = checkNotNull(after)
             val local = readLocalText(observed, shown, read.epoch, read.started)
-            return ocrSnapshot(observed, shown, true, false, local, read.epoch)
+            return ocrSnapshot(observed, shown, true, false, local, read.epoch, runtimeAfter = true)
         }
         // Legacy text remains readable; missing/unknown attachment never grants new coordinates.
         val reason = if (localOcr?.enabled == false) LocalOcrResult.Reason.DISABLED
@@ -637,7 +728,8 @@ class BackgroundDisplay internal constructor(
         val diagnostic = LocalOcrVisual.Output(LocalOcrBoundary.message(LocalOcrResult.Unavailable(reason)), false, false)
         val legacyShown = shownApp(response) ?: return null
         return if (response.containsKey(Proto.COUNT) || response.getBoolean(Proto.SECURE))
-            snapshot(response, legacyShown, true, publishImage = false, localText = diagnostic, coordinatesAllowed = false) else null
+            snapshot(response, legacyShown, true, publishImage = false, localText = diagnostic,
+                coordinatesAllowed = false, runtimeAfter = true) else null
     }
 
     private fun toResult(response: Bundle, target: PhoneAppIdentity, okMessage: String, textAction: Boolean = false, after: AfterRead? = null): ActionResult {
@@ -664,19 +756,35 @@ class BackgroundDisplay internal constructor(
         }
         if (!ok) clearSnapshot()
         // The original request's ACK is independent of whether its postread may still publish.
+        val prior = collecting.get()
+        if (!ok) collecting.set(true) // A failed action never starts its success-condition wait.
         val snap = try {
-            if (after != null) afterSnapshot(response, after)
-            else if (response.containsKey(Proto.COUNT) || response.getBoolean(Proto.SECURE))
-                shownApp(response)?.let { snapshot(response, it, markNew = true) } ?: if (ok) emptySnapshot(response) else null
-            else null
-        } catch (_: Exception) { clearSnapshot(); null } // Optional postread cannot rewrite the action ACK.
+            val observed = if (after != null) afterSnapshot(response, after)
+                else if (response.containsKey(Proto.COUNT) || response.getBoolean(Proto.SECURE))
+                    shownApp(response)?.let { snapshot(response, it, markNew = true, runtimeAfter = ok) }
+                        ?: if (ok) emptySnapshot(response, runtimeAfter = true) else null
+                else null
+            observed ?: if (ok && runtimeCondition()) runtimePostRead(null)?.let(::publishRuntimeResponse) else null
+        } catch (error: Exception) {
+            clearSnapshot()
+            if (runtimeCondition()) throw error
+            null // A legacy optional postread cannot rewrite the action ACK.
+        } finally { if (prior == null) collecting.remove() else collecting.set(prior) }
         if (snap == null) coordinateImage.invalidateScope()
         return ActionResult(ok, message, snap)
     }
 
     private fun snapshot(response: Bundle, target: PhoneAppIdentity, markNew: Boolean, publishImage: Boolean = true,
                          localText: LocalOcrVisual.Output? = null, coordinatesAllowed: Boolean = true,
-                         ocrOnlyEpoch: Long? = null): ScreenSnapshot = resourceIo.commitObservation {
+                         ocrOnlyEpoch: Long? = null, runtimeAfter: Boolean = false): ScreenSnapshot {
+        val selected = if (runtimeAfter) runtimePostRead(response) else response
+        if (selected != null && selected !== response) return publishRuntimeResponse(selected)
+        return publishSnapshot(response, target, markNew, publishImage, localText, coordinatesAllowed, ocrOnlyEpoch)
+    }
+
+    private fun publishSnapshot(response: Bundle, target: PhoneAppIdentity, markNew: Boolean, publishImage: Boolean = true,
+                                localText: LocalOcrVisual.Output? = null, coordinatesAllowed: Boolean = true,
+                                ocrOnlyEpoch: Long? = null): ScreenSnapshot = resourceIo.commitObservation {
         // The app read is now the one actions go to; the per-app rules then apply to it.
         currentTarget = target
         coordinateOcrEpoch = null
@@ -695,12 +803,14 @@ class BackgroundDisplay internal constructor(
             // l10n:keep agent screen protocol
             val text = "屏幕 $id · 后台屏 · 受保护页面（支付或密码），已交还用户" + switched
             return@commitObservation ScreenSnapshot(id, text, appLabel, pkg, secure = true, readPackages = setOf(pkg))
+                .also { rememberRuntime(it, response, emptyList()) }
         }
         if (response.getBoolean(Proto.FRAME_NOT_READY)) {
             lastScreenId = id; lastElements = emptyList(); previousLabels = emptySet()
             // l10n:keep agent screen protocol
             val text = "屏幕 $id · 后台屏\n" + Reasons.of("frameNotReady") + switched
             return@commitObservation ScreenSnapshot(id, text, appLabel, pkg, secure = false, poorTree = true, readPackages = setOf(pkg))
+                .also { rememberRuntime(it, response, emptyList()) }
         }
         val elements = buildElements(response, markNew)
         lastElements = elements
@@ -738,7 +848,78 @@ class BackgroundDisplay internal constructor(
         val shownImage = image.takeIf { publishImage }
         return@commitObservation ScreenSnapshot(id, text, appLabel, pkg, secure = false, poorTree = poor,
             image = shownImage, imageMime = if (shownImage == null) null else response.getString("imageMime"),
-            readPackages = setOf(pkg))
+            readPackages = setOf(pkg)).also { rememberRuntime(it, response, elements) }
+    }
+
+    private fun runtimeCondition() = collecting.get() != true && runtimeWaits.current()?.request?.condition != null
+
+    private fun readRuntimeResponse(invalidateOnFailure: Boolean = true): Bundle {
+        val caller = Thread.currentThread()
+        val requestScope = runtimeWaits.current()?.request
+        fun active() = !caller.isInterrupted && requestScope?.remainingMs?.invoke()?.let { it > 0 } != false
+        fun allowed() = active() && mayUse() && !resourceIo.previewClosed()
+        val target = currentTarget ?: throw IllegalStateException("后台屏还没有打开应用") // l10n:keep
+        val request = Bundle().apply {
+            putString(Proto.OP, Proto.OP_OBSERVE); putString(Proto.OWNER, ownerToken)
+            putTarget(this, target); putOpened(this)
+            putBoolean(Proto.DETAIL, true); putBoolean(Proto.WANT_IMAGE, false)
+        }
+        val reply = dispatch(::allowed) { OwnerScopeProtocol.execute(channel(), ownerToken, request, it) }
+            ?: if (!active()) throw InterruptedException() else throw IllegalStateException(Reasons.of("deviceUnavailable"))
+        if (!active()) throw InterruptedException()
+        check(mayUse() && !resourceIo.previewClosed()) { Reasons.of("deviceUnavailable") }
+        if (invalidateOnFailure) requireObservation(reply.getBoolean(Proto.OK), reply.getString(Proto.ERROR), reply.getString(Proto.ERROR_DETAIL))
+        else check(reply.getBoolean(Proto.OK)) { Reasons.of(reply.getString(Proto.ERROR), reply.getString(Proto.ERROR_DETAIL)) }
+        return reply
+    }
+
+    private fun privateRuntimeFrame(reply: Bundle): RuntimeFrame {
+        val target = shownApp(reply)
+        val elements = if (reply.getBoolean(Proto.SECURE) || reply.getBoolean(Proto.FRAME_NOT_READY)) emptyList()
+            else buildElements(reply, false)
+        val snapshot = ScreenSnapshot("b0", "", reply.getString(Proto.APP_LABEL), target?.packageName,
+            secure = reply.getBoolean(Proto.SECURE), poorTree = reply.getBoolean(Proto.POOR),
+            readPackages = setOfNotNull(target?.packageName))
+        return runtimeMetadata(snapshot, reply, elements)
+    }
+
+    /** Private reads never advance b<n>, target state, coordinates or the task's observation ledger. */
+    private fun runtimePostRead(initial: Bundle?): Bundle? {
+        if (!runtimeCondition()) return initial
+        val scope = checkNotNull(runtimeWaits.current())
+        fun allowed() = mayUse() && !resourceIo.previewClosed() && scope.request.remainingMs() > 0 &&
+            !Thread.currentThread().isInterrupted
+        val waited = BackgroundRuntime.poll(initial, scope.limit(3_000), scope.request.remainingMs,
+            SystemClock::uptimeMillis, Thread::sleep, { !allowed() }, read = { readRuntimeResponse() },
+            condition = { reply -> checkNotNull(scope.request.condition)(privateRuntimeFrame(reply)) })
+        scope.record(waited.waitMs, waited.waitedFor, waited.candidates)
+        return waited.value
+    }
+
+    private fun publishRuntimeResponse(response: Bundle): ScreenSnapshot {
+        val target = shownApp(response) ?: return publishEmptySnapshot(response)
+        return publishSnapshot(response, target, false, publishImage = false, coordinatesAllowed = false)
+    }
+
+    private fun rememberRuntime(snapshot: ScreenSnapshot, response: Bundle, elements: List<Element>) {
+        lastRuntime = runtimeMetadata(snapshot, response, elements)
+        lastRuntimeResponse = response
+    }
+
+    private fun runtimeMetadata(snapshot: ScreenSnapshot, response: Bundle, elements: List<Element>): RuntimeFrame {
+        val flags = response.getIntArray(Proto.A_FLAGS)
+        val facts = elements.mapIndexed { index, element ->
+            val f = flags?.getOrNull(index) ?: 0
+            BackgroundRuntime.Fact(element, f and Proto.FLAG_CLICKABLE != 0,
+                f and Proto.FLAG_LONGCLICK != 0, f and Proto.FLAG_FOCUSED != 0)
+        }
+        val count = response.getInt(Proto.COUNT, 0)
+        val complete = response.get(Proto.TREE_COMPLETE) == true && response.get(Proto.FRAME_NOT_READY) != true &&
+            elements.size == count && response.getStringArray(Proto.A_ROLE)?.size == count &&
+            response.getStringArray(Proto.A_LABEL)?.size == count && flags?.size == count &&
+            response.getIntArray(Proto.A_INDENT)?.size == count && response.getIntArray(Proto.A_BOUNDS)?.size == count * 4
+        return BackgroundRuntime.frame(snapshot, facts, complete, response.getInt(Proto.ELEMENT_OVERFLOW, 0).coerceAtLeast(0),
+            response.get(Proto.PORTRAIT) as? Boolean, response.get(Proto.KEYBOARD_UP) as? Boolean)
     }
 
     private fun buildElements(response: Bundle, markNew: Boolean): List<Element> {
@@ -746,6 +927,7 @@ class BackgroundDisplay internal constructor(
         val role = response.getStringArray(Proto.A_ROLE) ?: return emptyList()
         val label = response.getStringArray(Proto.A_LABEL) ?: return emptyList()
         val viewIds = response.getStringArray(Proto.A_VIEW_ID)
+        val inputLabels = response.getStringArray(Proto.A_INPUT_LABEL)
         val states = response.getStringArray(Proto.A_STATES) ?: arrayOfNulls(n)
         val flags = response.getIntArray(Proto.A_FLAGS) ?: IntArray(n)
         val region = response.getIntArray(Proto.A_REGION) ?: IntArray(n)
@@ -771,6 +953,7 @@ class BackgroundDisplay internal constructor(
                     viewId = viewIds?.getOrNull(i),
                     isScrollable = f and Proto.FLAG_SCROLLABLE != 0,
                     bounds = bounds?.let { ElementBounds(it[i * 4], it[i * 4 + 1], it[i * 4 + 2], it[i * 4 + 3]) },
+                    inputLabel = inputLabels?.getOrNull(i),
                 ),
             )
         }
@@ -803,7 +986,12 @@ class BackgroundDisplay internal constructor(
     }
 
     /** The screen has no app on top: say so, and where the opened app went. Nothing to act on. */
-    private fun emptySnapshot(response: Bundle): ScreenSnapshot = resourceIo.commitObservation {
+    private fun emptySnapshot(response: Bundle, runtimeAfter: Boolean = false): ScreenSnapshot {
+        val selected = if (runtimeAfter) runtimePostRead(response) else response
+        return if (selected != null && selected !== response) publishRuntimeResponse(selected) else publishEmptySnapshot(response)
+    }
+
+    private fun publishEmptySnapshot(response: Bundle): ScreenSnapshot = resourceIo.commitObservation {
         coordinateImage.invalidateScope()
         coordinateImage.clear()
         coordinateOcrEpoch = null
@@ -812,7 +1000,7 @@ class BackgroundDisplay internal constructor(
         // l10n:keep agent target identity
         ScreenSnapshot(id, "屏幕 $id · 后台屏 · 现在没有应用界面" + placementNote(response.getString(Proto.SHOWN_NOTE)) +
             // l10n:keep agent target identity
-            "。可以用 open 重新打开应用。", null, null)
+            "。可以用 open 重新打开应用。", null, null).also { rememberRuntime(it, response, emptyList()) }
     }
 
     private fun idleSnapshot(): ScreenSnapshot {
@@ -821,7 +1009,10 @@ class BackgroundDisplay internal constructor(
         val id = "b${++counter}"
         lastScreenId = id; lastElements = emptyList()
         // l10n:keep agent screen protocol
-        return ScreenSnapshot(id, "屏幕 $id · 后台屏 · 空闲，用 open 打开应用", null, null)
+        return ScreenSnapshot(id, "屏幕 $id · 后台屏 · 空闲，用 open 打开应用", null, null).also {
+            lastRuntime = BackgroundRuntime.frame(it, emptyList(), false, 0, null, null)
+            lastRuntimeResponse = null
+        }
     }
     companion object {
         // l10n:keep agent coordinate protocol

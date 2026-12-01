@@ -12,7 +12,10 @@ class ToolOutput(
     // Associated by the native producer with this call only; never serialized into MCP.
     internal var nativeReplyCommit: PhoneReplyCommit? = null
     internal var focusObservation: FocusObservation? = null
+    /** Detailed local execution evidence; excluded from the model's MCP content. */
     internal var nativePlanResult: PhonePlanResult? = null
+    internal var nativeInterjections: List<String> = emptyList()
+    internal var openedPackage: String? = null
 }
 
 /** Host attribution, separate from tool arguments. It is not an approval or a task lease. */

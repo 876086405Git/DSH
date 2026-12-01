@@ -1091,7 +1091,8 @@ class PrivilegedDisplayCore internal constructor(
             val models = elements.mapIndexed { index, e ->
                 Element(index + 1, e.role, e.label, Region.MIDDLE, indent = e.indent,
                     states = e.states, sensitive = e.flags and Proto.FLAG_SENSITIVE != 0,
-                    viewId = e.viewId, bounds = ElementBounds(e.bounds.left, e.bounds.top, e.bounds.right, e.bounds.bottom))
+                    viewId = e.viewId, bounds = ElementBounds(e.bounds.left, e.bounds.top, e.bounds.right, e.bounds.bottom),
+                    inputLabel = e.inputLabel)
             }
             fun payloadFor(count: Int) = Bundle().apply {
                 emitElements(elements, this, count, detail = true)
@@ -1135,6 +1136,7 @@ class PrivilegedDisplayCore internal constructor(
         response.putBoolean(Proto.POOR, elements.count { it.label.isNotEmpty() } < 5)
         val role = arrayOfNulls<String>(n); val label = arrayOfNulls<String>(n)
         val viewIds = arrayOfNulls<String>(n)
+        val inputLabels = arrayOfNulls<String>(n)
         val states = arrayOfNulls<String>(n); val flags = IntArray(n)
         val region = IntArray(n); val indent = IntArray(n)
         val bounds = if (detail) IntArray(n * 4) else null
@@ -1142,6 +1144,7 @@ class PrivilegedDisplayCore internal constructor(
             val e = capped[i]
             role[i] = e.role; label[i] = e.label; states[i] = e.states.joinToString("\u0001")
             viewIds[i] = e.viewId
+            inputLabels[i] = e.inputLabel
             flags[i] = e.flags; region[i] = e.region; indent[i] = e.indent
             if (bounds != null) {
                 bounds[i * 4] = e.bounds.left; bounds[i * 4 + 1] = e.bounds.top
@@ -1150,6 +1153,7 @@ class PrivilegedDisplayCore internal constructor(
         }
         response.putStringArray(Proto.A_ROLE, role)
         response.putStringArray(Proto.A_LABEL, label)
+        response.putStringArray(Proto.A_INPUT_LABEL, inputLabels)
         response.putStringArray(Proto.A_VIEW_ID, viewIds)
         response.putStringArray(Proto.A_STATES, states)
         response.putIntArray(Proto.A_FLAGS, flags)
@@ -1623,7 +1627,9 @@ class PrivilegedDisplayCore internal constructor(
         if (node.isFocused) flags = flags or Proto.FLAG_FOCUSED
         val viewId = node.viewIdResourceName
         if (SensitiveWords.confirmHit(label, viewId) != null) flags = flags or Proto.FLAG_SENSITIVE
-        return BgNode(role, label, states, flags, indent, rect, node.packageName?.toString(), viewId)
+        val inputLabel = if (node.isEditable) BackgroundTree.inputLabel(description, hint,
+            node.text?.toString(), node.isShowingHintText, viewId) else null
+        return BgNode(role, label, states, flags, indent, rect, node.packageName?.toString(), viewId, inputLabel)
     }
 
     private fun role(node: AccessibilityNodeInfo, cls: String): String = when {
@@ -2101,6 +2107,7 @@ class BgNode(
     val bounds: android.graphics.Rect,
     val packageName: String?,
     val viewId: String? = null,
+    val inputLabel: String? = null,
 ) {
     var region: Int = 1
 }

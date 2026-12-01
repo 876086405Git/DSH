@@ -38,4 +38,28 @@ class BackgroundTreeLabelTest {
         assertEquals("搜索", label(null, hint = "搜索"))
         assertEquals("«银行卡 ****1111»", label("4111 1111 1111 1111"))
     }
+
+    @Test fun inputNamesUseDescriptionsHintsAndResourceNamesWithoutEnteredText() {
+        fun name(description: String? = null, hint: String? = null, text: String? = "private value",
+                 showingHint: Boolean = false, viewId: String? = null) =
+            BackgroundTree.inputLabel(description, hint, text, showingHint, viewId)
+        assertEquals("Search", name(description = "Search", hint = "Enter query"))
+        assertEquals("Enter query", name(hint = "Enter query"))
+        assertEquals("Shown hint", name(text = "Shown hint", showingHint = true))
+        assertEquals("query", name(viewId = "sample.app:id/query"))
+        assertNull(name())
+        assertNull(name(description = " ", hint = "\n", viewId = ""))
+        assertEquals("Card «银行卡 ****1111»", name(description = "Card 4111 1111 1111 1111"))
+        assertTrue(name(description = "x".repeat(100))!!.length <= BackgroundTree.LINE_CAP)
+        val longName = name(description = "x".repeat(50) + " 4111 1111 1111 1111")!!
+        assertFalse(longName.contains("4111"))
+        assertTrue(longName.length <= BackgroundTree.LINE_CAP)
+    }
+
+    @Test fun aNativeInputNameDoesNotChangeTheRenderedElement() {
+        val original = Element(1, "输入框", "visible value", Region.MIDDLE, isEditable = true)
+        fun render(element: Element) = BackgroundTree.render("b1", "Sample", true, false,
+            listOf(element), true, false)
+        assertEquals(render(original), render(original.copy(inputLabel = "native name")))
+    }
 }

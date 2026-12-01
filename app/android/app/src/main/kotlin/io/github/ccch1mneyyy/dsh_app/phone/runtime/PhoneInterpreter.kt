@@ -46,6 +46,8 @@ internal class PhoneInterpreter(
                 check()?.let { return finish(it.outcome, number, reason = it.message) }
                 val started = host.nowMs()
                 var resolved: PlanSelector.Literal? = null
+                var resolveNodes: Long? = 0
+                var resolveEvents: Long? = 0
                 fun record(resolveMs: Long, dispatch: RuntimeDispatch? = null, elapsed: Long = 0,
                            skipped: Boolean = false) {
                     val waitMs = dispatch?.waitMs ?: 0
@@ -53,7 +55,10 @@ internal class PhoneInterpreter(
                     results += PlanStepResult(number, original.action.name, resolved,
                         if (original.action is PlanAction.Type) "text_$number" else null,
                         resolveMs, if (original.action is PlanAction.Wait || original.action is PlanAction.Read) 0 else (elapsed - waitMs).coerceAtLeast(0),
-                        waitMs, dispatch?.waitedFor ?: WaitedFor.NONE, skipped, dispatch?.output)
+                        waitMs, dispatch?.waitedFor ?: WaitedFor.NONE, skipped, dispatch?.output,
+                        waitEventCount = if (dispatch == null) resolveEvents else addCounts(resolveEvents, dispatch.waitEventCount),
+                        treeNodeVisits = if (dispatch == null) resolveNodes else addCounts(resolveNodes, dispatch.treeNodeVisits),
+                        targetSensitive = dispatch?.targetSensitive, inputLabel = dispatch?.inputLabel)
                     checkpoint()
                 }
                 val step = when (val bound = item.bound) {
@@ -62,6 +67,8 @@ internal class PhoneInterpreter(
                         val skip = original.optional && bound.target && bound.outcome == PlanOutcome.NOT_FOUND
                         if (!skip && frame == null) {
                             val read = host.observe()
+                            resolveNodes = addCounts(resolveNodes, read.treeNodeVisits)
+                            resolveEvents = addCounts(resolveEvents, read.waitEventCount)
                             frame = read.frame ?: frame
                             frameCurrent = read.frame != null
                             if (read.outcome != PlanOutcome.DONE) {
@@ -84,6 +91,8 @@ internal class PhoneInterpreter(
                     action is PlanAction.Wait || action is PlanAction.Read || condition?.needsBaseline() == true
                 if (!legacy && (action is PlanAction.Wait || action is PlanAction.Read || !frameCurrent && needsFrame)) {
                     val read = host.observe()
+                    resolveNodes = addCounts(resolveNodes, read.treeNodeVisits)
+                    resolveEvents = addCounts(resolveEvents, read.waitEventCount)
                     frame = read.frame ?: frame
                     frameCurrent = read.frame != null
                     if (read.outcome != PlanOutcome.DONE) {
@@ -134,9 +143,12 @@ internal class PhoneInterpreter(
                         }
                     }
                 }
-                val before = frame.takeIf { frameCurrent }
+                val needsDispatchBaseline = condition?.needsBaseline() == true && action !is PlanAction.Read && action !is PlanAction.Wait
+                val dispatchFrame = frame.takeIf { frameCurrent }
+                var before = dispatchFrame.takeUnless { needsDispatchBaseline }
                 val wait = RuntimeWait(remainingMs, step.timeoutMs,
-                    condition?.let { expected -> { current: RuntimeFrame -> RuntimeConditions.check(expected, current, before) } })
+                    condition?.let { expected -> { current: RuntimeFrame -> RuntimeConditions.check(expected, current, before) } },
+                    onBeforeDispatch = if (needsDispatchBaseline) { fresh -> before = fresh } else null)
                 val resolveMs = item.bindMs + host.nowMs() - started
                 check()?.let {
                     record(resolveMs)
@@ -148,9 +160,9 @@ internal class PhoneInterpreter(
                     resolveMs, actMs = null, waitMs = null, completed = false)
                 checkpoint()
                 val dispatch = when (action) {
-                    PlanAction.Read -> if (condition == null) RuntimeDispatch(frame = frame) else host.await(frame!!, wait)
+                    PlanAction.Read -> if (condition == null) RuntimeDispatch(frame = frame, waitEventCount = 0, treeNodeVisits = 0) else host.await(frame!!, wait)
                     is PlanAction.Wait -> host.await(frame!!, wait)
-                    else -> host.dispatch(action, before, target, wait)
+                    else -> host.dispatch(action, dispatchFrame, target, wait)
                 }
                 frame = dispatch.frame ?: frame
                 frameCurrent = dispatch.frame != null
@@ -168,6 +180,12 @@ internal class PhoneInterpreter(
                         is ConditionCheck.Ambiguous -> return finish(PlanOutcome.AMBIGUOUS, number, verified.candidates)
                     }
                 }
+                // Publish postconditions together only after the returned frame has passed
+                // every required check. Failed, skipped and unacknowledged steps keep none.
+                results[results.lastIndex] = results.last().copy(
+                    packageAfter = frame.takeIf { frameCurrent }?.snapshot?.packageName,
+                    satisfiedExpect = step.expect)
+                checkpoint()
             } catch (error: InterruptedException) {
                 if (legacy) throw error
                 Thread.currentThread().interrupt()
@@ -183,6 +201,9 @@ internal class PhoneInterpreter(
     // l10n:keep agent tool result
     private fun failureMessage(error: Exception) =
         "手机操作出错：${error.javaClass.simpleName}${error.message?.let { "：$it" } ?: ""}"
+
+    private fun addCounts(first: Long?, second: Long?): Long? =
+        if (first == null || second == null) null else first + second
 
     private fun bindStep(step: PlanStep): Bound<PlanStep> = bindAction(step.action).flatMap { action ->
         val expected = step.expect?.let(::bindCondition) ?: Bound.Value(null)

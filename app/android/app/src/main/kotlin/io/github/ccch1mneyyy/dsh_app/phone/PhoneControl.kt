@@ -37,6 +37,9 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillProblem
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRuns
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillService
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneTaskTrace
+import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillPlanResolver
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlan
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTrace
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTraceGate
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTraceStore
@@ -192,11 +195,37 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         commit = { prefs.edit().putString("skillReplayOutcomesV1", it).commit() },
         process = java.util.UUID.randomUUID().toString().replace("-", ""))
     private val skillRuns = PhoneSkillRuns(skillTrace)
+    override fun recordPlanRun(owner: PhoneTasks.Owner, plan: PhonePlan, result: PhonePlanResult,
+                               traceStart: Int?, traceEnd: Int?) {
+        skillRuns.recordPlan(owner, plan, result, traceStart, traceEnd)
+    }
+    override fun resolvePlanSkill(name: String, params: Map<String, Any?>, owner: PhoneTasks.Owner): Either<String, PhonePlan> =
+        resolvePlanSkillOnWorker(name, params, owner, null)
+
+    override fun resolvePlanSkill(name: String, params: Map<String, Any?>, owner: PhoneTasks.Owner,
+                                  onPrepared: (PhonePlan) -> Unit): Either<String, PhonePlan> =
+        resolvePlanSkillOnWorker(name, params, owner, onPrepared)
+
+    private fun resolvePlanSkillOnWorker(name: String, params: Map<String, Any?>, owner: PhoneTasks.Owner,
+                                         onPrepared: ((PhonePlan) -> Unit)?): Either<String, PhonePlan> {
+        val runtime = RuntimeController.get(app)
+        val origin = runtime.capturePhoneSkillOrigin()
+            ?: return Either.Left("当前运行时不可用，未开始技能回放。") // l10n:keep agent not-started result
+        val worker = object : PhoneSkillPlanResolver.Worker {
+            override fun prepare(work: (io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillStore) -> Either<String, PhonePlan>) =
+                runtime.phoneSkills(origin, work)
+            override fun complete(work: (Boolean) -> Unit) {
+                runtime.completePhoneSkill(origin, work)
+            }
+        }
+        return PhoneSkillPlanResolver.resolve(name, params, owner, skillRuns, worker,
+            currentApps = system::currentSkillApps, onPrepared = onPrepared)
+    }
     private fun learnsSkills() = prefs.getBoolean(K_LEARN_SKILLS, prefs.getBoolean(K_SKILL_PROMPT, true))
     private val learnedSkills = PhoneSkillService(skillRuns, ::learnsSkills, { on ->
         check(prefs.edit().putBoolean(K_LEARN_SKILLS, on).commit()) { "Could not save learning preference." }
     }, { AppStrings.isEnglish(app) }, { app.assets.open(PhoneSkillDrafter.TEMPLATE_ASSET).bufferedReader().use { it.readText() } },
-        ::publishSkillEvent)
+        ::publishSkillEvent, system::currentSkillApps)
     private val displaySelection = PhoneDisplaySelection()
     private val legacyObservations = PhoneTaskObservations(tasks)
     val core = PhoneCore(this, tasks, log, skillTrace = skillTrace,

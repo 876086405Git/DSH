@@ -43,6 +43,8 @@ data class Element(
     /** Raw accessibility scrollability; role text alone does not establish a container. */
     val isScrollable: Boolean = false,
     val bounds: ElementBounds? = null,
+    /** Native input name, kept separate from a label that may display entered text. */
+    val inputLabel: String? = null,
 )
 
 object BackgroundTree {
@@ -59,7 +61,7 @@ object BackgroundTree {
         var textBytes = 1024L
         var wireBytes = 1024L
         for ((index, element) in elements.take(600).withIndex()) {
-            val strings = listOf(element.role, element.label, element.viewId.orEmpty()) + element.states
+            val strings = listOf(element.role, element.label, element.viewId.orEmpty(), element.inputLabel.orEmpty()) + element.states
             // Check length before UTF-8 conversion; never shorten an action fingerprint.
             if (strings.any { it.length > 4096 }) return index
             val nextWire = strings.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() + it.length * 2L + 16 } + 64
@@ -98,6 +100,14 @@ object BackgroundTree {
         password -> ""
         secret -> cap(if (filled) "$name ${SafetyRules.MASK}".trim() else name)
         else -> redact(cap(text))
+    }
+
+    /** Only text explicitly reported as a shown hint can supply an input name. */
+    fun inputLabel(description: String?, hint: String?, text: String?, showingHint: Boolean, viewId: String?): String? {
+        val name = sequenceOf(description, hint, text.takeIf { showingHint },
+            viewId?.substringAfterLast(":id/")?.substringAfterLast('/'))
+            .firstOrNull { !it.isNullOrBlank() } ?: return null
+        return cap(redact(name)).takeIf { it.isNotBlank() }
     }
 
     /** Mask bank-card / ID-card runs to «银行卡 ****1234» style. Pure. */

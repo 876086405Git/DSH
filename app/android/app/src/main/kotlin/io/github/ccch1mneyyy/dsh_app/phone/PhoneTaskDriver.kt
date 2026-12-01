@@ -1,5 +1,10 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDispatch
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverResult
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
+
 /** Only ids actually returned to this task lifetime may be used by its model. No image is retained. */
 class PhoneTaskObservations(private val tasks: PhoneTasks) {
     private data class Seen(val driver: PhoneDriver, val id: String, val owner: PhoneTasks.Owner)
@@ -48,6 +53,50 @@ class PhoneTaskObservations(private val tasks: PhoneTasks) {
         override fun observe(detail: Boolean, image: Boolean, automaticImage: Boolean): ScreenSnapshot {
             current()
             return try { remember(driver.observe(detail, image, automaticImage)) } finally { syncCurrentScope() }
+        }
+        override fun runtimeFrame(screenId: String): RuntimeFrame? {
+            current()
+            if (!owns(screenId)) return null
+            // Driver state is read outside Tasks/ledger locks, as with target resolution.
+            val frame = driver.runtimeFrame(screenId)
+            current()
+            return frame?.takeIf { it.snapshot.id == screenId && owns(screenId) }
+        }
+        override fun runtimeBaseline(): RuntimeFrame? {
+            current()
+            if (!taskAllowed()) throw InterruptedException()
+            return try { driver.runtimeBaseline().also { current(); if (!taskAllowed()) throw InterruptedException() } }
+            finally { syncCurrentScope() }
+        }
+        private fun ownedWait(wait: RuntimeWait) = wait.copy(
+            remainingMs = { if (taskAllowed() && !Thread.currentThread().isInterrupted) wait.remainingMs() else 0L },
+            condition = wait.condition?.let { condition -> { frame: RuntimeFrame ->
+                current()
+                if (!taskAllowed()) throw InterruptedException()
+                condition(frame)
+            } },
+            onBeforeDispatch = wait.onBeforeDispatch?.let { accept -> { frame: RuntimeFrame? ->
+                current()
+                if (!taskAllowed()) throw InterruptedException()
+                accept(frame)
+            } },
+        )
+        override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T): RuntimeDriverResult<T> {
+            current()
+            if (!taskAllowed()) throw InterruptedException()
+            return try {
+                driver.withRuntimeWait(ownedWait(wait), block).also { current() }
+            } finally { syncCurrentScope() }
+        }
+        override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch? {
+            current()
+            if (!taskAllowed()) throw InterruptedException()
+            return try {
+                val result = driver.awaitRuntime(ownedWait(wait))
+                current()
+                result?.frame?.snapshot?.let(::remember)
+                result
+            } finally { syncCurrentScope() }
         }
         override fun acceptVisualObservation(screenId: String) {
             current()

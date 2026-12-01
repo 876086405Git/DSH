@@ -2,22 +2,39 @@ package io.github.ccch1mneyyy.dsh_app.phone.skills
 
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTaskSessions
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlan
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+
+internal data class PhoneSkillReadStamp(val name: String, val fingerprint: String)
 
 /** Run-bound memory only. Registry callbacks never perform file IO or wait for the host. */
 internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
     data class Key(val session: String, val run: String)
-    data class Read(val document: PhoneSkillDocument, val cursor: Int)
+    data class Read(val document: PhoneSkillDocument, val cursor: Int, val fingerprint: String? = null)
     data class Drained(val from: PhoneSkillOrigin, val trace: PhoneTaskTrace.Snapshot,
-        val followed: PhoneSkillDocument?, val ambiguous: Boolean, val outcome: String)
+        val followed: PhoneSkillDocument?, val ambiguous: Boolean, val outcome: String,
+        val followedFingerprint: String? = null, val replayOnly: Boolean = false,
+        val plans: List<PhoneSkillScriptCompiler.RunRecord> = emptyList(),
+        val planCoverageComplete: Boolean = false)
+    class ScriptUse internal constructor(internal val key: Key, internal val epoch: Long,
+        internal val owner: PhoneTaskTrace.OwnerKey, internal val start: Int, internal val read: PhoneSkillReadStamp)
+    private data class Covered(val use: ScriptUse, val end: Int)
     private class Run {
         var owner: PhoneTasks.Owner? = null
         val reads = mutableListOf<Read>()
+        val covered = mutableListOf<Covered>()
+        var plans = emptyList<PhoneSkillScriptCompiler.PreparedRun>()
+        var planEnd = 0
+        var planCalls = 0
+        var pendingPlans = 0
+        var planCoverage = true
         val drained = CompletableFuture<Drained?>()
         var claimed = false
     }
-    data class Offer(val from: PhoneSkillOrigin, val request: PhoneSkillDrafter.Request)
+    data class Offer(val from: PhoneSkillOrigin, val request: PhoneSkillDrafter.Request,
+        val script: Map<String, Any?>? = null)
     private val runs = mutableMapOf<Key, Run>()
     private val offers = mutableMapOf<String, Offer>()
     private var generation = 0L
@@ -40,14 +57,66 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         Run().also { runs[key] = it }
     }
 
-    @Synchronized fun read(key: Key, documents: List<PhoneSkillDocument>, expectedEpoch: Long) {
+    @Synchronized fun read(key: Key, documents: List<PhoneSkillDocument>, expectedEpoch: Long) =
+        readStamps(key, documents.map { it to null }, expectedEpoch)
+
+    @Synchronized fun readSaved(key: Key, skills: List<PhoneSkillSaved>, expectedEpoch: Long) =
+        readStamps(key, skills.map { it.document to it.readFingerprint }, expectedEpoch)
+
+    private fun readStamps(key: Key, documents: List<Pair<PhoneSkillDocument, String?>>, expectedEpoch: Long) {
         if (generation != expectedEpoch) changedSkill()
         if (documents.isEmpty()) return
         val run = reserve(key)
         if (run.claimed || run.drained.isDone) return
         val cursor = run.owner?.let { trace.snapshot(it)?.steps?.size } ?: 0
-        for (document in documents) {
-            if (run.reads.none { it.document == document }) run.reads += Read(document, cursor)
+        for ((document, fingerprint) in documents) {
+            if (run.reads.none { it.document == document && it.fingerprint == fingerprint })
+                run.reads += Read(document, cursor, fingerprint)
+        }
+    }
+
+    @Synchronized fun beginScript(owner: PhoneTasks.Owner, read: PhoneSkillReadStamp): ScriptUse? {
+        val identity = PhoneTaskTrace.key(owner)
+        val (key, run) = runs.entries.firstOrNull { it.value.owner?.let(PhoneTaskTrace::key) == identity } ?: return null
+        if (run.drained.isDone) return null
+        val cursor = trace.snapshot(owner)?.steps?.size ?: return null
+        return ScriptUse(key, generation, identity, cursor, read)
+    }
+
+    /** Claim before accounting IO: a failed mirror write may already have committed the use. */
+    @Synchronized fun finishScript(use: ScriptUse?) {
+        if (use == null || use.epoch != generation) return
+        val run = runs[use.key] ?: return
+        val owner = run.owner ?: return
+        if (PhoneTaskTrace.key(owner) != use.owner || run.drained.isDone || run.covered.any { it.use === use }) return
+        val end = trace.snapshot(owner)?.steps?.size ?: return
+        if (end > use.start) run.covered += Covered(use, end)
+    }
+
+    /** A call's raw inputs are transient. Only the compiler's bounded, jointly sanitized
+     * records live in the existing run; the task drain never receives input fingerprints. */
+    fun recordPlan(owner: PhoneTasks.Owner, plan: PhonePlan, result: PhonePlanResult, start: Int?, end: Int?) {
+        val identity = PhoneTaskTrace.key(owner)
+        val captured = synchronized(this) {
+            val entry = runs.entries.firstOrNull { it.value.owner?.let(PhoneTaskTrace::key) == identity }
+                ?: return
+            if (entry.value.drained.isDone) return
+            entry.value.pendingPlans++
+            Triple(entry.key, entry.value, generation)
+        }
+        val prepared = PhoneSkillScriptCompiler.prepareRun(plan, result)
+        synchronized(this) {
+            val (key, run, epoch) = captured
+            if (generation != epoch || runs[key] !== run || run.drained.isDone ||
+                run.owner?.let(PhoneTaskTrace::key) != identity) return
+            run.plans = PhoneSkillScriptCompiler.appendPrepared(run.plans, prepared)
+            if (run.planCalls <= PhoneTaskTrace.MAX_STEPS) run.planCalls++
+            if (start == null || end == null || start != run.planEnd || end < start ||
+                end > PhoneTaskTrace.MAX_STEPS || run.planCalls > PhoneTaskTrace.MAX_STEPS) {
+                run.planCoverage = false
+            }
+            if (end != null) run.planEnd = end
+            run.pendingPlans--
         }
     }
 
@@ -58,11 +127,24 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         val snapshot = trace.snapshot(owner)
         trace.discard(PhoneTaskTrace.key(owner))
         val result = snapshot?.let {
-            val used = run.reads.filter { read ->
-                it.steps.drop(read.cursor).any { step ->
+            fun relevant(read: Read, index: Int, step: PhoneTaskTrace.Step) = index >= read.cursor &&
                     step.action != PhoneTaskTrace.Action.OPEN_APP && step.receipt == PhoneTaskTrace.Receipt.RETURNED_OK &&
                         step.packageName in read.document.apps
-                }
+            fun covered(index: Int) = run.covered.filter { range -> index >= range.use.start && index < range.end }
+            val natural = run.reads.filter { read ->
+                it.steps.withIndex().any { (index, step) -> relevant(read, index, step) && covered(index).isEmpty() }
+            }
+            val scripted = run.reads.filter { read ->
+                it.steps.withIndex().any { (index, step) -> relevant(read, index, step) && covered(index).any { range ->
+                    range.use.read.name == read.document.name && range.use.read.fingerprint == read.fingerprint
+                } }
+            }
+            val used = natural.ifEmpty { scripted }
+            val actionable = it.steps.withIndex().filter { (_, step) ->
+                step.action != PhoneTaskTrace.Action.OPEN_APP && step.receipt == PhoneTaskTrace.Receipt.RETURNED_OK
+            }
+            val replayOnly = natural.isEmpty() && run.covered.isNotEmpty() && actionable.all { (index, _) ->
+                covered(index).isNotEmpty()
             }
             val outcome = when {
                 completion == "user-stop" || it.userIntervened -> "miss"
@@ -70,8 +152,12 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
                     it.steps.lastOrNull()?.receipt == PhoneTaskTrace.Receipt.RETURNED_OK -> "ok"
                 else -> "void"
             }
-            Drained(PhoneSkillOrigin(key.session, owner.taskId), it, used.singleOrNull()?.document, used.size > 1, outcome)
+            Drained(PhoneSkillOrigin(key.session, owner.taskId), it, used.singleOrNull()?.document, used.size > 1, outcome,
+                used.singleOrNull()?.fingerprint, replayOnly, run.plans.map { prepared -> prepared.record },
+                run.planCoverage && run.pendingPlans == 0 && run.planCalls > 0 &&
+                    run.plans.size == run.planCalls && run.planEnd == it.steps.size)
         }
+        run.plans = emptyList()
         run.drained.complete(result)
         return true
     }

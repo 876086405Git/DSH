@@ -353,7 +353,7 @@ class PhoneTaskSessions(
                 return if (remainingMs(admission) <= 0) deadlineOutput() else stopped()
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            val preparation = if (replay == null) task.core.prepareCall(name, args, owner)
+            val preparation = if (replay == null) task.core.prepareCall(name, args, owner) { remainingMs(admission) }
                 else task.core.prepareReplayCall(replay, checkNotNull(selections), checkNotNull(outcomes), owner)
             val call = when (val result = preparation) {
                 is Either.Left -> return result.value
@@ -385,6 +385,9 @@ class PhoneTaskSessions(
             Thread.currentThread().interrupt()
             return stopped()
         } finally {
+            // Core closes dispatched calls; admission failures still own the same prepared skill.
+            prepared?.closePlan(if (remainingMs(admission) <= 0) io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.TIMEOUT
+                else io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED)
             task.tasks.callEnded(owner)
             synchronized(lock) { task.pending--; lock.notifyAll() }
             if (running) {

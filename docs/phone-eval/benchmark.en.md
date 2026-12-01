@@ -25,7 +25,7 @@ The initial baseline runs production code from `04aab0ac3010f69118dc5e4fcdb83ea3
 |---|---|
 | `model_calls` | Requests actually emitted by the scripted model, each producing one tool call; no final natural-language summary. No real provider runs, so this is not a runtime physical HTTP request counter |
 | `screen_reads` | Simulated tree captures, including `target` verification, pre-action resolution, post-action capture and sparse-tree retries; not the number of screens returned to the model |
-| `wait_ms` | Virtual device waiting, including post-action settling, sparse-tree retries and the real `PhoneCore` launch `env.sleep` |
+| `wait_ms` | Pure virtual device waiting advanced by `waitFor`, including post-action settling, sparse-tree retries and `awaitRuntime` after real `PhoneCore` system launch; capture time is separate |
 | `output_chars` | Sum of actual `ToolOutput.text.length` values (UTF-16 code units), including the synthetic driver receipt; excludes tool schemas, replayed history and model output |
 | `user_wait_ms` | Virtual time advanced when real policy calls the fake `UserGate`, separate from `wait_ms` |
 | `elapsed_ms` | Virtual elapsed time including model, capture, dispatch, device waits and user waits; never host wall-clock time |

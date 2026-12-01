@@ -126,6 +126,8 @@ class PhoneCallTailOwnerTest {
             assertFalse(b.isError)
             assertFalse("A must not consume B's text", a.text.contains("only-for-B"))
             assertTrue("B must receive its own text", b.text.contains("only-for-B"))
+            assertTrue(a.nativeInterjections.isEmpty())
+            assertEquals(listOf("only-for-B"), b.nativeInterjections)
         } finally { f.close() }
     }
 
@@ -165,9 +167,13 @@ class PhoneCallTailOwnerTest {
             awaitGate(f.aTailEntered, "current call result bookkeeping")
             f.tasks.interject("only-for-A")
             f.releaseATail.countDown()
-            assertTrue(a.get(5, TimeUnit.SECONDS).text.contains("only-for-A"))
+            val output = a.get(5, TimeUnit.SECONDS)
+            assertTrue(output.text.contains("only-for-A"))
+            assertEquals(listOf("only-for-A"), output.nativeInterjections)
             assertEquals(0, f.tasks.callsInFlight)
-            assertFalse(f.handoff().isError)
+            val next = f.handoff()
+            assertFalse(next.isError)
+            assertTrue(next.nativeInterjections.isEmpty())
             assertEquals(listOf(HandoffCause.DENY_LIST), f.handoffs)
         } finally { f.close() }
     }

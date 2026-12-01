@@ -4,7 +4,17 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
 
 /** Parsed once at the tool boundary; execution uses these types directly. */
-data class PhonePlan(val steps: List<PlanStep>, val screen: PhoneScreen = PhoneScreen.MAIN)
+data class PhonePlan(val steps: List<PlanStep>, val screen: PhoneScreen = PhoneScreen.MAIN) {
+    /** Call-owned native state. Copies used for recording never retain the prepared skill. */
+    internal var invocation: PlanInvocation? = null
+        private set
+
+    internal fun attachInvocation(value: PlanInvocation): PhonePlan {
+        check(invocation == null)
+        invocation = value
+        return this
+    }
+}
 
 data class PlanStep(
     val action: PlanAction,

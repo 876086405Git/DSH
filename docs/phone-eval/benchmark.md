@@ -25,7 +25,7 @@ gradle :app:testArm64DebugUnitTest \
 |---|---|
 | `model_calls` | 脚本模型实际生成并发出的请求数；每个请求生成一个工具调用，不含最终自然语言总结。未调用真实 provider，不能与运行时物理 HTTP 请求计数混用 |
 | `screen_reads` | 模拟设备的树捕获次数，含 `target` 复核、动作前重新定位、动作后读取、稀疏树重试；不等于返回给模型的屏幕数 |
-| `wait_ms` | 假时钟推进的设备等待，含动作后静默等待、稀疏树重试及 `PhoneCore` 启动后的 `env.sleep` |
+| `wait_ms` | 假时钟 `waitFor` 推进的纯设备等待，含动作后静默等待、稀疏树重试及 `PhoneCore` 系统启动后经 `awaitRuntime` 的等待；捕获时间另计 |
 | `output_chars` | 真实 `ToolOutput.text.length` 之和（UTF-16 代码单元），含模拟驱动的固定动作回执；不含工具目录、历史重发和模型生成文本 |
 | `user_wait_ms` | 真实审批路径调用模拟 `UserGate` 时推进的时间；独立于 `wait_ms` |
 | `elapsed_ms` | 假时钟从开始到结束的差，含模型、捕获、动作、等待和用户时间；不是机器挂钟耗时 |

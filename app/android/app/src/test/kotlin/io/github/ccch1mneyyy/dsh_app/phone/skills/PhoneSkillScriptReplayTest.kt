@@ -83,6 +83,25 @@ class PhoneSkillScriptReplayTest {
         }
     }
 
+    @Test fun metadataLookupDoesNotReloadOrRetargetThePreparedScript() {
+        val s = store()
+        val saved = install(s)
+        val requested = mutableListOf<Set<String>>()
+        val prepared = PhoneSkillScriptReplay(s).prepare(saved.document.name, values) { packages ->
+            requested += packages
+            s.accept(s.putDraft(saved.document, from, saved.targetSnapshot(),
+                script = script().toMap() + ("revision" to 2)).id)
+            listOf(updated)
+        } as PhoneSkillScriptReplay.Preparation.Ready
+        assertEquals(listOf(setOf("example.shop")), requested)
+        assertEquals(saved.readFingerprint, prepared.readStamp.fingerprint)
+        assertNotEquals(prepared.readStamp.fingerprint, s.get(saved.document.name).readFingerprint)
+        val reply = prepared.settle(PhonePlanResult(PlanOutcome.NOT_FOUND, stoppedAt = 2))
+        assertTrue(reply.needsRelearn)
+        assertTrue(reply.accountingUncertain)
+        assertEquals(0L, s.get(saved.document.name).status.uses)
+    }
+
     @Test fun completePlanIsBoundDispatchedOnceAndPromotedOnDisk() {
         val s = store()
         val script = script()
@@ -269,6 +288,35 @@ class PhoneSkillScriptReplayTest {
             assertEquals(script.steps.drop(position), result.remaining)
             assertEquals(1, runtime.calls)
         }
+    }
+
+    @Test fun finalReadRefusalHasNoInventedFailedInstructionAndScoresOnce() {
+        val s = store()
+        val saved = install(s)
+        val ready = PhoneSkillScriptReplay(s).prepare(saved.document.name, values) as PhoneSkillScriptReplay.Preparation.Ready
+        val result = PhonePlanResult(PlanOutcome.DENIED, steps = listOf("open", "tap", "type").mapIndexed { index, action ->
+            PlanStepResult(index + 1, action)
+        })
+        val reply = ready.settle(result)
+        assertEquals(script().steps, reply.completed)
+        assertNull(reply.failed)
+        assertTrue(reply.remaining.isEmpty())
+        assertSame(reply, ready.settle(result))
+        assertEquals(1L, status(saved.document.name).uses)
+        assertEquals(listOf("void"), status(saved.document.name).recent)
+    }
+
+    @Test fun retiredOriginClosesTheExactReadyWithoutTouchingStorage() {
+        val s = store()
+        val saved = install(s)
+        val ready = PhoneSkillScriptReplay(s).prepare(saved.document.name, values) as PhoneSkillScriptReplay.Preparation.Ready
+        assertEquals(PhoneSkillReadStamp(saved.document.name, saved.readFingerprint), ready.readStamp)
+        val before = record(saved.document.name).readText()
+        ready.closeWithoutAccounting()
+        ready.closeWithoutAccounting()
+        assertThrows(IllegalStateException::class.java) { ready.settle(PhonePlanResult(PlanOutcome.DONE)) }
+        assertEquals(before, record(saved.document.name).readText())
+        assertEquals(0L, status(saved.document.name).uses)
     }
 
     @Test fun changedVersionOrSignatureDoesNotBlockAndDeviationPersistsRelearning() {

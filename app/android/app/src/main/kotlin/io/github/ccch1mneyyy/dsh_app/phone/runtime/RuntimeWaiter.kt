@@ -24,6 +24,7 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         changed: (T) -> Boolean,
         expect: ((T) -> Boolean)? = null,
         unfinishedMs: Long = 0,
+        fixedFallback: Boolean = false,
     ): RuntimeWaitResult<T> {
         val start = clock.nowMs()
         val settleDeadline = start + timeoutMs
@@ -41,7 +42,7 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
             if (expect != null && now <= deadline && expect(value)) return result(WaitedFor.EXPECT)
             val stamp = clock.stamp()
             val legacyAt = minOf(settleDeadline,
-                if (stamp.count == since) start + firstMs else stamp.atMs + quietMs)
+                if (fixedFallback || stamp.count == since) start + firstMs else stamp.atMs + quietMs)
             val usable = ready(value)
             // Preserve the old empty-tree allowance, but wake on an event instead of retrying
             // four times at fixed intervals. It starts when the old first/quiet wait would end.

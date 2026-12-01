@@ -27,6 +27,15 @@ data class PlanStepResult(
     val output: String? = null,
     /** False only for a dispatched call whose completion receipt was interrupted or lost. */
     val completed: Boolean = true,
+    /** Native measurements only; null means that the driver cannot report this count. */
+    internal val waitEventCount: Long? = null,
+    internal val treeNodeVisits: Long? = null,
+    internal val packageAfter: String? = null,
+    internal val satisfiedExpect: PlanCondition? = null,
+    /** Existing secret/sensitive-word classification of the acknowledged dispatch target. */
+    internal val targetSensitive: Boolean? = null,
+    /** Name supplied by the actual input target; never the requested or entered text. */
+    internal val inputLabel: String? = null,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

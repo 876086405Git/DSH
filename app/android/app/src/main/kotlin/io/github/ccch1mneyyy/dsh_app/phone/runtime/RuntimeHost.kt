@@ -10,6 +10,10 @@ data class RuntimeFrame(
     val formatted: FormattedScreen,
     val observationKeys: List<String>,
     val complete: Boolean,
+    /** Existing same-capture password/code classification, independent of rendered page limits. */
+    val hasSecretFields: Boolean = false,
+    /** Nodes actually visited for this capture, before formatting limits; null if unavailable. */
+    val treeNodeVisits: Long? = null,
 )
 
 sealed interface ConditionCheck {
@@ -24,7 +28,14 @@ data class RuntimeWait(
     val timeoutMs: Long? = null,
     /** Stop waiting for Met or Ambiguous; only Pending needs another observation. */
     val condition: ((RuntimeFrame) -> ConditionCheck)? = null,
-)
+    /** Present only for changed in an action condition; never substitute a previously published frame. */
+    val onBeforeDispatch: ((RuntimeFrame?) -> Unit)? = null,
+    /** Local plans stop on explicit protected-window or secret-field evidence already captured. */
+    val stopOnSensitive: Boolean = false,
+) {
+    internal fun shouldStopForSensitive(hidden: Boolean, hasSecretFields: () -> Boolean): Boolean =
+        stopOnSensitive && (hidden || hasSecretFields())
+}
 
 /** An immutable copy retained by the invocation even if its worker is subsequently retired. */
 data class RuntimeProgress(val currentStep: Int, val screen: String?, val steps: List<PlanStepResult>)
@@ -41,6 +52,11 @@ data class RuntimeDispatch(
     val waitedFor: WaitedFor = WaitedFor.NONE,
     val output: String? = null,
     val candidates: List<PlanCandidate> = emptyList(),
+    val waitEventCount: Long? = null,
+    val treeNodeVisits: Long? = null,
+    /** Target facts from the action receipt, independent of a requested selector or postcondition. */
+    val targetSensitive: Boolean? = null,
+    val inputLabel: String? = null,
 )
 
 /** Platform failures return an explicit dispatch; interruption may throw and stops the plan. */
