@@ -31,6 +31,7 @@ class CompanionBinding {
     this.model,
     this.memoryArchiveId,
     this.memoryControlRevision,
+    this.phoneScreenAfterSeq = 0,
   });
 
   factory CompanionBinding.fromJson(Map<String, Object?> json) => CompanionBinding(
@@ -40,6 +41,7 @@ class CompanionBinding {
     model: ModelSelection.fromJson(json['model']),
     memoryArchiveId: json['memoryArchiveId'] as String?,
     memoryControlRevision: json['memoryControlRevision'] as int?,
+    phoneScreenAfterSeq: json['phoneScreenAfterSeq'] as int? ?? 0,
   );
 
   final String sessionId;
@@ -55,6 +57,10 @@ class CompanionBinding {
   final String? memoryArchiveId;
   final int? memoryControlRevision;
 
+  /// Unbound phone screen lines at or before this restart belong to the old room.
+  /// Sequence numbers belong to [memoryArchiveId]; canonical line IDs stay intact.
+  final int phoneScreenAfterSeq;
+
   Map<String, Object?> toJson() => {
     'id': sessionId,
     if (inlinePersona) 'inline': true,
@@ -62,6 +68,7 @@ class CompanionBinding {
     if (model != null) 'model': model!.toJson(),
     if (memoryArchiveId != null) 'memoryArchiveId': memoryArchiveId,
     if (memoryControlRevision != null) 'memoryControlRevision': memoryControlRevision,
+    if (phoneScreenAfterSeq != 0) 'phoneScreenAfterSeq': phoneScreenAfterSeq,
   };
 }
 
@@ -159,7 +166,9 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     String? sourceKey, {
     required String memoryArchiveId,
     required int memoryControlRevision,
-  }) => _ensure(sourceKey, memoryArchiveId, memoryControlRevision, startNew: true);
+    int phoneScreenAfterSeq = 0,
+  }) => _ensure(sourceKey, memoryArchiveId, memoryControlRevision,
+      startNew: true, phoneScreenAfterSeq: phoneScreenAfterSeq);
 
   Future<CompanionBinding> _ensure(
     String? sourceKey,
@@ -168,6 +177,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     bool startNew = false,
     String? replaceSessionId,
     String? requireSessionId,
+    int? phoneScreenAfterSeq,
   }) async {
     final owner = ref;
     final epoch = _ownershipEpoch;
@@ -192,6 +202,8 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
       await previous;
       checkCurrent();
       final existing = state[key];
+      final screenAfterSeq = phoneScreenAfterSeq ??
+          (existing?.memoryArchiveId == memoryArchiveId ? existing?.phoneScreenAfterSeq ?? 0 : 0);
       const retired = DshRemoteException('companion/agent-retry-closed', 'This original session is unavailable');
       if (requireSessionId != null && existing?.sessionId != requireSessionId) throw retired;
       var gone = false;
@@ -236,6 +248,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
             model: existing.model,
             memoryArchiveId: existing.memoryArchiveId,
             memoryControlRevision: existing.memoryControlRevision,
+            phoneScreenAfterSeq: existing.phoneScreenAfterSeq,
           );
           return await save(binding);
         }
@@ -260,6 +273,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
         model: model,
         memoryArchiveId: memoryArchiveId,
         memoryControlRevision: memoryControlRevision,
+        phoneScreenAfterSeq: screenAfterSeq,
       );
       try {
         final selected = await _selectPreset(conn.client, id, checkCurrent);
@@ -301,7 +315,8 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
       return;
     }
     state = {...state, key: CompanionBinding(id, model: model,
-      memoryArchiveId: old.memoryArchiveId, memoryControlRevision: old.memoryControlRevision)};
+      memoryArchiveId: old.memoryArchiveId, memoryControlRevision: old.memoryControlRevision,
+      phoneScreenAfterSeq: old.phoneScreenAfterSeq)};
     try {
       await _save();
     } on DshClosedException {

@@ -1,5 +1,24 @@
 part of 'companion_memory_store.dart';
 
+// The query already fixes phone conversation, character and immediate order.
+// Capture host identity in source IDs; a later extraction route proves none of
+// it. Use the same 30-minute recent-event window, measured between the sources.
+bool _sameScreenReplyContext(MemoryRow user, MemoryRow screen) {
+  String? host(String id, String prefix) {
+    final end = id.lastIndexOf(':');
+    return id.startsWith(prefix) && end >= prefix.length && end < id.length - 1
+        ? id.substring(prefix.length, end)
+        : null;
+  }
+
+  final userHost = host(user['id']! as String, 'user:');
+  final age = (user['said_at_utc']! as int) - (screen['said_at_utc']! as int);
+  return userHost != null &&
+      userHost == host(screen['id']! as String, 'screen:') &&
+      age >= 0 &&
+      age <= const Duration(minutes: 30).inMilliseconds;
+}
+
 extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   /// A parent is an actual queue/day opportunity, not a fabricated user row.
   /// Its child contexts keep private roles separate and share one write budget.
@@ -122,6 +141,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
             ''', [user['session_id'], user['character_id'], meta['history_after_seq'], user['first_seq']]);
             if (preceding.isNotEmpty &&
                 isCompanionScreenMemorySource(preceding.single) &&
+                _sameScreenReplyContext(user, preceding.single) &&
                 preceding.single['extraction_reason'] != 'screen_memory_disabled' &&
                 !sources.any((source) => source['id'] == preceding.single['id'])) {
               final candidate = [...sources, Map<String, Object?>.from(preceding.single)]
@@ -644,6 +664,55 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
             [turn['id']],
           )
           .isNotEmpty;
+
+  void _removeAgentScreenSources(Row claim, String? activeRole) {
+    final completed = _agentIds(claim['completed_scopes'] as String);
+    final screenIds = {
+      for (final row in _db.select(
+        '''
+        SELECT m.id,m.character_id FROM json_each(?) s JOIN memory_messages m ON m.id=s.key
+        WHERE m.role='assistant' AND substr(m.id,1,7)='screen:'
+      ''',
+        [claim['source_revisions']],
+      ))
+        // A completed role's identity is also its proof against older unserved
+        // parents. Shared completion does not complete another private role.
+        if (!completed.contains(row['character_id'] as String? ?? '')) row['id'],
+    };
+    final sources = _agentRevisions(claim['source_revisions'] as String)
+      ..removeWhere((id, _) => screenIds.contains(id));
+    final events = _agentRevisions(claim['event_sequences'] as String)..removeWhere((id, _) => screenIds.contains(id));
+    _db.execute('UPDATE memory_agent_maintenance_claims SET source_revisions=?,event_sequences=? WHERE id=?', [
+      _canonicalJson(sources),
+      _canonicalJson(events),
+      claim['id'],
+    ]);
+    final current = _agentClaim(claim['id'] as String);
+    final cards = jsonDecode(claim['scope_card_revisions'] as String) as Map<String, dynamic>;
+    final scopes = [
+      for (final role in (jsonDecode(claim['scope_characters'] as String) as List).cast<String?>())
+        if (role == activeRole ||
+            completed.contains(role ?? '') ||
+            _agentMaintenanceSources(current, role).isNotEmpty ||
+            (claim['kind'] == 'organize' &&
+                _db
+                    .select(
+                      '''
+                  SELECT 1 FROM json_each(?) r JOIN memory_cards c ON c.id=r.key AND c.row_rev=r.value
+                  WHERE c.character_id IS ? AND c.status!='withdrawn' AND c.maintenance_row_rev!=c.row_rev LIMIT 1
+                ''',
+                      [jsonEncode(cards[role ?? '']), role],
+                    )
+                    .isNotEmpty))
+          role,
+    ];
+    // Keep the same parent, completed roles, write budget and physical receipts.
+    // Only unserved screen-only scopes disappear; card-only organize still runs.
+    _db.execute('UPDATE memory_agent_maintenance_claims SET scope_characters=? WHERE id=?', [
+      jsonEncode(scopes),
+      claim['id'],
+    ]);
+  }
 
   void _markAgentOrganizeExamined(Row turn) {
     // Only this actually served scope, never the parent's unserved roles.

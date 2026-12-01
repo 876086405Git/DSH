@@ -336,6 +336,7 @@ class CompanionMemoryStore {
         );
         _db.execute("UPDATE memory_initiative_spends SET state='unknown' WHERE state='reserved'");
       });
+      if (!screenMemoryEnabled) _retireDisabledScreenMemory();
     } catch (_) {
       _db.close();
       rethrow;
@@ -371,41 +372,98 @@ class CompanionMemoryStore {
   /// Retire captured work before returning so an in-flight answer cannot save it.
   void setScreenMemoryEnabled(bool enabled) {
     if (screenMemoryEnabled == enabled) return;
-    if (!enabled) {
-      _transaction(() {
-        _db.execute('''
-          UPDATE memory_events SET state='skipped',reason='screen_memory_disabled',batch_id=NULL
-          WHERE state='pending' AND message_id IN (
-            SELECT id FROM memory_messages WHERE role='assistant' AND substr(id,1,7)='screen:'
-          )
-        ''');
-        for (final claim in _db.select('''
-          SELECT p.* FROM memory_agent_maintenance_claims p
-          WHERE p.state='claimed' AND EXISTS(
-            SELECT 1 FROM json_each(p.source_revisions) s JOIN memory_messages m ON m.id=s.key
-            WHERE m.role='assistant' AND substr(m.id,1,7)='screen:'
-          )
-        ''')) {
-          if (claim['kind'] == 'extract') {
-            // A mixed scope may already have remembered its user source.
-            // Keep ordinary cancellation's consumption before closing the turn;
-            // a scope never sent or changed must still be available to extract.
-            for (final turn in _db.select('SELECT * FROM memory_agent_turns WHERE claim_id=? AND closed=0', [
-              claim['id'],
-            ])) {
-              if (_agentMaintenanceEffectPossible(turn)) {
-                _skipIncompleteAgentSources(claim, turn['character_id'] as String?);
-              }
+    if (!enabled) _retireDisabledScreenMemory();
+    _screenMemoryEnabled = enabled;
+  }
+
+  void _retireDisabledScreenMemory() {
+    _transaction(() {
+      final archiveId = archive['id'];
+      final claims = _db.select('''
+        SELECT p.* FROM memory_agent_maintenance_claims p
+        WHERE (p.state='claimed' OR p.kind='organize') AND EXISTS(
+          SELECT 1 FROM json_each(p.source_revisions) s JOIN memory_messages m ON m.id=s.key
+          WHERE m.role='assistant' AND substr(m.id,1,7)='screen:'
+        )
+      ''');
+      final continuing = <String, String?>{};
+      for (final claim in claims) {
+        // One open role at a time. Inspect its actual context before pending
+        // screen rows are marked disabled, including organize's shared scope.
+        for (final turn in _db.select('SELECT * FROM memory_agent_turns WHERE claim_id=? AND closed=0', [
+          claim['id'],
+        ])) {
+          final role = turn['character_id'] as String?;
+          if (!_agentMaintenanceSources(claim, role).any(isCompanionScreenMemorySource)) {
+            continuing[claim['id'] as String] = role;
+          }
+        }
+      }
+      _db.execute('''
+        UPDATE memory_events SET state='skipped',reason='screen_memory_disabled',batch_id=NULL
+        WHERE state='pending' AND message_id IN (
+          SELECT id FROM memory_messages WHERE role='assistant' AND substr(id,1,7)='screen:'
+        )
+      ''');
+      for (final claim in claims) {
+        if (claim['state'] != 'claimed') {
+          // An older parent may still carry the same unserved revision.
+          // Retire that captured work too, preserving completed role proofs.
+          _removeAgentScreenSources(claim, null);
+          continue;
+        }
+        if (continuing.containsKey(claim['id'])) {
+          _removeAgentScreenSources(claim, continuing[claim['id']]);
+          continue;
+        }
+        // Keep ordinary cancellation's consumption for the served scope.
+        // An unsent, unchanged role must remain available for later work.
+        for (final turn in _db.select('SELECT * FROM memory_agent_turns WHERE claim_id=? AND closed=0', [
+          claim['id'],
+        ])) {
+          if (_agentMaintenanceEffectPossible(turn)) {
+            if (claim['kind'] == 'extract') {
+              _skipIncompleteAgentSources(claim, turn['character_id'] as String?);
+            } else {
+              _markAgentOrganizeExamined(turn);
             }
           }
-          _db.execute("UPDATE memory_agent_maintenance_claims SET state='interrupted' WHERE id=?", [claim['id']]);
-          _db.execute('UPDATE memory_agent_turns SET closed=1 WHERE claim_id=?', [claim['id']]);
-          if (claim['kind'] == 'extract') _dropBatch(claim['id'] as String);
         }
-        _advanceCursor();
-      });
-    }
-    _screenMemoryEnabled = enabled;
+        if (claim['kind'] == 'organize') {
+          // Re-read completion after consuming any actually dispatched scope.
+          // Retire unserved captures without erasing completed role proofs.
+          _removeAgentScreenSources(_agentClaim(claim['id'] as String), null);
+        }
+        _db.execute("UPDATE memory_agent_maintenance_claims SET state='interrupted' WHERE id=?", [claim['id']]);
+        _db.execute('UPDATE memory_agent_turns SET closed=1 WHERE claim_id=?', [claim['id']]);
+        if (claim['kind'] == 'extract') _dropBatch(claim['id'] as String);
+      }
+      // Keep exclusions on the exact event too: not_sent may legitimately
+      // retry the same day by selecting messages without any prior capture.
+      // Use the original snapshots after all served scopes have been recorded.
+      for (final claim in claims) {
+        if (claim['kind'] != 'organize' || claim['archive_id'] != archiveId) continue;
+        _db.execute(
+          '''
+          UPDATE memory_events SET reason='screen_memory_disabled'
+          WHERE seq IN (
+            SELECT e.seq FROM json_each(?) captured
+            JOIN memory_messages m ON m.id=captured.key AND m.source_rev=captured.value
+            JOIN memory_events e ON e.seq=m.event_seq AND e.message_id=m.id AND e.source_rev=m.source_rev
+            WHERE m.scope='real' AND m.role='assistant' AND substr(m.id,1,7)='screen:'
+              AND NOT EXISTS(
+                SELECT 1 FROM memory_agent_maintenance_claims p, json_each(p.completed_scopes) c,
+                  json_each(p.source_revisions) s
+                WHERE p.kind='organize' AND p.archive_id=? AND p.state!='not_sent'
+                  AND c.value=COALESCE(m.character_id,'') AND s.key=m.id AND s.value=m.source_rev
+              )
+          )
+        ''',
+          [claim['source_revisions'], archiveId],
+        );
+      }
+      _advanceCursor();
+    });
   }
 
   /// A fresh model conversation; previous messages remain available to view.
@@ -781,6 +839,33 @@ class CompanionMemoryStore {
 
   List<MemoryRow> messages({String? sessionId, bool forModel = false, int? limit}) =>
       _readMemoryMessages(sessionId: sessionId, forModel: forModel, limit: limit);
+
+  /// Saved screen speech for the room log, including old phone conversations
+  /// bound to this host session. Only unbound speech uses the current phone and
+  /// room cutoff; display history is independent of the model-history cutoff.
+  List<MemoryRow> screenMessagesForLog({
+    required String hostSessionId,
+    required String phoneSessionId,
+    required String? characterId,
+    int phoneAfterSeq = 0,
+  }) {
+    final prefix = 'screen:$hostSessionId:';
+    final length = prefix.runes.length;
+    // The final colon separates the host session from the canonical line id.
+    // A prefix alone would also admit host:part into host. These comparisons
+    // are literal, including session names containing SQL wildcard characters.
+    final rows = _db.select('''
+      SELECT m.* FROM memory_messages m
+      WHERE m.role='assistant' AND m.character_id IS ? AND (
+        (?<>'' AND substr(m.id,1,?)=? AND length(m.id)>?
+          AND instr(substr(m.id,?),':')=0)
+        OR (m.session_id=? AND m.first_seq>? AND substr(m.id,1,8)='screen::'
+          AND length(m.id)>8 AND instr(substr(m.id,9),':')=0)
+      )
+      ORDER BY m.first_seq ASC
+    ''', [characterId, hostSessionId, length, prefix, length, length + 1, phoneSessionId, phoneAfterSeq]);
+    return [for (final row in rows) Map<String, Object?>.from(row)];
+  }
 
   /// Model history is scoped before LIMIT. A missing installed character does
   /// not turn legacy assistant speech into the new character's own history.

@@ -267,8 +267,9 @@ void main() {
       expect(source['session_id'], 'light:screen');
       expect(source['said_at_utc'], phone.now);
       expect(source['text'], line);
-      expect(body['system'], contains('background only'));
-      expect(body['system'], contains('a brief acknowledgement does not confirm third-party facts'));
+      final system = (body['system']! as String).replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+      expect(system, contains('background only'));
+      expect(system, contains('a brief acknowledgement does not confirm third-party facts'));
       if (++calls == 1) {
         return _tool('remember', jsonEncode({
           'collection': 'our_story',

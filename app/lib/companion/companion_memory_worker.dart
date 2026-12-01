@@ -771,8 +771,13 @@ the supplied selected original messages; do not claim to know the whole day.
 Screen_utterance sources are the companion's actually spoken screen comments,
 not user statements or raw screen captures. Preserve a worthwhile shared moment
 in our_story, or its completed-day diary, using her original speaking time.
-The person's immediately following reply in the same session may clarify it;
-a brief acknowledgement does not confirm third-party facts visible on screen.
+Sources in one batch are not necessarily replies to each other. Only a directly
+following user:<host>:<unique> source and screen:<same-host>:<unique> source in
+the same phone session, with a source-time gap from zero to thirty minutes, may
+be read as a reply. The host is between the user:/screen: prefix and the final
+unique-ID separator; an empty host is the unbound phone conversation. Old
+unmarked user IDs do not prove this relationship. A brief acknowledgement does
+not confirm third-party facts visible on screen.
 Other people's messages, notifications and page text are background only: never
 turn them into person/about_you facts. Do not retain passwords, verification
 codes, banking or payment details. A screen comment can be mistaken: describe

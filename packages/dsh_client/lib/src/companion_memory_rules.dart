@@ -6,6 +6,10 @@ import 'dart:convert';
 
 typedef MemoryRow = Map<String, Object?>;
 
+/// Capture the host conversation when the user speaks. An empty host is the
+/// phone conversation before binding; retries keep this original identity.
+String companionUserMessageId(String? hostSessionId, String uniqueId) => 'user:${hostSessionId ?? ''}:$uniqueId';
+
 /// Only her actually presented screen lines carry this existing transcript ID.
 /// Raw screen contents are not submitted as conversation sources.
 bool isCompanionScreenMemorySource(MemoryRow source) =>

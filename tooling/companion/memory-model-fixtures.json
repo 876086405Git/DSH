@@ -52,11 +52,11 @@
     },
     {
       "path": "app/test/companion/companion_memory_worker_test.dart",
-      "sha256": "e297226c017911e1d37e5ba1cff58326e73aace5e272874b280c3df61d565863"
+      "sha256": "0ddaf608a495c30035402cef2bfe09ce37da6413e66ab735761361e878403448"
     },
     {
       "path": "app/test/companion/companion_page_test.dart",
-      "sha256": "50ba33e060061a45f1410b3b36c74c00e6382ffb4325e39cc331d38fce2d6633"
+      "sha256": "24af6a4c962c9a19173ddacc4db64fd18f8601dc00c928d334449dbf386a0c09"
     },
     {
       "path": "app/test/companion/companion_recall_room_test.dart",

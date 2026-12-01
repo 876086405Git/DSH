@@ -362,6 +362,8 @@ class _CompanionAgentVisit {
   CompanionKeeper? keeper;
   CompanionSnapshot? snapshot;
   Future<void> vitalsQueue = Future.value();
+  ({int epoch, HostRef host, DshClient client, String session})? screenLineScope;
+  Future<void> screenLineTail = Future.value();
   DateTime? lastSpokenAt;
   DateTime? lastClockAt;
   List<CompanionContextEvent> events = const [];
@@ -696,6 +698,7 @@ class _CompanionAgentVisit {
       retryTools = null;
     }
     final useSession = !light && noticeReply == null;
+    final sourceHostSession = screenLinePlace.host;
     stop(cancelSession: !useSession);
     run = null;
     final number = ++submission;
@@ -761,7 +764,7 @@ class _CompanionAgentVisit {
       final source = retrySource = reuse
           ? previous
           : owner.store.submitMessage(
-              id: companionMemoryId(),
+              id: companionUserMessageId(sourceHostSession, companionMemoryId()),
               sessionId: sessionId,
               text: raw,
               saidAtUtc: sourceClock?.utcMs ?? submittedAt.toUtc().millisecondsSinceEpoch,
@@ -1060,11 +1063,14 @@ class _CompanionAgentVisit {
           key,
           memoryArchiveId: owner.store.archive['id']! as String,
           memoryControlRevision: owner.store.archive['control_revision']! as int,
+          phoneScreenAfterSeq: (owner.store.archive['next_seq']! as int) - 1,
         );
         fresh = true;
       } on DshException {
-        // A new session may already be bound; only an untouched old binding is let go.
+        // A new session may already be bound. Otherwise keep the old room and
+        // report the failed restart without claiming a new conversation.
         fresh = sessions.ofCharacter(host, key)?.sessionId != old;
+        if (!fresh) rethrow;
       }
       if (!still()) return;
     }
@@ -1135,17 +1141,34 @@ class _CompanionAgentVisit {
       final client = boundClient;
       final hostSession = place.host;
       if (!light && client != null && hostSession != null) {
-        unawaited(
-          client
-              .appendCompanionScreenLine(
+        final host = boundHost;
+        final current = captureCurrent();
+        final scope = (epoch: epoch, host: host, client: client, session: hostSession);
+        // The next host delivery waits for this one's receipt, not the UI or
+        // a user turn. A different binding never waits for the old connection.
+        if (screenLineScope != scope) {
+          screenLineScope = scope;
+          screenLineTail = Future.value();
+        }
+        screenLineTail = screenLineTail
+            .then((_) async {
+              if (!current() ||
+                  light ||
+                  boundHost != host ||
+                  !identical(boundClient, client) ||
+                  screenLinePlace.host != hostSession) {
+                return;
+              }
+              await client.appendCompanionScreenLine(
                 sessionId: hostSession,
                 id: id,
                 text: said,
                 saidAtUtc: now.wallMs,
                 source: source,
-              )
-              .catchError((Object _) {}),
-        );
+              );
+            })
+            .catchError((Object _) {});
+        unawaited(screenLineTail);
       }
       owner.changed();
       queueExtraction();

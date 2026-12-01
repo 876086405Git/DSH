@@ -151,6 +151,28 @@ Map<String, Object?> assistant(int n, int step, {String? tool, String? phase}) =
   },
   'usage': {'inputTokens': n, 'outputTokens': 3},
 });
+Map<String, Object?> screen(int n, int turn, {required int committedAt, int? saidAtUtc}) => {
+  'type': 'event',
+  'event': {
+    'seq': n,
+    'time': committedAt,
+    'type': 'assistant/message',
+    'data': {
+      'turn': turn,
+      'step': 1,
+      'stream': <Object?>[],
+      'saidAtUtc': ?saidAtUtc,
+      'message': {
+        'id': 'screen:s:line-$n',
+        'role': 'assistant',
+        'source': {'kind': 'model', 'provider': 'screen-provider', 'model': 'screen-model'},
+        'content': [
+          {'type': 'text', 'text': 'screen line $n'},
+        ],
+      },
+    },
+  },
+};
 Map<String, Object?> snapshot(List<Map<String, Object?>> frames, {int cursor = 100}) => {
   'type': 'snapshot',
   'header': {'id': 's', 'version': 4, 'createdAt': 1000},
@@ -284,6 +306,65 @@ void main() {
     expect(p.a.items.whereType<AssistantChatItem>().map((a) => a.isFinalAnswer), [true, false, true, true, false]);
     p.wire(assistant(2, 2, phase: 'commentary'));
     expect(p.a.items.whereType<AssistantChatItem>().map((a) => a.isFinalAnswer), [true, false, false, true, false]);
+  });
+  test('screen flags and spoken time agree after append, resync, history and reset', () {
+    final p = Diff();
+    final spoken = DateTime.utc(2026, 12, 1, 23, 59, 58).millisecondsSinceEpoch;
+    final committed = spoken + const Duration(minutes: 2).inMilliseconds;
+    final current = screen(20, 2, committedAt: committed, saidAtUtc: spoken);
+    p.wire(current);
+    final first = p.a.items.whereType<AssistantChatItem>().single;
+    expect(first.id, 'a20');
+    expect(first.key, 'm2.1');
+    expect(first.screenLine, isTrue);
+    expect(first.time?.millisecondsSinceEpoch, spoken);
+    expect(first.model, 'screen-model');
+    p.wire(current);
+    expect(p.a.items, hasLength(1));
+
+    final ordinary = assistant(30, 1);
+    final ordinaryEvent = ordinary['event'] as Map<String, Object?>;
+    ordinaryEvent['time'] = committed + 1;
+    (ordinaryEvent['data'] as Map<String, Object?>)['turn'] = 3;
+    p.wire(ordinary);
+    final resynced = screen(35, 4, committedAt: committed + 2, saidAtUtc: spoken + 2);
+    p.wire(snapshot([current, resynced], cursor: 35), resync: true);
+    expect(p.a.items.whereType<AssistantChatItem>().map((item) => item.id), ['a20', 'a30', 'a35']);
+    expect(p.a.items.whereType<AssistantChatItem>().map((item) => item.screenLine), [true, false, true]);
+    expect(p.a.items.whereType<AssistantChatItem>().last.time?.millisecondsSinceEpoch, spoken + 2);
+
+    final olderSpoken = spoken - const Duration(hours: 1).inMilliseconds;
+    final older = screen(5, 1, committedAt: committed - 1000, saidAtUtc: olderSpoken);
+    p.history([older['event'] as Map<String, Object?>], false);
+    p.history([older['event'] as Map<String, Object?>], false);
+    final withHistory = p.a.items.whereType<AssistantChatItem>().toList();
+    expect(withHistory.map((item) => item.id), ['a5', 'a20', 'a30', 'a35']);
+    expect(withHistory.map((item) => item.screenLine), [true, true, false, true]);
+    expect(withHistory.map((item) => item.time?.millisecondsSinceEpoch), [
+      olderSpoken,
+      spoken,
+      committed + 1,
+      spoken + 2,
+    ]);
+
+    final replacement = screen(40, 5, committedAt: committed + 1000, saidAtUtc: spoken + 1000);
+    p.wire(snapshot([replacement], cursor: 40));
+    final reset = p.a.items.whereType<AssistantChatItem>().single;
+    expect(reset.id, 'a40');
+    expect(reset.key, 'm5.1');
+    expect(reset.screenLine, isTrue);
+    expect(reset.time?.millisecondsSinceEpoch, spoken + 1000);
+  });
+  test('screen time fallback and ordinary timestamps agree with independent full rebuilds', () {
+    final p = Diff();
+    p.wire(screen(1, 1, committedAt: 2001));
+    final ordinary = assistant(2, 2);
+    final data = (ordinary['event'] as Map<String, Object?>)['data'] as Map<String, Object?>;
+    data['saidAtUtc'] = 100;
+    p.wire(ordinary);
+    final items = p.a.items.whereType<AssistantChatItem>().toList();
+    expect(items.map((item) => item.screenLine), [true, false]);
+    expect(items.map((item) => item.time?.millisecondsSinceEpoch), [2001, 1002]);
   });
   test('late cross-turn result and approval precedence preserve first-seen fields', () {
     final p = Diff();

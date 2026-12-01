@@ -55,8 +55,10 @@ import 'package:dsh_client/dsh_client.dart'
         CompanionHostTasksApi,
         CompanionReminderSpec,
         CompanionMapStore,
+        DshTransportException,
         MemoryBatch,
         MemoryRow,
+        SessionSummary,
         companionMemoryExtractionPrompt,
         isMemoryResponsePreference,
         parseExtractionProposal;
@@ -130,6 +132,27 @@ class _Settings extends SettingsController {
 class _MapsFullMode extends CompanionModeSetting {
   @override
   CompanionMode? build() => CompanionMode.full;
+}
+
+/// Only the Host's allocation decision is staged. Binding, restart, preference
+/// persistence and the Page's full-mode log still use their real owners.
+class _RestartLogSessions extends SessionsController {
+  int created = 0;
+  bool failCreate = false;
+  @override
+  Future<List<SessionSummary>> build() async => const [];
+  @override
+  Future<void> refresh() async {}
+  @override
+  Future<String> createForConnection(
+    HostConnection conn, {
+    required bool Function() isCurrent,
+    bool autoApprove = true,
+  }) async {
+    if (!isCurrent()) throw StateError('retired room allocation');
+    if (failCreate) throw const DshTransportException('screen-room-create-failed');
+    return 'screen-room-${++created}';
+  }
 }
 
 class _FindConnection extends Notifier<HostConnection?> {
@@ -1452,6 +1475,149 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
       await _drained(tester, memory);
     });
+
+    for (final failedCreate in [false, true]) {
+      testWidgets(
+        'full restart keeps the phone archive and reopens the ${failedCreate ? 'original' : 'new'} room after ${failedCreate ? 'failed' : 'successful'} creation',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
+          final pack = installedStore();
+          final now = DateTime.utc(2026, 11, 21, 10).millisecondsSinceEpoch;
+          final memory = _RoomMemory2(
+            CompanionMemoryStore(sqlite3.open('${root.path}/memory.sqlite'), nowMilliseconds: () => now),
+            CompanionLocal.at(root),
+          );
+          final peer = (await tester.runAsync(NotesPeer.open))!;
+          final host = CompanionSessionPeer(peer.connection);
+          addTearDown(() async {
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 20));
+            await _drained(tester, memory);
+            memory.dispose();
+            await tester.runAsync(host.closeAll);
+            await tester.runAsync(peer.close);
+          });
+          peer.respond = (request, body) async {
+            // RPC envelope: {rpcId, payload: {args: {request: {...}}}}.
+            final args = (body?['payload'] as Map?)?['args'] as Map?;
+            final sessionId = (args?['request'] as Map?)?['sessionId'];
+            final value = switch (request.uri.path) {
+              '/api/session/projections' => {'sessionId': sessionId},
+              '/api/workspace/archiveSession' => {
+                'archivedSessionIds': [sessionId],
+              },
+              '/api/agentPresets/list' => {
+                'presets': [
+                  {'id': companionPresetId},
+                ],
+              },
+              '/api/agentPresets/select' => companionPresetId,
+              _ => null,
+            };
+            if (value == null) {
+              await NotesPeer.json(request, {
+                'error': {'code': 'gateway/not-found'},
+              }, status: 404);
+            } else {
+              await NotesPeer.json(request, {
+                'type': 'server-response',
+                'rpcId': body!['rpcId'],
+                'result': {'ok': true, 'value': value},
+              });
+            }
+          };
+          await settleMixed(tester, memory.migrateLocal());
+          final key = (await settleMixed(tester, pack.characterKey()))!;
+          final character = memory.store.ensureCompanionCharacter(sourceKey: key)['id']! as String;
+          final phone = memory.store.lightSessionId;
+          final archive = memory.store.archive['id']! as String;
+          const sourceId = 'screen::00000000-0000-0000-0000-000000000001';
+          const original = '这是原房间一起看屏时说过的话。';
+          memory.store.submitMessage(
+            id: sourceId,
+            sessionId: phone,
+            role: 'assistant',
+            text: original,
+            saidAtUtc: now,
+            offsetMinutes: 0,
+            characterId: character,
+          );
+          CompanionStageEvents? stageEvents;
+          await tester.pumpWidget(
+            _app(
+              CompanionPage(
+                storeOverride: pack,
+                stageBuilder: (_, events) {
+                  stageEvents = events;
+                  return const SizedBox.expand();
+                },
+              ),
+              connection: HostConnection(client: host, isLocal: true),
+              extra: [
+                companionModeProvider.overrideWith(_MapsFullMode.new),
+                sessionsProvider.overrideWith(_RestartLogSessions.new),
+                companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+              ],
+            ),
+          );
+          (await _stageUp(tester, () => stageEvents)).onReady();
+          await _until2(tester, () => memory.room != null);
+          final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+          final sessions = container.read(companionSessionsProvider.notifier);
+          final allocation = container.read(sessionsProvider.notifier) as _RestartLogSessions;
+          final first = await settleMixed(
+            tester,
+            sessions.ensureForCharacter(
+              key,
+              memoryArchiveId: archive,
+              memoryControlRevision: memory.store.archive['control_revision']! as int,
+            ),
+          );
+          await tester.tap(find.byIcon(AppIcons.history));
+          await _until2(tester, () => find.byType(CompanionLog).evaluate().isNotEmpty);
+          expect(
+            tester.widget<CompanionLog>(find.byType(CompanionLog)).entries.map((entry) => entry.text),
+            contains(original),
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+
+          allocation.failCreate = failedCreate;
+          await tester.tap(find.byIcon(AppIcons.more));
+          await _settle(tester);
+          await tester.ensureVisible(find.text('清空对话'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('清空对话'));
+          await _settle(tester);
+          await tester.tap(find.widgetWithText(FilledButton, '清空对话'));
+          if (failedCreate) {
+            final error = L10n.of(tester.element(find.byType(CompanionPage))).companionSendFailed;
+            await _until2(tester, () => find.text(error).evaluate().isNotEmpty);
+          } else {
+            await _until2(tester, () => sessions.ofCharacter(HostRef.local, key)?.sessionId != first.sessionId);
+          }
+          await _settle(tester);
+          final fresh = sessions.ofCharacter(HostRef.local, key)!;
+          expect(fresh.sessionId, failedCreate ? first.sessionId : 'screen-room-2');
+          expect(fresh.phoneScreenAfterSeq, failedCreate ? 0 : greaterThanOrEqualTo(1));
+          expect(memory.store.lightSessionId, phone);
+          expect(memory.store.archive['id'], archive);
+          expect(memory.store.messages().singleWhere((row) => row['id'] == sourceId)['text'], original);
+
+          // A new Page read, after the public restart action; no phone rows were
+          // removed and the canonical screen:: ID was not rewritten for the Host.
+          await tester.tap(find.byIcon(AppIcons.history));
+          await _until2(tester, () => find.byType(CompanionLog).evaluate().isNotEmpty);
+          final log = tester.widget<CompanionLog>(find.byType(CompanionLog));
+          expect(log.sessionId, fresh.sessionId);
+          expect(log.entries.map((entry) => entry.text), failedCreate ? contains(original) : isNot(contains(original)));
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+          // The real HttpClient keeps its idle connection on a 15-second fake-clock timer.
+          await tester.pump(const Duration(seconds: 16));
+        },
+      );
+    }
 
     group('light mode', () {
       Future<List<(String, Map<String, Object?>)>> openLight(

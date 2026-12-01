@@ -241,6 +241,61 @@ void main() {
     expect((saved['character:"local:local":"import:one"'] as Map)['id'], 'fresh-role');
   });
 
+  test('a restarted room keeps its phone screen cutoff through model changes and preference reload', () async {
+    final room = _Room();
+    await room.loaded();
+    const role = 'import:screen-room';
+    const archive = 'phone-archive';
+    const model = ModelSelection(provider: 'deepseek', model: 'deepseek-chat');
+    final first = await room.sessions.ensureForCharacter(role, memoryArchiveId: archive, memoryControlRevision: 4);
+    expect(first.phoneScreenAfterSeq, 0, reason: 'first binding still admits her unbound phone lines');
+    room.a.held['session/create'] = (_) async => const RpcOk({'sessionId': 'restarted-room'});
+    final fresh = await room.sessions.startNewForCharacter(
+      role,
+      memoryArchiveId: archive,
+      memoryControlRevision: 4,
+      phoneScreenAfterSeq: 23,
+    );
+    expect(fresh.phoneScreenAfterSeq, 23);
+    await room.sessions.rememberModel(
+      HostRef.local,
+      role,
+      fresh.sessionId,
+      model,
+    );
+    expect(room.sessions.ofCharacter(HostRef.local, role)!.phoneScreenAfterSeq, 23);
+    room.a.held['session/create'] = (_) async => const RpcOk({'sessionId': 'same-archive-replacement'});
+    room.a.held['session/modelCatalog'] = (_) async => RpcOk({'default': model.toJson()});
+    final replacement = await room.sessions.ensureForCharacter(
+      role,
+      memoryArchiveId: archive,
+      memoryControlRevision: 5,
+    );
+    expect(replacement.phoneScreenAfterSeq, 23, reason: 'a phone generation replacement is still after that restart');
+    expect(replacement.model?.toJson(), model.toJson());
+    expect(room.a.argsOf('session/modelCatalog'), hasLength(1));
+    final prefs = await SharedPreferences.getInstance();
+    final stored = jsonDecode(prefs.getString('companion_sessions')!) as Map;
+    expect((stored['character:"local:local":"import:screen-room"'] as Map)['phoneScreenAfterSeq'], 23);
+    room.container.invalidate(companionSessionsProvider);
+    await room.sessions.ready;
+    final reopened = room.sessions.ofCharacter(HostRef.local, role)!;
+    expect(reopened.sessionId, replacement.sessionId);
+    expect(reopened.phoneScreenAfterSeq, 23);
+    expect(reopened.memoryArchiveId, archive);
+    room.a.held['session/create'] = (_) async => const RpcOk({'sessionId': 'another-archive'});
+    room.a.held['session/modelCatalog'] = (_) async => RpcOk({'default': model.toJson()});
+    final other = await room.sessions.ensureForCharacter(
+      role,
+      memoryArchiveId: 'new-phone-archive',
+      memoryControlRevision: 0,
+    );
+    expect(other.phoneScreenAfterSeq, 0, reason: 'sequence numbers from another phone archive are not a cutoff here');
+    expect(other.model?.toJson(), model.toJson());
+    expect(room.a.argsOf('session/modelCatalog'), hasLength(2));
+    expect(CompanionBinding.fromJson(const {'id': 'legacy', 'full': true}).phoneScreenAfterSeq, 0);
+  });
+
   test('a queued new conversation never continues on a replacement host', () async {
     _savedA();
     final room = _Room();

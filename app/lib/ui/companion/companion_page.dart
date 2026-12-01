@@ -244,6 +244,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// What is under the open log (her input, a question of her host's), as laid out.
   double _bottomHeight = _composerRoom;
   ({(CompanionMemoryStore, int, int, String?, String) key, List<CompanionLogEntry> entries})? _savedLightLog;
+  ({
+    (CompanionMemoryStore, int, int, String?, String, String, int) key,
+    List<({String id, DateTime at, String text})> lines,
+  })? _savedScreenLines;
 
   /// What she's doing in her corner (the stage's word for it).
   String _home = 'idle';
@@ -2614,6 +2618,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _logOpen = false;
       _logFull = false;
       _savedLightLog = null;
+      _savedScreenLines = null;
     });
     _placeForLog();
   }
@@ -2717,6 +2722,34 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     ];
   }
 
+  List<({String id, DateTime at, String text})> _screenLines(String session) {
+    final store = _memoryOwner?.store;
+    if (store == null) return const [];
+    final role = _attachment.characterId;
+    final archive = store.archive;
+    final phone = store.lightSessionId;
+    final binding = ref.read(companionSessionsProvider.notifier)
+        .ofCharacter(ref.read(activeHostProvider), _characterSourceKey);
+    final afterSeq = binding != null && binding.sessionId == session && binding.memoryArchiveId == archive['id']
+        ? binding.phoneScreenAfterSeq
+        : 0;
+    final key = (store, archive['next_seq']! as int, archive['control_revision']! as int, role, session, phone, afterSeq);
+    final previous = _savedScreenLines;
+    if (previous != null && previous.key == key) return previous.lines;
+    final lines = [
+      for (final row in store.screenMessagesForLog(
+        hostSessionId: session, phoneSessionId: phone, characterId: role, phoneAfterSeq: afterSeq,
+      ))
+        (
+          id: row['id']! as String,
+          at: DateTime.fromMillisecondsSinceEpoch(row['said_at_utc']! as int, isUtc: true),
+          text: row['text']! as String,
+        ),
+    ];
+    _savedScreenLines = (key: key, lines: lines);
+    return lines;
+  }
+
   Widget _log(String name, {required double bottomInset}) {
     final id = _sessionId;
     final layout = _logFull ? CompanionLogLayout.full : CompanionLogLayout.half;
@@ -2738,6 +2771,11 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               chat.items,
               emotions: _moves.emotionLabels,
               actions: _moves.actionLabels,
+              phoneScreenLines: _screenLines(id),
+              hostScreenLineIds: {
+                for (final event in controller.events.whereType<AssistantMessageEvent>())
+                  if (event.message.id.startsWith(companionScreenLinePrefix)) event.message.id,
+              },
               artifacts: ref.watch(sessionArtifactsProvider(id)),
               olderToCome: chat.hasMoreHistory,
             ),
@@ -3746,7 +3784,12 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     if (!ok || !mounted || !_attachment.isAttached) return;
     _hush();
     _settleTimer?.cancel();
-    await _attachment.restart();
+    try {
+      await _attachment.restart();
+    } on DshException catch (error) {
+      if (mounted && _attachment.isAttached) failed(error);
+      return;
+    }
     if (!mounted || !_attachment.isAttached) return;
     setState(() {
       _running = false;

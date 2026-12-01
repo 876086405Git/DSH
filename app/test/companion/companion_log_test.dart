@@ -62,6 +62,107 @@ void main() {
     expect(log, const [CompanionLogEntry.you('你好呀')]);
   });
 
+  test('phone-only screen history survives and canonical IDs remove only its host copy', () {
+    final at = DateTime.utc(2026, 12, 1, 12);
+    final log = companionLogFromChat(
+      [
+        UserChatItem(seq: 10, time: at, text: '刚才那句呢', images: const [], files: const []),
+        AssistantChatItem(
+          id: 'a15', seq: 15, time: at.add(const Duration(minutes: 1)),
+          text: '这集很有意思。', reasoning: '', screenLine: true,
+        ),
+      ],
+      phoneScreenLines: [
+        (id: 'screen:host:old', at: at.subtract(const Duration(minutes: 1)), text: '手机上还留着这句。'),
+        (id: 'screen:host:shared', at: at.add(const Duration(minutes: 1)), text: '这集很有意思。'),
+        (id: 'screen::later', at: at.add(const Duration(minutes: 2)), text: '这集很有意思。'),
+      ],
+      // The canonical message ID is deliberately different from display ID a15.
+      hostScreenLineIds: const {'screen:host:shared'},
+    );
+    expect(log.map((entry) => entry.text), ['手机上还留着这句。', '刚才那句呢', '这集很有意思。', '这集很有意思。']);
+    expect(log.map((entry) => entry.screen), [true, false, true, true]);
+    expect(log.map((entry) => entry.messageId), [null, null, 'a15', null]);
+  });
+
+  test('phone screen lines wait for older host history and deduplicate when that page arrives', () {
+    final at = DateTime.utc(2026, 12, 1, 12);
+    final later = UserChatItem(seq: 20, time: at, text: '后来呢', images: const [], files: const []);
+    final phone = [(id: 'screen:host:older', at: at.subtract(const Duration(minutes: 1)), text: '一起看过这段。')];
+    expect(
+      companionLogFromChat([later], phoneScreenLines: phone, olderToCome: true).map((entry) => entry.text),
+      ['后来呢'],
+    );
+    final earlier = UserChatItem(
+      seq: 1, time: at.subtract(const Duration(minutes: 2)), text: '开始吧', images: const [], files: const [],
+    );
+    expect(
+      companionLogFromChat([earlier, later], phoneScreenLines: phone).map((entry) => entry.text),
+      ['开始吧', '一起看过这段。', '后来呢'],
+    );
+    final host = AssistantChatItem(
+      id: 'a5', seq: 5, time: phone.single.at, text: phone.single.text, reasoning: '', screenLine: true,
+    );
+    final after = companionLogFromChat(
+      [earlier, host, later], phoneScreenLines: phone, hostScreenLineIds: const {'screen:host:older'},
+    );
+    expect(after.map((entry) => entry.text), ['开始吧', '一起看过这段。', '后来呢']);
+    expect(after[1].messageId, 'a5');
+  });
+
+  test('a late host screen timestamp keeps phone lines within the loaded history visible', () {
+    final at = DateTime.utc(2026, 12, 1, 12);
+    final log = companionLogFromChat(
+      [
+        UserChatItem(seq: 20, time: at, text: '后来这句话。', images: const [], files: const []),
+        AssistantChatItem(
+          id: 'a25', seq: 25, time: at.subtract(const Duration(minutes: 2)),
+          text: '较早说出，稍后才追加。', reasoning: '', screenLine: true,
+        ),
+      ],
+      phoneScreenLines: [
+        (id: 'screen:host:older', at: at.subtract(const Duration(minutes: 3)), text: '还在更早一页。'),
+        (id: 'screen:host:between', at: at.subtract(const Duration(minutes: 1)), text: '已在加载时间范围里。'),
+      ],
+      olderToCome: true,
+    );
+    expect(log.map((entry) => entry.text), ['已在加载时间范围里。', '后来这句话。', '较早说出，稍后才追加。']);
+    expect(log.last.messageId, 'a25', reason: 'host items retain their original event sequence');
+  });
+
+  test('phone asides wait when older history has no loaded timestamp yet', () {
+    final at = DateTime.utc(2026, 12, 1, 12);
+    const untimed = AssistantChatItem(id: 'stream', text: '还在生成。', reasoning: '');
+    final phone = [
+      (id: 'screen:host:before', at: at.subtract(const Duration(minutes: 1)), text: '更早说的。'),
+      (id: 'screen:host:after', at: at.add(const Duration(minutes: 1)), text: '稍后说的。'),
+    ];
+    for (final items in [<ChatItem>[], <ChatItem>[untimed]]) {
+      expect(companionLogFromChat(items, phoneScreenLines: phone, olderToCome: true).where((entry) => entry.screen), isEmpty);
+      expect(companionLogFromChat(items, phoneScreenLines: phone).where((entry) => entry.screen).map((entry) => entry.text),
+          ['更早说的。', '稍后说的。']);
+    }
+    final dated = UserChatItem(seq: 20, time: at, text: '加载到这里了。', images: const [], files: const []);
+    expect(companionLogFromChat([dated, untimed], phoneScreenLines: phone, olderToCome: true)
+        .where((entry) => entry.screen).map((entry) => entry.text), ['稍后说的。']);
+    expect(companionLogFromChat([dated, untimed], phoneScreenLines: phone)
+        .where((entry) => entry.screen).map((entry) => entry.text), ['更早说的。', '稍后说的。']);
+  });
+
+  test('an empty host log still shows unbound phone screen lines in original time order', () {
+    final at = DateTime.utc(2026, 12, 1, 12);
+    final log = companionLogFromChat(
+      const [],
+      phoneScreenLines: [
+        (id: 'screen::two', at: at.add(const Duration(seconds: 20)), text: '后来这句。'),
+        (id: 'screen::one', at: at, text: '最初这句。'),
+      ],
+    );
+    expect(log.map((entry) => entry.text), ['最初这句。', '后来这句。']);
+    expect(log.map((entry) => entry.at), [at, at.add(const Duration(seconds: 20))]);
+    expect(log.every((entry) => entry.screen && entry.messageId == null), isTrue);
+  });
+
   testWidgets('the log: names where the speaker changes, closed by its button', (tester) async {
     var closed = 0;
     await tester.pumpWidget(

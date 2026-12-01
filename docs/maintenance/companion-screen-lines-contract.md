@@ -8,6 +8,16 @@
 
 此接口只记已经说出的台词，不把它当作用户输入，也不执行工具。轻量模式的本地近期事件不走该接口。HTTP/SSH carrier 使用 HTTP 路由；Relay 等非 HTTP carrier 使用下面的独立请求分支。
 
+## App 的发送顺序
+
+同一个 visit 代次、主机、client 与绑定 Session 内，`rememberScreenLine` 将本次发送接在上次发送的 Future 之后。每句先完成手机记录，展示与普通用户回合不等待这条发送链。上次请求返回或失败后，才开始下一句的唯一一次发送；异常被消化，后续句仍可继续，不重试已经失败的句子。
+
+发送前重检捕获的 visit、完整模式、主机、client 与会话绑定。主机、连接、角色或模式发生现有的代次变更，或原绑定被移除、换成其他 Session 时，尚未发送的旧台词退出。不同 scope 的新句立即建立自己的发送链；旧请求完成不会改写新链。已经发出的请求仍固定指向原 Session，普通用户取消不撤回已说出的台词。
+
+这修复了同一绑定内两个成功请求因为网络上行快慢而分次落入主机日志的倒序。引擎下面的时间排序只覆盖同次排空，不能重排早已写入的历史。HTTP `appended` 会等待 flush；`queued` 只表示进入同一个 Agent 的队列。超时等未知结果或不同 scope 间不承诺全局排序：尤其 RPC 超时后，已发送的旧请求可能仍由主机处理，App 不重放、不插入旧历史。
+
+发送链仅在本进程内保留待发 Future，不设新的在线丢句容量、过期时间或持久补发。连续快速说话而主机回执长期较慢时，待发量会增长。原有 HTTP 请求期限是 8 秒；Relay 的会话建立发生在其 RPC 期限开始之前，不能将整个 Relay 调用视为 8 秒上界。切换 scope 不等待旧链。首次绑定之前 `screen::` 台词的处理是独立的绑定规则，不由这里的普通发送链推断。
+
 ## Relay 的类型化入口
 
 `companion-screen-lines-rpc.diff` 扩展锁定引擎的 `SessionPromptRequest` 判别联合，并同步 Host codec、remote-client codec、类型声明和普通命令内部的窄类型。现有普通请求可继续省略 kind；新请求必须是 `kind: "companion-screen-line"`，只带台词的 `sessionId/id/text/saidAtUtc/source`。新分支的字段不会被丢弃成普通 prompt；旧 schema 则因缺少 `requestId/mode/content` 拒绝它。
@@ -20,7 +30,7 @@
 
 ## 引擎接口
 
-输入为桥已验证的 `{id, text, saidAtUtc, source: {provider, model}}`，可附带桥使用的 `sessionId`。写入目标始终是本 Agent 的 `session`；source 是生成台词时捕获的真实模型身份，不读取追加时主会话的新选择。`saidAtUtc` 为 UTC 毫秒，原 event.time 继续表示追加时间。
+输入为桥已验证的 `{id, text, saidAtUtc, source: {provider, model}}`，可附带桥使用的 `sessionId`。写入目标始终是本 Agent 的 `session`；普通台词的 source 是生成时捕获的真实模型身份，不读取追加时主会话的新选择。首次绑定导入的旧手机台词没有保存模型来源，沿用 auxiliary 手机文本的 `provider: 'unknown', model: 'unknown'` 缺失标记。`saidAtUtc` 为 UTC 毫秒，原 event.time 继续表示追加时间。
 
 返回 `Promise<{ok: true, status}>`：
 
@@ -48,12 +58,30 @@
 1. `turn/start`，同时推进 running phase.turn 或 maintenance / companion-task phase.lastTurn。
 2. `step/start`，step 为 1。
 3. 如果 surface 为空，以标准 `createSystemMessage('')` 写入空 system head；现有 SystemPromptProjection 在第一次实际请求时替换它。
-4. `assistant/message`，保留稳定 `screen:` id、`stream: []`、真实 model source、`saidAtUtc`，并使用 `surfaceOp: 'append'`。
+4. `assistant/message`，保留稳定 `screen:` id、`stream: []`、原 model source（或旧手机文本的 unknown 标记）、`saidAtUtc`，并使用 `surfaceOp: 'append'`。
 5. `step/end` 与 `turn/end`。正常结束为 completed；写入失败使用现有 error 结束结构，已成功打开的边界按 try/finally 尝试闭合，异常仅结束屏幕支路。
 
 这些是正式日志回合，因此 turn outline 会出现空 prompt 的 assistant 回应，sessionStats 的 turn/step 数也会增加；它们不产生额外模型调用或虚构 token/usage 回执。已有 compaction 和 JSONL 恢复使用同一条普通历史。
 
 排空钩子位于普通 turn/start 前、普通 turn/end 成功后、kick finally 转 idle 前、runMaintenance finally 转 idle 前，以及固定 Companion task 的 turn/start 前和外层 finally 转 idle 前。固定任务的外层钩子覆盖它在内部 turn/end 后仍 await flush 的窗口；kick 的最终钩子覆盖普通 turn/end 到 idle 的微任务窗口。
+
+## 首次绑定与手机旧记录
+
+首次完整模式绑定前，App 以这一条真实用户来源的手机会话、角色、序号和说话时间取快照，只选它前面连续的 `screen::UUID` assistant 段；普通用户/assistant 或已绑定台词都会结束这个段。取原说话时间不晚于用户、相距至多 30 分钟的最近 8 句，按原时间和序号排列。已有绑定、重试及删除后替换主机会话不导入；此前一次真实输入已形成边界，后续输入不会补发那次旧段。
+
+绑定完成后，先由第一条真实请求自己的 `beforeDeliver` 准备手机记忆；空卡片选择同样需要在干净 Session 上绑定。准备成功后，这一批台词保留原 id 和时间逐句追加，再放行同一个 requestId 的用户消息。若先追加屏幕回合，真实 `preparePhone` 会以 `memory-context-stale` 拒绝，导致用户请求被移到没有这些台词的新会话。旧 Host 不提供 prompt-context 时仍走原来的兼容路径，不另设能力门槛。
+
+桥接受属于目标 Session 的 `screen:<Session>:UUID` 或尚未绑定的 `screen::UUID`，仍沿用同一权限、preset、幂等与 Agent 回合边界。批次挂在当前绑定的发送尾部，每次发送前检查原运行和绑定；取消或换绑定停止剩余批次，追加抛错则静默结束批次，不重试。只等待这一份首次绑定快照，不让普通用户回合等待一般看屏发送链。
+
+完整模式小屋记录从主机读消息，并以手机旧行补齐主机已取回事件里没有的台词。主机侧去重键来自 `AssistantMessageEvent.message.id`，不是 `AssistantChatItem` 的 `a<seq>` 展示键；相同文本、不同台词 id 仍是不同记录。手机已绑定行按原主机会话精确筛选（以 id 最后一个冒号分开会话与唯一值），未绑定行只取当前手机会话。SQLite 仅查询这些需要显示的看屏行，不读取整个档案再在 Dart 过滤，也不套用模型历史的截止点。
+
+尚未取回的旧页等待其周围历史，再按原说话时间展示；若仍有旧页但已加载内容没有任何 user/assistant 时间，先不补显手机行。全部历史已取回时，即使 Host 为空也照常显示。这些补齐只影响显示，不把旧手机行批量补写到任意新主机会话。
+
+「重新开始」保留手机档案和台词的规范 id，同时在新房间绑定中保存当前档案的手机来源截止序号。新房间的未绑定补显只读该界限之后的 `screen::` 行；首次绑定默认没有界限，明确带主机会话 id 的台词继续按自己的 Session 匹配。截止点随绑定持久保存、更新模型时保留，更换手机档案时不继承旧档案的序号。
+
+若重开在新绑定产生前失败，保留原绑定并显示既有错误提示，不先遗忘绑定再把界面当作新房间；已经创建并保存新绑定的部分成功路径仍使用该绑定及其截止点。
+
+记忆抽取的可选前句补充也保留来源边界。新用户来源 id 为 `user:<当时主机会话或空>:<唯一值>`，重试保持原 id。只有同一手机会话、同一角色的紧邻前句，且双方 id 中的主机会话相同、原说话时间差在 0 至 30 分钟内，才补作回复背景；旧未标记用户 id 不猜测所属主机会话。已在待抽取队列里的台词仍是独立来源，不能仅因同批就当成用户正在回复它。
 
 ## 补丁与双平台登记
 
@@ -73,6 +101,10 @@ python3 -I runtime/lib/rtbuild.py patch-dsh --prefix <ohos-prefix> --dsh-version
 
 用例应通过真实 Session、AgentLoop 与发布版 JSONL 检查首次空 head、原 id/时间/source、连续两轮时第二个真实请求包含台词、维护期间 followup、冷读与新 Agent 去重、disposed 丢 pending、输入准备和恢复失败后仍能冷恢复真实 claim。独立实证还覆盖普通回合最终微任务窗口、固定 task 的最终 flush 窗口，以及实际 BasicCompactionEngine 读取这些普通消息。
 
+首次绑定的集成另走真实 HTTP prompt-context 路由与 `preparePhone`：旧的先追加顺序得到 409，正确顺序准备后追加，再以原 rpcId 提交实际 user。空卡与非空卡都断言同一 Session 的首次 provider 请求包含台词和原用户内容；屏幕回合的 `turn/end` 不得提前消耗该用户的手机记忆 lease。
+
 RPC 用例还运行真实 Host/remote-client codecs、Gateway、SessionController 与 Peer，覆盖 owner/非 owner/缺 invocation、完整 preset、普通 queue/steer 来源不变、同一 Agent 幂等/排队和 resolve 期间 Peer 结束。普通 command admission 是显式 spy，屏幕写入仍由真实 Agent/JSONL 完成。`packages/dsh_remote/test/remote_client_test.dart` 的 screen 用例验证实际 Dart tunnel carrier 发出的精确信封与旧 codec 错误不 fallback；该测试中的远端是 fake Host，不是外部插件实测。
+
+`app/test/companion/companion_agent_visit_test.dart` 的发送回归通过公开 Agent、实际本机 SQLite、持久绑定 provider 与真实 HTTP socket，控制 host 回执延迟和失败：检查手机记录先完成、失败后依次发送、切换主机时新链独立、旧完成不能提前释放新链，以及原绑定移除后待发台词丢弃。HTTP host 回执是夹具，不代替实际桥或设备；运行该文件需要 Flutter 环境。
 
 桌面 Node 的验证不能代替 Android / OHOS 真机运行，也不代表 ArkTS、OHOS 全量门禁或 Flutter 测试已经运行。
