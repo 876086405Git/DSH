@@ -322,11 +322,13 @@ class PictureLook {
 
 /// Decodes [path] (small) to check it reads and to take its edge colour; null if it doesn't.
 Future<PictureLook?> _look(String path) async {
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
   ui.Codec? codec;
   ui.Image? image;
   try {
-    final buffer = await ui.ImmutableBuffer.fromFilePath(path);
-    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    buffer = await ui.ImmutableBuffer.fromFilePath(path);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
     final width = descriptor.width;
     final height = descriptor.height;
     if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return null;
@@ -345,6 +347,8 @@ Future<PictureLook?> _look(String path) async {
   } finally {
     image?.dispose();
     codec?.dispose();
+    descriptor?.dispose();
+    buffer?.dispose();
   }
 }
 
