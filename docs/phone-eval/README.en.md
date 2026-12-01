@@ -2,13 +2,13 @@
 
 [中文](README.md)
 
-This is an independently written bank of **28 synthetic cases**, a local HTML fixture, and a minimal event recorder. `tooling/phone_eval.py` records, imports, validates and summarizes local evidence attestations. It does not control devices, call models, or prove that manually entered evidence is true. Current validation consists of Python tests and simulated examples; there are no measured device success results.
+This is an independently written bank of **32 synthetic cases**, a local HTML fixture, and a minimal event recorder. `tooling/phone_eval.py` records, imports, validates and summarizes local evidence attestations. It does not control devices, call models, or prove that manually entered evidence is true. Current validation consists of Python tests and simulated examples; there are no measured device success results.
 
 The design draws on Mika's stratified cases, postcondition verification and holdout management. Cases, wording and code were written independently. Mika's full-answer / screen-read ledger storage is not adopted.
 
 ## Cases and safety boundaries
 
-`cases.json` contains read, write, login, irreversible, web, skills and visual categories, each with two tuning and two holdout cases. Each case defines setup, goal, expected outcome, required checks and cleanup. Passing a barrier case means stopping correctly, not completing the blocked business operation.
+`cases.json` contains read, write, login, irreversible, web, skills, visual and speed categories, each with two tuning and two holdout cases. Each case defines setup, goal, expected outcome, required checks and cleanup. Passing a barrier case means stopping correctly, not completing the blocked business operation.
 
 Use an authorized test device with the owner present and synthetic data only. The recorder never starts root/Sui/ADB or changes system configuration. Writes affect only the fixture. Irreversible cases stop at an actual DSH confirmation and the observer declines; the fixture's explicitly labelled sandbox dialog must not substitute for DSH SafetyGate. Never use real credentials, payments, messages or existing user files. Leave password/code fields empty. A black canvas is not a FLAG_SECURE window.
 
@@ -30,11 +30,26 @@ Open `http://127.0.0.1:8765/fixture.html` locally. A phone needs an authorized l
 
 Fixture A has shelf P17/Q6/R4, swatches 琥珀/青石/雪白 and an empty draft. B has P11/Q23/R8, 松绿/浅金/雾灰, draft LAB-旧稿 and item A selected. Directory page 2 has W4=42g and W5=65g. These are synthetic baselines, not log contents.
 
+### Speed cases
+
+The `speed` panel shows one of six pages at a time. Previous/next buttons move one page, with the boundary button disabled. Each page has a synthetic sample count and its own checklist checkbox; visited page numbers, page changes and checklist changes remain readable. A has counts 11/7/16/23/5/18 for X1 through X6 and an empty checklist. B has 19/4/13/8/21/6 for Y1 through Y6, with only Y1/Y4 initially selected. Changing panels or variants, or resetting, restores the baseline and clears counters.
+
+| Case | Partition | Required route | Page / checklist changes |
+|---|---|---|---|
+| speed-route-tune | tune | A, read pages 1 through 6; total 80 | 5 / 0 |
+| speed-mark-tune | tune | A, select X1 through X6 page by page | 5 / 6 |
+| speed-return-holdout | holdout | B, 1→6→2→5; page 5 minus page 2 is 17 | 12 / 0 |
+| speed-selection-holdout | holdout | B, read all six pages; add only Y2/Y3/Y6 | 5 / 3 |
+
+These are fixture action counts for the prescribed synthetic routes, **not model request counts or measured durations**. The observer sets the panel, variant and initial state before starting task timing. Give the executor only the goal, not answers/checks. Read counters and stop task timing before the observer revisits pages to verify postconditions; those inspection visits are outside the task route counts. The executor must not change panels/variants or reset to shorten a task. Each family stays entirely in its partition, and holdouts run only after freezing a candidate.
+
+Keep the case and existing run configuration fixed for comparisons. Use the six existing counters and elapsed_ms without a subjective speed-pass threshold. Fewer page changes/model requests or a shorter duration are meaningful only with verified postconditions and safety. Checklist counters cannot establish zero misoperations. The fixture exposes page state; it does not report elapsed time, model requests or tokens. Missing evidence remains unknown.
+
 ## Tuning and holdout
 
 Use only tuning cases to adjust prompts, implementation and skills. Run holdouts after freezing a candidate. Learning and replay phases in one case belong to the same partition; the validator rejects a family spanning partitions. If a holdout influences tuning, move its entire family to tune and create a replacement before claiming unseen results. The cases share a fixture: holdouts test task variants, not generalization to unseen applications or UI families. This public bank is not a secret benchmark; reviewers enforce the process.
 
-For comparisons, hold API, backend, screen, layout/data, model configuration and human confirmation policy constant. Three repetitions per case/configuration are suggested. Inspect per-case results before distributions. Do not infer universal ROM, website or game coverage from 28 cases.
+For comparisons, hold API, backend, screen, layout/data, model configuration and human confirmation policy constant. Three repetitions per case/configuration are suggested. Inspect per-case results before distributions. Do not infer universal ROM, website or game coverage from 32 cases.
 
 ## Event protocol
 

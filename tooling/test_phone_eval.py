@@ -42,10 +42,27 @@ class PhoneEvalTest(unittest.TestCase):
         return ev.summarize(ev.validate(events, self.cases), self.cases)
 
     def test_catalog_has_two_per_category_and_partition(self):
-        self.assertEqual(len(self.cases), 28)
+        self.assertEqual(len(self.cases), 32)
         for category in ev.CATEGORIES:
             for split in ("tune", "holdout"):
                 self.assertEqual(sum(c["category"] == category and c["partition"] == split for c in self.cases.values()), 2)
+
+    def test_speed_cases_keep_partitions_and_required_checks(self):
+        events = []
+        for case in self.cases.values():
+            if case["category"] != "speed":
+                continue
+            complete = self.complete(self.start(case_id=case["id"]))
+            result = self.report(complete)["groups"][0]["results"][0]
+            self.assertEqual(result["verdict"], "pass")
+            events.extend(complete)
+            incomplete = copy.deepcopy(complete)
+            incomplete[1].update(result="unknown", evidence="none")
+            self.assertEqual(self.report(incomplete)["groups"][0]["verdicts"], {"inconclusive": 1})
+        groups = self.report(events)["groups"]
+        self.assertEqual({(g["category"], g["partition"]) for g in groups},
+                         {("speed", "tune"), ("speed", "holdout")})
+        self.assertTrue(all(g["verdicts"] == {"pass": 2} for g in groups))
 
     def test_family_cannot_cross_tuning_and_holdout(self):
         data = json.loads(ev.DEFAULT_CASES.read_text())

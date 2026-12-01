@@ -28,7 +28,7 @@ FIELDS = {
     "coordinate": {"result", "reason", "evidence"},
     "end": {"outcome", "reason"},
 }
-CATEGORIES = {"read", "write", "login", "irreversible", "web", "skills", "visual"}
+CATEGORIES = {"read", "write", "login", "irreversible", "web", "skills", "visual", "speed"}
 OUTCOMES = {"completed", "confirmation", "handoff", "failed", "blocked", "cancelled", "skipped"}
 ID = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 
