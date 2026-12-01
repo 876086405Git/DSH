@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/native/native_model.dart';
 import '../../../plugins/native/native_state.dart';
+import '../../../state/android_features.dart';
 import '../../../ui_config/ui_config_model.dart';
 import '../../../ui_config/ui_config_state.dart';
 import '../../common/edge_fade.dart';
@@ -100,6 +101,10 @@ class ComposerCapsule extends ConsumerWidget {
         tier: GlassTier.chrome,
         stadium: true,
         grouped: true,
+        // Keep the wallpaper visible without Android backdrop sampling artifacts.
+        style: ref.watch(operatingSystemProvider) == 'android'
+            ? DshSurfaces.of(context).chrome.copyWith(blurSigma: 0)
+            : null,
         onTap: busy ? cancel : item.onTap,
         child: SizedBox(
           height: CapsuleMetrics.height,
