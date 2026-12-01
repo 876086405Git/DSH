@@ -482,6 +482,14 @@ jobs:
       # minute, and the JVM tests read none of it.
       - working-directory: app/android
         run: gradle --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
+      - name: Simulated phone counters
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-device-benchmark
+          path: app/build/reports/phone-benchmark/current.tsv
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Two minutes that need kotlinc and a JVM but nothing of Flutter or Gradle: on a runner of
   # its own they come off the Android job, the longest one left.

@@ -1,0 +1,14 @@
+# phone-device-benchmark-v1
+# Synthetic device; real PhoneCore, SafetyGate, ScreenFormat, ScreenDigest. UTF-16 output characters.
+# Delays are fixture inputs, not device measurements. No wall-clock timings.
+scenario	model_calls	screen_reads	wait_ms	output_chars	user_wait_ms	elapsed_ms	confirmations
+cold-start-popup	3	7	1960	623	0	2655	1
+continuous-feed	2	4	3000	401	0	3440	0
+duplicate-buttons	2	4	380	393	0	820	1
+form-submit	4	10	1140	738	0	2050	2
+keyboard-obscures	4	8	1140	776	0	2040	1
+mid-task-confirmation	3	7	760	481	700	2135	2
+paged-list	4	10	1140	829	0	2050	0
+search-results	3	7	760	620	0	1435	2
+slow-navigation	3	9	1980	509	0	2945	1
+toggle-setting	2	4	1500	322	0	1940	1
