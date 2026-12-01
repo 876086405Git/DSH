@@ -342,6 +342,39 @@ void main() {
     expect(media.frameChanges, 0);
   });
 
+  for (final disposeOnDecode in [false, true]) {
+    testWidgets('dispose releases the prefetched GIF image (during decode: $disposeOnDecode)', (tester) async {
+      final media = await _open(tester, [200, 100]);
+      ui.Image? prefetched;
+      final previous = ui.Image.onCreate;
+      ui.Image.onCreate = (image) {
+        previous?.call(image);
+        if (prefetched != null || image.width != 1 || image.height != 1) return;
+        prefetched = image;
+        // The codec has made the handle but has not completed getNextFrame yet.
+        if (disposeOnDecode) media.dispose();
+      };
+      try {
+        media.play();
+        for (var i = 0; i < 100 && prefetched == null; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
+          await tester.pump();
+        }
+        final image = prefetched;
+        expect(image, isNotNull, reason: 'The real codec must produce the second frame.');
+        expect(media.frameChanges, 0, reason: 'The first frame still owns its two-second hold.');
+        if (!disposeOnDecode) media.dispose();
+        await tester.pump();
+        expect(image!.debugDisposed, isTrue);
+        expect(media.completions, 0);
+      } finally {
+        ui.Image.onCreate = previous;
+        final image = prefetched;
+        if (image != null && !image.debugDisposed) image.dispose();
+      }
+    });
+  }
+
   testWidgets('dispose during a middle frame cancels completion', (tester) async {
     final media = await _open(tester, [10, 100, 200]);
     media.play();
