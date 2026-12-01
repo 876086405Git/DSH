@@ -1,14 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dsh_app/companion/companion_pack.dart';
+import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/pets/pet_library.dart';
+import 'package:dsh_app/ui/workshop/workshop_text.dart';
 import 'package:dsh_app/workshop/workshop_client.dart';
 import 'package:dsh_app/workshop/workshop_models.dart';
 import 'package:dsh_app/workshop/workshop_receipt.dart';
 import 'package:dsh_app/workshop/workshop_repository.dart';
+import 'package:flutter/services.dart' show StandardMessageCodec, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../update/support.dart' show fileRoute;
 import 'support.dart';
 
 class _ObservedPackages extends LocalWorkshopPackages {
@@ -71,6 +76,70 @@ void main() {
   File companionReceiptFile() => File('${companion.pack.path}/$workshopReceiptName');
   WorkshopReceipt receipt(String kind, String id) => WorkshopReceipt(kind: kind, id: id,
     version: '1.0.0', sha256: workshopMeta(kind: kind, id: id)['sha256'] as String, origin: workshopTestOrigin);
+
+  void bundledPack(File? zip) {
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    const manifest = 'AssetManifest.bin';
+    rootBundle.evict(manifest);
+    messenger.setMockMessageHandler('flutter/assets', (message) async {
+      final key = utf8.decode(Uint8List.sublistView(message!));
+      if (key == manifest) {
+        return const StandardMessageCodec().encodeMessage({
+          if (zip != null) companionBundledPack: [{'asset': companionBundledPack}],
+        });
+      }
+      if (key == companionBundledPack && zip != null) return ByteData.sublistView(await zip.readAsBytes());
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMessageHandler('flutter/assets', null);
+      rootBundle.evict(manifest);
+    });
+  }
+
+  WorkshopEntry offer(String kind, File archive) {
+    final bytes = archive.readAsBytesSync();
+    final entry = WorkshopEntry.fromJson(workshopEntryJson(metadata: workshopMeta(kind: kind, bytes: bytes)));
+    http.route = (_, url, headers, _) => url.path.endsWith('.json')
+      ? workshopJsonResponse(workshopCatalogJson(entries: [entry.toJson()]))
+      : fileRoute(bytes)(url, headers);
+    return entry;
+  }
+
+  for (final bundled in [false, true]) {
+    test(bundled ? 'a bundled runtime lets the first workshop companion install'
+        : 'a missing runtime stops the archive download until a full pack is imported', () async {
+      final full = workshopZip(temp, {...workshopRuntime(), ...workshopCharacter()});
+      bundledPack(bundled ? full : null);
+      final entry = offer('companion', workshopZip(temp, workshopCharacter()));
+      final archives = http.requests.where((r) => r.url.path == entry.metadata.archivePath);
+      if (!bundled) {
+        await expectLater(repository.install(entry), workshopError('workshop_runtime_missing'));
+        expect(archives, isEmpty);
+        await companion.install(full.path);
+      }
+      final result = await repository.install(entry);
+      expect(archives, hasLength(1));
+      expect((await companion.workshopReceipt())?.same(result.receipt), isTrue);
+    });
+  }
+
+  test('a pet can be downloaded without a companion runtime or bundled pack', () async {
+    bundledPack(null);
+    final entry = offer('pet', workshopZip(temp, {'pack.json': utf8.encode(jsonEncode(workshopPet())), 'idle.png': workshopPng()}));
+    final result = await repository.install(entry);
+    expect(result.localId, 'user-cat');
+  });
+
+  test('the missing runtime message names the full-pack import action in both languages', () {
+    for (final locale in AppLocale.supported) {
+      final l10n = lookupL10n(locale);
+      final message = workshopErrorLine(l10n, 'workshop_runtime_missing');
+      expect(message, contains(l10n.companionPackNoRuntime));
+      expect(message, contains(l10n.companionTitle));
+      expect(message, contains(l10n.companionSetupImport));
+    }
+  });
 
   Future<void> seed({bool trackedCompanion = true}) async {
     final pet = workshopZip(temp, {'pack.json': utf8.encode(jsonEncode(workshopPet(id: 'dog'))), 'idle.png': workshopPng()});

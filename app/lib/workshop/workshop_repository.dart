@@ -123,7 +123,13 @@ class LocalWorkshopPackages implements WorkshopPackages {
     return result;
   }
   @override
-  Future<int> copyOverhead(String kind) async => kind == 'companion' ? await companion.runtimeBytes() : 0;
+  Future<int> copyOverhead(String kind) async {
+    if (kind != 'companion') return 0;
+    final bytes = await companion.runtimeBytes();
+    // Workshop characters bring no runtime; a bundled pack can supply the first one.
+    if (bytes == 0 && !await hasBundledCompanionPack()) workshopInvalid('workshop_runtime_missing');
+    return bytes;
+  }
 
   @override
   Future<WorkshopInstalled> install(File archive, WorkshopReceipt receipt, {required bool replaceExisting}) async {
@@ -305,8 +311,8 @@ class WorkshopRepository {
     void cancelled() { if (cancel?.isCancelled ?? false) workshopInvalid('workshop_cancelled'); }
     cancelled();
     final entry = await _current(requested), meta = entry.metadata;
-    await _keepDownload(meta.sha256);
     final overhead = await packages.copyOverhead(meta.kind);
+    await _keepDownload(meta.sha256);
     // Existing bytes already consume disk; this deliberately reserves a full
     // new ZIP, a full staging tree and a little metadata/journal headroom.
     final installSpace = workshopExpandedBytes + overhead + 4 * 1024 * 1024;
