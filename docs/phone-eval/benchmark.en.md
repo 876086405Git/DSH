@@ -2,7 +2,7 @@
 
 [中文](benchmark.md) · [Evaluation workflow](README.en.md)
 
-These JVM benchmarks feed deterministic device screens, accessibility events and scripted model requests through production `PhoneCore`. The 25 scenarios cover search, forms, toggles, paging, ads, slow navigation, continuous events, duplicate labels, keyboards, denied confirmations, handoffs, collection, background routing and text fallback boundaries. This is a simulated baseline before optimization, with no real-device speed or success-rate claim.
+These JVM benchmarks feed deterministic device screens, accessibility events and scripted model requests through production `PhoneCore`. The 25 scenarios cover search, forms, toggles, paging, ads, slow navigation, continuous events, duplicate labels, keyboards, denied confirmations, handoffs, collection, background routing and text fallback boundaries. The default uses the baseline wait policy. See the [25-scenario wait comparison](wait-benchmark.en.md) for the production-waiter results. Neither establishes real-device speed or success rates.
 
 ## Running and reviewing the baseline
 
@@ -35,7 +35,7 @@ The initial baseline runs production code from `04aab0ac3010f69118dc5e4fcdb83ea3
 | `handoffs` | Calls from production `PhoneCore` to the fake handoff gate; no evidence that device takeover UI appeared |
 | `ocr_calls` | Calls to pure `LocalOcrBoundary` / `LocalOcrVisual` using synthetic recognized results; no recognizer executes |
 | `events` | Synthetic accessibility events actually delivered before the scenario ends; pending future events are excluded |
-| `wait_events` | Those events delivered during device `waitFor` intervals; excludes events during dispatch, model or user time |
+| `wait_events` | Those events delivered during device `waitFor` intervals; excludes events during capture, dispatch, model or user time |
 | `noise_events` | Those events explicitly labeled unrelated noise by the fixture; not a runtime causal classifier |
 
 The summary magic is `# phone-device-benchmark-v2`, preserving the original eight columns and appending seven. The event table magic is `# phone-device-benchmark-events-v1`, with columns `scenario`, `bucket_start_ms`, `event_type`, `events`, `wait_events`, `noise_events`. Each bucket spans 1000 virtual milliseconds from the scenario start; sorting is by scenario, bucket and type. Types are `content_changed`, `window_changed` and `text_changed`. Only nonzero delivered buckets are emitted, without a scenario coverage manifest. Missing event rows cannot be inferred as zero when comparing that table alone. The summary includes the complete scenario set, including scenarios with no events.
@@ -82,4 +82,4 @@ Text fallback supplies synthetic `LocalOcrResult` values and a declared admitted
 
 Baseline `EventClock` binds directly to Android `SystemClock`, `Looper` and `Object.wait`. Ordinary actions use its simulated 1500 ms first-event deadline, 300 ms quiet interval and 3000 ms total cap. At a deadline tie the simulator delivers events before checking the deadline; Android scheduling does not guarantee this ordering. The suite does not execute Android `EventClock`, Binder, native input readback, a recognition engine, screenshots, actual background screens or platform scheduling, and cannot establish real-device speed or error rates.
 
-The driver's wait policy is replaceable. To compare runtime wait changes, connect the new pure Kotlin predicate to this clock while preserving scenario events and postconditions. Re-running the frozen baseline adapter alone cannot measure changes to the Android driver. Batched or fast model execution likewise needs its real entry point connected; simply decreasing scripted requests is not evidence.
+The driver's wait policy is replaceable. The [runtime comparison](wait-benchmark.en.md) connects production `RuntimeWaiter` to the same clock while preserving scenario events and postconditions; the default baseline policy and resources remain unchanged. Batched or fast model execution still needs its real entry point connected; simply decreasing scripted requests is not evidence.

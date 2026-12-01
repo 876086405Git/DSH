@@ -100,9 +100,11 @@ internal data class BenchmarkRow(
 }
 
 internal object PhoneDeviceBenchmarks {
-    fun run(scenario: BenchmarkScenario): BenchmarkRow {
+    fun run(scenario: BenchmarkScenario) = run(scenario, BenchmarkWaitPolicy.BASELINE)
+
+    fun run(scenario: BenchmarkScenario, waitPolicy: BenchmarkWaitPolicy): BenchmarkRow {
         val clock = BenchmarkClock()
-        val driver = ScriptedPhoneDriver(clock, scenario.initial, scenario.transitions, screen = scenario.screen)
+        val driver = ScriptedPhoneDriver(clock, scenario.initial, scenario.transitions, waitPolicy, scenario.screen)
         val tasks = PhoneTasks(clock = { clock.now })
         var confirmations = 0
         var userWait = 0L
@@ -346,7 +348,8 @@ internal object PhoneDeviceBenchmarks {
 }
 
 fun main(args: Array<String>) {
-    require(args.isEmpty() || args.toList() == listOf("--events"))
-    val rows = PhoneDeviceBenchmarks.scenarios().map(PhoneDeviceBenchmarks::run)
-    print(if (args.isEmpty()) PhoneDeviceBenchmarks.report(rows) else PhoneDeviceBenchmarks.eventReport(rows))
+    require(args.toSet().size == args.size && args.all { it in setOf("--events", "--runtime") })
+    val policy = if ("--runtime" in args) BenchmarkWaitPolicy.RUNTIME else BenchmarkWaitPolicy.BASELINE
+    val rows = PhoneDeviceBenchmarks.scenarios().map { PhoneDeviceBenchmarks.run(it, policy) }
+    print(if ("--events" in args) PhoneDeviceBenchmarks.eventReport(rows) else PhoneDeviceBenchmarks.report(rows))
 }

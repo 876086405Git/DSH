@@ -482,6 +482,10 @@ jobs:
       # minute, and the JVM tests read none of it.
       - working-directory: app/android
         run: gradle --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
+      - name: Compare simulated phone wait policies
+        run: |
+          python3 tooling/phone_compare.py app/build/reports/phone-benchmark/current.tsv app/build/reports/phone-benchmark/runtime.tsv --format tsv --output app/build/reports/phone-benchmark/comparison.tsv
+          python3 tooling/phone_compare.py app/build/reports/phone-benchmark/events.tsv app/build/reports/phone-benchmark/runtime-events.tsv --format tsv --output app/build/reports/phone-benchmark/event-comparison.tsv
       - name: Simulated phone counters
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
