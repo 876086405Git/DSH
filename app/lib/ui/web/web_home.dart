@@ -279,6 +279,7 @@ class _WebEntryHostState extends ConsumerState<WebEntryHost> {
   StreamSubscription<IncomingShare>? _shares;
   StreamSubscription<LauncherEntry>? _entries;
   VoidCallback? _offFiles;
+  int _entryGeneration = 0;
 
   @override
   void initState() {
@@ -328,6 +329,7 @@ class _WebEntryHostState extends ConsumerState<WebEntryHost> {
   }
 
   Future<void> _onEntry(LauncherEntry entry) async {
+    final generation = ++_entryGeneration;
     if (entry is OpenChatEntry) {
       // A cold start may still be reading her saved sessions.
       await ref.read(companionSessionsProvider.notifier).ready;
@@ -352,10 +354,17 @@ class _WebEntryHostState extends ConsumerState<WebEntryHost> {
         );
       case OpenChatEntry(:final host, :final sessionId):
         if (!mounted || !await DiscardGuard.confirmLeave(context) || !mounted) return;
-        final hosts = ref.read(hostsProvider);
-        if (host.kind == HostKind.ssh && hosts.loaded && hosts.sshById(host.id) == null) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.l10n.webChatGone)));
-          return;
+        if (host.kind == HostKind.ssh) {
+          final selection = ref.read(currentSessionProvider.notifier).selectionRevision;
+          await ref.read(hostsProvider.notifier).ready;
+          if (!mounted || generation != _entryGeneration) return;
+          if (ref.read(currentSessionProvider.notifier).selectionRevision != selection) return;
+          final hosts = ref.read(hostsProvider);
+          if (hosts.sshById(host.id) == null) {
+            final problem = hosts.loaded ? context.l10n.webChatGone : context.l10n.commonFailedTryAgain;
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+            return;
+          }
         }
         Navigator.of(context, rootNavigator: true).popUntil((route) => route.isFirst);
         // The page follows the current conversation (WebHome).

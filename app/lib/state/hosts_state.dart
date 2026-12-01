@@ -95,10 +95,11 @@ final secretStoreProvider = Provider<SecretStore>((ref) => SecureSecretStore());
 // ── Saved SSH hosts ──────────────────────────────────────────────────────────
 
 class HostsState {
-  const HostsState({this.ssh = const [], this.loaded = false});
+  const HostsState({this.ssh = const [], this.loaded = false, this.readError});
 
   final List<SshHostConfig> ssh;
   final bool loaded;
+  final AsyncError<Never>? readError;
 
   SshHostConfig? sshById(String id) {
     for (final h in ssh) {
@@ -113,31 +114,47 @@ class HostsController extends Notifier<HostsState> {
   static const prefsKey = 'remote_ssh_hosts';
 
   SecretStore get _secrets => ref.read(secretStoreProvider);
-  late Future<void> _loaded;
+  Future<void>? _loadAttempt;
 
   @override
   HostsState build() {
-    _loaded = _load();
+    _loadAttempt = _load();
     return const HostsState();
   }
 
-  /// Completes once the saved list has been read (writes wait for it, so an
-  /// early save can't clobber what's on disk).
-  Future<void> get ready => _loaded;
+  /// Shares the current read. A failed read is retried on the next request.
+  Future<void> get ready => _loadAttempt ??= _load();
 
   Future<void> _load() async {
+    final owner = ref;
+    final String? raw;
+    try {
+      raw = (await SharedPreferences.getInstance()).getString(prefsKey);
+    } catch (error, stack) {
+      // An unreadable store may still contain hosts. Keep that distinct from a missing host.
+      if (owner.mounted) {
+        _loadAttempt = null;
+        state = HostsState(readError: AsyncError(error, stack));
+      }
+      return;
+    }
+
     var hosts = const <SshHostConfig>[];
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(prefsKey);
       if (raw != null) {
         final list = jsonDecode(raw);
         if (list is List) hosts = list.map(SshHostConfig.fromJson).whereType<SshHostConfig>().toList();
       }
     } catch (_) {
-      // No preferences backend (tests) or a corrupt entry: start empty.
+      // Keep the existing fallback for corrupt JSON in a readable store.
     }
-    state = HostsState(ssh: hosts, loaded: true);
+    if (owner.mounted) state = HostsState(ssh: hosts, loaded: true);
+  }
+
+  Future<bool> _waitForSnapshot() async {
+    final owner = ref;
+    await ready;
+    return owner.mounted && state.loaded;
   }
 
   Future<bool> _persist(List<SshHostConfig> hosts) async {
@@ -156,7 +173,11 @@ class HostsController extends Notifier<HostsState> {
   /// Returns the preferences write result. A false result does not undo the
   /// in-memory config or any completed secret operations.
   Future<bool> saveSsh(SshHostConfig config, {SshSecrets? secrets}) async {
-    await _loaded;
+    if (!await _waitForSnapshot()) return false;
+    return _saveLoaded(config, secrets: secrets);
+  }
+
+  Future<bool> _saveLoaded(SshHostConfig config, {SshSecrets? secrets}) async {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     if (secrets != null) await _writeSecrets(config, secrets);
     final hosts = [...state.ssh];
@@ -215,7 +236,7 @@ class HostsController extends Notifier<HostsState> {
 
   /// Removes the host and its secrets; switches back to 本机 if it was active.
   Future<void> removeSsh(String id) async {
-    await _loaded;
+    if (!await _waitForSnapshot()) return;
     await _persist([...state.ssh.where((h) => h.id != id)]);
     for (final key in [
       SshSecrets.passwordKey(id),
@@ -232,16 +253,18 @@ class HostsController extends Notifier<HostsState> {
 
   /// Trust on first use: remembers the key the person accepted.
   Future<void> pinHostKey(String id, PresentedHostKey key) async {
+    if (!await _waitForSnapshot()) return;
     final host = state.sshById(id);
     if (host == null) return;
-    await saveSsh(host.copyWith(hostKeyType: () => key.type, hostKeyFingerprint: () => key.fingerprint));
+    await _saveLoaded(host.copyWith(hostKeyType: () => key.type, hostKeyFingerprint: () => key.fingerprint));
   }
 
   /// Forgets the pinned key (after the person confirmed the machine changed).
   Future<void> resetHostKey(String id) async {
+    if (!await _waitForSnapshot()) return;
     final host = state.sshById(id);
     if (host == null) return;
-    await saveSsh(host.copyWith(hostKeyType: () => null, hostKeyFingerprint: () => null));
+    await _saveLoaded(host.copyWith(hostKeyType: () => null, hostKeyFingerprint: () => null));
   }
 }
 
