@@ -3381,6 +3381,10 @@ void main() {
           [visit.memory.store.lightSessionId, 'assistant', '第二句观察。', resident.characterId],
         );
         expect(screenLine['extraction_reason'], 'not_real_user');
+        // Her first aside: nothing said yet, and still told what isn't news.
+        final firstAside = jsonEncode(visit.requests.last['system']);
+        expect(firstAside, contains(companionScreenStaticRule));
+        expect(firstAside, isNot(contains('你最近看屏已经说过')));
         expect(visit.memory.store.tasks(), isEmpty);
         for (final body in visit.requests) {
           expect(body.containsKey('tools'), isFalse);
@@ -3526,6 +3530,11 @@ void main() {
         expect(observationIds, isNot(contains(coffeeImpression.targetId)));
         expect(ambient.presented, hasLength(2));
         expect(ambient.presented.last.text, '书里的想法可以慢慢看。');
+        // Her earlier line is older than the history cutoff seeded above: it
+        // is not hers to bring back here.
+        expect(store.archive['history_after_seq'], greaterThan(screenLine['first_seq']! as int));
+        expect(jsonEncode(observationBody['system']), isNot(contains('第二句观察')));
+        expect(jsonEncode(observationBody['system']), contains(companionScreenStaticRule));
         expect(visit.agent.running, isFalse);
         final afterLine = store.messages();
         expect(afterLine.take(screenMessages.length), screenMessages);
@@ -3603,7 +3612,29 @@ void main() {
         );
         expect(visionRequests, hasLength(1));
         final imageBody = visionRequests.single;
-        expect(jsonDecode(imageBody['input']! as String), {'screen_observation': context});
+        // Only her own screen lines go along with the picture, never the chat.
+        final screenLines = [
+          for (final row in store.modelMessages(
+            sessionId: store.lightSessionId,
+            characterId: resident.characterId,
+            limit: 40,
+          ))
+            if ((row['id']! as String).startsWith(companionScreenLinePrefix)) row['text'],
+        ];
+        expect(screenLines, ['书里的想法可以慢慢看。']);
+        List<Object?> linesIn(Map input) => [
+          for (final line in (input['your_recent_screen_lines']! as List).cast<Map>()) line['text'],
+        ];
+        final imageInput = jsonDecode(imageBody['input']! as String) as Map;
+        expect(imageInput.keys, ['screen_observation', 'your_recent_screen_lines']);
+        expect(imageInput['screen_observation'], context);
+        expect(linesIn(imageInput), screenLines);
+        expect(
+          (imageInput['your_recent_screen_lines']! as List).cast<Map>().every(
+            (line) => line['minutes_ago'] is int && (line['minutes_ago']! as int) >= 0,
+          ),
+          isTrue,
+        );
         expect(jsonEncode(imageBody), isNot(contains(privateUser)));
         expect(jsonEncode(imageBody), isNot(contains(privateAssistant)));
         expect(imageBody['kind'], 'screen');
@@ -3626,10 +3657,11 @@ void main() {
         expect(await visit.agent.classifyScreen(context: context), classification);
         expect(visit.requests, hasLength(5));
         final textMessage = (visit.requests.last['messages']! as List).single as Map;
-        expect(jsonDecode(textMessage['content']! as String), {
-          'screen_observation': context,
-          'recent_conversation': historyInput,
-        });
+        final textInput = jsonDecode(textMessage['content']! as String) as Map;
+        expect(textInput.keys, ['screen_observation', 'recent_conversation', 'your_recent_screen_lines']);
+        expect(textInput['screen_observation'], context);
+        expect(textInput['recent_conversation'], historyInput);
+        expect(linesIn(textInput), screenLines);
         expect(visionRequests, hasLength(1));
         expect(
           store.modelMessages(sessionId: store.lightSessionId, characterId: resident.characterId, limit: 6),

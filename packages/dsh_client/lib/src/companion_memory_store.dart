@@ -735,13 +735,16 @@ class CompanionMemoryStore {
 
   /// Model history is scoped before LIMIT. A missing installed character does
   /// not turn legacy assistant speech into the new character's own history.
-  List<MemoryRow> modelMessages({String? sessionId, required String? characterId, int? limit}) => _readMemoryMessages(
-    sessionId: sessionId,
-    forModel: true,
-    limit: limit,
-    filterCharacter: true,
-    characterId: characterId,
-  );
+  /// [idPrefix]: only messages whose id starts with it, also before LIMIT.
+  List<MemoryRow> modelMessages({String? sessionId, required String? characterId, int? limit, String? idPrefix}) =>
+      _readMemoryMessages(
+        sessionId: sessionId,
+        forModel: true,
+        limit: limit,
+        filterCharacter: true,
+        characterId: characterId,
+        idPrefix: idPrefix,
+      );
 
   List<MemoryRow> _readMemoryMessages({
     String? sessionId,
@@ -749,6 +752,7 @@ class CompanionMemoryStore {
     int? limit,
     bool filterCharacter = false,
     String? characterId,
+    String? idPrefix,
   }) {
     if (limit != null && limit < 1) throw ArgumentError.value(limit, 'limit');
     final where = <String>[];
@@ -756,6 +760,10 @@ class CompanionMemoryStore {
     if (sessionId != null) {
       where.add('m.session_id=?');
       values.add(sessionId);
+    }
+    if (idPrefix != null) {
+      where.add('substr(m.id,1,?)=?');
+      values.addAll([idPrefix.length, idPrefix]);
     }
     if (filterCharacter) {
       _checkMemoryCharacter(characterId);

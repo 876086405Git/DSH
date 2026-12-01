@@ -373,6 +373,9 @@ class CompanionScreenObserver {
           _enabled &&
           generation == _generation &&
           _pace.quipIsNew(reading.quip) &&
+          // What she said lately, kept on this phone: survives a restart, and
+          // counts her asides as well as her quips.
+          !agent.screenLineRepeats(reading.quip) &&
           // Every line she says, a quip too, counts toward an hourly limit the person set.
           await _permit('serious', token) &&
           await _valid(token, generation)) {

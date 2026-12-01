@@ -46,6 +46,7 @@ import 'companion_public_lookup.dart';
 import 'companion_recall_prefs.dart';
 import 'companion_reminder.dart';
 import 'companion_reply.dart';
+import 'companion_screen_pace.dart';
 import 'companion_resident_signals.dart';
 import 'companion_signals.dart';
 import 'companion_state.dart';

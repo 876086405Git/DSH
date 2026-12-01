@@ -113,7 +113,11 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         'scene只取gaming/coding/video/reading/chatting/idle/other。'
         '屏幕上有意思的事，比如游戏、视频、聊天里的梗、代码报错、购物、深夜还在刷，就在quip里主动说一句，salience给高些；'
         '像在旁边一起看的朋友，用你自己的口吻，可以吐槽、调侃、关心。实在没什么可说时quip为空。'
-        '不剧透；不重复最近说过的话。密码、验证码、银行和支付页这类敏感内容不念出来，也不写进quip。';
+        'your_recent_screen_lines是你最近看屏已经说过的话，minutes_ago是几分钟前：$companionScreenRepeatRule$companionScreenStaticRule'
+        '不剧透。密码、验证码、银行和支付页这类敏感内容不念出来，也不写进quip。';
+    // Her own screen lines go to either route; the picture route never gets
+    // the private conversation.
+    final lately = companionScreenLinesInput(companionScreenLinesLately(owner, role), now: visit.clock().wallMs);
     if (image != null) {
       if (vision == null || !vision.available || isCurrentObservation == null) return null;
       return _classifyScreenImage(
@@ -121,7 +125,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         vision: vision,
         image: image,
         system: system,
-        input: jsonEncode({'screen_observation': context}),
+        input: jsonEncode({'screen_observation': context, if (lately.isNotEmpty) 'your_recent_screen_lines': lately}),
         current: current,
         isCurrentObservation: isCurrentObservation,
       );
@@ -132,6 +136,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       'recent_conversation': [
         for (final row in history) {'role': row['role'], 'text': row['text']},
       ],
+      if (lately.isNotEmpty) 'your_recent_screen_lines': lately,
     });
     // The same model route as her screen asides: the Host in Full mode, the
     // phone's model in Light. No usable route is the only reason to skip.

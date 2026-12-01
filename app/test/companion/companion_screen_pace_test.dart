@@ -110,4 +110,35 @@ void main() {
     expect(pace.quipIsNew('这一步很稳呀'), isFalse);
     expect(pace.quipIsNew('等这一局结束再聊'), isTrue);
   });
+
+  test('a line she said lately, kept on the phone, is not said again', () {
+    final earlier = [(text: 'Star 又涨了，好厉害！', at: 0), (text: '这一轮测试还剩 18 个失败。', at: 0)];
+    expect(companionScreenLineRepeats('star又涨了 好厉害', earlier), isTrue);
+    expect(companionScreenLineRepeats('这一轮测试，还剩18个失败！', earlier), isTrue);
+    // Progress is news, however alike the words; the newest such line decides.
+    expect(companionScreenLineRepeats('这一轮测试还剩 1 个失败。', earlier), isFalse);
+    final back = [...earlier, (text: '这一轮测试还剩 1 个失败。', at: 0)];
+    expect(companionScreenLineRepeats('这一轮测试还剩 18 个失败。', back), isFalse);
+    expect(companionScreenLineRepeats('这一轮测试，还剩1个失败！', back), isTrue);
+    expect(companionScreenLineRepeats('CPU 占用 18%', [(text: 'CPU 占用 1.8%', at: 0)]), isFalse);
+    expect(companionScreenLineRepeats('CPU占用1.8%！', [(text: 'CPU 占用 1.8%', at: 0)]), isTrue);
+    expect(companionScreenLineRepeats('室外 18°C', [(text: '室外 -18°C', at: 0)]), isFalse);
+    expect(companionScreenLineRepeats('室外-18°C！', [(text: '室外 -18°C', at: 0)]), isTrue);
+    // The same thing in other words is left to her model, which is shown these.
+    expect(companionScreenLineRepeats('Star 又涨了呀', earlier), isFalse);
+    expect(companionScreenLineRepeats('这关的 Boss 好难打', earlier), isFalse);
+    expect(companionScreenLineRepeats('！！', earlier), isFalse);
+    expect(companionScreenLineRepeats('Star 又涨了，好厉害！', const []), isFalse);
+  });
+
+  test('her screen lines go to her model with how many minutes ago', () {
+    const now = 10 * 60 * 60 * 1000;
+    final lines = [(text: '第一句。', at: now - 25 * 60 * 1000 - 5), (text: '第二句。', at: now + 3000)];
+    expect(companionScreenLinesInput(lines, now: now), [
+      {'text': '第一句。', 'minutes_ago': 25},
+      {'text': '第二句。', 'minutes_ago': 0},
+    ]);
+    expect(companionScreenLinesSaid(lines, now: now), '「第一句。」（25 分钟前）「第二句。」（0 分钟前）');
+    expect(companionScreenLinesSaid(const [], now: now), isEmpty);
+  });
 }

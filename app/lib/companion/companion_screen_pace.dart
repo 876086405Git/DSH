@@ -63,17 +63,13 @@ class CompanionScreenPace {
     _seriousAt = now;
   }
 
-  bool quipIsNew(String text) {
-    final value = _normalize(text);
-    if (value.isEmpty) return false;
-    return !_recentQuips.any((old) => _similar(old, value));
-  }
+  bool quipIsNew(String text) => _normalize(text).isNotEmpty && !_repeats(text, _recentQuips);
 
   /// Only an actual visible presentation creates an unanswered opportunity.
   void shown(int now, CompanionScreenReading reading, {required bool quip}) {
     _unanswered++;
     if (quip) {
-      _recentQuips.add(_normalize(reading.quip));
+      _recentQuips.add(reading.quip);
       if (_recentQuips.length > 12) _recentQuips.removeAt(0);
     }
   }
@@ -81,7 +77,14 @@ class CompanionScreenPace {
   static String _normalize(String text) =>
       text.toLowerCase().replaceAll(RegExp(r'[\s，。！？、；：,.!?;:“”「」『』（）()【】\[\]—…]+'), '');
 
-  static bool _similar(String left, String right) {
+  static final _number = RegExp(r'[-−]?[0-9]+(?:[.,:][0-9]+)*');
+
+  /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
+  static String _words(String text) => _normalize(text.replaceAll(_number, '#'));
+
+  static String _numbers(String text) => _number.allMatches(text).map((match) => match[0]).join(' ');
+
+  static bool _alike(String left, String right) {
     if (left == right) return true;
     Set<String> pairs(String text) {
       final chars = text.runes.toList();
@@ -93,7 +96,38 @@ class CompanionScreenPace {
     final a = pairs(left), b = pairs(right);
     return a.isNotEmpty && b.isNotEmpty && 2 * a.intersection(b).length / (a.length + b.length) >= .8;
   }
+
+  /// Whether [line] is nearly the same words as [earlier] (oldest first). The
+  /// newest such line decides: its numbers again say nothing new, a changed one
+  /// is news (18 failing, then 1, then 18 again; 1.8% then 18%).
+  static bool _repeats(String line, Iterable<String> earlier) {
+    if (_normalize(line).isEmpty) return false;
+    final words = _words(line);
+    for (final old in earlier.toList().reversed) {
+      if (_alike(_words(old), words)) return _numbers(old) == _numbers(line);
+    }
+    return false;
+  }
 }
+
+/// A line she said about the screen, kept in the conversation on this phone,
+/// and when she said it (UTC ms).
+typedef CompanionScreenLine = ({String text, int at});
+
+/// Whether [line] says again, in nearly the same words, what she said lately.
+/// The same thing in other words is the model's call: it is shown [earlier].
+bool companionScreenLineRepeats(String line, Iterable<CompanionScreenLine> earlier) =>
+    CompanionScreenPace._repeats(line, earlier.map((old) => old.text));
+
+/// [lines] for her model: what she said and how many minutes ago.
+List<Map<String, Object?>> companionScreenLinesInput(List<CompanionScreenLine> lines, {required int now}) => [
+  for (final line in lines) {'text': line.text, 'minutes_ago': now > line.at ? (now - line.at) ~/ 60000 : 0},
+];
+
+/// [lines] as her aside is told them: 「…」（N 分钟前） each.
+String companionScreenLinesSaid(List<CompanionScreenLine> lines, {required int now}) =>
+    [for (final line in companionScreenLinesInput(lines, now: now)) '「${line['text']}」（${line['minutes_ago']} 分钟前）']
+        .join();
 
 class CompanionScreenReading {
   const CompanionScreenReading({
