@@ -1,0 +1,38 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
+@@ -427,6 +427,9 @@
+                     if (choice?.delta?.tool_calls) {
+                         for (const toolCall of choice.delta.tool_calls) {
+                             const { block, state } = ensureToolCallBlock(toolCall);
++                            const signature = toolCall.extra_content?.google?.thought_signature;
++                            if (compat.googleToolSignatures && !block.thoughtSignature && typeof signature === "string" && signature.length > 0)
++                                block.thoughtSignature = signature;
+                             if (!block.id && toolCall.id) {
+                                 block.id = toolCall.id;
+                                 toolCallBlocksById.set(toolCall.id, block);
+@@ -1024,6 +1027,9 @@
+                     return {
+                         id: tc.id,
+                         type: "function",
++                        ...(compat.googleToolSignatures && tc.thoughtSignature && !parseLegacyEncryptedReasoningDetail(tc.thoughtSignature)
++                            ? { extra_content: { google: { thought_signature: tc.thoughtSignature } } }
++                            : {}),
+                         function: {
+                             name: tc.name,
+                             arguments: JSON.stringify(tc.arguments),
+@@ -1280,6 +1286,7 @@
+     const isOpenRouterDeveloperRoleModel = isOpenRouter && (model.id.startsWith("anthropic/") || model.id.startsWith("openai/"));
+     const cacheControlFormat = provider === "openrouter" && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
+     return {
++        googleToolSignatures: isGoogleOpenAI,
+         supportsStore: !isNonStandard && !isGoogleOpenAI && !isMistralNative,
+         supportsDeveloperRole: !isDashScopeOpenAI && (isOpenRouterDeveloperRoleModel || (!isNonStandard && !isOpenRouter)),
+         supportsReasoningEffort: !isGrok && !isZai && !isMoonshot && !isTogether && !isCloudflareAiGateway && !isNvidia && !isAntLing,
+@@ -1332,6 +1339,7 @@
+     if (!model.compat)
+         return detected;
+     return {
++        googleToolSignatures: detected.googleToolSignatures,
+         supportsStore: model.compat.supportsStore ?? detected.supportsStore,
+         supportsDeveloperRole: model.compat.supportsDeveloperRole ?? detected.supportsDeveloperRole,
+         supportsReasoningEffort: model.compat.supportsReasoningEffort ?? detected.supportsReasoningEffort,
