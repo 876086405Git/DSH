@@ -1656,7 +1656,8 @@ class RemoteAccount {
   Future<void> close() async {
     await _active?.close();
     _active = null;
-    await _connectionStates.close();
+    // A paused state observer must not retain the account's HTTP client.
+    unawaited(_connectionStates.close());
     api.close();
   }
 
