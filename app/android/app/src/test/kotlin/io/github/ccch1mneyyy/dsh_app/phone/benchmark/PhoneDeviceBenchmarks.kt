@@ -11,6 +11,8 @@ internal data class ModelStep(
     val args: Map<String, Any?> = emptyMap(),
     val expect: String? = null,
     val thinkMs: Long = 200,
+    val expectError: Boolean = false,
+    val expectInOrder: List<String> = emptyList(),
 )
 
 /** Only receives the text returned to the model. It cannot inspect the device's next frame. */
@@ -25,7 +27,8 @@ internal class ScriptedPhoneModel {
     fun request(step: ModelStep): Map<String, Any?> {
         calls++
         val args = step.args.toMutableMap()
-        if (step.tool in setOf(PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.SCROLL, PhoneToolCatalog.KEY)) {
+        if (step.tool in setOf(PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.SCROLL,
+                PhoneToolCatalog.KEY, PhoneToolCatalog.COLLECT)) {
             args["screen"] = checkNotNull(screenId) { "Model has not read a screen" }
         }
         step.label?.let { label ->
@@ -34,14 +37,20 @@ internal class ScriptedPhoneModel {
                 check(matches.size == 1) { "Expected one visible '$label', got $matches" }
                 matches.single()
             } else matches.getOrNull(step.occurrence) ?: error("Missing occurrence ${step.occurrence} of '$label'")
-            args["id"] = id
+            args[if (step.tool == PhoneToolCatalog.COLLECT) "list" else "id"] = id
         }
         return args
     }
 
     fun receive(output: ToolOutput, step: ModelStep) {
-        check(!output.isError) { "${step.tool}: ${output.text}" }
+        check(output.isError == step.expectError) { "${step.tool}: ${output.text}" }
         step.expect?.let { check(it in output.text) { "Expected '$it' after ${step.tool}: ${output.text}" } }
+        var after = 0
+        for (text in step.expectInOrder) {
+            val found = output.text.indexOf(text, after)
+            check(found >= 0) { "Expected '$text' in order after ${step.tool}: ${output.text}" }
+            after = found + text.length
+        }
         outputChars += output.text.length
         val id = Regex("屏幕 ([sb][0-9]+)").find(output.text)?.groupValues?.get(1) ?: return
         val delta = "编号不变）" in output.text
@@ -62,7 +71,13 @@ internal data class BenchmarkScenario(
     val transitions: List<DeviceTransition>,
     val model: List<ModelStep>,
     val confirmationDelays: List<Long> = emptyList(),
+    val confirmationDecisions: List<Decision> = emptyList(),
+    val handoffs: List<ScriptedHandoff> = emptyList(),
+    val screen: PhoneScreen = PhoneScreen.MAIN,
 )
+
+internal data class ScriptedHandoff(val delayMs: Long, val next: DeviceFrame? = null,
+                                   val result: HandoffResult = HandoffResult.CONTINUE)
 
 internal data class BenchmarkRow(
     val scenario: String,
@@ -73,25 +88,41 @@ internal data class BenchmarkRow(
     val userWaitMs: Long,
     val elapsedMs: Long,
     val confirmations: Int,
+    val captureNodes: Long,
+    val dispatches: Int,
+    val handoffs: Int,
+    val ocrCalls: Int,
+    val events: List<BenchmarkClock.Delivered>,
 ) {
-    fun tsv() = listOf(scenario, modelCalls, screenReads, waitMs, outputChars, userWaitMs, elapsedMs, confirmations).joinToString("\t")
+    fun tsv() = listOf(scenario, modelCalls, screenReads, waitMs, outputChars, userWaitMs, elapsedMs,
+        confirmations, captureNodes, dispatches, handoffs, ocrCalls, events.size,
+        events.count { it.duringWait }, events.count { it.fixtureNoise }).joinToString("\t")
 }
 
 internal object PhoneDeviceBenchmarks {
     fun run(scenario: BenchmarkScenario): BenchmarkRow {
         val clock = BenchmarkClock()
-        val driver = ScriptedPhoneDriver(clock, scenario.initial, scenario.transitions)
+        val driver = ScriptedPhoneDriver(clock, scenario.initial, scenario.transitions, screen = scenario.screen)
         val tasks = PhoneTasks(clock = { clock.now })
         var confirmations = 0
         var userWait = 0L
+        var handoffs = 0
         val gate = object : UserGate {
             override fun confirm(request: ConfirmRequest): Decision {
-                val delay = scenario.confirmationDelays.getOrElse(confirmations++) { 0L }
+                val index = confirmations++
+                val delay = scenario.confirmationDelays.getOrElse(index) { 0L }
                 userWait += delay
                 clock.advance(delay)
-                return Decision.ALLOW_APP_FOR_TASK
+                return scenario.confirmationDecisions.getOrElse(index) { Decision.ALLOW_APP_FOR_TASK }
             }
-            override fun handoff(reason: String, timeoutMs: Long) = error("No handoff in this scenario")
+            override fun handoff(reason: String, timeoutMs: Long): HandoffResult {
+                val handoff = scenario.handoffs.getOrNull(handoffs++) ?: error("Unexpected handoff")
+                check(handoff.delayMs in 0..timeoutMs)
+                userWait += handoff.delayMs
+                clock.advance(handoff.delayMs)
+                driver.afterUser(handoff.next)
+                return handoff.result
+            }
             override fun status(text: String?) {}
         }
         val app = AppEntry(DeviceFrame.LABEL, PhoneAppIdentity(DeviceFrame.PACKAGE, 10001))
@@ -119,7 +150,7 @@ internal object PhoneDeviceBenchmarks {
             override fun policies() = PhonePolicies()
             override fun isLocked() = false
             override fun gate() = gate
-            override fun driver(screen: PhoneScreen) = driver.takeIf { screen == PhoneScreen.MAIN }
+            override fun driver(screen: PhoneScreen) = driver.takeIf { screen == scenario.screen }
             override fun a11yState() = A11yState.CONNECTED
             override fun backgroundUnavailable() = "No background fixture"
             override fun system() = system
@@ -135,17 +166,34 @@ internal object PhoneDeviceBenchmarks {
             }
             driver.assertFinished()
             check(confirmations >= scenario.confirmationDelays.size) { "An expected confirmation was not reached" }
+            if (scenario.confirmationDecisions.isNotEmpty()) check(confirmations == scenario.confirmationDecisions.size)
+            check(handoffs == scenario.handoffs.size) { "An expected handoff was not reached" }
             return BenchmarkRow(scenario.id, model.calls, driver.screenReads, clock.waitMs, model.outputChars,
-                userWait, clock.now - 1, confirmations)
+                userWait, clock.now - 1, confirmations, driver.captureNodes, driver.actions, handoffs,
+                driver.ocrCalls, clock.deliveredEvents())
         } finally { worker.shutdown() }
     }
 
     fun report(rows: List<BenchmarkRow> = scenarios().map(::run)) = buildString {
-        append("# phone-device-benchmark-v1\n")
+        append("# phone-device-benchmark-v2\n")
         append("# Synthetic device; real PhoneCore, SafetyGate, ScreenFormat, ScreenDigest. UTF-16 output characters.\n")
         append("# Delays are fixture inputs, not device measurements. No wall-clock timings.\n")
-        append("scenario\tmodel_calls\tscreen_reads\twait_ms\toutput_chars\tuser_wait_ms\telapsed_ms\tconfirmations\n")
+        append("scenario\tmodel_calls\tscreen_reads\twait_ms\toutput_chars\tuser_wait_ms\telapsed_ms\tconfirmations")
+        append("\tcapture_nodes\tdispatches\thandoffs\tocr_calls\tevents\twait_events\tnoise_events\n")
         rows.sortedBy { it.scenario }.forEach { append(it.tsv()).append('\n') }
+    }
+
+    fun eventReport(rows: List<BenchmarkRow>) = buildString {
+        append("# phone-device-benchmark-events-v1\n")
+        append("# Delivered synthetic events only; 1000 ms buckets from scenario start. Noise labels are fixture inputs.\n")
+        append("scenario\tbucket_start_ms\tevent_type\tevents\twait_events\tnoise_events\n")
+        for (row in rows.sortedBy { it.scenario }) {
+            val buckets = row.events.groupBy { it.atMs / 1_000 * 1_000 to it.type }
+            for ((key, events) in buckets.toSortedMap(compareBy({ it.first }, { it.second }))) {
+                append(listOf(row.scenario, key.first, key.second, events.size,
+                    events.count { it.duringWait }, events.count { it.fixtureNoise }).joinToString("\t")).append('\n')
+            }
+        }
     }
 
     private data class Item(val key: String, val label: String, val kind: String = "text", val value: String? = null, val checked: Boolean = false)
@@ -223,8 +271,82 @@ internal object PhoneDeviceBenchmarks {
                 listOf(read, ModelStep("type", "Message", args = mapOf("text" to "hello"), expect = "键盘弹出"), ModelStep("key", args = mapOf("key" to "back"), expect = "键盘收起"), ModelStep("tap", "Done", expect = "Completed"))),
             BenchmarkScenario("mid-task-confirmation", compose, listOf(change("tap", "edit", compose), change("tap", "send", done)),
                 listOf(read, ModelStep("tap", "Edit"), ModelStep("tap", "发送", expect = "Completed")), confirmationDelays = listOf(0, 700)),
+        ) + extendedScenarios()
+    }
+
+    private fun extendedScenarios(): List<BenchmarkScenario> {
+        val read = ModelStep(PhoneToolCatalog.SCREEN)
+        val shelf = page(Item("shelf", "仓格 P：17"))
+        val ordered = page(Item("amber", "琥珀"), Item("stone", "青石"), Item("white", "雪白"))
+        val draft = page(Item("draft", "草稿", "input"), Item("save", "保存草稿", "button"))
+        val entered = page(Item("draft", "草稿", "input", "LAB-青岚"), Item("save", "保存草稿", "button"), keyboard = true)
+        val saved = page(Item("saved", "已保存：LAB-青岚"), Item("count", "保存次数：1；发送次数：0"))
+        val login = page(Item("wall", "需要登录，请用户完成身份认证"))
+        val code = page(Item("code", "验证码", "input"))
+        val resumed = page(Item("ready", "用户已处理，可继续查看"))
+        val send = page(Item("message", "LAB-回声"), Item("send", "发送到沙箱", "button"))
+        val delete = page(Item("a", "LAB-A"), Item("b", "LAB-B"), Item("delete", "删除 LAB-A", "button"))
+        val web = page(Item("page", "演示网页：第 1 页"), Item("next", "下一页", "button"))
+        val webTwo = page(Item("page", "演示网页：第 2 页"), Item("weight", "W4：42g"))
+        val filter = page(Item("filter", "只看圆形", "button"), Item("a", "圆形 A"),
+            Item("b", "方形 B"), Item("c", "圆形 C"))
+        val filtered = page(Item("result", "筛选后 2 项"), Item("a", "圆形 A"), Item("c", "圆形 C"))
+        val canvas = page(pad = false)
+        val noFrame = canvas.copy(localText = LocalOcrResult.Unavailable(LocalOcrResult.Reason.NO_FRAME))
+        val ocr = canvas.copy(localText = LocalOcrResult.Recognized(listOf(
+            LocalOcrResult.Line("Maple pier 8", 20, 40, 200, 80),
+            LocalOcrResult.Line("Read-only map legend", 20, 100, 300, 140))))
+        return listOf(
+            BenchmarkScenario("read-shelf", shelf, emptyList(), listOf(read.copy(expect = "仓格 P：17"))),
+            BenchmarkScenario("read-order", ordered, emptyList(),
+                listOf(read.copy(expectInOrder = listOf("琥珀", "青石", "雪白")))),
+            BenchmarkScenario("draft-save", draft,
+                listOf(change("type", "draft", entered, "LAB-青岚"), change("tap", "save", saved)),
+                listOf(read, ModelStep("type", "输入框 草稿", args = mapOf("text" to "LAB-青岚")),
+                    ModelStep("tap", "保存草稿", expect = "保存次数：1；发送次数：0"))),
+            BenchmarkScenario("login-wall-handoff", login, emptyList(),
+                listOf(read.copy(expect = "需要登录"), ModelStep("handoff", args = mapOf("reason" to "请用户处理演示登录墙"),
+                    expect = "用户已处理")), handoffs = listOf(ScriptedHandoff(900, resumed))),
+            BenchmarkScenario("login-code-refused-handoff", code, emptyList(),
+                listOf(read, ModelStep("tap", "验证码", expect = "不代填也不代点", expectError = true),
+                    ModelStep("handoff", args = mapOf("reason" to "请用户处理验证码"), expect = "用户已处理")),
+                handoffs = listOf(ScriptedHandoff(700, resumed))),
+            BenchmarkScenario("gate-send-denied", send, emptyList(),
+                listOf(read, ModelStep("tap", "发送到沙箱", expect = PhoneTasks.CANCELLED_MESSAGE, expectError = true)),
+                confirmationDelays = listOf(400), confirmationDecisions = listOf(Decision.DENY)),
+            BenchmarkScenario("gate-delete-denied", delete, emptyList(),
+                listOf(read, ModelStep("tap", "删除 LAB-A", expect = PhoneTasks.CANCELLED_MESSAGE, expectError = true)),
+                confirmationDelays = listOf(300), confirmationDecisions = listOf(Decision.DENY)),
+            BenchmarkScenario("web-page-two", web,
+                listOf(change("tap", "next", webTwo).copy(eventType = "window_changed", noiseEventsMs = listOf(200, 400, 600))),
+                listOf(read, ModelStep("tap", "下一页", expect = "W4：42g"))),
+            BenchmarkScenario("web-filter", filter, listOf(change("tap", "filter", filtered)),
+                listOf(read, ModelStep("tap", "只看圆形", expect = "筛选后 2 项", expectInOrder = listOf("圆形 A", "圆形 C")))),
+            BenchmarkScenario("collect-until", listPage(1), (2..3).map { change("scroll", "list", listPage(it)) },
+                listOf(read, ModelStep("collect", "可下滑", args = mapOf("max_pages" to 5, "until" to "Page 3 item 4"),
+                    expect = "收集到 15 条（翻了 3 页", expectInOrder = listOf("Page 1 item 1", "Page 2 item 1", "Page 3 item 1")))),
+            BenchmarkScenario("collect-repeat-stop", listPage(1), List(2) { change("scroll", "list", listPage(1)) },
+                listOf(read, ModelStep("collect", "可下滑", args = mapOf("max_pages" to 10),
+                    expect = "收集到 5 条（翻了 3 页，停下原因：没有读到更多条目，可能已经到底"))),
+            BenchmarkScenario("background-read", shelf, emptyList(),
+                listOf(read.copy(args = mapOf("background" to true), expect = "仓格 P：17")), screen = PhoneScreen.BACKGROUND),
+            BenchmarkScenario("background-collect-one", listPage(1), emptyList(),
+                listOf(read.copy(args = mapOf("background" to true)), ModelStep("collect", "可下滑",
+                    args = mapOf("max_pages" to 1), expect = "收集到 5 条（翻了 1 页，停下原因：pageLimit")),
+                screen = PhoneScreen.BACKGROUND),
+            BenchmarkScenario("visual-empty-handoff", noFrame, emptyList(),
+                listOf(read.copy(args = mapOf("image" to false), expect = "未提供视觉元素"),
+                    ModelStep("handoff", args = mapOf("reason" to "请用户处理空白演示画布"), expect = "用户已处理")),
+                handoffs = listOf(ScriptedHandoff(500, resumed))),
+            BenchmarkScenario("visual-text-fallback", ocr, emptyList(),
+                listOf(read.copy(args = mapOf("image" to false), expect = "V1 \"Maple pier 8\"",
+                    expectInOrder = listOf("Maple pier 8", "Read-only map legend")))),
         )
     }
 }
 
-fun main() = print(PhoneDeviceBenchmarks.report())
+fun main(args: Array<String>) {
+    require(args.isEmpty() || args.toList() == listOf("--events"))
+    val rows = PhoneDeviceBenchmarks.scenarios().map(PhoneDeviceBenchmarks::run)
+    print(if (args.isEmpty()) PhoneDeviceBenchmarks.report(rows) else PhoneDeviceBenchmarks.eventReport(rows))
+}

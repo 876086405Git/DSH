@@ -3,7 +3,8 @@ package io.github.ccch1mneyyy.dsh_app.phone.benchmark
 import io.github.ccch1mneyyy.dsh_app.phone.*
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
 
-internal data class DeviceFrame(val windows: List<UiWindow>, val keyboard: Boolean = false) {
+internal data class DeviceFrame(val windows: List<UiWindow>, val keyboard: Boolean = false,
+                               val localText: LocalOcrResult? = null) {
     fun observation() = ScreenObservation(PACKAGE, windows, DISPLAY, keyboard, false, false,
         ScreenFormat.observationKeys(windows))
 
@@ -26,19 +27,23 @@ internal data class DeviceTransition(
     val submit: Boolean = false,
     val key: PhoneAction.GlobalKey? = null,
     val dispatchMs: Long = 20,
+    val eventType: String = "content_changed",
+    val noiseEventsMs: List<Long> = emptyList(),
 )
 
 /**
  * Android-free PhoneDriver. Core, policy, formatting, fingerprints and text deltas remain real.
- * The device capture and baseline waiting adapter are simulated; no Binder/OCR/IME is exercised.
+ * Capture and baseline waiting are simulated. Optional OCR lines exercise only the pure boundary
+ * and formatter, never a bitmap/recognizer/permission path. Background fixtures support reads and
+ * cached single-page collection only, not virtual-display acquisition or background actions.
  */
 internal class ScriptedPhoneDriver(
     private val clock: BenchmarkClock,
     initial: DeviceFrame,
     transitions: List<DeviceTransition>,
     private val afterAction: (Long) -> Unit = { clock.settle(it); Unit },
+    override val screen: PhoneScreen = PhoneScreen.MAIN,
 ) : PhoneDriver {
-    override val screen = PhoneScreen.MAIN
     private val transitions = ArrayDeque(transitions)
     private var frame = initial
     private var serial = 0
@@ -48,6 +53,10 @@ internal class ScriptedPhoneDriver(
         private set
     var actions = 0
         private set
+    var captureNodes = 0L
+        private set
+    var ocrCalls = 0
+        private set
 
     override fun availability() = Availability(true)
     override fun foregroundPackage() = DeviceFrame.PACKAGE
@@ -55,11 +64,13 @@ internal class ScriptedPhoneDriver(
     private fun capture(): DeviceFrame {
         screenReads++
         clock.advance(5)
+        fun nodes(node: UiNode): Long = 1L + node.children.sumOf(::nodes)
+        captureNodes += frame.windows.sumOf { it.root?.let(::nodes) ?: 0L }
         return frame
     }
 
     private fun publish(frame: DeviceFrame, detail: Boolean = false): Published {
-        val id = "s${++serial}"
+        val id = "${screen.prefix}${++serial}"
         val formatted = ScreenFormat.format(ScreenInput(id, DeviceFrame.LABEL, DeviceFrame.PACKAGE,
             400, 800, frame.keyboard, frame.windows, detail, previousKeys = latest?.formatted?.keys))
         return Published(id, formatted, frame).also { latest = it }
@@ -72,7 +83,17 @@ internal class ScriptedPhoneDriver(
 
     override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot {
         check(!image) { "Image capture is outside this fixture" }
-        return snapshot(publish(capture(), detail))
+        val published = publish(capture(), detail)
+        val localText = published.frame.localText ?: return snapshot(published)
+        check(published.formatted.poorTree)
+        ocrCalls++
+        // Synthetic recognizer results and a declared admitted viewport; this does not execute
+        // MainScreenDriver.ocrAllowed/ScreenShooter/MlKitLocalOcr or mint visual action evidence.
+        val result = LocalOcrBoundary.read(true, true, 400, 800, clock.now + 1_000,
+            { clock.now }, { false }) { localText }
+        val text = LocalOcrVisual.format(result, 400, 800, VisualBounds(0, 0, 400, 800),
+            ImageGeometry(0, 0, 1f, 1f, 400, 800)).text
+        return snapshot(published, published.formatted.text + "\n" + text)
     }
 
     override fun target(screenId: String, elementId: Int): TargetInfo? {
@@ -99,13 +120,15 @@ internal class ScriptedPhoneDriver(
         val before = clock.eventCount
         change.during?.let { frame = it }
         clock.schedule(change.readyMs, accessibility = false) { frame = change.next }
-        change.eventsMs.forEach { clock.schedule(it) }
+        change.eventsMs.forEach { clock.schedule(it, type = change.eventType) }
+        change.noiseEventsMs.forEach { clock.schedule(it, type = "content_changed", fixtureNoise = true) }
         clock.advance(change.dispatchMs)
         actions++
         return before
     }
 
     override fun perform(action: PhoneAction): ActionResult {
+        check(screen == PhoneScreen.MAIN) { "Background action timing is not modeled" }
         val previous = checkNotNull(latest)
         check(action.screenId == previous.id) { "Model used an old snapshot" }
         val tool = when (action) {
@@ -151,9 +174,75 @@ internal class ScriptedPhoneDriver(
     /** MAIN open is routed by real PhoneCore through SystemApi, followed by its own env.sleep. */
     fun launch() { begin(PhoneToolCatalog.OPEN, null) }
 
+    fun afterUser(next: DeviceFrame?) { next?.let { frame = it } }
+
     override fun open(target: PhoneAppIdentity): ActionResult = error("Use the main-screen SystemApi")
     override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult =
-        error("No collect script in the first ten scenarios")
+        collect(screenId, listElementId, maxPages, until, { true }, { true }, { true })
+
+    override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?,
+                         allowed: () -> Boolean, canRead: (String?) -> Boolean,
+                         scrollSourcesAllowed: (Set<String>) -> Boolean): CollectResult {
+        val previous = checkNotNull(latest)
+        check(screenId == previous.id)
+        var selected = checkNotNull(previous.formatted.element(listElementId))
+        if (selected.kind != ElementKind.LIST) selected =
+            checkNotNull(selected.listId?.let(previous.formatted::element))
+        val pages = maxPages.coerceIn(1, 30)
+        val wanted = until?.trim()?.takeIf { it.isNotEmpty() }
+        val source = DeviceFrame.PACKAGE
+        check(allowed() && canRead(source)) { "Fixture collection was refused" }
+        if (screen == PhoneScreen.BACKGROUND) {
+            check(pages == 1) { "Only BackgroundDisplay's cached single-page path is modeled" }
+            val list = checkNotNull(ScreenFormat.followList(ScreenFormat.index(previous.frame.windows),
+                selected.fingerprint, selected.bounds))
+            val items = list.itemTexts.distinct()
+            // BackgroundDisplay's max_pages=1 path uses its last observation, with no new capture.
+            return CollectResult(items, 1,
+                if (until != null && items.any { it.contains(until) }) "untilMatched" else "pageLimit",
+                null, setOf(source))
+        }
+        val items = CollectedItems()
+        val sources = linkedSetOf<String>()
+        val deadline = clock.now + 100_000
+        var read = 0
+        var misses = 0
+        var lastBounds = selected.bounds
+        var sourceDenied = false
+        val stop: String
+        // MainScreenDriver.collect's ordinary complete-list path. Native node liveness,
+        // truncated captures, actuator rejection and cancellation races are outside this adapter.
+        while (true) {
+            if (!allowed()) { stop = "本任务已暂停或停止"; break }
+            val captured = capture()
+            if (captured.windows.isEmpty()) { stop = "这一屏读不到内容（可能受敏感视图策略限制）"; break }
+            val list = ScreenFormat.followList(ScreenFormat.index(captured.windows), selected.fingerprint, lastBounds)
+            if (list == null) { stop = "列表不见了（界面变了）"; break }
+            if (!canRead(source)) { sourceDenied = true; stop = "本页内容不允许读取"; break }
+            sources += source
+            val page = items.readPage(list.itemTexts, wanted, incomplete = false)
+            if (list.itemTexts.isNotEmpty()) read++
+            if (page.stopReason != null) { stop = page.stopReason; break }
+            if (list.itemTexts.isEmpty()) { stop = "列表没有可读条目，无法确认是否到底"; break }
+            lastBounds = list.bounds
+            if (page.found) { stop = "找到了「$wanted」"; break }
+            if (items.chars > 60_000) { stop = "内容太多，先停在这里"; break }
+            if (read > 1 && page.added == 0) {
+                if (++misses >= 2) { stop = "没有读到更多条目，可能已经到底"; break }
+            } else misses = 0
+            if (read >= pages) { stop = "达到页数上限（$pages 页）"; break }
+            if (!allowed()) { stop = "本任务已暂停或停止"; break }
+            if (!canRead(source) || !scrollSourcesAllowed(captured.windows.mapNotNull { it.packageName }.toSet())) {
+                sourceDenied = true; stop = "当前页面来源不允许滚动"; break
+            }
+            if (clock.now > deadline) { stop = "超时"; break }
+            val since = begin(PhoneToolCatalog.SCROLL, selected)
+            clock.settle(since, firstMs = 1_200, quietMs = 350, maxMs = 3_000)
+            if (misses > 0) clock.waitFor(800)
+        }
+        return CollectResult(items.list(), read, stop,
+            if (!sourceDenied && allowed()) observe(false, false) else null, sources)
+    }
 
     fun assertFinished() = check(transitions.isEmpty()) { "${transitions.size} device transitions were not executed" }
 }
