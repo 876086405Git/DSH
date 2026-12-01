@@ -16,6 +16,7 @@ import 'package:dsh_app/ui/share/share_gallery.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpt_markdown/plusparse/plusparse.dart';
 
 import '../files/support/files_harness.dart';
 import '../media/support.dart' show drawPicture;
@@ -38,9 +39,10 @@ class _MappedFiles extends FilesChannel {
 }
 
 class _RemotePictures extends DshCarrier {
-  _RemotePictures(this.source);
+  _RemotePictures(this.source, {this.paths = const {_path}});
 
   final File source;
+  final Set<String> paths;
   final calls = <String>[];
 
   @override
@@ -53,11 +55,11 @@ class _RemotePictures extends DshCarrier {
   Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
     calls.add(endpoint);
     expect(args['workspaceFileScopeId'], _session);
-    expect(args['path'], _path);
+    expect(paths, contains(args['path']));
     // Both revisions deliberately advertise the same freshness token.
     switch (endpoint) {
       case 'workspaceFiles/stat':
-        return RpcOk({'absolutePath': _path, 'version': 'unchanged', 'bytes': await source.length()});
+        return RpcOk({'absolutePath': args['path'], 'version': 'unchanged', 'bytes': await source.length()});
       case 'workspaceFiles/readBytes':
         final bytes = await source.readAsBytes();
         return RpcOk({'data': bytes, 'version': 'unchanged', 'bytes': bytes.length, 'eof': true});
@@ -439,6 +441,50 @@ void main() {
     _expectPixels(tester, find.byType(ShareGallery), 7, 3);
     expect(pictures.channel.resolved, [_path, _path]);
     expect(tester.takeException(), isNull);
+  });
+
+  test('a saved Windows Markdown image keeps its original turn after the host file changes', () async {
+    const path = r'C:\work\chart.svg';
+    const source = '![chart]($path)';
+    String imagePath(String markdown) {
+      final image = Plusparse.parse(markdown).children
+          .whereType<MdParagraph>()
+          .single
+          .children
+          .whereType<MdImage>()
+          .single;
+      return workspaceImagePath((imageSourceOf(image.url) as WorkspaceImageSource).path);
+    }
+
+    final pictures = _Pictures();
+    final wire = _RemotePictures(pictures.source, paths: {path, path.replaceAll(r'\', '/')});
+    final client = DshClient.withCarrier(wire);
+    addTearDown(client.close);
+    ArtifactImageReader reader(int turn) => ArtifactImageReader(
+      ArtifactFiles(
+        connection: HostConnection(client: client, isLocal: false, hostId: 'snapshot-remote'),
+        channel: pictures.channel,
+        snapshots: ImageSnapshots(root: () async => pictures.dir),
+      ),
+      turn: turn,
+    );
+
+    final original = '<svg id="old"/>'.codeUnits;
+    final changed = '<svg id="new"/>'.codeUnits;
+    await pictures.source.writeAsBytes(original);
+    // The shipped parser left this filename intact and keyed its turn by that spelling.
+    final oldPath = imagePath(source);
+    expect(oldPath, path);
+    expect(((await reader(1).read(_session, oldPath)) as SvgImageBytes).bytes, original);
+
+    await pictures.source.writeAsBytes(changed);
+    ImageSnapshots.forgetHeldIndexes();
+    wire.calls.clear();
+    final reopenedPath = imagePath(MarkdownBody.prepareSource(source));
+    expect(((await reader(1).read(_session, reopenedPath)) as SvgImageBytes).bytes, original);
+    expect(wire.calls, isEmpty);
+    expect(((await reader(2).read(_session, reopenedPath)) as SvgImageBytes).bytes, changed);
+    expect(wire.calls, ['workspaceFiles/stat', 'workspaceFiles/readBytes']);
   });
 
   test('remote turns read new bytes despite an unchanged stat and an older mutable cache', () async {

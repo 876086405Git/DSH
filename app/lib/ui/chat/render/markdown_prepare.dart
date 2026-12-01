@@ -1,5 +1,7 @@
+import 'windows_markdown_paths.dart';
+
 /// Reuses preparation before a shared neutral boundary in an appended reply.
-/// The callback is the unchanged bare-view, maths and table preparation chain.
+/// Its callback prepares bare views, Markdown destinations, maths and tables.
 /// Its options must stay fixed for this instance; tail repair runs afterwards
 /// on the complete result, since it can trim whitespace before the tail.
 class StreamingMarkdownPreparation {
@@ -17,6 +19,9 @@ class StreamingMarkdownPreparation {
   bool _prefixSame = true;
 
   String prepare(String raw) {
+    // Definitions and opaque blocks can cross cached boundaries. Confirm all
+    // Windows destinations together in the original document context.
+    if (mayContainWindowsMarkdownTarget(raw)) return _prepare(raw);
     if (!raw.startsWith(_raw)) {
       _raw = _prepared = '';
       _rawCut = _outputCut = _lineStart = 0;
