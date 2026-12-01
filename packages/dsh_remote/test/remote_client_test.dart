@@ -677,6 +677,31 @@ void main() {
       expect(asked, isFalse);
     });
 
+    test('a probe at the pending RPC limit preserves the session and its in-flight reads', () async {
+      final target = await signInAndFindHost();
+      final client = await account.connectHost(target, muxOptions: fastMux);
+      final carrier = client.remoteCarrier!;
+      final session = carrier.session!;
+      int describes() => host.rpcMethods.where((m) => m == 'harness.transport.describe').length;
+      final before = describes();
+
+      final reads = Future.wait([
+        for (var i = 0; i < maxPendingRpc; i++)
+          client.listSessions().then<Object>((rows) => rows.single.sessionId, onError: (Object error) => error),
+      ]);
+      // Let the reads reserve their slots before the loopback Host can reply.
+      await Future<void>.microtask(() {});
+      final healthy = await carrier.probe();
+
+      expect(await reads, everyElement('session-1'));
+      expect(healthy, isTrue);
+      expect(session.isClosed, isFalse);
+      expect(describes(), before);
+      expect(await carrier.probe(), isTrue);
+      expect(describes(), before + 1);
+      expect(carrier.session, same(session));
+    });
+
     test('probe detects a stalled tunnel, shares its RPC, and reconnects', () async {
       final target = await signInAndFindHost();
       final client = await account.connectHost(target, muxOptions: fastMux);
