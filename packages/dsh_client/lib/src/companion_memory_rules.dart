@@ -6,6 +6,13 @@ import 'dart:convert';
 
 typedef MemoryRow = Map<String, Object?>;
 
+/// Only her actually presented screen lines carry this existing transcript ID.
+/// Raw screen contents are not submitted as conversation sources.
+bool isCompanionScreenMemorySource(MemoryRow source) =>
+    source['role'] == 'assistant' &&
+    source['scope'] == 'real' &&
+    (source['id'] as String).startsWith('screen:');
+
 class MemoryBatch {
   const MemoryBatch({required this.id, required this.controlRevision, required this.sources, required this.existing});
 

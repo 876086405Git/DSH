@@ -60,10 +60,7 @@ void main() {
     expect(value.phoneMemory, isFalse);
     expect(value.phoneMemoryVersion, 0);
     expect(value.chatUsage, isFalse);
-    expect(value.screenEvents, isFalse);
     expect(requests, ['GET']);
-    handler = (req) => reply(req, 200, {...capability(), 'screenEvents': true});
-    expect((await client.companionPromptCapability(session))!.screenEvents, isTrue);
   });
   test('phone selection and chat usage are explicit typed capabilities', () async {
     handler = (req) =>
@@ -161,5 +158,44 @@ void main() {
     });
     await expectLater(client.prepareCompanionPromptContext(update), throwsA(isA<DshRemoteException>()));
     expect(requests, ['POST', 'POST', 'POST']);
+  });
+  test('a screen line is one write with its original id and time; old routes are skipped', () async {
+    const line = 'screen:bound-session:line-id';
+    const saidAtUtc = 1796126400000;
+    for (final status in [200, 202, 404]) {
+      handler = (req) async {
+        expect(req.uri.path, '$dshGoCompanionPath/screen-lines');
+        expect(jsonDecode(await utf8.decoder.bind(req).join()), {
+          'sessionId': session,
+          'id': line,
+          'text': '陪你看这一页。',
+          'saidAtUtc': saidAtUtc,
+          'source': {'provider': 'screen-provider', 'model': 'screen-model'},
+        });
+        await reply(req, status, status == 404 ? {} : {'ok': true});
+      };
+      await client.appendCompanionScreenLine(
+        sessionId: session,
+        id: line,
+        text: '陪你看这一页。',
+        saidAtUtc: saidAtUtc,
+        source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+      );
+    }
+    expect(requests, ['POST', 'POST', 'POST']);
+  });
+  test('a failed screen-line write never retries', () async {
+    handler = (req) => reply(req, 503, {'error': {'code': 'companion/session-unavailable'}});
+    await expectLater(
+      client.appendCompanionScreenLine(
+        sessionId: session,
+        id: 'screen:bound-session:line-id',
+        text: '陪你看这一页。',
+        saidAtUtc: 1796126400000,
+        source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+      ),
+      throwsA(isA<DshRemoteException>()),
+    );
+    expect(requests, ['POST']);
   });
 }

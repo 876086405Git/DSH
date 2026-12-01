@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 const _at = 1795260000123;
@@ -237,11 +238,14 @@ void main() {
   });
 
   test('one path gives one owner across visits, and an ordinary container restart reopens its archive', () async {
+    SharedPreferences.setMockInitialValues({});
     final root = Directory.systemTemp.createTempSync('companion-owner-reopen');
     final first = ProviderContainer();
     final a = await first.read(companionMemoryOwnerProvider(root.absolute.path).future);
     final b = await first.read(companionMemoryOwnerProvider(Directory(root.path).absolute.path).future);
     expect(identical(a, b), isTrue);
+    expect(a.screenMemoryEnabled, isTrue);
+    await a.setScreenMemoryEnabled(false);
     _source(a.store);
     final archive = a.store.archive['id'];
     first.dispose();
@@ -250,6 +254,9 @@ void main() {
       final reopened = await second.read(companionMemoryOwnerProvider(root.absolute.path).future);
       expect(reopened.store.archive['id'], archive);
       expect(reopened.store.messages().single['id'], 'source');
+      expect(reopened.screenMemoryEnabled, isFalse);
+      await reopened.setScreenMemoryEnabled(true);
+      expect((await SharedPreferences.getInstance()).getBool('companion_screen_memory'), isTrue);
     } finally {
       second.dispose();
       root.deleteSync(recursive: true);

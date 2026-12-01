@@ -76,9 +76,14 @@ class _MemoryMergePlan {
 
 class CompanionMemoryStore {
   /// Takes ownership of [database]. Use one connection on the owning isolate.
-  CompanionMemoryStore(Database database, {required int Function() nowMilliseconds, String Function()? createId})
+  CompanionMemoryStore(Database database, {
+    required int Function() nowMilliseconds,
+    String Function()? createId,
+    bool screenMemoryEnabled = true,
+  })
     : _db = database,
       _now = nowMilliseconds,
+      _screenMemoryEnabled = screenMemoryEnabled,
       _createId = createId ?? uuidV4 {
     try {
       _db.execute('PRAGMA foreign_keys = ON');
@@ -340,6 +345,7 @@ class CompanionMemoryStore {
   final Database _db;
   final int Function() _now;
   final String Function() _createId;
+  bool _screenMemoryEnabled;
 
   _PendingRawErase? _pendingRawErase;
   PreparedStatement? _controlRevisionQuery;
@@ -358,6 +364,37 @@ class CompanionMemoryStore {
   }
 
   String get lightSessionId => archive['light_session_id'] as String;
+
+  bool get screenMemoryEnabled => _screenMemoryEnabled;
+
+  /// Applies to new screen memories, not already remembered shared moments.
+  /// Retire captured work before returning so an in-flight answer cannot save it.
+  void setScreenMemoryEnabled(bool enabled) {
+    if (screenMemoryEnabled == enabled) return;
+    if (!enabled) {
+      _transaction(() {
+        for (final claim in _db.select('''
+          SELECT p.id,p.kind FROM memory_agent_maintenance_claims p
+          WHERE p.state='claimed' AND EXISTS(
+            SELECT 1 FROM json_each(p.source_revisions) s JOIN memory_messages m ON m.id=s.key
+            WHERE m.role='assistant' AND substr(m.id,1,7)='screen:'
+          )
+        ''')) {
+          _db.execute("UPDATE memory_agent_maintenance_claims SET state='interrupted' WHERE id=?", [claim['id']]);
+          _db.execute('UPDATE memory_agent_turns SET closed=1 WHERE claim_id=?', [claim['id']]);
+          if (claim['kind'] == 'extract') _dropBatch(claim['id'] as String);
+        }
+        _db.execute('''
+          UPDATE memory_events SET state='skipped',reason='screen_memory_disabled',batch_id=NULL
+          WHERE state='pending' AND message_id IN (
+            SELECT id FROM memory_messages WHERE role='assistant' AND substr(id,1,7)='screen:'
+          )
+        ''');
+        _advanceCursor();
+      });
+    }
+    _screenMemoryEnabled = enabled;
+  }
 
   /// A fresh model conversation; previous messages remain available to view.
   String startLightConversation() => _transaction(() {
@@ -736,15 +773,23 @@ class CompanionMemoryStore {
   /// Model history is scoped before LIMIT. A missing installed character does
   /// not turn legacy assistant speech into the new character's own history.
   /// [idPrefix]: only messages whose id starts with it, also before LIMIT.
-  List<MemoryRow> modelMessages({String? sessionId, required String? characterId, int? limit, String? idPrefix}) =>
-      _readMemoryMessages(
-        sessionId: sessionId,
-        forModel: true,
-        limit: limit,
-        filterCharacter: true,
-        characterId: characterId,
-        idPrefix: idPrefix,
-      );
+  /// With [screenLimit], spoken screen lines have their own allowance; [limit]
+  /// then counts ordinary conversation only. Both windows keep these same scopes.
+  List<MemoryRow> modelMessages({
+    String? sessionId,
+    required String? characterId,
+    int? limit,
+    String? idPrefix,
+    int? screenLimit,
+  }) => _readMemoryMessages(
+    sessionId: sessionId,
+    forModel: true,
+    limit: limit,
+    filterCharacter: true,
+    characterId: characterId,
+    idPrefix: idPrefix,
+    screenLimit: screenLimit,
+  );
 
   List<MemoryRow> _readMemoryMessages({
     String? sessionId,
@@ -753,8 +798,10 @@ class CompanionMemoryStore {
     bool filterCharacter = false,
     String? characterId,
     String? idPrefix,
+    int? screenLimit,
   }) {
     if (limit != null && limit < 1) throw ArgumentError.value(limit, 'limit');
+    if (screenLimit != null && screenLimit < 1) throw ArgumentError.value(screenLimit, 'screenLimit');
     final where = <String>[];
     final values = <Object?>[];
     if (sessionId != null) {
@@ -778,16 +825,24 @@ class CompanionMemoryStore {
       where.add("m.scope='real' AND m.first_seq>?");
       values.add(archive['history_after_seq']);
     }
-    final rows = _db.select(
-      '''
+    List<MemoryRow> read(int? count, {String? kind}) {
+      final selected = [...where, ?kind];
+      final rows = _db.select(
+        '''
       SELECT m.*, e.state AS extraction_state, e.reason AS extraction_reason, e.format_failures
       FROM memory_messages m JOIN memory_events e ON e.seq=m.event_seq
-      ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'}
-      ORDER BY m.first_seq ${limit == null ? 'ASC' : 'DESC LIMIT ?'}
+      ${selected.isEmpty ? '' : 'WHERE ${selected.join(' AND ')}'}
+      ORDER BY m.first_seq ${count == null ? 'ASC' : 'DESC LIMIT ?'}
     ''',
-      [...values, ?limit],
-    );
-    return [for (final row in limit == null ? rows : rows.reversed) Map<String, Object?>.from(row)];
+        [...values, ?count],
+      );
+      return [for (final row in count == null ? rows : rows.reversed) Map<String, Object?>.from(row)];
+    }
+
+    if (screenLimit == null) return read(limit);
+    const screen = "m.role='assistant' AND substr(m.id,1,7)='screen:'";
+    return [...read(limit, kind: 'NOT ($screen)'), ...read(screenLimit, kind: screen)]
+      ..sort((a, b) => (a['first_seq']! as int).compareTo(b['first_seq']! as int));
   }
 
   void _queueMessage(
@@ -799,8 +854,11 @@ class CompanionMemoryStore {
     required int firstSeq,
     required int at,
   }) {
-    final reason = role != 'user' || scope != 'real'
+    final screen = role == 'assistant' && id.startsWith('screen:');
+    final reason = (role != 'user' && !screen) || scope != 'real'
         ? 'not_real_user'
+        : screen && !screenMemoryEnabled
+        ? 'screen_memory_disabled'
         : firstSeq <= (archive['history_after_seq'] as int)
         ? 'history_cutoff'
         : null;
@@ -1623,7 +1681,7 @@ class CompanionMemoryStore {
       if (row['claim_state'] != 'pending' ||
           row['claim_rev'] != row['source_rev'] ||
           row['claim_seq'] != row['event_seq'] ||
-          row['role'] != 'user' ||
+          (row['role'] != 'user' && !isCompanionScreenMemorySource(row)) ||
           row['scope'] != 'real' ||
           (row['first_seq'] as int) <= cutoff) {
         return null;

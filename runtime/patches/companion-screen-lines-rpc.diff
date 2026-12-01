@@ -1,0 +1,270 @@
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
+@@ -4117,6 +4117,17 @@
+ 		*/
+ 		async prompt(request, signal) {
+ 			signal.throwIfAborted();
++			if (request.kind === "companion-screen-line") {
++				const peer = this.ctx.invocation?.peer;
++				if (peer?.principal.kind !== "owner") throw new RemoteError("remote-access/denied", "Screen lines require the host owner", {
++					action: "session/prompt", reason: "owner-required"
++				});
++				const screenLines = this.ctx.get("dshGoCompanionScreenLines");
++				if (screenLines === void 0) throw new RemoteError("gateway/service-unavailable", "Companion screen lines are unavailable", {});
++				const { kind, ...line } = request;
++				await screenLines.append(line, () => !signal.aborted && !peer.signal.aborted);
++				return { accepted: true };
++			}
+ 			if (!hasPromptContent(request.content)) throw new RemoteError("gateway/bad-request", "prompt content must include non-whitespace text or an attachment", {});
+ 			const clientTimeZone = request.clientTimeZone === void 0 ? void 0 : canonicalClientTimeZone(request.clientTimeZone);
+ 			if (request.clientTimeZone !== void 0 && clientTimeZone === void 0) throw new RemoteError("session/invalid-time-zone", "clientTimeZone must be UTC or a valid IANA Area/Location name", { value: request.clientTimeZone });
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/types.d.ts
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/types.d.ts
+@@ -308,8 +308,19 @@
+ export interface SessionForkValue {
+     readonly sessionId: SessionId;
+ }
+-/** Session prompt request. */
+-export interface SessionPromptRequest {
++/** A user prompt or an owner-authored, already-spoken companion line. */
++export type SessionPromptRequest = SessionUserPromptRequest | SessionCompanionScreenLineRequest;
++export interface SessionCompanionScreenLineRequest {
++    readonly kind: 'companion-screen-line';
++    readonly sessionId: SessionId;
++    readonly id: string;
++    readonly text: string;
++    readonly saidAtUtc: number;
++    readonly source: { readonly provider: string; readonly model: string; };
++}
++/** Ordinary user prompt; omission of kind preserves the existing wire contract. */
++export interface SessionUserPromptRequest {
++    readonly kind?: 'user';
+     /** Client-minted identity persisted on the exact accepted user message. */
+     readonly requestId: SessionRequestId;
+     readonly sessionId: SessionId;
+@@ -318,7 +329,7 @@
+     readonly content: readonly PromptContentPart[];
+     readonly clientTimeZone?: string;
+ }
+-/** Receipt after one prompt enters the target Agent inbox. */
++/** Admission acknowledgement; companion lines can be queued or silently dropped with their retired owner. */
+ export interface SessionPromptValue {
+     readonly accepted: true;
+ }
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/commands.d.ts
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/commands.d.ts
+@@ -2,8 +2,8 @@
+ import type { Context } from '@deepseek-ai/cordis';
+ import type { MessageSource } from '@deepseek-ai/dsh-llm';
+ import { ApiSessionAgentController } from './agent.ts';
+-import type { SessionAttachmentRequest, SessionAttachmentValue, SessionCancelRequest, SessionCancelValue, SessionCreateRequest, SessionCreateValue, SessionForkRequest, SessionForkValue, SessionPromptRequest, SessionPromptValue, SessionRenameRequest, SessionRenameValue, SessionSelectModelRequest, SessionSelectModelValue, SessionUpdateQueueRequest, SessionUpdateQueueValue } from './types.ts';
+-type PromptContentCandidate = SessionPromptRequest['content'][number] | Extract<SessionUpdateQueueRequest['action'], {
++import type { SessionAttachmentRequest, SessionAttachmentValue, SessionCancelRequest, SessionCancelValue, SessionCreateRequest, SessionCreateValue, SessionForkRequest, SessionForkValue, SessionUserPromptRequest, SessionPromptValue, SessionRenameRequest, SessionRenameValue, SessionSelectModelRequest, SessionSelectModelValue, SessionUpdateQueueRequest, SessionUpdateQueueValue } from './types.ts';
++type PromptContentCandidate = SessionUserPromptRequest['content'][number] | Extract<SessionUpdateQueueRequest['action'], {
+     readonly kind: 'edit';
+ }>['content'][number];
+ /**
+@@ -57,7 +57,7 @@
+      * @param source - the `user-rpc` source recorded on the accepted message.
+      * @returns acknowledgement that the Agent accepted the prompt.
+      */
+-    prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue>;
++    prompt(request: SessionUserPromptRequest, source: MessageSource): Promise<SessionPromptValue>;
+     private requireModel;
+     /**
+      * Read one durable image using the supplied reference without consulting Session history.
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
+@@ -1471,7 +1471,8 @@
+ }), z.record(z.string(), z.json()).readonly()).readonly(),
+ })]))
+ let _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema$value
+-const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema$value ??= z.object({
++const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema$value ??= z.union([z.object({
++  'kind': z.literal("user").optional().readonly(),
+   'requestId': z.string().readonly().describe('Client-minted identity persisted on the exact accepted user message.'),
+   'sessionId': z.string().readonly(),
+   'mode': z.union([z.literal("queue"), z.literal("steer")]).readonly(),
+@@ -1488,7 +1489,17 @@
+   'receiptId': z.string().readonly(),
+ })])).readonly().describe('At least one non-whitespace text part or attachment.'),
+   'clientTimeZone': z.string().readonly().optional(),
+-}))
++}), z.object({
++  'kind': z.literal("companion-screen-line").readonly(),
++  'sessionId': z.string().readonly(),
++  'id': z.string().readonly(),
++  'text': z.string().readonly(),
++  'saidAtUtc': z.number().readonly(),
++  'source': z.object({
++  'provider': z.string().readonly(),
++  'model': z.string().readonly(),
++}).readonly(),
++})]))
+ let _deepseek_ai_dsh_api_session_controller_session_prompt_result$schema$value
+ const _deepseek_ai_dsh_api_session_controller_session_prompt_result$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_result$schema$value ??= z.object({
+   'accepted': z.literal(true).readonly(),
+@@ -1759,7 +1770,8 @@
+   'sessionId': z.string().readonly(),
+ }))
+ let _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema$value
+-const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema$value ??= z.strictObject({
++const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema$value ??= z.union([z.strictObject({
++  'kind': z.literal("user").optional().readonly(),
+   'requestId': z.string().readonly().describe('Client-minted identity persisted on the exact accepted user message.'),
+   'sessionId': z.string().readonly(),
+   'mode': z.union([z.literal("queue"), z.literal("steer")]).readonly(),
+@@ -1776,7 +1788,17 @@
+   'receiptId': z.string().readonly(),
+ })])).readonly().describe('At least one non-whitespace text part or attachment.'),
+   'clientTimeZone': z.string().readonly().optional(),
+-}))
++}), z.strictObject({
++  'kind': z.literal("companion-screen-line").readonly(),
++  'sessionId': z.string().readonly(),
++  'id': z.string().readonly(),
++  'text': z.string().readonly(),
++  'saidAtUtc': z.number().readonly(),
++  'source': z.strictObject({
++  'provider': z.string().readonly(),
++  'model': z.string().readonly(),
++}).readonly(),
++})]))
+ let _deepseek_ai_dsh_api_session_controller_session_rename_parameter_0_strict$schema$value
+ const _deepseek_ai_dsh_api_session_controller_session_rename_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_session_controller_session_rename_parameter_0_strict$schema$value ??= z.strictObject({
+   'sessionId': z.string().readonly(),
+@@ -2381,24 +2403,24 @@
+     },
+     'session/prompt': {
+       service: 'sessionController',
+-      description: 'Admit one prompt after explicitly resuming its Session.',
++      description: 'Admit a user prompt, or an already-spoken full-companion line from the host owner.',
+       invocation: { kind: 'direct' },
+       parameters: [
+         {
+           name: 'request',
+-          description: 'Session identity, prompt content, source metadata, and delivery mode.',
++          description: 'Ordinary prompt fields, or a disjoint companion-screen-line request without user content.',
+           source: 'json',
+           codec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema,
+-            jsonSchema: {"type":"object","properties":{"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":true}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":true}]},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema,
+-            jsonSchema: {"type":"object","properties":{"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":false}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":false}]},
+           },
+         },
+       ],
+@@ -3753,7 +3775,15 @@
+           },
+           {
+             "name": "SessionPromptRequest",
+-            "declaration": "export interface SessionPromptRequest {\n    readonly requestId: SessionRequestId;\n    readonly sessionId: SessionId;\n    readonly mode: 'queue' | 'steer';\n    readonly content: readonly PromptContentPart[];\n    readonly clientTimeZone?: string;\n}"
++            "declaration": "export type SessionPromptRequest = SessionUserPromptRequest | SessionCompanionScreenLineRequest;"
++          },
++          {
++            "name": "SessionUserPromptRequest",
++            "declaration": "export interface SessionUserPromptRequest {\n    readonly kind?: 'user';\n    readonly requestId: SessionRequestId;\n    readonly sessionId: SessionId;\n    readonly mode: 'queue' | 'steer';\n    readonly content: readonly PromptContentPart[];\n    readonly clientTimeZone?: string;\n}"
++          },
++          {
++            "name": "SessionCompanionScreenLineRequest",
++            "declaration": "export interface SessionCompanionScreenLineRequest {\n    readonly kind: 'companion-screen-line';\n    readonly sessionId: SessionId;\n    readonly id: string;\n    readonly text: string;\n    readonly saidAtUtc: number;\n    readonly source: { readonly provider: string; readonly model: string; };\n}"
+           },
+           {
+             "name": "SessionPromptValue",
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
+@@ -1471,7 +1471,8 @@
+ }), z.record(z.string(), z.json()).readonly()).readonly(),
+ })]))
+ let _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema$value
+-const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema$value ??= z.object({
++const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema$value ??= z.union([z.object({
++  'kind': z.literal("user").optional().readonly(),
+   'requestId': z.string().readonly().describe('Client-minted identity persisted on the exact accepted user message.'),
+   'sessionId': z.string().readonly(),
+   'mode': z.union([z.literal("queue"), z.literal("steer")]).readonly(),
+@@ -1488,7 +1489,17 @@
+   'receiptId': z.string().readonly(),
+ })])).readonly().describe('At least one non-whitespace text part or attachment.'),
+   'clientTimeZone': z.string().readonly().optional(),
+-}))
++}), z.object({
++  'kind': z.literal("companion-screen-line").readonly(),
++  'sessionId': z.string().readonly(),
++  'id': z.string().readonly(),
++  'text': z.string().readonly(),
++  'saidAtUtc': z.number().readonly(),
++  'source': z.object({
++  'provider': z.string().readonly(),
++  'model': z.string().readonly(),
++}).readonly(),
++})]))
+ let _deepseek_ai_dsh_api_session_controller_session_prompt_result$schema$value
+ const _deepseek_ai_dsh_api_session_controller_session_prompt_result$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_result$schema$value ??= z.object({
+   'accepted': z.literal(true).readonly(),
+@@ -1759,7 +1770,8 @@
+   'sessionId': z.string().readonly(),
+ }))
+ let _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema$value
+-const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema$value ??= z.strictObject({
++const _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema$value ??= z.union([z.strictObject({
++  'kind': z.literal("user").optional().readonly(),
+   'requestId': z.string().readonly().describe('Client-minted identity persisted on the exact accepted user message.'),
+   'sessionId': z.string().readonly(),
+   'mode': z.union([z.literal("queue"), z.literal("steer")]).readonly(),
+@@ -1776,7 +1788,17 @@
+   'receiptId': z.string().readonly(),
+ })])).readonly().describe('At least one non-whitespace text part or attachment.'),
+   'clientTimeZone': z.string().readonly().optional(),
+-}))
++}), z.strictObject({
++  'kind': z.literal("companion-screen-line").readonly(),
++  'sessionId': z.string().readonly(),
++  'id': z.string().readonly(),
++  'text': z.string().readonly(),
++  'saidAtUtc': z.number().readonly(),
++  'source': z.strictObject({
++  'provider': z.string().readonly(),
++  'model': z.string().readonly(),
++}).readonly(),
++})]))
+ let _deepseek_ai_dsh_api_session_controller_session_rename_parameter_0_strict$schema$value
+ const _deepseek_ai_dsh_api_session_controller_session_rename_parameter_0_strict$schema = () => (_deepseek_ai_dsh_api_session_controller_session_rename_parameter_0_strict$schema$value ??= z.strictObject({
+   'sessionId': z.string().readonly(),
+@@ -2381,24 +2403,24 @@
+     },
+     'session/prompt': {
+       service: 'sessionController',
+-      description: 'Admit one prompt after explicitly resuming its Session.',
++      description: 'Admit a user prompt, or an already-spoken full-companion line from the host owner.',
+       invocation: { kind: 'direct' },
+       parameters: [
+         {
+           name: 'request',
+-          description: 'Session identity, prompt content, source metadata, and delivery mode.',
++          description: 'Ordinary prompt fields, or a disjoint companion-screen-line request without user content.',
+           source: 'json',
+           codec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema,
+-            jsonSchema: {"type":"object","properties":{"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":true}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":true}]},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema,
+-            jsonSchema: {"type":"object","properties":{"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":false}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":false}]},
+           },
+         },
+       ],

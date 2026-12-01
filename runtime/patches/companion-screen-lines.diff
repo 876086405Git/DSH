@@ -1,0 +1,174 @@
+--- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -558,8 +558,11 @@
+ 	assistantAttemptCounter = 0;
+ 	systemPrompt;
+ 	/** Identities fully frozen by this loop; weak references do not retain replaced history. */
+ 	frozenMessages = /* @__PURE__ */ new WeakSet();
++	/** Already-spoken lines wait only for a closed turn; null retires a disposed driver. */
++	dshGoScreenLines = /* @__PURE__ */ new Map();
++	dshGoScreenLineIds;
+ 	constructor(loopCtx, id, options, session, projections, lastTurn) {
+ 		this.loopCtx = loopCtx;
+ 		this.id = id;
+ 		this.options = options;
+@@ -608,13 +611,95 @@
+ 	inject(input) {
+ 		this.send(input, "next-step", false);
+ 	}
+ 	cancel(cause, options = {}) {
++		if (cause.kind === "disposed") {
++			this.dshGoScreenLines?.clear();
++			this.dshGoScreenLines = null;
++		}
+ 		if (!options.keepInbox) {
+ 			this.inbox.clear();
+ 			if (this.phase.kind !== "idle") this.phase.wakeRequested = false;
+ 		}
+ 		if (this.phase.kind !== "idle") this.phase.abort.abort(cause);
++	}
++	dshGoScreenLineLive() {
++		return this.dshGoScreenLines !== null && !this.dshGoDeleting
++			&& !INACTIVE_STATES.has(this.ctx.fiber.state) && !INACTIVE_STATES.has(this.loopCtx.fiber.state)
++			&& this.loopCtx.agents.get(this.id) === this && this.loopCtx.sessions.get(this.id) === this.session
++			&& this.loopCtx.get("agentPresets")?.presetForSession(this.session) === "dsh-go-companion-full";
++	}
++	/** Record an already-generated response without making another model request. */
++	async dshGoAppendScreenLine(line) {
++		try {
++			if (!this.dshGoScreenLineLive()) {
++				this.dshGoScreenLines?.clear();
++				return { ok: true, status: "dropped" };
++			}
++			this.dshGoScreenLineIds ??= new Set(this.session.snapshotEvents()
++				.filter((event) => event.type === "assistant/message")
++				.map((event) => event.data.message.id).filter((id) => id.startsWith("screen:")));
++			if (this.dshGoScreenLineIds.has(line.id) || this.dshGoScreenLines.has(line.id)) return { ok: true, status: "duplicate" };
++			this.dshGoScreenLines.set(line.id, line);
++			if (this.phase.kind !== "idle") return { ok: true, status: "queued" };
++			const flushed = await this.runMaintenance(() => this.dshGoDrainScreenLines());
++			return { ok: true, status: flushed === true ? "appended" : "dropped" };
++		} catch (_error) {
++			this.dshGoScreenLines?.clear();
++			return { ok: true, status: "dropped" };
++		}
++	}
++	/** Append synchronously before the next inbox claim; the checkpoint never delays that boundary. */
++	dshGoDrainScreenLines() {
++		if (!this.dshGoScreenLines?.size) return;
++		try {
++			if (!this.dshGoScreenLineLive() || this.loopCtx.agents.turnBoundaryOf(this.session).openTurnStartSeq !== null
++				|| this.inbox.claimed.length !== 0) {
++				// A completed screen envelope must not settle a real input whose recovery failed.
++				this.dshGoScreenLines?.clear();
++				return false;
++			}
++			while (this.dshGoScreenLines.size) {
++				const lines = [...this.dshGoScreenLines.values()].sort((a, b) => a.saidAtUtc - b.saidAtUtc);
++				for (const line of lines) {
++					if (!this.dshGoScreenLineLive()) {
++						this.dshGoScreenLines?.clear();
++						return false;
++					}
++					const turn = this.loopCtx.agents.turnBoundaryOf(this.session).lastTurn + 1, step = 1;
++					this.session.append("turn/start", { turn });
++					if (this.phase.kind === "running") this.phase.turn = turn;
++					else this.phase.lastTurn = turn;
++					let reason = { kind: "completed" };
++					try {
++						this.session.append("step/start", { turn, step });
++						try {
++							if (this.session.surface.nodes.length === 0) this.session.append("system/message", {
++								turn, step, message: createSystemMessage("")
++							}, { surfaceOp: "append" });
++							this.session.append("assistant/message", {
++								turn, step, stream: [], saidAtUtc: line.saidAtUtc,
++								message: { id: line.id, role: "assistant", content: [{ type: "text", text: line.text }],
++									source: { kind: "model", provider: line.source.provider, model: line.source.model } }
++							}, { surfaceOp: "append" });
++							this.dshGoScreenLineIds.add(line.id);
++						} finally {
++							this.session.append("step/end", { turn, step });
++						}
++					} catch (error) {
++						reason = { kind: "error", error: { message: "Screen line could not be recorded", code: "UNKNOWN" } };
++						throw error;
++					} finally {
++						this.session.append("turn/end", { turn, reason });
++					}
++					this.dshGoScreenLines?.delete(line.id);
++				}
++			}
++			return Promise.resolve(this.loopCtx.sessions.flush(this.session)).then((flushed) => flushed === true, () => false);
++		} catch (_error) {
++			this.dshGoScreenLines?.clear();
++			return false;
++		}
+ 	}
+ 	runMaintenance(job) {
+ 		if (this.dshGoDeleting) throw new Error("session is being deleted");
+ 		this.loopCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(this.id);
+@@ -631,8 +716,9 @@
+ 		return (async () => {
+ 			try {
+ 				return await job(maintenance.abort.signal);
+ 			} finally {
++				this.dshGoDrainScreenLines();
+ 				this.setPhase({
+ 					kind: "idle",
+ 					lastTurn: maintenance.lastTurn
+ 				});
+@@ -654,8 +740,9 @@
+ 		return (async () => {
+ 			try {
+ 				return await this.loopCtx.agents.withInitiator(this, async () => {
+ 					const { signal } = phase.abort;
++					this.dshGoDrainScreenLines();
+ 					signal.throwIfAborted();
+ 					const turn = phase.lastTurn + 1;
+ 					this.session.append("turn/start", { turn });
+ 					phase.lastTurn = turn;
+@@ -676,8 +763,9 @@
+ 					}
+ 				});
+ 			} finally {
+ 				try {
++					this.dshGoDrainScreenLines();
+ 					this.setPhase({ kind: "idle", lastTurn: phase.lastTurn });
+ 					if (abortedCancelCause(phase.abort.signal)?.kind !== "disposed" && phase.wakeRequested && this.inbox.hasPending) this.wakeDriver();
+ 				} finally { done.resolve(); }
+ 			}
+@@ -747,11 +835,12 @@
+ 					// Leave the durable claim for cold recovery; never retry a failing append in a loop.
+ 					recovered = true;
+ 					this.dispatch.emit("agent/error", { turn, step, error });
+ 				}
++				this.dshGoDrainScreenLines();
+ 				this.setPhase({
+ 					kind: "idle",
+-					lastTurn: turn
++					lastTurn: this.phase.turn
+ 				});
+ 				if (!recovered && wakeRequested && this.inbox.hasPending) this.wakeDriver();
+ 			}
+ 		}
+@@ -824,8 +913,9 @@
+ 		dshGoRecall.guardSession(this.loopCtx, { sessionId: this.id, agent: this, operation: "wake" });
+ 		if (this.phase.kind !== "running") this.throwError(/* @__PURE__ */ new Error(`agent "${this.id}": turn without driver reservation`));
+ 		const phase = this.phase;
+ 		const { signal } = phase.abort;
++		this.dshGoDrainScreenLines();
+ 		signal.throwIfAborted();
+ 		const turn = phase.turn + 1;
+ 		try {
+ 			this.session.append("turn/start", { turn });
+@@ -931,8 +1021,9 @@
+ 				this.session.append("turn/end", {
+ 					turn,
+ 					reason: turnEnds
+ 				});
++				this.dshGoDrainScreenLines();
+ 			} catch (error) {
+ 				this.throwError(error);
+ 			}
+ 		}

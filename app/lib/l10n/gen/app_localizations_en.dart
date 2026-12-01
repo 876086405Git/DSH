@@ -7736,7 +7736,7 @@ class L10nEn extends L10n {
 
   @override
   String get companionScreenHint =>
-      'She watches the screen with you and speaks up when something catches her eye; the screen itself is not kept, only her last few remarks';
+      'She watches the screen with you and speaks up when something catches her eye; screenshots and the text on screen are not kept';
 
   @override
   String get companionScreenNeedsAccess =>
@@ -7758,6 +7758,13 @@ class L10nEn extends L10n {
 
   @override
   String get companionScreenVisionModel => 'Model for screen images';
+
+  @override
+  String get companionScreenMemory => 'Remember what you watch together';
+
+  @override
+  String get companionScreenMemoryHint =>
+      'What you saw together, what she said and how you answered become shared memories and her diary';
 
   @override
   String get companionScreenVisionChoose => 'Choose a model that accepts images';

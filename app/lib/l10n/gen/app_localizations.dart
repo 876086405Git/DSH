@@ -13515,7 +13515,7 @@ abstract class L10n {
   /// No description provided for @companionScreenHint.
   ///
   /// In zh, this message translates to:
-  /// **'陪你一起看屏幕，看到有意思的就说出来；屏幕内容不会存下来，她只记得自己刚说过的几句'**
+  /// **'陪你一起看屏幕，看到有意思的就说出来；截图和屏幕上的原文都不会存下来'**
   String get companionScreenHint;
 
   /// No description provided for @companionScreenNeedsAccess.
@@ -13553,6 +13553,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'看图使用的模型'**
   String get companionScreenVisionModel;
+
+  /// No description provided for @companionScreenMemory.
+  ///
+  /// In zh, this message translates to:
+  /// **'看屏时的事也记住'**
+  String get companionScreenMemory;
+
+  /// No description provided for @companionScreenMemoryHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记'**
+  String get companionScreenMemoryHint;
 
   /// No description provided for @companionScreenVisionChoose.
   ///

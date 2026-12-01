@@ -7273,7 +7273,7 @@ class L10nZh extends L10n {
   String get companionScreen => '陪你看屏幕';
 
   @override
-  String get companionScreenHint => '陪你一起看屏幕，看到有意思的就说出来；屏幕内容不会存下来，她只记得自己刚说过的几句';
+  String get companionScreenHint => '陪你一起看屏幕，看到有意思的就说出来；截图和屏幕上的原文都不会存下来';
 
   @override
   String get companionScreenNeedsAccess => '要先打开手机操控的无障碍，或者允许她录屏';
@@ -7292,6 +7292,12 @@ class L10nZh extends L10n {
 
   @override
   String get companionScreenVisionModel => '看图使用的模型';
+
+  @override
+  String get companionScreenMemory => '看屏时的事也记住';
+
+  @override
+  String get companionScreenMemoryHint => '一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记';
 
   @override
   String get companionScreenVisionChoose => '选择支持图片的模型';

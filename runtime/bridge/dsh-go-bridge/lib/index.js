@@ -29,6 +29,7 @@ import { createSessionDeletion, sessionDeletionUnavailable } from "./session-del
 import { createSpeechRoutes } from "./speech.js";
 import { createUsage } from "./usage.js";
 import { createCompanionRoutes } from "./companion/routes.js";
+import { createCompanionScreenLines } from "./companion/screen-lines.js";
 import { createCompanionPromptContext, FULL_PRESET } from './companion/prompt-context.js';
 import { createCompanionStore } from "./companion/store.js";
 import { createRecallCoordinator } from "./companion/recall.js";
@@ -291,6 +292,9 @@ export function apply(ctx, config) {
   });
   ctx.provide('dshGoCompanionContext', companionPrompt);
   ctx.effect(() => () => companionPrompt.clear(), 'dsh-go-bridge: companion prompt context');
+  const companionScreenLines = createCompanionScreenLines({ ctx });
+  ctx.provide('dshGoCompanionScreenLines', companionScreenLines);
+  ctx.effect(() => () => companionScreenLines.dispose(), 'dsh-go-bridge: companion screen lines');
   const isCompanion = agent => ctx.get('agentPresets')?.presetForSession(agent.session) === FULL_PRESET;
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
     if (isCompanion(agent)) companionPrompt.claim(agent, message, turn);

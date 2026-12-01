@@ -1107,19 +1107,24 @@ class _CompanionAgentVisit {
               ?.sessionId,
   );
 
-  /// What she just said about the screen. It is a line of hers in the
-  /// conversation kept on this phone (both modes keep it), so her floating
-  /// chat and the room show it and the person can answer it there; and, for
-  /// the next real turn in either mode, a note of where she said it. Only her
-  /// newest three notes: they never crowd out the person's own. [place]:
-  /// [screenLinePlace] as it was when she said it.
-  void rememberScreenLine(String line, {required CompanionScreenLinePlace place, String? app, String? scene}) {
+  /// Keep her spoken line on the phone for the floating chat and repeat
+  /// suppression. Full mode also appends the same id to its host conversation;
+  /// a disconnected or older host loses that delivery, without replay.
+  /// [place] is where she was before presentation began.
+  void rememberScreenLine(
+    String line, {
+    required CompanionScreenLinePlace place,
+    required ModelSelection source,
+    String? app,
+    String? scene,
+  }) {
     final said = companionWithoutMarks(line);
     final owner = memory;
     if (owner != null && said.isNotEmpty) {
       final now = clock();
+      final id = companionScreenLineId(place.host);
       owner.store.submitMessage(
-        id: companionScreenLineId(place.host),
+        id: id,
         sessionId: place.phone ?? owner.store.lightSessionId,
         role: 'assistant',
         text: said,
@@ -1127,8 +1132,25 @@ class _CompanionAgentVisit {
         offsetMinutes: now.offsetMinutes,
         characterId: characterId,
       );
+      final client = boundClient;
+      final hostSession = place.host;
+      if (!light && client != null && hostSession != null) {
+        unawaited(
+          client
+              .appendCompanionScreenLine(
+                sessionId: hostSession,
+                id: id,
+                text: said,
+                saidAtUtc: now.wallMs,
+                source: source,
+              )
+              .catchError((Object _) {}),
+        );
+      }
       owner.changed();
+      queueExtraction();
     }
+    if (!light) return;
     final earlier = [for (final event in events) if (event.kind == 'screen') event];
     if (earlier.length > 2) {
       final dropped = earlier.sublist(0, earlier.length - 2).toSet();

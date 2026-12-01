@@ -79,14 +79,12 @@ extension CompanionMemoryScopeStore on CompanionMemoryStore {
   }
 
   /// A presentation query is deliberately separate from the model's grant
-  /// path: hidden stories can still be recalled and forgotten in their domain.
+  /// path. The current character's shared moments remain editable here.
   List<MemoryRow> memoryPageCards({required String? characterId}) {
     _checkMemoryCharacter(characterId);
     return [
       for (final card in _memoryDomainCards(characterId))
-        if (card['collection'] != 'our_story' &&
-            card['status'] != 'withdrawn' &&
-            _memoryReferencesCurrent(card['id'] as String))
+        if (card['status'] != 'withdrawn' && _memoryReferencesCurrent(card['id'] as String))
           card,
     ];
   }

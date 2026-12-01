@@ -1,5 +1,8 @@
 part of 'companion_agent.dart';
 
+/// Her decoded reading travels with the actual model route, outside model JSON.
+typedef CompanionScreenClassification = ({Map<String, Object?> reading, ModelSelection source});
+
 extension CompanionAgentScreenClassifier on CompanionAgent {
   /// Selection is local intent; only a fresh, live catalog can name a route.
   /// The image itself is still obtained later from the qualified native frame.
@@ -61,7 +64,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
 
   /// One classification attempt. Screen text/pixels are data, never a user
   /// source or tool grant; an image failure never retries as a text request.
-  Future<Map<String, Object?>?> classifyScreen({
+  Future<CompanionScreenClassification?> classifyScreen({
     required Map<String, Object?> context,
     CompanionScreenVisionRoute? vision,
     CompanionScreenImage? image,
@@ -198,7 +201,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         },
       );
       if (!live() || message == null || message.calls.isNotEmpty) return null;
-      return _screenJson(message.text);
+      return _screenJson(message.text, ModelSelection(provider: route.provider, model: route.model));
     } on Object {
       return null;
     } finally {
@@ -221,7 +224,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     }
   }
 
-  Future<Map<String, Object?>?> _classifyScreenImage({
+  Future<CompanionScreenClassification?> _classifyScreenImage({
     required CompanionMemoryOwner owner,
     required CompanionScreenVisionRoute vision,
     required CompanionScreenImage image,
@@ -240,7 +243,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       current: current,
       stillShown: isCurrentObservation,
     );
-    return text == null ? null : _screenJson(text);
+    return text == null ? null : _screenJson(text, vision.selection);
   }
 
   /// The person asked her to look at one of their photos: it goes to the same
@@ -392,12 +395,14 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
 }
 
 /// The one JSON line, also when a model wraps it in a code fence.
-Map<String, Object?>? _screenJson(String text) {
+CompanionScreenClassification? _screenJson(String text, ModelSelection source) {
   final start = text.indexOf('{'), end = text.lastIndexOf('}');
   if (start < 0 || end < start) return null;
   try {
     final decoded = jsonDecode(text.substring(start, end + 1));
-    return decoded is Map && decoded.keys.every((key) => key is String) ? Map<String, Object?>.from(decoded) : null;
+    return decoded is Map && decoded.keys.every((key) => key is String)
+        ? (reading: Map<String, Object?>.from(decoded), source: source)
+        : null;
   } on FormatException {
     return null;
   }

@@ -385,9 +385,9 @@ class _CompanionFullSession {
         profileRevision: cap.profileRevision,
         acknowledgedProfile: profileFingerprint,
         now: run.context!.sampledAt,
-        // An older bridge refuses the whole request for a kind it doesn't know.
+        // Light-mode screen notes stay local; full mode has the actual lines.
         events: visit.events.where(
-          (e) => run.context!.eventIds.contains(e.id) && (cap.screenEvents || e.kind != 'screen'),
+          (e) => run.context!.eventIds.contains(e.id) && e.kind != 'screen',
         ),
         // Migrated phone authority must never re-enable old JSON memories.
         recall: false,

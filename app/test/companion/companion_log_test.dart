@@ -230,9 +230,16 @@ void main() {
       [
         UserChatItem(seq: 1, time: DateTime.utc(2026, 11, 29, 12), text: '周报发我', images: const [], files: const []),
         AssistantChatItem(id: 'a1', seq: 4, time: DateTime.utc(2026, 11, 29, 12, 1), text: '喏，按上周的改好了。', reasoning: ''),
-        UserChatItem(seq: 6, time: DateTime.utc(2026, 11, 29, 13), text: '谢谢', images: const [], files: const []),
+        AssistantChatItem(
+          id: 'a6',
+          screenLine: true,
+          seq: 6,
+          time: DateTime.utc(2026, 11, 29, 12, 30),
+          text: '这家火锅看着好辣',
+          reasoning: '',
+        ),
+        UserChatItem(seq: 7, time: DateTime.utc(2026, 11, 29, 13), text: '谢谢', images: const [], files: const []),
       ],
-      asides: [(at: DateTime.utc(2026, 11, 29, 12, 30), text: '这家火锅看着好辣')],
       artifacts: [group],
     );
     expect(log.map((e) => e.speaker), [
@@ -248,6 +255,8 @@ void main() {
     expect(log[2].text, '周报.md');
     expect(log[2].media, isTrue);
     expect(log[3].screen, isTrue);
+    expect(log[3].messageId, 'a6');
+    expect(log.where((entry) => entry.text == '这家火锅看着好辣'), hasLength(1));
     expect(log[3].at, DateTime.utc(2026, 11, 29, 12, 30));
   });
 
@@ -336,8 +345,15 @@ void main() {
       [
         UserChatItem(seq: 1, time: DateTime.utc(2026, 11, 29, 12), text: '周报发我', images: const [], files: const []),
         AssistantChatItem(id: 'a1', seq: 4, time: DateTime.utc(2026, 11, 29, 12, 1), text: '喏。', reasoning: ''),
+        AssistantChatItem(
+          id: 'a6',
+          screenLine: true,
+          seq: 6,
+          time: DateTime.utc(2026, 11, 29, 12, 30),
+          text: '这家火锅看着好辣',
+          reasoning: '',
+        ),
       ],
-      asides: [(at: DateTime.utc(2026, 11, 29, 12, 30), text: '这家火锅看着好辣')],
       artifacts: [group],
     );
     expect(log.map((e) => e.speaker), [

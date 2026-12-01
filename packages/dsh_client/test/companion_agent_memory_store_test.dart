@@ -2467,7 +2467,7 @@ void main() {
     expect(edited.currentCardRevisions[home], 2);
     expect(edited.currentCardRevisions[story], 2);
     expect(store.memoryRetrievalCandidates(characterId: firstRole).map((row) => row['id']), contains(story));
-    expect(store.memoryPageCards(characterId: firstRole).map((row) => row['id']), isNot(contains(story)));
+    expect(store.memoryPageCards(characterId: firstRole).map((row) => row['id']), contains(story));
     expect(actualCard(otherStory), otherBefore);
     expect(
       store.memoryRetrievalCandidates(characterId: secondRole).map((row) => row['id']),
@@ -2924,7 +2924,7 @@ void main() {
       ).ids,
       [person],
     );
-    expect(store.memoryPageCards(characterId: firstRole).map((row) => row['id']), [person]);
+    expect(store.memoryPageCards(characterId: firstRole).map((row) => row['id']), unorderedEquals([person, story]));
     expect(
       store.modelMessages(sessionId: 'light:agent', characterId: firstRole, limit: 1).single['id'],
       'own-assistant',
@@ -2936,6 +2936,51 @@ void main() {
           .any((row) => row['id'] == 'legacy-assistant' || row['id'] == 'other-user'),
       isFalse,
     );
+  });
+
+  test('shared moments use the page editor and deletion APIs without crossing character domains', () {
+    final role = character('local:screen-companion'), other = character('local:other-companion');
+    final source = sayAs('shared-evening', '昨晚我们一起看了那一集。', role);
+    final turn = begin(source);
+    final story = call(turn, 'shared-moment', 'remember', {
+      'collection': 'our_story',
+      'text': '昨晚我们一起看完了那一集。',
+      'keywords': ['昨晚', '那一集'],
+    }).targetId!;
+    store.closeAgentTurn(turn);
+
+    final row = store.memoryPageCards(characterId: role).single;
+    expect(row['id'], story);
+    expect(store.memoryPageCards(characterId: other), isEmpty);
+    expect(store.memoryPageCards(characterId: null), isEmpty);
+    final revision = store.saveManual(
+      CompanionMemory(
+        id: row['id']! as String,
+        text: '昨晚我们只看了那一集的前半段。',
+        kind: row['kind']! as String,
+        keywords: row['keywords'] as List<String>,
+        pinned: row['pinned'] == true,
+      ),
+      expectedRowRev: row['row_rev']! as int,
+      currentValueChange: true,
+      realityKnown: true,
+    );
+    reopen();
+    final corrected = store.memoryPageCards(characterId: role).single;
+    expect(corrected['row_rev'], revision);
+    expect(corrected['text'], '昨晚我们只看了那一集的前半段。');
+    expect(corrected['collection'], 'our_story');
+    expect(corrected['character_id'], role);
+    expect(store.memoryRetrievalCandidates(characterId: role).single['text'], corrected['text']);
+    expect(store.messages().single['text'], source['text']);
+
+    store.deleteCard(id: story, expectedRowRev: revision);
+    reopen();
+    expect(store.memoryPageCards(characterId: role), isEmpty);
+    expect(store.memoryRetrievalCandidates(characterId: role), isEmpty);
+    expect(store.messages().single['text'], source['text'], reason: 'deleting a memory does not erase its chat');
+    expect(store.modelMessages(sessionId: 'light:agent', characterId: role), isEmpty,
+      reason: 'the normal deletion cutoff prevents old chat from recreating the deleted memory');
   });
 
   test('maintenance roles share one write budget and every continuation has its own usage receipt', () {

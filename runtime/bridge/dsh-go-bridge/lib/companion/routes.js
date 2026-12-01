@@ -215,6 +215,21 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
       if (signals && await signals.handle(req, res, path, send)) return true;
       const isRecall = path === `${ROOT}/recall` || path.startsWith(`${ROOT}/recall/`);
       try {
+        if (path === `${ROOT}/screen-lines`) {
+          const admission = ctx?.get('connection')?.admit(req);
+          if (admission?.peer?.principal?.kind !== 'owner') {
+            throw new CompanionError(admission?.rejection ?? 403, 'forbidden', 'Screen lines require the host owner');
+          }
+          if (req.method !== 'POST') throw new CompanionError(405, 'invalid-request', 'Use POST');
+          if (String(req.headers['content-type']).split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+            throw new CompanionError(415, 'content-type', 'Content-Type must be application/json');
+          }
+          const screenLines = ctx.get('dshGoCompanionScreenLines');
+          if (!screenLines) throw new CompanionError(503, 'screen-lines-unavailable', 'Screen lines are unavailable');
+          const result = await screenLines.append(await readJson(req), () => !res.destroyed);
+          if (!res.destroyed) send(res, 200, result);
+          return true;
+        }
         if (path === `${ROOT}/usage`) {
           const result = usageRoute(req);
           req.resume();

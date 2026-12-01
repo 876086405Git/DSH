@@ -1394,7 +1394,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       final matches = available.where((row) => row['id'] == sourceId);
       if (matches.length != 1) throw const _AgentMemoryRejected('source_not_in_turn');
       final source = matches.single;
-      if ((!private && source['role'] != 'user') || (private && source['character_id'] != character)) {
+      if (!_agentSourceFitsCollection(source, collection, character)) {
         throw const _AgentMemoryRejected('source_wrong_domain');
       }
       sources.add(source);
@@ -1429,8 +1429,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
           ]);
           if (actual.isEmpty ||
               !(actual.single['text'] as String).contains(proof['quote'] as String) ||
-              (!private && actual.single['role'] != 'user') ||
-              (private && actual.single['character_id'] != character)) {
+              !_agentSourceFitsCollection(actual.single, collection, character)) {
             throw const _AgentMemoryRejected('retained_proof_not_current');
           }
           if (erasedSources.isNotEmpty) {
@@ -1535,9 +1534,20 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
 
   void _agentCheckDiarySources(Row turn, Iterable<MemoryRow> sources) {
     final claim = _agentClaim(turn['claim_id'] as String);
-    if (!sources.any((source) => source['role'] == 'user' && _agentSourceOnDay(source, claim['local_day'] as String))) {
+    if (!sources.any((source) =>
+        (source['role'] == 'user' || isCompanionScreenMemorySource(source)) &&
+        _agentSourceOnDay(source, claim['local_day'] as String))) {
       throw const _AgentMemoryRejected('diary_day_source_required');
     }
+  }
+
+  bool _agentSourceFitsCollection(MemoryRow source, String collection, String? character) {
+    if (isCompanionScreenMemorySource(source)) {
+      return collection == 'diary' || (collection == 'our_story' && source['character_id'] == character);
+    }
+    return const ['our_story', 'impression'].contains(collection)
+        ? source['character_id'] == character
+        : source['role'] == 'user';
   }
 
   void _agentValidateReferencePlan(Map<String, Map<String, int>> planned, Set<String> deleted) {

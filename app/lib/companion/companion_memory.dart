@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'companion_agent_tools.dart';
@@ -18,17 +19,21 @@ import 'companion_memory_worker.dart';
 import 'companion_public_lookup.dart';
 import 'companion_widget.dart';
 
+const _screenMemoryKey = 'companion_screen_memory';
+
 /// Key by the absolute folder path, not Directory object identity. This
 /// provider stays alive across room visits; it owns the Dart connection. The
 /// reminder executor uses the same database from its private native process.
 final companionMemoryOwnerProvider = FutureProvider.family<CompanionMemoryOwner, String>((ref, rootPath) async {
   final root = Directory(rootPath);
   await root.create(recursive: true);
+  final preferences = await SharedPreferences.getInstance();
   if (!ref.mounted) throw const DshClosedException('Memory owner closed');
   final memory = CompanionMemoryOwner(
     CompanionMemoryStore(
       sqlite3.open('${root.path}/memory.sqlite'),
       nowMilliseconds: () => DateTime.now().millisecondsSinceEpoch,
+      screenMemoryEnabled: preferences.getBool(_screenMemoryKey) ?? true,
     ),
     CompanionLocal.at(root),
   );
@@ -73,6 +78,15 @@ class CompanionMemoryOwner extends ChangeNotifier {
   int? _rawEraseTimerControlRevision;
 
   bool get working => _worker?.busy == true;
+
+  bool get screenMemoryEnabled => store.screenMemoryEnabled;
+
+  Future<void> setScreenMemoryEnabled(bool enabled) async {
+    store.setScreenMemoryEnabled(enabled);
+    changed();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_screenMemoryKey, enabled);
+  }
 
   /// The Store owns the one plan. A projection never offers it or notifies
   /// listeners from inside a widget build.

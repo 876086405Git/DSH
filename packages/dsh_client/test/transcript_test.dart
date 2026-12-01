@@ -6,6 +6,40 @@ import 'support/fixtures.dart';
 List<DshEvent> follow(String fixture) => loadJsonl(fixture).map((v) => parseFollowFrame('s', v)).toList();
 
 void main() {
+  test('screen messages keep stable UI ids and their spoken time after a queued append', () {
+    final transcript = ChatTranscript();
+    final spoken = DateTime.utc(2026, 12, 1, 12).millisecondsSinceEpoch;
+    final committed = spoken + const Duration(minutes: 2).inMilliseconds;
+    SessionLogEvent line(int seq, String id) => SessionLogEvent.fromJson({
+      'seq': seq,
+      'time': committed,
+      'type': 'assistant/message',
+      'data': {
+        'turn': 0,
+        'step': seq,
+        'saidAtUtc': spoken,
+        'message': {
+          'id': id,
+          'role': 'assistant',
+          'content': [{'type': 'text', 'text': '陪你看这一页。'}],
+          'source': {'kind': 'model', 'provider': 'screen-provider', 'model': 'screen-model'},
+        },
+      },
+    });
+    final screen = line(1, 'screen:session:line-id');
+    transcript.apply(screen);
+    transcript.apply(screen);
+    transcript.apply(line(2, 'ordinary-id'));
+    final items = transcript.items.cast<AssistantChatItem>();
+    expect(items, hasLength(2));
+    expect(items.first.id, 'a1');
+    expect(items.first.key, 'm0.1');
+    expect(items.first.screenLine, isTrue);
+    expect(items.first.time?.millisecondsSinceEpoch, spoken);
+    expect(items.last.screenLine, isFalse);
+    expect(items.last.time?.millisecondsSinceEpoch, committed);
+  });
+
   test('reply OK: user bubble then assistant answer, synthetic context hidden', () {
     final transcript = ChatTranscript();
     follow('follow_reply_ok.jsonl').forEach(transcript.apply);

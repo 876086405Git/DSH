@@ -182,6 +182,13 @@ class _UnrestoredModel extends CompanionSessions {
   }) async => throw DshRemoteException(code, 'Original model could not be restored');
 }
 
+class _ScreenSession extends CompanionSessions {
+  @override
+  Map<String, CompanionBinding> build() => const {};
+  @override
+  CompanionBinding? ofCharacter(HostRef host, String? sourceKey) => const CompanionBinding('bound-screen-session');
+}
+
 class _Host extends ActiveHostController {
   @override
   HostRef build() => HostRef.local;
@@ -757,6 +764,115 @@ void main() {
   setUp(
     () => SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': false}),
   );
+
+  test('a light request keeps real conversation and eight screen lines after a screen backlog', () async {
+    const earlier = '我刚选了青色封面，下一步请沿用它。';
+    const reply = '好，我会沿用青色封面。';
+    final visit = await _Visit.open([_message(words: reply), _message(words: '继续青色封面。')]);
+    // With no installed character her lines are not history at all; these need one.
+    visit.attachment.updateCharacter(
+      const CompanionCharacter(name: '伙伴'),
+      const CompanionMoves(),
+      sourceKey: 'builtin:companion/whale-girl',
+    );
+    await visit.attachment.submit(earlier);
+    final store = visit.memory.store;
+    for (var i = 0; i < 22; i++) {
+      store.submitMessage(
+        id: 'screen:light:history-$i',
+        sessionId: store.lightSessionId,
+        role: 'assistant',
+        text: '屏幕台词[$i]结束。',
+        saidAtUtc: _now,
+        offsetMinutes: 480,
+        characterId: visit.attachment.characterId,
+      );
+    }
+    await visit.attachment.submit('继续刚才说的封面方案。');
+    expect(visit.attachment.error, isNull);
+    expect(visit.requests, hasLength(2));
+    final messages = (visit.requests.last['messages']! as List).cast<Map>();
+    expect(messages.map((message) => message['role']), ['user', 'assistant', 'user']);
+    final sent = jsonEncode(messages);
+    expect(sent, contains(earlier));
+    expect(sent, contains(reply));
+    for (var i = 14; i < 22; i++) {
+      expect(sent, contains('屏幕台词[$i]结束。'));
+    }
+    expect(sent, isNot(contains('屏幕台词[13]结束。')));
+    expect(store.messages().where((row) => (row['id']! as String).startsWith('screen:')), hasLength(22));
+  });
+
+  test('a first light request does not invent a user before leading screen speech', () async {
+    final visit = await _Visit.open([_message(words: '在这里。')]);
+    // With no installed character her lines are not history at all; these need one.
+    visit.attachment.updateCharacter(
+      const CompanionCharacter(name: '伙伴'),
+      const CompanionMoves(),
+      sourceKey: 'builtin:companion/whale-girl',
+    );
+    final store = visit.memory.store;
+    store.submitMessage(
+      id: 'screen:light:before-first-user',
+      sessionId: store.lightSessionId,
+      role: 'assistant',
+      text: '最早的看屏台词。',
+      saidAtUtc: _now,
+      offsetMinutes: 480,
+      characterId: visit.attachment.characterId,
+    );
+    await visit.attachment.submit('你好。');
+    expect(visit.attachment.error, isNull);
+    final messages = (visit.requests.single['messages']! as List).cast<Map>();
+    expect(messages.map((message) => message['role']), ['user']);
+    expect(jsonEncode(messages), isNot(contains('最早的看屏台词。')));
+    expect(store.messages().any((row) => row['id'] == 'screen:light:before-first-user'), isTrue);
+  });
+
+  test('a light request does not cut the merged conversation and screen allowances back to twenty-four', () async {
+    final visit = await _Visit.open([_message(words: '继续。')]);
+    // With no installed character her lines are not history at all; these need one.
+    visit.attachment.updateCharacter(
+      const CompanionCharacter(name: '伙伴'),
+      const CompanionMoves(),
+      sourceKey: 'builtin:companion/whale-girl',
+    );
+    final store = visit.memory.store;
+    for (var i = 0; i < 23; i++) {
+      store.submitMessage(
+        id: 'history:$i',
+        sessionId: store.lightSessionId,
+        role: i.isEven ? 'user' : 'assistant',
+        text: '真实对话[$i]结束。',
+        saidAtUtc: _now,
+        offsetMinutes: 480,
+        characterId: visit.attachment.characterId,
+      );
+    }
+    for (var i = 0; i < 8; i++) {
+      store.submitMessage(
+        id: 'screen:light:full-window-$i',
+        sessionId: store.lightSessionId,
+        role: 'assistant',
+        text: '屏幕台词[$i]结束。',
+        saidAtUtc: _now,
+        offsetMinutes: 480,
+        characterId: visit.attachment.characterId,
+      );
+    }
+    await visit.attachment.submit('继续。');
+    expect(visit.attachment.error, isNull);
+    final messages = (visit.requests.single['messages']! as List).cast<Map>();
+    final sent = jsonEncode(messages);
+    for (var i = 0; i < 23; i++) {
+      expect(sent, contains('真实对话[$i]结束。'));
+    }
+    for (var i = 0; i < 8; i++) {
+      expect(sent, contains('屏幕台词[$i]结束。'));
+    }
+    expect(messages.first['role'], 'user');
+    expect(messages.last['role'], 'user');
+  });
 
   test('explicit full mode with no connection uses the same source and real phone receipts, once', () async {
     final visit = await _Visit.open([http.Response('temporary failure', 503), _message(words: '收到了。')]);
@@ -3147,6 +3263,130 @@ void main() {
   });
 
   test(
+    'full-mode screen lines share the phone id with the host, and a late presentation never changes hosts',
+    () => HttpOverrides.runWithHttpOverrides(() async {
+      const source = ModelSelection(provider: 'actual-screen-provider', model: 'actual-screen-model');
+      final writes = <Map<String, Object?>>[];
+      var status = 200;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType.json;
+        if (request.method == 'POST' && request.uri.path == '$dshGoCompanionPath/screen-lines') {
+          writes.add(Map<String, Object?>.from(jsonDecode(await utf8.decoder.bind(request).join()) as Map));
+          request.response
+            ..statusCode = status
+            ..write(jsonEncode(status == 200 ? {'ok': true} : {}));
+        } else {
+          request.response
+            ..statusCode = 404
+            ..write('{}');
+        }
+        await request.response.close();
+      });
+      final client = DshClient(
+        DshConnection(
+          Uri.parse('http://127.0.0.1:${server.port}'),
+          cookie: DshCookie(name: 'dsh-auth-screen', value: 'fixture', authority: '127.0.0.1:${server.port}'),
+        ),
+      );
+      addTearDown(client.close);
+      final visit = await _Visit.open(
+        [],
+        connection: HostConnection(client: client, isLocal: true),
+        sessions: _ScreenSession(),
+      );
+      const character = CompanionCharacter(name: '伙伴');
+      const sourceKey = 'builtin:companion/whale-girl';
+      visit.attachment.updateCharacter(character, const CompanionMoves(), sourceKey: sourceKey);
+      final ambient = _AmbientUi();
+      final resident = visit.agent.retainAlwaysOn(
+        root: Future.value(visit.root),
+        character: character,
+        moves: const CompanionMoves(),
+        sourceKey: sourceKey,
+        ui: ambient,
+        mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+      );
+      Future<bool>? pending;
+      try {
+        await visit.container.read(companionModeProvider.notifier).choose(CompanionMode.full);
+        expect(
+          await visit.agent.presentScreenQuip(
+            text: '陪你看这一页。',
+            emotion: 'neutral',
+            observedAtMs: _now,
+            source: source,
+          ),
+          isTrue,
+        );
+        await _until(() => writes.length == 1);
+        final line = visit.memory.store.messages().single;
+        expect(writes.single, {
+          'sessionId': 'bound-screen-session',
+          'id': line['id'],
+          'text': line['text'],
+          'saidAtUtc': line['said_at_utc'],
+          'source': {'provider': source.provider, 'model': source.model},
+        });
+        expect(line['id'], startsWith('screen:bound-screen-session:'));
+        expect(resident.recentMessages.single['id'], line['id']);
+
+        status = 404;
+        expect(
+          await visit.agent.presentScreenQuip(
+            text: '这一页也有意思。',
+            emotion: 'neutral',
+            observedAtMs: _now + 1,
+            source: source,
+          ),
+          isTrue,
+        );
+        await _until(() => writes.length == 2);
+        expect(visit.ui.failures, isEmpty);
+        expect(visit.memory.store.messages(), hasLength(2));
+
+        ambient.entered = Completer<void>();
+        ambient.acknowledgement = Completer<bool>();
+        pending = visit.agent.presentScreenQuip(
+          text: '还没说完。',
+          emotion: 'neutral',
+          observedAtMs: _now + 2,
+          source: source,
+        );
+        await ambient.entered!.future;
+        visit.container.read(activeHostProvider.notifier).select(const HostRef.ssh('other-host'));
+        ambient.acknowledgement!.complete(true);
+        expect(await pending, isTrue);
+        expect(visit.memory.store.messages(), hasLength(2));
+        expect(writes, hasLength(2));
+
+        ambient.acknowledgement = null;
+        await visit.container.read(companionModeProvider.notifier).choose(CompanionMode.light);
+        expect(
+          await visit.agent.presentScreenQuip(
+            text: '轻量模式留在手机。',
+            emotion: 'neutral',
+            observedAtMs: _now + 3,
+            source: source,
+          ),
+          isTrue,
+        );
+        expect(visit.memory.store.messages().last['id'], startsWith('screen::'));
+        expect(writes, hasLength(2));
+        expect(visit.ui.failures, isEmpty);
+      } finally {
+        if (ambient.acknowledgement case final acknowledgement?) {
+          if (!acknowledgement.isCompleted) acknowledgement.complete(false);
+        }
+        await pending;
+        resident.close();
+        await visit.close();
+      }
+    }, _Loopback()),
+  );
+
+  test(
     'screen observation revalidates after the model and awaits the actual presentation acknowledgement',
     () => HttpOverrides.runWithHttpOverrides(() async {
       const selection = ModelSelection(provider: 'screen-provider', model: 'screen-model');
@@ -3296,6 +3536,7 @@ void main() {
         connection: HostConnection(client: client, isLocal: true),
         catalog: catalog,
       );
+      visit.memory.store.setScreenMemoryEnabled(false);
       const character = CompanionCharacter(name: '伙伴');
       const sourceKey = 'builtin:companion/whale-girl';
       visit.attachment.updateCharacter(character, const CompanionMoves(), sourceKey: sourceKey);
@@ -3373,14 +3614,14 @@ void main() {
         ambient.acknowledgement!.complete(true);
         expect(await pending, isTrue);
         expect(visit.agent.running, isFalse);
-        // What she said is a line of hers in the conversation, never a memory source.
+        // Opting out keeps her speech in conversation without extracting it.
         final screenLine = visit.memory.store.messages().single;
         expect(screenLine['id'], startsWith(companionScreenLinePrefix));
         expect(
           [screenLine['session_id'], screenLine['role'], screenLine['text'], screenLine['character_id']],
           [visit.memory.store.lightSessionId, 'assistant', '第二句观察。', resident.characterId],
         );
-        expect(screenLine['extraction_reason'], 'not_real_user');
+        expect(screenLine['extraction_reason'], 'screen_memory_disabled');
         // Her first aside: nothing said yet, and still told what isn't news.
         final firstAside = jsonEncode(visit.requests.last['system']);
         expect(firstAside, contains(companionScreenStaticRule));
@@ -3601,14 +3842,16 @@ void main() {
           'height': 1,
           'bytes': base64Decode(imageData),
         })!;
+        final classifiedImage = (await visit.agent.classifyScreen(
+          context: context,
+          image: image,
+          vision: vision,
+          isCurrentObservation: () async => true,
+        ))!;
+        expect(classifiedImage.reading, classification);
         expect(
-          await visit.agent.classifyScreen(
-            context: context,
-            image: image,
-            vision: vision,
-            isCurrentObservation: () async => true,
-          ),
-          classification,
+          (classifiedImage.source.provider, classifiedImage.source.model),
+          (selection.provider, selection.model),
         );
         expect(visionRequests, hasLength(1));
         final imageBody = visionRequests.single;
@@ -3653,8 +3896,12 @@ void main() {
 
         // The existing text-only classification contract still uses that same
         // actual history. The image-only change must not remove it here.
-        visit.replies.add(_message(words: jsonEncode(classification)));
-        expect(await visit.agent.classifyScreen(context: context), classification);
+        final claimed = {...classification, 'source': {'provider': 'model-claimed', 'model': 'model-claimed'}};
+        visit.replies.add(_message(words: jsonEncode(claimed)));
+        final classifiedText = (await visit.agent.classifyScreen(context: context))!;
+        expect(classifiedText.reading, claimed);
+        expect(classifiedText.source.provider, 'deepseek');
+        expect(classifiedText.source.model, companionLightModel);
         expect(visit.requests, hasLength(5));
         final textMessage = (visit.requests.last['messages']! as List).single as Map;
         final textInput = jsonDecode(textMessage['content']! as String) as Map;

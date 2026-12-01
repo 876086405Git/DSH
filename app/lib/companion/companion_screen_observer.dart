@@ -338,14 +338,14 @@ class CompanionScreenObserver {
       if (!await _permit('cheap', token) || !_enabled || generation != _generation) return;
       _pace.cheapStarted(now);
       if (!await _valid(token, generation)) return;
-      final reading = CompanionScreenReading.parse(
-        await agent.classifyScreen(
-          context: context,
-          vision: image == null ? null : vision,
-          image: image,
-          isCurrentObservation: () => _valid(token, generation),
-        ),
+      final classification = await agent.classifyScreen(
+        context: context,
+        vision: image == null ? null : vision,
+        image: image,
+        isCurrentObservation: () => _valid(token, generation),
       );
+      if (classification == null) return;
+      final reading = CompanionScreenReading.parse(classification.reading);
       if (reading == null || !await _valid(token, generation)) return;
       // This is only a local same-day activity label; no screenshot or source text.
       await _channel.invokeMethod<Object?>('companionScreenState', {'op': 'note', 'scene': reading.scene});
@@ -383,6 +383,7 @@ class CompanionScreenObserver {
           text: reading.quip,
           emotion: reading.emotion,
           observedAtMs: sample['observed_at_ms']! as int,
+          source: classification.source,
           app: sample['package_name']! as String,
           scene: reading.scene,
         );

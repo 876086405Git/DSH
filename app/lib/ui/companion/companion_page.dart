@@ -244,8 +244,6 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// What is under the open log (her input, a question of her host's), as laid out.
   double _bottomHeight = _composerRoom;
   ({(CompanionMemoryStore, int, int, String?, String) key, List<CompanionLogEntry> entries})? _savedLightLog;
-  ({(CompanionMemoryStore, int, int, String?, String) key, List<({DateTime at, String text})> lines})?
-  _savedScreenLines;
 
   /// What she's doing in her corner (the stage's word for it).
   String _home = 'idle';
@@ -2616,7 +2614,6 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _logOpen = false;
       _logFull = false;
       _savedLightLog = null;
-      _savedScreenLines = null;
     });
     _placeForLog();
   }
@@ -2720,26 +2717,6 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     ];
   }
 
-  /// What she said about the screen in host session [session], kept on this
-  /// phone: the session never had these, so the full-mode log puts them
-  /// between its turns.
-  List<({DateTime at, String text})> _screenLines(String session) {
-    final store = _memoryOwner?.store;
-    if (store == null) return const [];
-    final role = _attachment.characterId;
-    final archive = store.archive;
-    final key = (store, archive['next_seq']! as int, archive['control_revision']! as int, role, session);
-    final previous = _savedScreenLines;
-    if (previous != null && previous.key == key) return previous.lines;
-    final lines = [
-      for (final row in store.messages())
-        if (companionScreenLineIn(row['id']! as String, session) && row['character_id'] == role)
-          (at: DateTime.fromMillisecondsSinceEpoch(row['said_at_utc']! as int, isUtc: true), text: row['text']! as String),
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    _savedScreenLines = (key: key, lines: lines);
-    return lines;
-  }
-
   Widget _log(String name, {required double bottomInset}) {
     final id = _sessionId;
     final layout = _logFull ? CompanionLogLayout.full : CompanionLogLayout.half;
@@ -2761,7 +2738,6 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               chat.items,
               emotions: _moves.emotionLabels,
               actions: _moves.actionLabels,
-              asides: _screenLines(id),
               artifacts: ref.watch(sessionArtifactsProvider(id)),
               olderToCome: chat.hasMoreHistory,
             ),
@@ -3265,6 +3241,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _openScreen() {
     final screen = ref.read(companionAlwaysOnOwnerProvider).screen;
     unawaited(screen.refresh());
+    final memory = _openMemory();
     unawaited(
       showAppSheet<void>(
         context,
@@ -3349,6 +3326,23 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                                 },
                               ),
                             );
+                          },
+                        ),
+                        // What they watched together becomes her shared memories and diary; off keeps only her lines.
+                        FutureBuilder<CompanionMemoryOwner>(
+                          future: memory,
+                          builder: (sheet, snapshot) => switch (snapshot.data) {
+                            final owner? => ListenableBuilder(
+                              listenable: owner,
+                              builder: (sheet, _) => SettingsSwitchTile(
+                                tinted: false,
+                                title: l10n.companionScreenMemory,
+                                subtitle: l10n.companionScreenMemoryHint,
+                                value: owner.screenMemoryEnabled,
+                                onChanged: (on) => unawaited(owner.setScreenMemoryEnabled(on)),
+                              ),
+                            ),
+                            _ => const SizedBox.shrink(),
                           },
                         ),
                       ],

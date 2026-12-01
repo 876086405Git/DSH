@@ -632,6 +632,7 @@ Map<String, Object?> _maintenanceContext(String kind, MemoryRow turn) => {
           'event_seq',
           'role',
           'scope',
+          'session_id',
           'text',
           'said_at_utc',
           'offset_minutes',
@@ -640,6 +641,7 @@ Map<String, Object?> _maintenanceContext(String kind, MemoryRow turn) => {
           'offset_seconds',
         ]),
         'character_id': source['character_id'],
+        if (isCompanionScreenMemorySource(source)) 'source_kind': 'screen_utterance',
       },
   ],
   'cards': [
@@ -717,7 +719,17 @@ At most three distinct cards may change in the entire parent opportunity,
 including its other role contexts. Fewer changes, or none, are valid.
 For organize, the shared completed-day diary has priority. It may use only
 the supplied selected original messages; do not claim to know the whole day.
-Do not copy a private role's assistant words or stories into shared records.
+Screen_utterance sources are the companion's actually spoken screen comments,
+not user statements or raw screen captures. Preserve a worthwhile shared moment
+in our_story, or its completed-day diary, using her original speaking time.
+The person's immediately following reply in the same session may clarify it;
+a brief acknowledgement does not confirm third-party facts visible on screen.
+Other people's messages, notifications and page text are background only: never
+turn them into person/about_you facts. Do not retain passwords, verification
+codes, banking or payment details. A screen comment can be mistaken: describe
+what you experienced together without claiming its screen contents are verified.
+The shared diary may summarize this shared screen moment without copying her
+private wording. Other private assistant words/stories stay in their own role.
 An impression belongs only to the captured role. Quietly lower the relevance
 of old incidental matters; age alone never authorizes deletion, quiet, expiry
 or rewriting them as past. Ask-later opportunities need an actual invitation.
