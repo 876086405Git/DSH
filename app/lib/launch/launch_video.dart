@@ -150,6 +150,7 @@ class LaunchClip extends LaunchMedia implements ClipListener {
   int _rotation = 0;
   bool _shown = false;
   bool _wantPlay = false;
+  bool _ended = false;
   bool _disposed = false;
   VoidCallback? _onDone;
   Timer? _safety;
@@ -178,7 +179,10 @@ class LaunchClip extends LaunchMedia implements ClipListener {
 
   Future<void> _prepare(String path) async {
     final opened = await LaunchClipChannel.instance.open(path, volume: _volume);
-    if (opened == null) return;
+    if (opened == null) {
+      if (!_disposed) clipDone();
+      return;
+    }
     final id = opened.texture;
     if (_disposed) {
       unawaited(LaunchClipChannel.instance.close(id));
@@ -199,6 +203,7 @@ class LaunchClip extends LaunchMedia implements ClipListener {
 
   @override
   void clipDone() {
+    _ended = true;
     _safety?.cancel();
     _ran.stop();
     final done = _onDone;
@@ -232,6 +237,11 @@ class LaunchClip extends LaunchMedia implements ClipListener {
     _wantPlay = true;
     // Never null while it plays: the end is reported to someone.
     _onDone = onDone ?? () {};
+    // Preparation may have failed before the launch screen asked it to play.
+    if (_ended) {
+      clipDone();
+      return;
+    }
     _follow();
   }
 

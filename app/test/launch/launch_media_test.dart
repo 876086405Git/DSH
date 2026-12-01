@@ -1,6 +1,7 @@
 // Real GIF decoding through LaunchMedia: the final frame belongs to the round,
 // including its hold time. These fixtures are tiny, synthetic, and asset-free.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -152,6 +153,66 @@ Future<LaunchController> _show(WidgetTester tester, _ObservedMedia media) async 
 }
 
 void main() {
+  for (final scenario in [
+    'null-before-play',
+    'null-after-play',
+    'error-before-play',
+    'error-after-play',
+    'dispose-before-null',
+    'dispose-before-success',
+  ]) {
+    testWidgets('video preparation $scenario completes or releases its owner', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('dsh-launch-prepare-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final poster = File('${dir.path}/poster.gif')..writeAsBytesSync(_gif([10]));
+      final reply = Completer<Object?>();
+      final calls = <String>[];
+      const channel = MethodChannel('dsh/launch_clip');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return call.method == 'open' ? await reply.future : null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final media = (await tester.runAsync(
+        () => LaunchClip.open(
+          CustomLaunch(
+            kind: LaunchMediaKind.video,
+            path: '${dir.path}/clip.mp4',
+            poster: poster.path,
+            width: 1,
+            height: 1,
+            durationMs: 1000,
+          ),
+        ),
+      ))!;
+      final disposed = scenario.startsWith('dispose');
+      if (!disposed) addTearDown(media.dispose);
+      Future<void> answer() async {
+        await tester.runAsync(() async {
+          if (scenario.startsWith('error')) {
+            reply.completeError(PlatformException(code: 'open_failed'));
+          } else {
+            reply.complete(scenario.endsWith('success') ? {'texture': 42, 'rotation': 0} : null);
+          }
+          await Future<void>.delayed(Duration.zero);
+        });
+        await tester.pump();
+      }
+
+      if (scenario.endsWith('before-play')) await answer();
+      var completions = 0;
+      media.play(onDone: () => completions++);
+      if (disposed) media.dispose();
+      if (!reply.isCompleted) await answer();
+      expect(completions, disposed ? 0 : 1);
+      if (!disposed) media.play(onDone: () => completions++);
+      await tester.pump(const Duration(seconds: 5));
+      expect(completions, disposed ? 0 : 1);
+      expect(calls, ['open', if (scenario.endsWith('success')) 'close']);
+    });
+  }
+
   testWidgets('video rotation turns only the texture and preserves displayed dimensions', (tester) async {
     final dir = Directory.systemTemp.createTempSync('dsh-launch-rotation-');
     addTearDown(() => dir.deleteSync(recursive: true));
