@@ -28,6 +28,11 @@ internal object ScreenDigest {
         if (previous.elements.any { it.coordinate != null } || current.elements.any { it.coordinate != null }) return full
         if (previous.elements.size != current.elements.size) return appended(previousId, previous, current) ?: full
         if (previous.elements.map { it.packageName to it.windowId } != current.elements.map { it.packageName to it.windowId }) return full
+        // Changed ancestry needs the current parent/list context, even when node keys stay equal.
+        if (current.elements.indices.any { index ->
+            previous.elements[index].parentId != current.elements[index].parentId ||
+                previous.elements[index].listId != current.elements[index].listId
+        }) return full
         val before = previous.elements.map { it.observationKey }
         val now = current.elements.map { it.observationKey }
         val changed = now.indices.filter { before[it] != now[it] }

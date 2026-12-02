@@ -38,6 +38,58 @@ class ScreenDigestAlignmentTest {
         assertTrue(text, text.length < after.text.length)
     }
 
+    @Test fun sameCountParentRelationshipChangeIsNotAnIdenticalScreen() =
+        compareSameCountParentRelationship(moved = true)
+
+    @Test fun sameCountUnchangedParentRelationshipStillUsesTheCompactDigest() =
+        compareSameCountParentRelationship(moved = false)
+
+    private fun compareSameCountParentRelationship(moved: Boolean) {
+        val child = node(99, "子控件目标", top = 130)
+        fun parent(children: List<UiNode>) = UiNode(className = "android.widget.Button", text = "父行",
+            clickable = true, bounds = Box(0, 80, 400, 170), children = children)
+        val beforeNodes = listOf(parent(listOf(child))) + nodes()
+        val afterNodes = if (moved) listOf(parent(emptyList()), child) + nodes() else beforeNodes
+        val before = screen(beforeNodes, "s7")
+        val after = screen(afterNodes, "s8")
+        fun observation(nodes: List<UiNode>): ScreenObservation {
+            val windows = listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame,
+                UiNode(bounds = frame, children = nodes)))
+            return ScreenObservation("example.app", windows, frame, false, false, false,
+                ScreenFormat.observationKeys(windows))
+        }
+        val oldObservation = observation(beforeNodes)
+        val newObservation = observation(afterNodes)
+        val canReuse = newObservation.comparableTo(oldObservation) && newObservation.sameContext(oldObservation) &&
+            newObservation.keyboardShown == oldObservation.keyboardShown
+        val changed = newObservation.changedFrom(oldObservation)
+        assertTrue(canReuse)
+        assertFalse(changed)
+        assertEquals(before.elements.size, after.elements.size)
+        assertEquals(before.elements.map { it.id to it.windowId }, after.elements.map { it.id to it.windowId })
+        assertEquals(before.keys, after.keys)
+        assertEquals(before.elements.map { it.observationKey }, after.elements.map { it.observationKey })
+        assertEquals(1, before.element(2)!!.parentId)
+        assertEquals(if (moved) null else 1, after.element(2)!!.parentId)
+        val oldLine = before.text.lines().single { it.contains("[2] 按钮 子控件目标") }
+        val currentLine = after.text.lines().single { it.contains("[2] 按钮 子控件目标") }
+        val text = ScreenDigest.text("s7", before, "s8", after,
+            canReuse = canReuse, observationChanged = changed)
+        val diagnostic = "moved=$moved, count=${after.elements.size}, canReuse=$canReuse, changed=$changed, " +
+            "parent=${before.element(2)!!.parentId}->${after.element(2)!!.parentId}\n" +
+            "before=$oldLine\nafter=$currentLine\ndigest=$text"
+        if (moved) {
+            assertNotEquals(oldLine, currentLine)
+            assertTrue(diagnostic, text.lines().contains(currentLine))
+            assertFalse(diagnostic, text.contains("（与 s7 相同，编号不变）"))
+            assertEquals(diagnostic, after.text, text)
+        } else {
+            assertEquals(oldLine, currentLine)
+            assertTrue(diagnostic, text.contains("（与 s7 相同，编号不变）"))
+            assertFalse(diagnostic, text.contains("子控件目标"))
+        }
+    }
+
     @Test fun onlyAnAppendCanReuseOldIdsWhileOtherInsertionPositionsSendTheFullScreen() {
         val before = screen(nodes(), "s7")
         for (gap in 0..12) {
