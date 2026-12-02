@@ -272,7 +272,7 @@ Future<PhoneOperatorResult> runPhoneOperator({
                   final failure =
                       result.expectationKey ??
                       jsonEncode([
-                        before.identity,
+                        if (!_hasLiteralReadCondition(step)) before.identity,
                         _ordered({
                           for (final entry in step.json.entries)
                             if (entry.key != 'optional' && entry.key != 'timeout_ms') entry.key: entry.value,
@@ -324,6 +324,22 @@ String _summary(PhoneOperatorStep step, PhoneOperatorStepResult result) {
       : (result.actionConfirmed ? PhoneOperatorOutcome.done : result.outcome).name;
   return '${step.action}${target == null ? '' : ' ${jsonEncode(target)}'} → $outcome'
       '${result.detail.isEmpty ? '' : ' ${result.detail}'}';
+}
+
+bool _hasLiteralReadCondition(PhoneOperatorStep step) {
+  if (step.action != 'read' && step.action != 'wait') return false;
+  if (step.json['expect'] == null && step.json['until'] == null) return false;
+  return !_dependsOnFrame(step.json);
+}
+
+bool _dependsOnFrame(Object? value) {
+  if (value is List) return value.any(_dependsOnFrame);
+  if (value is! Map<String, Object?>) return false;
+  // Change compares frames. Numbered and positional targets can refer to different elements on another page.
+  return value.containsKey('changed') ||
+      value.containsKey('id') ||
+      value.containsKey('index') ||
+      value.values.any(_dependsOnFrame);
 }
 
 Object? _ordered(Object? value) {

@@ -41,6 +41,35 @@ class _Run {
 }
 
 void main() {
+  test('literal read and wait failures retain the same target when unrelated screen text changes', () async {
+    const target = '{"exists":{"text":"changed","in":{"role":"list"}}}';
+    for (final plan in ['{"do":"read","expect":$target}', '{"do":"wait","until":{"any":[$target]}}']) {
+      final run = _Run();
+      final result = await run.run(
+        (_) => Stream.value('$plan\n'),
+        (_, n) => PhoneOperatorStepResult(PhoneOperatorOutcome.expectFailed, _screen(n + 1, 'Clock $n')),
+      );
+      expect(run.requests, hasLength(2));
+      expect(run.actions, hasLength(2));
+      expect(result.reason, contains('expectFailed'));
+    }
+  });
+
+  test('a nested relative expectation can refer to a different observation on each attempt', () async {
+    final run = _Run();
+    final result = await run.run(
+      (round) => Stream.value(
+        round <= 2
+            ? '{"do":"wait","until":{"exists":{"text":"X"}},"expect":{"all":[{"changed":true},{"app":"app"}]}}\n'
+            : '{"handoff":"new observation"}\n',
+      ),
+      (_, n) => PhoneOperatorStepResult(PhoneOperatorOutcome.expectFailed, _screen(n + 1, 'Clock $n')),
+    );
+    expect(run.requests, hasLength(3));
+    expect(run.actions, hasLength(2));
+    expect(result.reason, 'new observation');
+  });
+
   test('a fresh request-time observation updates the consecutive revisit count', () async {
     for (final newPage in [true, false]) {
       final a = PhoneOperatorScreen('屏幕 s1 · A\n[1] A');
