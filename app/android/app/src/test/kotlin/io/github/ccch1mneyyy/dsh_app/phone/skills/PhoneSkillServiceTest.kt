@@ -339,6 +339,35 @@ class PhoneSkillServiceTest {
         assertTrue(reply["ticket"] is String)
     }
 
+    @Test fun threeUncoveredOpensAfterAScriptDoNotScoreOrDraftAgain() {
+        val s = store()
+        val saved = installScript(s)
+        follow(s, saved)
+        val epoch = start()
+        scriptedAction(s, saved)
+        val replayed = s.get(document.name)
+        assertEquals(saved.status.uses + 1, replayed.status.uses)
+        assertEquals(listOf("ok"), replayed.status.recent)
+        repeat(3) { trace.finish(trace.beginOpen(owner, PhoneScreen.MAIN, traceApp), true, false, true) }
+        val drained = finish(epoch)
+        assertEquals(4, drained.trace.steps.size)
+        assertTrue(drained.trace.canLearn)
+        assertEquals("ok", drained.outcome)
+        assertTrue(drained.replayOnly)
+        assertFalse(drained.hasNaturalUse)
+        assertEquals(saved.document, drained.followed)
+        assertEquals(saved.readFingerprint, drained.followedFingerprint)
+        val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
+            s, epoch, drained)
+        assertTrue(reply.isEmpty())
+        val reopened = store()
+        val finished = reopened.get(document.name)
+        assertEquals(replayed.status, finished.status)
+        assertEquals(replayed.readFingerprint, finished.readFingerprint)
+        assertEquals(replayed.script, finished.script)
+        assertTrue(reopened.list().drafts.isEmpty())
+    }
+
     @Test fun anOutsideOpenBeforeOrAfterAScriptDoesNotCountTheScriptAgain() {
         val s = store()
         installScript(s)

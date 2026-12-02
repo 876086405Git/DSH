@@ -76,6 +76,9 @@ internal class PhoneSkillService(
                 val completed = drained ?: return emptyMap()
                 // These actions belong to exact prepared scripts, including uncertain accounting.
                 // Keep their followed identity; clearing it would incorrectly create another draft.
+                // Uncovered app opens alone do not count as natural use or start a new draft,
+                // even when the replay turn meets the learning threshold. Ordinary opens
+                // without a replay keep the normal draft path below.
                 if (completed.replayOnly) return emptyMap()
                 val followed = completed.followed
                 if (followed != null) {
