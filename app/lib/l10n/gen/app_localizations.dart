@@ -51690,6 +51690,24 @@ abstract class L10n {
   /// **'已加密'**
   String get viewZipEncrypted;
 
+  /// No description provided for @viewAudioBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'后退 15 秒'**
+  String get viewAudioBack;
+
+  /// No description provided for @viewAudioForward.
+  ///
+  /// In zh, this message translates to:
+  /// **'前进 15 秒'**
+  String get viewAudioForward;
+
+  /// No description provided for @viewPlaybackSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放速度'**
+  String get viewPlaybackSpeed;
+
   /// No description provided for @voiceSettingsTitle.
   ///
   /// In zh, this message translates to:

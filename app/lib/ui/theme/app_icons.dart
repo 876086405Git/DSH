@@ -104,6 +104,8 @@ abstract final class AppIcons {
 
   /// An SVG preview's backdrop: light, dark, checkered.
   static const previewBackdrop = DshGlyphs.circleHalf;
+  static const skipBack = DshGlyphs.arrowCounterClockwise;
+  static const skipForward = DshGlyphs.arrowClockwise;
 
   /// 操作完成的回执:已复制、已保存。
   static const done = DshGlyphs.check;

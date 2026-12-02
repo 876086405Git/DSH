@@ -408,5 +408,8 @@
   "viewZipNoMatch": "No matching files",
   "viewZipEmpty": "This archive is empty",
   "viewZipUnreadable": "Couldn’t read what’s in this archive",
-  "viewZipEncrypted": "Encrypted"
+  "viewZipEncrypted": "Encrypted",
+  "viewAudioBack": "Back 15 seconds",
+  "viewAudioForward": "Forward 15 seconds",
+  "viewPlaybackSpeed": "Playback speed"
 }

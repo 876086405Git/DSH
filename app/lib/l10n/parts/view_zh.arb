@@ -1404,5 +1404,8 @@
   "viewZipNoMatch": "没有匹配的文件",
   "viewZipEmpty": "压缩包是空的",
   "viewZipUnreadable": "读不出压缩包里的目录",
-  "viewZipEncrypted": "已加密"
+  "viewZipEncrypted": "已加密",
+  "viewAudioBack": "后退 15 秒",
+  "viewAudioForward": "前进 15 秒",
+  "viewPlaybackSpeed": "播放速度"
 }

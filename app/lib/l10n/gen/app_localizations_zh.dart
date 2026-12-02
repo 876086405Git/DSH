@@ -28327,6 +28327,15 @@ class L10nZh extends L10n {
   String get viewZipEncrypted => '已加密';
 
   @override
+  String get viewAudioBack => '后退 15 秒';
+
+  @override
+  String get viewAudioForward => '前进 15 秒';
+
+  @override
+  String get viewPlaybackSpeed => '播放速度';
+
+  @override
   String get voiceSettingsTitle => '语音';
 
   @override

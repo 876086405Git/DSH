@@ -3,13 +3,16 @@
 // pages) comes from the same folder on the Host, as it would on the computer.
 // Paths are the Host's own: http://127.0.0.1:port/<token>/home/me/site/a.css
 // is /home/me/site/a.css, read through the conversation's file service, which
-// keeps to what the conversation may read. Any app on the phone can reach a
-// loopback port, so every path starts with a per-page random token; nothing
-// else answers, and folders are never listed. Lives only as long as the page.
+// keeps to what the conversation may read (the fetch the preview passes in
+// checks that on this phone's own Linux too). Any app on the phone can reach
+// a loopback port, so every path starts with a per-page random token; nothing
+// else answers, and folders are never listed (a path ending in / is its
+// index.html). Lives only as long as the page.
 //
 // A built site names its files from its root (/assets/app.js): asked by one
-// of this page's own documents (its Referer carries the token), such a path
-// is taken from the folder the opened page is in.
+// of this page's own files (its Referer carries the token), such a path is
+// taken from the folder the opened page is in, and redirected to its token
+// address, so what that file asks for in turn carries the token as well.
 
 import 'dart:async';
 import 'dart:convert';
@@ -91,9 +94,18 @@ class PageServer {
 
   String? _pathOf(List<String> segments) {
     if (segments.isEmpty || segments.first != _token || segments.length < 2) return null;
-    final rest = segments.sublist(1);
-    if (!_plain(rest)) return null;
+    final rest = _indexed(segments.sublist(1));
+    if (rest == null) return null;
     return '/${rest.join('/')}';
+  }
+
+  /// [segments] with a folder (a trailing `/`, or none at all) as its
+  /// index.html; null when they aren't [_plain].
+  static List<String>? _indexed(List<String> segments) {
+    final named = segments.isEmpty || segments.last.isEmpty
+        ? [...segments.take(max(0, segments.length - 1)), 'index.html']
+        : segments;
+    return _plain(named) ? named : null;
   }
 
   /// Dot segments are resolved by the page before it asks; one that arrives
@@ -116,20 +128,23 @@ class PageServer {
 
   /// [segments] under [root], unless they already are a token path.
   String? _rootPath(List<String> segments, String root) {
-    if (segments.isEmpty || segments.first == _token || !_plain(segments)) return null;
+    if (segments.isNotEmpty && segments.first == _token) return null;
+    final named = _indexed(segments);
+    if (named == null) return null;
     final base = root.endsWith('/') ? root.substring(0, root.length - 1) : root;
-    return '$base/${segments.join('/')}';
+    return '$base/${named.join('/')}';
   }
 
   /// What [request] asks for: a token path, or a root path asked by one of
-  /// this page's own documents.
-  String? _requested(HttpRequest request) {
+  /// this page's own files ([root]: answered with a redirect).
+  ({String path, bool root})? _requested(HttpRequest request) {
     final segments = request.uri.pathSegments;
-    if (_pathOf(segments) case final path?) return path;
+    if (_pathOf(segments) case final path?) return (path: path, root: false);
     final root = _siteRoot;
     final referer = request.headers.value(HttpHeaders.refererHeader);
     if (root == null || referer == null || !owns(referer)) return null;
-    return _rootPath(segments, root);
+    if (_rootPath(segments, root) case final path?) return (path: path, root: true);
+    return null;
   }
 
   Future<void> close() => _closing ??= () async {
@@ -154,14 +169,25 @@ class PageServer {
       response.statusCode = HttpStatus.methodNotAllowed;
       return response.close();
     }
-    final path = _requested(request);
-    if (path == null) {
+    final requested = _requested(request);
+    if (requested == null) {
       response.statusCode = HttpStatus.notFound;
       return response.close();
     }
+    final path = requested.path;
+    if (requested.root) {
+      final uri = request.uri;
+      final to = urlOf(path).replace(query: uri.hasQuery ? uri.query : null);
+      response
+        ..statusCode = HttpStatus.found
+        ..headers.set(HttpHeaders.locationHeader, to.toString());
+      return response.close();
+    }
     final File file;
+    final int length;
     try {
       file = await _fetch(path);
+      length = await file.length();
     } catch (error) {
       final code = switch (error) {
         DshRemoteException(:final code) || ArtifactError(:final code) => code,
@@ -174,7 +200,6 @@ class PageServer {
       };
       return response.close();
     }
-    final length = await file.length();
     response.headers
       ..contentType = ContentType.parse(pageContentType(path))
       ..set(HttpHeaders.acceptRangesHeader, 'bytes');
@@ -194,8 +219,12 @@ class PageServer {
     }
     response.contentLength = end - start;
     if (request.method == 'HEAD') return response.close();
-    await response.addStream(file.openRead(start, end));
-    await response.close();
+    try {
+      await response.addStream(file.openRead(start, end));
+    } finally {
+      // Cut short if the file went away mid-read: the page sees it fail.
+      await response.close();
+    }
   }
 }
 
@@ -218,5 +247,5 @@ class PageServer {
   if (start == null) return null;
   final stop = last.isEmpty ? null : int.tryParse(last);
   if (last.isNotEmpty && (stop == null || stop < start)) return null;
-  return (start: start, end: stop == null ? length : min(length, stop + 1));
+  return (start: start, end: stop == null || stop >= length ? length : stop + 1);
 }

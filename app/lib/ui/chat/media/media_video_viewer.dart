@@ -43,12 +43,16 @@ class MediaVideoViewerPage extends StatefulWidget {
     required this.files,
     required this.video,
     required this.gallery,
+    this.actions = const [],
   });
   final String sessionId;
   final MediaItem item;
   final ArtifactFiles files;
   final MediaVideoChannel video;
   final MediaChannel gallery;
+
+  /// After 保存到相册 (a file preview's 分享).
+  final List<Widget> actions;
 
   @override
   State<MediaVideoViewerPage> createState() => _MediaVideoViewerPageState();
@@ -348,6 +352,7 @@ class _MediaVideoViewerPageState extends State<MediaVideoViewerPage> with Widget
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(AppIcons.save),
             ),
+            ...widget.actions,
           ],
         ),
         body: SafeArea(

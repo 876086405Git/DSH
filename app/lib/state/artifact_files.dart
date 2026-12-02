@@ -138,15 +138,19 @@ class ArtifactFiles {
   }
 
   /// An Android file holding [artifact]; [onProgress] gets 0–1 (null while
-  /// the size is unknown) during a download.
+  /// the size is unknown) during a download. [asked]: a path something other
+  /// than the person named (a web preview's page asked for it), read only if
+  /// the session's file service would read it — also on this phone's Linux,
+  /// whose files are otherwise opened directly.
   Future<File> materialize(
     String sessionId,
     Artifact artifact, {
     void Function(double? progress)? onProgress,
     int maxBytes = maxRemoteArtifactBytes,
+    bool asked = false,
   }) async {
     if (!artifact.snapshotImage || artifact.kind != ArtifactKind.image) {
-      return _materializeCurrent(sessionId, artifact, onProgress: onProgress, maxBytes: maxBytes);
+      return _materializeCurrent(sessionId, artifact, onProgress: onProgress, maxBytes: maxBytes, asked: asked);
     }
     final conn = connection;
     if (conn == null) throw const ArtifactError('offline');
@@ -196,6 +200,7 @@ class ArtifactFiles {
     Artifact artifact, {
     void Function(double? progress)? onProgress,
     int maxBytes = maxRemoteArtifactBytes,
+    bool asked = false,
   }) async {
     final conn = connection;
     if (conn == null) throw const ArtifactError('offline');
@@ -203,6 +208,11 @@ class ArtifactFiles {
     // file service still resolves the path and checks its workspace grant.
     final sessionCopy = conn.isLocal && _operatingSystem == 'ohos' && artifact.path.startsWith('/workspaces/');
     if (conn.isLocal && !sessionCopy) {
+      if (asked) {
+        // The service's answer is the grant; the bytes are then read directly.
+        final stat = await conn.client.statFile(sessionId, artifact.path);
+        if (stat.bytes != null && stat.bytes! > maxBytes) throw const ArtifactError('workspace-file/too-large');
+      }
       final host = await channel.resolveGuest(artifact.path);
       if (host == null) throw const ArtifactError('missing');
       return File(host);

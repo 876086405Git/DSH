@@ -56,6 +56,37 @@ void main() {
     expect(entries.single.path, 'a.txt');
   });
 
+  test('a comment holding what looks like an end record is not taken for one', () async {
+    final bytes = _zip(Archive()..add(ArchiveFile.string('a.txt', 'a')));
+    final comment = Uint8List(32)
+      ..setAll(0, [0x50, 0x4b, 0x05, 0x06])
+      ..setAll(22, 'ABCDEFGHIJ'.codeUnits);
+    final patched = Uint8List(bytes.length + comment.length)
+      ..setAll(0, bytes)
+      ..setAll(bytes.length, comment);
+    ByteData.sublistView(patched).setUint16(bytes.length - 2, comment.length, Endian.little);
+    final entries = await readZipListing(
+      (offset, length) async => Uint8List.sublistView(patched, offset, (offset + length).clamp(0, patched.length)),
+      patched.length,
+    );
+    expect(entries.single.path, 'a.txt');
+  });
+
+  test('a directory with fewer entries than the end record says is not listed as complete', () async {
+    final bytes = _zip(Archive()..add(ArchiveFile.string('a.txt', 'a')));
+    // The end record's entry counts (this disk, total).
+    ByteData.sublistView(bytes)
+      ..setUint16(bytes.length - 22 + 8, 2, Endian.little)
+      ..setUint16(bytes.length - 22 + 10, 2, Endian.little);
+    await expectLater(
+      readZipListing(
+        (offset, length) async => Uint8List.sublistView(bytes, offset, (offset + length).clamp(0, bytes.length)),
+        bytes.length,
+      ),
+      throwsA(isA<ZipListingException>().having((e) => e.code, 'code', 'not-zip')),
+    );
+  });
+
   test('small windows are stitched together', () async {
     final archive = Archive();
     for (var i = 0; i < 200; i++) {
@@ -90,9 +121,9 @@ void main() {
     );
   });
 
-  test('legacy names that are not UTF-8 are kept byte for byte', () {
-    // One entry by hand: flags 0, a Latin-1 name "café.txt".
-    final name = [0x63, 0x61, 0x66, 0xe9, 0x2e, 0x74, 0x78, 0x74];
+  test('legacy names that are not UTF-8 are read as code page 437', () {
+    // One entry by hand: flags 0, "café.txt" with 437's é (0x82).
+    final name = [0x63, 0x61, 0x66, 0x82, 0x2e, 0x74, 0x78, 0x74];
     final entry = ByteData(46 + name.length)
       ..setUint32(0, 0x02014b50, Endian.little)
       ..setUint32(20, 5, Endian.little)

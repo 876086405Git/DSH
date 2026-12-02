@@ -26,9 +26,13 @@ import '../../state/artifacts.dart';
 import '../../state/image_snapshots.dart';
 import '../../state/sheet_files.dart';
 import '../../state/workspace_state.dart';
+import '../common/breadcrumb_row.dart';
 import '../common/capsule_chip.dart';
+import '../common/list_page_row.dart';
+import '../../feel/feel.dart';
 import '../files/file_glyph.dart';
 import '../files/table_view.dart';
+import '../files/workspace_browser.dart' show WorkspaceCardSliver, WorkspaceSearchField;
 import '../session/workspace_files.dart' show formatBytes;
 import '../share/share_entry.dart' show shareArtifact;
 import '../shell/page_frame.dart';
@@ -122,9 +126,9 @@ PreviewMode previewModeOf(String path, {bool officeToPdf = false}) {
     ArtifactKind.image => ext == 'svg' ? PreviewMode.svg : PreviewMode.image,
     ArtifactKind.pdf => PreviewMode.pdf,
     ArtifactKind.markdown => PreviewMode.markdown,
-    ArtifactKind.video => PreviewMode.video,
-    // MIDI needs a synthesizer the player doesn't have.
-    ArtifactKind.audio => ext == 'mid' || ext == 'midi' ? PreviewMode.unsupported : PreviewMode.audio,
+    // Played where the app has a player (not iOS); MIDI needs a synthesizer it doesn't have.
+    ArtifactKind.video => _playsMedia ? PreviewMode.video : PreviewMode.unsupported,
+    ArtifactKind.audio => _playsMedia && ext != 'mid' && ext != 'midi' ? PreviewMode.audio : PreviewMode.unsupported,
     ArtifactKind.text || ArtifactKind.web || ArtifactKind.other => PreviewMode.text,
     _ => PreviewMode.unsupported,
   };
@@ -161,7 +165,6 @@ bool isTextLikePath(String path) {
 bool artifactPreviewable(Artifact artifact, {bool officeToPdf = false}) {
   final mode = previewModeOf(artifact.path, officeToPdf: officeToPdf);
   if (mode == PreviewMode.unsupported) return false;
-  if ((mode == PreviewMode.video || mode == PreviewMode.audio) && !_playsMedia) return false;
   // A saved page (.mhtml) reads better in a browser than as its source.
   if (artifact.kind == ArtifactKind.web && mode == PreviewMode.text) return false;
   if (mode == PreviewMode.text && artifact.kind == ArtifactKind.other) {
@@ -560,10 +563,18 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
     );
     if (mode == PreviewMode.video && !_gone) {
       return _VideoPreview(
-        key: ValueKey(_artifact.path),
+        // A new version of the file is a new video.
+        key: ValueKey((_artifact.path, _revision)),
         sessionId: widget.sessionId,
         artifact: _artifact,
         frame: frame,
+        actions: [
+          IconButton(
+            tooltip: l10n.commonShare,
+            onPressed: _busy ? null : () => _act(ArtifactAction.share),
+            icon: Icon(ArtifactAction.share.icon),
+          ),
+        ],
       );
     }
     final Widget body;

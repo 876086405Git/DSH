@@ -29,6 +29,7 @@ class _Files extends ArtifactFiles {
     Artifact artifact, {
     void Function(double?)? onProgress,
     int maxBytes = maxRemoteArtifactBytes,
+    bool asked = false,
   }) async {
     reads++;
     onProgress?.call(0.5);

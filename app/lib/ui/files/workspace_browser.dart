@@ -287,11 +287,20 @@ class _WorkspaceBrowserState extends ConsumerState<WorkspaceBrowser> with Single
 /// A 44 tall capsule: the magnifier on the left and the clear key on the right
 /// each take a mirrored 44 slot, so the field is as tall empty as filled.
 class WorkspaceSearchField extends StatelessWidget {
-  const WorkspaceSearchField({super.key, required this.controller, required this.onChanged, required this.onClear});
+  const WorkspaceSearchField({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+    this.hint,
+  });
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+
+  /// Defaults to 搜索文件.
+  final String? hint;
 
   static const height = 44.0;
   static const slot = 44.0;
@@ -319,7 +328,7 @@ class WorkspaceSearchField extends StatelessWidget {
           isDense: true,
           filled: true,
           fillColor: dark ? Colors.white.withValues(alpha: 0.07) : scheme.onSurface.withValues(alpha: 0.05),
-          hintText: l10n.botsSearchFiles,
+          hintText: hint ?? l10n.botsSearchFiles,
           hintStyle: theme.textTheme.bodyMedium?.copyWith(color: dsh.textTertiary),
           contentPadding: EdgeInsets.zero,
           prefixIcon: Icon(AppIcons.search, size: 20, color: dsh.textTertiary),

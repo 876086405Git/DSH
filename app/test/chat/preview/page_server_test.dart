@@ -94,11 +94,18 @@ void main() {
     final asset = Uri.parse('${page.origin}/assets/app.js');
     // Without the page as its referrer: nobody's.
     expect((await get(asset)).$1, 404);
-    final request = await client.getUrl(asset);
+    final request = await client.getUrl(asset)
+      ..followRedirects = false;
     request.headers.set(HttpHeaders.refererHeader, page.toString());
     final response = await request.close();
     await response.drain<void>();
-    expect(response.statusCode, 200);
+    // Sent on to its token address, so what that file asks for in turn
+    // (a chunk, a font) carries the token too.
+    expect(response.statusCode, 302);
+    final to = response.headers.value(HttpHeaders.locationHeader)!;
+    expect(server.hostPathOf(to), '/home/me/site/dist/assets/app.js');
+    expect(asked, isEmpty);
+    expect((await get(Uri.parse(to))).$1, 200);
     expect(asked, ['/home/me/site/dist/assets/app.js']);
     // A link to /about.html?x=1 is that page at its address here.
     final about = server.rebase('${page.origin}/about.html?x=1');
@@ -106,6 +113,16 @@ void main() {
     expect(about!.query, 'x=1');
     expect(server.rebase(page.toString()), isNull);
     expect(server.rebase('https://example.com/about.html'), isNull);
+  });
+
+  test('a folder is its index.html', () async {
+    await server.close();
+    server = await PageServer.start((path) async => throw const ArtifactError('missing'), siteRoot: '/home/me/site');
+    final page = server.urlOf('/home/me/site/index.html');
+    final token = page.pathSegments.first;
+    expect(server.hostPathOf('${page.origin}/$token/home/me/site/docs/'), '/home/me/site/docs/index.html');
+    // The site's home link (/).
+    expect(server.hostPathOf(server.rebase('${page.origin}/').toString()), '/home/me/site/index.html');
   });
 
   test('byte ranges', () {

@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' show getCrc32;
+
 /// [length] bytes from [offset] (fewer only at the end of the file).
 typedef ZipReadAt = Future<Uint8List> Function(int offset, int length);
 
@@ -68,25 +70,37 @@ Future<List<ZipEntry>> readZipListing(
   final tailStart = size - tailLength;
   final tail = await _readFully(readAt, tailStart, tailLength, window);
   final tailData = ByteData.sublistView(tail);
-  var end = -1;
+  // The record whose comment runs to the end of the file; a comment can hold
+  // the signature too. Failing that (bytes appended after the archive), the
+  // last record that fits.
+  int? end;
+  int? fits;
   for (var i = tail.length - 22; i >= 0; i--) {
-    if (tailData.getUint32(i, Endian.little) == _endSignature &&
-        i + 22 + tailData.getUint16(i + 20, Endian.little) <= tail.length) {
+    if (tailData.getUint32(i, Endian.little) != _endSignature) continue;
+    final stop = i + 22 + tailData.getUint16(i + 20, Endian.little);
+    if (stop == tail.length) {
       end = i;
       break;
     }
+    if (stop < tail.length) fits ??= i;
   }
-  if (end < 0) throw const ZipListingException('not-zip');
+  end ??= fits;
+  if (end == null) throw const ZipListingException('not-zip');
   var count = tailData.getUint16(end + 10, Endian.little);
   var directorySize = tailData.getUint32(end + 12, Endian.little);
   var directoryOffset = tailData.getUint32(end + 16, Endian.little);
   if (count == 0xffff || directorySize == 0xffffffff || directoryOffset == 0xffffffff) {
     // ZIP64: a locator just before the end record points at the larger one.
-    final locator = end - 20;
-    if (locator < 0 || tailData.getUint32(locator, Endian.little) != _end64Locator) {
+    // (Before what was read when a full-length comment follows.)
+    final locator = end >= 20
+        ? ByteData.sublistView(tail, end - 20, end)
+        : tailStart + end >= 20
+        ? ByteData.sublistView(await _readFully(readAt, tailStart + end - 20, 20, window))
+        : null;
+    if (locator == null || locator.lengthInBytes < 20 || locator.getUint32(0, Endian.little) != _end64Locator) {
       throw const ZipListingException('not-zip');
     }
-    final at = _uint64(tailData, locator + 8);
+    final at = _uint64(locator, 8);
     if (at < 0 || at + 56 > size) throw const ZipListingException('not-zip');
     final record = ByteData.sublistView(await _readFully(readAt, at, 56, window));
     if (record.lengthInBytes < 56 || record.getUint32(0, Endian.little) != _end64Signature) {
@@ -99,7 +113,10 @@ Future<List<ZipEntry>> readZipListing(
   if (directorySize > maxDirectoryBytes) throw const ZipListingException('too-large');
   if (directoryOffset < 0 || directoryOffset + directorySize > size) throw const ZipListingException('not-zip');
   final directory = await _readFully(readAt, directoryOffset, directorySize, window);
-  return parseZipDirectory(directory);
+  final entries = parseZipDirectory(directory);
+  // A directory cut short would list part of the archive as all of it.
+  if (entries.length < count) throw const ZipListingException('not-zip');
+  return entries;
 }
 
 /// The entries in a central directory's bytes.
@@ -134,8 +151,12 @@ List<ZipEntry> parseZipDirectory(Uint8List directory) {
           read += 8;
         }
         if (packed == 0xffffffff && read + 8 <= body + length) packed = _uint64(data, read);
-      } else if (id == 0x7075 && length > 5) {
-        unicodeName = utf8.decode(Uint8List.sublistView(directory, body + 5, body + length), allowMalformed: true);
+      } else if (id == 0x7075 && length > 5 && data.getUint8(body) == 1) {
+        // Only while it still names this entry: a tool that renamed it in
+        // place leaves the old name's checksum behind.
+        if (data.getUint32(body + 1, Endian.little) == getCrc32(rawName)) {
+          unicodeName = utf8.decode(Uint8List.sublistView(directory, body + 5, body + length), allowMalformed: true);
+        }
       }
       field = body + length;
     }
@@ -147,15 +168,21 @@ List<ZipEntry> parseZipDirectory(Uint8List directory) {
 }
 
 /// Names are UTF-8 when the flag says so, and in practice almost always
-/// otherwise too; a name that isn't is read byte for byte.
+/// otherwise too; a name that isn't is in the format's own code page, 437.
 String _decodeName(Uint8List raw, {required bool utf8Flag}) {
   if (utf8Flag) return utf8.decode(raw, allowMalformed: true);
   try {
     return utf8.decode(raw);
   } on FormatException {
-    return latin1.decode(raw);
+    return String.fromCharCodes(raw.map((b) => b < 0x80 ? b : _cp437High.codeUnitAt(b - 0x80)));
   }
 }
+
+/// Code page 437, 0x80–0xff.
+const _cp437High =
+    'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»'
+    '░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀'
+    'αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
 
 int _uint64(ByteData data, int at) =>
     data.getUint32(at, Endian.little) + data.getUint32(at + 4, Endian.little) * 0x100000000;

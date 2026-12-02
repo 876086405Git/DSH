@@ -13,6 +13,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -165,7 +166,8 @@ class MediaVideoPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
                     val (width, height) = displaySize(format)
                     // An image-backed texture is turned by the engine; a SurfaceTexture is drawn as decoded.
                     val rotation = if (format == null || surface.handlesCropAndRotation()) 0 else MediaVideos.rotation(format.rotationDegrees)
-                    pending?.success(mapOf("texture" to id, "width" to width, "height" to height, "durationMs" to durationOf(p), "rotation" to rotation))
+                    val opened = mapOf("texture" to id, "width" to width, "height" to height, "durationMs" to durationOf(p), "rotation" to rotation)
+                    pending?.success(if (audio) opened + tags(p.mediaMetadata) else opened)
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     if (clips[id] === clip) close(id, if (clip.prepared) "playback" else "unsupported")
@@ -182,6 +184,13 @@ class MediaVideoPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
                 result.error("unsupported", "cannot open video", null)
             }
         }
+    }
+
+    /** What a sound file says about itself: title, artist, cover (unless huge). */
+    private fun tags(meta: MediaMetadata): Map<String, Any> = buildMap {
+        meta.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it) }
+        (meta.artist ?: meta.albumArtist)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { put("artist", it) }
+        meta.artworkData?.takeIf { it.isNotEmpty() && it.size <= 8 * 1024 * 1024 }?.let { put("artwork", it) }
     }
 
     /** As shown: turned a quarter when the file says so, stretched by its pixel shape. */

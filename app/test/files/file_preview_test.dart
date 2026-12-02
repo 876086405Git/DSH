@@ -181,9 +181,21 @@ void main() {
     final ws = sampleWorkspace()..write('bundle.zip', zip);
     await _open(tester, 'bundle.zip', workspace: ws);
     expect(find.text('3 个文件 · 解压后 1.2 KB'), findsOneWidget);
-    expect(find.text('index.html'), findsOneWidget);
-    expect(find.text('site/assets'), findsOneWidget);
+    // The top level: the folder (what is directly in it), then the file.
+    expect(find.text('site'), findsOneWidget);
+    expect(find.text('2 项'), findsOneWidget);
     expect(find.text('说明.txt'), findsOneWidget);
+    expect(find.text('index.html'), findsNothing);
+    // Into the folder, as on the 文件 page; back climbs out first.
+    await tester.tap(find.text('site'));
+    await pumpFrames(tester, 4);
+    expect(find.text('index.html'), findsOneWidget);
+    expect(find.text('assets'), findsOneWidget);
+    expect(find.text('说明.txt'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await pumpFrames(tester, 4);
+    expect(find.text('说明.txt'), findsOneWidget);
+    expect(find.byType(FilePreviewPage), findsOneWidget);
     // Never the whole file: only the windows its directory needs.
     expect(ws.calls.where((c) => c == 'readBytes bundle.zip').length, 2);
   });
