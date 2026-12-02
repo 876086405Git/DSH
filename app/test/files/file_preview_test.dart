@@ -4,6 +4,8 @@
 
 import 'dart:io';
 
+import 'package:archive/archive.dart';
+import 'package:dsh_app/state/artifacts.dart';
 import 'package:dsh_app/ui/chat/artifact_preview.dart';
 import 'package:dsh_app/ui/chat/render/code_block.dart';
 import 'package:dsh_app/ui/files/table_view.dart';
@@ -162,11 +164,34 @@ void main() {
   });
 
   testWidgets('known binary types go straight to another app', (tester) async {
+    final ws = sampleWorkspace()..write('bundle.rar', 'Rar!');
+    await _open(tester, 'bundle.rar', workspace: ws);
+    expect(ws.calls, isNot(contains('read bundle.rar')));
+    expect(find.text('无法预览'), findsOneWidget);
+    expect(find.text('压缩包 · RAR'), findsOneWidget);
+    expect(find.text('用其他应用打开'), findsOneWidget);
+  });
+
+  testWidgets('a ZIP lists what it holds from its directory alone', (tester) async {
+    final archive = Archive()
+      ..add(ArchiveFile.string('site/index.html', '<h1>hi</h1>'))
+      ..add(ArchiveFile.string('site/assets/app.css', 'body{}' * 200))
+      ..add(ArchiveFile.string('说明.txt', '你好'));
+    final zip = Uint8List.fromList(ZipEncoder().encode(archive));
+    final ws = sampleWorkspace()..write('bundle.zip', zip);
+    await _open(tester, 'bundle.zip', workspace: ws);
+    expect(find.text('3 个文件 · 解压后 1.2 KB'), findsOneWidget);
+    expect(find.text('index.html'), findsOneWidget);
+    expect(find.text('site/assets'), findsOneWidget);
+    expect(find.text('说明.txt'), findsOneWidget);
+    // Never the whole file: only the windows its directory needs.
+    expect(ws.calls.where((c) => c == 'readBytes bundle.zip').length, 2);
+  });
+
+  testWidgets('a file that only looks like a ZIP says so and offers another app', (tester) async {
     final ws = sampleWorkspace()..write('bundle.zip', 'PK');
     await _open(tester, 'bundle.zip', workspace: ws);
-    expect(ws.calls, isNot(contains('read bundle.zip')));
-    expect(find.text('无法预览'), findsOneWidget);
-    expect(find.text('压缩包 · ZIP'), findsOneWidget);
+    expect(find.text('读不出压缩包里的目录'), findsOneWidget);
     expect(find.text('用其他应用打开'), findsOneWidget);
   });
 
@@ -192,7 +217,9 @@ void main() {
 
   test('which preview a path gets', () {
     expect(previewModeOf('a/b.png'), PreviewMode.image);
-    expect(previewModeOf('a/b.svg'), PreviewMode.text);
+    expect(previewModeOf('a/b.svg'), PreviewMode.svg);
+    expect(previewModeOf('site/index.HTML'), PreviewMode.web);
+    expect(previewModeOf('saved.mhtml'), PreviewMode.text);
     expect(previewModeOf('r.pdf'), PreviewMode.pdf);
     expect(previewModeOf('r.docx'), PreviewMode.unsupported);
     expect(previewModeOf('r.docx', officeToPdf: true), PreviewMode.office);
@@ -202,8 +229,19 @@ void main() {
     expect(previewModeOf('README.md'), PreviewMode.markdown);
     expect(previewModeOf('main.dart'), PreviewMode.text);
     expect(previewModeOf('Makefile'), PreviewMode.text);
-    expect(previewModeOf('a.zip'), PreviewMode.unsupported);
-    expect(previewModeOf('a.mp4'), PreviewMode.unsupported);
+    expect(previewModeOf('a.zip'), PreviewMode.archive);
+    expect(previewModeOf('a.rar'), PreviewMode.unsupported);
+    expect(previewModeOf('a.mp4'), PreviewMode.video);
+    expect(previewModeOf('clip.MOV'), PreviewMode.video);
+    expect(previewModeOf('voice.m4a'), PreviewMode.audio);
+    expect(previewModeOf('song.mid'), PreviewMode.unsupported);
+    Artifact linked(String path) => Artifact(path: path, origin: ArtifactOrigin.linked, turn: 1);
+    for (final path in ['site/index.html', 'logo.svg', 'a.zip', 'a.mp4', 'voice.mp3']) {
+      expect(artifactPreviewable(linked(path)), isTrue, reason: path);
+    }
+    for (final path in ['saved.mhtml', 'a.rar', 'song.mid']) {
+      expect(artifactPreviewable(linked(path)), isFalse, reason: path);
+    }
     expect(isTextLikePath('lib/main.dart'), isTrue);
     expect(isTextLikePath('LICENSE'), isTrue);
     expect(isTextLikePath('blob.bin'), isFalse);

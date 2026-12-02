@@ -387,5 +387,26 @@
   "viewUiDialectKindMap": "Map",
   "viewUiDialectKindOther": "This part",
   "viewUiDialectInvalid": "This block shows in DSH Web",
-  "viewUiDialectNote": "Shown in DSH Web"
+  "viewUiDialectNote": "Shown in DSH Web",
+  "viewShowSource": "View source",
+  "viewShowRendered": "View rendered",
+  "viewPageClosed": "Page closed",
+  "viewPreviewBackdrop": "Change background",
+  "viewAudioUnsupported": "This audio can’t be played in the app on this device",
+  "viewZipSummary": "{count, plural, =1{1 file} other{{count} files}} · {size} unpacked",
+  "@viewZipSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "viewZipFilter": "Filter files",
+  "viewZipNoMatch": "No matching files",
+  "viewZipEmpty": "This archive is empty",
+  "viewZipUnreadable": "Couldn’t read what’s in this archive",
+  "viewZipEncrypted": "Encrypted"
 }

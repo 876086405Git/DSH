@@ -23,11 +23,12 @@ class MediaVideoChannel {
   // retain paths only, never decoded frames or full video buffers.
   static Future<void> _posterTail = Future<void>.value();
 
-  Future<MediaVideoHandle> open(String path) async {
+  /// [audio]: a sound file, played without a picture (width and height 0).
+  Future<MediaVideoHandle> open(String path, {bool audio = false}) async {
     _localPath(path);
     final Map<String, dynamic>? value;
     try {
-      value = await channel.invokeMapMethod<String, dynamic>('open', {'path': path});
+      value = await channel.invokeMapMethod<String, dynamic>('open', {'path': path, if (audio) 'audio': true});
     } on MissingPluginException {
       throw PlatformException(code: 'unsupported');
     }
@@ -59,6 +60,17 @@ class MediaVideoChannel {
   Future<void> seek(int texture, int positionMs) =>
       channel.invokeMethod<void>('seek', {'texture': texture, 'positionMs': positionMs});
   Future<void> close(int texture) => channel.invokeMethod<void>('close', {'texture': texture});
+
+  /// Playback speed (1 is normal). False where the platform can't change it.
+  Future<bool> speed(int texture, double speed) async {
+    try {
+      await channel.invokeMethod<void>('speed', {'texture': texture, 'speed': speed});
+      return true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<MediaVideoState> state(int texture) async {
     final value = await channel.invokeMapMethod<String, dynamic>('state', {'texture': texture});
     if (value == null) throw PlatformException(code: 'closed');
@@ -154,6 +166,20 @@ Future<ImageProvider?> cacheMediaVideoThumbnail(
     if (value == null && identical(cache[key], future)) cache.remove(key);
   });
   return future;
+}
+
+/// Playback speeds, in the order a tap steps through them.
+const mediaSpeeds = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75];
+
+double nextMediaSpeed(double speed) {
+  final at = mediaSpeeds.indexOf(speed);
+  return mediaSpeeds[(at + 1) % mediaSpeeds.length];
+}
+
+/// 1×, 1.25×, 0.5×.
+String mediaSpeedLabel(double speed) {
+  final text = speed.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  return '$text×';
 }
 
 String mediaVideoTime(int milliseconds) {

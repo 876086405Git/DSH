@@ -91,7 +91,7 @@ const _pdf = Artifact(
   description: '2026 Q3 销售汇总',
 );
 
-const _zip = Artifact(path: '/root/workspace/素材.zip', origin: ArtifactOrigin.written, turn: 1);
+const _rar = Artifact(path: '/root/workspace/素材.rar', origin: ArtifactOrigin.written, turn: 1);
 
 const _docx = Artifact(path: '/home/me/out/纪要.docx', origin: ArtifactOrigin.linked, turn: 1);
 
@@ -417,38 +417,39 @@ void main() {
       expect(find.text('已保存 2 个文件到相册'), findsOneWidget);
     });
 
-    testWidgets('a batch of videos: HarmonyOS saves them to the album too; backing out stops asking, without a failure', (
-      tester,
-    ) async {
-      usePhoneView(tester);
-      final android = _Android()..install(tester);
-      final gallery = <MethodCall>[];
-      var backOut = false;
-      const media = MethodChannel('dsh/media');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(media, (call) async {
-        gallery.add(call);
-        if (backOut) throw PlatformException(code: 'cancelled');
-        return 'file://media/Photo/1/VID_1/movie.mp4';
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
-      await tester.pumpWidget(batch(os: 'ohos'));
-      await tester.tap(find.text('go'));
-      await tester.pumpAndSettle();
-      expect(gallery.map((c) => c.method), ['saveVideoFile', 'saveVideoFile']);
-      expect(android.calls.where((c) => c.method == 'saveToDownloads'), isEmpty);
-      expect(find.text('已保存 2 个文件到相册'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'a batch of videos: HarmonyOS saves them to the album too; backing out stops asking, without a failure',
+      (tester) async {
+        usePhoneView(tester);
+        final android = _Android()..install(tester);
+        final gallery = <MethodCall>[];
+        var backOut = false;
+        const media = MethodChannel('dsh/media');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(media, (call) async {
+          gallery.add(call);
+          if (backOut) throw PlatformException(code: 'cancelled');
+          return 'file://media/Photo/1/VID_1/movie.mp4';
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+        await tester.pumpWidget(batch(os: 'ohos'));
+        await tester.tap(find.text('go'));
+        await tester.pumpAndSettle();
+        expect(gallery.map((c) => c.method), ['saveVideoFile', 'saveVideoFile']);
+        expect(android.calls.where((c) => c.method == 'saveToDownloads'), isEmpty);
+        expect(find.text('已保存 2 个文件到相册'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
 
-      gallery.clear();
-      backOut = true;
-      await tester.tap(find.text('go'));
-      await tester.pumpAndSettle();
-      expect(gallery, hasLength(1));
-      expect(find.byType(SnackBar), findsNothing);
-      expect(find.textContaining('已保存'), findsNothing);
-    });
+        gallery.clear();
+        backOut = true;
+        await tester.tap(find.text('go'));
+        await tester.pumpAndSettle();
+        expect(gallery, hasLength(1));
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.textContaining('已保存'), findsNothing);
+      },
+    );
   });
 
   testWidgets('tapping a file Android must open opens it; failures stay on the row', (tester) async {
@@ -456,20 +457,20 @@ void main() {
     final android = _Android()
       ..openError = PlatformException(code: 'no_app')
       ..install(tester);
-    await tester.pumpWidget(_card([_zip]));
+    await tester.pumpWidget(_card([_rar]));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('素材.zip'));
+    await tester.tap(find.text('素材.rar'));
     await tester.pumpAndSettle();
     expect(android.methods, ['resolveGuest', 'open']);
-    expect(android.last('open')['mime'], 'application/zip');
+    expect(android.last('open')['mime'], 'application/vnd.rar');
     expect(find.text('手机上没有能打开这类文件的应用'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
     expect(find.text('手机上没有能打开这类文件的应用'), findsOneWidget);
 
     android.openError = null;
-    await tester.tap(find.text('素材.zip'));
+    await tester.tap(find.text('素材.rar'));
     await tester.pumpAndSettle();
-    expect(find.text('压缩包 · ZIP'), findsOneWidget);
+    expect(find.text('压缩包 · RAR'), findsOneWidget);
   });
 
   testWidgets('a PDF previews in the app, page by page', (tester) async {

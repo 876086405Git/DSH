@@ -66,7 +66,7 @@ class _Video extends MediaVideoChannel {
   }
 
   @override
-  Future<MediaVideoHandle> open(String path) async {
+  Future<MediaVideoHandle> open(String path, {bool audio = false}) async {
     opens++;
     if (failOpen) throw PlatformException(code: failCode);
     return delayedOpen == null ? _handle : delayedOpen!.future;

@@ -1383,5 +1383,26 @@
   "viewUiDialectKindMap": "地图",
   "viewUiDialectKindOther": "这部分",
   "viewUiDialectInvalid": "这块内容在网页版查看",
-  "viewUiDialectNote": "在网页版查看"
+  "viewUiDialectNote": "在网页版查看",
+  "viewShowSource": "看源码",
+  "viewShowRendered": "看效果",
+  "viewPageClosed": "网页已关闭",
+  "viewPreviewBackdrop": "换背景",
+  "viewAudioUnsupported": "这台设备没法在 App 里播放这段音频",
+  "viewZipSummary": "{count} 个文件 · 解压后 {size}",
+  "@viewZipSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "viewZipFilter": "筛选文件",
+  "viewZipNoMatch": "没有匹配的文件",
+  "viewZipEmpty": "压缩包是空的",
+  "viewZipUnreadable": "读不出压缩包里的目录",
+  "viewZipEncrypted": "已加密"
 }
