@@ -56,7 +56,7 @@ object PhonePlanParser {
                 "scroll" -> setOf("on", "dir")
                 "key" -> setOf("key")
                 "wait" -> setOf("until")
-                "collect" -> setOf("on", "max_pages")
+                "collect" -> setOf("on", "max_pages", "until")
                 "read" -> emptySet()
                 else -> fail("$path.do", "unknown action")
             }
@@ -90,7 +90,8 @@ object PhonePlanParser {
                 })
                 "wait" -> PlanAction.Wait(condition(raw["until"], "$path.until"))
                 "collect" -> PlanAction.Collect(selector(raw["on"], "$path.on"),
-                    if (raw.containsKey("max_pages")) integer(raw["max_pages"], "$path.max_pages", 1, 30).toInt() else 10)
+                    if (raw.containsKey("max_pages")) integer(raw["max_pages"], "$path.max_pages", 1, 30).toInt() else 10,
+                    if (raw.containsKey("until")) string(raw["until"], "$path.until", MAX_TEXT_CHARS, empty = true) else null)
                 else -> PlanAction.Read
             }
             return PlanStep(action,

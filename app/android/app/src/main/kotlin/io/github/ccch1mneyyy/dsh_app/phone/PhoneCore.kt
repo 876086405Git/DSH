@@ -375,7 +375,7 @@ class PhoneCore(
         }
         val interrupted = if (outcome is SerialWorker.Outcome.Done) null else progress?.get()?.let {
             val result = PhonePlanResult(if (out.decision == "timeout") PlanOutcome.TIMEOUT else PlanOutcome.STOPPED,
-                it.currentStep, steps = it.steps.map { step -> step.copy(resolved = null, output = null, satisfiedExpect = null, inputLabel = null) },
+                it.currentStep, steps = it.steps.map { step -> step.copy(resolved = null, output = null, satisfiedExpect = null, inputLabel = null, satisfiedUntil = null) },
                 message = out.text)
             Out("", error = true, summary = name, decision = out.decision, planResult = result)
         }
@@ -419,9 +419,11 @@ class PhoneCore(
 
     // l10n:keep agent tool result
     private fun modelPlanText(result: PhonePlanResult, interjections: List<String>): String {
+        val collected = result.steps.mapNotNull { it.output }
         val message = buildString {
             for (line in interjections) append("用户插话：「").append(line).append("」\n")
-            if (result.outcome != PlanOutcome.DONE) append(result.message.orEmpty())
+            for (body in collected) append(body).append("\n\n")
+            if (result.outcome != PlanOutcome.DONE && result.message !in collected) append(result.message.orEmpty())
         }.trimEnd()
         if (result.outcome == PlanOutcome.DONE) return buildString {
             append("完成 ${result.steps.size} 步")
@@ -816,7 +818,12 @@ class PhoneCore(
                         is PlanAction.Type -> { args["text"] = action.text; args["submit"] = action.submit; act(PhoneToolCatalog.TYPE, Args(args), scope, owner) }
                         is PlanAction.Scroll -> { args["direction"] = action.direction.name.lowercase(); act(PhoneToolCatalog.SCROLL, Args(args), scope, owner) }
                         is PlanAction.Key -> { args["key"] = action.key.name.lowercase(); key(Args(args), owner) }
-                        is PlanAction.Collect -> { args["list"] = checkNotNull(target).id; args["max_pages"] = action.maxPages; collect(Args(args), owner, runtime = true) }
+                        is PlanAction.Collect -> {
+                            args["list"] = checkNotNull(target).id
+                            args["max_pages"] = action.maxPages
+                            action.until?.let { args["until"] = it }
+                            collect(Args(args), owner, runtime = true)
+                        }
                         else -> error("read and wait are handled by the interpreter")
                     }
                 }
@@ -872,7 +879,7 @@ class PhoneCore(
             when {
                 !legacy && !current(owner) -> it.copy(outcome = if (it.outcome == PlanOutcome.TIMEOUT) PlanOutcome.TIMEOUT else PlanOutcome.STOPPED,
                     stoppedAt = it.stoppedAt ?: latestProgress?.currentStep, screen = null, candidates = emptyList(),
-                    steps = it.steps.map { step -> step.copy(resolved = null, output = null, satisfiedExpect = null, inputLabel = null) }, message = PhoneTasks.STOPPED_MESSAGE)
+                    steps = it.steps.map { step -> step.copy(resolved = null, output = null, satisfiedExpect = null, inputLabel = null, satisfiedUntil = null) }, message = PhoneTasks.STOPPED_MESSAGE)
                 latestShown != null -> it.copy(screen = latestShown!!.text)
                 else -> it
             }

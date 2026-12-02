@@ -36,6 +36,8 @@ data class PlanStepResult(
     internal val targetSensitive: Boolean? = null,
     /** Name supplied by the actual input target; never the requested or entered text. */
     internal val inputLabel: String? = null,
+    /** Bound wait condition, published only after every check for that step succeeds. */
+    internal val satisfiedUntil: PlanCondition? = null,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

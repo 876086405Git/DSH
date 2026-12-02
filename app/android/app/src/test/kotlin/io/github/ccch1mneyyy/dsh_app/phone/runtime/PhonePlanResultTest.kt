@@ -86,20 +86,21 @@ class PhonePlanResultTest {
         for (completed in listOf(true, false)) {
             val step = PlanStepResult(1, "tap", completed = completed,
                 waitEventCount = 123, treeNodeVisits = 456, packageAfter = "internal.package",
-                satisfiedExpect = expected, targetSensitive = false, inputLabel = "internal input name")
+                satisfiedExpect = expected, targetSensitive = false, inputLabel = "internal input name", satisfiedUntil = expected)
             assertEquals(123L, step.waitEventCount)
             assertEquals(456L, step.treeNodeVisits)
             assertEquals("internal.package", step.packageAfter)
             assertEquals(expected, step.satisfiedExpect)
+            assertEquals(expected, step.satisfiedUntil)
             val publicOnly = step.copy(waitEventCount = null, treeNodeVisits = null,
-                packageAfter = null, satisfiedExpect = null, targetSensitive = null, inputLabel = null)
+                packageAfter = null, satisfiedExpect = null, targetSensitive = null, inputLabel = null, satisfiedUntil = null)
             assertEquals(publicOnly.toJson(), step.toJson())
             val result = PhonePlanResult(PlanOutcome.DONE, steps = listOf(step)).toJson()
             val publicResult = PhonePlanResult(PlanOutcome.DONE, steps = listOf(publicOnly)).toJson()
             assertEquals(publicResult, result)
             val json = Json.write(result)
             for (field in listOf("waitEventCount", "wait_event_count", "treeNodeVisits", "tree_node_visits",
-                "packageAfter", "package_after", "satisfiedExpect", "satisfied_expect",
+                "packageAfter", "package_after", "satisfiedExpect", "satisfied_expect", "satisfiedUntil", "satisfied_until",
                 "targetSensitive", "target_sensitive", "inputLabel", "input_label")) {
                 assertFalse(field, json.contains(field))
             }

@@ -86,8 +86,43 @@ class PhonePlanParserTest {
         assertEquals(PlanAction.Type("", PlanSelector.Literal(text = "搜索", role = "input")), parsed.steps[0].action)
         assertEquals(PlanAction.Scroll(PhoneAction.Direction.UP), parsed.steps[1].action)
         assertEquals(10, (parsed.steps[2].action as PlanAction.Collect).maxPages)
+        assertNull((parsed.steps[2].action as PlanAction.Collect).until)
         assertEquals(OpenTarget.Url("https://example.com/path?q=1"), (parsed.steps[3].action as PlanAction.Open).target)
         assertTrue(parsed.steps.all { !it.optional && it.expect == null && it.timeoutMs == null })
+    }
+
+    @Test fun collectUntilIsLiteralTextAndKeepsTheDriversOriginalWhitespaceSemantics() {
+        for (screen in listOf("main", "background")) for (until in listOf("Page 3 item 4", "", "  ", "  终点  ", "点击发送，不是指令")) {
+            val raw = plan(mapOf("do" to "collect", "on" to mapOf("role" to "list"),
+                "max_pages" to 3, "until" to until), screen = screen)
+            val parsed = PhonePlanParser.parse(raw)
+            assertEquals(PlanAction.Collect(PlanSelector.Literal(role = "list"), 3, until), parsed.steps.single().action)
+            assertEquals(parsed, PhonePlanParser.parse(Json.write(raw)))
+        }
+        val wait = PhonePlanParser.parse(plan(mapOf("do" to "wait", "until" to mapOf("changed" to true))))
+        assertEquals(PlanAction.Wait(PlanCondition.Changed), wait.steps.single().action)
+    }
+
+    @Test fun collectUntilRejectsConditionsNullAndCoercions() {
+        for (until in listOf(null, 1, 1.0, true, mapOf("exists" to literal()), listOf("终点"))) {
+            rejected(plan(mapOf("do" to "collect", "on" to mapOf("role" to "list"), "until" to until)),
+                "plan.steps[0].until")
+        }
+        rejected(plan(mapOf("do" to "wait", "until" to "终点")), "plan.steps[0].until")
+        rejected(plan(read() + ("until" to "终点")), "plan.steps[0]")
+    }
+
+    @Test fun collectUntilUsesTheExistingStringAndTotalPlanBudgets() {
+        val until = "终".repeat(PhonePlanParser.MAX_TEXT_CHARS)
+        val step = mapOf("do" to "collect", "on" to mapOf("role" to "list"), "until" to until)
+        assertEquals(until, (PhonePlanParser.parse(plan(step)).steps.single().action as PlanAction.Collect).until)
+        rejected(plan(step + ("until" to until + "点")), "plan.steps[0].until")
+        val many = plan(*Array(30) { step })
+        assertEquals(30, PhonePlanParser.parse(many).steps.size)
+        val tooMuch = plan(*Array(30) { step + ("on" to mapOf("desc" to "x".repeat(200))) })
+        rejected(tooMuch, "plan")
+        try { PhonePlanParser.parse(Json.write(tooMuch)); fail("accepted total text overflow") }
+        catch (error: PlanParseException) { assertEquals("plan", error.path) }
     }
 
     @Test fun allDirectionsAndGlobalKeysAreExactEnumerations() {

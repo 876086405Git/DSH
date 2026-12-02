@@ -30,7 +30,7 @@ sealed interface PlanAction {
     data class Scroll(val direction: PhoneAction.Direction, val on: PlanSelector? = null) : PlanAction
     data class Key(val key: PhoneAction.GlobalKey) : PlanAction
     data class Wait(val until: PlanCondition) : PlanAction
-    data class Collect(val on: PlanSelector, val maxPages: Int = 10) : PlanAction
+    data class Collect(val on: PlanSelector, val maxPages: Int = 10, val until: String? = null) : PlanAction
     data object Read : PlanAction
 }
 

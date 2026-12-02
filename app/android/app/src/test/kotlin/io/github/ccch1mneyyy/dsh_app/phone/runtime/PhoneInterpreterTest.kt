@@ -191,6 +191,47 @@ class PhoneInterpreterTest {
             result.steps.map { it.packageAfter })
     }
 
+    @Test fun verifiedWaitRetainsItsBoundUntilSeparatelyFromTheExpectation() {
+        val old = frame(nodes = listOf(button("wanted"), button("other", 120)))
+        val host = Host(frame("s2", nodes = listOf(button("other"), button("wanted", 120)))).apply {
+            references[old.snapshot.id] = old
+        }
+        val until = PlanCondition.AnyOf(listOf(PlanCondition.Exists(PlanSelector.Id("s1", 1)),
+            PlanCondition.App("another.app")))
+        val expected = PlanCondition.Exists(PlanSelector.Id("s1", 2))
+        val result = execute(host, PlanStep(PlanAction.Wait(until), expected))
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        val receipt = result.steps.single()
+        assertNotNull(receipt.satisfiedUntil)
+        val retained = receipt.satisfiedUntil as PlanCondition.AnyOf
+        val target = (retained.conditions.first() as PlanCondition.Exists).selector as PlanSelector.Literal
+        assertEquals("wanted", target.text)
+        assertEquals(PlanCondition.App("another.app"), retained.conditions.last())
+        val expectedTarget = (receipt.satisfiedExpect as PlanCondition.Exists).selector as PlanSelector.Literal
+        assertEquals("other", expectedTarget.text)
+        assertTrue((until.conditions.first() as PlanCondition.Exists).selector is PlanSelector.Id)
+        assertEquals(1, host.observes)
+        assertEquals(1, host.awaits)
+        assertTrue(host.actions.isEmpty())
+        assertEquals(0L, receipt.actMs)
+        assertEquals(5L, receipt.waitMs)
+    }
+
+    @Test fun aWaitWithAnyUnmetRequirementKeepsItsUntilReceiptUnknown() {
+        val missing = PlanCondition.Exists(PlanSelector.Literal(text = "missing"))
+        for ((until, expected) in listOf(PlanCondition.App("another.app") to null,
+            PlanCondition.App("example.app") to missing)) {
+            val host = Host(frame())
+            val result = execute(host, PlanStep(PlanAction.Wait(until), expected, timeoutMs = 8))
+            assertEquals(PlanOutcome.EXPECT_FAILED, result.outcome)
+            assertNull(result.steps.single().satisfiedUntil)
+            assertNull(result.steps.single().satisfiedExpect)
+            assertEquals(1, host.observes)
+            assertEquals(1, host.awaits)
+            assertTrue(host.actions.isEmpty())
+        }
+    }
+
     @Test fun rejectedDispatchCannotPublishPostconditionsFromItsReturnedFrame() {
         for (outcome in listOf(PlanOutcome.DENIED, PlanOutcome.SENSITIVE, PlanOutcome.STOPPED, PlanOutcome.TIMEOUT)) {
             val host = Host(frame()).apply { dispatchFailure = RuntimeStop(outcome) }
@@ -535,6 +576,7 @@ class PhoneInterpreterTest {
         assertEquals(PlanOutcome.DONE, result.outcome)
         assertEquals("item one\nitem two", result.steps.first().output)
         assertNull(result.steps.last().output)
+        assertTrue(result.steps.all { it.satisfiedUntil == null })
     }
 
     @Test fun inputRecordsContainTheParameterNameInsteadOfInputText() {

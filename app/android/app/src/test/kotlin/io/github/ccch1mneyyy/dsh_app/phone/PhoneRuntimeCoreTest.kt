@@ -59,6 +59,8 @@ class PhoneRuntimeCoreTest {
             var secureCollect = false
             var collectPackage: String? = null
             var collectSources: Set<String> = emptySet()
+            var collectItems = listOf("row one", "row two")
+            val collectRequests = mutableListOf<Triple<Int, Int, String?>>()
             var additionalReadPackages: Set<String> = emptySet()
             var afterCollect: () -> Unit = {}
             var resolvedTarget: (TargetInfo) -> TargetInfo = { it }
@@ -167,11 +169,13 @@ class PhoneRuntimeCoreTest {
                 return ActionResult(true, "opened", snapshot, backgroundOpenConfirmed = true)
             }
             override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult {
+                collectRequests += Triple(listElementId, maxPages, until)
+                val items = collectItems
                 collectStop?.let { waiting.current()?.recordStop(it) }
                 collectPackage?.let { packageName = it }
                 val snapshot = publish().copy(secure = secureCollect)
                 afterCollect()
-                return CollectResult(listOf("row one", "row two"), 1, "end", snapshot, readPackages = collectSources)
+                return CollectResult(items, 1, "end", snapshot, readPackages = collectSources)
             }
         }
         val core = PhoneCore(object : PhoneEnv {
@@ -367,6 +371,13 @@ class PhoneRuntimeCoreTest {
             assertTrue(f.actions.isEmpty())
             assertEquals(1, f.prompts.size)
         }
+    }
+
+    private fun mcpText(output: ToolOutput): String {
+        val wire = Json.parseStrict(Json.write(McpServer.toolResult(output))) as Map<*, *>
+        val text = ((wire["content"] as List<*>).single() as Map<*, *>)["text"] as String
+        assertEquals(output.text, text)
+        return text
     }
 
     private fun appendScreenNodes(count: Int) = (1..count).map { id ->
@@ -748,6 +759,59 @@ class PhoneRuntimeCoreTest {
             assertTrue(f.lastOutput!!.text.startsWith("完成 2 步"))
             assertFalse(f.lastOutput!!.text.contains("act_ms"))
             assertFalse(f.lastOutput!!.text.contains("resolved"))
+        }
+    }
+
+    @Test fun aSuccessfulWaitReturnsTheBoundUntilInItsPrivateCoreReceipt() {
+        for (screen in PhoneScreen.entries) Fixture().use { f ->
+            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+            f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to (screen == PhoneScreen.BACKGROUND), "image" to false))
+            val reference = checkNotNull(driver.latest).snapshot.id
+            val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(),
+                "steps" to listOf(mapOf("do" to "wait",
+                    "until" to mapOf("exists" to mapOf("screen" to reference, "id" to 1)),
+                    "expect" to mapOf("app" to "sample.app")))))
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            val receipt = result.steps.single()
+            assertNotNull(receipt.satisfiedUntil)
+            val target = (receipt.satisfiedUntil as PlanCondition.Exists).selector as PlanSelector.Literal
+            assertEquals("继续", target.text)
+            assertEquals(PlanCondition.App("sample.app"), receipt.satisfiedExpect)
+            assertEquals(3, driver.reads)
+            assertTrue(f.actions.isEmpty())
+            assertTrue(f.prompts.isEmpty())
+            for (key in listOf("satisfiedUntil", "satisfied_until")) {
+                assertFalse(output.text.contains(key))
+                assertFalse(Json.write(result.toJson()).contains(key))
+                assertFalse(mcpText(output).contains(key))
+            }
+        }
+    }
+
+    @Test fun stoppingAfterACompletedWaitClearsItsPrivateUntilReceipt() {
+        Fixture().use { f ->
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val pool = Executors.newSingleThreadExecutor()
+            try {
+                f.afterAction = { entered.countDown(); release.await() }
+                val pending = pool.submit<ToolOutput> { f.core.call(PhoneToolCatalog.RUN,
+                    mapOf("steps" to listOf(mapOf("do" to "wait", "until" to mapOf("app" to "sample.app"),
+                        "expect" to mapOf("exists" to mapOf("text" to "继续"))), tap("继续"), tap("继续")))) }
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                f.tasks.stop("user stopped")
+                f.worker.interruptCurrent(f.tasks)
+                release.countDown()
+                val result = checkNotNull(pending.get(5, TimeUnit.SECONDS).nativePlanResult)
+                assertEquals(PlanOutcome.STOPPED, result.outcome)
+                assertEquals(2, result.stoppedAt)
+                assertEquals(2, result.steps.size)
+                assertTrue(result.steps.first().completed)
+                assertEquals(WaitedFor.EXPECT, result.steps.first().waitedFor)
+                assertTrue(result.steps.all { it.satisfiedUntil == null && it.satisfiedExpect == null })
+                assertEquals(1, f.actions.size)
+            } finally { release.countDown(); pool.shutdownNow() }
         }
     }
 
@@ -1307,8 +1371,184 @@ class PhoneRuntimeCoreTest {
             assertEquals("sensitive", result["outcome"])
             assertNotNull(result["screen"])
             assertNull(steps(result).single()["output"])
-            assertFalse(f.lastOutput!!.text.contains("row one"))
+            assertFalse(mcpText(checkNotNull(f.lastOutput)).contains("row one"))
             if (secure) assertFalse((result["screen"] as String).contains("条目"))
+        }
+    }
+
+    @Test fun readThenCollectPassesTheSameUntilAsTheSingleToolOnBothScreens() {
+        for (screen in PhoneScreen.entries) for (until in listOf(null, "Page 3 item 4", "", "  ", "  终点  ")) {
+            var directBody: String? = null
+            var directRequest: Triple<Int, Int, String?>? = null
+            for (planned in listOf(false, true)) Fixture().use { f ->
+                val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+                driver.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                    scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+                val args = linkedMapOf<String, Any?>("max_pages" to 3).apply {
+                    if (until != null) put("until", until)
+                }
+                if (planned) {
+                    val out = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(),
+                        "steps" to listOf(mapOf("do" to "read"),
+                            args + mapOf("do" to "collect", "on" to mapOf("role" to "list")))))
+                    assertFalse(out.text, out.isError)
+                    val result = checkNotNull(out.nativePlanResult)
+                    assertEquals(PlanOutcome.DONE, result.outcome)
+                    assertEquals(listOf("read", "collect"), result.steps.map { it.action })
+                    assertTrue(result.steps.all { it.completed })
+                    assertEquals(directBody, result.steps.last().output)
+                    assertTrue(out.text, out.text.contains(checkNotNull(directBody)))
+                    assertTrue(mcpText(out).contains(checkNotNull(directBody)))
+                } else {
+                    f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to (screen == PhoneScreen.BACKGROUND), "image" to false))
+                    val out = f.core.call(PhoneToolCatalog.COLLECT,
+                        args + mapOf("screen" to checkNotNull(driver.latest).snapshot.id, "list" to 1))
+                    assertFalse(out.text, out.isError)
+                    directBody = out.text.substringBefore("\n\n屏幕 ")
+                    directRequest = driver.collectRequests.single()
+                }
+                assertEquals(listOf(checkNotNull(directRequest)), driver.collectRequests)
+                assertEquals(2, driver.reads)
+                assertTrue(f.prompts.isEmpty())
+                assertTrue(f.actions.isEmpty())
+            }
+        }
+    }
+
+    @Test fun multipleCollectionBodiesRemainPublicWhenALaterTargetIsMissing() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            f.main.collectItems = listOf("first page \"quoted\"\ncontinued")
+            f.main.afterCollect = { f.main.collectItems = listOf("second page \\ slash") }
+            val result = f.run(mapOf("do" to "collect", "on" to mapOf("role" to "list")),
+                mapOf("do" to "collect", "on" to mapOf("role" to "list")), tap("Missing"))
+            assertEquals("not_found", result["outcome"])
+            val output = checkNotNull(f.lastOutput)
+            val bodies = checkNotNull(output.nativePlanResult).steps.mapNotNull { it.output }
+            assertEquals(2, bodies.size)
+            assertTrue(bodies[0].contains("first page \"quoted\"\ncontinued"))
+            assertTrue(bodies[1].contains("second page \\ slash"))
+            val model = Json.parseStrict(mcpText(output)) as Map<*, *>
+            val message = model["message"] as String
+            var after = 0
+            for (body in bodies) {
+                val found = message.indexOf(body, after)
+                assertTrue(message, found >= 0)
+                after = found + body.length
+            }
+            assertFalse(model.containsKey("steps"))
+            assertEquals(2, f.main.collectRequests.size)
+            assertTrue(f.actions.isEmpty())
+        }
+    }
+
+    @Test fun collectionBodyIsNotDuplicatedWhenItIsAlsoTheFailedExpectationMessage() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            val result = f.run(mapOf("do" to "collect", "on" to mapOf("role" to "list"),
+                "expect" to mapOf("exists" to mapOf("text" to "Missing"))))
+            assertEquals("expect_failed", result["outcome"])
+            val output = checkNotNull(f.lastOutput)
+            val body = checkNotNull(output.nativePlanResult).steps.single().output
+            assertNotNull(body)
+            val model = Json.parseStrict(mcpText(output)) as Map<*, *>
+            assertEquals(body, model["message"])
+        }
+    }
+
+    @Test fun earlierCollectionSurvivesAnUnresolvedOrFailedSecondCollection() {
+        for (secondHasTarget in listOf(false, true)) Fixture().use { f ->
+            f.main.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            f.main.collectItems = listOf("first collection")
+            f.main.afterCollect = { f.main.collectItems = listOf("second collection") }
+            val second = if (secondHasTarget) mapOf("do" to "collect", "on" to mapOf("role" to "list"),
+                "expect" to mapOf("exists" to mapOf("text" to "Missing")))
+            else mapOf("do" to "collect", "on" to mapOf("text" to "Missing"))
+            val result = f.run(mapOf("do" to "collect", "on" to mapOf("role" to "list")),
+                second, mapOf("do" to "key", "key" to "back"))
+            assertEquals(if (secondHasTarget) "expect_failed" else "not_found", result["outcome"])
+            assertEquals(2, result["stopped_at"])
+            val output = checkNotNull(f.lastOutput)
+            val bodies = checkNotNull(output.nativePlanResult).steps.mapNotNull { it.output }
+            assertEquals(if (secondHasTarget) 2 else 1, bodies.size)
+            val model = Json.parseStrict(mcpText(output)) as Map<*, *>
+            assertEquals(bodies.joinToString("\n\n"), model["message"])
+            assertEquals(if (secondHasTarget) 2 else 1, f.main.collectRequests.size)
+            assertTrue(f.actions.isEmpty())
+        }
+    }
+
+    @Test fun aSecondCollectionCannotRepublishARevokedFirstCollectionSource() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            f.main.collectItems = listOf("first collection")
+            f.main.collectPackage = "final.app"
+            f.main.collectSources = setOf("sample.app")
+            f.main.afterCollect = {
+                if (f.main.collectRequests.size == 1) {
+                    f.main.collectItems = listOf("second collection")
+                    f.main.collectSources = setOf("final.app")
+                } else {
+                    f.afterRuntimeFrame = { f.policies = f.policies.copy(denyPackages = listOf("sample.app")) }
+                }
+            }
+            val result = f.run(mapOf("do" to "collect", "on" to mapOf("role" to "list")),
+                mapOf("do" to "collect", "on" to mapOf("role" to "list")), mapOf("do" to "key", "key" to "back"))
+            assertEquals("denied", result["outcome"])
+            assertTrue(steps(result).all { it["output"] == null })
+            val text = mcpText(checkNotNull(f.lastOutput))
+            assertFalse(text.contains("first collection"))
+            assertFalse(text.contains("second collection"))
+            assertEquals(2, f.main.collectRequests.size)
+            assertTrue(f.actions.isEmpty())
+        }
+    }
+
+    @Test fun collectUntilSurvivesNumberedSelectorRebinding() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            f.core.call(PhoneToolCatalog.SCREEN, mapOf("image" to false))
+            val previous = checkNotNull(f.main.latest).snapshot.id
+            val result = f.run(mapOf("do" to "read"), mapOf("do" to "collect",
+                "on" to mapOf("screen" to previous, "id" to 1), "max_pages" to 2, "until" to "终点"))
+            assertEquals("done", result["outcome"])
+            assertEquals(listOf(Triple(1, 2, "终点")), f.main.collectRequests)
+            assertNotNull(steps(result).last()["resolved"])
+            assertEquals(3, f.main.reads)
+        }
+    }
+
+    @Test fun invalidCollectUntilRejectsTheWholePlanBeforeAnyReadOrAction() {
+        for (until in listOf(null, 3, mapOf("changed" to true), "x".repeat(2001))) Fixture().use { f ->
+            val out = f.core.call(PhoneToolCatalog.RUN, mapOf("steps" to listOf(mapOf("do" to "read"),
+                mapOf("do" to "collect", "on" to mapOf("role" to "list"), "until" to until))))
+            assertTrue(out.text, out.isError)
+            assertNull(out.nativePlanResult)
+            assertEquals(0, f.main.reads)
+            assertTrue(f.main.collectRequests.isEmpty())
+            assertTrue(f.actions.isEmpty())
+        }
+    }
+
+    @Test fun collectUntilDoesNotReturnRevokedEarlierPagesOrDispatchTheNextStep() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            f.main.collectPackage = "final.app"
+            f.main.collectSources = setOf("sample.app", "final.app")
+            f.main.afterCollect = { f.afterRuntimeFrame = { f.policies = f.policies.copy(denyPackages = listOf("sample.app")) } }
+            val result = f.run(mapOf("do" to "read"), mapOf("do" to "collect", "on" to mapOf("role" to "list"),
+                "until" to "row two"), mapOf("do" to "key", "key" to "back"))
+            assertEquals("denied", result["outcome"])
+            assertEquals(listOf(Triple(1, 10, "row two")), f.main.collectRequests)
+            assertNull(steps(result).last()["output"])
+            assertFalse(mcpText(checkNotNull(f.lastOutput)).contains("row one"))
+            assertTrue(f.actions.isEmpty())
         }
     }
 
@@ -1345,7 +1585,7 @@ class PhoneRuntimeCoreTest {
             val result = f.run(mapOf("do" to "collect", "on" to mapOf("role" to "列表")), mapOf("do" to "key", "key" to "back"))
             assertEquals("denied", result["outcome"])
             assertNull(steps(result).first()["output"])
-            assertFalse(f.lastOutput!!.text.contains("row one"))
+            assertFalse(mcpText(checkNotNull(f.lastOutput)).contains("row one"))
         }
     }
 
@@ -1362,7 +1602,7 @@ class PhoneRuntimeCoreTest {
             assertEquals("expect_failed", result["outcome"])
             assertNull(steps(result).single()["output"])
             assertFalse((result["message"] as String).contains("row one"))
-            assertFalse(f.lastOutput!!.text.contains("row one"))
+            assertFalse(mcpText(checkNotNull(f.lastOutput)).contains("row one"))
         }
     }
 
