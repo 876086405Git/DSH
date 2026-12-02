@@ -364,5 +364,14 @@
         "type": "String"
       }
     }
-  }
+  },
+  "phoneSkillScriptRemove": "不再自动回放",
+  "phoneSkillScriptRemoveTitle": "不再自动回放这个技能？",
+  "phoneSkillScriptRemoveBody": "脚本会删掉，技能留着，之后由模型一步步做。想找回，可以在技能详情里点「恢复上一版」。",
+  "phoneSkillScriptRemoveConfirm": "不再回放",
+  "phoneSkillScriptRemoved": "已改为由模型一步步做",
+  "phoneSkillScriptRenameTitle": "参数名",
+  "phoneSkillScriptRenameHint": "模型回放时用这个名字传值",
+  "phoneSkillScriptRenamed": "已改名",
+  "phoneSkillScriptGone": "这个技能已经没有回放脚本了。"
 }

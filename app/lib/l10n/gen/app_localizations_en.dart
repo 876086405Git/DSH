@@ -16140,6 +16140,34 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get phoneSkillScriptRemove => 'Stop replaying';
+
+  @override
+  String get phoneSkillScriptRemoveTitle => 'Stop replaying this skill?';
+
+  @override
+  String get phoneSkillScriptRemoveBody =>
+      'The script is removed and the skill stays; the model will do it step by step. To bring it back, use Restore previous version on the skill page.';
+
+  @override
+  String get phoneSkillScriptRemoveConfirm => 'Stop replaying';
+
+  @override
+  String get phoneSkillScriptRemoved => 'The model will now do it step by step';
+
+  @override
+  String get phoneSkillScriptRenameTitle => 'Parameter name';
+
+  @override
+  String get phoneSkillScriptRenameHint => 'The model passes the value under this name when replaying';
+
+  @override
+  String get phoneSkillScriptRenamed => 'Renamed';
+
+  @override
+  String get phoneSkillScriptGone => 'This skill no longer has a replay script.';
+
+  @override
   String get phoneModeTitle => 'How DSH confirms';
 
   @override

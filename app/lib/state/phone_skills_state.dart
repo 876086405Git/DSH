@@ -51,6 +51,11 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
 
   Future<PhoneSkill> restore(String name) => _then(_channel.restoreSkill(name));
 
+  Future<PhoneSkill> removeScript(String name) => _then(_channel.removeScript(name));
+
+  Future<PhoneSkill> renameScriptParameter(String name, String parameter, String newName) =>
+      _then(_channel.renameScriptParameter(name, parameter, newName));
+
   Future<void> delete(String name) => _then(_channel.deleteSkill(name));
 
   Future<T> _then<T>(Future<T> action) async {

@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../phone/phone_channel.dart';
 import '../../state/phone_skills_state.dart';
+import '../bots/bot_sheets.dart';
+import '../common/brief_notice.dart';
 import '../common/list_page_row.dart';
 import '../features/feature_kit.dart';
 import '../shell/page_frame.dart';
@@ -48,6 +52,8 @@ class PhoneSkillScriptPage extends ConsumerWidget {
                 ),
               ],
             )
+          else if (skill != null)
+            PageFootnote(l10n.phoneSkillScriptGone)
           else
             const QuietSpinner(padding: EdgeInsets.symmetric(vertical: 32)),
         ],
@@ -72,7 +78,9 @@ class PhoneSkillScriptPage extends ConsumerWidget {
                   title: '〔${parameter.name}〕',
                   // Without an observed field label the compiler stores the slot name; claim no field then.
                   subtitle: parameter.label == parameter.name ? null : l10n.phoneSkillScriptParamFrom(parameter.label),
+                  trailing: Icon(AppIcons.edit, size: 18, color: DshColors.of(context).textTertiary),
                   chevron: false,
+                  onTap: () => unawaited(_rename(context, ref, parameter.name)),
                 ),
             ],
           ),
@@ -85,8 +93,73 @@ class PhoneSkillScriptPage extends ConsumerWidget {
           ],
         ),
         PageFootnote([l10n.phoneSkillScriptNote, if (skill.needsRelearn) l10n.phoneSkillScriptRelearn].join('\n')),
+        const SizedBox(height: 24),
+        ListPageCard(
+          children: [
+            ListPageRow(
+              key: const ValueKey('phone-skill-script-remove'),
+              icon: AppIcons.close,
+              title: l10n.phoneSkillScriptRemove,
+              danger: true,
+              chevron: false,
+              onTap: () => unawaited(_remove(context, ref)),
+            ),
+          ],
+        ),
       ],
     );
+  }
+
+  /// Steps and selectors are not editable here: a wrong one is fixed by doing the task again.
+  Future<void> _rename(BuildContext context, WidgetRef ref, String parameter) async {
+    final l10n = context.l10n;
+    final next = (await showTextEditSheet(
+      context,
+      title: l10n.phoneSkillScriptRenameTitle,
+      initial: parameter,
+      hint: l10n.phoneSkillScriptRenameHint,
+    ))?.trim();
+    if (next == null || next.isEmpty || next == parameter || !context.mounted) return;
+    try {
+      await ref.read(phoneSkillsProvider.notifier).renameScriptParameter(name, parameter, next);
+      if (context.mounted) showBriefNotice(context, l10n.phoneSkillScriptRenamed);
+    } on PhoneSkillException catch (e) {
+      if (context.mounted) showBriefNotice(context, skillErrorText(context, e));
+    }
+  }
+
+  Future<void> _remove(BuildContext context, WidgetRef ref) async {
+    final l10n = context.l10n;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(l10n.phoneSkillScriptRemoveTitle),
+        content: Text(l10n.phoneSkillScriptRemoveBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: DshColors.of(dialog).danger),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(l10n.phoneSkillScriptRemoveConfirm),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !context.mounted) return;
+    final page = ModalRoute.of(context);
+    try {
+      await ref.read(phoneSkillsProvider.notifier).removeScript(name);
+      if (!context.mounted) return;
+      showBriefNotice(context, l10n.phoneSkillScriptRemoved);
+      // Already left (possibly still animating out): nothing to close.
+      if (page == null || !page.isActive) return;
+      // A rename sheet opened while removal ran sits above this page: close it, then the page.
+      final navigator = Navigator.of(context);
+      navigator.popUntil((route) => route == page);
+      navigator.pop();
+    } on PhoneSkillException catch (e) {
+      if (context.mounted) showBriefNotice(context, skillErrorText(context, e));
+    }
   }
 }
 

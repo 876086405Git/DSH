@@ -1432,6 +1432,13 @@ class PhoneChannel {
 
   Future<PhoneSkill> restoreSkill(String name) => _skill('skills.restore', PhoneSkill.fromMap, {'name': name});
 
+  Future<PhoneSkill> removeScript(String name) => _skill('skills.removeScript', PhoneSkill.fromMap, {'name': name});
+
+  Future<PhoneSkill> renameScriptParameter(String name, String parameter, String newName) =>
+      _skill('skills.renameScriptParameter', PhoneSkill.fromMap, {
+        'name': name, 'parameter': parameter, 'newName': newName,
+      });
+
   Future<void> deleteSkill(String name) => _skill<void>('skills.delete', (_) {}, {'name': name});
 
   Future<T> _skill<T>(String method, T Function(SkillWireMap) parse, [Map<String, Object?>? args]) async {

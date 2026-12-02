@@ -27,6 +27,26 @@ internal class PhoneSkillScript private constructor(
 
     fun toMap(): Map<String, Any?> = document
 
+    /** Editing boundary. Keep the older file reader compatible with already saved parameter names. */
+    fun renameParameter(parameter: String, newName: String): PhoneSkillScript {
+        require(newName.isNotEmpty() && newName.all { it.isLetterOrDigit() || it == '_' }) {
+            "Invalid script parameter name."
+        }
+        require(parameters.any { it.name == parameter }) { "Script parameter does not exist." }
+        require(parameters.none { it.name != parameter && it.name == newName }) { "Script parameter name is already used." }
+        if (parameter == newName) return this
+        fun rename(value: Any?): Any? = when (value) {
+            is Map<*, *> -> if (value.keys == setOf("parameter")) {
+                if (value["parameter"] == parameter) mapOf("parameter" to newName) else value
+            } else value.entries.associate { it.key as String to rename(it.value) }
+            is List<*> -> value.map(::rename)
+            else -> value
+        }
+        return parse(document + mapOf("steps" to rename(steps), "parameters" to parameters.map {
+            mapOf("name" to if (it.name == parameter) newName else it.name, "label" to it.label)
+        }))
+    }
+
     fun bind(values: Map<String, String>): PhonePlan {
         require(values.keys == parameters.map { it.name }.toSet()) { "Script parameters do not match." }
         fun fill(value: Any?): Any? = when (value) {

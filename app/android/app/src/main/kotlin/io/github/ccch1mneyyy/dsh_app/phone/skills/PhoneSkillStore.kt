@@ -194,6 +194,26 @@ internal class PhoneSkillStore(
             status = old.status.copy(needsRelearn = script != null && old.status.needsRelearn)), hash, scriptHash(old.script)))
     }
 
+    fun removeScript(name: String): PhoneSkillSaved = changeScript(existing(name), null)
+
+    fun renameScriptParameter(name: String, parameter: String, newName: String): PhoneSkillSaved {
+        val old = existing(name)
+        val source = old.script ?: invalidSkill("This skill has no replay script.")
+        val renamed = try { PhoneSkillScript.parse(source).renameParameter(parameter, newName) }
+        catch (_: IllegalArgumentException) { invalidSkill("Invalid replay script or parameter name.") }
+        return changeScript(old, renamed.toMap())
+    }
+
+    private fun changeScript(old: Record, script: Map<String, Any?>?): PhoneSkillSaved {
+        val current = saved(old)
+        val bodyHash = guestHash(old.name)
+        val previousScript = scriptHash(old.script)
+        if (bodyHash != current.fingerprint || guestHash(old.name, "script.json") != previousScript) changedSkill()
+        if (script == old.script) return current
+        return saved(commit(old.copy(script = script, updated = now(), versions = archive(old),
+            status = old.status.copy(needsRelearn = script != null && old.status.needsRelearn)), bodyHash, previousScript))
+    }
+
     fun setEnabled(name: String, on: Boolean): PhoneSkillSaved {
         val old = existing(name)
         return changeStatus(old, old.status.enable(on))

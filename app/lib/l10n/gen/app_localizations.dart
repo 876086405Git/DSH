@@ -28194,6 +28194,60 @@ abstract class L10n {
   /// **'在{target}里向{dir}滑'**
   String phoneSkillStepScrollIn(String target, String dir);
 
+  /// No description provided for @phoneSkillScriptRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再自动回放'**
+  String get phoneSkillScriptRemove;
+
+  /// No description provided for @phoneSkillScriptRemoveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再自动回放这个技能？'**
+  String get phoneSkillScriptRemoveTitle;
+
+  /// No description provided for @phoneSkillScriptRemoveBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'脚本会删掉，技能留着，之后由模型一步步做。想找回，可以在技能详情里点「恢复上一版」。'**
+  String get phoneSkillScriptRemoveBody;
+
+  /// No description provided for @phoneSkillScriptRemoveConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再回放'**
+  String get phoneSkillScriptRemoveConfirm;
+
+  /// No description provided for @phoneSkillScriptRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已改为由模型一步步做'**
+  String get phoneSkillScriptRemoved;
+
+  /// No description provided for @phoneSkillScriptRenameTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数名'**
+  String get phoneSkillScriptRenameTitle;
+
+  /// No description provided for @phoneSkillScriptRenameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型回放时用这个名字传值'**
+  String get phoneSkillScriptRenameHint;
+
+  /// No description provided for @phoneSkillScriptRenamed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已改名'**
+  String get phoneSkillScriptRenamed;
+
+  /// No description provided for @phoneSkillScriptGone.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个技能已经没有回放脚本了。'**
+  String get phoneSkillScriptGone;
+
   /// No description provided for @phoneModeTitle.
   ///
   /// In zh, this message translates to:
