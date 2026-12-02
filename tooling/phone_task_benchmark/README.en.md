@@ -136,3 +136,20 @@ legacy behavior.
 `ci-runtime.init.gradle`. This is distinct from the standalone `benchmark.jar` build.
 CI uses the current complete native production classes. Dart still uses the JSON-line
 transport and Flutter service boundary substitute; Android/Flutter codec execution is not claimed.
+
+## Skill replay at profile B
+
+`replay.py --native-classpath <this Gradle runtime JSON> --out <new directory>` keeps
+the same 24 cases, executes read-plan training, compiles through the existing compiler,
+then calls `run {skill,params}` on a fresh device. Rejections, deviations, recovery
+requests and the phase ledger remain visible. It requires the real Gradle classpath,
+not the standalone jar. The manual workflow defaults to `measurement=replay`; select
+`delay-matrix` for the existing 57 points. See the [replay comparison](../../docs/phone-eval/skill-replay.en.md)
+for measurement scope, limitations and results tied to a fixed source.
+
+The exporter checks Git state before project compilation and at Test export; replay
+checks it again and requires the same head/tree at all three points. The scope is
+`app/android`, `tooling/phone_task_benchmark`, `app/pubspec.yaml` and `app/pubspec.lock`.
+Commit or restore staged, unstaged and non-ignored untracked changes, then rebuild.
+Old runtime JSON without `source_guard` cannot be reused. Export with
+`--no-configuration-cache`; the comparison document gives the full local command and limits.

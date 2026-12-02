@@ -67,7 +67,8 @@ remaining、子调用准入和最终 PhoneCallWork.run 提交时的期限检查�
 
 普通 PR 的 Android JVM 作业使用原 Gradle 命令，不加载本实验的 init 脚本、不生成运行类路径文件，也不运行延时矩阵。
 57 点复测位于独立的 [Phone delay benchmark 工作流](../../.github/workflows/phone-delay-benchmark.yml)，
-仅通过 `workflow_dispatch` 手动触发；全量 Git 历史和运行类路径导出只用于该工作流。
+仅通过 `workflow_dispatch` 手动触发，选择 `measurement=delay-matrix`；全量 Git 历史和运行类路径导出只用于该工作流。
+默认的 `measurement=replay` 单独执行[技能回放 B 组对照](skill-replay.md)，不重复这57点。
 手动运行绑定所选 ref 的实际 checkout，没有 PR base 时 scope 明确记为不适用。
 
 也可以从仓库根目录运行以下命令，使用本 checkout 的实际 Gradle Test 运行类路径。
@@ -202,5 +203,6 @@ python3 tooling/phone_task_benchmark/delay_sensitivity.py --suite coarse --plan-
 97,565/207,365/314,960 ms；A 四路线均因 slow-navigation 未完成而不可比较。
 完整逐题表、六段账本、相邻实测变号区间与失败记录保留在该 run 的日志及 artifact。
 
-这些是上述固定源码的结果，不是后来主线或新工作流的执行证据。本次仅把同一测量接线移入
-独立手动工作流；新工作流尚未触发（NOT_RUN），普通 PR CI 不会自动重复 57 点实验。
+这些是上述固定源码的结果，不是后来主线或新工作流的执行证据。原矩阵接线移入独立
+手动工作流时，新手动矩阵尚未触发（NOT_RUN）；后续[replay B组](skill-replay.md)单独记账，
+不能将它改称这57点已复测。普通 PR CI 不会自动重复矩阵实验。

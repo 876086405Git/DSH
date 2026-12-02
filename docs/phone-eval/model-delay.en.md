@@ -77,7 +77,8 @@ recovery limit is unchanged; uniform A never silently restores the old 500 ms ex
 The ordinary PR Android JVM job keeps its original Gradle command. It does not load this experiment's
 init script, generate runtime metadata, or run the delay matrix. The separate
 [Phone delay benchmark workflow](../../.github/workflows/phone-delay-benchmark.yml) runs the 57-point
-experiment only through manual `workflow_dispatch`; full Git history and runtime export belong there.
+experiment through manual `workflow_dispatch` with `measurement=delay-matrix`; full Git history and runtime export belong there.
+The default `measurement=replay` runs the separate [skill-replay B comparison](skill-replay.en.md), without repeating these 57 points.
 A manual run identifies the selected ref's actual checkout and marks PR scope not applicable when there is no PR base.
 
 Alternatively, run the following commands from the repository root with the actual Gradle Test runtime classpath.
@@ -229,6 +230,7 @@ of 97,565/207,365/314,960 ms. A was ineligible on all four routes because slow-n
 The run's logs and artifact retain the complete per-case tables, six-phase ledger, adjacent measured
 sign-change intervals, and failures.
 
-Those results belong to that fixed source, not a later mainline or the new workflow. This change only
-moves the same measurement wiring to a separate manual workflow. The new workflow has not been
-triggered (NOT_RUN); ordinary PR CI no longer repeats the 57-point experiment automatically.
+Those results belong to that fixed source, not a later mainline or the new workflow. When the matrix
+wiring moved to the separate manual workflow, that new manual matrix had not run (NOT_RUN).
+The later [replay B profile](skill-replay.en.md) is recorded separately and cannot establish a fresh
+execution of these 57 points. Ordinary PR CI does not automatically repeat the matrix experiment.

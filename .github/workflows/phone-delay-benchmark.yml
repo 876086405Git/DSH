@@ -1,8 +1,17 @@
-# Manual measurements keep the 57-point experiment off the pull-request path.
+# Manual measurements keep replay and the 57-point experiment off the PR path.
 name: Phone delay benchmark
 
 on:
   workflow_dispatch:
+    inputs:
+      measurement:
+        description: Measurement to run
+        required: true
+        default: replay
+        type: choice
+        options:
+          - replay
+          - delay-matrix
 
 permissions:
   contents: read
@@ -14,7 +23,7 @@ env:
 
 jobs:
   benchmark:
-    name: Phone delay matrix
+    name: Phone benchmark
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -46,15 +55,16 @@ jobs:
         id: android_jvm_tests
         working-directory: app/android
         run: >-
-          gradle --stacktrace
+          gradle --stacktrace --no-configuration-cache
           -I ../../tooling/phone_task_benchmark/ci-runtime.init.gradle
           -PphoneBenchmarkRuntimeFile="$RUNNER_TEMP/phone-task/gradle-runtime.json"
           :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
-      - name: Measure scripted phone task latency
+      - name: Measure the selected phone benchmark
         if: ${{ !cancelled() }}
         env:
           PHONE_BENCHMARK_SOURCE_HEAD: ${{ github.sha }}
           PHONE_BENCHMARK_JVM_OUTCOME: ${{ steps.android_jvm_tests.outcome }}
+          PHONE_BENCHMARK_MEASUREMENT: ${{ inputs.measurement }}
         run: |
           python3 - <<'PY'
           import hashlib
@@ -76,6 +86,9 @@ jobs:
 
           checkout = git("rev-parse", "HEAD")
           source = os.environ["PHONE_BENCHMARK_SOURCE_HEAD"]
+          measurement = os.environ["PHONE_BENCHMARK_MEASUREMENT"]
+          if measurement not in ("replay", "delay-matrix"):
+              raise SystemExit("Choose replay or delay-matrix")
           parents = git("show", "-s", "--format=%P", "HEAD").split()
           diffs = []
           for label, spec in [
@@ -118,6 +131,7 @@ jobs:
               "event_source_head": source, "event_source_tree": git("rev-parse", source + "^{tree}"),
               "event_pull_request_base": None, "diffs": diffs,
               "jvm_step_outcome": os.environ["PHONE_BENCHMARK_JVM_OUTCOME"],
+              "measurement": measurement,
           }
           (ci / "source.json").write_text(json.dumps(provenance, indent=2) + "\n")
           print("PHONE_BENCHMARK_SOURCE " + json.dumps(provenance), flush=True)
@@ -151,25 +165,30 @@ jobs:
 
           run("python-tests", [sys.executable, "-m", "unittest", "discover",
               "-s", "tooling/phone_task_benchmark", "-p", "test_*.py"])
-          run("dart-build", [sys.executable, "tooling/phone_task_benchmark/build.py",
-              "--part", "dart", "--packages", "app/.dart_tool/package_config.json", "--out", str(build)])
-          refinement_points = [
-              (main_ms, fast_ms)
-              for main_ms, fast_values in (
-                  (2000, (800, 808, 809, 850, 1050, 1069, 1070, 1100)),
-                  (5000, (1875, 1983, 1984, 2000, 2625, 2677, 2678, 2750)),
-                  (8000, (3200, 3201, 3400, 4200, 4243, 4244, 4400)))
-              for fast_ms in fast_values
-          ]
-          sys.path.insert(0, str(Path("tooling/phone_task_benchmark").resolve()))
-          from delay_sensitivity import points_for
-          comparison_points = sorted({(main_ms, fast_ms) for _, main_ms, fast_ms in points_for("coarse")} |
-                                     set(refinement_points))
-          run("refinement-matrix", [sys.executable, "tooling/phone_task_benchmark/delay_sensitivity.py",
-              "--build", str(build), "--native-classpath", str(metadata_path),
-              "--out", "app/build/reports/phone-task", "--suite", "points", "--include-read-plans",
-              *[item for main_ms, fast_ms in comparison_points
-                for item in ("--point", f"{main_ms}:{fast_ms}")]])
+          if measurement == "replay":
+              run("replay-B", [sys.executable, "tooling/phone_task_benchmark/replay.py",
+                  "--native-classpath", str(metadata_path),
+                  "--out", "app/build/reports/phone-task/replay"])
+          else:
+              run("dart-build", [sys.executable, "tooling/phone_task_benchmark/build.py",
+                  "--part", "dart", "--packages", "app/.dart_tool/package_config.json", "--out", str(build)])
+              refinement_points = [
+                  (main_ms, fast_ms)
+                  for main_ms, fast_values in (
+                      (2000, (800, 808, 809, 850, 1050, 1069, 1070, 1100)),
+                      (5000, (1875, 1983, 1984, 2000, 2625, 2677, 2678, 2750)),
+                      (8000, (3200, 3201, 3400, 4200, 4243, 4244, 4400)))
+                  for fast_ms in fast_values
+              ]
+              sys.path.insert(0, str(Path("tooling/phone_task_benchmark").resolve()))
+              from delay_sensitivity import points_for
+              comparison_points = sorted({(main_ms, fast_ms) for _, main_ms, fast_ms in points_for("coarse")} |
+                                         set(refinement_points))
+              run("refinement-matrix", [sys.executable, "tooling/phone_task_benchmark/delay_sensitivity.py",
+                  "--build", str(build), "--native-classpath", str(metadata_path),
+                  "--out", "app/build/reports/phone-task", "--suite", "points", "--include-read-plans",
+                  *[item for main_ms, fast_ms in comparison_points
+                    for item in ("--point", f"{main_ms}:{fast_ms}")]])
           PY
       - name: Keep phone task parameters and raw results
         if: always()
