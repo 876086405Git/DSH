@@ -39,6 +39,115 @@ class Harness {
 }
 
 void main() {
+  test('a clipped numbered OCR label cannot prove its full text is gone', () async {
+    const header = '本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：';
+    final native = page('s1', '  [1] 按钮 Native', 1);
+    final full = 'Draft label ' * 6 + 'end';
+    final clipped = '$native\n$header\n[2] 文字区域 "${full.substring(0, 59)}…"';
+    final short = '$native\n$header\n[2] 文字区域 "Other"';
+    final split = '${'A' * 58}🔎suffix';
+    final transported = '$native\n$header\n[2] 文字区域 "${'A' * 58}?…"';
+    for (final (before, after, text, outcome) in [
+      (clipped, native, full, PhoneOperatorOutcome.unknown),
+      (native, clipped, full, PhoneOperatorOutcome.unknown),
+      (transported, native, split, PhoneOperatorOutcome.unknown),
+      (short, native, full, PhoneOperatorOutcome.done),
+    ]) {
+      final command = jsonEncode({
+        'do': 'read',
+        'expect': {
+          'gone': {'text': text},
+        },
+      });
+      final h = Harness([PhoneOperatorToolOutput(after)]);
+      expect((await h.run(command, before)).outcome, outcome);
+      expect(h.calls.map((call) => call.$1), ['screen']);
+    }
+  });
+
+  test('keeps an unqualified native label usable alongside read-only or distinct numbered OCR', () async {
+    const native = '屏幕 s2·Demo·竖屏·键盘收起·共 1 项\n顶部\n  [1] 按钮 Native';
+    const shown = '本机文字区域（截图像素 100×100）：V 编号不是 tap 的原生 id；坐标仅供 tap_xy，仍须原有确认。文字不证明完整、安全或可点击。';
+    const numbered = '本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：';
+    const tap = '{"do":"tap","on":{"text":"Native"}}';
+    for (final appendix in [
+      '$shown\nV1 "Native" box=[5,5,40,25) point=(5,5)',
+      numbered,
+      '$numbered\n[2] 文字区域 "Other"',
+    ]) {
+      final h = Harness([const PhoneOperatorToolOutput(native)]);
+      final result = await h.run(tap, '$native\n$appendix\n');
+      expect(h.calls.map((call) => call.$1), ['tap']);
+      expect(h.calls.single.$2['id'], 1);
+      expect(result.outcome, PhoneOperatorOutcome.done);
+    }
+    final duplicate = Harness();
+    final conflict = await duplicate.run(tap, '$native\n$numbered\n[2] 文字区域 "Native"\n');
+    expect(conflict.outcome, PhoneOperatorOutcome.unknown);
+    expect(duplicate.calls, isEmpty);
+  });
+
+  test('limits OCR absence uncertainty to observed labels or a clipped appendix', () async {
+    const native = '屏幕 s2·Demo·竖屏·键盘收起·共 1 项\n顶部\n  [1] 按钮 Native';
+    const header = '本机文字区域（截图像素 100×100）：V 编号不是 tap 的原生 id；坐标仅供 tap_xy，仍须原有确认。文字不证明完整、安全或可点击。';
+    const source = '$native\n$header\nV1 "Image Word" [只读文字，未提供点击点]\n';
+    const clipped = '$source\n文字识别列表已截断，结果不完整；不能据此证明页面安全。';
+    for (final (before, text, outcome) in [
+      (source, 'Missing order', PhoneOperatorOutcome.done),
+      (source, 'Image Word', PhoneOperatorOutcome.unknown),
+      (clipped, 'Missing order', PhoneOperatorOutcome.unknown),
+    ]) {
+      final h = Harness([const PhoneOperatorToolOutput(native)]);
+      final result = await h.run('{"do":"read","expect":{"gone":{"text":"$text"}}}', before);
+      expect(result.outcome, outcome);
+      expect(h.calls.map((call) => call.$1), ['screen']);
+    }
+  });
+
+  test('reads the separate OCR appendix without acquiring native identities or proving absence', () async {
+    const marker = '本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：';
+    const native = '屏幕 s2·Demo·竖屏·键盘收起·共 1 项\n顶部\n  [1] 按钮 Native';
+    const row = '[2] 文字区域 "OCR   [7] text" ⚠';
+    const source = '$native\n$marker\n$row\nV2 "Only text" [只读文字，未提供点击点]\n';
+    final h = Harness();
+    final initial = await h.legacy.initial(const PhoneOperatorToolOutput(source), h.cancel);
+    expect(initial.outcome, PhoneOperatorOutcome.done);
+    expect(initial.screen.text, source);
+    for (final on in [
+      {'id': 2, 'screen': 's2'},
+      {'text': 'OCR   [7] text'},
+    ]) {
+      final step = PhoneOperatorCommand.parse({'do': 'tap', 'on': on, 'optional': true}) as PhoneOperatorStep;
+      final attempted = await h.legacy.execute(step, initial.screen, h.cancel);
+      expect(attempted.outcome, PhoneOperatorOutcome.unknown);
+    }
+    expect(h.calls, isEmpty);
+    final nowPlain = Harness([const PhoneOperatorToolOutput(native)]);
+    expect(
+      (await nowPlain.run('{"do":"read","expect":{"gone":{"text":"OCR   [7] text"}}}', source)).outcome,
+      PhoneOperatorOutcome.unknown,
+    );
+    final differentOcr = Harness([const PhoneOperatorToolOutput('$native\n$marker\n[2] 文字区域 "New OCR"')]);
+    expect(
+      (await differentOcr.run('{"do":"read","expect":{"changed":true}}', source)).outcome,
+      PhoneOperatorOutcome.expectFailed,
+    );
+    for (final invalid in [
+      source.replaceFirst('共 1 项', '共 2 项'),
+      source.replaceFirst(marker, 'unknown'),
+      source.replaceFirst('[2] 文字区域', '[3] 文字区域'),
+      source.replaceFirst(row, '[2] 按钮 false'),
+      source.replaceFirst(row, r'[2] 文字区域 "bad\z"'),
+    ]) {
+      final bad = Harness([PhoneOperatorToolOutput(invalid)]);
+      expect(
+        (await bad.legacy.initial(PhoneOperatorToolOutput(invalid), bad.cancel)).outcome,
+        PhoneOperatorOutcome.unknown,
+      );
+      expect(bad.calls.single.$1, 'screen');
+    }
+  });
+
   test('accepts both main screen headers while preserving the background format and original text', () async {
     const rows = '\n顶部\n  [1] 按钮 保存';
     for (final frame in [
