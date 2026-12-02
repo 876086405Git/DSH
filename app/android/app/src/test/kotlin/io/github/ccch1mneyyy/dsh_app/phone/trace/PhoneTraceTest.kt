@@ -139,7 +139,8 @@ class PhoneTraceTest {
             output
         }
         @Suppress("UNCHECKED_CAST") val steps = calls().single()["steps"] as List<Map<String, Any?>>
-        assertEquals(mapOf("index" to 0, "resolve_ms" to 2L, "act_ms" to 3L, "wait_ms" to 15L, "waited_for" to "expect"), steps.single())
+        assertEquals(mapOf("index" to 0, "resolve_ms" to 2L, "act_ms" to 3L, "wait_ms" to 15L,
+            "waited_for" to "expect", "completed" to true, "wait_event_count" to null, "tree_node_visits" to null), steps.single())
         assertFalse(Json.write(saved).contains("secret"))
         assertFalse(Json.write(saved).contains("private"))
         val wire = Json.write(McpServer.toolResult(output))

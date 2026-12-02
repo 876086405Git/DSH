@@ -355,6 +355,88 @@ void main() {
     expect((steps.last as Map)['wait_ms'], 0);
   });
 
+  group('native plan counters', () {
+    test('legacy steps omit unknown completion and keep counts unknown', () {
+      final native = _native();
+      ((native['calls'] as List).first as Map)['steps'] = [
+        {'index': 0, 'resolve_ms': 2, 'act_ms': null, 'wait_ms': null, 'waited_for': 'none'},
+      ];
+      final trace = PhoneTrace.fromMap(native);
+      final step = trace.calls.first.steps.single;
+      expect(step.completed, isNull);
+      expect(step.waitEventCount, isNull);
+      expect(step.treeNodeVisits, isNull);
+      final summary = jsonDecode(PhoneTraceSummary(trace).exportJson()) as Map;
+      expect(summary.length, 19);
+      expect((summary['metrics'] as Map).values, everyElement(isNull));
+      final exported = summary['calls'][0]['steps'][0] as Map;
+      expect(exported.containsKey('completed'), isFalse);
+      expect(exported['wait_event_count'], isNull);
+      expect(exported['tree_node_visits'], isNull);
+      expect(exported['act_ms'], isNull);
+      expect(exported['wait_ms'], isNull);
+    });
+
+    test('single tool steps retain partial false, measured zero and nonzero counts', () {
+      final native = _native();
+      ((native['calls'] as List).first as Map)['steps'] = [
+        {
+          'index': 0,
+          'resolve_ms': 2,
+          'act_ms': null,
+          'wait_ms': null,
+          'waited_for': 'none',
+          'completed': false,
+          'wait_event_count': 0,
+          'tree_node_visits': 0,
+        },
+        {
+          'index': 1,
+          'resolve_ms': 2,
+          'act_ms': 3,
+          'wait_ms': 4,
+          'waited_for': 'stable',
+          'completed': true,
+          'wait_event_count': 7,
+          'tree_node_visits': 11,
+        },
+      ];
+      final trace = PhoneTrace.fromMap(native);
+      expect(trace.calls.first.tool, 'tap');
+      expect(trace.calls.first.steps.map((step) => step.completed), [false, true]);
+      expect(trace.calls.first.steps.map((step) => step.waitEventCount), [0, 7]);
+      expect(trace.calls.first.steps.map((step) => step.treeNodeVisits), [0, 11]);
+      final summary = jsonDecode(PhoneTraceSummary(trace).exportJson());
+      expect(summary['calls'][0]['steps'], (native['calls'] as List).first['steps']);
+    });
+
+    test('explicitly unknown counts do not become zero on completed steps', () {
+      final step = PhoneTraceStep.fromMap({
+        'index': 0,
+        'completed': true,
+        'wait_event_count': null,
+        'tree_node_visits': null,
+      });
+      expect(step.completed, isTrue);
+      expect(step.waitEventCount, isNull);
+      expect(step.treeNodeVisits, isNull);
+      expect(step.toJson(), containsPair('completed', true));
+      expect(step.toJson(), containsPair('wait_event_count', null));
+      expect(step.toJson(), containsPair('tree_node_visits', null));
+    });
+
+    test('present completion and counts reject invalid values', () {
+      for (final value in <Object?>[null, 0, 'false', <Object?>[]]) {
+        expect(() => PhoneTraceStep.fromMap({'index': 0, 'completed': value}), throwsFormatException);
+      }
+      for (final key in ['wait_event_count', 'tree_node_visits']) {
+        for (final value in <Object?>[-1, false, 0.5, '0', <Object?>[]]) {
+          expect(() => PhoneTraceStep.fromMap({'index': 0, key: value}), throwsFormatException, reason: key);
+        }
+      }
+    });
+  });
+
   test('export contains only numeric counters and fixed vocabulary', () {
     final native = _native()
       ..['screen'] = 'SECRET-SCREEN'
@@ -381,6 +463,8 @@ void main() {
       'act_ms': 3,
       'wait_ms': 4,
       'waited_for': 'stable',
+      'wait_event_count': null,
+      'tree_node_visits': null,
     });
   });
 }

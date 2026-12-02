@@ -180,7 +180,16 @@ class PhoneTraceCall {
 }
 
 class PhoneTraceStep {
-  const PhoneTraceStep(this.index, this.resolveMs, this.actMs, this.waitMs, this.waitedFor);
+  const PhoneTraceStep(
+    this.index,
+    this.resolveMs,
+    this.actMs,
+    this.waitMs,
+    this.waitedFor, {
+    this.completed,
+    this.waitEventCount,
+    this.treeNodeVisits,
+  });
 
   factory PhoneTraceStep.fromMap(Map<Object?, Object?> map) => PhoneTraceStep(
     _integer(map, 'index'),
@@ -190,6 +199,9 @@ class PhoneTraceStep {
     const {'expect', 'expected', 'condition', 'stable', 'settled', 'timeout', 'none'}.contains(map['waited_for'])
         ? map['waited_for'] as String
         : null,
+    completed: map.containsKey('completed') ? _boolean(map, 'completed') : null,
+    waitEventCount: _optionalInteger(map, 'wait_event_count'),
+    treeNodeVisits: _optionalInteger(map, 'tree_node_visits'),
   );
 
   final int index;
@@ -197,6 +209,10 @@ class PhoneTraceStep {
   final int? actMs;
   final int? waitMs;
   final String? waitedFor;
+  // Older records have no completion or count evidence.
+  final bool? completed;
+  final int? waitEventCount;
+  final int? treeNodeVisits;
 
   Map<String, Object?> toJson() => {
     'index': index,
@@ -204,6 +220,9 @@ class PhoneTraceStep {
     'act_ms': actMs,
     'wait_ms': waitMs,
     'waited_for': waitedFor,
+    if (completed != null) 'completed': completed,
+    'wait_event_count': waitEventCount,
+    'tree_node_visits': treeNodeVisits,
   };
 }
 
