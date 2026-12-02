@@ -68,11 +68,10 @@ class HostedShareClient {
     if (blob.length > maxBlobBytes) throw const HostedShareException(HostedShareError.tooLarge);
     final created = _clock();
     final res = await _send(
-      () => _client.post(
-        Uri.parse('$origin/api/v1/c?ttl=${ttl.wire}'),
-        headers: const {'Content-Type': 'application/octet-stream'},
-        body: blob,
-      ),
+      'POST',
+      Uri.parse('$origin/api/v1/c?ttl=${ttl.wire}'),
+      headers: const {'Content-Type': 'application/octet-stream'},
+      body: blob,
     );
     if (res.statusCode != 201) throw _failure(res);
     final Object? json;
@@ -104,10 +103,9 @@ class HostedShareClient {
   /// deleted elsewhere) counts as deleted.
   Future<void> delete(HostedLink link) async {
     final res = await _send(
-      () => _client.delete(
-        Uri.parse('${link.origin}/api/v1/c/${link.id}'),
-        headers: {'Authorization': 'Bearer ${link.deleteToken}'},
-      ),
+      'DELETE',
+      Uri.parse('${link.origin}/api/v1/c/${link.id}'),
+      headers: {'Authorization': 'Bearer ${link.deleteToken}'},
     );
     if (res.statusCode == 204 || res.statusCode == 404) return;
     throw _failure(res);
@@ -120,7 +118,7 @@ class HostedShareClient {
     if (ref == null || (ref.origin != origin && !hostedOrigins.contains(ref.origin))) {
       throw const HostedShareException(HostedShareError.broken);
     }
-    final res = await _send(() => _client.get(Uri.parse('${ref.origin}/api/v1/c/${ref.id}')));
+    final res = await _send('GET', Uri.parse('${ref.origin}/api/v1/c/${ref.id}'));
     if (res.statusCode != 200) throw _failure(res);
     final key = decodeHostedKey(ref.key)!;
     final blob = res.bodyBytes;
@@ -131,9 +129,22 @@ class HostedShareClient {
     }
   }
 
-  Future<http.Response> _send(Future<http.Response> Function() request) async {
+  Future<http.Response> _send(String method, Uri url, {Map<String, String> headers = const {}, List<int>? body}) async {
+    final abort = Completer<void>();
+    final request = http.AbortableRequest(method, url, abortTrigger: abort.future)..headers.addAll(headers);
+    if (body != null) request.bodyBytes = body;
     try {
-      return await request().timeout(_timeout);
+      return await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(
+            _timeout,
+            onTimeout: () {
+              // Stop this response, while other uses of the shared client continue.
+              abort.complete();
+              throw const HostedShareException(HostedShareError.network);
+            },
+          );
     } on TimeoutException {
       throw const HostedShareException(HostedShareError.network);
     } on SocketException {
