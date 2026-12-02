@@ -7,9 +7,18 @@ import 'phone_operator_stream.dart';
 import 'phone_operator_prelaunch.dart';
 
 class PhoneOperatorCancellation {
-  bool _cancelled = false;
-  bool get isCancelled => _cancelled;
+  PhoneOperatorCancellation() : _deadlineReached = null;
+  PhoneOperatorCancellation._round(this._deadlineReached);
+
+  final bool Function()? _deadlineReached;
   final _listeners = <void Function()>{};
+  bool _cancelled = false;
+
+  bool get isCancelled {
+    // Synchronous request preparation can outlast the deadline before its timer gets a turn.
+    if (!_cancelled && (_deadlineReached?.call() ?? false)) cancel();
+    return _cancelled;
+  }
 
   void Function() onCancel(void Function() listener) {
     if (isCancelled) {
@@ -21,7 +30,7 @@ class PhoneOperatorCancellation {
   }
 
   void cancel() {
-    if (isCancelled) return;
+    if (_cancelled) return;
     _cancelled = true;
     final listeners = _listeners.toList();
     _listeners.clear();
@@ -179,7 +188,7 @@ Future<PhoneOperatorResult> runPhoneOperator({
   try {
     while (true) {
       if (interrupted() case final reason?) return handoff(reason);
-      final round = PhoneOperatorCancellation();
+      final round = PhoneOperatorCancellation._round(() => readTime() >= deadline);
       StreamIterator<PhoneOperatorCommand>? commands;
       final unlink = task.onCancel(round.cancel);
       try {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dsh_client/dsh_client.dart' show ProviderApi;
+import 'package:dsh_app/phone/operator/phone_operator_context.dart';
 import 'package:dsh_app/phone/operator/phone_operator_loop.dart';
 import 'package:dsh_app/phone/operator/phone_operator_model.dart';
 import 'package:dsh_app/phone/operator/phone_operator_receipts.dart';
@@ -76,6 +77,51 @@ http.StreamedResponse _events(List<Object> events) =>
     http.StreamedResponse(Stream.fromIterable(events.map(_event)), 200);
 
 void main() {
+  test('a round expiring while the model prepares the request starts no HTTP request', () async {
+    const budget = Duration(seconds: 10);
+    var elapsed = Duration.zero;
+    final client = _Client(Future.value(_events(['[DONE]'])));
+    final receipts = <PhoneOperatorRequestReceipt>[];
+    final cancellations = <bool>[];
+    var sends = 0;
+    final result = await runPhoneOperator(
+      goal: 'read',
+      initialScreen: PhoneOperatorScreen('[1] row'),
+      cancellation: PhoneOperatorCancellation(),
+      maxSteps: 1,
+      timeBudget: budget,
+      now: () => elapsed,
+      execute: (_, _, _) => throw StateError('unexpected step'),
+      request: (rules, input, round) {
+        round.onCancel(() {
+          cancellations.add(round.isCancelled);
+          round.cancel();
+        });
+        return streamPhoneOperatorModel(
+          model: _model(ProviderApi.openaiCompletions),
+          rules: rules,
+          context: input,
+          cancellation: round,
+          clientFactory: () {
+            elapsed = budget;
+            return client;
+          },
+          requestId: 'deadline/1',
+          nativeTaskId: 1,
+          onSend: () => sends++,
+          onReceipt: receipts.add,
+        );
+      },
+    );
+    expect(client.sent.isCompleted, isFalse);
+    expect(sends, 0);
+    expect(receipts, isEmpty);
+    expect(cancellations, [true]);
+    expect(client.closed, isTrue);
+    expect(result.completed, isFalse);
+    expect(result.reason, contains('时间预算'));
+  });
+
   test('prelaunch is notified after send starts without waiting for response headers', () async {
     for (final failSynchronously in [false, true]) {
       final response = Completer<http.StreamedResponse>();
