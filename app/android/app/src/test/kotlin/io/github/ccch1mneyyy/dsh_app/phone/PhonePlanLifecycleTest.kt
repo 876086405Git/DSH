@@ -35,6 +35,7 @@ class PhonePlanLifecycleTest {
         val reads = AtomicInteger()
         val actions = AtomicInteger()
         @Volatile var beforeObserve: () -> Unit = {}
+        @Volatile var beforeLog: () -> Unit = {}
         @Volatile var prepareLaunch: () -> Unit = {}
         @Volatile var backgroundFailure: String? = null
         @Volatile var changed: () -> Unit = {}
@@ -121,7 +122,7 @@ class PhonePlanLifecycleTest {
                     override fun clipboardSet(text: String): SysResult = error("unused")
                     override fun clipboardGet(): SysResult = error("unused")
                 }
-            }, tasks, ActionLog(), worker, skillTrace = trace)
+            }, tasks, ActionLog(clock = { beforeLog(); time.get() }), worker, skillTrace = trace)
         }
         val tasks = PhoneTasks(clock = time::get, idSource = ids::incrementAndGet)
         val core = core(tasks)
@@ -202,6 +203,39 @@ class PhonePlanLifecycleTest {
         }
     }
 
+    @Test fun refusalDuringOutputSettlementUsesOneNativeResultForTheCallerAndSkill() {
+        Fixture().use { f ->
+            val owner = (f.tasks.begin() as PhoneTasks.Begin.Go).owner
+            val prepared = (f.core.prepareCall(PhoneToolCatalog.RUN, mapOf("skill" to "phone-test"), owner) as Either.Right).value
+            val completion = checkNotNull(prepared.planCompletion)
+            var deliveries = 0
+            f.beforeLog = {
+                deliveries++
+                assertTrue(f.recorded.isEmpty())
+                assertTrue(f.finished.isEmpty())
+                assertFalse(completion.sourceReadDenied)
+                completion.markSourceReadDenied()
+            }
+
+            val output = f.core.call(prepared, f.worker, remainingMs = { 0L })
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals(1, deliveries)
+            assertTrue(output.isError)
+            assertEquals(PlanOutcome.TIMEOUT, result.outcome)
+            assertEquals(1, result.stoppedAt)
+            assertTrue(result.sourceReadDenied)
+            assertSame(result, f.recorded.single().result)
+            assertSame(result, f.finished.single())
+            assertEquals(0, f.reads.get())
+            assertEquals(0, f.actions.get())
+            assertFalse(output.text.contains("sourceReadDenied"))
+            assertFalse(Json.write(McpServer.toolResult(output)).contains("source_read_denied"))
+            prepared.closePlan(PlanOutcome.DONE)
+            assertEquals(1, f.recorded.size)
+            assertEquals(1, f.finished.size)
+        }
+    }
+
     @Test fun consecutiveCoreCallsCaptureTheirOwnTraceIntervalsIncludingAReadOnlyCall() {
         Fixture().use { f ->
             var call = 0
@@ -226,6 +260,11 @@ class PhonePlanLifecycleTest {
             f.prepareLaunch = { throw IllegalStateException("package preparation failed") }
             val output = if (session) f.run("plan") else f.direct()
             assertTrue(output.isError)
+            if (session) assertNull(output.nativePlanResult) else {
+                assertEquals(PlanOutcome.STOPPED, output.nativePlanResult?.outcome)
+                assertSame(output.nativePlanResult, f.recorded.single().result)
+                assertSame(output.nativePlanResult, f.finished.single())
+            }
             assertEquals(listOf(PlanOutcome.STOPPED), f.finished.map { it.outcome })
             assertEquals(1, f.recorded.size)
             assertEquals(0, f.reads.get())

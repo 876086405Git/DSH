@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhonePlanResultTest {
+    @Test fun finalSourceRefusalNeverChangesThePublicResultSchema() {
+        for (outcome in PlanOutcome.entries) {
+            val result = PhonePlanResult(outcome, stoppedAt = 1, screen = "屏幕 s4",
+                steps = listOf(PlanStepResult(1, "collect")), sourceReadDenied = true)
+            assertEquals(result.copy(sourceReadDenied = false).toJson(), result.toJson())
+            assertFalse(Json.write(result.toJson()).contains("sourceReadDenied"))
+            assertFalse(Json.write(result.toJson()).contains("source_read_denied"))
+        }
+    }
+
     @Test fun allEightOutcomesHaveStableWireValues() {
         val values = listOf("done", "expect_failed", "not_found", "ambiguous", "denied", "sensitive", "stopped", "timeout")
         assertEquals(values.size, PlanOutcome.entries.size)

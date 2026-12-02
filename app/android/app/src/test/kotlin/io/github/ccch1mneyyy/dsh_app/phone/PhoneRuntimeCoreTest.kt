@@ -1603,6 +1603,65 @@ class PhoneRuntimeCoreTest {
             assertNull(steps(result).single()["output"])
             assertFalse((result["message"] as String).contains("row one"))
             assertFalse(mcpText(checkNotNull(f.lastOutput)).contains("row one"))
+            assertTrue(f.lastOutput!!.nativePlanResult!!.sourceReadDenied)
+        }
+    }
+
+    @Test fun finalCollectionRefusalIsSeparateFromAnOrdinaryFailedExpectation() {
+        for (screen in PhoneScreen.entries) for (revoke in listOf(false, true)) Fixture().use { f ->
+            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+            driver.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            driver.collectPackage = "final.app"
+            driver.collectSources = setOf("sample.app", "final.app")
+            if (revoke) driver.afterCollect = {
+                f.afterRuntimeFrame = { if (f.policyReadCountdown == null) f.policyReadCountdown = 3 }
+            }
+            val out = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(),
+                "steps" to listOf(mapOf("do" to "collect", "on" to mapOf("role" to "列表"),
+                    "expect" to mapOf("exists" to mapOf("text" to "Missing"))))))
+            val result = checkNotNull(out.nativePlanResult)
+            assertEquals(PlanOutcome.EXPECT_FAILED, result.outcome)
+            assertEquals("$screen revoke=$revoke", revoke, result.sourceReadDenied)
+            if (revoke) {
+                assertNull(result.steps.single().output)
+                assertFalse(out.text.contains("row one"))
+            } else {
+                assertTrue(checkNotNull(result.steps.single().output).contains("row one"))
+            }
+            assertTrue(f.actions.isEmpty())
+            assertTrue(f.prompts.isEmpty())
+            for (key in listOf("sourceReadDenied", "source_read_denied")) {
+                assertFalse(out.text.contains(key))
+                assertFalse(Json.write(result.toJson()).contains(key))
+            }
+        }
+    }
+
+    @Test fun retirementAfterTheFinalSourceCheckKeepsItsPrivateRefusal() {
+        for (revoke in listOf(false, true)) Fixture().use { f ->
+            var drained = false
+            val originalDenied = f.policies.denyPackages
+            f.main.nodes = listOf(UiNode(ref = 5, className = "androidx.recyclerview.widget.RecyclerView",
+                scrollable = true, bounds = bounds, children = listOf(button("条目"))))
+            f.main.collectPackage = "final.app"
+            f.main.collectSources = setOf("sample.app", "final.app")
+            f.main.afterCollect = {
+                if (revoke) f.afterRuntimeFrame = { if (f.policyReadCountdown == null) f.policyReadCountdown = 3 }
+                // Retire after the body returns, before SerialWorker publishes its value.
+                f.worker.afterDrained(f.tasks) { drained = true; f.worker.retire() }
+            }
+            f.run(mapOf("do" to "collect", "on" to mapOf("role" to "列表"),
+                "expect" to mapOf("exists" to mapOf("text" to "Missing"))))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertTrue(drained)
+            assertEquals(if (revoke) listOf("sample.app") else originalDenied, f.policies.denyPackages)
+            assertEquals(PlanOutcome.STOPPED, result.outcome)
+            assertEquals(revoke, result.sourceReadDenied)
+            assertTrue(result.steps.all { it.output == null && it.resolved == null })
+            assertFalse(f.lastOutput!!.text.contains("row one"))
+            assertTrue(f.actions.isEmpty())
+            assertTrue(f.prompts.isEmpty())
         }
     }
 

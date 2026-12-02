@@ -59,12 +59,21 @@ internal class PlanCallCompletion(
     private var closed = false
     private var terminal: PhonePlanResult? = null
 
+    /** A confirmed refusal survives retirement that discards the worker's return value. */
+    @Volatile
+    var sourceReadDenied: Boolean = false
+        private set
+
+    fun markSourceReadDenied() = synchronized(this) {
+        if (!closed) sourceReadDenied = true
+    }
+
     fun bind(owner: PhoneTasks.Owner, plan: PhonePlan) {
         val delivery = synchronized(this) {
             check(!attached)
             attached = true
             val value = Bound(owner, plan, cursor(owner))
-            if (closed) Delivery(value, checkNotNull(terminal), value.start).also { terminal = null }
+            if (closed) Delivery(value, checkNotNull(terminal), value.start)
             else { bound = value; null }
         }
         delivery?.let(::deliver)
@@ -77,15 +86,18 @@ internal class PlanCallCompletion(
         bound?.plan?.invocation?.begin() ?: true
     }
 
-    fun closeOnce(result: PhonePlanResult) {
+    fun closeOnce(result: PhonePlanResult): PhonePlanResult {
         val delivery = synchronized(this) {
-            if (closed) return
+            if (closed) return checkNotNull(terminal)
             closed = true
+            val completed = if (sourceReadDenied && !result.sourceReadDenied) result.copy(sourceReadDenied = true) else result
+            terminal = completed
             val value = bound
             bound = null
-            if (value == null) { terminal = result; null } else Delivery(value, result, cursor(value.owner))
+            if (value == null) null else Delivery(value, completed, cursor(value.owner))
         }
         delivery?.let(::deliver)
+        return checkNotNull(terminal)
     }
 
     private fun deliver(value: Delivery) {
