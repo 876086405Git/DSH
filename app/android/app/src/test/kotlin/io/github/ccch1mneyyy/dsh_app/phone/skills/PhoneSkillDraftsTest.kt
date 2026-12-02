@@ -433,31 +433,32 @@ class PhoneSkillDraftsTest {
         }
         return bound to write
     }
-    private fun checkArgs(view: PhoneSkillDrafts.View) = mapOf<String, Any?>("action" to "check_save",
-        "taskId" to view.owner.taskId, "draftId" to view.draftId, "name" to view.skillName, "bundleRevision" to view.bundleRevision)
-
-    @Test fun actualBridgeCoalescesQueriesAndRetirementDoesNotReleaseTheOriginalPin() {
+    @Test fun queriesCoalesceAndRetirementKeepsTheOriginalPin() {
         val manager = PhoneSkillDrafts(); val oldClient = manager.attachClient()
         val (view, write) = frozenSave(manager, oldClient, 10)
-        var reads = 0; var installs = 0
-        var completed: ((PhoneSkillInstallResult) -> Unit)? = null
-        val bridge = PhoneSkillBridge(manager, { _, _ -> installs++ }, {}, check = { _, _, done -> reads++; completed = done })
-        var first: Map<String, Any?>? = null
-        bridge.checkSave(oldClient, checkArgs(view)) { first = it }
-        assertNull(first); assertEquals(1, reads)
+        val identity = write.bundle!!.identity
+        val query = manager.beginCheck(oldClient, view.draftId, view.owner.taskId,
+            view.skillName, view.bundleRevision!!) as PhoneSkillDrafts.Query
+        assertEquals(identity, query.binding.identity)
+        assertTrue(query.receipt.queryInFlight)
         manager.retireClient(oldClient); manager.onEngineRetired()
         val current = manager.attachClient()
-        var duplicate: Map<String, Any?>? = null
-        bridge.checkSave(current, checkArgs(view)) { duplicate = it }
-        assertEquals("unverified", duplicate!!["kind"]); assertEquals(1, reads)
+        val duplicate = manager.beginCheck(current, view.draftId, view.owner.taskId,
+            view.skillName, view.bundleRevision!!) as PhoneSkillDrafts.Check.Immediate
+        assertTrue(duplicate.reply is PhoneSkillDrafts.Unverified)
+        assertTrue(query.receipt.queryInFlight)
         assertEquals(view.draftId, manager.saveResults().single()["draftId"])
-        checkNotNull(completed)(PhoneSkillInstallResult.BundleSaved(write.bundle!!.identity))
-        assertEquals("saved", first!!["kind"])
-        bridge.checkSave(current, checkArgs(view)) { duplicate = it }
-        assertEquals("saved", duplicate!!["kind"]); assertEquals(1, reads); assertEquals(0, installs)
-        bridge.checkSave(oldClient, checkArgs(view)) { assertEquals("stale", it["code"]) }
-        bridge.checkSave(PhoneSkillDrafts().attachClient(), checkArgs(view)) { assertEquals("stale", it["code"]) }
-        assertEquals(1, reads)
+        val saved = manager.completeCheck(query, PhoneSkillInstallResult.BundleSaved(identity)) as PhoneSkillDrafts.Saved
+        assertEquals(identity, saved.bundle)
+        assertFalse(query.receipt.queryInFlight)
+        val completed = manager.beginCheck(current, view.draftId, view.owner.taskId,
+            view.skillName, view.bundleRevision!!) as PhoneSkillDrafts.Check.Immediate
+        assertEquals(saved, completed.reply)
+        for (client in listOf(oldClient, PhoneSkillDrafts().attachClient())) {
+            val stale = manager.beginCheck(client, view.draftId, view.owner.taskId,
+                view.skillName, view.bundleRevision!!) as PhoneSkillDrafts.Check.Immediate
+            assertEquals(PhoneSkillDrafts.Code.STALE, code(stale.reply))
+        }
     }
 
     @Test fun queryMetadataSurvivesWeakWriteAndWrongDigestCannotPromoteOriginalReceipt() {
@@ -515,17 +516,20 @@ class PhoneSkillDraftsTest {
         assertTrue(queries.all { it.receipt.queryInFlight })
     }
 
-    @Test fun checkSaveUsesFrozenIdentityAndNeverQueuesAnInFlightWriteAgain() {
+    @Test fun checkingAnInFlightWriteKeepsItsFrozenIdentityAndOriginalWrite() {
         val manager = PhoneSkillDrafts(); val client = manager.attachClient()
-        val (view, _) = frozenSave(manager, client, 30, finish = false)
-        var reads = 0; var installs = 0
-        val bridge = PhoneSkillBridge(manager, { _, _ -> installs++ }, {}, check = { _, _, _ -> reads++ })
-        bridge.checkSave(client, checkArgs(view)) {
-            assertEquals("saving", it["kind"]); assertEquals("committing", it["phase"])
-            assertEquals(view.skillName, it["name"]); assertEquals(view.bundleRevision, it["bundleRevision"])
+        val (view, write) = frozenSave(manager, client, 30, finish = false)
+        repeat(2) {
+            val saving = manager.beginCheck(client, view.draftId, view.owner.taskId,
+                view.skillName, view.bundleRevision!!) as PhoneSkillDrafts.Check.Saving
+            assertSame(write, saving.write)
+            assertEquals(PhoneSkillWrite.Phase.COMMITTING, saving.write.phase())
+            assertEquals(view.skillName, saving.write.bundle!!.identity.name)
+            assertEquals(view.bundleRevision, saving.write.bundle!!.identity.revision)
         }
-        bridge.checkSave(client, checkArgs(view) + ("bundleRevision" to "0".repeat(32))) { assertEquals("stale", it["code"]) }
-        bridge.checkSave(client, checkArgs(view) + ("root" to "/other")) { assertEquals("invalid", it["code"]) }
-        assertEquals(0, reads); assertEquals(0, installs)
+        val stale = manager.beginCheck(client, view.draftId, view.owner.taskId,
+            view.skillName, "0".repeat(32)) as PhoneSkillDrafts.Check.Immediate
+        assertEquals(PhoneSkillDrafts.Code.STALE, code(stale.reply))
+        assertEquals(PhoneSkillWrite.Phase.COMMITTING, write.phase())
     }
 }
