@@ -122,6 +122,11 @@ class PhoneSkillPreparedSelectorTest {
             PlanCondition.Gone(contaminated), PlanCondition.TextEquals(contaminated, "Done")))))
         assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.EMPTY_SELECTOR),
             compile(contaminated, expect))
+        val stable = contaminated.copy(viewId = "example:id/stable")
+        assertEquals(PlanSelector.Literal(viewId = "example:id/stable", role = "button",
+            within = PlanSelector.Literal(role = "list")), compiledTap(stable))
+        assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+            compile(stable, expect))
     }
 
     @Test fun anEmptySelectorOrScopeRejectsWithoutDroppingTheScope() {

@@ -17,6 +17,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Collections
+import java.util.Locale
 
 /** The request plan is transient input context, never a source of observed postconditions. */
 internal object PhoneSkillScriptCompiler {
@@ -307,7 +308,7 @@ internal object PhoneSkillScriptCompiler {
             }
             return literal
         }
-        fun selector(raw: Any?, actionTarget: Boolean = false): Map<String, Any?> {
+        fun selector(raw: Any?, allowReduction: Boolean = true, allowScopeReduction: Boolean = true, actionTarget: Boolean = false): Map<String, Any?> {
             fun project(raw: Any?): Pair<Map<String, Any?>, Boolean> {
                 val fields = linkedMapOf<String, Any?>()
                 var reduced = false
@@ -319,6 +320,7 @@ internal object PhoneSkillScriptCompiler {
                     "role" -> fields[key] = value
                     "in" -> {
                         val (parent, parentReduced) = project(value)
+                        if (parentReduced && !allowScopeReduction) reject(Reason.PRIVATE_LITERAL)
                         fields[key] = parent
                         reduced = reduced || parentReduced
                     }
@@ -331,12 +333,17 @@ internal object PhoneSkillScriptCompiler {
                 return fields to reduced
             }
             val (fields, reduced) = project(raw)
+            if (reduced && !allowReduction) reject(Reason.PRIVATE_LITERAL)
             if (actionTarget && reduced && !hasLocatorAttribute(fields)) reject(Reason.EMPTY_SELECTOR)
             return fields
         }
+        // Only positive existence remains implied after widening a local predicate.
         fun condition(raw: Any?): Map<String, Any?> = objectMap(raw).mapValues { (key, value) -> when (key) {
-            "exists", "gone" -> selector(value)
-            "text_equals" -> objectMap(value).let { mapOf("on" to selector(it["on"]), "text" to text(it["text"])) }
+            "exists" -> selector(value, allowScopeReduction = false)
+            "gone" -> selector(value, allowReduction = false)
+            "text_equals" -> objectMap(value).let {
+                mapOf("on" to selector(it["on"], allowReduction = false), "text" to text(it["text"]))
+            }
             "any", "all" -> (value as? List<*> ?: reject(Reason.INVALID_INPUT)).map(::condition)
             "app", "changed" -> value
             else -> reject(Reason.INVALID_INPUT)
@@ -399,7 +406,17 @@ internal object PhoneSkillScriptCompiler {
         }).distinct()
     }
     private fun fingerprint(value: String) = ValueFingerprint(value.length, hash(MessageDigest.getInstance("SHA-256"), value, 0, value.length))
-    private fun fold(value: String) = buildString(value.length) { value.forEach { append(it.uppercaseChar().lowercaseChar()) } }
+    // Keep simple-case pairs together before full string casing expands characters.
+    private fun fold(value: String) = buildString(value.length) {
+        var index = 0
+        while (index < value.length) {
+            val point = value.codePointAt(index)
+            appendCodePoint(Character.toLowerCase(Character.toUpperCase(point)))
+            index += Character.charCount(point)
+        }
+    }.uppercase(Locale.ROOT)
+    // Comparison only: exact input identities and retained literals keep their original strings.
+    private fun comparisonForms(value: String) = listOf(value, Normalizer.normalize(value, Normalizer.Form.NFKC)).distinct()
     private fun hash(digest: MessageDigest, value: String, start: Int, length: Int): String {
         digest.reset()
         for (index in start until start + length) {
@@ -424,12 +441,14 @@ internal object PhoneSkillScriptCompiler {
         }
         fun exact(value: String) = ValueFingerprint(value.length, digest(value, 0, value.length))
         fun containsPrivate(value: String): Boolean {
-            var folded: String? = null
-            for ((shape, hashes) in values) {
-                val (length, ignoreCase) = shape
-                if (length > value.length) continue
-                val source = if (!ignoreCase) value else folded ?: fold(value).also { folded = it }
-                for (start in 0..source.length - length) if (digest(source, start, length) in hashes) return true
+            for (candidate in comparisonForms(value)) {
+                var folded: String? = null
+                for ((shape, hashes) in values) {
+                    val (length, ignoreCase) = shape
+                    val source = if (!ignoreCase) candidate else folded ?: fold(candidate).also { folded = it }
+                    if (length > source.length) continue
+                    for (start in 0..source.length - length) if (digest(source, start, length) in hashes) return true
+                }
             }
             return false
         }
@@ -502,8 +521,11 @@ internal object PhoneSkillScriptCompiler {
             val encoded = URLEncoder.encode(value, Charsets.UTF_8.name())
             if (encoded == value) emptyList() else listOf(encoded, encoded.replace("+", "%20"))
         }.distinct()
-        fun containsPrivate(value: String) = privateText.any { value.contains(it, ignoreCase = true) } ||
-            encodedText.any { value.contains(it, ignoreCase = true) }
+        val privateMatches = (privateText + encodedText).map(::fold).distinct()
+        fun containsPrivate(value: String) = comparisonForms(value).any { candidate ->
+            val folded = fold(candidate)
+            privateMatches.any(folded::contains)
+        }
         val names = linkedSetOf<String>()
         val named = mutableMapOf<Pair<Int, String>, Binding>()
         val bindings = sources.map { source ->
@@ -533,7 +555,7 @@ internal object PhoneSkillScriptCompiler {
                 else -> reject(Reason.AMBIGUOUS_PARAMETER)
             }
         }
-        fun selector(value: PlanSelector, actionTarget: Boolean = false): Map<String, Any?> {
+        fun selector(value: PlanSelector, allowReduction: Boolean = true, allowScopeReduction: Boolean = true, actionTarget: Boolean = false): Map<String, Any?> {
             fun project(value: PlanSelector): Pair<Map<String, Any?>, Boolean> {
                 val literal = value as? PlanSelector.Literal ?: reject(Reason.MISSING_RESOLUTION)
                 val fields = linkedMapOf<String, Any?>()
@@ -550,6 +572,7 @@ internal object PhoneSkillScriptCompiler {
                 if (fields.isEmpty()) reject(Reason.EMPTY_SELECTOR)
                 literal.within?.let {
                     val (parent, parentReduced) = project(it)
+                    if (parentReduced && !allowScopeReduction) reject(Reason.PRIVATE_LITERAL)
                     fields["in"] = parent
                     reduced = reduced || parentReduced
                 }
@@ -558,18 +581,19 @@ internal object PhoneSkillScriptCompiler {
                 return fields to reduced
             }
             val (fields, reduced) = project(value)
+            if (reduced && !allowReduction) reject(Reason.PRIVATE_LITERAL)
             if (actionTarget && reduced && !hasLocatorAttribute(fields)) reject(Reason.EMPTY_SELECTOR)
             return fields
         }
         fun condition(value: PlanCondition): Map<String, Any?> = when (value) {
-            is PlanCondition.Exists -> mapOf("exists" to selector(value.selector))
-            is PlanCondition.Gone -> mapOf("gone" to selector(value.selector))
+            is PlanCondition.Exists -> mapOf("exists" to selector(value.selector, allowScopeReduction = false))
+            is PlanCondition.Gone -> mapOf("gone" to selector(value.selector, allowReduction = false))
             is PlanCondition.App -> mapOf("app" to value.packageName)
             PlanCondition.Changed -> mapOf("changed" to true)
             is PlanCondition.TextEquals -> {
                 val parameter = exact(value.text)
                 if (parameter == null && containsPrivate(value.text)) reject(Reason.PRIVATE_LITERAL)
-                mapOf("text_equals" to mapOf("on" to selector(value.selector),
+                mapOf("text_equals" to mapOf("on" to selector(value.selector, allowReduction = false),
                     "text" to (parameter?.let(::reference) ?: value.text)))
             }
             is PlanCondition.AnyOf -> mapOf("any" to value.conditions.map { condition(it) })

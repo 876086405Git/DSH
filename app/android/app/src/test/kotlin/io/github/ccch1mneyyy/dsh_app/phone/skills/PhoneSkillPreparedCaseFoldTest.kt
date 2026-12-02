@@ -76,14 +76,27 @@ class PhoneSkillPreparedCaseFoldTest {
                 role = "button", index = 1,
                 within = PlanSelector.Literal(text = "Group $echo", role = "list", index = 1))
             val observed = mapOf("exists" to target.toJson())
-            for (records in listOf(append(typed(value), tap(target, observed)),
-                append(tap(target, observed), typed(value)))) {
+            for (expect in listOf(done, observed)) {
+                for (records in listOf(append(typed(value), tap(target, expect)), append(tap(target, expect), typed(value)))) {
+                    assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.EMPTY_SELECTOR),
+                        compile(records))
+                    assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
+                }
+            }
+            val stable = target.copy(viewId = "example:id/stable")
+            for (records in listOf(append(typed(value), tap(stable)), append(tap(stable), typed(value)))) {
                 val script = ready(records)
                 val step = script.bind(mapOf(script.parameters.single().name to "replacement"))
                     .steps.single { it.action is PlanAction.Tap }
-                val cleaned = PlanSelector.Literal(role = "button", within = PlanSelector.Literal(role = "list"))
+                val cleaned = PlanSelector.Literal(viewId = "example:id/stable", role = "button",
+                    within = PlanSelector.Literal(role = "list"))
                 assertEquals(cleaned, (step.action as PlanAction.Tap).on)
-                assertEquals(PlanCondition.Exists(cleaned), step.expect)
+                assertEquals(PlanCondition.App("example.app"), step.expect)
+                assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
+            }
+            for (records in listOf(append(typed(value), tap(stable, observed)), append(tap(stable, observed), typed(value)))) {
+                assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+                    compile(records))
                 assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
             }
         }
