@@ -29,6 +29,21 @@ class PhoneSkillPreparedRunTest {
     private fun typed(value: String = privateValue, target: PlanSelector.Literal = input, parameter: String? = "text_1",
         observed: PlanCondition = done) = prepare(PlanAction.Type(value, target), target, observed, parameter)
 
+    private fun prepareParsed(steps: List<Map<String, Any?>>, packageAfter: String = app): PhoneSkillScriptCompiler.PreparedRun {
+        val plan = PhonePlanParser.parse(mapOf("steps" to steps))
+        val receipts = plan.steps.mapIndexed { index, step ->
+            val on = when (val action = step.action) {
+                is PlanAction.Type -> action.on
+                is PlanAction.Tap -> action.on
+                else -> null
+            }
+            PlanStepResult(index + 1, step.action.name, on as? PlanSelector.Literal,
+                if (step.action is PlanAction.Type) "text_${index + 1}" else null,
+                packageAfter = packageAfter, satisfiedExpect = step.expect)
+        }
+        return PhoneSkillScriptCompiler.prepareRun(plan, PhonePlanResult(PlanOutcome.DONE, steps = receipts))
+    }
+
     private fun append(vararg values: PhoneSkillScriptCompiler.PreparedRun): List<PhoneSkillScriptCompiler.PreparedRun> =
         values.fold(emptyList()) { records, value -> PhoneSkillScriptCompiler.appendPrepared(records, value) }
 
@@ -354,6 +369,38 @@ class PhoneSkillPreparedRunTest {
         }
     }
 
+    @Test fun anAppDisplayNameEqualToInputRemainsStructuralThroughBinding() {
+        val display = "微信"
+        val pkg = "com.tencent.mm"
+        val expected = mapOf("app" to pkg)
+        val records = append(prepareParsed(listOf(
+            mapOf("do" to "open", "app" to display, "expect" to expected),
+            mapOf("do" to "type", "text" to display, "on" to mapOf("role" to "input"), "expect" to expected),
+        ), pkg))
+        val script = ready(records)
+        assertEquals(display, script.steps.first()["app"])
+        val bound = script.bind(mapOf(script.parameters.single().name to "replacement-content"))
+        assertEquals(OpenTarget.App(display), (bound.steps.first().action as PlanAction.Open).target)
+        assertEquals("replacement-content", (bound.steps.last().action as PlanAction.Type).text)
+        assertTrue(bound.steps.all { it.expect == PlanCondition.App(pkg) })
+    }
+
+    @Test fun taskRescanningKeepsAppDisplayNamesInEitherInputOrder() {
+        val display = "微信"
+        val pkg = "com.tencent.mm"
+        val expected = mapOf("app" to pkg)
+        for (openFirst in listOf(true, false)) {
+            val open = prepareParsed(listOf(mapOf("do" to "open", "app" to display, "expect" to expected)), pkg)
+            val type = prepareParsed(listOf(mapOf("do" to "type", "text" to display,
+                "on" to mapOf("role" to "input"), "expect" to expected)), pkg)
+            val records = if (openFirst) append(open, type) else append(type, open)
+            val script = ready(records)
+            val bound = script.bind(mapOf(script.parameters.single().name to "replacement-content"))
+            assertEquals(OpenTarget.App(display), bound.steps.map { it.action }.filterIsInstance<PlanAction.Open>().single().target)
+            assertEquals("replacement-content", bound.steps.map { it.action }.filterIsInstance<PlanAction.Type>().single().text)
+        }
+    }
+
     @Test fun failedOrUnfinishedRunsKeepReceiptsButNoReusablePrivateFields() {
         val action = PlanAction.Type(privateValue, input)
         for ((outcome, completed, skipped, reason) in listOf(
@@ -408,13 +455,21 @@ class PhoneSkillPreparedRunTest {
         rejected(records, PhoneSkillScriptCompiler.Reason.LIMIT)
     }
 
-    @Test fun unknownRoleTextCannotBypassInputRemoval() {
-        val role = "private-custom-role-417"
-        val target = PlanSelector.Literal(role = role)
-        val records = append(typed(role, target))
-        assertFalse(retained(records).contains(role))
-        val bound = ready(records).bind(mapOf("run_1_input_1" to "replacement-role"))
-        assertEquals("replacement-role", ((bound.steps.single().action as PlanAction.Type).on as PlanSelector.Literal).role)
+    @Test fun parserAcceptedRolesRemainStructuralWhenTheyEqualInput() {
+        // This tests the Parser contract, not whether a device exposes a particular custom role.
+        val role = "custom-widget"
+        val selector = mapOf("role" to role, "in" to mapOf("role" to role))
+        val records = append(prepareParsed(listOf(mapOf("do" to "type", "text" to role,
+            "on" to selector, "expect" to mapOf("exists" to selector)))))
+        val script = ready(records)
+        assertEquals(selector, script.steps.single()["on"])
+        val bound = script.bind(mapOf(script.parameters.single().name to "replacement-content"))
+        val action = bound.steps.single().action as PlanAction.Type
+        assertEquals("replacement-content", action.text)
+        val target = action.on as PlanSelector.Literal
+        assertEquals(role, target.role)
+        assertEquals(role, (target.within as PlanSelector.Literal).role)
+        assertEquals(target, (bound.steps.single().expect as PlanCondition.Exists).selector)
     }
 
     @Test fun anExplicitSelectionUsesASlotWithoutKeepingItsValueOrLabel() {
