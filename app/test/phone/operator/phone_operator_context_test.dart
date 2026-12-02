@@ -4,6 +4,78 @@ import 'package:dsh_app/phone/operator/phone_operator_context.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('number-independent evidence retains complete native rows and their original whitespace', () {
+    for (final (actual, predicted) in [
+      ('    [12] 文本 Saved  ', ' [1] 文本 Saved '),
+      ('  +⚠[12] 按钮 已发送', '+⚠[1] 按钮 已发送'),
+      ('  + ⚠ [12] 按钮 已发送', '+ ⚠ [1] 按钮 已发送'),
+      ('列表 [12] Orders · 可下滑', '列表 [1] Orders · 可下滑'),
+      ('  [12] 文本 A   [13] 文本 B', '[1] 文本 A   [13] 文本 B'),
+      ('  [12] 文本 Very long…', '[1] 文本 Very long…'),
+    ]) {
+      for (final marker in ['', '（歧义原文加引号）']) {
+        final screen = PhoneOperatorScreen('屏幕 s2 · App · 竖屏 · 键盘收起 · 共 1 项$marker\n$actual');
+        expect(screen.verifyEvidenceRows([predicted]), [actual], reason: predicted);
+        expect(screen.verifyEvidence([predicted]), isNull);
+      }
+    }
+  });
+
+  test('number-independent evidence keeps label numbers, JSON quotes, states and suffixes literal', () {
+    const actual = '  +⚠[12] 输入框 "Name [4] · saved" = "Alice" · 已聚焦 @20,30';
+    final screen = PhoneOperatorScreen('屏幕 s2 · App\n$actual');
+    const predicted = '+⚠[1] 输入框 "Name [4] · saved" = "Alice" · 已聚焦 @20,30';
+    expect(screen.verifyEvidenceRows([predicted]), [actual]);
+    for (final wrong in [
+      predicted.replaceFirst('+', ''),
+      predicted.replaceFirst('⚠', ''),
+      predicted.replaceFirst('输入框', '文本'),
+      predicted.replaceFirst('[4]', '[5]'),
+      predicted.replaceFirst('"Name [4] · saved"', 'Name [4] · saved'),
+      predicted.replaceFirst('Name', r'Na\u006de'),
+      predicted.replaceFirst(' = ', '  = '),
+      predicted.replaceFirst('Alice', 'Bob'),
+      predicted.replaceFirst('已聚焦', '不可用'),
+      predicted.replaceFirst('@20,30', '@20,31'),
+    ]) {
+      expect(screen.verifyEvidenceRows([wrong]), isNull, reason: wrong);
+    }
+  });
+
+  test('number-independent evidence never binds a later element or part of a row', () {
+    final screen = PhoneOperatorScreen('屏幕 s2 · App\n  [4] 文本 A   [5] 文本 B');
+    for (final wrong in ['[1] 文本 B', '[1] 文本 A', '[1] 文本 A   [2] 文本 B', '文本 A   [5] 文本 B']) {
+      expect(screen.verifyEvidenceRows([wrong]), isNull, reason: wrong);
+    }
+    expect(screen.verifyEvidenceRows(['[1] 文本 A   [5] 文本 B']), ['  [4] 文本 A   [5] 文本 B']);
+  });
+
+  test('number-independent evidence counts every source row before choosing one', () {
+    for (final rows in [
+      '[2] 文本 Saved\n[3] 文本 Saved',
+      '[2] 文本 Saved\n[2] 文本 Saved',
+      '  [2] 文本 Saved\n    [3] 文本 Saved',
+    ]) {
+      expect(PhoneOperatorScreen('屏幕 s2 · App\n$rows').verifyEvidenceRows(['[1] 文本 Saved']), isNull);
+    }
+  });
+
+  test('number-independent evidence only counts original element rows before trimming', () {
+    const actual = '[2] 文本 Saved';
+    final screen = PhoneOperatorScreen('屏幕 s2 · App\n$actual\n\u0085[3] 文本 Saved');
+    expect(screen.verifyEvidence(['[3] 文本 Saved']), isNull);
+    expect(screen.verifyEvidenceRows(['[1] 文本 Saved']), [actual]);
+  });
+
+  test('number-independent evidence requires a native row prefix and does not expand clipped text', () {
+    final screen = PhoneOperatorScreen('屏幕 s2 · App\nstatus [2] 文本 Saved\nV1 "Map"\n[3] 文本 Very long…');
+    for (final wrong in ['[1] 文本 Saved', 'V1 "Map"', '[1] 文本 Very long value', '[1] 文本 Very long', '[1]', '']) {
+      expect(screen.verifyEvidenceRows([wrong]), isNull, reason: wrong);
+    }
+    expect(screen.verifyEvidenceRows([]), isNull);
+    expect(screen.verifyEvidence(['V1 "Map"']), ['V1 "Map"']);
+  });
+
   test('a changing capture timestamp alone cannot reset the revisit or failed-expectation identity', () {
     const oldTime = '截图时间：12:00:00（系统截图时间戳，设备时钟）。';
     const newTime = '截图时间：12:00:01（系统截图时间戳，设备时钟）。';

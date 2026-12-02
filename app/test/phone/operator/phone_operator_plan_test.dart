@@ -27,6 +27,45 @@ void main() {
     expect((parse('{"handoff":"User action required"}') as PhoneOperatorHandoff).reason, 'User action required');
   });
 
+  test('accepts an explicit alternative for numbered evidence without changing its text', () {
+    final done = parse('{"done":true,"evidence_rows":["  [4] Stored  "]}') as PhoneOperatorFinish;
+    expect(done.evidence, ['  [4] Stored  ']);
+    for (final invalid in [
+      '{"done":true,"evidence_rows":["[1] Saved"],"evidence":["[1] Saved"]}',
+      '{"done":true,"evidence_rows":null}',
+      '{"done":true,"evidence_rows":[]}',
+      '{"done":true,"evidence_rows":[1]}',
+      '{"done":true,"evidence_rows":[{"row":"[1] Saved"}]}',
+      '{"done":true,"evidence_rows":[" "]}',
+      r'{"done":true,"evidence_rows":["[1] Saved\n[2] Other"]}',
+      r'{"done":true,"evidence_rows":["[1] Saved\r[2] Other"]}',
+      r'{"done":true,"evidence_rows":["[1] \uDC00"]}',
+      '{"done":false,"evidence_rows":["[1] Saved"]}',
+      '{"done":true,"evidence_rows":["[1] Saved"],"do":"read"}',
+    ]) {
+      expect(() => parse(invalid), throwsFormatException, reason: invalid);
+    }
+  });
+
+  test('numbered evidence shares the existing per-response text budget', () {
+    PhoneOperatorPlanReader reader() => PhoneOperatorPlanReader()..read({'do': 'read'});
+    final row = '[1] ${'x' * (PhoneOperatorPlanReader.maxTextChars - 8)}';
+    expect(
+      reader().read({
+        'done': true,
+        'evidence_rows': [row],
+      }),
+      isA<PhoneOperatorFinish>(),
+    );
+    expect(
+      () => reader().read({
+        'done': true,
+        'evidence_rows': ['${row}x'],
+      }),
+      throwsFormatException,
+    );
+  });
+
   test('recognizes the native actions and draft read and wait', () {
     for (final text in [
       '{"do":"open","app":"example.shop"}',

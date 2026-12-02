@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/phone/operator/phone_operator_context.dart';
+import 'package:dsh_app/phone/operator/phone_operator_legacy.dart';
 import 'package:dsh_app/phone/operator/phone_operator_loop.dart';
 import 'package:dsh_app/phone/operator/phone_operator_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +42,121 @@ class _Run {
 }
 
 void main() {
+  test('a predicted row completes in the action response after its first number changes', () async {
+    final run = _Run();
+    const actual = '    [2] 文本 Saved';
+    final result = await run.run(
+      (_) => Stream.value(
+        '{"do":"tap","on":{"text":"保存","role":"button"}}\n'
+        '{"done":true,"evidence_rows":[" [1] 文本 Saved "]}\n',
+      ),
+      (_, _) => PhoneOperatorStepResult(
+        PhoneOperatorOutcome.done,
+        PhoneOperatorScreen('屏幕 s2 · App\n  [1] 文本 Other\n$actual'),
+      ),
+    );
+    expect(result.completed, true);
+    expect(result.evidence, [actual]);
+    expect(result.confirmedActions, ['tap']);
+    expect(run.actions, hasLength(1));
+    expect(run.requests, hasLength(1));
+  });
+
+  test('number-independent completion waits for a clean response and respects cancellation', () async {
+    for (final ending in ['complete', 'error', 'trailing', 'cancel']) {
+      final run = _Run();
+      final waiting = Completer<void>();
+      final release = Completer<void>();
+      Stream<String> model() async* {
+        yield '{"do":"read"}\n{"done":true,"evidence_rows":["[9] Saved"]}\n';
+        waiting.complete();
+        await release.future;
+        if (ending == 'error') throw StateError('missing provider stop');
+        if (ending == 'trailing') yield '{"do":"key","key":"back"}\n';
+      }
+
+      final future = run.run(
+        (_) => model(),
+        (_, _) => PhoneOperatorStepResult(PhoneOperatorOutcome.done, _screen(2, 'Saved')),
+      );
+      try {
+        await Future.any([
+          waiting.future,
+          future.then((_) => fail('completion must wait for the end of the response')),
+        ]);
+        if (ending == 'cancel') run.cancellation.cancel();
+      } finally {
+        release.complete();
+      }
+      final result = await future;
+      expect(result.completed, ending == 'complete', reason: ending);
+      expect(run.actions, hasLength(1));
+      expect(run.requests, hasLength(1));
+      if (ending == 'complete') expect(result.evidence, ['  [1] Saved']);
+      if (ending == 'error') expect(result.reason, contains('模型请求中断'));
+      if (ending == 'trailing') expect(result.reason, contains('计划格式错误'));
+      if (ending == 'cancel') expect(result.reason, contains('已停止'));
+    }
+  });
+
+  test('number-independent completion cannot bypass native effect or disclosure checks', () async {
+    const before = '屏幕 s1 · App · 竖屏 · 键盘收起 · 共 1 项\n  [1] 按钮 Send';
+    const after = '屏幕 s2 · App · 竖屏 · 键盘收起 · 共 2 项\n  [1] 文本 Other\n  [2] 文本 Completed';
+    for (final mode in ['verified', 'missing-expect', 'already-met', 'protected', 'restricted']) {
+      var nativeCalls = 0, requests = 0;
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (name, _) async {
+          nativeCalls++;
+          expect(name, 'run');
+          return PhoneOperatorToolOutput(
+            'native receipt',
+            targetSensitive: true,
+            expectMetAtDispatch: mode == 'already-met',
+            readRestricted: mode == 'restricted',
+            postScreenConfirmed: true,
+            planResult: {
+              'outcome': 'done',
+              'stopped_at': null,
+              'candidates': <Object?>[],
+              'screen': mode == 'protected' ? after.replaceFirst('\n', '\n安全窗口（禁止截屏 / 读取）。要操作请 handoff。\n') : after,
+              'steps': [
+                {'step': 1, 'do': 'tap', 'skipped': false, 'resolved': null, 'completed': true},
+              ],
+            },
+          );
+        },
+      );
+      final command = {
+        'do': 'tap',
+        'on': {'text': 'Send'},
+        if (mode != 'missing-expect')
+          'expect': {
+            'exists': {'text': 'Completed'},
+          },
+      };
+      final result = await runPhoneOperator(
+        goal: 'Send once',
+        initialScreen: PhoneOperatorScreen(before),
+        maxSteps: 3,
+        timeBudget: const Duration(seconds: 2),
+        cancellation: PhoneOperatorCancellation(),
+        execute: adapter.execute,
+        request: (_, _, _) {
+          requests++;
+          return Stream.value('${jsonEncode(command)}\n{"done":true,"evidence_rows":["[1] 文本 Completed"]}\n');
+        },
+      );
+      expect(result.completed, mode == 'verified', reason: mode);
+      expect(nativeCalls, 1);
+      expect(requests, 1);
+      if (mode == 'verified') expect(result.evidence, ['  [2] 文本 Completed']);
+      if (mode == 'missing-expect' || mode == 'already-met') expect(result.message, contains('勿重试'));
+      if (mode == 'protected') expect(result.screen.text, isEmpty);
+      if (mode != 'verified') expect(result.evidence, isEmpty);
+    }
+  });
+
   test('literal read and wait failures retain the same target when unrelated screen text changes', () async {
     const target = '{"exists":{"text":"changed","in":{"role":"list"}}}';
     for (final plan in ['{"do":"read","expect":$target}', '{"do":"wait","until":{"any":[$target]}}']) {
@@ -423,13 +539,15 @@ void main() {
     });
   }
 
-  test('a completion quote from the old screen cannot confirm the action', () async {
-    final run = _Run();
-    final end = await run.run(
-      (_) => Stream.value('{"do":"read"}\n{"done":true,"evidence":["[1] 首页"]}\n'),
-      (_, _) => PhoneOperatorStepResult(PhoneOperatorOutcome.done, _screen(2, '另一页')),
-    );
-    expect(end.completed, isFalse);
-    expect(end.reason, contains('缺少完成证据'));
-  });
+  for (final field in ['evidence', 'evidence_rows']) {
+    test('a $field quote from the old screen cannot confirm the action', () async {
+      final run = _Run();
+      final end = await run.run(
+        (_) => Stream.value('{"do":"read"}\n{"done":true,"$field":["[1] 首页"]}\n'),
+        (_, _) => PhoneOperatorStepResult(PhoneOperatorOutcome.done, _screen(2, '另一页')),
+      );
+      expect(end.completed, isFalse);
+      expect(end.reason, contains('缺少完成证据'));
+    });
+  }
 }
