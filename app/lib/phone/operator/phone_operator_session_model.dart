@@ -74,31 +74,31 @@ Future<List<ModelInfo>> listPhoneOperatorModels(Ref ref) async {
       if (routes.contains(p.route) && keyedPhoneOperatorRoute(p)) p,
   ];
   final keys = keyed.isEmpty ? Future.value(const <String, String>{}) : vault.readAll();
-  ({Object error, StackTrace stack})? firstFailure;
-  Future<T?> checkRoute<T>(Future<T> lookup) async {
-    try {
-      return await lookup;
-    } catch (error, stack) {
-      firstFailure ??= (error: error, stack: stack);
-      return null;
-    }
-  }
-
-  final (verified, customModels) = await (
-    routes.contains('deepseek-official') && officialKey.trim().isNotEmpty
-        ? checkRoute(_officialEndpoint(client, official))
-        : Future.value(false),
-    Future.wait(keyed.map((p) async => MapEntry(p.route, await checkRoute(_localRoute(p, keys, custom))))),
-  ).wait;
-  final lookups = Map.fromEntries(customModels);
-  final available = [
+  var verified = false;
+  final lookups = <String, PhoneOperatorModelLookup?>{};
+  final officialLookup = routes.contains('deepseek-official') && officialKey.trim().isNotEmpty
+      ? _officialEndpoint(client, official)
+      : Future.value(false);
+  final customLookup = Future.wait(
+    keyed.map((p) async {
+      final lookup = await _localRoute(p, keys, custom);
+      lookups[p.route] = lookup;
+      return MapEntry(p.route, lookup);
+    }),
+  );
+  List<ModelInfo> available() => [
     for (final model in models)
-      if (model.provider == 'deepseek-official' ? verified == true : lookups[model.provider]?.call(model) != null)
-        model,
+      if (model.provider == 'deepseek-official' ? verified : lookups[model.provider]?.call(model) != null) model,
   ];
-  final failure = firstFailure;
-  if (available.isEmpty && failure != null) Error.throwWithStackTrace(failure.error, failure.stack);
-  return available;
+
+  try {
+    await (officialLookup.then((value) => verified = value), customLookup).wait;
+  } on ParallelWaitError {
+    final partial = available();
+    if (partial.isEmpty) rethrow;
+    return partial;
+  }
+  return available();
 }
 
 Map<String, Object?> _providerCompat(SettingsSection? section, String route) {
