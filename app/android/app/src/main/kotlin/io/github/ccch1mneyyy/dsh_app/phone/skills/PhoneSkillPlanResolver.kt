@@ -34,8 +34,10 @@ internal object PhoneSkillPlanResolver {
                         var use: PhoneSkillRuns.ScriptUse? = null
                         invocation.attach(begin = { use = runs.beginScript(owner, ready.readStamp) }, finish = { result ->
                             runs.finishScript(use)
+                            ready.prepareRepair(runs, use, result)
                             worker.complete { current ->
-                                if (current) ready.settle(result) else ready.closeWithoutAccounting()
+                                if (current) runs.confirmScriptAccounting(use, !ready.settle(result).accountingUncertain)
+                                else ready.closeWithoutAccounting()
                             }
                         })
                         val plan = ready.plan.attachInvocation(invocation)

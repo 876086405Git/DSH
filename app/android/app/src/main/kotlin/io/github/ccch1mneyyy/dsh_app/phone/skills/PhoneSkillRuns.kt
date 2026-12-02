@@ -4,6 +4,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneTaskSessions
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlan
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanAction
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanSelector
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -17,9 +19,19 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         val followed: PhoneSkillDocument?, val ambiguous: Boolean, val outcome: String, val hasNaturalUse: Boolean,
         val followedFingerprint: String? = null, val replayOnly: Boolean = false,
         val plans: List<PhoneSkillScriptCompiler.RunRecord> = emptyList(),
-        val planCoverageComplete: Boolean = false)
+        val planCoverageComplete: Boolean = false,
+        val repair: Repair? = null)
     class ScriptUse internal constructor(internal val key: Key, internal val epoch: Long,
-        internal val owner: PhoneTaskTrace.OwnerKey, internal val start: Int, internal val read: PhoneSkillReadStamp)
+        internal val owner: PhoneTaskTrace.OwnerKey, internal val start: Int, internal val read: PhoneSkillReadStamp) {
+        internal var end: Int? = null
+        @Volatile internal var accountingConfirmed = false
+    }
+    class Repair internal constructor(val use: ScriptUse, val original: PhoneSkillScript,
+        val apps: List<String>, val plans: List<PhoneSkillScriptCompiler.RunRecord>)
+    private class RepairCandidate(val use: ScriptUse, val original: PhoneSkillScript, val apps: List<String>,
+        var plans: List<PhoneSkillScriptCompiler.PreparedRun>) {
+        var hasReplacementTap = false
+    }
     private data class Covered(val use: ScriptUse, val end: Int)
     private class Run {
         var owner: PhoneTasks.Owner? = null
@@ -30,6 +42,9 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         var planCalls = 0
         var pendingPlans = 0
         var planCoverage = true
+        var scriptStarts = 0
+        var lastScript: ScriptUse? = null
+        var repair: RepairCandidate? = null
         val drained = CompletableFuture<Drained?>()
         var claimed = false
     }
@@ -80,7 +95,9 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         val (key, run) = runs.entries.firstOrNull { it.value.owner?.let(PhoneTaskTrace::key) == identity } ?: return null
         if (run.drained.isDone) return null
         val cursor = trace.snapshot(owner)?.steps?.size ?: return null
-        return ScriptUse(key, generation, identity, cursor, read)
+        if (run.scriptStarts < 2) run.scriptStarts++
+        if (run.scriptStarts != 1) run.repair = null
+        return ScriptUse(key, generation, identity, cursor, read).also { run.lastScript = it }
     }
 
     /** Claim before accounting IO: a failed mirror write may already have committed the use. */
@@ -90,7 +107,26 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         val owner = run.owner ?: return
         if (PhoneTaskTrace.key(owner) != use.owner || run.drained.isDone || run.covered.any { it.use === use }) return
         val end = trace.snapshot(owner)?.steps?.size ?: return
+        use.end = end
         if (end > use.start) run.covered += Covered(use, end)
+    }
+
+    /** Called by this invocation before its raw plan is recorded. Nothing is persisted here. */
+    @Synchronized fun prepareRepair(use: ScriptUse?, original: PhoneSkillScript, apps: List<String>,
+                                   plan: PhonePlan, result: PhonePlanResult): Boolean {
+        if (use == null || use.epoch != generation || use.start != 0) return false
+        val run = runs[use.key] ?: return false
+        if (run.drained.isDone || run.lastScript !== use || run.scriptStarts != 1 ||
+            run.planCalls != 0 || run.pendingPlans != 0 || run.owner?.let(PhoneTaskTrace::key) != use.owner) return false
+        val prefix = PhoneSkillScriptCompiler.prepareRepairPrefix(original, plan, result) ?: return false
+        if (!PhoneSkillScriptCompiler.repairFits(original, apps + use.read.name + use.read.fingerprint, run.plans, prefix)) return false
+        run.repair = RepairCandidate(use, original, apps.toList(), prefix)
+        return true
+    }
+
+    /** May run after drain: the same bounded use is shared with Service on the original worker. */
+    @Synchronized fun confirmScriptAccounting(use: ScriptUse?, confirmed: Boolean) {
+        if (use != null) use.accountingConfirmed = confirmed && use.epoch == generation
     }
 
     /** A call's raw inputs are transient. Only the compiler's bounded, jointly sanitized
@@ -117,8 +153,64 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
             }
             if (end != null) run.planEnd = end
             run.pendingPlans--
+            run.repair?.let { candidate ->
+                val first = run.planCalls == 1
+                if (!run.planCoverage || run.scriptStarts != 1 || result.sourceReadDenied ||
+                    plan.screen != candidate.original.bind(emptyMap()).screen ||
+                    first && (start != 0 || end != candidate.use.end || plan != candidate.original.bind(emptyMap())) ||
+                    !first && (plan.invocation != null || plan.steps.any { PhoneSkillScriptCompiler.hasInput(it.action) } ||
+                        prepared.inputs.isNotEmpty() || prepared.record.script?.parameters?.isNotEmpty() != false ||
+                        prepared.record.rejection != null)) {
+                    run.repair = null
+                } else {
+                    if (!first) {
+                        candidate.plans = PhoneSkillScriptCompiler.appendPrepared(candidate.plans, prepared)
+                        val missedStep = candidate.original.bind(emptyMap()).steps.last()
+                        val missed = missedStep.action as PlanAction.Tap
+                        val tapped = candidate.apps.size == 1 && result.steps.any { actual ->
+                            (plan.steps[actual.step - 1].action as? PlanAction.Tap)?.long == missed.long &&
+                                actual.completed && !actual.skipped && actual.satisfiedExpect == missedStep.expect &&
+                                actual.resolved?.let { matchesRepairTarget(missed.on as PlanSelector.Literal, it) } == true
+                        }
+                        if (tapped && !candidate.hasReplacementTap) {
+                            val from = maxOf(checkNotNull(start), checkNotNull(candidate.use.end))
+                            val endCursor = checkNotNull(end)
+                            val auxiliary = result.steps.flatMap { it.localActions }.mapNotNull { it.traceIndex }.toSet()
+                            val kind = if (missed.long) PhoneTaskTrace.Action.LONG_TAP else PhoneTaskTrace.Action.TAP
+                            // Match this recovery call's actual action interval, never the replay prefix
+                            // or a local close dispatched while a read/wait was inspecting the page.
+                            candidate.hasReplacementTap = trace.snapshot(owner)?.steps?.withIndex()?.any { (index, step) ->
+                                index in from until endCursor && index !in auxiliary && step.action == kind &&
+                                    step.receipt == PhoneTaskTrace.Receipt.RETURNED_OK
+                            } == true
+                        }
+                    }
+                    if (candidate.plans.any { it.record.rejection != null } ||
+                        !PhoneSkillScriptCompiler.repairFits(candidate.original,
+                            candidate.apps + candidate.use.read.name + candidate.use.read.fingerprint, run.plans, candidate.plans))
+                        run.repair = null
+                }
+            }
         }
     }
+
+    private fun matchesRepairTarget(original: PlanSelector.Literal, resolved: PlanSelector.Literal): Boolean {
+        if (original.index != null || resolved.index != null || original.role.isNullOrBlank() ||
+            original.role != resolved.role || original.text.isNullOrBlank() && original.desc.isNullOrBlank() ||
+            original.text != null && original.text != resolved.text ||
+            original.desc != null && original.desc != resolved.desc ||
+            original.viewId != null && original.viewId != resolved.viewId) return false
+        val region = original.within as? PlanSelector.Literal ?: return false
+        return region == resolved.within && identifiedRepairRegion(region)
+    }
+
+    private fun identifiedRepairRegion(region: PlanSelector.Literal): Boolean =
+        region.index == null && (!region.text.isNullOrBlank() || !region.desc.isNullOrBlank() || !region.viewId.isNullOrBlank()) &&
+            when (val parent = region.within) {
+                null -> true
+                is PlanSelector.Literal -> identifiedRepairRegion(parent)
+                else -> false
+            }
 
     @Synchronized fun complete(owner: PhoneTasks.Owner, epoch: Long, completion: String): Boolean {
         if (epoch != generation) return false
@@ -152,12 +244,21 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
                     it.steps.lastOrNull()?.receipt == PhoneTaskTrace.Receipt.RETURNED_OK -> "ok"
                 else -> "void"
             }
+            val coveredPlans = run.planCoverage && run.pendingPlans == 0 && run.planCalls > 0 &&
+                run.plans.size == run.planCalls && run.planEnd == it.steps.size
+            val repair = run.repair?.takeIf { candidate ->
+                coveredPlans && run.planCalls > 1 && run.scriptStarts == 1 && outcome == "ok" && it.canLearn && candidate.hasReplacementTap &&
+                    (it.steps.map { step -> step.packageName } +
+                        candidate.plans.flatMap { plan -> plan.record.result.steps.map { step -> step.packageAfter } })
+                        .all { pkg -> pkg != null && pkg in candidate.apps }
+            }?.let { candidate -> Repair(candidate.use, candidate.original, candidate.apps,
+                candidate.plans.map { plan -> plan.record }) }
             Drained(PhoneSkillOrigin(key.session, owner.taskId), it, used.singleOrNull()?.document, used.size > 1, outcome, natural.isNotEmpty(),
                 used.singleOrNull()?.fingerprint, replayOnly, run.plans.map { prepared -> prepared.record },
-                run.planCoverage && run.pendingPlans == 0 && run.planCalls > 0 &&
-                    run.plans.size == run.planCalls && run.planEnd == it.steps.size)
+                coveredPlans, repair)
         }
         run.plans = emptyList()
+        run.repair = null
         run.drained.complete(result)
         return true
     }

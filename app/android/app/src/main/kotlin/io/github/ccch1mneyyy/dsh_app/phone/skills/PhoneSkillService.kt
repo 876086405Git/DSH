@@ -82,16 +82,24 @@ internal class PhoneSkillService(
                 // Uncovered app opens alone do not count as natural use or start a new draft,
                 // even when the replay turn meets the learning threshold. Ordinary opens
                 // without a replay keep the normal draft path below.
-                if (completed.replayOnly) return emptyMap()
+                if (completed.replayOnly) {
+                    repairTerminal(completed, store, args["draft"] == true)
+                    return emptyMap()
+                }
                 val followed = completed.followed
                 if (followed != null) {
-                    if (!completed.hasNaturalUse) return emptyMap()
+                    if (!completed.hasNaturalUse) {
+                        repairTerminal(completed, store, args["draft"] == true)
+                        return emptyMap()
+                    }
                     val result = store.record(followed.name, completed.outcome, followed, completed.followedFingerprint)
                     result.change?.let { change -> event(mapOf("type" to "skillOutcome", "name" to followed.name,
                         "display" to followed.display, "state" to result.skill.status.state, "change" to change,
                         "from" to completed.from.toMap())) }
+                    repairTerminal(completed, store, args["draft"] == true)
                     return emptyMap()
                 }
+                if (repairTerminal(completed, store, args["draft"] == true)) return emptyMap()
                 if (completed.ambiguous || completed.outcome != "ok" || args["draft"] != true || !learn() ||
                     !completed.trace.canLearn) return emptyMap()
                 val listing = store.list()
@@ -122,6 +130,23 @@ internal class PhoneSkillService(
             }
             else -> invalidSkill("Unknown skill operation.")
         }
+    }
+
+    private fun repairTerminal(completed: PhoneSkillRuns.Drained, store: PhoneSkillStore, draft: Boolean): Boolean {
+        val repair = completed.repair ?: return false
+        // The original worker may confirm the miss after drain. Do not snapshot this bit at drain,
+        // and do not consult task.isCurrent after normal successful task completion.
+        if (!draft || !learn() || completed.ambiguous || !repair.use.accountingConfirmed) return true
+        val script = PhoneSkillScriptCompiler.compileRepair(completed.trace, repair.original,
+            repair.plans, currentApps(repair.apps.toSet())) ?: return true
+        try {
+            store.repairScript(repair.use.read, script)
+        } catch (_: PhoneSkillProblem) {
+            // The approved pair changed while this task ran. Keep the task's original accounting.
+        } catch (_: IOException) {
+            // Publication may have committed before its mirror failed. Never retry this write.
+        }
+        return true
     }
 
     private fun rememberKnowledge(completed: PhoneSkillRuns.Drained, store: PhoneSkillStore): String? = try {

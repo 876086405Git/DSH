@@ -56,6 +56,33 @@ class PhoneSkillScriptStoreTest {
         assertEquals(script(), store().get(document.name).toMap()["script"])
     }
 
+    @Test fun aProgramRepairPreservesTheCurrentSuspensionAndArchivesTheApprovedPair() {
+        val s = store()
+        fun program(revision: Int, target: String) = PhoneSkillScript.parse(script() + mapOf(
+            "revision" to revision, "parameters" to emptyList<Any>(),
+            "steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to target)))))
+        val original = program(1, "Old destination")
+        val accepted = install(s, original.toMap())
+        val read = PhoneSkillReadStamp(document.name, accepted.readFingerprint)
+        s.record(document.name, "miss", needsRelearn = true)
+        val current = s.record(document.name, "miss").skill
+        assertEquals("suspended", current.status.state)
+        val next = program(2, "New destination")
+        val repaired = s.repairScript(read, next)
+        assertEquals(current.status.copy(needsRelearn = false), repaired.status)
+        assertFalse(repaired.status.needsRelearn)
+        assertEquals(current.body, repaired.body)
+        assertEquals(current.source, repaired.source)
+        assertEquals(current.from, repaired.from)
+        assertEquals(1, repaired.history.size)
+        assertEquals(Json.write(next.toMap()), Json.write(store().get(document.name).script))
+        changed { s.repairScript(read, next) }
+        assertEquals(repaired.history, store().get(document.name).history)
+        val restored = store().restore(document.name)
+        assertEquals(Json.write(original.toMap()), Json.write(restored.script))
+        assertEquals(current.body, restored.body)
+    }
+
     @Test fun oldRecordsWithoutScriptFieldsKeepTheirOriginalIdentity() {
         val s = store()
         val old = install(s, null)

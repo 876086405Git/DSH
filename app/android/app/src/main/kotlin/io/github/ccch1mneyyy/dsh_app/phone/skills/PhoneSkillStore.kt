@@ -219,6 +219,21 @@ internal class PhoneSkillStore(
         return changeStatus(old, old.status.enable(on))
     }
 
+    /** Replace only a proven program, after its original use and any natural use were scored. */
+    fun repairScript(read: PhoneSkillReadStamp, script: PhoneSkillScript): PhoneSkillSaved {
+        val old = existing(read.name)
+        val current = saved(old)
+        if (current.readFingerprint != read.fingerprint) changedSkill()
+        val previous = old.script?.let { PhoneSkillScript.parse(it) } ?: changedSkill()
+        if (previous.revision == Int.MAX_VALUE || script.revision != previous.revision + 1) changedSkill()
+        val bodyHash = guestHash(read.name)
+        val previousScript = scriptHash(old.script)
+        if (bodyHash != current.fingerprint || guestHash(read.name, "script.json") != previousScript) changedSkill()
+        return saved(commit(old.copy(script = script.toMap(), status = old.status.copy(needsRelearn = false),
+            updated = now(), versions = archive(old)),
+            bodyHash, previousScript))
+    }
+
     fun record(name: String, outcome: String, expectedDocument: PhoneSkillDocument? = null,
         expectedReadFingerprint: String? = null, needsRelearn: Boolean = false): PhoneSkillResult {
         val old = existing(name)
