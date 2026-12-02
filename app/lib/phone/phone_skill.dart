@@ -63,6 +63,37 @@ class PhoneSkillSections {
   };
 }
 
+class PhoneSkillScriptParameter {
+  PhoneSkillScriptParameter.fromMap(SkillWireMap map) : name = _field(map, 'name'), label = _field(map, 'label');
+  final String name, label;
+}
+
+class PhoneSkillScriptApp {
+  PhoneSkillScriptApp.fromMap(SkillWireMap map)
+    : packageName = _field(map, 'package'),
+      version = map['version'] as int?,
+      signature = map['signature'] as String?;
+  final String packageName;
+  final int? version;
+  final String? signature;
+}
+
+/// Saved plan data for detail views. Parsing it does not execute or bind its parameters.
+class PhoneSkillScript {
+  PhoneSkillScript.fromMap(SkillWireMap map)
+    : version = _field(map, 'version'),
+      revision = _field(map, 'revision'),
+      screen = map['screen'] as String? ?? 'main',
+      parameters = _items(map, 'parameters', (v) => PhoneSkillScriptParameter.fromMap(v as SkillWireMap)),
+      steps = _items(map, 'steps', (v) => Map<Object?, Object?>.unmodifiable(v as SkillWireMap)),
+      apps = _items(map, 'apps', (v) => PhoneSkillScriptApp.fromMap(v as SkillWireMap));
+  final int version, revision;
+  final String screen;
+  final List<PhoneSkillScriptParameter> parameters;
+  final List<SkillWireMap> steps;
+  final List<PhoneSkillScriptApp> apps;
+}
+
 class PhoneSkill {
   PhoneSkill.fromMap(SkillWireMap map)
     : name = _field(map, 'name'),
@@ -88,6 +119,12 @@ class PhoneSkill {
         },
       ),
       learnedFrom = map['learnedFrom'] == null ? null : PhoneSkillOrigin.fromMap(_field(map, 'learnedFrom')),
+      hasScript = map['hasScript'] as bool? ?? false,
+      scriptParameters = map['scriptParameters'] == null
+          ? const []
+          : _items(map, 'scriptParameters', (v) => PhoneSkillScriptParameter.fromMap(v as SkillWireMap)),
+      needsRelearn = map['needsRelearn'] as bool? ?? false,
+      script = map['script'] == null ? null : PhoneSkillScript.fromMap(_field(map, 'script')),
       body = map['body'] as String?,
       sections = map['sections'] == null ? null : PhoneSkillSections.fromMap(_field(map, 'sections')),
       history = map['history'] == null ? const [] : _items(map, 'history', (v) => v as int);
@@ -100,8 +137,11 @@ class PhoneSkill {
   final int uses, updatedAt;
   final List<PhoneSkillOutcome> recent;
   final PhoneSkillOrigin? learnedFrom;
+  final bool hasScript, needsRelearn;
+  final List<PhoneSkillScriptParameter> scriptParameters;
 
   /// Present in the detail returned by skills.get and successful edits.
+  final PhoneSkillScript? script;
   final String? body;
   final PhoneSkillSections? sections;
   final List<int> history;
@@ -139,6 +179,11 @@ class PhoneSkillDraft {
       },
       target = map['target'] as String?,
       baseFingerprint = map['baseFingerprint'] as String?,
+      hasScript = map['hasScript'] as bool? ?? false,
+      scriptParameters = map['scriptParameters'] == null
+          ? const []
+          : _items(map, 'scriptParameters', (v) => PhoneSkillScriptParameter.fromMap(v as SkillWireMap)),
+      script = map['script'] == null ? null : PhoneSkillScript.fromMap(_field(map, 'script')),
       diff = map['diff'] == null ? const [] : _items(map, 'diff', (v) => PhoneSkillDiffLine.fromMap(v as SkillWireMap));
   final String id, name, display, description, whenToUse, body;
   final List<String> apps;
@@ -147,6 +192,9 @@ class PhoneSkillDraft {
   final PhoneSkillOrigin from;
   final PhoneSkillDraftKind kind;
   final String? target, baseFingerprint;
+  final bool hasScript;
+  final List<PhoneSkillScriptParameter> scriptParameters;
+  final PhoneSkillScript? script;
   final List<PhoneSkillDiffLine> diff;
 }
 

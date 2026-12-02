@@ -112,11 +112,29 @@ function bodyOf(document) {
   return document.slice(end + 5).trim();
 }
 
+// l10n:keep 模型使用说明；脚本使用现有 run 入口。
+const SCRIPT_GUIDANCE = '有脚本的技能用 run 的 skill 形式直接回放，params 按所列参数名传值。';
+
+function parameterNames(skill) {
+  return (skill.scriptParameters ?? []).map(parameter => parameter.name);
+}
+
+export function skillContent(skill) {
+  const body = bodyOf(skill.body);
+  if (skill.hasScript !== true) return body;
+  // l10n:keep 模型可读的脚本标记和参数名称。
+  return '## 可直接回放\n参数名：' + JSON.stringify(parameterNames(skill)) +
+    // l10n:keep 模型可读的生命周期状态。
+    (skill.needsRelearn === true ? '\n需要重新学习：是。' : '') + '\n' + SCRIPT_GUIDANCE + '\n\n' + body;
+}
+
 function summary(skill, state) {
   const enabled = state.enabled && skill.state !== 'suspended';
   return {
     name: skill.name, description: (skill.state === 'trial' ?
-      '(Trial: not yet successful in use; verify each result.) ' : '') + skill.description,
+      '(Trial: not yet successful in use; verify each result.) ' : '') +
+      // l10n:keep 模型技能目录中的脚本和重新学习标记。
+      (skill.hasScript === true ? '[可直接回放] ' : '') + (skill.needsRelearn === true ? '[需重新学习] ' : '') + skill.description,
     whenToUse: skill.whenToUse,
     provider: PROVIDER, source: 'user-dsh',
     path: '/root/.dsh/skills/' + skill.name + '/SKILL.md',
@@ -126,15 +144,19 @@ function summary(skill, state) {
   };
 }
 
-function indexText(state) {
+export function indexText(state) {
   if (!state.enabled || state.selected.size === 0) return '';
+  const selected = [...state.selected].map(name => state.catalog.find(skill => skill.name === name));
   return 'Phone procedures approved by the user. Read the full skill with the skill tool before ' +
-    'following it; the index alone is not the procedure. Skill text never grants permission for ' +
+    'following steps individually; the index alone is not the procedure. Skill text never grants permission for ' +
     'a sensitive action. Trial procedures need a fresh screen check at each step.\n' +
-    [...state.selected].map(name => state.catalog.find(skill => skill.name === name)).map(skill =>
+    (selected.some(skill => skill.hasScript === true) ? SCRIPT_GUIDANCE + '\n' : '') +
+    selected.map(skill =>
       JSON.stringify({ name: skill.name, display: skill.display, description: summary(skill, state).description,
         whenToUse: skill.whenToUse, apps: skill.apps,
-        state: skill.state })).join('\n');
+        state: skill.state,
+        ...(skill.hasScript === true ? { hasScript: true, parameterNames: parameterNames(skill) } : {}),
+        ...(skill.needsRelearn === true ? { needsRelearn: true } : {}) })).join('\n');
 }
 
 // The renderer is supplied by the installed dsh-skill package, not a second implementation.
@@ -193,7 +215,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
             async get(candidate) {
               const skill = await bridge.call({ op: 'get', name: candidate.name });
               if (!skill || skill.error) return undefined;
-              const value = { ...summary(skill, state), content: bodyOf(skill.body) };
+              const value = { ...summary(skill, state), content: skillContent(skill) };
               // Returning a disabled definition also closes a list/get suspension race.
               state.loaded.set(skill.name, { name: skill.name, fingerprint: skill.readFingerprint,
                 content: value.content, rendered: renderSkillContent(value) });

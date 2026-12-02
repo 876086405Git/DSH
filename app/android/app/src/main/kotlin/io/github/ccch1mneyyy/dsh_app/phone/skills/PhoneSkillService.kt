@@ -100,12 +100,8 @@ internal class PhoneSkillService(
         }
     }
 
-    private fun row(skill: PhoneSkillSaved) = mapOf(
-        "name" to skill.document.name, "display" to skill.document.display, "description" to skill.document.description,
-        "whenToUse" to skill.document.whenToUse, "apps" to skill.document.apps, "state" to skill.status.state,
-        "source" to skill.source, "fingerprint" to skill.fingerprint, "readFingerprint" to skill.readFingerprint,
-        "updatedAt" to skill.updatedAt,
-    )
+    private fun row(skill: PhoneSkillSaved) = skill.toMap(false) + mapOf(
+        "fingerprint" to skill.fingerprint, "readFingerprint" to skill.readFingerprint)
     private fun Map<*, *>.string(key: String) = this[key] as? String ?: invalidSkill(key)
     private fun Map<*, *>.optionalString(key: String): String? = if (containsKey(key)) string(key) else null
     private fun Map<*, *>.sections(key: String): Map<String, String>? {
