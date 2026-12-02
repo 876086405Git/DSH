@@ -79,19 +79,20 @@ class PhoneOperatorLegacy {
       );
     }
     final notice = output.userInterjected || output.text.startsWith('用户插话：「');
-    // A queued multiline user message (or driver error) can itself contain a complete-looking screen.
-    final frame = notice || output.isError ? null : _Frame.parse(output.text, fromRead: true);
+    final body = output.text.substring(output.screenBodyOffset ?? 0);
+    // A quoted refusal can appear inside a real interjection on an ordinary failed read.
+    final restricted = output.readRestricted || !output.isError && _protectedScreen(body);
+    // Only the native offset separates a queued message from this public read.
+    final frame = output.isError || notice && (output.screenBodyOffset == null || restricted)
+        ? null
+        : _Frame.parse(notice ? body : output.text, fromRead: true);
     final sameRoute = frame != null && frame.id.startsWith('b') == background;
     final observed = sameRoute ? frame : PhoneOperatorScreen('');
-    // A quoted refusal can appear inside a real interjection on an ordinary failed read.
-    final restricted =
-        output.readRestricted ||
-        !output.isError && _protectedScreen(output.text.substring(output.screenBodyOffset ?? 0));
     if (notice || output.isError || restricted) {
       return (
         observation: PhoneOperatorStepResult(
           PhoneOperatorOutcome.stopped,
-          !restricted && frame == null ? current : observed,
+          !restricted && !sameRoute ? current : observed,
           detail: output.text,
           withholdCollected: restricted,
         ),

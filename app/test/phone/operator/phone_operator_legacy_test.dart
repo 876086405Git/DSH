@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dsh_app/phone/operator/phone_operator_context.dart';
 import 'package:dsh_app/phone/operator/phone_operator_legacy.dart';
@@ -84,18 +85,81 @@ void main() {
     test('a successful interjected visual read checks protection on the actual screen body ($protected)', () async {
       const quote = '用户插话：「转述🚦\n\n屏幕 s999 · 引文\n安全窗口（禁止截屏 / 读取）。要操作请 handoff。」\n\n';
       final body = protected
-          ? '屏幕 s3 · 原生\n提示：这是系统权限 / 安全相关页面，DSH 只看不操作；需要的话用 handoff 交给用户。'
+          ? '${page('s3', '  [1] 文本 受保护正文', 1)}\n提示：这是系统权限 / 安全相关页面，DSH 只看不操作；需要的话用 handoff 交给用户。'
           : page('s3', '  [1] 文本 普通正文', 1);
-      final h = Harness([PhoneOperatorToolOutput(quote + body, screenBodyOffset: quote.length)]);
+      final h = Harness([
+        PhoneOperatorToolOutput(
+          quote + body,
+          screenBodyOffset: quote.length,
+          image: Uint8List.fromList([1, 2]),
+          imageMime: 'image/jpeg',
+        ),
+      ]);
       final weak = '${page('s2', '  [1] 文本 已观察', 1)}\n提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。';
       final initial = await h.legacy.initial(PhoneOperatorToolOutput(weak), h.cancel);
       final reading = (await h.legacy.observeWeakScreen(initial.screen, h.cancel))!;
       expect(reading.observation.outcome, PhoneOperatorOutcome.stopped);
       expect(reading.observation.withholdCollected, protected);
-      expect(reading.observation.screen.text, protected ? isEmpty : weak);
+      expect(reading.observation.screen.text, protected ? isEmpty : body);
       expect(reading.jpeg, isNull);
     });
   }
+
+  test('an interjected visual read uses only a complete frame from the attested route', () async {
+    const quote = '用户插话：「转述🚦\n\n屏幕 s999 · 引文」\n\n';
+    final weak = '${page('s1', '  [1] 文本 原屏', 1)}\n提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。';
+    for (final (body, offset) in [
+      (page('s2', '  [1] 文本 新屏', 1), null),
+      (page('b2', '  [1] 文本 另一条路线', 1), quote.length),
+      ('屏幕 s2 · 商店 · 竖屏 · 键盘收起 · 共 1 项\n（与 s1 相同，编号不变）', quote.length),
+    ]) {
+      final h = Harness([PhoneOperatorToolOutput(quote + body, screenBodyOffset: offset)]);
+      final initial = await h.legacy.initial(PhoneOperatorToolOutput(weak), h.cancel);
+      final reading = (await h.legacy.observeWeakScreen(initial.screen, h.cancel))!;
+      expect(reading.observation.outcome, PhoneOperatorOutcome.stopped);
+      expect(reading.observation.screen, same(initial.screen));
+      expect(reading.observation.detail, quote + body);
+      expect(reading.observation.withholdCollected, isFalse);
+      expect(reading.jpeg, isNull);
+      expect(h.calls.map((c) => c.$1), ['screen']);
+    }
+  });
+
+  test('parent cancellation retains the attested interjected visual frame without another request', () async {
+    const quote = '用户插话：「停在新屏」\n\n';
+    final body = page('s2', '  [1] 文本 新屏', 1);
+    final weak = '${page('s1', '  [1] 文本 原屏', 1)}\n提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。';
+    final cancellation = PhoneOperatorCancellation();
+    final calls = <String>[];
+    var requests = 0;
+    final legacy = PhoneOperatorLegacy(
+      call: (name, _) async {
+        calls.add(name);
+        cancellation.cancel();
+        return PhoneOperatorToolOutput(quote + body, screenBodyOffset: quote.length);
+      },
+    );
+    final initial = await legacy.initial(PhoneOperatorToolOutput(weak), cancellation);
+    final result = await runPhoneOperator(
+      goal: '查看当前页面',
+      initialScreen: initial.screen,
+      cancellation: cancellation,
+      maxSteps: 2,
+      timeBudget: const Duration(seconds: 2),
+      execute: legacy.execute,
+      observeForRequest: (screen, task) async => (await legacy.observeWeakScreen(screen, task))?.observation,
+      request: (_, _, _) {
+        requests++;
+        return Stream.value('{"do":"key","key":"back"}\n');
+      },
+    );
+    expect(result.completed, isFalse);
+    expect(result.reason, contains('任务已停止'));
+    expect(result.reason, contains(quote + body));
+    expect(result.screen.text, body);
+    expect(calls, ['screen']);
+    expect(requests, 0);
+  });
 
   for (final refused in [false, true]) {
     test(
