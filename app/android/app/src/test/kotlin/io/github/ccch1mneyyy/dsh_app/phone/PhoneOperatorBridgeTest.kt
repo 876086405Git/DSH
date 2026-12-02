@@ -961,13 +961,26 @@ class PhoneOperatorBridgeTest {
         assertTrue(toolResult(reply.get(3, TimeUnit.SECONDS)).text.contains(result.text))
     }
 
+    @Test fun queuedStartUsesTheBudgetRemainingAtDelivery() {
+        val (_, reply) = startRun()
+        val id = invocation()
+        val budget = start.get().getValue("deadlineRemainingMs") as Long
+        clock.addAndGet(budget - 190)
+        assertEquals(190L, bridge.startBudgetMs(host, id))
+        clock.addAndGet(190)
+        assertNull(bridge.startBudgetMs(host, id))
+        finish(ToolOutput("stale"))
+        assertTrue(toolResult(reply.get(3, TimeUnit.SECONDS)).isError)
+        assertEquals(0, actions.get())
+    }
+
     @Test fun pendingMainStartCannotReachAReRegisteredClientForTheSameEngine() {
         val (_, reply) = startRun()
         val id = invocation()
-        assertTrue(bridge.canDeliverStart(host, id))
+        assertNotNull(bridge.startBudgetMs(host, id))
         bridge.detach(host)
         bridge.attach(host)
-        assertFalse(bridge.canDeliverStart(host, id))
+        assertNull(bridge.startBudgetMs(host, id))
         finish(ToolOutput("stale"))
         val out = toolResult(reply.get(3, TimeUnit.SECONDS))
         assertTrue(out.isError)
@@ -990,7 +1003,7 @@ class PhoneOperatorBridgeTest {
         assertTrue(out.text.contains("tap → ok"))
         assertTrue(out.text.contains("[2] 已保存"))
         assertFalse(out.text.contains("[1] 公开屏幕"))
-        assertFalse(bridge.canDeliverStart(host, id))
+        assertNull(bridge.startBudgetMs(host, id))
         assertEquals(1, actions.get())
     }
 
@@ -1017,7 +1030,7 @@ class PhoneOperatorBridgeTest {
         assertTrue(tasks.finish(original))
         val successor = tasks.begin() as PhoneTasks.Begin.Go
         assertNotEquals(original, successor.taskId)
-        assertFalse(bridge.canDeliverStart(host, id))
+        assertNull(bridge.startBudgetMs(host, id))
         assertTrue(step(id, "screen").isError)
         assertTrue(toolResult(reply.get(3, TimeUnit.SECONDS)).isError)
         assertTrue(tasks.isCurrent(successor.owner))
