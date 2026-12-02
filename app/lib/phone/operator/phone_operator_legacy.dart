@@ -331,7 +331,7 @@ class PhoneOperatorLegacy {
           if (step.action != 'open') 'screen': before.id,
           if (target != null) (step.action == 'collect' ? 'list' : 'id'): target.id,
           if (step.action == 'open' && background && json.containsKey('app')) 'background': true,
-          for (final key in const ['app', 'url', 'text', 'submit', 'long', 'key', 'max_pages'])
+          for (final key in const ['app', 'url', 'text', 'submit', 'long', 'key', 'max_pages', 'until'])
             if (json.containsKey(key)) key: json[key],
           if (json.containsKey('dir')) 'direction': json['dir'],
         };

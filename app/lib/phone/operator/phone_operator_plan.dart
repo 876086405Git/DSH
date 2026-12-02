@@ -30,7 +30,7 @@ const _actionFields = <String, Set<String>>{
   'scroll': {'dir', 'on'},
   'key': {'key'},
   'wait': {'until'},
-  'collect': {'on', 'max_pages'},
+  'collect': {'on', 'max_pages', 'until'},
   'read': {},
 };
 
@@ -107,6 +107,7 @@ final class PhoneOperatorPlanReader {
       case 'collect':
         if (!json.containsKey('on')) throw const FormatException('collect requires a list');
         if (json.containsKey('max_pages')) _integer(json['max_pages'], 1, 30);
+        if (json.containsKey('until')) _string(json['until'], 2000, empty: true);
     }
     return PhoneOperatorStep._(action, Map.unmodifiable(json));
   }

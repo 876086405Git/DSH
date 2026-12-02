@@ -174,6 +174,23 @@ void main() {
         },
       },
     };
+    for (final background in [false, true]) {
+      final limit = '🐈' * 1000;
+      Map<String, Object?> collect(Object? until) => {
+        'do': 'collect',
+        'on': {'role': 'list'},
+        'until': until,
+      };
+      accepts(collect(limit), background: background);
+      for (final invalid in [
+        '${limit}x',
+        null,
+        3,
+        {'changed': true},
+      ]) {
+        rejects(collect(invalid), background: background);
+      }
+    }
     accepts(comparison('x' * 2000), background: true);
     rejects(comparison('x' * 2001), background: true);
   });

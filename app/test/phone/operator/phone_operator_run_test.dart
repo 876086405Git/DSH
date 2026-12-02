@@ -44,6 +44,37 @@ PhoneOperatorToolOutput result(
 PhoneOperatorStep step(Map<String, Object?> json) =>
     PhoneOperatorCommand.parse(json, background: null) as PhoneOperatorStep;
 void main() {
+  test('passes the literal collection stop text and page cap to either native tool', () async {
+    const on = {'role': 'list'};
+    const receipt = '收集到 1 条（翻了 1 页，停下原因：untilMatched）：\n1. Page 3 item 4';
+    for (final typed in [false, true]) {
+      for (final until in [null, '', ' Page 3 item 4 ']) {
+        final command = {'do': 'collect', 'on': on, 'max_pages': 5, 'until': ?until};
+        final calls = <(String, Map<String, Object?>)>[];
+        final adapter = PhoneOperatorLegacy(
+          supportsRun: typed,
+          call: (name, args) async {
+            calls.add((name, args));
+            return typed ? result('collect', detail, data: receipt) : PhoneOperatorToolOutput('$receipt\n\n$detail');
+          },
+        );
+        final reply = await adapter.execute(step(command), PhoneOperatorScreen(start), PhoneOperatorCancellation());
+        expect(reply.outcome, PhoneOperatorOutcome.done);
+        expect(reply.data, receipt);
+        expect(calls.map((c) => c.$1), [typed ? 'run' : 'collect']);
+        expect(
+          calls.single.$2,
+          typed
+              ? {
+                  'screen': 'main',
+                  'steps': [command],
+                }
+              : {'screen': 's1', 'list': 3, 'max_pages': 5, 'until': ?until},
+        );
+      }
+    }
+  });
+
   test('stopped writes retain the last observation when native cannot attest a post-screen', () async {
     for (final interjected in [false, true]) {
       for (final (confirmed, retained) in [(false, null), (false, detail), (true, detail)]) {
