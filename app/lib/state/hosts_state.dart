@@ -217,11 +217,13 @@ class HostsController extends Notifier<HostsState> {
     );
   }
 
-  Future<SshSecrets> loadSecrets(String id) async {
+  /// Editors need a complete read before writing the loaded credentials back.
+  Future<SshSecrets> loadSecrets(String id, {bool throwOnReadError = false}) async {
     Future<String?> get(String key) async {
       try {
         return await _secrets.read(key);
       } catch (_) {
+        if (throwOnReadError) rethrow;
         return null;
       }
     }

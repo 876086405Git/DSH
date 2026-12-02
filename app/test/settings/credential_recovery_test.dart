@@ -102,6 +102,13 @@ class _UnreadableSecrets implements SecretStore {
   }
 }
 
+class _UnwritableSecrets extends _UnreadableSecrets {
+  _UnwritableSecrets([super.code]);
+
+  @override
+  Future<String?> read(String key) async => null;
+}
+
 class _MemoryLinks implements HostedLinkStore {
   _MemoryLinks(this.saved);
   List<HostedLink> saved;
@@ -318,7 +325,7 @@ void main() {
     }
 
     testWidgets('SSH host: offers the way out and keeps the form', (tester) async {
-      final secrets = _UnreadableSecrets('secrets_key_missing');
+      final secrets = _UnwritableSecrets('secrets_key_missing');
       await saveHost(tester, 'ohos', secrets);
       expect(find.text(_zh.harmonyCredentialsClearBody), findsOneWidget);
       await tester.tap(find.text(_zh.commonCancel).last);
@@ -329,9 +336,11 @@ void main() {
     });
 
     testWidgets('SSH host on Android: only that it didn\'t save', (tester) async {
-      await saveHost(tester, 'android', _UnreadableSecrets());
+      final secrets = _UnwritableSecrets();
+      await saveHost(tester, 'android', secrets);
       expect(find.text(_zh.commonSaveFailed), findsOneWidget);
       expect(find.text(_zh.harmonyCredentialsClearBody), findsNothing);
+      expect(secrets.writes, 1);
     });
 
     for (final code in const ['secrets_unreadable', 'secrets_key_missing', 'secrets_key_unusable']) {
