@@ -234,6 +234,7 @@ class StreamingAsrModelStore {
     var offset = await part.exists() ? await part.length() : 0;
     if (offset > file.bytes) offset = 0;
     if (offset == file.bytes) return;
+    _checkCancelled();
     final client = _client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
     try {
       final request = await client.getUrl(url);
