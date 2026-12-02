@@ -37,18 +37,18 @@ internal class PhoneInterpreter(
             if (legacy) throw error
             return finish(PlanOutcome.STOPPED, 1, reason = failureMessage(error))
         }
-        val goneSelectors = prepared.flatMap { item ->
+        val observedSelectors = prepared.flatMap { item ->
             when (val bound = item.bound) {
                 is Bound.Value -> listOfNotNull(bound.value.expect, (bound.value.action as? PlanAction.Wait)?.until)
-                    .flatMap { it.goneSelectors() }
+                    .flatMap { it.goneSelectors() } + listOfNotNull((bound.value.expect as? PlanCondition.Exists)?.selector)
                 is Bound.Failed -> emptyList()
             }
         }.distinct()
         // Remember only selectors this invocation may test, not old screens or action targets.
-        // Native-only samples cannot erase an earlier OCR origin before a later Gone step.
+        // Native-only samples cannot prove absence after an earlier OCR observation.
         val knownOcrSelectors = mutableSetOf<PlanSelector>()
         fun rememberOcr(current: RuntimeFrame?) {
-            if (current != null) for (selector in goneSelectors) {
+            if (current != null) for (selector in observedSelectors) {
                 if (selector !in knownOcrSelectors && RuntimeConditions.usesOcr(selector, current)) knownOcrSelectors += selector
             }
         }
@@ -167,12 +167,27 @@ internal class PhoneInterpreter(
                 val dispatchFrame = frame.takeIf { frameCurrent }
                 val selectorFrames = listOfNotNull(previousFrame, dispatchFrame)
                 var before = dispatchFrame.takeUnless { needsDispatchBaseline }
+                val dispatchExpectation = (step.expect as? PlanCondition.Exists).takeIf {
+                    action is PlanAction.Tap || action is PlanAction.Scroll || action is PlanAction.Type && !action.submit
+                }
+                var expectMetAtDispatch: Boolean? = null
                 val wait = RuntimeWait(remainingMs, step.timeoutMs,
                     condition?.let { expected -> { current: RuntimeFrame ->
                         rememberOcr(current)
                         RuntimeConditions.check(expected, current, before, selectorFrames, knownOcrSelectors)
                     } },
-                    onBeforeDispatch = if (needsDispatchBaseline) { fresh -> before = fresh; rememberOcr(fresh) } else null)
+                    onBeforeDispatch = if (needsDispatchBaseline) { fresh -> before = fresh; rememberOcr(fresh) } else null,
+                    onDispatchObservation = dispatchExpectation?.let { expected -> { fresh: RuntimeFrame? ->
+                        rememberOcr(fresh)
+                        expectMetAtDispatch = fresh?.let { current ->
+                            when {
+                                RuntimeConditions.check(expected, current, before, selectorFrames, knownOcrSelectors) == ConditionCheck.Met -> true
+                                RuntimeConditions.check(PlanCondition.Gone(expected.selector), current, before,
+                                    selectorFrames, knownOcrSelectors) == ConditionCheck.Met -> false
+                                else -> null
+                            }
+                        }
+                    } })
                 val resolveMs = item.bindMs + host.nowMs() - started
                 check()?.let {
                     record(resolveMs)
@@ -224,7 +239,7 @@ internal class PhoneInterpreter(
                 // every required check. Failed, skipped and unacknowledged steps keep none.
                 results[results.lastIndex] = results.last().copy(
                     packageAfter = frame.takeIf { frameCurrent }?.snapshot?.packageName,
-                    satisfiedExpect = step.expect, satisfiedUntil = (action as? PlanAction.Wait)?.until)
+                    satisfiedExpect = step.expect, satisfiedUntil = (action as? PlanAction.Wait)?.until, expectMetAtDispatch = expectMetAtDispatch)
                 checkpoint()
             } catch (error: InterruptedException) {
                 if (legacy) throw error

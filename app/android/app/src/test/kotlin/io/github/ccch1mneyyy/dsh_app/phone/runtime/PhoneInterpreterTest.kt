@@ -3,6 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.runtime
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
 import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.FormattedScreen
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenFormat
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenInput
@@ -43,6 +44,7 @@ class PhoneInterpreterTest {
         var haltAtCheck: Int? = null
         var observeFailure: RuntimeStop? = null
         var dispatchFailure: RuntimeStop? = null
+        var dispatchObservation: (() -> RuntimeFrame?)? = null
         var collection: String? = null
         var observeTreeNodes: Long? = null
         var observeWaitEvents: Long? = 0
@@ -77,6 +79,7 @@ class PhoneInterpreterTest {
             now += 3
             if (actions.size == interruptDispatchAt) interrupt()
             if (actions.size == platformFailureAt) throw IllegalStateException("disconnected")
+            dispatchObservation?.let { wait.onDispatchObservation?.invoke(it()) }
             dispatchFailure?.let { return RuntimeDispatch(it.outcome, current, it.message) }
             wait.onBeforeDispatch?.invoke(current)
             if (nextFrames.isNotEmpty()) current = nextFrames.removeFirst()
@@ -105,6 +108,83 @@ class PhoneInterpreterTest {
     }
     private fun execute(host: Host, vararg steps: PlanStep, budget: Long = 1_000, legacy: Boolean = false) =
         PhoneInterpreter(host).run(PhonePlan(steps.toList()), { budget - host.now }, legacy)
+
+
+    @Test fun dispatchExpectationUsesTheActionCaptureWithoutAnotherReadOrWait() {
+        val expected = PlanCondition.Exists(PlanSelector.Literal(text = "marker"))
+        var publicResult: Map<String, Any?>? = null
+        for (alreadyThere in listOf(true, false)) {
+            val actual = frame("actual", nodes = if (alreadyThere)
+                listOf(button("next"), button("marker", 100)) else listOf(button("next")))
+            val host = Host(frame()).apply {
+                dispatchObservation = { actual }
+                nextFrames += frame("after", nodes = listOf(button("next"), button("marker", 100)))
+            }
+            val result = execute(host, tap(expect = expected))
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(alreadyThere, result.steps.single().expectMetAtDispatch)
+            assertEquals(expected, result.steps.single().satisfiedExpect)
+            assertEquals(1, host.observes)
+            assertEquals(1, host.actions.size)
+            assertEquals(1, host.awaits)
+            assertEquals(3L, result.steps.single().actMs)
+            assertEquals(5L, result.steps.single().waitMs)
+            publicResult?.let { assertEquals(it, result.toJson()) }
+            publicResult = result.toJson()
+        }
+    }
+
+    @Test fun incompleteOrMissingDispatchEvidenceIsUnknownButCapturedPresenceIsUsable() {
+        val expected = PlanCondition.Exists(PlanSelector.Literal(text = "marker"))
+        val old = frame(nodes = listOf(button("next"), button("marker", 100)))
+        val limited = frame().let { it.copy(formatted = FormattedScreen(it.formatted.text,
+            it.formatted.elements, it.formatted.textNodes, it.formatted.poorTree,
+            it.formatted.keys, hidden = 1)) }
+        val presentPartial = frame(complete = false, nodes = listOf(button("next"), button("marker", 100)))
+        for ((observed, fact) in listOf(null to null, frame(complete = false) to null,
+            limited to null, presentPartial to true)) {
+            val host = Host(old).apply { dispatchObservation = { observed } }
+            val result = execute(host, tap(expect = expected))
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(fact, result.steps.single().expectMetAtDispatch)
+            assertEquals(1, host.observes)
+            assertEquals(1, host.actions.size)
+            assertEquals(1, host.awaits)
+        }
+    }
+
+    @Test fun failedDispatchOrPostconditionDoesNotPublishAnEarlierPositiveCandidate() {
+        val expected = PlanCondition.Exists(PlanSelector.Literal(text = "marker"))
+        val actual = frame(nodes = listOf(button("next"), button("marker", 100)))
+        val refused = Host(actual).apply { dispatchFailure = RuntimeStop(PlanOutcome.DENIED) }
+        val missing = Host(frame())
+        val noReceipt = Host(actual).apply { dispatchFrameNullAt = 1 }
+        for ((host, outcome) in listOf(refused to PlanOutcome.DENIED,
+            missing to PlanOutcome.EXPECT_FAILED, noReceipt to PlanOutcome.EXPECT_FAILED)) {
+            host.dispatchObservation = { actual }
+            val result = execute(host, tap(expect = expected))
+            assertEquals(outcome, result.outcome)
+            assertNull(result.steps.single().expectMetAtDispatch)
+            assertNull(result.steps.single().satisfiedExpect)
+        }
+    }
+
+    @Test fun dispatchExpectationStaysUnknownForNonActionAndCompositeExpectations() {
+        val expected = PlanCondition.Exists(PlanSelector.Literal(text = "next"))
+        val current = frame()
+        for (step in listOf(PlanStep(PlanAction.Read, expected),
+            PlanStep(PlanAction.Wait(expected), expected),
+            PlanStep(PlanAction.Key(PhoneAction.GlobalKey.BACK), expected),
+            PlanStep(PlanAction.Open(OpenTarget.App("example.app")), expected),
+            PlanStep(PlanAction.Collect(PlanSelector.Literal(text = "next")), expected),
+            PlanStep(PlanAction.Type("value", PlanSelector.Literal(text = "next"), submit = true), expected),
+            tap(expect = PlanCondition.AnyOf(listOf(expected, PlanCondition.App("other.app")))))) {
+            val host = Host(current).apply { dispatchObservation = { current } }
+            val result = execute(host, step)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertNull(result.steps.single().expectMetAtDispatch)
+        }
+    }
 
     @Test fun allStepsSucceedAndReuseThePreviousPostActionCapture() {
         val host = Host(frame())

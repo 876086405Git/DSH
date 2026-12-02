@@ -105,6 +105,12 @@ object Proto {
     const val AFTER_LOCAL_VISUAL = "afterLocalVisual"
     /** Opt-in: the App runs the shared waiter instead of the peer's fixed post-action sleep. */
     const val RUNTIME_WAIT = "runtimeWait"
+    /** Ordinary element actions only: reuse their existing native tree for a passive diagnostic. */
+    const val CAPTURE_DISPATCH_OBSERVATION = "captureDispatchObservation"
+    const val DISPATCH_OBSERVATION = "dispatchObservation"
+    const val DISPATCH_OBSERVATION_VERSION = "dispatchObservationVersion"
+    const val DISPATCH_HAS_SECRETS = "dispatchHasSecrets"
+    const val DISPATCH_READ_PACKAGES = "dispatchReadPackages"
     const val AFTER_VISUAL = "afterVisual"
     const val VISUAL_CHANGE = "visualChange"
     const val COORDINATE_SCOPE_VERSION = "coordinateScopeVersion"

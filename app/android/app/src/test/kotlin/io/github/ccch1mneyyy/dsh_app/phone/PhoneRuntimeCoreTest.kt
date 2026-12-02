@@ -70,6 +70,8 @@ class PhoneRuntimeCoreTest {
             var resolvedTarget: (TargetInfo) -> TargetInfo = { it }
             var actionOk = true
             var actionReceipt: ActionResult? = null
+            var dispatchCapture: (() -> RuntimeFrame?)? = null
+            var reportDispatchObservation = true
             var localOcr: LocalOcrVisual.Output? = null
             var nativeVisualScope: VisualScope? = null
             var digestActionScreens = false
@@ -147,6 +149,9 @@ class PhoneRuntimeCoreTest {
             }
             override fun perform(action: PhoneAction): ActionResult {
                 val previous = latest
+                // Model the native action's existing capture independently of the diagnostic consumer.
+                val observed = dispatchCapture?.invoke()
+                if (reportDispatchObservation) waiting.current()?.request?.onDispatchObservation?.invoke(observed)
                 waiting.current()?.request?.onBeforeDispatch?.let { it(runtimeBaseline()) }
                 actions += action
                 time.addAndGet(5)
@@ -234,6 +239,93 @@ class PhoneRuntimeCoreTest {
 
     private fun tap(text: String, vararg extra: Pair<String, Any?>) = mapOf("do" to "tap", "on" to mapOf("text" to text)) + extra
     private fun steps(result: Map<*, *>) = (result["steps"] as List<*>).map { it as Map<*, *> }
+
+
+    @Test fun dispatchExpectationDistinguishesBothWorldsWithTheSameCoreWorkAndPublicResult() {
+        for (screen in PhoneScreen.entries) {
+            var publicText: String? = null
+            var publicResult: Map<String, Any?>? = null
+            for ((alreadyThere, report) in listOf(true to true, false to true, true to false)) Fixture().use { f ->
+                val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+                f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to (screen == PhoneScreen.BACKGROUND)))
+                driver.reportDispatchObservation = report
+                driver.dispatchCapture = {
+                    driver.nodes = if (alreadyThere) listOf(button("继续"), button("marker", 80)) else listOf(button("继续"))
+                    driver.runtimeBaseline()
+                }
+                f.afterAction = { driver.nodes = listOf(button("继续"), button("marker", 80)) }
+                val started = f.time.get()
+                val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(),
+                    "steps" to listOf(tap("继续", "expect" to mapOf("exists" to mapOf("text" to "marker"))))))
+                val result = checkNotNull(output.nativePlanResult)
+                assertEquals(PlanOutcome.DONE, result.outcome)
+                assertEquals(if (report) alreadyThere else null, result.steps.single().expectMetAtDispatch)
+                assertEquals(4, driver.reads)
+                assertEquals(1, f.actions.size)
+                assertEquals(9L, result.steps.single().actMs)
+                assertEquals(7L, result.steps.single().waitMs)
+                assertEquals(18L, f.time.get() - started)
+                publicText?.let { assertEquals(it, output.text) }
+                publicResult?.let { assertEquals(it, result.toJson()) }
+                publicText = output.text
+                publicResult = result.toJson()
+                val wire = Json.write(McpServer.toolResult(output))
+                assertFalse(wire.contains("expectMetAtDispatch"))
+                assertFalse(wire.contains("expect_met_at_dispatch"))
+            }
+        }
+    }
+
+    @Test fun dispatchAbsenceDoesNotForgetAnEarlierNumberedOrReadOnlyOcrOrigin() {
+        fun ocr(readOnly: Boolean) = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(
+            if (readOnly) LocalOcrResult.Line("marker", 1, 1, 2, 2)
+            else LocalOcrResult.Line("marker", 20, 40, 100, 60))),
+            400, 800, VisualBounds(0, 0, 400, 800), ImageGeometry(0, 0, .5f, .5f, 200, 400))
+        for (screen in PhoneScreen.entries) for (readOnly in listOf(false, true)) Fixture().use { f ->
+            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+            driver.localOcr = ocr(readOnly)
+            f.afterRuntimeFrame = { driver.localOcr = null }
+            driver.dispatchCapture = { driver.runtimeBaseline() }
+            f.afterAction = { driver.nodes = listOf(button("继续"), button("marker", 80)) }
+            val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(), "steps" to listOf(
+                mapOf("do" to "read"), mapOf("do" to "read"),
+                tap("继续", "expect" to mapOf("exists" to mapOf("text" to "marker"))))))
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals("$screen readOnly=$readOnly", PlanOutcome.DONE, result.outcome)
+            assertTrue(result.steps.all { it.expectMetAtDispatch == null })
+            assertNotNull(result.steps.last().satisfiedExpect)
+            assertEquals(4, driver.reads)
+            assertEquals(1, f.actions.size)
+        }
+    }
+
+    @Test fun aRefusedDispatchOnlySourceClearsTheDiagnosticWithoutChangingTheActionResult() {
+        for (screen in PhoneScreen.entries) {
+            var publicResult: Map<String, Any?>? = null
+            for (deny in listOf(false, true)) Fixture().use { f ->
+                val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+                driver.dispatchCapture = {
+                    driver.nodes = listOf(button("继续"), button("marker", 80))
+                    driver.additionalReadPackages = setOf("dispatch.only")
+                    driver.runtimeBaseline()
+                }
+                f.afterAction = {
+                    driver.additionalReadPackages = emptySet()
+                    if (deny) f.policies = f.policies.copy(denyPackages = listOf("dispatch.only"))
+                }
+                val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(),
+                    "steps" to listOf(tap("继续", "expect" to mapOf("exists" to mapOf("text" to "marker"))))))
+                val result = checkNotNull(output.nativePlanResult)
+                assertEquals(PlanOutcome.DONE, result.outcome)
+                assertEquals(if (deny) null else true, result.steps.single().expectMetAtDispatch)
+                assertNotNull(result.steps.single().satisfiedExpect)
+                assertEquals(3, driver.reads)
+                assertEquals(1, f.actions.size)
+                publicResult?.let { assertEquals(it, result.toJson()) }
+                publicResult = result.toJson()
+            }
+        }
+    }
 
     @Test fun goneKeepsNumberedAndReadOnlyOcrOriginsThroughRealCoreReadsOnBothScreens() {
         fun ocr(text: String, readOnly: Boolean = false) = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(
@@ -1868,13 +1960,15 @@ class PhoneRuntimeCoreTest {
 
     @Test fun retirementDuringSecondActionReturnsItsCheckpointWithoutOldScreenContent() {
         Fixture().use { f ->
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
             val entered = CountDownLatch(1)
             val release = CountDownLatch(1)
             val pool = Executors.newSingleThreadExecutor()
             try {
                 f.afterAction = { if (f.actions.size == 2) { entered.countDown(); release.await() } }
                 val pending = pool.submit<ToolOutput> { f.core.call(PhoneToolCatalog.RUN,
-                    mapOf("steps" to listOf(tap("继续"), tap("继续"), tap("继续")))) }
+                    mapOf("steps" to listOf(tap("继续", "expect" to mapOf("exists" to mapOf("text" to "继续"))),
+                        tap("继续"), tap("继续")))) }
                 assertTrue(entered.await(5, TimeUnit.SECONDS))
                 f.tasks.stop("user stopped")
                 f.worker.interruptCurrent(f.tasks)
@@ -1889,6 +1983,7 @@ class PhoneRuntimeCoreTest {
                 assertNull(steps(result).last()["act_ms"])
                 assertNull(result["screen"])
                 assertTrue(steps(result).all { it["resolved"] == null && it["output"] == null })
+                assertTrue(out.nativePlanResult!!.steps.all { it.expectMetAtDispatch == null })
                 assertEquals(2, f.actions.size)
                 val model = Json.parseStrict(out.text) as Map<*, *>
                 assertFalse(model.containsKey("steps"))

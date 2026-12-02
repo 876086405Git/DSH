@@ -609,10 +609,17 @@ class BackgroundDisplay internal constructor(
         // l10n:keep agent screen protocol
         if (allowed()) runtimeBeforeDispatch(checkNotNull(request.getString(Proto.OP)))?.let { return it }
         requestRuntimeWait(request)
+        val passive = runtimeWaits.current()?.request?.takeIf { collecting.get() != true }
+        val captureDispatch = passive?.onDispatchObservation != null && BackgroundDispatchObservation.requested(
+            request.getString(Proto.OP), true, request.containsKey(Proto.ELEMENT), request.getBoolean(Proto.SUBMIT))
+        if (captureDispatch) request.putBoolean(Proto.CAPTURE_DISPATCH_OBSERVATION, true)
         val response = try {
             dispatch(allowed) { OwnerScopeProtocol.execute(channel(), ownerToken, request, it) }
         } catch (error: Exception) { clearSnapshot(); throw error }
             ?: return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
+        BackgroundDispatchObservation.accept(passive, target, response.get(Proto.OK).takeIf { captureDispatch },
+            attachment = { response.getBundle(Proto.DISPATCH_OBSERVATION) },
+            value = { before, key -> before.get(key) }, frame = ::privateRuntimeFrame)
         return toResult(response, target, "已在后台屏执行", textAction = action is PhoneAction.Type, after = after)
     }
 

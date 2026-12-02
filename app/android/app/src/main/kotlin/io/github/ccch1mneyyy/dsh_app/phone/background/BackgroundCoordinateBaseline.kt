@@ -29,10 +29,26 @@ internal object BackgroundCoordinateBaseline {
      * but its facts were captured before injection; this is comparison evidence, not admission. */
     fun <T> accept(wait: RuntimeWait?, expected: PhoneAppIdentity, attachment: () -> T?,
                    value: (T, String) -> Any?, frame: (T) -> RuntimeFrame) {
-        val accept = wait?.onBeforeDispatch ?: return
+        val active = wait?.onBeforeDispatch
+        val passive = wait?.onDispatchObservation
+        if (active == null && passive == null) return
+        var captured: T? = null
         val before = try {
-            attachment()?.takeIf { captured -> valid(expected) { key -> value(captured, key) } }?.let(frame)
+            attachment()?.takeIf { payload -> valid(expected) { key -> value(payload, key) } }
+                ?.also { captured = it }?.let(frame)
         } catch (error: InterruptedException) { throw error } catch (_: Exception) { null }
-        accept(before)
+        active?.invoke(before)
+        if (passive != null) {
+            val observation = try {
+                val payload = captured
+                if (before == null || payload == null) null else
+                    BackgroundDispatchObservation.readPackages(expected.packageName, value(payload, Proto.DISPATCH_READ_PACKAGES))
+                        ?.let { sources ->
+                            if (sources == before.snapshot.readPackages) before
+                            else before.copy(snapshot = before.snapshot.copy(readPackages = sources))
+                        }
+            } catch (error: InterruptedException) { throw error } catch (_: Exception) { null }
+            passive(observation)
+        }
     }
 }

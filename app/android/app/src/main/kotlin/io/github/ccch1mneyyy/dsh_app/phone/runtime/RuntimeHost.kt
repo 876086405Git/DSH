@@ -37,6 +37,8 @@ data class RuntimeWait(
     val onLocalAction: ((RuntimeFrame) -> Boolean)? = null,
     /** Earlier captures may stay inside this call; render the returned capture without a screen delta. */
     val fullResultScreen: Boolean = false,
+    /** Consume an existing action capture only; never request a read or change admission. */
+    val onDispatchObservation: ((RuntimeFrame?) -> Unit)? = null,
     /** Only this auxiliary tap must revalidate the dismissal rules on its normal fresh capture. */
     val localDismissAction: Boolean = false,
 ) {

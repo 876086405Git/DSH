@@ -1069,7 +1069,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             refuseHalted { allowed() && actionSourcesAllowed(sources) }?.let { return it }
             var navigation = if (!a.long) MarkorNavigation.before(service, r.cap, r.found.ref)
                 ?.takeIf { typedCurrent(r.cap) } else null
-            val dispatchObservation = beforeRuntimeDispatch(r.cap)
+            val dispatchObservation = beforeRuntimeDispatch(r.cap, observeDispatch = true)
             val before = clock.count
             val admission = MainTapAdmission(
                 localDismiss = runtimeWaits.current()?.request?.localDismissAction == true,
@@ -1113,7 +1113,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             // l10n:keep agent screen result
             if (a.text.length > 2_000) return ActionResult(false, "一次最多输入 2000 字。")
             refuseHalted(allowed)?.let { return it }
-            val dispatchObservation = beforeRuntimeDispatch(r.cap)
+            val dispatchObservation = beforeRuntimeDispatch(r.cap, observeDispatch = !a.submit && r.node.isFocused)
             val before = clock.count
             if (!actuator.setText(r.node, a.text) { !cancelled(gen) && allowed() }) {
                 // l10n:keep agent screen result
@@ -1193,7 +1193,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                 val sources = cap.windows.mapNotNull { it.packageName }.toSet()
                 refuseHalted { allowed() && actionSourcesAllowed(sources) }?.let { return it }
                 val screen = cap.screen
-                beforeRuntimeDispatch(cap, current)
+                beforeRuntimeDispatch(cap, current, observeDispatch = true)
                 val before = clock.count
                 val out = actuator.scroll(null, 0, a.direction == PhoneAction.Direction.LEFT || a.direction == PhoneAction.Direction.RIGHT,
                     Box(screen.left, screen.top + screen.height / 5, screen.right, screen.bottom - screen.height / 6), screen, a.direction) {
@@ -1215,7 +1215,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             // Without a matching node action, scroll uses a screen gesture within these bounds.
             val sources = r.cap.windows.mapNotNull { it.packageName }.toSet()
             refuseHalted { allowed() && actionSourcesAllowed(sources) }?.let { return it }
-            val dispatchObservation = beforeRuntimeDispatch(r.cap)
+            val dispatchObservation = beforeRuntimeDispatch(r.cap, observeDispatch = true)
             val before = clock.count
             val out = actuator.scroll(r.node, r.el.scroll, r.el.horizontal, r.el.bounds, r.cap.screen, a.direction) {
                 !cancelled(gen) && allowed() && actionSourcesAllowed(sources)
@@ -1309,7 +1309,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                     toSnapshot(refreshed).copy(secure = refreshed.hidden || shot?.secure == true))
             }
             beforeImage = currentImage
-            dispatchObservation = beforeRuntimeDispatch(cap, current)
+            dispatchObservation = beforeRuntimeDispatch(cap, current, observeDispatch = true)
         } finally { cap.recycle() }
         if (cancelled(gen)) throw InterruptedException()
         // A dispatched gesture consumes the coordinates even if its callback or verification fails.
@@ -1529,8 +1529,16 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         } finally { scope?.recordEvents(clock.count - waitStartedAtEvent) }
     }
 
-    private fun beforeRuntimeDispatch(cap: Capture, observed: ScreenObservation = observation(cap)): ScreenObservation {
-        runtimeWaits.current()?.request?.onBeforeDispatch?.let { it(runtimeCapture(cap, observed)) }
+    private fun beforeRuntimeDispatch(cap: Capture, observed: ScreenObservation = observation(cap),
+                                      observeDispatch: Boolean = false): ScreenObservation {
+        val wait = runtimeWaits.current()?.request
+        val baseline = wait?.onBeforeDispatch
+        val passive = if (observeDispatch) wait?.onDispatchObservation else null
+        if (baseline != null || passive != null) {
+            val frame = runtimeCapture(cap, observed)
+            baseline?.invoke(frame)
+            passive?.invoke(frame)
+        }
         return observed
     }
 
