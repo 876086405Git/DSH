@@ -328,6 +328,16 @@ class ToolView {
 
   bool get hasImages => images.isNotEmpty || imagePath != null;
 
+  /// Explicit image reads (`read_image`, or `read` that returned an image block)
+  /// preview directly beneath the standalone row without opening raw details.
+  /// High-frequency capture tools stay collapsed on standalone rows and surface
+  /// through group / turn thumbnail strips instead.
+  bool get hasInlineImagePreview =>
+      hasImages &&
+      media == null &&
+      pluginView is! DshUiParsed &&
+      (name == 'read_image' || (name == 'read' && images.isNotEmpty));
+
   /// 结果文本(原样,含 ANSI)。
   String get resultText => item.resultText;
 

@@ -1528,15 +1528,16 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
   }
 
   Widget _rowWidget(ChatRow row) {
-    final (seq, messageKey) = switch (row) {
-      AssistantRow(:final item) => (item.seq, item.rowKey),
-      ToolCallRow(:final item) => (item.seq, null),
-      ToolGroupRow(:final tools) => (tools.first.seq, null),
-      _ => (null, null),
+    final (seq, messageKey, directTurn) = switch (row) {
+      AssistantRow(:final item) => (item.seq, item.rowKey, null),
+      ToolCallRow(:final item) => (item.seq, null, null),
+      ToolGroupRow(:final tools) => (tools.first.seq, null, null),
+      TurnProcessRow(:final trace) => (null, null, trace.turn),
+      _ => (null, null, null),
     };
     // The stable message key carries its turn even in a partial history page.
     final match = messageKey == null ? null : RegExp(r'^m([0-9]+)[.]').firstMatch(messageKey);
-    int? turn = match == null ? null : int.tryParse(match.group(1)!);
+    int? turn = directTurn ?? (match == null ? null : int.tryParse(match.group(1)!));
     if (turn == null && seq != null) {
       for (final trace in ref.read(chatProvider(widget.sessionId)).turns.reversed) {
         if (seq > trace.startSeq && (trace.endSeq == null || seq < trace.endSeq!)) {
