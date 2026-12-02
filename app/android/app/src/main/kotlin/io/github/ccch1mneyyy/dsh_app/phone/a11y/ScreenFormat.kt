@@ -4,7 +4,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.SensitiveWords
 
 // The compact screen text the model reads:
 //
-//   屏幕 s7 · 高德地图 · 竖屏 · 键盘收起 · 共 12 项
+//   屏幕 s7·高德地图·竖屏·键盘收起·共 12 项
 //   顶部
 //     [1] 按钮 返回
 //     [2] 输入框 "瑞幸咖啡" 已聚焦
@@ -190,7 +190,7 @@ object ScreenFormat {
         // l10n:keep model screen format
         val app = clean(input.appLabel) ?: input.packageName ?: "未知应用"
         // l10n:keep model screen format
-        header.append("屏幕 ${input.screenId} · $app · $orientation · $keyboard · 共 $count 项")
+        header.append("屏幕 ${input.screenId}·$app·$orientation·$keyboard·共 $count 项")
         for (note in notes) header.append('\n').append(note)
         // l10n:keep model screen format
         if (count == 0) header.append('\n').append("（没有可读的元素）")
