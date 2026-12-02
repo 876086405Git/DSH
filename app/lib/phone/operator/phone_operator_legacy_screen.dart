@@ -211,10 +211,10 @@ class _OcrAppendix {
 }
 
 class _Frame extends PhoneOperatorScreen {
-  _Frame(super.text, this.id, this.elements, this.partial, this.structure, this.fromRead, this.ocr);
+  _Frame(super.text, this.id, this.elements, this.partial, this.structure, this.fromRead, this.ocr, this.quotedLabels);
   final String id, structure;
   final List<_Element> elements;
-  final bool partial, fromRead;
+  final bool partial, fromRead, quotedLabels;
   final _OcrAppendix? ocr;
 
   static _Frame? parse(String text, {bool fromRead = false}) {
@@ -286,7 +286,7 @@ class _Frame extends PhoneOperatorScreen {
               line == '（控件树扫描未完整结束；未读取的节点数量未知）',
         );
     final frameText = rawBackground ?? body.join('\n') + (ocr != null && text.endsWith('\n') ? '\n' : '');
-    return _Frame(frameText, id, rows, partial, identity.join('\n'), fromRead, ocr);
+    return _Frame(frameText, id, rows, partial, identity.join('\n'), fromRead, ocr, header[4] != null);
   }
 }
 
@@ -367,7 +367,27 @@ bool _canCheck(Map<String, Object?> condition) {
   }
 }
 
-bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before) {
+// Only the marked main producer gives exact native labels in reading order.
+// LocalOcrVisual appends numbered targets after them; V lines have no ordinal.
+bool _nativeGoneIndex(Map<String, Object?> selector, _Frame frame, _Frame before) {
+  final index = selector['index'];
+  final ocr = before.ocr;
+  return index is int &&
+      index >= 0 &&
+      before.id.startsWith('s') &&
+      frame.id.startsWith('s') &&
+      before.quotedLabels &&
+      frame.quotedLabels &&
+      !before.partial &&
+      !frame.partial &&
+      ocr != null &&
+      ocr.numbered &&
+      !ocr.truncated &&
+      !ocr.readOnlyLabels.contains(selector['text']) &&
+      index < before.elements.where((element) => element.label == selector['text']).length;
+}
+
+bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before, {bool allowIndexedNativeGone = false}) {
   final entry = condition.entries.single;
   switch (entry.key) {
     case 'changed':
@@ -380,7 +400,8 @@ bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before) {
       if (entry.key == 'gone' &&
           selector['role'] == null &&
           text is String &&
-          (before.ocr?.mentions(text) == true ||
+          (before.ocr?.mentions(text) == true &&
+                  !(allowIndexedNativeGone && _nativeGoneIndex(selector, frame, before)) ||
               before.ocr?.couldBeClipped(text) == true ||
               frame.ocr?.couldBeClipped(text) == true)) {
         throw _unsupported;
@@ -400,7 +421,9 @@ bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before) {
       _StepStop? undecided;
       for (final child in entry.value as List) {
         try {
-          if (_matches(child as Map<String, Object?>, frame, before) == any) return any;
+          if (_matches(child as Map<String, Object?>, frame, before) == any) {
+            return any;
+          }
         } on _StepStop catch (error) {
           undecided = error;
         }
@@ -414,9 +437,14 @@ bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before) {
 
 // Called only for a satisfied condition. A clock change or a marker that already
 // existed cannot establish the outcome of a submit or a native-marked sensitive tap.
-bool _newExpectedState(Map<String, Object?> condition, _Frame after, _Frame before) {
+bool _newExpectedState(
+  Map<String, Object?> condition,
+  _Frame after,
+  _Frame before, {
+  bool allowIndexedNativeGone = false,
+}) {
   try {
-    if (_matches(condition, before, before)) return false;
+    if (_matches(condition, before, before, allowIndexedNativeGone: allowIndexedNativeGone)) return false;
   } on _StepStop {
     return false;
   }
@@ -425,7 +453,9 @@ bool _newExpectedState(Map<String, Object?> condition, _Frame after, _Frame befo
   if (entry.key == 'all' || entry.key == 'any') {
     for (final child in (entry.value as List).cast<Map<String, Object?>>()) {
       try {
-        if (_matches(child, after, before) && _newExpectedState(child, after, before)) return true;
+        if (_matches(child, after, before) && _newExpectedState(child, after, before)) {
+          return true;
+        }
       } on _StepStop {
         // An unsupported alternative is not evidence for this write.
       }

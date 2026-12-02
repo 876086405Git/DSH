@@ -166,6 +166,61 @@ void main() {
     expect(responseMap['text'], contains('tap'));
   });
 
+  test('an unsupported public effect keeps the native action in continuation history', () async {
+    final actions = <String>[];
+    final command = {
+      'do': 'tap',
+      'on': {'text': 'Send'},
+      'expect': {
+        'exists': {'view_id': 'sample:id/completed'},
+      },
+    };
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'operatorStep') return true;
+      final step = (call.arguments['arguments']['steps'] as List).single as Map;
+      actions.add(step['do'] as String);
+      return {
+        'text': '完成 1 步',
+        'isError': false,
+        'postScreenConfirmed': true,
+        'targetSensitive': true,
+        'planResult': {
+          'outcome': 'done',
+          'stopped_at': null,
+          'candidates': [],
+          'screen': page('s2', 'Completed'),
+          'steps': [
+            {
+              'step': 1,
+              'do': 'tap',
+              'resolved': {'text': 'Send'},
+              'skipped': false,
+              'completed': true,
+            },
+          ],
+        },
+      };
+    });
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async => model,
+      clientFactory: () => MockClient((_) async => response('${jsonEncode(command)}\n{"do":"key","key":"home"}\n')),
+    )..attach();
+    final output = await push('operatorStart', {
+      ...start('unsupported-effect'),
+      'supportsRun': true,
+      'runResultVersion': 1,
+      'supportsTargetSensitivity': true,
+      'supportsContinuation': true,
+    }) as Map;
+    expect(actions, ['tap']);
+    expect(output['isError'], isFalse);
+    expect(output['continuationSteps'], ['tap']);
+    expect(output['text'], contains('acknowledged'));
+    expect(output['text'], contains('效果未核实，勿重试'));
+    expect(output['text'], isNot(startsWith('已完成：')));
+  });
+
   test('completed rounds reuse one client only within their operator invocation', () async {
     var clients = 0, closes = 0, posts = 0, reads = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {

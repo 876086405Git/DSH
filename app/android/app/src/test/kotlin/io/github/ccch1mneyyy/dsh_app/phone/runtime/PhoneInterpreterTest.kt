@@ -169,8 +169,37 @@ class PhoneInterpreterTest {
         }
     }
 
+    @Test fun directGoneDispatchEvidenceRequiresProvenPresenceOrAbsence() {
+        val expected = PlanCondition.Gone(PlanSelector.Literal(text = "Draft", index = 0))
+        val present = frame(nodes = listOf(button("next"), button("Draft", 100)))
+        val absent = frame()
+        val hidden = absent.copy(formatted = FormattedScreen(absent.formatted.text,
+            absent.formatted.elements, absent.formatted.textNodes, absent.formatted.poorTree,
+            absent.formatted.keys, hidden = 1))
+        var publicResult: Map<String, Any?>? = null
+        for ((observed, fact) in listOf(absent to true, present to false, null to null,
+            absent.copy(complete = false) to null, hidden to null, present.copy(complete = false) to false)) {
+            var dispatchCaptures = 0
+            val host = Host(present).apply {
+                dispatchObservation = { dispatchCaptures++; observed }
+                nextFrames += frame("after")
+            }
+            val result = execute(host, tap(expect = expected))
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(fact, result.steps.single().expectMetAtDispatch)
+            assertEquals(expected, result.steps.single().satisfiedExpect)
+            assertEquals(1, dispatchCaptures)
+            assertEquals(1, host.observes)
+            assertEquals(1, host.actions.size)
+            assertEquals(1, host.awaits)
+            publicResult?.let { assertEquals(it, result.toJson()) }
+            publicResult = result.toJson()
+        }
+    }
+
     @Test fun dispatchExpectationStaysUnknownForNonActionAndCompositeExpectations() {
         val expected = PlanCondition.Exists(PlanSelector.Literal(text = "next"))
+        val gone = PlanCondition.Gone(PlanSelector.Literal(text = "absent"))
         val current = frame()
         for (step in listOf(PlanStep(PlanAction.Read, expected),
             PlanStep(PlanAction.Wait(expected), expected),
@@ -178,7 +207,11 @@ class PhoneInterpreterTest {
             PlanStep(PlanAction.Open(OpenTarget.App("example.app")), expected),
             PlanStep(PlanAction.Collect(PlanSelector.Literal(text = "next")), expected),
             PlanStep(PlanAction.Type("value", PlanSelector.Literal(text = "next"), submit = true), expected),
-            tap(expect = PlanCondition.AnyOf(listOf(expected, PlanCondition.App("other.app")))))) {
+            tap(expect = PlanCondition.AnyOf(listOf(expected, PlanCondition.App("other.app")))),
+            PlanStep(PlanAction.Scroll(PhoneAction.Direction.DOWN), gone),
+            PlanStep(PlanAction.Type("value", PlanSelector.Literal(text = "next")), gone),
+            tap(expect = PlanCondition.AnyOf(listOf(gone, PlanCondition.App("other.app")))),
+            tap(expect = PlanCondition.AllOf(listOf(gone, expected))))) {
             val host = Host(current).apply { dispatchObservation = { current } }
             val result = execute(host, step)
             assertEquals(PlanOutcome.DONE, result.outcome)

@@ -50,7 +50,7 @@ data class PlanStepResult(
     internal val inputLabel: String? = null,
     /** Bound wait condition, published only after every check for that step succeeds. */
     internal val satisfiedUntil: PlanCondition? = null,
-    /** Direct Exists on the acknowledged action's own pre-dispatch capture; null means unknown. */
+    /** Direct Exists, or Gone on a tap, on the acknowledged dispatch's capture; null means unknown. */
     internal val expectMetAtDispatch: Boolean? = null,
     /** Auxiliary actions do not add user-plan steps or change their indices. */
     internal val localActions: List<LocalActionResult> = emptyList(),

@@ -298,6 +298,29 @@ void main() {
     }
   });
 
+  test('a legacy read does not use a native index to discard earlier visual presence', () async {
+    const header = '本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：';
+    final native = markedPage('s1', '[1] 按钮 Draft', 1);
+    final long = 'Draft label ' * 6 + 'end';
+    for (final (source, text) in [
+      ('$native\n$header\n[2] 文字区域 "Draft"', 'Draft'),
+      ('$native\n$header\n[2] 文字区域 "${long.substring(0, 59)}…"', long),
+    ]) {
+      final h = Harness([PhoneOperatorToolOutput(markedPage('s2', '[1] 文本 Completed', 1))]);
+      final observed = await h.run(
+        jsonEncode({
+          'do': 'read',
+          'expect': {
+            'gone': {'text': text, 'index': 0},
+          },
+        }),
+        source,
+      );
+      expect(observed.outcome, PhoneOperatorOutcome.unknown);
+      expect(h.calls.map((call) => call.$1), ['screen']);
+    }
+  });
+
   test('keeps an unqualified native label usable alongside read-only or distinct numbered OCR', () async {
     const native = '屏幕 s2·Demo·竖屏·键盘收起·共 1 项\n顶部\n  [1] 按钮 Native';
     const shown = '本机文字区域（截图像素 100×100）：V 编号不是 tap 的原生 id；坐标仅供 tap_xy，仍须原有确认。文字不证明完整、安全或可点击。';

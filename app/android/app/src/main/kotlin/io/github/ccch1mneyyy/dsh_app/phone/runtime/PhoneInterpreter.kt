@@ -167,8 +167,12 @@ internal class PhoneInterpreter(
                 val dispatchFrame = frame.takeIf { frameCurrent }
                 val selectorFrames = listOfNotNull(previousFrame, dispatchFrame)
                 var before = dispatchFrame.takeUnless { needsDispatchBaseline }
-                val dispatchExpectation = (step.expect as? PlanCondition.Exists).takeIf {
-                    action is PlanAction.Tap || action is PlanAction.Scroll || action is PlanAction.Type && !action.submit
+                val dispatchExpectation = when (val expected = step.expect) {
+                    is PlanCondition.Exists -> expected.takeIf {
+                        action is PlanAction.Tap || action is PlanAction.Scroll || action is PlanAction.Type && !action.submit
+                    }
+                    is PlanCondition.Gone -> expected.takeIf { action is PlanAction.Tap }
+                    else -> null
                 }
                 var expectMetAtDispatch: Boolean? = null
                 val wait = RuntimeWait(remainingMs, step.timeoutMs,
@@ -180,9 +184,14 @@ internal class PhoneInterpreter(
                     onDispatchObservation = dispatchExpectation?.let { expected -> { fresh: RuntimeFrame? ->
                         rememberOcr(fresh)
                         expectMetAtDispatch = fresh?.let { current ->
+                            val opposite = when (expected) {
+                                is PlanCondition.Exists -> PlanCondition.Gone(expected.selector)
+                                is PlanCondition.Gone -> PlanCondition.Exists(expected.selector)
+                                else -> null
+                            }
                             when {
                                 RuntimeConditions.check(expected, current, before, selectorFrames, knownOcrSelectors) == ConditionCheck.Met -> true
-                                RuntimeConditions.check(PlanCondition.Gone(expected.selector), current, before,
+                                opposite != null && RuntimeConditions.check(opposite, current, before,
                                     selectorFrames, knownOcrSelectors) == ConditionCheck.Met -> false
                                 else -> null
                             }

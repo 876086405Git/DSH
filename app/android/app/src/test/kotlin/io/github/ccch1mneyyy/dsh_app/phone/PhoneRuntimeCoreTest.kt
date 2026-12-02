@@ -344,6 +344,51 @@ class PhoneRuntimeCoreTest {
         }
     }
 
+    @Test fun goneDispatchFactDistinguishesApprovalExpiryWithoutChangingThePublicReceipt() {
+        var publicText: String? = null
+        var publicResult: Map<String, Any?>? = null
+        for ((expired, report) in listOf(false to true, true to true, true to false)) Fixture().use { f ->
+            assertEquals("done", f.run(mapOf("do" to "open", "app" to "sample.app"))["outcome"])
+            f.main.nodes = listOf(button("发送"), button("Draft", 100))
+            f.main.localOcr = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(
+                LocalOcrResult.Line("Draft", 20, 40, 100, 60))),
+                400, 800, VisualBounds(0, 0, 400, 800), ImageGeometry(0, 0, .5f, .5f, 200, 400))
+            assertFalse(f.core.call(PhoneToolCatalog.SCREEN, mapOf("image" to false)).isError)
+            val ordinaryAnswer = f.answer
+            f.answer = { request ->
+                if (expired) {
+                    f.main.nodes = listOf(button("发送"))
+                    f.main.localOcr = null
+                }
+                ordinaryAnswer(request)
+            }
+            f.main.reportDispatchObservation = report
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.afterAction = { f.main.nodes = listOf(button("Completed")); f.main.localOcr = null }
+            val readsBefore = f.main.reads
+            val actionsBefore = f.actions.size
+            val confirmationsBefore = f.prompts.size
+            val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to "main", "steps" to listOf(
+                tap("发送", "expect" to mapOf("gone" to mapOf("text" to "Draft", "index" to 0))))))
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(if (report) expired else null, result.steps.single().expectMetAtDispatch)
+            val bridge = PhoneOperatorBridge.output(output, PhoneToolCatalog.RUN)
+            assertEquals(if (report) expired else null, bridge["expectMetAtDispatch"])
+            assertEquals(report, bridge.containsKey("expectMetAtDispatch"))
+            assertEquals(1, f.actions.size - actionsBefore)
+            assertEquals(1, f.prompts.size - confirmationsBefore)
+            assertEquals(3, f.main.reads - readsBefore)
+            publicText?.let { assertEquals(it, output.text) }
+            publicResult?.let { assertEquals(it, result.toJson()) }
+            publicText = output.text
+            publicResult = result.toJson()
+            val wire = Json.write(McpServer.toolResult(output))
+            assertFalse(wire.contains("expectMetAtDispatch"))
+            assertFalse(wire.contains("expect_met_at_dispatch"))
+        }
+    }
+
     @Test fun dispatchAbsenceDoesNotForgetAnEarlierNumberedOrReadOnlyOcrOrigin() {
         fun ocr(readOnly: Boolean) = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(
             if (readOnly) LocalOcrResult.Line("marker", 1, 1, 2, 2)
