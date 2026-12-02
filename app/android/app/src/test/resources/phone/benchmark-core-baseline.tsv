@@ -2,8 +2,8 @@
 # Synthetic device; real PhoneCore, SafetyGate, ScreenFormat, ScreenDigest. UTF-16 output characters.
 # Delays are fixture inputs, not device measurements. No wall-clock timings.
 scenario	model_calls	screen_reads	wait_ms	output_chars	user_wait_ms	elapsed_ms	confirmations	capture_nodes	dispatches	handoffs	ocr_calls	events	wait_events	noise_events
-background-collect-one	2	1	0	295	0	405	0	8	0	0	0	0	0	0
-background-read	1	1	0	182	0	205	0	7	0	0	0	0	0	0
+background-collect-one	2	1	0	309	0	405	0	8	0	0	0	0	0	0
+background-read	1	1	0	196	0	205	0	7	0	0	0	0	0	0
 cold-start-popup	3	10	1730	599	0	2440	1	70	3	0	0	4	4	0
 collect-repeat-stop	2	5	1660	482	0	2125	0	40	2	0	0	2	2	0
 collect-until	2	5	860	662	0	1325	0	40	2	0	0	2	2	0
