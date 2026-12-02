@@ -41,7 +41,7 @@ class PhoneSkillReplaySelectionsTest {
         val workers = Executors.newFixedThreadPool(2)
         try {
             val calls = listOf("r1", "r2").map { run -> workers.submit<PhoneSkillReplaySelections.Claim> {
-                ready.countDown(); check(go.await(2, TimeUnit.SECONDS)); selections.claim(selected, caller(run))
+                ready.countDown(); go.await(); selections.claim(selected, caller(run))
             } }
             assertTrue(ready.await(2, TimeUnit.SECONDS)); go.countDown()
             val results = calls.map { it.get(2, TimeUnit.SECONDS) }
