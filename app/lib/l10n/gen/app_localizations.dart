@@ -52776,6 +52776,24 @@ abstract class L10n {
   /// **'预览'**
   String get wallpaperPreview;
 
+  /// No description provided for @wallpaperPreviewPaused.
+  ///
+  /// In zh, this message translates to:
+  /// **'预览 · 已暂停动态播放'**
+  String get wallpaperPreviewPaused;
+
+  /// No description provided for @wallpaperPreviewReducedMotion.
+  ///
+  /// In zh, this message translates to:
+  /// **'预览 · 减少动效仅显示首帧'**
+  String get wallpaperPreviewReducedMotion;
+
+  /// No description provided for @wallpaperPreviewLightweight.
+  ///
+  /// In zh, this message translates to:
+  /// **'预览 · 轻量模式仅显示首帧'**
+  String get wallpaperPreviewLightweight;
+
   /// No description provided for @wallpaperFooter.
   ///
   /// In zh, this message translates to:

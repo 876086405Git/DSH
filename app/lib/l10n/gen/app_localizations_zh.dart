@@ -28938,6 +28938,15 @@ class L10nZh extends L10n {
   String get wallpaperPreview => '预览';
 
   @override
+  String get wallpaperPreviewPaused => '预览 · 已暂停动态播放';
+
+  @override
+  String get wallpaperPreviewReducedMotion => '预览 · 减少动效仅显示首帧';
+
+  @override
+  String get wallpaperPreviewLightweight => '预览 · 轻量模式仅显示首帧';
+
+  @override
   String get wallpaperFooter => '用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。PNG、JPEG、WebP、GIF，15 MB 以内';
 
   @override

@@ -435,7 +435,20 @@ private final class LaunchClip: NSObject, FlutterTexture {
       return waitForSession()
     }
     player.play()
-    if !audio.isValid || over { player.pause(); finish() }
+    if over {
+      player.pause()
+      return
+    }
+    if !audio.isValid {
+      if loop {
+        revoked()
+      } else {
+        player.pause()
+        finish()
+      }
+      return
+    }
+    tick()
   }
 
   @objc private func tick() {

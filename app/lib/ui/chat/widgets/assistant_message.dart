@@ -318,6 +318,30 @@ class _AssistantMessageState extends State<AssistantMessage> {
           ],
         ),
       ),
+      ThemeAssistantStyle.glass => SizedBox(
+        width: double.infinity,
+        child: Builder(
+          builder: (context) {
+            final card = DshSurfaces.of(context).card;
+            final customFill = themeStyle.assistantBubble;
+            final fallbackFill = customFill == null
+                ? card.fallbackFill
+                : Color.alphaBlend(customFill, card.fallbackFill);
+            return GlassSurface(
+              tier: GlassTier.card,
+              borderRadius: BorderRadius.all(Radius.circular(themeStyle.cardRadius)),
+              style: card.copyWith(
+                fill: customFill ?? card.fill,
+                fallbackFill: fallbackFill,
+                hairline: themeStyle.assistantBorder ?? card.hairline,
+                hairlineWidth: themeStyle.borderWidth,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: child,
+            );
+          },
+        ),
+      ),
     };
     final tag = themeRoleTag(context, themeStyle, user: false);
     if (tag == null) return body;

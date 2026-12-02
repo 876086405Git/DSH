@@ -179,23 +179,36 @@ class _ClosingTrayChildState extends State<ClosingTrayChild> {
 /// bar and up to two quiet lines (secondary text: the only quiet colour that
 /// passes AA on the bubble).
 class BubbleQuote extends StatelessWidget {
-  const BubbleQuote(this.quote, {super.key});
+  const BubbleQuote(this.quote, {super.key, this.color});
 
   final String quote;
+
+  /// Optional ink override (for gradient or high-contrast bubbles where [ColorScheme.onSurfaceVariant] lacks contrast).
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final surfaces = DshSurfaces.of(context);
+    final ink = color;
     // One step under the message text, still on the chat text scale.
-    final style = AppType.chatBody(context, scale: 14 / 16, color: theme.colorScheme.onSurfaceVariant);
+    final style = AppType.chatBody(
+      context,
+      scale: 14 / 16,
+      color: ink == null ? theme.colorScheme.onSurfaceVariant : ink.withValues(alpha: 0.85),
+    );
     return Semantics(
       label: l10n.chatQuoteSemantics(quoteLine(quote)),
       excludeSemantics: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: surfaces.onUserBubble.withValues(alpha: 0.25), width: 2)),
+          border: Border(
+            left: BorderSide(
+              color: (ink ?? surfaces.onUserBubble).withValues(alpha: ink == null ? 0.25 : 0.45),
+              width: 2,
+            ),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.only(left: 8),

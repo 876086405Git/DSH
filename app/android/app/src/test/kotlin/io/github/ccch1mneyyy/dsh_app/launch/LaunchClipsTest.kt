@@ -12,6 +12,16 @@ class LaunchClipsTest {
         assertEquals(1080 to 1920, LaunchClips.shown(1920, 1080, -90))
     }
 
+    @Test fun rotationNormalizesQuarterTurns() {
+        assertEquals(0, LaunchClips.rotation(0))
+        assertEquals(90, LaunchClips.rotation(90))
+        assertEquals(180, LaunchClips.rotation(180))
+        assertEquals(270, LaunchClips.rotation(270))
+        assertEquals(270, LaunchClips.rotation(-90))
+        assertEquals(90, LaunchClips.rotation(450))
+        assertEquals(0, LaunchClips.rotation(45))
+    }
+
     @Test fun posterIsAtMostAScreenLong() {
         assertEquals(810 to 1440, LaunchClips.posterSize(1080, 1920))
         assertEquals(1440 to 810, LaunchClips.posterSize(3840, 2160))

@@ -148,6 +148,41 @@ class _ThemeStudioSheetState extends ConsumerState<ThemeStudioSheet> {
     });
   }
 
+  Future<void> _pickTemplate() async {
+    final english = AppLocale.isEnglish;
+    final lang = english ? 'en' : 'zh';
+    final picked = await showAppSheet<ThemePack>(
+      context,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetHeader(english ? 'Start from a Template' : '切换起手模板'),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+              children: [
+                for (final pack in [ThemeStudioController.blankTemplate, ...ThemePack.builtIns])
+                  ListTile(
+                    key: ValueKey('theme-studio-template-${pack.id}'),
+                    dense: true,
+                    shape: RoundedRectangleBorder(borderRadius: AppShape.radiusMd),
+                    leading: _TemplateDot(pack: pack),
+                    title: Text(pack.displayName(lang)),
+                    subtitle: pack.description.isNotEmpty
+                        ? Text(pack.description, maxLines: 1, overflow: TextOverflow.ellipsis)
+                        : null,
+                    onTap: () => Navigator.of(sheetContext).pop(pack),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) _c.applyTemplate(picked);
+  }
+
   /// The library's refusal in the studio's words, when it is about a field the studio knows.
   String _saveProblem(ThemeImportException error) {
     final detail = error.detail;
@@ -200,16 +235,37 @@ class _ThemeStudioSheetState extends ConsumerState<ThemeStudioSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SheetHeader(
-            english ? 'Theme Studio' : '主题工坊创作器',
-            actions: [
-              SheetIconButton(
-                key: const ValueKey('theme-studio-json'),
-                icon: AppIcons.code,
-                tooltip: english ? 'Edit as JSON' : '直接编辑 JSON',
-                onPressed: () => unawaited(_editJson()),
-              ),
-            ],
+          ListenableBuilder(
+            listenable: _c,
+            builder: (context, _) => SheetHeader(
+              english ? 'Theme Studio' : '主题工坊创作器',
+              actions: [
+                SheetIconButton(
+                  key: const ValueKey('theme-studio-undo'),
+                  icon: AppIcons.restart,
+                  tooltip: english ? 'Undo' : '撤销上一步',
+                  onPressed: _c.canUndo ? _c.undo : null,
+                ),
+                SheetIconButton(
+                  key: const ValueKey('theme-studio-template'),
+                  icon: AppIcons.mediaVary,
+                  tooltip: english ? 'Switch starter template' : '切换起手模板',
+                  onPressed: () => unawaited(_pickTemplate()),
+                ),
+                SheetIconButton(
+                  key: const ValueKey('theme-studio-randomize'),
+                  icon: AppIcons.generateMedia,
+                  tooltip: english ? 'Random inspiration' : '随机灵感风格',
+                  onPressed: _c.randomizeLook,
+                ),
+                SheetIconButton(
+                  key: const ValueKey('theme-studio-json'),
+                  icon: AppIcons.code,
+                  tooltip: english ? 'Edit as JSON' : '直接编辑 JSON',
+                  onPressed: () => unawaited(_editJson()),
+                ),
+              ],
+            ),
           ),
           _PreviewDock(
             theme: resolved,
@@ -362,6 +418,44 @@ class _PreviewDock extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TemplateDot extends StatelessWidget {
+  const _TemplateDot({required this.pack});
+
+  final ThemePack pack;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppAccent.fromThemePack(pack);
+    final seed = accent.seedFor(Theme.of(context).brightness);
+    final tokens = dark ? pack.palette.dark : pack.palette.light;
+    final top = tokens.backdropTop != null
+        ? Color(tokens.backdropTop!)
+        : (dark ? NeutralTones.forAccent(accent).nightTop : NeutralTones.forAccent(accent).mistTop);
+    final bottom = tokens.backdropBottom != null
+        ? Color(tokens.backdropBottom!)
+        : (dark ? NeutralTones.forAccent(accent).nightBottom : NeutralTones.forAccent(accent).mistBottom);
+    return SizedBox(
+      width: 28,
+      height: 28,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: const BorderRadius.all(Radius.circular(8)),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [top, bottom]),
+          border: Border.all(color: seed.withValues(alpha: 0.55), width: 1.2),
+        ),
+        child: Center(
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: seed, shape: BoxShape.circle),
+          ),
+        ),
       ),
     );
   }

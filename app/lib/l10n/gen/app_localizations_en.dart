@@ -30546,6 +30546,15 @@ class L10nEn extends L10n {
   String get wallpaperPreview => 'Preview';
 
   @override
+  String get wallpaperPreviewPaused => 'Preview · Motion paused';
+
+  @override
+  String get wallpaperPreviewReducedMotion => 'Preview · First frame (reduced motion)';
+
+  @override
+  String get wallpaperPreviewLightweight => 'Preview · First frame (Lightweight mode)';
+
+  @override
   String get wallpaperFooter =>
       'Shown on home, in chats and in the drawer. Lighten applies in light mode, Dim in dark mode. PNG, JPEG, WebP or GIF, up to 15 MB.';
 

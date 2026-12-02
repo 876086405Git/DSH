@@ -153,7 +153,8 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
 final wallpaperImageProvider = FutureProvider.autoDispose.family<ui.Image?, WallpaperFrame>((ref, frame) async {
   final CustomWallpaper? wallpaper;
   try {
-    wallpaper = await ref.watch(customWallpaperProvider.future);
+    // Volume doesn't change the baked poster: ignore audio-only edits.
+    wallpaper = await ref.watch(customWallpaperProvider.selectAsync((w) => w?.copyWith(volume: 0)));
   } catch (_) {
     return null;
   }

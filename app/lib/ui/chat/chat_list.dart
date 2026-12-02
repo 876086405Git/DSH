@@ -1973,6 +1973,14 @@ class _TurnDividerPainter extends BoxPainter {
         for (final dx in const [-8.0, 0.0, 8.0]) {
           canvas.drawCircle(Offset(centre + dx, y), 1.5, paint);
         }
+      case ThemeTurnDivider.fade:
+        final rect = Rect.fromLTWH(left, y - 0.5, math.max(1, right - left), 1);
+        final fadePaint = Paint()
+          ..shader = LinearGradient(
+            colors: [_mark.color.withValues(alpha: 0), _mark.color, _mark.color, _mark.color.withValues(alpha: 0)],
+            stops: const [0.0, 0.22, 0.78, 1.0],
+          ).createShader(rect);
+        canvas.drawRect(rect, fadePaint);
     }
   }
 }

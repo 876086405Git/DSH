@@ -98,8 +98,7 @@ class DshThemeStyle extends ThemeExtension<DshThemeStyle> {
 
   double scaleRadius(double base) => (base * shapes.cornerScale).clamp(0.0, 44.0);
 
-  BorderRadius scaledBorderRadius(double base) =>
-      BorderRadius.all(Radius.circular(scaleRadius(base)));
+  BorderRadius scaledBorderRadius(double base) => BorderRadius.all(Radius.circular(scaleRadius(base)));
 
   /// Per-component radii: the pack's absolute value, else the scaled step.
   double get bubbleRadius => shapes.bubbleRadius ?? scaleRadius(AppShape.lg);
@@ -200,10 +199,7 @@ class DshThemeStyle extends ThemeExtension<DshThemeStyle> {
   TextStyle applyFontRole(TextStyle base, String role) {
     if (role == 'system') return base;
     if (role == 'serif') {
-      return base.copyWith(
-        fontFamily: 'serif',
-        fontFamilyFallback: _serifFallback,
-      );
+      return base.copyWith(fontFamily: 'serif', fontFamilyFallback: _serifFallback);
     }
     if (role == 'mono' || role == 'JetBrainsMono' || role == 'monospace') {
       return base.copyWith(
@@ -214,10 +210,7 @@ class DshThemeStyle extends ThemeExtension<DshThemeStyle> {
     }
     final customFamily = loadedFonts[role];
     if (customFamily != null) {
-      return base.copyWith(
-        fontFamily: customFamily,
-        fontFamilyFallback: const ['Noto Sans CJK SC', ..._serifFallback],
-      );
+      return base.copyWith(fontFamily: customFamily, fontFamilyFallback: const ['Noto Sans CJK SC', ..._serifFallback]);
     }
     return base;
   }
@@ -341,8 +334,7 @@ class DshThemeStyle extends ThemeExtension<DshThemeStyle> {
   }
 }
 
-AppAccent accentFromThemePack(ThemePack pack, {String? label}) =>
-    AppAccent.fromThemePack(pack, label: label);
+AppAccent accentFromThemePack(ThemePack pack, {String? label}) => AppAccent.fromThemePack(pack, label: label);
 
 ColorScheme applyThemePackScheme(ColorScheme base, ThemePack? pack) {
   if (pack == null) return base;
@@ -429,11 +421,7 @@ DshSurfaces applyThemePackSurfaces(
         rim: Colors.transparent,
         shadows: const [],
       );
-      pill = pill.copyWith(
-        hairline: rule,
-        hairlineWidth: s.hairlineWidth ?? 1.0,
-        rim: Colors.transparent,
-      );
+      pill = pill.copyWith(hairline: rule, hairlineWidth: s.hairlineWidth ?? 1.0, rim: Colors.transparent);
     case ThemeSurfacePreset.flat:
       final chromeFill = isDark ? n.nightLow : n.mistLowest;
       final sheetFill = isDark ? n.sheetDark : n.mistLow;
@@ -499,13 +487,89 @@ DshSurfaces applyThemePackSurfaces(
         hairlineWidth: hw,
         rim: Colors.transparent,
       );
+    case ThemeSurfacePreset.elevated:
+      final ink = n.shadowInk;
+      const white = Color(0xFFFFFFFF);
+      const black = Color(0xFF000000);
+      final chromeFill = isDark ? n.smoke : n.mistLowest;
+      final sheetFill = isDark ? n.sheetDark : n.mistLowest;
+      final cardFill = isDark ? n.nightContainer : n.mistLowest;
+      final pillFill = isDark ? n.nightLow : n.mistLow;
+      final hairline = isDark ? white.withValues(alpha: 0.10) : ink.withValues(alpha: 0.08);
+      final rim = isDark ? white.withValues(alpha: 0.12) : white.withValues(alpha: 0.92);
+      final hw = s.hairlineWidth ?? 0.6;
+      final shadowColor = isDark ? black : ink;
+      final chromeShadows = [
+        BoxShadow(
+          color: shadowColor.withValues(alpha: isDark ? 0.42 : 0.10),
+          blurRadius: 22,
+          offset: const Offset(0, 8),
+        ),
+        BoxShadow(
+          color: shadowColor.withValues(alpha: isDark ? 0.28 : 0.06),
+          blurRadius: 4,
+          offset: const Offset(0, 1),
+        ),
+      ];
+      final cardShadows = [
+        BoxShadow(
+          color: shadowColor.withValues(alpha: isDark ? 0.34 : 0.08),
+          blurRadius: 14,
+          offset: const Offset(0, 5),
+        ),
+        BoxShadow(
+          color: shadowColor.withValues(alpha: isDark ? 0.22 : 0.04),
+          blurRadius: 3,
+          offset: const Offset(0, 1),
+        ),
+      ];
+      chrome = GlassStyle(
+        fill: chromeFill,
+        fallbackFill: chromeFill,
+        hairline: hairline,
+        hairlineWidth: hw,
+        rim: rim,
+        shadows: chromeShadows,
+      );
+      sheet = GlassStyle(
+        fill: sheetFill,
+        fallbackFill: sheetFill,
+        hairline: hairline,
+        hairlineWidth: hw,
+        rim: rim,
+        shadows: [
+          BoxShadow(
+            color: shadowColor.withValues(alpha: isDark ? 0.46 : 0.12),
+            blurRadius: 30,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      );
+      card = GlassStyle(
+        fill: cardFill,
+        fallbackFill: cardFill,
+        hairline: hairline,
+        hairlineWidth: hw,
+        rim: rim,
+        shadows: cardShadows,
+      );
+      pill = GlassStyle(
+        fill: pillFill,
+        fallbackFill: pillFill,
+        hairline: hairline,
+        hairlineWidth: hw,
+        rim: rim,
+        shadows: [
+          BoxShadow(
+            color: shadowColor.withValues(alpha: isDark ? 0.24 : 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      );
   }
 
-  GlassStyle tuneTier(
-    GlassStyle style, {
-    double? blur,
-    double? fillOpacity,
-  }) {
+  GlassStyle tuneTier(GlassStyle style, {double? blur, double? fillOpacity}) {
     var next = style;
     if (blur != null) next = next.copyWith(blurSigma: blur);
     if (fillOpacity != null) {
@@ -569,12 +633,8 @@ DshSurfaces applyThemePackSurfaces(
       ? Color(o.glowSecondary!).withValues(alpha: isDark ? 0.24 : 0.38)
       : base.glowSecondary;
 
-  final glow1 = glowMul <= 0
-      ? Colors.transparent
-      : rawGlow1.withValues(alpha: (rawGlow1.a * glowMul).clamp(0.0, 1.0));
-  final glow2 = glowMul <= 0
-      ? Colors.transparent
-      : rawGlow2.withValues(alpha: (rawGlow2.a * glowMul).clamp(0.0, 1.0));
+  final glow1 = glowMul <= 0 ? Colors.transparent : rawGlow1.withValues(alpha: (rawGlow1.a * glowMul).clamp(0.0, 1.0));
+  final glow2 = glowMul <= 0 ? Colors.transparent : rawGlow2.withValues(alpha: (rawGlow2.a * glowMul).clamp(0.0, 1.0));
 
   return base.copyWith(
     backdropTop: top,
@@ -591,11 +651,7 @@ DshSurfaces applyThemePackSurfaces(
   );
 }
 
-TextTheme applyThemePackTypography(
-  TextTheme base,
-  ThemePack? pack,
-  Map<String, String> loadedFonts,
-) {
+TextTheme applyThemePackTypography(TextTheme base, ThemePack? pack, Map<String, String> loadedFonts) {
   if (pack == null) return base;
   final style = DshThemeStyle(pack: pack, loadedFonts: loadedFonts);
   final uiRole = pack.typography.uiFont;
@@ -623,11 +679,7 @@ TextTheme applyThemePackTypography(
   );
 }
 
-DshThemeStyle buildDshThemeStyle(
-  ThemePack? pack,
-  Brightness brightness,
-  Map<String, String> loadedFonts,
-) {
+DshThemeStyle buildDshThemeStyle(ThemePack? pack, Brightness brightness, Map<String, String> loadedFonts) {
   if (pack == null) return const DshThemeStyle();
   final o = brightness == Brightness.dark ? pack.palette.dark : pack.palette.light;
   Color? color(int? argb) => argb == null ? null : Color(argb);

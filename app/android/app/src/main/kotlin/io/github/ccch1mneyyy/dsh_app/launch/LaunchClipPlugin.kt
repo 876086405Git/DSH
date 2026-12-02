@@ -162,7 +162,6 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val clip = Clip(producer, player).also { it.volume = volume }
         val id = producer.id()
         clips[id] = clip
-        var rotation: Int? = if (producer.handlesCropAndRotation()) 0 else null
         var answered = false
         fun answer(value: Any?) {
             if (answered) return
@@ -170,11 +169,15 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             result.success(value)
         }
         fun publish() {
-            val angle = rotation ?: return
             if (!clip.prepared || answered) return
-            answer(mapOf("texture" to id, "rotation" to angle))
-            // Dart listens for this texture as soon as it has the answer, before the next message.
-            if (clip.rendered) methods.invokeMethod("showing", mapOf("texture" to id))
+            val angle = if (producer.handlesCropAndRotation()) {
+                0
+            } else {
+                LaunchClips.rotation(player.videoFormat?.rotationDegrees ?: 0)
+            }
+            // Report whether the first frame is already on the texture inside the open reply so
+            // Dart cannot miss an early `showing` callback while registering its listener.
+            answer(mapOf("texture" to id, "rotation" to angle, "showing" to clip.rendered))
         }
         try {
             player.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
@@ -191,12 +194,19 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             })
             player.addListener(object : Player.Listener {
                 override fun onVideoSizeChanged(size: VideoSize) {
-                    if (size.width > 0 && size.height > 0) producer.setSize(size.width, size.height)
+                    if (size.width <= 0 || size.height <= 0) return
+                    val resized = producer.width != size.width || producer.height != size.height
+                    producer.setSize(size.width, size.height)
+                    // ImageReaderSurfaceProducer marks createNewReader=true on setSize; re-bind the
+                    // updated Surface so ExoPlayer stops rendering into the initial 1x1 ImageReader.
+                    if (resized && !producer.handlesCropAndRotation()) {
+                        player.setVideoSurface(producer.surface)
+                    }
                 }
 
                 override fun onRenderedFirstFrame() {
                     clip.rendered = true
-                    // Before the answer nobody listens for this texture yet: publish() says it then.
+                    // Before the answer nobody listens for this texture yet: publish() includes it.
                     if (answered) methods.invokeMethod("showing", mapOf("texture" to id))
                 }
 
@@ -218,11 +228,6 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     answer(null)
                 }
             })
-            // A slow metadata scan must not block the platform thread or another open.
-            if (rotation == null) thread(name = "dsh-launch-rotation", isDaemon = true) {
-                val angle = videoRotation(path)
-                main.post { if (clips[id] === clip) { rotation = angle; publish() } }
-            }
             player.setVideoSurface(producer.surface)
             player.prepare()
         } catch (_: Exception) {
@@ -230,19 +235,6 @@ class LaunchClipPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             answer(null)
         }
     }
-
-    private fun videoRotation(path: String): Int = runCatching {
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(path)
-            when (val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0) {
-                90, 180, 270 -> rotation
-                else -> 0
-            }
-        } finally {
-            runCatching { retriever.release() }
-        }
-    }.getOrDefault(0)
 
     private fun close(id: Long) {
         val clip = clips.remove(id) ?: return
@@ -285,7 +277,15 @@ internal object LaunchClips {
 
     /** The frame as shown: a quarter turn swaps the stored width and height. */
     fun shown(width: Int, height: Int, rotation: Int): Pair<Int, Int> =
-        if (((rotation % 360) + 360) % 360 == 90 || ((rotation % 360) + 360) % 360 == 270) height to width else width to height
+        if (rotation(rotation) == 90 || rotation(rotation) == 270) height to width else width to height
+
+    /** Normalized clockwise video rotation in quarter turns (0, 90, 180, 270). */
+    fun rotation(degrees: Int): Int = when (((degrees % 360) + 360) % 360) {
+        90 -> 90
+        180 -> 180
+        270 -> 270
+        else -> 0
+    }
 
     fun posterSize(width: Int, height: Int): Pair<Int, Int> {
         val long = maxOf(width, height)

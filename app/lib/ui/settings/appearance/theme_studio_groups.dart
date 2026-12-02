@@ -239,37 +239,96 @@ class StudioColorGroup extends _Group {
           value: palette.glowOpacity,
           onChanged: (v) => c.palette((p) => p.copyWith(glowOpacity: v)),
         ),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: OutlinedButton.icon(
-            key: const ValueKey('theme-studio-all-colors'),
-            icon: const Icon(AppIcons.color, size: 16),
-            label: Text(
-              changed == 0 ? _t('全部颜色', 'All colors') : _t('全部颜色 · 已改 $changed 项', 'All colors · $changed changed'),
-            ),
-            onPressed: () => unawaited(
-              showAppSheet<void>(
-                context,
-                heightFactor: 0.92,
-                builder: (_) => ThemeStudioColorsSheet(controller: c, startDark: previewDark),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              key: const ValueKey('theme-studio-all-colors'),
+              icon: const Icon(AppIcons.color, size: 16),
+              label: Text(
+                changed == 0 ? _t('全部颜色', 'All colors') : _t('全部颜色 · 已改 $changed 项', 'All colors · $changed changed'),
+              ),
+              onPressed: () => unawaited(
+                showAppSheet<void>(
+                  context,
+                  heightFactor: 0.92,
+                  builder: (_) => ThemeStudioColorsSheet(controller: c, startDark: previewDark),
+                ),
               ),
             ),
-          ),
+            if (changed > 0)
+              OutlinedButton.icon(
+                key: const ValueKey('theme-studio-harmonize'),
+                icon: const Icon(AppIcons.featured, size: 16),
+                label: Text(_t('按主色自动协调', 'Harmonize from accent')),
+                onPressed: c.harmonizeFromSeed,
+              ),
+          ],
         ),
       ],
       more: [
-        StudioHexField(
-          value: palette.seedDark,
-          onChanged: (argb) => c.palette((p) => p.copyWith(seedDark: () => argb)),
-          label: _t('深色模式的主色（不填自动算）', 'Accent in dark mode (derived when empty)'),
-          onPick: () => unawaited(
-            _pick(
-              context,
-              _now('primary', dark: true),
-              (argb) => c.palette((p) => p.copyWith(seedDark: () => argb)),
-              opacity: false,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: StudioHexField(
+                value: palette.seedDark,
+                onChanged: (argb) => c.palette((p) => p.copyWith(seedDark: () => argb)),
+                label: _t('深色主色（可选）', 'Dark accent'),
+                onPick: () => unawaited(
+                  _pick(
+                    context,
+                    _now('primary', dark: true),
+                    (argb) => c.palette((p) => p.copyWith(seedDark: () => argb)),
+                    opacity: false,
+                  ),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: StudioHexField(
+                key: const ValueKey('theme-studio-dark-bubble-hex'),
+                value: palette.dark.userBubble,
+                onChanged: (argb) => c.setUserBubble(argb, dark: true),
+                label: _t('深色气泡（可选）', 'Dark bubble'),
+                hint: '#2F2A25',
+                onPick: () => unawaited(
+                  _pick(context, _now('userBubble', dark: true), (argb) => c.setUserBubble(argb, dark: true)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: StudioHexField(
+                key: const ValueKey('theme-studio-light-bg-bottom-hex'),
+                value: palette.light.backdropBottom,
+                onChanged: (argb) => c.setBackdropBottom(argb, dark: false),
+                label: _t('浅色渐变底端（可选）', 'Light bottom end'),
+                hint: '#F3EEE2',
+                onPick: () =>
+                    unawaited(_pick(context, _now('backdropBottom'), (argb) => c.setBackdropBottom(argb, dark: false))),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: StudioHexField(
+                key: const ValueKey('theme-studio-dark-bg-bottom-hex'),
+                value: palette.dark.backdropBottom,
+                onChanged: (argb) => c.setBackdropBottom(argb, dark: true),
+                label: _t('深色渐变底端（可选）', 'Dark bottom end'),
+                hint: '#141210',
+                onPick: () => unawaited(
+                  _pick(context, _now('backdropBottom', dark: true), (argb) => c.setBackdropBottom(argb, dark: true)),
+                ),
+              ),
+            ),
+          ],
         ),
         Column(
           mainAxisSize: MainAxisSize.min,
@@ -377,11 +436,23 @@ class StudioSurfaceGroup extends _Group {
           items: [
             (ThemeSurfacePreset.glass, _t('磨砂玻璃', 'Frosted glass')),
             (ThemeSurfacePreset.paper, _t('实心纸面', 'Solid paper')),
+            (ThemeSurfacePreset.elevated, _t('浮雕卡片', 'Elevated')),
             (ThemeSurfacePreset.flat, _t('纯平', 'Flat')),
             (ThemeSurfacePreset.outlined, _t('线框', 'Outlined')),
           ],
           value: s.preset,
           onChanged: c.setPreset,
+        ),
+        StudioChoice<ThemeBackdropGradient>(
+          label: _t('背景渐变方向', 'Backdrop gradient'),
+          items: [
+            (ThemeBackdropGradient.vertical, _t('竖向', 'Vertical')),
+            (ThemeBackdropGradient.diagonal, _t('斜向', 'Diagonal')),
+            (ThemeBackdropGradient.horizontal, _t('横向', 'Horizontal')),
+            (ThemeBackdropGradient.radial, _t('径向', 'Radial')),
+          ],
+          value: s.backdropGradient,
+          onChanged: (v) => c.surfaces((s) => s.copyWith(backdropGradient: v)),
         ),
         StudioAssetRow(
           title: _t('背景图', 'Backdrop'),
@@ -444,6 +515,8 @@ class StudioSurfaceGroup extends _Group {
             (ThemeBackdropPattern.grid, _t('网格', 'Grid')),
             (ThemeBackdropPattern.lines, _t('横线', 'Lines')),
             (ThemeBackdropPattern.diagonal, _t('斜线', 'Diagonal')),
+            (ThemeBackdropPattern.cross, _t('十字星', 'Cross')),
+            (ThemeBackdropPattern.waves, _t('水波', 'Waves')),
             (ThemeBackdropPattern.grain, _t('颗粒', 'Grain')),
           ],
           value: s.pattern,
@@ -833,6 +906,16 @@ class StudioShapeGroup extends _Group {
           onChanged: (v) => c.shapes((s) => s.copyWith(bubblePadV: v)),
         ),
         StudioSlider(
+          label: _t('气泡最大宽度', 'Bubble max width'),
+          value: s.bubbleMaxWidth,
+          min: 0.65,
+          max: 0.92,
+          fallback: 0.82,
+          step: 0.01,
+          format: StudioSlider.percent,
+          onChanged: (v) => c.shapes((s) => s.copyWith(bubbleMaxWidth: v)),
+        ),
+        StudioSlider(
           label: _t('描边粗细', 'Border width'),
           value: s.borderWidth,
           min: 0,
@@ -923,6 +1006,7 @@ class StudioComponentGroup extends _Group {
             (ThemeUserBubbleStyle.soft, _t('软气泡', 'Soft')),
             (ThemeUserBubbleStyle.outlined, _t('细框', 'Outlined')),
             (ThemeUserBubbleStyle.accent, _t('主色浅底', 'Accent')),
+            (ThemeUserBubbleStyle.gradient, _t('流光渐变', 'Gradient')),
             (ThemeUserBubbleStyle.minimal, _t('右侧竖线', 'Side rule')),
           ],
           value: p.userBubbleStyle,
@@ -933,6 +1017,7 @@ class StudioComponentGroup extends _Group {
           items: [
             (ThemeAssistantStyle.plain, _t('直接排版', 'Plain')),
             (ThemeAssistantStyle.card, _t('卡片', 'Card')),
+            (ThemeAssistantStyle.glass, _t('毛玻璃卡', 'Glass card')),
             (ThemeAssistantStyle.leftRule, _t('左侧引线', 'Side rule')),
             (ThemeAssistantStyle.quote, _t('引用块', 'Quote')),
           ],
@@ -977,6 +1062,7 @@ class StudioComponentGroup extends _Group {
             (ThemeTurnDivider.hairline, _t('细线', 'Hairline')),
             (ThemeTurnDivider.dashed, _t('虚线', 'Dashed')),
             (ThemeTurnDivider.dots, _t('圆点', 'Dots')),
+            (ThemeTurnDivider.fade, _t('柔光淡出', 'Fade')),
           ],
           value: p.turnDivider,
           onChanged: (v) => c.components((p) => p.copyWith(turnDivider: v)),

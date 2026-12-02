@@ -597,7 +597,8 @@ class _CodeBlockState extends State<CodeBlock> {
         themeStyle.pack != null &&
         MarkdownReplyScope.of(context) &&
         (themeStyle.components.assistantStyle == ThemeAssistantStyle.card ||
-            themeStyle.components.assistantStyle == ThemeAssistantStyle.quote);
+            themeStyle.components.assistantStyle == ThemeAssistantStyle.quote ||
+            themeStyle.components.assistantStyle == ThemeAssistantStyle.glass);
     final boxFill = switch (codeStyle) {
       ThemeCodeBlockStyle.well => dsh.codeWellBg,
       ThemeCodeBlockStyle.outlined when framed => dsh.codeWellBg,
@@ -614,8 +615,8 @@ class _CodeBlockState extends State<CodeBlock> {
     final boxBorderWidth = themeStyle.pack == null
         ? 0.5
         : (codeStyle == ThemeCodeBlockStyle.outlined
-            ? themeStyle.borderWidth.clamp(1.0, 2.0)
-            : themeStyle.borderWidth.clamp(0.5, 2.0));
+              ? themeStyle.borderWidth.clamp(1.0, 2.0)
+              : themeStyle.borderWidth.clamp(0.5, 2.0));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: DecoratedBox(

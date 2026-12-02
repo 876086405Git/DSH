@@ -32,12 +32,19 @@ class LaunchClipChannel {
       final id = raw is Map ? raw['texture'] : null;
       if (id is! int) return;
       final clip = _open[id];
-      if (clip == null) return;
       switch (call.method) {
         case 'showing':
-          clip.clipShowing();
+          if (clip != null) {
+            clip.clipShowing();
+          } else {
+            _earlyShowing.add(id);
+          }
         case 'done':
-          clip.clipDone();
+          if (clip != null) {
+            clip.clipDone();
+          } else {
+            _earlyDone.add(id);
+          }
       }
     });
   }
@@ -46,10 +53,12 @@ class LaunchClipChannel {
 
   static const _channel = MethodChannel('dsh/launch_clip');
   final _open = <int, ClipListener>{};
+  final _earlyShowing = <int>{};
+  final _earlyDone = <int>{};
 
   /// A player for [path] on a new texture, prepared; [loop] goes round again at the end, [volume]
-  /// 0–1 (0: silent).
-  Future<({int texture, int rotation})?> open(String path, {bool loop = false, double volume = 0}) async {
+  /// 0–1 (0: silent). `showing` is true when the platform already drew the first frame on it.
+  Future<({int texture, int rotation, bool showing})?> open(String path, {bool loop = false, double volume = 0}) async {
     try {
       final raw = await _channel.invokeMapMethod<String, Object?>('open', {
         'path': path,
@@ -57,7 +66,9 @@ class LaunchClipChannel {
         'volume': volume.clamp(0.0, 1.0),
       });
       final id = raw?['texture'];
-      return id is int ? (texture: id, rotation: raw?['rotation'] as int? ?? 0) : null;
+      return id is int
+          ? (texture: id, rotation: raw?['rotation'] as int? ?? 0, showing: raw?['showing'] == true)
+          : null;
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -66,7 +77,11 @@ class LaunchClipChannel {
   }
 
   /// [listener] hears [texture]'s first frame and its end, until [close].
-  void listen(int texture, ClipListener listener) => _open[texture] = listener;
+  void listen(int texture, ClipListener listener) {
+    _open[texture] = listener;
+    if (_earlyShowing.remove(texture)) listener.clipShowing();
+    if (_earlyDone.remove(texture)) listener.clipDone();
+  }
 
   Future<void> play(int texture) => _quiet('play', texture);
 
@@ -77,6 +92,8 @@ class LaunchClipChannel {
 
   Future<void> close(int texture) {
     _open.remove(texture);
+    _earlyShowing.remove(texture);
+    _earlyDone.remove(texture);
     return _quiet('close', texture);
   }
 
@@ -191,6 +208,7 @@ class LaunchClip extends LaunchMedia implements ClipListener {
     _texture = id;
     _rotation = opened.rotation;
     LaunchClipChannel.instance.listen(id, this);
+    if (opened.showing) clipShowing();
     _follow();
   }
 

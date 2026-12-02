@@ -29,9 +29,9 @@ const THEME_BUILT_IN_FONTS = new Set(['system', 'serif', 'mono', 'JetBrainsMono'
 const THEME_TOP_KEYS = new Set(['schema', 'id', 'name', 'title', 'description', 'tags', 'author', 'license', 'source', 'palette', 'surfaces', 'typography', 'shapes', 'components', 'emptyState']);
 const THEME_COLOR_KEYS = new Set(['backdropTop', 'backdropBottom', 'glowPrimary', 'glowSecondary', 'surface', 'onSurface', 'onSurfaceVariant', 'outline', 'outlineVariant', 'primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer', 'userBubble', 'onUserBubble', 'assistantBubble', 'onAssistantBubble', 'codeWellBg', 'codeWellHeader', 'codeWellFg', 'codeWellBorder', 'link', 'heading', 'rule', 'userBubbleBorder', 'assistantBorder', 'composerFill', 'composerBorder', 'sendButton', 'onSendButton', 'inlineCodeBg', 'inlineCodeFg', 'patternInk', 'cardFill', 'chromeFill', 'sheetFill', 'hairline', 'textTertiary', 'success', 'warning', 'danger', 'info', 'syntaxKeyword', 'syntaxString', 'syntaxNumber', 'syntaxComment', 'syntaxFunction', 'syntaxType']);
 const THEME_PALETTE_KEYS = new Set(['seed', 'seedDark', 'tintHue', 'tintChroma', 'glowOpacity', 'light', 'dark']);
-const THEME_SURFACE_KEYS = new Set(['preset', 'chromeBlur', 'sheetBlur', 'cardOpacity', 'pillOpacity', 'hairlineWidth', 'rimOpacity', 'shadowOpacity', 'backdropImage', 'backdropOpacity', 'backdropRepeat', 'backdropAnimate', 'backdropBlur', 'backdropAlign', 'pattern', 'patternOpacity', 'patternScale', 'glowLayout']);
+const THEME_SURFACE_KEYS = new Set(['preset', 'chromeBlur', 'sheetBlur', 'cardOpacity', 'pillOpacity', 'hairlineWidth', 'rimOpacity', 'shadowOpacity', 'backdropImage', 'backdropOpacity', 'backdropRepeat', 'backdropAnimate', 'backdropBlur', 'backdropAlign', 'pattern', 'patternOpacity', 'patternScale', 'glowLayout', 'backdropGradient']);
 const THEME_TYPO_KEYS = new Set(['uiFont', 'readingFont', 'headingFont', 'codeFont', 'readingScale', 'readingLineHeight', 'headingScale', 'readingLetterSpacing', 'headingLetterSpacing', 'headingWeight', 'codeScale']);
-const THEME_SHAPE_KEYS = new Set(['cornerScale', 'borderWidth', 'turnGap', 'inTurnGap', 'gutter', 'cornerStyle', 'bubbleCorners', 'bubbleRadius', 'cardRadius', 'codeRadius', 'composerRadius', 'bubblePadH', 'bubblePadV']);
+const THEME_SHAPE_KEYS = new Set(['cornerScale', 'borderWidth', 'turnGap', 'inTurnGap', 'gutter', 'cornerStyle', 'bubbleCorners', 'bubbleRadius', 'cardRadius', 'codeRadius', 'composerRadius', 'bubblePadH', 'bubblePadV', 'bubbleMaxWidth']);
 const THEME_COMP_KEYS = new Set(['headerStyle', 'composerStyle', 'sendButtonStyle', 'userBubbleStyle', 'assistantStyle', 'useReadingFontForReply', 'suggestionCardStyle', 'codeBlockStyle', 'sendButtonShape', 'codeHeaderStyle', 'turnDivider', 'headingStyle', 'bulletStyle', 'headerTitleFont', 'userLabel', 'assistantLabel', 'assistantAvatar', 'userAvatar', 'composerHint']);
 const THEME_EMPTY_KEYS = new Set(['layout', 'heroStyle', 'heroImage', 'useReadingFontForGreeting', 'showConnectedSubtitle', 'suggestionsDisplay', 'heroGlyph', 'heroScale', 'greeting', 'subtitle']);
 const THEME_TEXT_KEYS = new Set(['zh', 'en']);
@@ -177,7 +177,7 @@ export function validateTheme(bytes: Uint8Array, meta: SubmissionMeta): PackSumm
   if (pack.surfaces !== undefined) {
     need(record(pack.surfaces), 'theme_schema');
     checkThemeKeys(pack.surfaces, THEME_SURFACE_KEYS);
-    checkThemeEnum(pack.surfaces.preset, ['glass', 'paper', 'flat', 'outlined']);
+    checkThemeEnum(pack.surfaces.preset, ['glass', 'paper', 'flat', 'outlined', 'elevated']);
     checkThemeNum(pack.surfaces.chromeBlur, 0, 40);
     checkThemeNum(pack.surfaces.sheetBlur, 0, 40);
     checkThemeNum(pack.surfaces.cardOpacity, 0, 1);
@@ -190,10 +190,11 @@ export function validateTheme(bytes: Uint8Array, meta: SubmissionMeta): PackSumm
     checkThemeBool(pack.surfaces.backdropAnimate);
     checkThemeNum(pack.surfaces.backdropBlur, 0, 40);
     checkThemeEnum(pack.surfaces.backdropAlign, ['center', 'top', 'bottom']);
-    checkThemeEnum(pack.surfaces.pattern, ['none', 'dots', 'grid', 'lines', 'diagonal', 'grain']);
+    checkThemeEnum(pack.surfaces.pattern, ['none', 'dots', 'grid', 'lines', 'diagonal', 'grain', 'cross', 'waves']);
     checkThemeNum(pack.surfaces.patternOpacity, 0, 1);
     checkThemeNum(pack.surfaces.patternScale, 0.5, 3);
     checkThemeEnum(pack.surfaces.glowLayout, ['corners', 'top', 'bottom', 'center']);
+    checkThemeEnum(pack.surfaces.backdropGradient, ['vertical', 'diagonal', 'horizontal', 'radial']);
     addImage(pack.surfaces.backdropImage);
   }
 
@@ -231,6 +232,7 @@ export function validateTheme(bytes: Uint8Array, meta: SubmissionMeta): PackSumm
     for (const key of ['bubbleRadius', 'cardRadius', 'codeRadius', 'composerRadius']) checkThemeNum(pack.shapes[key], 0, 36);
     checkThemeNum(pack.shapes.bubblePadH, 10, 24);
     checkThemeNum(pack.shapes.bubblePadV, 6, 16);
+    checkThemeNum(pack.shapes.bubbleMaxWidth, 0.65, 0.92);
   }
 
   if (pack.components !== undefined) {
@@ -239,14 +241,14 @@ export function validateTheme(bytes: Uint8Array, meta: SubmissionMeta): PackSumm
     checkThemeEnum(pack.components.headerStyle, ['glass', 'ghost', 'outlined', 'minimal']);
     checkThemeEnum(pack.components.composerStyle, ['floatingGlass', 'solidPaper', 'outlined']);
     checkThemeEnum(pack.components.sendButtonStyle, ['primary', 'ink', 'tonal', 'outlined']);
-    checkThemeEnum(pack.components.userBubbleStyle, ['soft', 'outlined', 'accent', 'minimal']);
-    checkThemeEnum(pack.components.assistantStyle, ['plain', 'card', 'leftRule', 'quote']);
+    checkThemeEnum(pack.components.userBubbleStyle, ['soft', 'outlined', 'accent', 'minimal', 'gradient']);
+    checkThemeEnum(pack.components.assistantStyle, ['plain', 'card', 'leftRule', 'quote', 'glass']);
     checkThemeBool(pack.components.useReadingFontForReply);
     checkThemeEnum(pack.components.suggestionCardStyle, ['glass', 'paper', 'outlined', 'minimal']);
     checkThemeEnum(pack.components.codeBlockStyle, ['well', 'outlined', 'card']);
     checkThemeEnum(pack.components.sendButtonShape, ['circle', 'squircle', 'square']);
     checkThemeEnum(pack.components.codeHeaderStyle, ['bar', 'plain']);
-    checkThemeEnum(pack.components.turnDivider, ['none', 'hairline', 'dashed', 'dots']);
+    checkThemeEnum(pack.components.turnDivider, ['none', 'hairline', 'dashed', 'dots', 'fade']);
     checkThemeEnum(pack.components.headingStyle, ['plain', 'accent', 'underline', 'marker']);
     checkThemeEnum(pack.components.bulletStyle, ['dot', 'dash', 'diamond', 'arrow', 'square']);
     checkThemeEnum(pack.components.headerTitleFont, ['ui', 'heading', 'code']);

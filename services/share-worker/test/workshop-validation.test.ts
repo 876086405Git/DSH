@@ -140,8 +140,16 @@ it('accepts the theme seam fields and rejects out-of-range values, unknown enums
     emptyState: { heroStyle: 'seal', heroGlyph: '😀a文b', heroScale: 1.4, greeting: { zh: '见字如面' }, subtitle: { zh: '慢慢写', en: 'Take your time' } },
   }, [['rain.gif', gif], ['bot.webp', webp], ['me.png', png(4, 4)]])()).toMatchObject({ files: 4 });
 
+  expect(theme({
+    surfaces: { preset: 'elevated', backdropGradient: 'radial', pattern: 'waves' },
+    shapes: { bubbleMaxWidth: 0.75 },
+    components: { userBubbleStyle: 'gradient', assistantStyle: 'glass', turnDivider: 'fade' },
+  })()).toMatchObject({ files: 1 });
+  expect(theme({ surfaces: { pattern: 'cross', backdropGradient: 'diagonal' } })()).toMatchObject({ files: 1 });
+
   for (const bad of [
     { surfaces: { patternScale: 3.5 } }, { surfaces: { pattern: 'stripes' } }, { surfaces: { backdropBlur: 41 } },
+    { surfaces: { backdropGradient: 'conic' } }, { shapes: { bubbleMaxWidth: 0.5 } }, { shapes: { bubbleMaxWidth: 0.95 } },
     { typography: { headingWeight: 650 } }, { shapes: { bubbleRadius: 37 } }, { components: { bulletStyle: 'star' } },
     { components: { userLabel: { zh: '字'.repeat(17) } } }, { components: { userLabel: { ja: 'わたし' } } }, { components: { composerHint: {} } },
     { emptyState: { heroStyle: 'seal' } }, { emptyState: { heroGlyph: '一二三四五' } }, { emptyState: { heroScale: 0.5 } },

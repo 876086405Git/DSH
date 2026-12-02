@@ -34,11 +34,14 @@ import '../../../l10n/l10n.dart';
 import '../../../performance/performance_state.dart';
 import '../../../state/wallpaper_state.dart';
 import '../../../wallpaper/custom_wallpaper.dart';
+import '../../../wallpaper/wallpaper_frames.dart';
 import '../../../wallpaper/wallpaper_look.dart';
 import '../../../wallpaper/wallpaper_render.dart';
+import '../../../wallpaper/wallpaper_video.dart';
 import '../../common/brief_notice.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/pressable.dart';
+import '../../launch/launch_overlay.dart' show LaunchUnder;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../../wallpaper/wallpaper_backdrop.dart';
@@ -154,9 +157,49 @@ class _WallpaperSectionState extends ConsumerState<WallpaperSection> {
     final on = stored != null && stored.on;
     final brightness = Theme.of(context).brightness;
     final frame = WallpaperBackdrop.frameOf(context);
-    if (wallpaper != null) _want(wallpaper, frame);
+    if (wallpaper != null) _want(wallpaper.copyWith(volume: 0), frame);
     final lightweight = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
     final onDevice = frame.copyWith(lightweight: lightweight);
+    final visible =
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        TickerMode.valuesOf(context).enabled &&
+        !LaunchUnder.covers(context);
+    BackdropLive? miniLive;
+    BackdropVideo? miniVideo;
+    if (wallpaper != null && on && !_broken && onDevice.plays(wallpaper) && visible) {
+      final window = wallpaper.window(frame.size);
+      final normalized = Rect.fromLTRB(
+        window.left / wallpaper.width,
+        window.top / wallpaper.height,
+        window.right / wallpaper.width,
+        window.bottom / wallpaper.height,
+      );
+      final look = frame.look;
+      final sigma = WallpaperBake.sigmaOf(wallpaper, onDevice);
+      final tone = wallpaper.toneFor(look.brightness).clamp(0.0, 1.0) * WallpaperBake.maxTone;
+      if (wallpaper.video) {
+        // Stay quiet in the settings card unless auditioning via the volume slider.
+        final clip = ref.watch(wallpaperVideoProvider(wallpaper.path))..volume = _volume ?? 0;
+        miniVideo = BackdropVideo(
+          clip: clip,
+          size: Size(wallpaper.width.toDouble(), wallpaper.height.toDouble()),
+          window: normalized,
+          veilTop: look.veilTop,
+          veilBottom: look.veilBottom,
+          sigma: sigma,
+          tone: tone,
+        );
+      } else {
+        miniLive = BackdropLive(
+          frames: ref.watch(pictureFramesProvider(WallpaperBake.motionSource(wallpaper))),
+          window: normalized,
+          veilTop: look.veilTop,
+          veilBottom: look.veilBottom,
+          sigma: sigma,
+          tone: tone,
+        );
+      }
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -164,6 +207,8 @@ class _WallpaperSectionState extends ConsumerState<WallpaperSection> {
         WallpaperPicker(
           custom: stored,
           thumb: wallpaper == null ? null : _thumb,
+          live: miniLive,
+          video: miniVideo,
           broken: _broken,
           busy: _busy,
           onDefault: () => unawaited(notifier.use(false)),
@@ -260,6 +305,8 @@ class WallpaperPicker extends StatelessWidget {
     required this.thumb,
     required this.onDefault,
     required this.onCustom,
+    this.live,
+    this.video,
     this.broken = false,
     this.busy = false,
   });
@@ -268,6 +315,10 @@ class WallpaperPicker extends StatelessWidget {
 
   /// The custom one baked small; null while it bakes.
   final ui.Image? thumb;
+
+  /// Live moving overlay for an animated picture or video wallpaper when playing.
+  final BackdropLive? live;
+  final BackdropVideo? video;
 
   /// The picture couldn't be read.
   final bool broken;
@@ -316,7 +367,7 @@ class WallpaperPicker extends StatelessWidget {
                 aspect: aspect,
                 selected: on,
                 onTap: onCustom,
-                child: _CustomMini(custom: custom, thumb: thumb, broken: broken, busy: busy),
+                child: _CustomMini(custom: custom, thumb: thumb, live: live, video: video, broken: broken, busy: busy),
               ),
             ],
           );
@@ -459,10 +510,19 @@ class _Screen extends StatelessWidget {
 /// No picture yet: a quiet phone with the add mark. A picture: its small bake under the sketch,
 /// the guarded colours on it (when it is guarded), as the chat will show it.
 class _CustomMini extends StatelessWidget {
-  const _CustomMini({required this.custom, required this.thumb, required this.broken, required this.busy});
+  const _CustomMini({
+    required this.custom,
+    required this.thumb,
+    required this.live,
+    required this.video,
+    required this.broken,
+    required this.busy,
+  });
 
   final CustomWallpaper? custom;
   final ui.Image? thumb;
+  final BackdropLive? live;
+  final BackdropVideo? video;
   final bool broken;
   final bool busy;
 
@@ -471,6 +531,8 @@ class _CustomMini extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final custom = this.custom;
     final thumb = this.thumb;
+    final live = this.live;
+    final video = this.video;
     final Widget body;
     if (custom == null) {
       body = ColoredBox(
@@ -493,7 +555,7 @@ class _CustomMini extends StatelessWidget {
           ),
         ),
       );
-    } else if (thumb == null) {
+    } else if (thumb == null && video == null) {
       // Baking: the picture's own edge colour meanwhile.
       body = ColoredBox(color: custom.edge == null ? scheme.surfaceContainerHigh : Color(custom.edge!));
     } else {
@@ -504,7 +566,12 @@ class _CustomMini extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              RawImage(image: thumb, fit: BoxFit.cover, filterQuality: FilterQuality.medium),
+              if (thumb != null)
+                RawImage(image: thumb, fit: BoxFit.cover, filterQuality: FilterQuality.medium)
+              else
+                ColoredBox(color: custom.edge == null ? scheme.surfaceContainerHigh : Color(custom.edge!)),
+              if (live != null) BackdropLiveView(live: live),
+              if (video != null) BackdropClipView(video: video),
               const _ChatSketch(),
             ],
           ),
