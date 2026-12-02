@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -446,8 +447,9 @@ internal class PhoneSkillStore(
             return false
         }
         val archive = skills.resolve(".archive")
-        if (record.versions.isNotEmpty() || Files.exists(archive.resolve(record.name), NOFOLLOW_LINKS)) {
-            val versionsDir = directory(directory(archive).resolve(record.name))
+        val versionsDir = if (record.versions.isNotEmpty() || Files.exists(archive.resolve(record.name), NOFOLLOW_LINKS))
+            directory(directory(archive).resolve(record.name)) else null
+        if (versionsDir != null) {
             for (version in record.versions) {
                 val path = versionsDir.resolve(version.at.toString() + ".md")
                 if (!Files.isRegularFile(path, NOFOLLOW_LINKS) || fileHash(path) != skillFingerprint(version.body))
@@ -456,17 +458,6 @@ internal class PhoneSkillStore(
                 if (version.script == null) Files.deleteIfExists(scriptPath)
                 else if (!Files.isRegularFile(scriptPath, NOFOLLOW_LINKS) || fileHash(scriptPath) != scriptHash(version.script))
                     atomic(scriptPath, Json.write(version.script))
-            }
-            val retained = record.versions.map { it.at }
-            for (path in children(versionsDir)) {
-                val file = path.fileName.toString()
-                val at = when {
-                    file.endsWith(".md") -> file.removeSuffix(".md").toLongOrNull()
-                    file.endsWith(".script.json") -> file.removeSuffix(".script.json").toLongOrNull()
-                    else -> null
-                }
-                if (at != null && at !in retained)
-                    Files.delete(path)
             }
         }
         if (record.body == null) {
@@ -483,6 +474,27 @@ internal class PhoneSkillStore(
             }
         }
         finish(record, pending)
+        // Prune expired mirrors only after the new private record has committed.
+        if (versionsDir != null) {
+            try {
+                val retained = record.versions.map { it.at }
+                for (path in children(versionsDir)) {
+                    val file = path.fileName.toString()
+                    val at = when {
+                        file.endsWith(".md") -> file.removeSuffix(".md").toLongOrNull()
+                        file.endsWith(".script.json") -> file.removeSuffix(".script.json").toLongOrNull()
+                        else -> null
+                    }
+                    if (at != null && at !in retained)
+                        Files.delete(path)
+                }
+            } catch (_: IOException) {
+                // Cleanup must not report a committed restore as failed. Later ordinary
+                // publications can prune these extra mirrors after the obstacle is removed.
+            } catch (_: DirectoryIteratorException) {
+                // Directory iteration wraps its I/O failures; defer this cleanup too.
+            }
+        }
         return true
     }
 
