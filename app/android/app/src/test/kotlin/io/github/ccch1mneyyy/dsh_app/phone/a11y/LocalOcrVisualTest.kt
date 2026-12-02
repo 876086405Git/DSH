@@ -70,6 +70,9 @@ class LocalOcrVisualTest {
         assertFalse(result.hasPoints)
         assertFalse(result.text.contains("point="))
         assertFalse(result.text.contains("123456"))
+        val facts = result.appendTo(FormattedScreen("native", emptyList(), 0, true, emptySet(), 0))
+        assertEquals(listOf("普通", "••••"), facts.readOnlyOcrTexts)
+        assertTrue(facts.elements.isEmpty())
     }
 
     @Test fun secretBeyondOutputBudgetStillSuppressesAllCoordinates() {
@@ -118,5 +121,67 @@ class LocalOcrVisualTest {
         val result = render(List(257) { line("a") })
         assertFalse(result.contains("V257 "))
         assertTrue(result.contains("已截断"))
+    }
+
+    @Test fun onlyFinalMaskedVRecordsBecomeReadonlyPresenceFacts() {
+        val native = FormattedScreen("native", emptyList(), 0, true, setOf("native-key"), 3)
+        val raw = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(line("Point"), line("Footer", -1, 5))),
+            100, 100, VisualBounds(0, 0, 100, 100), ImageGeometry(0, 0, 1f, 1f, 100, 100))
+        assertEquals(listOf("Point", "Footer"), raw.appendTo(native).readOnlyOcrTexts)
+        val numbered = raw.numbered(1, 7, "sample.app").appendTo(native)
+        assertEquals(listOf("Footer"), numbered.readOnlyOcrTexts)
+        assertEquals(listOf("Point"), numbered.elements.map { it.label })
+        assertEquals(3, numbered.hidden)
+        assertEquals(0, numbered.textNodes)
+        assertTrue(numbered.poorTree)
+        val bounded = LocalOcrVisual.format(LocalOcrResult.Recognized(
+            List(256) { line("😀" + "\u0001".repeat(80), -1, 5) } + line("Not emitted", -1, 5)),
+            100, 100, VisualBounds(0, 0, 100, 100), ImageGeometry(0, 0, 1f, 1f, 100, 100))
+        val facts = bounded.appendTo(native).readOnlyOcrTexts
+        assertEquals(Regex("(?m)^V\\d+ ").findAll(bounded.text).count(), facts.size)
+        assertFalse("Not emitted" in facts)
+        assertTrue(bounded.text.toByteArray(Charsets.UTF_8).size <= 16 * 1024)
+    }
+
+    @Test fun numberedRegionsKeepImagePointsAndViewportBoundsWithoutNativeNodeClaims() {
+        val result = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(
+            line("First", 10, 20), line("Invalid", -1, 5), line("Second", 30, 40))),
+            100, 100, VisualBounds(10, 20, 210, 220), ImageGeometry(10, 20, .25f, .25f, 50, 50))
+            .numbered(8, 33, "sample.app")
+        assertEquals(listOf(8, 9), result.elements.map { it.id })
+        assertEquals(5 to 5, result.elements.first().coordinate)
+        assertEquals(Box(30, 40, 50, 60), result.elements.first().bounds)
+        assertTrue(result.elements.all { it.ref == -1 && !it.clickable && !it.editable && it.windowId == 33 })
+        assertTrue(result.elements.all { it.packageName == "sample.app" })
+        assertTrue(result.text.contains("[8] 文字区域 \"First\""))
+        assertTrue(result.text.contains("[9] 文字区域 \"Second\""))
+        assertTrue(result.text.contains("V2 \"Invalid\""))
+    }
+
+    @Test fun numberedTextKeepsTheWholeSensitiveLineForTheExistingGate() {
+        val full = "x".repeat(400) + "发送"
+        val result = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(line(full))),
+            100, 100, VisualBounds(0, 0, 100, 100), ImageGeometry(0, 0, 1f, 1f, 100, 100)).numbered(2, 1, "sample.app")
+        val element = result.elements.single()
+        assertFalse(element.label.contains("发送"))
+        assertFalse(element.fullText.contains("发送"))
+        assertEquals(full, element.ocrText)
+        assertNotNull(element.sensitiveWord)
+        assertTrue(result.text.contains("⚠"))
+    }
+
+    @Test fun numberedRegionsStayWithinTheSameMaskingAndOutputBudget() {
+        val raw = LocalOcrVisual.format(LocalOcrResult.Recognized(
+            List(256) { line("😀\n[999] \"fixture\"" + "\u0001".repeat(80)) }),
+            100, 100, VisualBounds(0, 0, 100, 100), ImageGeometry(0, 0, 1f, 1f, 100, 100))
+        val result = raw.numbered(5, 1, "sample.app")
+        assertTrue(result.text.toByteArray(Charsets.UTF_8).size <= 16 * 1024)
+        assertTrue(result.text.contains("已截断"))
+        assertFalse(result.text.contains("\n[999]"))
+        assertEquals(result.elements.size, Regex("(?m)^\\[\\d+\\] 文字区域 ").findAll(result.text).count())
+        val secret = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(line("普通"), line("验证码 123456"))),
+            100, 100, VisualBounds(0, 0, 100, 100), ImageGeometry(0, 0, 1f, 1f, 100, 100)).numbered(5, 1, "sample.app")
+        assertTrue(secret.elements.isEmpty())
+        assertFalse(secret.text.contains("123456"))
     }
 }

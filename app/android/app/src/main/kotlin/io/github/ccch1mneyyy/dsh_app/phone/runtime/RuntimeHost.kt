@@ -9,6 +9,7 @@ data class RuntimeFrame(
     val snapshot: ScreenSnapshot,
     val formatted: FormattedScreen,
     val observationKeys: List<String>,
+    /** Native tree coverage; recognized visual text has no complete-coverage guarantee. */
     val complete: Boolean,
     /** Existing same-capture password/code classification, independent of rendered page limits. */
     val hasSecretFields: Boolean = false,

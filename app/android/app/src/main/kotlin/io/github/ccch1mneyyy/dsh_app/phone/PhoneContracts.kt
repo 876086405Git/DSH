@@ -81,6 +81,8 @@ data class TargetInfo(
     val viewId: String? = null,
     /** Native input name from the resolved node, never its entered content. */
     val inputLabel: String? = null,
+    /** Same-observation OCR hit point in screenshot pixels; uses the existing coordinate path. */
+    internal val coordinate: Pair<Int, Int>? = null,
 )
 
 sealed interface PhoneAction {

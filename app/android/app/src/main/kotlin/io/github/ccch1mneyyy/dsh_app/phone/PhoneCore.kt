@@ -1458,6 +1458,8 @@ class PhoneCore(
         lastScreen = which
         val pkg = driver.foregroundPackage()
         safety.checkRead(pkg, null)?.let { return Out(it.message, error = true, app = pkg, summary = summary, decision = "refused:${it.rule}") }
+        if (driver.runtimeFrame(sid!!)?.formatted?.element(list)?.coordinate != null)
+            return Out("文字区域只支持 tap 或长按，不能用于输入、滚动或收集。", error = true, summary = summary) // l10n:keep
         say(owner, ui.get("phone_reading_list", "DSH 正在滚动读取列表")) // l10n:keep test default
         if (!current(owner)) return stoppedOut(summary)
         skillTrace.markIncomplete(owner)
@@ -1612,8 +1614,8 @@ class PhoneCore(
         }
         sid!!
         val id = a.int("id")
-        val action: PhoneAction
-        val kind: WriteKind
+        val requestedAction: PhoneAction
+        val requestedKind: WriteKind
         var typed: String? = null
         var submit = false
         var point: Pair<Int, Int>? = null
@@ -1623,8 +1625,8 @@ class PhoneCore(
                 // l10n:keep agent tool result
                 id ?: return Out("tap 需要 id（元素编号）。", error = true)
                 val long = a.bool("long") == true
-                action = PhoneAction.Tap(sid, id, long)
-                kind = if (long) WriteKind.LONG_TAP else WriteKind.TAP
+                requestedAction = PhoneAction.Tap(sid, id, long)
+                requestedKind = if (long) WriteKind.LONG_TAP else WriteKind.TAP
                 summary = if (long) ui.get("phone_log_long_tap", "长按 %1\$s#%2\$d", sid.toString(), id) else ui.get("phone_log_tap", "点 %1\$s#%2\$d", sid.toString(), id) // l10n:keep test default
             }
             PhoneToolCatalog.TYPE -> {
@@ -1633,8 +1635,8 @@ class PhoneCore(
                 // l10n:keep agent tool result
                 typed = a.text("text") ?: return Out("type 需要 text。", error = true)
                 submit = a.bool("submit") == true
-                action = PhoneAction.Type(sid, id, typed, submit)
-                kind = WriteKind.TYPE
+                requestedAction = PhoneAction.Type(sid, id, typed, submit)
+                requestedKind = WriteKind.TYPE
                 // Masked until the input is known not to be a password or code field.
                 summary = secretSummary(sid, id, submit)
             }
@@ -1647,8 +1649,8 @@ class PhoneCore(
                     // l10n:keep agent tool result
                     else -> return Out("scroll 需要 direction：up / down / left / right。", error = true)
                 }
-                action = PhoneAction.Scroll(sid, id, dir)
-                kind = WriteKind.SCROLL
+                requestedAction = PhoneAction.Scroll(sid, id, dir)
+                requestedKind = WriteKind.SCROLL
                 summary = ui.get("phone_log_scroll", "滚动 %1\$s %2\$s", sid.toString(), dir.name.lowercase()) // l10n:keep test default
             }
             else -> {
@@ -1670,8 +1672,8 @@ class PhoneCore(
                     return Out("swipe 需要非负终点 x2/y2，duration_ms 为 100–2000。", error = true) // l10n:keep
                 if (gesture != PhoneAction.CoordinateGesture.SWIPE && (a.has("x2") || a.has("y2") || a.has("duration_ms")))
                     return Out("终点与 duration_ms 只用于 swipe。", error = true) // l10n:keep
-                action = PhoneAction.TapXY(sid, x, y, gesture, x2, y2, (duration ?: 400).toLong())
-                kind = WriteKind.TAP_XY
+                requestedAction = PhoneAction.TapXY(sid, x, y, gesture, x2, y2, (duration ?: 400).toLong())
+                requestedKind = WriteKind.TAP_XY
                 summary = ui.get("phone_log_coordinate", "坐标手势 %1\$s · %2\$s", gesture.name.lowercase(), sid) // l10n:keep test default
             }
         }
@@ -1681,12 +1683,24 @@ class PhoneCore(
         }
         if (env.isLocked()) return locked(summary)
         lastScreen = which
-        val visual = (action as? PhoneAction.TapXY)?.let { driver.coordinateTarget(it) }
-        val target: TargetInfo? = if (id != null && kind != WriteKind.TAP_XY) {
-            driver.target(sid, id) ?: return stale(driver, sid, summary, owner)
-        } else {
-            visual?.target
+        val elementTarget = if (id != null && requestedKind != WriteKind.TAP_XY)
+            driver.target(sid, id) ?: return stale(driver, sid, summary, owner) else null
+        val coordinate = elementTarget?.coordinate
+        if (coordinate != null && requestedAction !is PhoneAction.Tap)
+            return Out("文字区域只支持 tap 或长按，不能用于输入、滚动或收集。", error = true, summary = summary) // l10n:keep
+        val action = if (coordinate != null && requestedAction is PhoneAction.Tap)
+            PhoneAction.TapXY(sid, coordinate.first, coordinate.second,
+                if (requestedAction.long) PhoneAction.CoordinateGesture.LONG else PhoneAction.CoordinateGesture.TAP)
+        else requestedAction
+        val kind = if (coordinate != null) WriteKind.TAP_XY else requestedKind
+        if (coordinate != null) point = coordinate
+        // OCR supplies a point, never native evidence. A real ordinary target may keep its
+        // existing visual grant, but cannot erase sensitive text from the recognized region.
+        val visual = (action as? PhoneAction.TapXY)?.let { driver.coordinateTarget(it) }?.takeUnless {
+            coordinate != null && (SafetyRules.isSecretTarget(elementTarget) ||
+                SafetyRules.sensitiveWord(elementTarget?.label, elementTarget?.viewId) != null)
         }
+        val target = elementTarget ?: visual?.target
         val secret = kind == WriteKind.TYPE && SafetyRules.isSecretTarget(target)
         if (kind == WriteKind.TYPE && !secret) {
             summary = ui.get("phone_log_type", "输入 %1\$s#%2\$d（%3\$d 字%4\$s）", sid, id!!, typed!!.length, if (submit) ui.get("phone_log_submit", "，提交") else "") // l10n:keep test default

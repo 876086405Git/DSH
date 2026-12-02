@@ -4,9 +4,71 @@ import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
 
-/** Same-capture OCR only. Text regions are neither native element IDs nor action permission. */
+/** Same-capture OCR only. Numbered regions still require the original coordinate admission. */
 internal object LocalOcrVisual {
-    data class Output(val text: String, val sensitiveText: Boolean, val hasPoints: Boolean)
+    data class Region(val text: String, val risk: Boolean, val legacy: String,
+        val point: Pair<Int, Int>?, val bounds: Box?)
+
+    /** Visible native control from this capture, already classified as an ordinary visual target. */
+    data class NativeTarget(val windowId: Int, val packageName: String?, val label: String,
+        val fullText: String, val bounds: Box)
+
+    data class Output(val text: String, val sensitiveText: Boolean, val hasPoints: Boolean,
+        val elements: List<ScreenElement> = emptyList(), private val regions: List<Region> = emptyList(),
+        private val truncated: Boolean = false, private val readOnlyTexts: List<String> = emptyList()) {
+
+        /** Call only after this capture has a coordinate candidate; it does not accept that candidate. */
+        fun numbered(firstId: Int, windowId: Int, packageName: String?,
+                     nativeTargets: List<NativeTarget> = emptyList()): Output {
+            if (!hasPoints) return this
+            // l10n:keep model OCR format
+            val out = StringBuilder("本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：\n")
+            val numbered = mutableListOf<ScreenElement>()
+            val readOnly = mutableListOf<String>()
+            var bytes = out.toString().toByteArray(Charsets.UTF_8).size
+            val reserve = TRUNCATED.toByteArray(Charsets.UTF_8).size
+            var clipped = truncated
+            for (region in regions) {
+                // A short, complete ordinary label in the same control is already addressable
+                // natively. Never merge by a clipped prefix, text alone, or partial overlap.
+                val box = region.bounds
+                if (!region.risk && region.point != null && box != null && packageName != null &&
+                    region.text.length in 1 until ScreenFormat.LABEL_CAP &&
+                    nativeTargets.count { native ->
+                        native.windowId == windowId && native.packageName == packageName &&
+                            native.label == region.text && native.fullText == region.text &&
+                            !native.bounds.isEmpty && native.bounds.left <= box.left && native.bounds.top <= box.top &&
+                            native.bounds.right >= box.right && native.bounds.bottom >= box.bottom
+                    } == 1) continue
+                val id = firstId + numbered.size
+                val label = ScreenFormat.clip(region.text, ScreenFormat.LABEL_CAP)
+                // l10n:keep model OCR format; keep recognized text quoted data
+                val line = if (region.point == null) region.legacy else
+                    "[$id] 文字区域 ${Json.write(label)}" + (if (region.risk) " ⚠" else "") + "\n"
+                val size = line.toByteArray(Charsets.UTF_8).size
+                if (bytes + size + reserve > MAX_BYTES) { clipped = true; break }
+                out.append(line)
+                bytes += size
+                if (region.point == null) { readOnly += region.text; continue }
+                val fingerprint = "ocr|w$windowId|${region.bounds}|${region.text}"
+                numbered += ScreenElement(id = id, windowId = windowId, packageName = packageName,
+                    ref = -1, kind = ElementKind.ITEM, role = "文字区域", label = label, // l10n:keep native role
+                    fullText = ScreenFormat.clip(region.text, ScreenFormat.FULL_CAP), bounds = checkNotNull(region.bounds),
+                    clickable = false, longClickable = false, editable = false, password = false, secret = false,
+                    checkable = false, scroll = 0, horizontal = false, viewId = null,
+                    sensitiveWord = SafetyRules.sensitiveWord(region.text), listId = null, parentId = null,
+                    fingerprint = fingerprint, key = "ocr|$label", coordinate = region.point, ocrText = region.text)
+            }
+            if (clipped) out.append(TRUNCATED)
+            return copy(text = out.toString(), hasPoints = numbered.isNotEmpty(), elements = numbered.toList(),
+                truncated = clipped, readOnlyTexts = readOnly.toList())
+        }
+
+        fun appendTo(screen: FormattedScreen, renderedText: String = screen.text + "\n" + text): FormattedScreen =
+            if (elements.isEmpty() && readOnlyTexts.isEmpty()) screen else FormattedScreen(renderedText, screen.elements + elements,
+                screen.textNodes, screen.poorTree, screen.keys + elements.map { it.key }, screen.hidden,
+                screen.readOnlyOcrTexts + readOnlyTexts)
+    }
 
     private const val MAX_BYTES = 16 * 1024
     private const val MAX_LINES = 256
@@ -20,6 +82,8 @@ internal object LocalOcrVisual {
         if (result !is LocalOcrResult.Recognized) return Output(LocalOcrBoundary.message(result), false, false)
         val sensitive = result.lines.any { SafetyRules.isSecret(it.text) || ScreenMask.mask(it.text) != it.text }
         var hasPoints = false
+        val regions = mutableListOf<Region>()
+        var truncated = false
         // l10n:keep model OCR format
         val out = StringBuilder("本机文字区域（截图像素 ${geometry.width}×${geometry.height}）：V 编号不是 tap 的原生 id；坐标仅供 tap_xy，仍须原有确认。文字不证明完整、安全或可点击。\n")
         var bytes = out.toString().toByteArray(Charsets.UTF_8).size
@@ -34,7 +98,7 @@ internal object LocalOcrVisual {
             geometry.scaleX == geometry.width.toFloat() / (viewport.right - viewport.left) &&
             geometry.scaleY == geometry.height.toFloat() / (viewport.bottom - viewport.top)
         for ((index, line) in result.lines.withIndex()) {
-            if (index == MAX_LINES) { out.append(TRUNCATED); break }
+            if (index == MAX_LINES) { out.append(TRUNCATED); truncated = true; break }
             // Secret labels mask the entire record before quoting. Bare unlabelled secrets cannot
             // be recognized by this matcher; SDK admission and existing known-secret gates remain.
             val secret = SafetyRules.isSecret(line.text)
@@ -55,12 +119,20 @@ internal object LocalOcrVisual {
                 (if (box != null) " box=[${box.left},${box.top},${box.right},${box.bottom})" else "") +
                 (if (x != null && y != null) " point=($x,$y)" else " [只读文字，未提供点击点]") + "\n"
             val size = record.toByteArray(Charsets.UTF_8).size
-            if (bytes + size + reserve > MAX_BYTES) { out.append(TRUNCATED); break }
+            if (bytes + size + reserve > MAX_BYTES) { out.append(TRUNCATED); truncated = true; break }
             out.append(record)
-            if (x != null && y != null) hasPoints = true
+            val point = if (x != null && y != null) x to y else null
+            val bounds = if (point != null) Box(
+                viewport.left + floor(line.left, viewport.right - viewport.left, rawWidth),
+                viewport.top + floor(line.top, viewport.bottom - viewport.top, rawHeight),
+                viewport.left + ceil(line.right, viewport.right - viewport.left, rawWidth),
+                viewport.top + ceil(line.bottom, viewport.bottom - viewport.top, rawHeight)) else null
+            regions += Region(text, risk, record, point, bounds)
+            if (point != null) hasPoints = true
             bytes += size
         }
-        return Output(out.toString(), sensitive, hasPoints)
+        return Output(out.toString(), sensitive, hasPoints, regions = regions.toList(), truncated = truncated,
+            readOnlyTexts = regions.map { it.text })
     }
 
     private fun floor(value: Int, shown: Int, raw: Int): Int = (value.toLong() * shown / raw).toInt()

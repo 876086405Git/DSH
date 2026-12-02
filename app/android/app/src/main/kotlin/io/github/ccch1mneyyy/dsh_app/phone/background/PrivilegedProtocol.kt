@@ -114,6 +114,9 @@ object Proto {
     const val COORDINATE_OBSERVATION = "coordinateObservation"
     const val COORDINATE_WIDTH = "coordinateWidth"
     const val COORDINATE_HEIGHT = "coordinateHeight"
+    // Response-only same-request native tree captured before coordinate injection.
+    const val COORDINATE_BEFORE = "coordinateBefore"
+    const val COORDINATE_BEFORE_VERSION = "coordinateBeforeVersion"
     const val OP_COORDINATE = "coordinate"
     const val GESTURE = "gesture"
     const val X = "x"

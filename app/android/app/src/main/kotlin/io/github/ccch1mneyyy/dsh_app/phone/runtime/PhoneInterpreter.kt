@@ -37,6 +37,21 @@ internal class PhoneInterpreter(
             if (legacy) throw error
             return finish(PlanOutcome.STOPPED, 1, reason = failureMessage(error))
         }
+        val goneSelectors = prepared.flatMap { item ->
+            when (val bound = item.bound) {
+                is Bound.Value -> listOfNotNull(bound.value.expect, (bound.value.action as? PlanAction.Wait)?.until)
+                    .flatMap { it.goneSelectors() }
+                is Bound.Failed -> emptyList()
+            }
+        }.distinct()
+        // Remember only selectors this invocation may test, not old screens or action targets.
+        // Native-only samples cannot erase an earlier OCR origin before a later Gone step.
+        val knownOcrSelectors = mutableSetOf<PlanSelector>()
+        fun rememberOcr(current: RuntimeFrame?) {
+            if (current != null) for (selector in goneSelectors) {
+                if (selector !in knownOcrSelectors && RuntimeConditions.usesOcr(selector, current)) knownOcrSelectors += selector
+            }
+        }
         for ((index, item) in prepared.withIndex()) {
             val number = index + 1
             currentStep = number
@@ -71,6 +86,7 @@ internal class PhoneInterpreter(
                             resolveEvents = addCounts(resolveEvents, read.waitEventCount)
                             frame = read.frame ?: frame
                             frameCurrent = read.frame != null
+                            rememberOcr(read.frame)
                             if (read.outcome != PlanOutcome.DONE) {
                                 record(item.bindMs + host.nowMs() - started)
                                 return finish(read.outcome, number, read.candidates, read.message)
@@ -87,6 +103,7 @@ internal class PhoneInterpreter(
                     else -> step.expect
                 }
                 val selector = selector(action)
+                val previousFrame = frame
                 val needsFrame = selector != null || action is PlanAction.Type || action is PlanAction.Scroll ||
                     action is PlanAction.Wait || action is PlanAction.Read || condition?.needsBaseline() == true
                 if (!legacy && (action is PlanAction.Wait || action is PlanAction.Read || !frameCurrent && needsFrame)) {
@@ -95,6 +112,7 @@ internal class PhoneInterpreter(
                     resolveEvents = addCounts(resolveEvents, read.waitEventCount)
                     frame = read.frame ?: frame
                     frameCurrent = read.frame != null
+                    rememberOcr(read.frame)
                     if (read.outcome != PlanOutcome.DONE) {
                         record(item.bindMs + host.nowMs() - started)
                         return finish(read.outcome, number, read.candidates, read.message)
@@ -145,10 +163,14 @@ internal class PhoneInterpreter(
                 }
                 val needsDispatchBaseline = condition?.needsBaseline() == true && action !is PlanAction.Read && action !is PlanAction.Wait
                 val dispatchFrame = frame.takeIf { frameCurrent }
+                val selectorFrames = listOfNotNull(previousFrame, dispatchFrame)
                 var before = dispatchFrame.takeUnless { needsDispatchBaseline }
                 val wait = RuntimeWait(remainingMs, step.timeoutMs,
-                    condition?.let { expected -> { current: RuntimeFrame -> RuntimeConditions.check(expected, current, before) } },
-                    onBeforeDispatch = if (needsDispatchBaseline) { fresh -> before = fresh } else null)
+                    condition?.let { expected -> { current: RuntimeFrame ->
+                        rememberOcr(current)
+                        RuntimeConditions.check(expected, current, before, selectorFrames, knownOcrSelectors)
+                    } },
+                    onBeforeDispatch = if (needsDispatchBaseline) { fresh -> before = fresh; rememberOcr(fresh) } else null)
                 val resolveMs = item.bindMs + host.nowMs() - started
                 check()?.let {
                     record(resolveMs)
@@ -159,13 +181,27 @@ internal class PhoneInterpreter(
                     if (original.action is PlanAction.Type) "text_$number" else null,
                     resolveMs, actMs = null, waitMs = null, completed = false)
                 checkpoint()
-                val dispatch = when (action) {
-                    PlanAction.Read -> if (condition == null) RuntimeDispatch(frame = frame, waitEventCount = 0, treeNodeVisits = 0) else host.await(frame!!, wait)
-                    is PlanAction.Wait -> host.await(frame!!, wait)
-                    else -> host.dispatch(action, dispatchFrame, target, wait)
+                // This step's fresh public capture may already contain the requested OCR fact.
+                // Private native polling cannot reproduce those visual elements; do not discard
+                // a positive or ambiguous observation before starting that narrower wait.
+                val publicOcrCheck = if ((action is PlanAction.Read || action is PlanAction.Wait) &&
+                    dispatchFrame?.formatted?.elements?.any { it.coordinate != null } == true)
+                    wait.condition?.invoke(dispatchFrame) else null
+                val dispatch = when (publicOcrCheck) {
+                    ConditionCheck.Met -> RuntimeDispatch(frame = dispatchFrame, waitedFor = WaitedFor.EXPECT,
+                        waitEventCount = 0, treeNodeVisits = 0)
+                    is ConditionCheck.Ambiguous -> RuntimeDispatch(outcome = PlanOutcome.AMBIGUOUS,
+                        frame = dispatchFrame, waitedFor = WaitedFor.EXPECT, candidates = publicOcrCheck.candidates,
+                        waitEventCount = 0, treeNodeVisits = 0)
+                    else -> when (action) {
+                        PlanAction.Read -> if (condition == null) RuntimeDispatch(frame = frame, waitEventCount = 0, treeNodeVisits = 0) else host.await(frame!!, wait)
+                        is PlanAction.Wait -> host.await(frame!!, wait)
+                        else -> host.dispatch(action, dispatchFrame, target, wait)
+                    }
                 }
                 frame = dispatch.frame ?: frame
                 frameCurrent = dispatch.frame != null
+                rememberOcr(dispatch.frame)
                 message = dispatch.message
                 record(resolveMs, dispatch, host.nowMs() - dispatchedAt)
                 if (dispatch.outcome != PlanOutcome.DONE) return finish(dispatch.outcome, number, dispatch.candidates)
@@ -174,7 +210,9 @@ internal class PhoneInterpreter(
                     return finish(if (condition == null) PlanOutcome.TIMEOUT else PlanOutcome.EXPECT_FAILED, number)
                 }
                 if (condition != null) {
-                    when (val verified = frame.takeIf { frameCurrent }?.let { RuntimeConditions.check(condition, it, before) } ?: ConditionCheck.Pending) {
+                    when (val verified = frame.takeIf { frameCurrent }?.let {
+                        RuntimeConditions.check(condition, it, before, selectorFrames, knownOcrSelectors)
+                    } ?: ConditionCheck.Pending) {
                         ConditionCheck.Met -> Unit
                         ConditionCheck.Pending -> return finish(PlanOutcome.EXPECT_FAILED, number)
                         is ConditionCheck.Ambiguous -> return finish(PlanOutcome.AMBIGUOUS, number, verified.candidates)
@@ -262,6 +300,13 @@ internal class PhoneInterpreter(
         is PlanCondition.AnyOf -> conditions.any { it.needsBaseline() }
         is PlanCondition.AllOf -> conditions.any { it.needsBaseline() }
         else -> false
+    }
+
+    private fun PlanCondition.goneSelectors(): List<PlanSelector> = when (this) {
+        is PlanCondition.Gone -> listOf(selector)
+        is PlanCondition.AnyOf -> conditions.flatMap { it.goneSelectors() }
+        is PlanCondition.AllOf -> conditions.flatMap { it.goneSelectors() }
+        else -> emptyList()
     }
 
     private data class Prepared(val bound: Bound<PlanStep>, val bindMs: Long)
