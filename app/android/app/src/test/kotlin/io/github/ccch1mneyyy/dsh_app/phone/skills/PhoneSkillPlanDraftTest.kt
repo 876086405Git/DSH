@@ -254,21 +254,22 @@ class PhoneSkillPlanDraftTest {
             override val size = 1
             override fun get(index: Int): PlanStep {
                 entered.countDown()
-                check(release.await(2, TimeUnit.SECONDS))
+                release.await()
                 return PlanStep(PlanAction.Read, PlanCondition.App(app))
             }
         })
         val result = PhonePlanResult(PlanOutcome.DONE, steps = listOf(PlanStepResult(1, "read",
             packageAfter = app, satisfiedExpect = PlanCondition.App(app))))
         val future = CompletableFuture.runAsync { runs.recordPlan(owner, delayed, result, 3, 3) }
-        try {
+        val drained = try {
             assertTrue(entered.await(2, TimeUnit.SECONDS))
             val drained = drain(epoch)
             assertTrue(drained.trace.canDraft)
             assertEquals(1, drained.plans.size)
             assertFalse(drained.planCoverageComplete)
-            assertNull(draft(store(), epoch, drained)!!.script)
+            drained
         } finally { release.countDown(); future.get(2, TimeUnit.SECONDS) }
+        assertNull(draft(store(), epoch, drained)!!.script)
     }
 
     @Test fun aProjectionExceptionCannotLeaveTheEarlierSuccessfulPrefixExecutable() {
