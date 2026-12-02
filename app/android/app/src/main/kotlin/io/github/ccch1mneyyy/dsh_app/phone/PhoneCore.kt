@@ -422,7 +422,8 @@ class PhoneCore(
         }
         var reply: ToolOutput? = null
         return try { output(name, owner, terminal).also { reply = it } } finally {
-            val completed = completion?.closeOnce(terminal.planResult ?: PhonePlanResult(runtimeOutcome(terminal), stoppedAt = 1))
+            val completed = completion?.closeOnce(reply?.nativePlanResult ?: terminal.planResult ?:
+                PhonePlanResult(runtimeOutcome(terminal), stoppedAt = 1))
             if (completed != null && terminal.planResult != null) reply?.nativePlanResult = completed
         }
     }
@@ -439,23 +440,48 @@ class PhoneCore(
     private fun output(name: String, owner: PhoneTasks.Owner?, out: Out): ToolOutput {
         out.summary?.let { log.add(name, out.app, it, out.decision ?: if (out.error) "error" else "ok") }
         var interjections = emptyList<String>()
-        if (owner != null) tasks.runIfCurrent(owner) {
+        val ownerCurrent = owner == null || tasks.runIfCurrent(owner) {
             if (out.decision == "denied" || out.decision == "refused:no-gate") skillTrace.confirmationUnresolved(owner)
             noteRefusal(name, out.decision, owner)
             interjections = tasks.drainInterjections()
         }
-        val text = if (name == PhoneToolCatalog.RUN && out.planResult != null) modelPlanText(out.planResult, interjections) else buildString {
+        val visible = if (ownerCurrent) out else {
+            val bodies = out.planResult?.steps.orEmpty().mapNotNull { it.output }.filter { it.isNotEmpty() }
+            fun withoutCollections(text: String?): String? {
+                if (text == null || bodies.isEmpty()) return text
+                // The interpreter also keeps the last collection body in its message. Auxiliary
+                // refusal messages can append a receipt to it; remove only the known bodies.
+                // Mark matches in the original text so a shorter body cannot hide a longer one.
+                val hidden = BooleanArray(text.length)
+                var changed = false
+                for (body in bodies) {
+                    var start = text.indexOf(body)
+                    while (start >= 0) {
+                        java.util.Arrays.fill(hidden, start, start + body.length, true)
+                        changed = true
+                        start = text.indexOf(body, start + 1)
+                    }
+                }
+                return if (!changed) text else text.filterIndexed { index, _ -> !hidden[index] }.trim().takeIf { it.isNotEmpty() }
+            }
+            out.copy(text = withoutCollections(out.text).orEmpty(), screen = null, openedPackage = null,
+                planResult = out.planResult?.let { result -> result.copy(screen = null, candidates = emptyList(),
+                    message = withoutCollections(result.message), steps = result.steps.map { step -> step.copy(
+                        resolved = null, output = null, satisfiedExpect = null, inputLabel = null, satisfiedUntil = null, expectMetAtDispatch = null,
+                        localActions = step.localActions.map { action -> action.copy(resolved = null) }) }) })
+        }
+        val text = if (name == PhoneToolCatalog.RUN && visible.planResult != null) modelPlanText(visible.planResult, interjections) else buildString {
             // l10n:keep agent tool result
             for (line in interjections) append("用户插话：「").append(line).append("」\n\n")
-            append(out.text)
-            out.screen?.let { if (out.text.isNotEmpty()) append("\n\n"); append(it.text) }
+            append(visible.text)
+            visible.screen?.let { if (visible.text.isNotEmpty()) append("\n\n"); append(it.text) }
         }
-        val image = out.screen?.image
-        return ToolOutput(text, out.error, image, if (image != null) out.screen.imageMime else null).also {
-            it.nativePlanResult = out.planResult
+        val image = visible.screen?.image
+        return ToolOutput(text, visible.error, image, if (image != null) visible.screen.imageMime else null).also {
+            it.nativePlanResult = visible.planResult
             it.nativeInterjections = interjections
-            if (name == PhoneToolCatalog.OPEN) it.openedPackage = out.openedPackage
-            if (!out.error && owner != null && current(owner)) it.focusObservation = out.screen?.focus
+            if (name == PhoneToolCatalog.OPEN) it.openedPackage = visible.openedPackage
+            if (!visible.error && owner != null && current(owner)) it.focusObservation = visible.screen?.focus
         }
     }
 

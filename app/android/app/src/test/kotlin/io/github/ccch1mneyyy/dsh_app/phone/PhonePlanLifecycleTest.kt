@@ -46,6 +46,9 @@ class PhonePlanLifecycleTest {
         val resolved = AtomicInteger()
         val reads = AtomicInteger()
         val actions = AtomicInteger()
+        val collections = AtomicInteger()
+        @Volatile var collectionItems: List<String>? = null
+        @Volatile var afterCollect: () -> Unit = {}
         @Volatile var beforeObserve: () -> Unit = {}
         @Volatile var beforeLog: () -> Unit = {}
         @Volatile var prepareLaunch: () -> Unit = {}
@@ -54,9 +57,12 @@ class PhonePlanLifecycleTest {
         @Volatile var resolve: (PhoneTasks.Owner) -> Either<String, PhonePlan> = { Either.Right(plan()) }
         @Volatile var resolvePrepared: ((PhoneTasks.Owner, (PhonePlan) -> Unit) -> Either<String, PhonePlan>)? = null
         fun plan(action: PlanAction = PlanAction.Read, screen: PhoneScreen = PhoneScreen.MAIN): PhonePlan {
+            return plan(listOf(action), screen)
+        }
+        fun plan(actions: List<PlanAction>, screen: PhoneScreen): PhonePlan {
             val invocation = PlanInvocation()
             invocation.attach(finish = finished::add)
-            return PhonePlan(listOf(PlanStep(action)), screen).attachInvocation(invocation)
+            return PhonePlan(actions.map(::PlanStep), screen).attachInvocation(invocation)
         }
         private fun core(tasks: PhoneTasks): PhoneCore {
             callTrace?.let { recorder -> tasks.addListener { recorder.state(tasks, it) } }
@@ -70,10 +76,14 @@ class PhonePlanLifecycleTest {
                 private fun capture(): ScreenSnapshot {
                     val id = "${screen.prefix}${captures.incrementAndGet()}"
                     val bounds = Box(0, 0, 400, 800)
+                    val nodes = listOf(UiNode(ref = 1, className = "android.widget.Button", text = "Next",
+                        clickable = true, bounds = Box(0, 20, 300, 80))) + if (collectionItems == null) emptyList() else
+                        listOf(UiNode(ref = 2, className = "androidx.recyclerview.widget.RecyclerView", text = "Rows",
+                            scrollable = true, bounds = Box(0, 100, 400, 700),
+                            children = listOf(UiNode(ref = 3, text = "List row", bounds = Box(0, 120, 300, 180)))))
                     val formatted = ScreenFormat.format(ScreenInput(id, "Sample", "sample.app", 400, 800, false,
                         listOf(UiWindow(1, WindowKind.APP, "sample.app", null, bounds, UiNode(bounds = bounds,
-                            children = listOf(UiNode(ref = 1, className = "android.widget.Button", text = "Next",
-                                clickable = true, bounds = Box(0, 20, 300, 80))))))))
+                            children = nodes)))))
                     val snapshot = ScreenSnapshot(id, formatted.text, "Sample", "sample.app", readPackages = setOf("sample.app"))
                     frame = RuntimeFrame(snapshot, formatted, formatted.elements.map { it.observationKey }, complete = true)
                     return snapshot
@@ -92,7 +102,12 @@ class PhonePlanLifecycleTest {
                     actions.incrementAndGet()
                     return ActionResult(true, "returned", capture())
                 }
-                override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult = error("unused")
+                override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult {
+                    collections.incrementAndGet()
+                    val items = checkNotNull(collectionItems)
+                    afterCollect()
+                    return CollectResult(items, 1, "end", capture(), readPackages = setOf("sample.app"))
+                }
             } }
             return PhoneCore(object : PhoneEnv {
                 override fun enabled() = true
@@ -247,6 +262,127 @@ class PhonePlanLifecycleTest {
             prepared.closePlan(PlanOutcome.DONE)
             assertEquals(1, f.recorded.size)
             assertEquals(1, f.finished.size)
+        }
+    }
+
+    private fun collectionAtOutputBoundary(retire: Boolean, replace: Boolean = false, refuse: Boolean = false) {
+        for (screen in PhoneScreen.entries) for (tail in listOf(null, "Next", "Missing")) Fixture().use { f ->
+            val item = "private collected row for ${screen.name}"
+            f.collectionItems = listOf(item)
+            val actions = listOf(PlanAction.Collect(PlanSelector.Literal(role = "列表"), maxPages = 1)) +
+                listOfNotNull(tail?.let { PlanAction.Tap(PlanSelector.Literal(text = it)) })
+            val plan = f.plan(actions, screen)
+            f.resolve = { Either.Right(plan) }
+            val owner = (f.tasks.begin() as PhoneTasks.Begin.Go).owner
+            val prepared = (f.core.prepareCall(PhoneToolCatalog.RUN, mapOf("skill" to "phone-test"), owner) as Either.Right).value
+            val completion = checkNotNull(prepared.planCompletion)
+            var deliveries = 0
+            var replacement: PhoneTasks.Owner? = null
+            val caller = Thread.currentThread()
+            f.beforeLog = beforeOutput@{
+                // Per-step logs run on the worker; only the caller settles the final output.
+                if (Thread.currentThread() !== caller) return@beforeOutput
+                deliveries++
+                assertEquals(1, f.collections.get())
+                assertEquals(if (tail == "Next") 1 else 0, f.actions.get())
+                assertTrue(f.recorded.isEmpty())
+                assertTrue(f.finished.isEmpty())
+                if (retire) {
+                    f.tasks.endTask()
+                    if (replace) replacement = (f.tasks.begin() as PhoneTasks.Begin.Go).owner
+                }
+                if (refuse) completion.markSourceReadDenied()
+            }
+
+            val output = f.core.call(prepared, f.worker)
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals(1, deliveries)
+            assertEquals(if (tail == "Missing") PlanOutcome.NOT_FOUND else PlanOutcome.DONE, result.outcome)
+            assertEquals(tail == "Missing", output.isError)
+            assertEquals(if (tail == "Missing") 2 else null, result.stoppedAt)
+            assertEquals(listOf("collect") + if (tail == null) emptyList() else listOf("tap"), result.steps.map { it.action })
+            assertTrue(result.steps.all { it.completed })
+            assertEquals(1, f.collections.get())
+            assertEquals(if (tail == "Next") 1 else 0, f.actions.get())
+            assertEquals(1, f.reads.get())
+            assertSame(plan, f.recorded.single().plan)
+            assertSame(result, f.recorded.single().result)
+            assertSame(result, f.finished.single())
+            assertEquals(refuse, result.sourceReadDenied)
+            if (tail == "Next") assertEquals("returned", result.message)
+            assertEquals(!retire, f.tasks.isCurrent(owner))
+            replacement?.let { assertTrue(f.tasks.isCurrent(it)); assertNotEquals(owner.taskId, it.taskId) }
+            if (retire) {
+                assertFalse("retired collection reached model text", output.text.contains(item))
+                assertFalse(Json.write(McpServer.toolResult(output)).contains(item))
+                assertFalse("retired collection reached native result", Json.write(result.toJson()).contains(item))
+                assertTrue(result.steps.all { it.output == null })
+                assertNull(result.screen)
+            } else {
+                assertTrue(output.text.contains(item))
+                assertTrue(Json.write(McpServer.toolResult(output)).contains(item))
+                assertTrue(checkNotNull(result.steps.first().output).contains(item))
+                assertNotNull(result.screen)
+            }
+            prepared.closePlan(PlanOutcome.STOPPED)
+            assertEquals(1, f.recorded.size)
+            assertEquals(1, f.finished.size)
+        }
+    }
+
+    @Test fun completedCollectionsRemainVisibleForTheirCurrentOwner() = collectionAtOutputBoundary(retire = false)
+
+    @Test fun completedCollectionsDoNotOutliveTheirOwnerAtOutput() {
+        collectionAtOutputBoundary(retire = true)
+        collectionAtOutputBoundary(retire = true, replace = true)
+    }
+
+    @Test fun sourceRefusalSettlementCannotRestoreRetiredCollectionBodies() =
+        collectionAtOutputBoundary(retire = true, replace = true, refuse = true)
+
+    @Test fun aShorterCollectedBodyCannotLeaveTheNextCollectionsPrivateSuffix() {
+        for (screen in PhoneScreen.entries) for (retire in listOf(false, true)) Fixture().use { f ->
+            val first = "private collection prefix"
+            val suffix = " private collection suffix"
+            f.collectionItems = listOf(first)
+            f.afterCollect = { f.collectionItems = listOf(first + suffix) }
+            val collect = PlanAction.Collect(PlanSelector.Literal(role = "列表"), maxPages = 1)
+            val plan = f.plan(listOf(collect, collect), screen)
+            f.resolve = { Either.Right(plan) }
+            val caller = Thread.currentThread()
+            var deliveries = 0
+            f.beforeLog = beforeOutput@{
+                if (Thread.currentThread() !== caller) return@beforeOutput
+                deliveries++
+                assertEquals(2, f.collections.get())
+                if (retire) f.tasks.endTask()
+            }
+
+            val output = f.direct()
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals(1, deliveries)
+            assertFalse(output.isError)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(listOf("collect", "collect"), result.steps.map { it.action })
+            assertTrue(result.steps.all { it.completed })
+            assertEquals(0, f.actions.get())
+            assertSame(result, f.recorded.single().result)
+            assertSame(result, f.finished.single())
+            if (retire) {
+                assertFalse(output.text.contains(first))
+                assertFalse(output.text.contains(suffix))
+                val native = Json.write(result.toJson())
+                assertFalse(native.contains(first))
+                assertFalse(native.contains(suffix))
+                assertNull(result.screen)
+            } else {
+                val shorter = checkNotNull(result.steps.first().output)
+                val longer = checkNotNull(result.steps.last().output)
+                assertTrue(longer.startsWith(shorter))
+                assertNotEquals(shorter, longer)
+                assertEquals(longer, result.message)
+                assertTrue(output.text.contains(longer))
+            }
         }
     }
 
