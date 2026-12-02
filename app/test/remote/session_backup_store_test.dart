@@ -57,6 +57,33 @@ BackupRestore _pending(SessionBackup backup, {String requestId = 'private-reques
   requestId: requestId,
 );
 
+final class _CatalogReadFailure extends IOOverrides {
+  _CatalogReadFailure(this.catalogPath, this.error);
+
+  final String catalogPath;
+  final FileSystemException error;
+
+  @override
+  File createFile(String path) => path == catalogPath ? _UnreadableCatalog(path, error) : super.createFile(path);
+}
+
+class _UnreadableCatalog implements File {
+  _UnreadableCatalog(this.path, this.error);
+
+  @override
+  final String path;
+  final FileSystemException error;
+
+  @override
+  Future<bool> exists() async => false;
+
+  @override
+  Future<Uint8List> readAsBytes() async => throw error;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   late Directory root;
   late Directory directory;
@@ -68,6 +95,8 @@ void main() {
   Future<SessionBackupStore> reopen() => SessionBackupStore.open(directory, secrets);
   File blob(SessionBackup entry) => File('${directory.path}/${entry.id}.enc');
   File catalog() => File('${directory.path}/catalog.enc');
+  Future<SessionBackupStore> failCatalogRead(FileSystemException error) =>
+      IOOverrides.runWithIOOverrides(reopen, _CatalogReadFailure(catalog().path, error));
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('session-backup-store-');
@@ -159,6 +188,63 @@ void main() {
     expect(read.sha256, crypto.sha256.convert(read.gzipBytes).toString());
     expect(utf8.decode(gzip.decode(read.gzipBytes)), _message);
     expect(secrets.values, keyBefore);
+  });
+
+  test('a catalog lookup failure cannot replace saved backups after access recovers', () async {
+    final other = _backup(data, id: _secondId);
+    await store.add(backup, data);
+    await store.add(other, data);
+    final pending = _pending(backup);
+    await store.saveRestore(pending);
+    final encrypted = await catalog().readAsBytes();
+    final keyBefore = Map<String, String>.of(secrets.values);
+    final error = PathAccessException(catalog().path, const OSError('Permission denied', 13));
+
+    await expectLater(failCatalogRead(error), throwsA(same(error)));
+    expect(await catalog().readAsBytes(), orderedEquals(encrypted));
+    expect(secrets.values, keyBefore);
+
+    final recovered = await reopen();
+    expect(recovered.backups.map((entry) => entry.id), [other.id, backup.id]);
+    expect(recovered.restores.single.toJson(), pending.toJson());
+    final next = _backup(data, id: '00000000000000000000000000000003');
+    await recovered.add(next, data);
+    final finalStore = await reopen();
+    expect(finalStore.backups.map((entry) => entry.id), [next.id, other.id, backup.id]);
+    expect(finalStore.restores.single.toJson(), pending.toJson());
+    expect((await finalStore.read(backup)).gzipBytes, orderedEquals(data.gzipBytes));
+  });
+
+  test('a catalog lookup failure cannot generate a replacement key', () async {
+    await store.add(backup, data);
+    final encrypted = await catalog().readAsBytes();
+    await secrets.delete(_keyName);
+    final error = PathAccessException(catalog().path, const OSError('Permission denied', 13));
+
+    await expectLater(failCatalogRead(error), throwsA(same(error)));
+    expect(secrets.values, isEmpty);
+    expect(await catalog().readAsBytes(), orderedEquals(encrypted));
+  });
+
+  for (final code in [53, 67]) {
+    test('an unavailable catalog path ($code) is not a first-use directory', () async {
+      final keyBefore = Map<String, String>.of(secrets.values);
+      final error = PathNotFoundException(catalog().path, OSError('Network path unavailable', code));
+
+      await expectLater(failCatalogRead(error), throwsA(same(error)));
+      expect(secrets.values, keyBefore);
+      expect(await catalog().exists(), isFalse);
+    });
+  }
+
+  test('a missing-path read error cannot hide a catalog that is still present', () async {
+    await store.add(backup, data);
+    final encrypted = await catalog().readAsBytes();
+    final error = PathNotFoundException(catalog().path, const OSError('Lookup failed', 2));
+
+    await expectLater(failCatalogRead(error), throwsA(same(error)));
+    expect(await catalog().readAsBytes(), orderedEquals(encrypted));
+    expect((await reopen()).backups.single.toJson(), backup.toJson());
   });
 
   test('persists the original pending Host, device, batch and request before completion', () async {

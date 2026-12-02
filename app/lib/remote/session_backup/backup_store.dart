@@ -168,17 +168,25 @@ class SessionBackupStore {
     await directory.create(recursive: true);
     const keyName = 'session_backup.v1.key';
     var encoded = await secrets.read(keyName);
+    final catalog = File('${directory.path}/catalog.enc');
+    Uint8List? catalogBytes;
+    try {
+      catalogBytes = await catalog.readAsBytes();
+    } on PathNotFoundException catch (error) {
+      final code = error.osError?.errorCode;
+      if (code != 2 && (!Platform.isWindows || code != 3)) rethrow;
+      if (await FileSystemEntity.type(catalog.path) != FileSystemEntityType.notFound) rethrow;
+    }
     if (encoded == null) {
       // Do not replace a lost key and make existing backups look empty.
-      if (await File('${directory.path}/catalog.enc').exists()) throw StateError('BACKUP_KEY_MISSING');
+      if (catalogBytes != null) throw StateError('BACKUP_KEY_MISSING');
       final key = await DartAesGcm.with256bits().newSecretKey();
       encoded = base64Encode(await key.extractBytes());
       await secrets.write(keyName, encoded);
     }
     final store = SessionBackupStore._(directory, SecretKey(base64Decode(encoded)));
-    final catalog = File('${directory.path}/catalog.enc');
-    if (await catalog.exists()) {
-      final json = jsonDecode(utf8.decode(await store._decrypt(await catalog.readAsBytes()))) as Map<String, dynamic>;
+    if (catalogBytes != null) {
+      final json = jsonDecode(utf8.decode(await store._decrypt(catalogBytes))) as Map<String, dynamic>;
       if (json['version'] != 1) throw const FormatException('BACKUP_FORMAT_UNSUPPORTED');
       store._backups = (json['backups'] as List).map((e) => SessionBackup.fromJson(e as Map<String, dynamic>)).toList();
       store._restores = (json['restores'] as List)
