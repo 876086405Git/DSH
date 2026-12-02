@@ -346,11 +346,17 @@ void main() {
       },
     );
     stream.add('{"do":"tap","on":{"screen":"s1","id":1},"expect":{"exists":{"text":"Detail"}}}\n');
-    await first.future;
+    await Future.any<void>([
+      first.future,
+      future.then<void>((r) => fail('Operator exited before first tap: ${r.reason}')),
+    ]);
     expect(requests, 1);
     expect(stream.isClosed, false);
     stream.add('{"do":"tap","on":{"view_id":"some:id/next"},"expect":{"exists":{"text":"Completed"}}}\n');
-    await second.future;
+    await Future.any<void>([
+      second.future,
+      future.then<void>((r) => fail('Operator exited before second tap: ${r.reason}')),
+    ]);
     stream.add('{"done":true,"evidence":["[1] 文本 Completed"]}\n');
     await stream.close();
     final r = await future;

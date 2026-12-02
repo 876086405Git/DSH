@@ -312,7 +312,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(f.calls, ['open']);
       f.release.complete(const PhoneOperatorToolOutput(after, openedPackage: 'com.tencent.mm'));
-      await f.tapped.future;
+      await Future.any<void>([
+        f.tapped.future,
+        future.then<void>((r) => fail('Operator exited before tap: ${r.reason}')),
+      ]);
       expect(f.calls, ['open', 'run']);
       expect(f.server.isClosed, isFalse);
       f.server.add('{"done":true,"evidence":["[1] 文本 已到达"]}\n');
