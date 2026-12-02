@@ -349,6 +349,72 @@ class PhoneSkillPreparedRunTest {
         assertEquals(observed, actual.bind(emptyMap()).steps.single().expect)
     }
 
+    @Test fun collectionStopTextSurvivesPreparationAndSerialization() {
+        val target = PlanSelector.Literal(viewId = "example:id/results", role = "list")
+        for (until in listOf(null, "", "  ", "End of results", " End of results ")) {
+            val action = PlanAction.Collect(target, 3, until)
+            val script = ready(append(prepare(action, target)))
+            assertEquals(until != null, script.steps.single().containsKey("until"))
+            assertEquals(until, script.steps.single()["until"])
+            assertTrue(script.parameters.isEmpty())
+            val restored = PhoneSkillScript.parse(
+                Json.parseStrict(Json.write(script.toMap()), PhoneSkillScript.MAX_DEPTH) as Map<*, *>)
+            val step = restored.bind(emptyMap()).steps.single()
+            assertEquals(action, step.action)
+            assertEquals(done, step.expect)
+        }
+    }
+
+    @Test fun collectionStopTextUsesExactInputsWithinAndAcrossCalls() {
+        val target = PlanSelector.Literal(viewId = "example:id/results", role = "list")
+        val collect = PlanAction.Collect(target, 3, privateValue)
+        val plan = PhonePlan(listOf(
+            PlanStep(PlanAction.Type(privateValue, input), done), PlanStep(collect, done)))
+        val result = PhonePlanResult(PlanOutcome.DONE, steps = listOf(
+            PlanStepResult(1, "type", input, "text_1", packageAfter = app, satisfiedExpect = done),
+            PlanStepResult(2, "collect", target, packageAfter = app, satisfiedExpect = done)))
+        for (records in listOf(
+            append(PhoneSkillScriptCompiler.prepareRun(plan, result)),
+            append(typed(), prepare(collect, target)),
+            append(prepare(collect, target), typed()))) {
+            val script = ready(records)
+            assertFalse(retained(records).contains(privateValue))
+            val bound = script.bind(mapOf(script.parameters.single().name to "replacement"))
+            assertEquals("replacement", (bound.steps.single { it.action is PlanAction.Type }.action as PlanAction.Type).text)
+            assertEquals(collect.copy(until = "replacement"),
+                bound.steps.single { it.action is PlanAction.Collect }.action)
+            assertEquals(done, bound.steps.single { it.action is PlanAction.Collect }.expect)
+        }
+        assertEquals(privateValue, (plan.steps.last().action as PlanAction.Collect).until)
+    }
+
+    @Test fun partialCollectionStopTextIsRejectedInEitherCallOrder() {
+        val target = PlanSelector.Literal(viewId = "example:id/results", role = "list")
+        val echoes = selectorEchoes + ("alice@example.test" to "End: ALICE@EXAMPLE.TEST")
+        for ((value, echo) in echoes) {
+            val collect = prepare(PlanAction.Collect(target, 3, echo), target)
+            for (records in listOf(append(typed(value), collect), append(collect, typed(value)))) {
+                rejected(records, PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL)
+                assertFalse(retained(records).contains(value))
+                assertFalse(retained(records).contains(echo))
+            }
+        }
+    }
+
+    @Test fun collectionStopTextDoesNotChooseBetweenEqualInputs() {
+        val target = PlanSelector.Literal(viewId = "example:id/results", role = "list")
+        val collect = prepare(PlanAction.Collect(target, 3, privateValue), target)
+        val records = append(typed(), typed(), collect)
+        rejected(records, PhoneSkillScriptCompiler.Reason.AMBIGUOUS_PARAMETER)
+        assertFalse(retained(records).contains(privateValue))
+        val first = append(typed(), collect)
+        val script = ready(first)
+        assertEquals(mapOf("parameter" to script.parameters.single().name), script.steps.last()["until"])
+        val rechecked = PhoneSkillScriptCompiler.appendPrepared(first, typed())
+        rejected(rechecked, PhoneSkillScriptCompiler.Reason.AMBIGUOUS_PARAMETER)
+        assertFalse(retained(rechecked).contains(privateValue))
+    }
+
     @Test fun aSuccessfulLiteralWaitUsesItsUntilWithoutClaimingItAsAnExplicitExpect() {
         val until = PlanCondition.Exists(PlanSelector.Literal(text = "Ready"))
         val records = append(prepare(PlanAction.Wait(until), observed = null))
