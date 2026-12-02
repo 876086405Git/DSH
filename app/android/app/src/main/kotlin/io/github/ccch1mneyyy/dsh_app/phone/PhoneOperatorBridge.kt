@@ -510,10 +510,15 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                 if (plan != null) {
                     put("planResult", plan.toJson())
                     put("postScreenConfirmed", plan.confirmedPostScreen() != null)
-                    val tap = plan.steps.singleOrNull()
-                    if (plan.outcome == PlanOutcome.DONE && tap?.action == "tap" && tap.completed && !tap.skipped) {
-                        tap.targetSensitive?.let { put("targetSensitive", it) }
-                        tap.expectMetAtDispatch?.let { put("expectMetAtDispatch", it) }
+                    val step = plan.steps.singleOrNull()
+                    if (value.sensitiveWriteAcknowledged && value.isError && !plan.sourceReadDenied &&
+                        plan.outcome == PlanOutcome.SENSITIVE && plan.stoppedAt == 1 && step?.step == 1 &&
+                        step.completed && !step.skipped && step.action in setOf("open", "key", "tap", "type", "scroll")) {
+                        put("sensitiveWriteAcknowledged", true)
+                    }
+                    if (plan.outcome == PlanOutcome.DONE && step?.action == "tap" && step.completed && !step.skipped) {
+                        step.targetSensitive?.let { put("targetSensitive", it) }
+                        step.expectMetAtDispatch?.let { put("expectMetAtDispatch", it) }
                     }
                 }
                 if (userInterjected(value.text, plan) || plan?.sourceReadDenied == true && value.nativeInterjections.isNotEmpty()) {

@@ -241,6 +241,74 @@ class PhoneRuntimeCoreTest {
     private fun steps(result: Map<*, *>) = (result["steps"] as List<*>).map { it as Map<*, *> }
 
 
+    @Test fun sensitiveSingletonDistinguishesObservationFromAnAcknowledgedKey() {
+        for (dispatchFirst in listOf(false, true)) Fixture().use { f ->
+            val ordinary = listOf(button("Continue"))
+            val sensitive = listOf(input(secret = true))
+            f.main.nodes = if (dispatchFirst) ordinary else sensitive
+            f.afterAction = { f.main.nodes = sensitive }
+
+            val result = f.run(mapOf("do" to "key", "key" to "back", "expect" to mapOf("changed" to true)))
+            val output = checkNotNull(f.lastOutput)
+            val plan = checkNotNull(output.nativePlanResult)
+            assertTrue(output.isError)
+            assertEquals(PlanOutcome.SENSITIVE, plan.outcome)
+            assertEquals(1, plan.stoppedAt)
+            assertEquals("key", plan.steps.single().action)
+            assertTrue(plan.steps.single().completed)
+            assertFalse(plan.steps.single().skipped)
+            assertFalse(plan.sourceReadDenied)
+            if (dispatchFirst) {
+                assertEquals(PhoneAction.GlobalKey.BACK, (f.actions.single() as PhoneAction.Key).key)
+            } else {
+                assertTrue(f.actions.isEmpty())
+            }
+            assertEquals(dispatchFirst, output.sensitiveWriteAcknowledged)
+            for (wire in listOf(Json.write(result), Json.write(McpServer.toolResult(output)))) {
+                assertFalse(wire.contains("sensitiveWriteAcknowledged"))
+                assertFalse(wire.contains("sensitive_write_acknowledged"))
+            }
+        }
+    }
+
+    @Test fun sensitiveSingletonOpenRecordsLaunchAcceptanceEvenAfterRedirection() {
+        val target = "target.app"
+        val redirect = "different.foreground"
+        for (after in listOf(null, target, redirect)) Fixture().use { f ->
+            f.installedApps = listOf(AppEntry("Target", PhoneAppIdentity(target, 10124)))
+            val sensitive = listOf(input(secret = true))
+            if (after == null) {
+                f.beforeObserve = { f.main.nodes = sensitive }
+            } else {
+                f.afterLaunch = {
+                    f.main.packageName = after
+                    f.main.nodes = sensitive
+                }
+            }
+
+            val result = f.run(mapOf("do" to "open", "app" to target, "expect" to mapOf("changed" to true)))
+            val output = checkNotNull(f.lastOutput)
+            val plan = checkNotNull(output.nativePlanResult)
+            assertTrue(output.isError)
+            assertEquals(PlanOutcome.SENSITIVE, plan.outcome)
+            assertEquals(1, plan.stoppedAt)
+            val row = plan.steps.single()
+            assertEquals("open", row.action)
+            assertTrue(row.completed)
+            assertFalse(row.skipped)
+            assertFalse(plan.sourceReadDenied)
+            assertEquals(if (after == null) 0 else 1, f.launchCount)
+            assertTrue(f.actions.isEmpty())
+            if (after != null) assertEquals(after, f.main.packageName)
+            assertEquals(after != null, output.sensitiveWriteAcknowledged)
+            assertTrue(f.prompts.any { target in it.appPackages })
+            for (wire in listOf(Json.write(result), Json.write(McpServer.toolResult(output)))) {
+                assertFalse(wire.contains("sensitiveWriteAcknowledged"))
+                assertFalse(wire.contains("sensitive_write_acknowledged"))
+            }
+        }
+    }
+
     @Test fun dispatchExpectationDistinguishesBothWorldsWithTheSameCoreWorkAndPublicResult() {
         for (screen in PhoneScreen.entries) {
             var publicText: String? = null

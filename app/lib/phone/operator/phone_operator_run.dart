@@ -84,15 +84,19 @@ Future<PhoneOperatorStepResult> _runOne(
       data = row['output'] as String;
     }
     final actionConfirmed =
-        outcome == PhoneOperatorOutcome.done &&
-        !reply.isError &&
         !reply.readRestricted &&
         acknowledged &&
         row['skipped'] == false &&
         plan!.containsKey('screen') &&
         plan.containsKey('stopped_at') &&
-        plan['stopped_at'] == null &&
-        plan['candidates'] is List;
+        plan['candidates'] is List &&
+        (outcome == PhoneOperatorOutcome.done && !reply.isError && plan['stopped_at'] == null ||
+            outcome == PhoneOperatorOutcome.sensitive &&
+                reply.isError &&
+                reply.sensitiveWriteAcknowledged &&
+                plan['stopped_at'] is int &&
+                plan['stopped_at'] == 1 &&
+                const {'open', 'key', 'tap', 'type', 'scroll'}.contains(step.action));
     final risk =
         step.json['submit'] == true ||
         step.action == 'tap' && (outcome != PhoneOperatorOutcome.done || reply.targetSensitive != false);
@@ -139,9 +143,11 @@ Future<PhoneOperatorStepResult> _runOne(
       return PhoneOperatorStepResult(
         PhoneOperatorOutcome.sensitive,
         PhoneOperatorScreen(''),
-        detail: handoffText,
+        detail: [if (handoffText.isNotEmpty) handoffText, if (actionConfirmed && risk) effectNotice].join('\n'),
         data: data,
         withholdCollected: withholdCollected,
+        actionConfirmed: actionConfirmed,
+        effectUnverified: actionConfirmed && risk,
       );
     }
     final done = outcome == PhoneOperatorOutcome.done;
@@ -189,9 +195,12 @@ Future<PhoneOperatorStepResult> _runOne(
         detail: [
           if (step.action != 'type' && message is String) message,
           if (after == null && handoffText.isNotEmpty) handoffText,
+          if (actionConfirmed && risk) effectNotice,
         ].join('\n'),
         data: data,
         withholdCollected: withholdCollected,
+        actionConfirmed: actionConfirmed,
+        effectUnverified: actionConfirmed && risk,
       );
     }
     // ScreenDigest has no complete rows for unchanged elements. A separate passive

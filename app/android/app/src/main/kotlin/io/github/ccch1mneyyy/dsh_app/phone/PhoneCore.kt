@@ -126,6 +126,7 @@ class PhoneCore(
         val traceIndex: Int? = null,
         /** One collection batch and its attached screen were authorized together. */
         val readPolicy: PhonePolicies? = null,
+        val sensitiveWriteAcknowledged: Boolean = false,
     )
 
     /** One invocation's plan; MAIN system launches are refreshed after resource admission. */
@@ -506,6 +507,7 @@ class PhoneCore(
         val image = visible.screen?.image
         return ToolOutput(text, visible.error, image, if (image != null) visible.screen.imageMime else null).also {
             it.nativePlanResult = visible.planResult
+            it.sensitiveWriteAcknowledged = owner != null && ownerCurrent && visible.sensitiveWriteAcknowledged
             it.nativeInterjections = interjections
             if (name == PhoneToolCatalog.OPEN) it.openedPackage = visible.openedPackage
             if (!visible.error && owner != null && current(owner)) it.focusObservation = visible.screen?.focus
@@ -1302,7 +1304,16 @@ class PhoneCore(
             return Out(listOf(reason, local).filter { it.isNotEmpty() }.joinToString("\n"),
                 error = result.outcome != PlanOutcome.DONE, screen = latestShown, decision = result.outcome.wire, planResult = result)
         }
-        return Out("", error = result.outcome != PlanOutcome.DONE,
+        // An observed or resolved step need never have dispatched. Only the returned primary write
+        // can attest its own acknowledgement; no effect or postcondition is implied.
+        val single = plan.steps.singleOrNull()?.action
+        val row = result.steps.singleOrNull()
+        val confirmed = result.outcome == PlanOutcome.SENSITIVE && !result.sourceReadDenied &&
+            result.stoppedAt == 1 && row != null && row.step == 1 && row.completed && !row.skipped &&
+            row.action == single?.name && lastOut?.error == false &&
+            (single is PlanAction.Key || single is PlanAction.Tap || single is PlanAction.Type ||
+                single is PlanAction.Scroll || single is PlanAction.Open)
+        return Out("", error = result.outcome != PlanOutcome.DONE, sensitiveWriteAcknowledged = confirmed,
             summary = "本地计划（${result.steps.size} 步）", decision = result.outcome.wire, planResult = result) // l10n:keep
     }
 

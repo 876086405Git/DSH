@@ -309,6 +309,9 @@ Future<PhoneOperatorResult> runPhoneOperator({
                 case PhoneOperatorOutcome.skipped:
                   break;
                 default:
+                  if (result.outcome == PhoneOperatorOutcome.sensitive && result.actionConfirmed) {
+                    return handoff('${result.outcome.name} · $summary');
+                  }
                   return handoff(summary);
               }
               // A missing optional target or cached lookup is not another observation.

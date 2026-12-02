@@ -14,6 +14,8 @@ class ToolOutput(
     internal var focusObservation: FocusObservation? = null
     /** Detailed local execution evidence; excluded from the model's MCP content. */
     internal var nativePlanResult: PhonePlanResult? = null
+    /** The singleton write or launch was accepted before a sensitive stop; this does not confirm its effect or the foreground target. */
+    internal var sensitiveWriteAcknowledged: Boolean = false
     internal var nativeInterjections: List<String> = emptyList()
     internal var openedPackage: String? = null
 }

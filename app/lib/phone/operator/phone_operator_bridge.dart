@@ -278,6 +278,7 @@ class PhoneOperatorBridge {
       userInterjected: raw['userInterjected'] == true,
       postScreenConfirmed: raw['postScreenConfirmed'] == true,
       readRestricted: raw['readRestricted'] == true,
+      sensitiveWriteAcknowledged: raw['sensitiveWriteAcknowledged'] == true,
       targetSensitive: targetSensitivity && raw['targetSensitive'] is bool ? raw['targetSensitive'] as bool : null,
       expectMetAtDispatch: raw['expectMetAtDispatch'] is bool ? raw['expectMetAtDispatch'] as bool : null,
       image: raw['image'] as Uint8List?,

@@ -42,6 +42,30 @@ class PhoneOperatorBridgeTest {
         assertFalse(checkNotNull(actual.nativePlanResult).toJson().containsKey("sourceReadDenied"))
     }
 
+    @Test fun onlyAnAcknowledgedSingletonSensitiveWriteCarriesThePrivateFlag() {
+        val row = PlanStepResult(1, "key")
+        val plan = PhonePlanResult(PlanOutcome.SENSITIVE, 1, steps = listOf(row))
+        fun wire(p: PhonePlanResult = plan, fact: Boolean = true, error: Boolean = true, tool: String = "run") =
+            PhoneOperatorBridge.output(ToolOutput("opaque", error).also {
+                it.nativePlanResult = p
+                it.sensitiveWriteAcknowledged = fact
+            }, tool)
+        val flag = "sensitiveWriteAcknowledged"
+        for (action in listOf("open", "key", "tap", "type", "scroll")) {
+            assertEquals(true, wire(plan.copy(steps = listOf(row.copy(action = action))))[flag])
+        }
+        for (bad in listOf(plan.copy(outcome = PlanOutcome.DENIED), plan.copy(sourceReadDenied = true),
+            plan.copy(stoppedAt = null), plan.copy(steps = listOf(row, row)),
+            plan.copy(steps = listOf(row.copy(step = 2))), plan.copy(steps = listOf(row.copy(action = "read"))),
+            plan.copy(steps = listOf(row.copy(completed = false))), plan.copy(steps = listOf(row.copy(skipped = true))))) {
+            assertFalse(wire(bad).containsKey(flag))
+        }
+        assertFalse(wire(fact = false).containsKey(flag))
+        assertFalse(wire(error = false).containsKey(flag))
+        assertFalse(wire(tool = "key").containsKey(flag))
+        assertFalse(plan.toJson().containsKey(flag))
+    }
+
     private val clock = AtomicLong(1)
     private val reads = AtomicInteger()
     private val collections = AtomicInteger()

@@ -20,6 +20,7 @@ class PhoneOperatorToolOutput {
     this.userInterjected = false,
     this.postScreenConfirmed = false,
     this.readRestricted = false,
+    this.sensitiveWriteAcknowledged = false,
     this.screenBodyOffset,
     this.targetSensitive,
     this.expectMetAtDispatch,
@@ -30,6 +31,7 @@ class PhoneOperatorToolOutput {
   final String? imageMime, openedPackage;
   final Map<Object?, Object?>? planResult;
   final bool userInterjected, postScreenConfirmed, readRestricted;
+  final bool sensitiveWriteAcknowledged;
   final bool? targetSensitive, expectMetAtDispatch;
   final List<String> userInterjections;
   String get directNotice => userInterjections.map((text) => '用户插话：「$text」').join('\n\n'); // l10n:keep native receipt

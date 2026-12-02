@@ -1222,6 +1222,34 @@ void main() {
       }
     },
   );
+  for (final command in [
+    {'do': 'key', 'key': 'back'},
+    {
+      'do': 'tap',
+      'on': {'text': 'Send'},
+    },
+  ]) {
+    final action = command['do'] as String;
+    test('a protected post-screen retains the confirmed $action and hands control back', () async {
+      const note = '提示：这是系统权限 / 安全相关页面，DSH 只看不操作；需要的话用 handoff 交给用户。';
+      final post = '${page('s2', '  [1] 标题 无障碍', 1)}\n$note';
+      final calls = <String>[];
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (name, args) async {
+          calls.add(name);
+          return result(action, post);
+        },
+      );
+      final r = await adapter.execute(step(command), PhoneOperatorScreen(start), PhoneOperatorCancellation());
+      expect(calls, ['run']);
+      expect(r.outcome, PhoneOperatorOutcome.sensitive);
+      expect(r.screen.text, isEmpty);
+      expect(r.actionConfirmed, true);
+      expect(r.effectUnverified, action == 'tap');
+      expect(r.detail, action == 'tap' ? '$post\n动作已执行，效果未核实，勿重试' : post);
+    });
+  }
   test('advanced selector with opaque risk needs a newly visible postcondition', () async {
     final original = PhoneOperatorScreen(start);
     final adapter = PhoneOperatorLegacy(
