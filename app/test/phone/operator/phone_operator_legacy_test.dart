@@ -985,6 +985,20 @@ void main() {
     expect(h.calls.map((c) => c.$1), ['key', 'screen']);
   });
 
+  test('a background app label can match the protected status text without hiding its screen', () async {
+    const status = '屏幕 b7 · 后台屏 · 受保护页面（支付或密码），已交还用户';
+    const ordinary = '$status · 竖屏 · 键盘收起 · 共 1 项\n顶部\n  [1] 按钮 Next';
+    final h = Harness();
+    final result = await h.legacy.initial(const PhoneOperatorToolOutput(ordinary), h.cancel, background: true);
+    expect(result.outcome, PhoneOperatorOutcome.done);
+    expect(result.screen.text, ordinary);
+    for (final text in [status, '$status\n注意：后台屏上现在是其他应用']) {
+      final protected = await h.legacy.initial(PhoneOperatorToolOutput(text), h.cancel, background: true);
+      expect(protected.outcome, PhoneOperatorOutcome.sensitive);
+    }
+    expect(h.calls, isEmpty);
+  });
+
   test('native errors, explicit native protected screens and cancellation stop follow-on work', () async {
     final h = Harness([const PhoneOperatorToolOutput('这一条手机动作已取消，没有执行；本轮其他手机操作不受影响。', isError: true)]);
     expect((await h.run('{"do":"key","key":"back"}')).outcome, PhoneOperatorOutcome.denied);

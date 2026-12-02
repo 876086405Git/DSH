@@ -38,7 +38,7 @@ bool _protectedScreen(String text) {
   final secure = RegExp(r'(?:^|\n)屏幕 [sb]\d+[^\n]*\n安全窗口（禁止截屏 / 读取）。要操作请 handoff。(?:$|\n)').hasMatch(text);
   final protected =
       text.contains('\n提示：这是系统权限 / 安全相关页面，DSH 只看不操作；需要的话用 handoff 交给用户。') ||
-      RegExp(r'(?:^|\n)屏幕 b\d+ · 后台屏 · 受保护页面（支付或密码），已交还用户').hasMatch(text);
+      RegExp(r'(?:^|\n)屏幕 b\d+ · 后台屏 · 受保护页面（支付或密码），已交还用户(?:$|\n)').hasMatch(text);
   return secure || protected;
 }
 
