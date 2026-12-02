@@ -115,6 +115,7 @@ class PhoneOperatorPrelaunch {
     final commands = StreamIterator(stream);
     final cancelled = Completer<void>();
     final unlink = round.onCancel(cancelled.complete);
+    final stopped = cancelled.future.then((_) => false);
     Object? firstError;
     final buffered = commands.moveNext().then(
       (ready) => ready,
@@ -138,7 +139,7 @@ class PhoneOperatorPrelaunch {
         return;
       }
       if (result.replanAfterOpen) return;
-      var ready = await buffered;
+      var ready = await Future.any([buffered, stopped]);
       if (firstError != null) throw firstError!;
       var first = true;
       while (ready && !round.isCancelled) {
@@ -152,7 +153,7 @@ class PhoneOperatorPrelaunch {
         }
         yield command;
         first = false;
-        ready = await commands.moveNext();
+        ready = await Future.any([commands.moveNext(), stopped]);
       }
     } finally {
       unlink();

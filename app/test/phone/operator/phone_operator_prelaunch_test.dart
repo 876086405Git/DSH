@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dsh_app/phone/operator/phone_operator_context.dart';
 import 'package:dsh_app/phone/operator/phone_operator_legacy.dart';
 import 'package:dsh_app/phone/operator/phone_operator_loop.dart';
+import 'package:dsh_app/phone/operator/phone_operator_plan.dart';
 import 'package:dsh_app/phone/operator/phone_operator_prelaunch.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -88,6 +89,46 @@ class Fixture {
 }
 
 void main() {
+  for (final afterFirst in [false, true]) {
+    test(
+      'prelaunch cancellation closes a silent stream ${afterFirst ? 'between commands' : 'before its first command'}',
+      () async {
+        var sourceCancellations = 0;
+        final source = StreamController<PhoneOperatorCommand>(
+          onCancel: () {
+            sourceCancellations++;
+          },
+        );
+        final round = PhoneOperatorCancellation();
+        final recorded = Completer<void>();
+        final launch = PhoneOperatorPrelaunch((
+          label: 'Maps',
+          package: 'org.dsh.maps',
+        ), () async => PhoneOperatorStepResult(PhoneOperatorOutcome.done, PhoneOperatorScreen(after)));
+        final guarded = StreamIterator(launch.guard(source.stream, round, (_) => recorded.complete()));
+        launch.modelSent();
+        try {
+          var pending = guarded.moveNext();
+          await recorded.future;
+          if (afterFirst) {
+            source.add(PhoneOperatorCommand.parse({'do': 'key', 'key': 'back'}));
+            expect(await pending, isTrue);
+            expect(guarded.current, isA<PhoneOperatorStep>());
+            pending = guarded.moveNext();
+          }
+          await Future<void>.delayed(Duration.zero);
+          round.cancel();
+          await Future<void>.delayed(Duration.zero);
+          expect(sourceCancellations, 1);
+          expect(await pending, isFalse);
+        } finally {
+          await source.close();
+          await guarded.cancel();
+        }
+      },
+    );
+  }
+
   test('a failed pre-open stream cannot replace an attested canvas observation', () async {
     const canvas = '屏幕 s2 · 画布 · 竖屏 · 键盘收起 · 共 0 项\n（没有可读的元素）';
     final f = Fixture();
