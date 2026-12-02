@@ -923,6 +923,148 @@ class PhoneSkillCoreTest {
         }
     }
 
+    @Test fun aDisplayNormalizedInputEchoLeavesOnlyTheDocumentDraft() =
+        normalizedInputEcho("elm  orbit", "elm orbit")
+
+    @Test fun anUnmaskedOrderEchoLeavesOnlyTheDocumentDraft() {
+        for (input in listOf("4111  1111  1111  1111", "4111\u200B  1111  1111  1111")) {
+            assertEquals("«银行卡 ****1111»", ScreenFormat.clean(input))
+            normalizedInputEcho(input, "订单 4111 1111 1111 1111", "订单 ")
+        }
+    }
+
+    private fun normalizedInputEcho(input: String, displayed: String, prefix: String = "") {
+        val folder = TemporaryFolder()
+        folder.create()
+        try {
+            val root = folder.newFolder("rootfs")
+            File(root, "root/.dsh").mkdirs()
+            val native = folder.newFolder("native")
+            fun store() = PhoneSkillStore(root, native, PhoneSkillValidation::clean, PhoneSkillValidation::redactLegacy)
+            val source = store()
+            val queryId = "${DeviceFrame.PACKAGE}:id/query"
+            val searchId = "${DeviceFrame.PACKAGE}:id/search"
+            val resultId = "${DeviceFrame.PACKAGE}:id/result"
+            val detailId = "${DeviceFrame.PACKAGE}:id/detail"
+            val query = mapOf("view_id" to queryId)
+            fun frame(value: String, page: Int): DeviceFrame {
+                val controls = when (page) {
+                    0 -> listOf(
+                        UiNode(ref = 1, className = "android.widget.EditText", text = value, desc = "Query",
+                            viewId = queryId, bounds = Box(0, 20, 300, 80), editable = true, clickable = true),
+                        UiNode(ref = 2, className = "android.widget.Button", text = "Search", viewId = searchId,
+                            bounds = Box(0, 100, 300, 150), clickable = true))
+                    1 -> listOf(UiNode(ref = 3, className = "android.widget.Button", text = "Open result",
+                        viewId = resultId, bounds = Box(0, 200, 300, 250), clickable = true))
+                    else -> listOf(UiNode(ref = 4, className = "android.widget.TextView", text = "Result details",
+                        viewId = detailId, bounds = Box(0, 300, 300, 350)))
+                }
+                val labels = listOf("Catalog", "Recent searches", "Suggestions", "Help").mapIndexed { index, label ->
+                    UiNode(ref = index + 10, className = "android.widget.TextView", text = label,
+                        bounds = Box(0, 400 + index * 50, 300, 440 + index * 50))
+                }
+                return DeviceFrame(listOf(UiWindow(1, WindowKind.APP, DeviceFrame.PACKAGE, null,
+                    DeviceFrame.DISPLAY, UiNode(bounds = DeviceFrame.DISPLAY, children = controls + labels))))
+            }
+            val typedFrame = frame(prefix + input, 0)
+            assertEquals(prefix + input, typedFrame.windows.single().root!!.children.first().text)
+            val formatted = ScreenFormat.format(ScreenInput("s0", DeviceFrame.LABEL, DeviceFrame.PACKAGE,
+                400, 800, false, typedFrame.windows))
+            assertEquals(displayed, formatted.elements.single { it.viewId == queryId }.value)
+            val clock = BenchmarkClock()
+            val device = ScriptedPhoneDriver(clock, frame("", 0), listOf(
+                DeviceTransition(PhoneToolCatalog.TYPE, queryId, typedFrame, typed = input),
+                DeviceTransition(PhoneToolCatalog.TAP, searchId, frame(input, 1)),
+                DeviceTransition(PhoneToolCatalog.TAP, resultId, frame(input, 2))), BenchmarkWaitPolicy.RUNTIME)
+            val expected = PlanCondition.TextEquals(PlanSelector.Literal(viewId = queryId), displayed)
+            val steps = listOf(
+                mapOf("do" to "type", "on" to query, "text" to input,
+                    "expect" to mapOf("text_equals" to mapOf("on" to query, "text" to displayed))),
+                mapOf("do" to "tap", "on" to mapOf("view_id" to searchId),
+                    "expect" to mapOf("exists" to mapOf("view_id" to resultId))),
+                mapOf("do" to "tap", "on" to mapOf("view_id" to resultId),
+                    "expect" to mapOf("exists" to mapOf("view_id" to detailId))))
+            Fixture(SerialWorker("skill-normalized-input", { clock.now }, { it.await(); true }), { clock.now }).use { f ->
+                val runs = PhoneSkillRuns(f.core.skillTrace)
+                val service = PhoneSkillService(runs, { true }, {}, { true }, { "Draft a procedure" }, {})
+                f.mainDriver = device
+                val key = PhoneSkillRuns.Key("chat", "normalized-input")
+                val owner = (f.tasks.begin() as PhoneTasks.Begin.Go).owner
+                val epoch = checkNotNull(runs.start(owner, key.session, key.run))
+                val calls = mutableListOf<PhoneSkillScriptCompiler.Run>()
+                val ranges = mutableListOf<Pair<Int?, Int?>>()
+                f.recordPlan = { actualOwner, plan, result, start, end ->
+                    calls += PhoneSkillScriptCompiler.Run(plan, result, result.steps.associate { step ->
+                        step.step to PhoneSkillScriptCompiler.Observation(step.packageAfter, step.satisfiedExpect,
+                            inputLabel = step.inputLabel)
+                    })
+                    ranges += start to end
+                    runs.recordPlan(actualOwner, plan, result, start, end)
+                }
+                val returned = f.core.call(PhoneToolCatalog.RUN, mapOf("steps" to steps), owner)
+                assertFalse(returned.text, returned.isError)
+                val result = checkNotNull(returned.nativePlanResult)
+                assertEquals(PlanOutcome.DONE, result.outcome)
+                assertEquals(3, result.steps.size)
+                assertTrue(result.steps.all { it.completed && !it.skipped })
+                assertEquals(expected, result.steps.first().satisfiedExpect)
+                assertEquals(PlanCondition.Exists(PlanSelector.Literal(viewId = detailId)),
+                    result.steps.last().satisfiedExpect)
+                device.assertFinished() // The real dispatch also checks the unmodified Type.text.
+                assertEquals(3, device.actions)
+                assertEquals(input, (calls.single().plan.steps.first().action as PlanAction.Type).text)
+                assertEquals(listOf(0 to 3), ranges)
+                assertTrue(runs.complete(owner, epoch, "completed"))
+                assertTrue(f.tasks.finish(owner.taskId))
+                val completed = checkNotNull(runs.awaitFinish(key, epoch))
+                assertNull(runs.awaitFinish(key, epoch))
+                assertTrue(completed.trace.canLearn)
+                assertTrue(completed.trace.canDraft)
+                assertNull(completed.trace.gap)
+                assertEquals(listOf(PhoneTaskTrace.Action.TYPE, PhoneTaskTrace.Action.TAP, PhoneTaskTrace.Action.TAP),
+                    completed.trace.steps.map { it.action })
+                assertTrue(completed.trace.steps.all { it.receipt == PhoneTaskTrace.Receipt.RETURNED_OK })
+                assertTrue(completed.planCoverageComplete)
+                assertEquals("ok", completed.outcome)
+                assertFalse(completed.replayOnly)
+                assertNull(completed.followed)
+                val direct = PhoneSkillScriptCompiler.compile(completed.trace, calls)
+                val cost = listOf(device.actions.toLong(), device.screenReads.toLong(), device.captureNodes,
+                    clock.waitMs, clock.now)
+                val offer = service.engine(mapOf("op" to "finish", "draft" to true,
+                    "observationComplete" to true), source, epoch, completed)
+                val ticket = offer["ticket"] as String
+                assertTrue((offer["prompt"] as String).isNotBlank())
+                assertFalse((offer["prompt"] as String).contains(input))
+                assertFalse((offer["prompt"] as String).contains(displayed))
+                val document = PhoneSkillDocument("phone-normalized-query", "Search catalog", "Open a search result",
+                    "When searching the catalog", listOf(DeviceFrame.PACKAGE),
+                    PhoneSkillDocument.englishHeadings.mapValues { "Enter a query, search, and open the result." }, true)
+                val response = document.render("trial", "learned", null)
+                    .replace("state: trial\ndisable-model-invocation: true\nuser-invocable: false\n", "")
+                assertTrue(service.engine(mapOf("op" to "offer", "ticket" to ticket, "response" to response),
+                    source, epoch, null).isEmpty())
+                assertNull(runs.take(ticket, epoch))
+                val draft = source.list().drafts.single()
+                assertTrue(source.list().skills.isEmpty())
+                val accepted = service.ui("skills.accept", mapOf("draftId" to draft.id), source)
+                assertEquals(document.name, accepted["name"])
+                val saved = store().get(document.name)
+                assertTrue(store().list().drafts.isEmpty())
+                assertEquals(0L, saved.status.uses)
+                assertFalse(saved.body.contains(input))
+                assertFalse(saved.body.contains(displayed))
+                assertEquals(cost, listOf(device.actions.toLong(), device.screenReads.toLong(), device.captureNodes,
+                    clock.waitMs, clock.now))
+                // Reach acceptance and reopen before checking the privacy result; prose remains usable.
+                assertNull(saved.script)
+                assertNull(draft.script)
+                assertEquals(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL, completed.plans.single().rejection)
+                assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL), direct)
+            }
+        } finally { folder.delete() }
+    }
+
     private enum class TargetMatch { SAME, LABEL, REGION, VIEW_ID, UNANCHORED }
 
     /** The device describes both executions. All results, tracing and scoring still come from Core. */

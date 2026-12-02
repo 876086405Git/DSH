@@ -154,7 +154,7 @@ class PhoneSkillUnicodeInputEchoTest {
     }
 
     @Test fun distinctOriginalStringsKeepIndependentExactParameterIdentities() {
-        for ((first, second) in cases) {
+        for ((first, second) in cases + listOf("elm  orbit" to "elm orbit", "elm\u200B orbit" to "elm orbit")) {
             val calls = listOf(typed(first, expect = equals(input, first)),
                 typed(second, otherInput, expect = equals(otherInput, second)))
             for (legacy in listOf(false, true)) {

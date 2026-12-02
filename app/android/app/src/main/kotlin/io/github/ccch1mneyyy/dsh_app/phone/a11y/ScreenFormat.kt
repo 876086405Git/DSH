@@ -663,10 +663,13 @@ object ScreenFormat {
     private val invisible = Regex("[\\u200B-\\u200F\\u2060\\uFEFF]")
 
     /** Single-line, masked, null when blank. */
-    fun clean(value: String?): String? {
+    fun clean(value: String?): String? = normalizeText(value)?.let(ScreenMask::mask)
+
+    /** Display normalization before context-sensitive masking. */
+    internal fun normalizeText(value: String?): String? {
         if (value.isNullOrBlank()) return null
         val flat = space.replace(invisible.replace(value, ""), " ").trim()
-        return if (flat.isEmpty()) null else ScreenMask.mask(flat)
+        return flat.takeIf(String::isNotEmpty)
     }
 
     fun clip(value: String, cap: Int) = if (value.length <= cap) value else value.take(cap - 1) + "…"
