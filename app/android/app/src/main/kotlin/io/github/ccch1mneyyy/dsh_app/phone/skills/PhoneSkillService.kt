@@ -138,7 +138,7 @@ internal class PhoneSkillService(
         // and do not consult task.isCurrent after normal successful task completion.
         if (!draft || !learn() || completed.ambiguous || !repair.use.accountingConfirmed) return true
         val script = PhoneSkillScriptCompiler.compileRepair(completed.trace, repair.original,
-            repair.plans, currentApps(repair.apps.toSet())) ?: return true
+            repair.plans, currentApps(repair.apps.toSet())) ?: return false
         try {
             store.repairScript(repair.use.read, script)
         } catch (_: PhoneSkillProblem) {
