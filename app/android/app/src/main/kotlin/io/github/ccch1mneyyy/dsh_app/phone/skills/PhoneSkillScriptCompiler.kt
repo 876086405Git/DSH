@@ -148,7 +148,7 @@ internal object PhoneSkillScriptCompiler {
                             put("dir", action.direction.name.lowercase()); on(action.on)?.let { put("on", it) }
                         }
                         is PlanAction.Key -> put("key", action.key.name.lowercase())
-                        is PlanAction.Wait -> put("until", conditionMap(action.until))
+                        is PlanAction.Wait -> put("until", conditionMap(actual.satisfiedUntil ?: action.until))
                         is PlanAction.Collect -> { put("on", on(action.on)!!); put("max_pages", action.maxPages) }
                         PlanAction.Read -> Unit
                     }
@@ -256,6 +256,7 @@ internal object PhoneSkillScriptCompiler {
             action = step.action.takeIf { it in ACTIONS } ?: "unknown", resolved = null,
             textParameter = if (plan.steps.getOrNull(step.step - 1)?.action is PlanAction.Type) "input_${step.step}" else null,
             output = null, packageAfter = PhoneTaskTrace.safePackage(step.packageAfter), satisfiedExpect = null, inputLabel = null,
+            satisfiedUntil = null,
         ) }))
 
     private fun literal(selector: PlanSelector): Map<String, Any?> {
@@ -627,7 +628,7 @@ internal object PhoneSkillScriptCompiler {
                     on(row, action.on)?.let { step["on"] = selector(it) }
                 }
                 is PlanAction.Key -> step["key"] = action.key.name.lowercase()
-                is PlanAction.Wait -> step["until"] = condition(action.until)
+                is PlanAction.Wait -> step["until"] = condition(row.result.satisfiedUntil ?: action.until)
                 is PlanAction.Collect -> {
                     step["on"] = selector(on(row, action.on)!!)
                     step["max_pages"] = action.maxPages

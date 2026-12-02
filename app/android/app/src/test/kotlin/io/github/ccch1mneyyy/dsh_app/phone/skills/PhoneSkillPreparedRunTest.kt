@@ -360,6 +360,144 @@ class PhoneSkillPreparedRunTest {
             PhoneSkillScriptCompiler.Reason.MISSING_RESOLUTION)
     }
 
+    @Test fun aNumberedWaitUsesItsVerifiedBoundUntilAndClearsTheReceipt() {
+        val requested = PlanCondition.Exists(PlanSelector.Id("s7", 4))
+        val target = PlanSelector.Literal(
+            text = "Ready", viewId = "example:id/ready", role = "text")
+        val verified = PlanCondition.Exists(target)
+        val plan = PhonePlan(listOf(PlanStep(PlanAction.Wait(requested))))
+        val result = PhonePlanResult(PlanOutcome.DONE, steps = listOf(
+            PlanStepResult(1, "wait", waitedFor = WaitedFor.EXPECT,
+                packageAfter = app, satisfiedUntil = verified)))
+
+        val prepared = PhoneSkillScriptCompiler.prepareRun(plan, result)
+        assertNull(prepared.record.rejection)
+        assertNull(prepared.record.result.steps.single().satisfiedUntil)
+
+        val records = append(prepared)
+        assertNull(records.single().record.result.steps.single().satisfiedUntil)
+        val script = ready(records)
+        assertEquals(mapOf("exists" to target.toJson()), script.steps.single()["until"])
+        val bound = script.bind(emptyMap())
+        assertEquals(verified, (bound.steps.single().action as PlanAction.Wait).until)
+        assertEquals(PlanCondition.App(app), bound.steps.single().expect)
+        assertFalse(Json.write(script.toMap()).contains("s7"))
+
+        assertSame(verified, result.steps.single().satisfiedUntil)
+        assertEquals(requested, (plan.steps.single().action as PlanAction.Wait).until)
+    }
+
+    @Test fun aBoundWaitTextEqualityUsesTheSameRunInputWithoutRetainingIt() {
+        val id = PlanSelector.Id("s7", 4)
+        val requested = PlanCondition.TextEquals(id, privateValue)
+        val verified = PlanCondition.TextEquals(input, privateValue)
+        val plan = PhonePlan(listOf(
+            PlanStep(PlanAction.Type(privateValue, id)),
+            PlanStep(PlanAction.Wait(requested))))
+        val result = PhonePlanResult(PlanOutcome.DONE, steps = listOf(
+            PlanStepResult(1, "type", input, "text_1", packageAfter = app),
+            PlanStepResult(2, "wait", waitedFor = WaitedFor.EXPECT,
+                packageAfter = app, satisfiedUntil = verified)))
+
+        val prepared = PhoneSkillScriptCompiler.prepareRun(plan, result)
+        assertNull(prepared.record.rejection)
+        assertTrue(prepared.record.result.steps.all { it.satisfiedUntil == null })
+
+        val records = append(prepared)
+        assertTrue(records.flatMap { it.record.result.steps }
+            .all { it.satisfiedUntil == null })
+        val script = ready(records)
+        assertFalse(Json.write(script.toMap()).contains(privateValue))
+        val bound = script.bind(mapOf(script.parameters.single().name to "replacement"))
+        assertEquals("replacement", (bound.steps[0].action as PlanAction.Type).text)
+        assertEquals(PlanCondition.TextEquals(input, "replacement"),
+            (bound.steps[1].action as PlanAction.Wait).until)
+        assertSame(verified, result.steps[1].satisfiedUntil)
+
+        // The new receipt must still pass the existing strict condition sanitizer.
+        val partial = "Value: $privateValue"
+        val strictPlan = plan.copy(steps = listOf(plan.steps[0],
+            PlanStep(PlanAction.Wait(requested.copy(text = partial)))))
+        val strictResult = result.copy(steps = listOf(result.steps[0],
+            result.steps[1].copy(satisfiedUntil = verified.copy(text = partial))))
+        val strict = PhoneSkillScriptCompiler.prepareRun(strictPlan, strictResult)
+        assertEquals(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL,
+            strict.record.rejection)
+        assertTrue(strict.record.result.steps.all { it.satisfiedUntil == null })
+    }
+
+    @Test fun aFailedRunClearsEarlierWaitFactsBeforeAppendAndLimits() {
+        val verified = PlanCondition.Exists(PlanSelector.Literal(text = privateValue))
+        val plan = PhonePlan(listOf(
+            PlanStep(PlanAction.Wait(
+                PlanCondition.Exists(PlanSelector.Id("s7", 4)))),
+            PlanStep(PlanAction.Tap(PlanSelector.Literal(text = "Missing target")))))
+        val result = PhonePlanResult(PlanOutcome.NOT_FOUND, stoppedAt = 2,
+            steps = listOf(
+                PlanStepResult(1, "wait", waitedFor = WaitedFor.EXPECT,
+                    packageAfter = app, satisfiedUntil = verified),
+                PlanStepResult(2, "tap")))
+
+        val prepared = PhoneSkillScriptCompiler.prepareRun(plan, result)
+        assertEquals(PhoneSkillScriptCompiler.Reason.UNSUCCESSFUL_RUN,
+            prepared.record.rejection)
+        assertEquals(2, prepared.record.result.steps.size)
+        assertTrue(prepared.record.result.steps.all { it.satisfiedUntil == null })
+
+        var records = append(prepared)
+        rejected(records, PhoneSkillScriptCompiler.Reason.UNSUCCESSFUL_RUN)
+        assertTrue(records.flatMap { it.record.result.steps }
+            .all { it.satisfiedUntil == null })
+
+        repeat(PhoneTaskTrace.MAX_STEPS) {
+            records = PhoneSkillScriptCompiler.appendPrepared(records, prepared)
+        }
+        rejected(records, PhoneSkillScriptCompiler.Reason.LIMIT)
+        assertTrue(records.any { it.record.result.steps.isNotEmpty() })
+        assertTrue(records.flatMap { it.record.result.steps }
+            .all { it.satisfiedUntil == null })
+        assertSame(verified, result.steps.first().satisfiedUntil)
+    }
+
+    @Test fun theDirectCompilerUsesBoundWaitFactsWithItsExistingObservation() {
+        val requested = PlanCondition.Exists(PlanSelector.Id("s7", 4))
+        val verified = PlanCondition.Exists(
+            PlanSelector.Literal(text = "Ready", role = "text"))
+        val plan = PhonePlan(listOf(PlanStep(PlanAction.Wait(requested))))
+        val result = PhonePlanResult(PlanOutcome.DONE, steps = listOf(
+            PlanStepResult(1, "wait", waitedFor = WaitedFor.EXPECT,
+                packageAfter = app, satisfiedUntil = verified)))
+        val run = PhoneSkillScriptCompiler.Run(plan, result,
+            mapOf(1 to PhoneSkillScriptCompiler.Observation(foregroundPackage = app)))
+
+        val compiled = PhoneSkillScriptCompiler.compile(trace(), listOf(run))
+        assertTrue(compiled.toString(), compiled is PhoneSkillScriptCompiler.Result.Ready)
+        val script = (compiled as PhoneSkillScriptCompiler.Result.Ready).script
+        val bound = script.bind(emptyMap())
+        assertEquals(verified, (bound.steps.single().action as PlanAction.Wait).until)
+        assertEquals(PlanCondition.App(app), bound.steps.single().expect)
+        assertFalse(Json.write(script.toMap()).contains("s7"))
+        assertSame(verified, result.steps.single().satisfiedUntil)
+
+        val withoutReceipt = result.copy(
+            steps = result.steps.map { it.copy(satisfiedUntil = null) })
+        assertEquals(
+            PhoneSkillScriptCompiler.Result.Rejected(
+                PhoneSkillScriptCompiler.Reason.MISSING_RESOLUTION),
+            PhoneSkillScriptCompiler.compile(trace(),
+                listOf(run.copy(result = withoutReceipt))))
+
+        val literal = run.copy(
+            plan = PhonePlan(listOf(PlanStep(PlanAction.Wait(verified)))),
+            result = withoutReceipt)
+        val compatible = PhoneSkillScriptCompiler.compile(trace(), listOf(literal))
+        assertTrue(compatible.toString(),
+            compatible is PhoneSkillScriptCompiler.Result.Ready)
+        assertEquals(verified,
+            ((compatible as PhoneSkillScriptCompiler.Result.Ready).script
+                .bind(emptyMap()).steps.single().action as PlanAction.Wait).until)
+    }
+
     @Test fun originalNumericSelectorsAreReplacedOnlyByTheObservedLiteralResolution() {
         val original = PlanSelector.Id("s7", 3)
         val target = PlanSelector.Literal(viewId = "example:id/next", role = "button")
