@@ -202,14 +202,18 @@ class PhoneSkillPreparedRunTest {
         assertEquals("replacement", ((bound.steps.first().action as PlanAction.Tap).on as PlanSelector.Literal).text)
     }
 
-    @Test fun partialNormalizedTrimmedAndEncodedEchoesRejectTheWholeCandidateInEitherOrder() {
+    @Test fun partialNormalizedTrimmedAndEncodedSelectorAttributesAreRemovedInEitherOrder() {
         val cases = listOf(privateValue to "Results for $privateValue", "  $privateValue  " to privateValue,
             "ＰＲＩＶＡＴＥ４１７" to "PRIVATE417", "私有 查询" to "Results:%e7%a7%81%e6%9c%89%20%e6%9f%a5%e8%af%a2")
         for ((value, echo) in cases) {
             val target = PlanSelector.Literal(text = echo, viewId = "example:id/result", role = "button")
             val tap = prepare(PlanAction.Tap(target), target, PlanCondition.Exists(target))
             for (records in listOf(append(typed(value), tap), append(tap, typed(value)))) {
-                rejected(records, PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL)
+                val plan = ready(records).let { it.bind(mapOf(it.parameters.single().name to "replacement")) }
+                val step = plan.steps.single { it.action is PlanAction.Tap }
+                val cleaned = target.copy(text = null)
+                assertEquals(cleaned, (step.action as PlanAction.Tap).on)
+                assertEquals(PlanCondition.Exists(cleaned), step.expect)
                 assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
             }
         }
@@ -230,7 +234,11 @@ class PhoneSkillPreparedRunTest {
         val target = PlanSelector.Literal(text = echo, viewId = "example:id/result", role = "button")
         val tap = prepare(PlanAction.Tap(target), target, PlanCondition.Exists(target))
         for (records in listOf(append(typed(value), tap), append(tap, typed(value)))) {
-            rejected(records, PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL)
+            val plan = ready(records).let { it.bind(mapOf(it.parameters.single().name to "replacement")) }
+            val step = plan.steps.single { it.action is PlanAction.Tap }
+            val cleaned = target.copy(text = null)
+            assertEquals(cleaned, (step.action as PlanAction.Tap).on)
+            assertEquals(PlanCondition.Exists(cleaned), step.expect)
             assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
         }
         rejected(append(typed(value, observed = PlanCondition.TextEquals(input, "ALICE@EXAMPLE.TEST"))),
