@@ -81,9 +81,51 @@ void main() {
     expect(tavernCssColor('rgb(255, 0, 10)'), const Color(0xffff000a));
     expect(tavernCssColor('rgba(0,0,0,0.5)'), const Color(0x80000000));
     expect(tavernCssColor('rgba(0,0,0,50%)'), const Color(0x80000000));
+    expect(tavernCssColor('rgb(.5,12.5,999)'), const Color(0xff010dff));
+    expect(tavernCssColor('rgba(1.,2.,3.,.5)'), const Color(0x80010203));
+    expect(tavernCssColor('rgba(1,2,3,150%)'), const Color(0xff010203));
     for (final none in ['red', '', '#12', 'hsl(0, 0%, 0%)', 'var(--x)', 42, null]) {
       expect(tavernCssColor(none), isNull, reason: '$none');
     }
+  });
+
+  test('invalid CSS numbers are ignored', () {
+    final overflow = '9' * 400;
+    for (final value in [
+      'rgb(.,0,0)',
+      'rgb(0,1.2.3,0)',
+      'rgb(0,0,.)',
+      'rgba(0,0,0,.)',
+      'rgba(0,0,0,1.2.3%)',
+      'rgb($overflow,0,0)',
+      'rgba(0,0,0,$overflow)',
+      'rgba(0,0,0,$overflow%)',
+    ]) {
+      expect(tavernCssColor(value), isNull, reason: value);
+    }
+  });
+
+  test('bad colours leave the other card theme fields in place', () {
+    final theme = TavernCardTheme.of(
+      _card(
+        theme: {
+          'accent': 'rgb(1.2.3,0,0)',
+          'layout': 'novel',
+          'names': {'bad': 'rgba(0,0,0,.)', '林晚': '#123456'},
+          'background': 'scene',
+          'fonts': {'body': 'story', 'names': 'speaker'},
+        },
+        assets: const [
+          TavernCharacterAsset(type: 'background', name: 'scene', localPath: '/scene.png'),
+          TavernCharacterAsset(type: 'font', name: 'story', localPath: '/story.ttf'),
+          TavernCharacterAsset(type: 'font', name: 'speaker', localPath: '/speaker.otf'),
+        ],
+      ),
+    );
+    expect(theme.accent, isNull);
+    expect(theme.layout, TavernLayout.novel);
+    expect(theme.names, {'林晚': const Color(0xff123456)});
+    expect((theme.background, theme.bodyFont, theme.nameFont), ('/scene.png', '/story.ttf', '/speaker.otf'));
   });
 
   test('a theme reads leniently: accent, layout, name colours and a local background', () {
@@ -121,6 +163,20 @@ void main() {
   testWidgets('a chat starts in the card’s layout', (tester) async {
     await _open(tester, _Themed({'layout': 'vn'}));
     expect(find.byType(TavernVisualNovelView), findsOneWidget);
+  });
+
+  testWidgets('bad card colours leave the chat readable', (tester) async {
+    await _open(
+      tester,
+      _Themed({
+        'layout': 'novel',
+        'accent': 'rgb(1.2.3,0,0)',
+        'names': {'bad': 'rgba(0,0,0,.)', '林晚': '#123456'},
+      }),
+    );
+    expect(find.byType(TavernReading), findsOneWidget);
+    expect(_nameColor(tester), const Color(0xff123456));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the chat’s own layout wins over the card’s', (tester) async {

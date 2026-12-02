@@ -77,12 +77,35 @@ void main() {
       expect(tavernCssColor('rgba(225, 138, 36, 1)'), 0xE18A24);
       expect(tavernCssColor('rgb(10 20 30)'), 0x0A141E);
       expect(tavernCssColor('rgba(100%, 0%, 50%, 0.5)'), 0xFF0080);
+      expect(tavernCssColor('rgb(.5,12.5,999)'), 0x010DFF);
+      expect(tavernCssColor('rgba(1.,2.,3.,.5)'), 0x010203);
+      expect(tavernCssColor('rgb(150%,0%,50%)'), 0xFF0080);
+      expect(tavernCssColor('rgb(${'9' * 307}%,0%,0%)'), 0xFF0000);
       expect(tavernCssColor('#abc'), 0xAABBCC);
       expect(tavernCssColor('#E18A24FF'), 0xE18A24);
       expect(tavernCssColor('rgba(1, 2, 3, 0)'), isNull); // transparent: none
       expect(tavernCssColor('#00000000'), isNull);
       expect(tavernCssColor('orange'), isNull);
       expect(tavernCssColor(42), isNull);
+    });
+
+    test('invalid colour numbers leave the rest of the theme readable', () {
+      final overflow = '9' * 400;
+      const css = '.mes_text { padding: 2px; }';
+      for (final value in [
+        'rgb(.,0,0)',
+        'rgb(0,1.2.3,0)',
+        'rgb(0,0,.)',
+        'rgba(0,0,0,.)',
+        'rgba(0,0,0,1.2.3%)',
+        'rgb($overflow,0,0)',
+        'rgb(0,$overflow%,0)',
+        'rgba(0,0,0,$overflow)',
+      ]) {
+        expect(tavernCssColor(value), isNull, reason: value);
+        final theme = tavernStThemeOf({..._dark, 'quote_text_color': value, 'custom_css': css}, fileName: 'x')!;
+        expect((theme.name, theme.quote, theme.italics, theme.customCss), ('Dark V 1.0', null, 0x919191, css));
+      }
     });
 
     test('a theme file is known by its keys and gives its two colours', () {
