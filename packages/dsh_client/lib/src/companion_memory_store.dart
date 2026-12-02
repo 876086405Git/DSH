@@ -3388,6 +3388,18 @@ class CompanionMemoryStore {
     return null;
   });
 
+  /// Only the selected card and source clocks for an already-current followup.
+  ({String text, List<MemoryRow> sources}) followupMaterial(MemoryRow captured) => (
+    text: _db.select('SELECT text FROM memory_cards WHERE id=?', [captured['card_id']]).single['text'] as String,
+    sources: [
+      for (final row in _db.select(
+        'SELECT id,source_rev,said_at_utc,offset_minutes FROM memory_messages WHERE id IN (?,?)',
+        [captured['message_id'], captured['support_message_id']],
+      ))
+        Map<String, Object?>.from(row),
+    ],
+  );
+
   /// Currentness protects an existing display as well as a pending ticket.
   /// Asked may remain visible for its original eight seconds; only pending
   /// can reserve, so this is never permission to show the question twice.

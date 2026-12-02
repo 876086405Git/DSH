@@ -104,9 +104,27 @@ http.Response _merge(Map<String, Object?> input) {
   );
 }
 
+class _ReadCountingStore extends CompanionMemoryStore {
+  _ReadCountingStore(super.database, {required super.nowMilliseconds});
+
+  var cardReads = 0, messageReads = 0;
+
+  @override
+  List<MemoryRow> cards({bool includeInactive = false}) {
+    cardReads++;
+    return super.cards(includeInactive: includeInactive);
+  }
+
+  @override
+  List<MemoryRow> messages({String? sessionId, bool forModel = false, int? limit}) {
+    messageReads++;
+    return super.messages(sessionId: sessionId, forModel: forModel, limit: limit);
+  }
+}
+
 class _Phone {
   _Phone() {
-    store = CompanionMemoryStore(db, nowMilliseconds: () => now);
+    store = _ReadCountingStore(db, nowMilliseconds: () => now);
     memory = CompanionMemoryOwner(
       store,
       CompanionLocal.at(Directory('/unused-memory-worker-test')),
@@ -120,7 +138,7 @@ class _Phone {
 
   final db = sqlite3.openInMemory();
   int now = DateTime.utc(2026, 11, 21, 1).millisecondsSinceEpoch;
-  late final CompanionMemoryStore store;
+  late final _ReadCountingStore store;
   late final CompanionMemoryOwner memory;
   CompanionMemoryWorker? worker;
   bool disposed = false;
@@ -297,41 +315,52 @@ void main() {
       final phone = _Phone();
       final capture = phone.invite(waitForCompletion: true);
       const persona = '你叫鲸鱼娘，说话自然简短。';
+      final posts = <http.Request>[];
+      final sentReceipts = <MemoryRow>[];
       final worker = phone.withHttp((request) async {
-        final body = jsonDecode(request.body) as Map;
-        expect(body['system'], companionMemoryFollowupPrompt);
-        expect(body['max_tokens'], 128);
-        expect(body.containsKey('tools'), isFalse);
-        final messages = body['messages'] as List;
-        expect(messages, hasLength(1));
-        final input = jsonDecode((messages.single as Map)['content'] as String) as Map;
-        expect(input['card'], {'text': '我在校对册子'});
-        expect(input['persona'], persona);
-        expect(input['invitation'], {
-          'message_id': 'invitation',
-          'source_rev': 1,
-          'said_at_utc': DateTime.fromMillisecondsSinceEpoch(phone.now - 3600000, isUtc: true).toIso8601String(),
-          'offset_minutes': 480,
-          'quote': '册子校对的事，等我说结束再问我想不想聊。',
-        });
-        expect(input['support'], [
-          {
-            'message_id': 'completion',
-            'source_rev': 1,
-            'said_at_utc': DateTime.fromMillisecondsSinceEpoch(phone.now, isUtc: true).toIso8601String(),
-            'offset_minutes': 480,
-            'quote': '那本册子的校对结束了。',
-          },
-        ]);
-        expect(input['offset_minutes'], -240, reason: 'the current offset does not reinterpret the original source');
-        expect(phone.store.requests().single['category'], 'followup');
-        expect(phone.store.requests().single['batch_id'], 'followup:${capture['id']}:${capture['row_rev']}');
+        posts.add(request);
+        sentReceipts.addAll(phone.store.requests());
         return _reply('{"action":"line","text":"那本册子校对完了，想聊聊吗？"}');
       });
+      phone.store
+        ..cardReads = 0
+        ..messageReads = 0;
       expect(
         await worker.followup(capture, persona: persona, offsetMinutes: -240, isCurrent: () => true),
         '那本册子校对完了，想聊聊吗？',
       );
+      expect(posts, hasLength(1));
+      final body = jsonDecode(posts.single.body) as Map;
+      expect(body['system'], companionMemoryFollowupPrompt);
+      expect(body['max_tokens'], 128);
+      expect(body.containsKey('tools'), isFalse);
+      final messages = body['messages'] as List;
+      expect(messages, hasLength(1));
+      final input = jsonDecode((messages.single as Map)['content'] as String) as Map;
+      expect(input['card'], {'text': '我在校对册子'});
+      expect(input['persona'], persona);
+      expect(input['invitation'], {
+        'message_id': 'invitation',
+        'source_rev': 1,
+        'said_at_utc': DateTime.fromMillisecondsSinceEpoch(phone.now - 3600000, isUtc: true).toIso8601String(),
+        'offset_minutes': 480,
+        'quote': '册子校对的事，等我说结束再问我想不想聊。',
+      });
+      expect(input['support'], [
+        {
+          'message_id': 'completion',
+          'source_rev': 1,
+          'said_at_utc': DateTime.fromMillisecondsSinceEpoch(phone.now, isUtc: true).toIso8601String(),
+          'offset_minutes': 480,
+          'quote': '那本册子的校对结束了。',
+        },
+      ]);
+      expect(input['offset_minutes'], -240, reason: 'the current offset does not reinterpret the original source');
+      expect(sentReceipts, hasLength(1));
+      expect(sentReceipts.single['category'], 'followup');
+      expect(sentReceipts.single['batch_id'], 'followup:${capture['id']}:${capture['row_rev']}');
+      expect(phone.store.cardReads, 0, reason: 'wording only needs the selected card');
+      expect(phone.store.messageReads, 0, reason: 'wording only needs its invitation and support clocks');
       expect(phone.store.followups().single['state'], 'pending', reason: 'generation is not presentation');
       final receipt = phone.store.requests().single;
       expect(receipt['state'], 'finished');

@@ -251,8 +251,8 @@ class CompanionMemoryWorker {
     if (!current()) {
       return null;
     }
-    final card = store.cards().singleWhere((row) => row['id'] == captured['card_id']);
-    final sources = store.messages();
+    final material = store.followupMaterial(captured);
+    final sources = material.sources;
     Map<String, Object?> evidence(String id, String quote) {
       final source = sources.singleWhere((row) => row['id'] == id);
       return {
@@ -268,7 +268,7 @@ class CompanionMemoryWorker {
     }
 
     final input = jsonEncode({
-      'card': {'text': card['text']},
+      'card': {'text': material.text},
       'persona': persona,
       'invitation': evidence(captured['message_id']! as String, captured['invitation']! as String),
       'support': [
