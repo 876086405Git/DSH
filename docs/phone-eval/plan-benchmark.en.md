@@ -31,7 +31,7 @@ Actual execution of all 25 scenarios produced 58→52 fake-model requests: six f
 | Events during waits | 30 | 30 | +0 |
 | Delivered fixture-noise events | 1 | 1 | +0 |
 
-The −1175 ms virtual elapsed difference is exactly `−6×200 + 5×5`: six fewer fake-model think intervals plus five additional captures. Pure waiting, user time and dispatch counts did not improve. These inputs cannot estimate real model latency, cost or device speed. Raw tables: [current individual requests](../../app/android/app/src/test/resources/phone/benchmark-core-runtime.tsv) and [batched plans](../../app/android/app/src/test/resources/phone/benchmark-plan-runtime.tsv).
+The −1175 ms virtual elapsed difference is exactly `−6×200 + 5×5`: six fewer fake-model think intervals plus five additional captures. Pure waiting, user time and dispatch counts did not improve. These inputs cannot estimate real model latency, cost or device speed. Raw tables: [current individual requests](https://github.com/ccch1mneyyy/dsh-Go/blob/36f29cb01f205705782def92090e0e53e57e4e60/app/android/app/src/test/resources/phone/benchmark-core-runtime.tsv) and [batched plans](https://github.com/ccch1mneyyy/dsh-Go/blob/36f29cb01f205705782def92090e0e53e57e4e60/app/android/app/src/test/resources/phone/benchmark-plan-runtime.tsv).
 
 ### Per scenario: individual→batched
 

@@ -491,12 +491,22 @@ jobs:
           python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-runtime.tsv app/build/reports/phone-benchmark/plan-runtime.tsv --format tsv --output app/build/reports/phone-benchmark/plan-comparison.tsv
           python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-runtime-events.tsv app/build/reports/phone-benchmark/plan-runtime-events.tsv --format tsv --output app/build/reports/phone-benchmark/plan-event-comparison.tsv
           python3 tooling/phone_compare.py app/build/reports/phone-benchmark/plan-refusal-single.tsv app/build/reports/phone-benchmark/plan-refusal-run.tsv --format tsv --output app/build/reports/phone-benchmark/plan-refusal-comparison.tsv
+      - name: Collection public-result report
+        if: always()
+        run: |
+          if test -f app/build/reports/phone-benchmark/collect-until-attempt.json; then
+            cat app/build/reports/phone-benchmark/collect-until-attempt.json
+          else
+            printf 'Collection benchmark NOT_RUN: no report was produced.\n'
+          fi
       - name: Simulated phone counters
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-device-benchmark
-          path: app/build/reports/phone-benchmark/*.tsv
+          path: |
+            app/build/reports/phone-benchmark/*.tsv
+            app/build/reports/phone-benchmark/collect-until-attempt.json
           if-no-files-found: ignore
           retention-days: 7
 

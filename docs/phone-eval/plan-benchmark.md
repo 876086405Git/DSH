@@ -31,7 +31,7 @@
 | 等待内事件 | 30 | 30 | +0 |
 | 已送达噪声标记事件 | 1 | 1 | +0 |
 
-虚拟总时长的 −1175 ms 可完全归因于 `−6×200 + 5×5`：少6次假模型思考，增加5次捕获。没有纯等待、人等或动作数的收益，不能据此估算真实模型延迟、费用或真机提速。原始主表见[当前单步](../../app/android/app/src/test/resources/phone/benchmark-core-runtime.tsv)与[批量计划](../../app/android/app/src/test/resources/phone/benchmark-plan-runtime.tsv)。
+虚拟总时长的 −1175 ms 可完全归因于 `−6×200 + 5×5`：少6次假模型思考，增加5次捕获。没有纯等待、人等或动作数的收益，不能据此估算真实模型延迟、费用或真机提速。原始主表见[当前单步](https://github.com/ccch1mneyyy/dsh-Go/blob/36f29cb01f205705782def92090e0e53e57e4e60/app/android/app/src/test/resources/phone/benchmark-core-runtime.tsv)与[批量计划](https://github.com/ccch1mneyyy/dsh-Go/blob/36f29cb01f205705782def92090e0e53e57e4e60/app/android/app/src/test/resources/phone/benchmark-plan-runtime.tsv)。
 
 ### 逐场景：单步→批量
 

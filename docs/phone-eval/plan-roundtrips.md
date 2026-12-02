@@ -46,7 +46,7 @@
 | background-read | 1 | 1 | 1 | 原来就只有一次后台读取。 | 单请求，无相邻步骤。 |
 | cold-start-popup | 3 | 2 | 2 | open 单独，后两 tap 已合批。 | 保留广告页断言：open 后才发两步 run。 |
 | collect-repeat-stop | 2 | 2 | 2 | screen、collect 均被排除。 | 保留收集条目、翻页数及重复停止文案核对。 |
-| collect-until | 2 | 2 | 2 | screen、collect 均被排除。 | 保留 until 和跨页顺序；计划 collect 没有同名 until 参数。 |
+| collect-until | 2 | 2 | 2 | screen、collect 均被排除。 | 保留 until 和跨页顺序；本表固定的 2301/c7 运行时尚无计划 collect.until。后续支持及公开结果验证见[收集对照](collect-until-benchmark.md)。 |
 | continuous-feed | 2 | 2 | 1 | screen、scroll 均被排除。 | read + 以 list 角色定位的 scroll 合成一请求。 |
 | draft-save | 3 | 2 | 1 | screen 单独，type/tap 已合批。 | 把普通 read 纳入原两动作计划。 |
 | duplicate-buttons | 2 | 2 | 1 | screen 被排除，occurrence=1 不受支持。 | read + Details/index=1；真实派发核对 details_b。 |

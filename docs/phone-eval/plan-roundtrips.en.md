@@ -46,7 +46,7 @@ The reasons below come from actual planner branches and execution assertions. Re
 | background-read | 1 | 1 | 1 | Already one background read. | One request; no adjacent steps. |
 | cold-start-popup | 3 | 2 | 2 | Separate open, then two taps already batched. | The advertisement assertion remains between open and the two-tap run. |
 | collect-repeat-stop | 2 | 2 | 2 | Screen and collect were both excluded. | Collection contents, page count and repeated-page stop text are still checked. |
-| collect-until | 2 | 2 | 2 | Screen and collect were both excluded. | Preserves until and cross-page order; plan collect has no equivalent until field. |
+| collect-until | 2 | 2 | 2 | Screen and collect were both excluded. | Preserves until and cross-page order. The fixed 2301/c7 runtime used for this table lacked plan collect.until; see the [collection comparison](collect-until-benchmark.en.md) for later support and public-result verification. |
 | continuous-feed | 2 | 2 | 1 | Screen and scroll were both excluded. | One request containing read and a list-role scroll. |
 | draft-save | 3 | 2 | 1 | Separate screen before the existing type/tap plan. | The ordinary read joins the existing two-action plan. |
 | duplicate-buttons | 2 | 2 | 1 | Screen excluded; occurrence=1 unsupported. | Read plus Details/index=1; actual dispatch still verifies details_b. |
