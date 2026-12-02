@@ -206,6 +206,7 @@ void main() {
     expect(phoneLaunchApp('Search for "微信" in "Maps"', listing)?.package, 'org.dsh.maps');
     const overlap = '共 2 个应用（名称 · 包名）：\nMaps · org.short\nMaps and search for cafes · org.long';
     expect(phoneLaunchApp('Open "Maps and search for cafes"', overlap)?.package, 'org.long');
+    expect(phoneLaunchApp('Open "Next Week"', '共 1 个应用（名称 · 包名）：\nNext Week · org.calendar')?.package, 'org.calendar');
   });
 
   test('complete installation list plus literal unique positive target', () {
@@ -237,6 +238,8 @@ void main() {
     for (final goal in [
       'Open Maps to search for cafés later',
       'Open Maps to search for cafés tomorrow',
+      'Open Maps to search for cafés next week',
+      '打开微信搜索咖啡 下周执行',
       '打开微信搜索咖啡（稍后）',
       '打开微信搜索咖啡（晚点）',
       'Open Maps to search for cafés (wait for my go-ahead to open Maps)',
@@ -246,6 +249,8 @@ void main() {
     }
     for (final goal in [
       'Open Maps to search for "later"',
+      'Open Maps to search for "next week"',
+      '打开微信搜索“下周”',
       '打开微信搜索“稍后”',
       'Open Maps to search for "cafés (wait for my go-ahead to open Maps)"',
       '打开 Maps 搜索“咖啡（收到我的许可才开始操作）”',

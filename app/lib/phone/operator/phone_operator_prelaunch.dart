@@ -34,7 +34,7 @@ PhoneLaunchApp? phoneLaunchApp(String goal, String text) {
   // Speculate only on an affirmative first action. Let the model interpret
   // conditions, prohibitions, questions and explicit ordering on the original screen.
   if (RegExp(
-    r"""不要|不得|不许|不(?:用|要|必|需|能|可|准)|别|禁止|无需|如果|假如|若|除非|否则|先|再|之前|待我|等我|稍后|待会|晚点|以后|明天|[?？()（）]|\b(?:if|unless|before|after|not|never|don['’]t|without|avoid|except|otherwise|when|once|first|later|tomorrow)\b""",
+    r"""不要|不得|不许|不(?:用|要|必|需|能|可|准)|别|禁止|无需|如果|假如|若|除非|否则|先|再|之前|待我|等我|稍后|待会|晚点|以后|明天|下周|[?？()（）]|\b(?:if|unless|before|after|not|never|don['’]t|without|avoid|except|otherwise|when|once|first|later|tomorrow|next\s+week)\b""",
     caseSensitive: false,
   ).hasMatch(outside)) {
     return null;
