@@ -21,6 +21,7 @@ PhoneOperatorToolOutput result(
   String? data,
   bool interjected = false,
   bool postScreenConfirmed = true,
+  bool? expectMetAtDispatch,
   String raw = 'opaque public wrapper',
   List<Map<String, Object?>>? rows,
   List<Map<String, Object?>> candidates = const [],
@@ -29,6 +30,7 @@ PhoneOperatorToolOutput result(
   isError: outcome != 'done',
   userInterjected: interjected,
   postScreenConfirmed: postScreenConfirmed,
+  expectMetAtDispatch: expectMetAtDispatch,
   planResult: {
     'outcome': outcome,
     'stopped_at': outcome == 'done' ? null : 1,
@@ -44,6 +46,41 @@ PhoneOperatorToolOutput result(
 PhoneOperatorStep step(Map<String, Object?> json) =>
     PhoneOperatorCommand.parse(json, background: null) as PhoneOperatorStep;
 void main() {
+  test('an expectation already met at dispatch cannot confirm the effect of a risky tap', () async {
+    for (final fact in [true, false, null]) {
+      for (final markerAppears in [true, false]) {
+        final calls = <String>[];
+        final adapter = PhoneOperatorLegacy(
+          supportsRun: true,
+          call: (name, args) async {
+            final command = (args['steps'] as List).single as Map;
+            calls.add(command['do'] as String);
+            return result(command['do'] as String, markerAppears ? end : start, expectMetAtDispatch: fact);
+          },
+        );
+        final r = await runPhoneOperator(
+          goal: 'Send once',
+          maxSteps: 3,
+          timeBudget: const Duration(seconds: 5),
+          initialScreen: PhoneOperatorScreen(start),
+          cancellation: PhoneOperatorCancellation(),
+          request: (_, _, _) => Stream.value(
+            '{"do":"tap","on":{"text":"Send"},"expect":{"exists":{"text":"Completed"}}}\n'
+            '{"do":"read"}\n{"done":true,"evidence":["[1] 文本 Completed"]}\n',
+          ),
+          execute: adapter.execute,
+        );
+        final done = fact != true && markerAppears;
+        expect(r.completed, done);
+        expect(calls, done ? ['tap', 'read'] : ['tap']);
+        if (fact == true) {
+          expect(r.confirmedActions, ['tap']);
+          expect(r.steps.single, contains('acknowledged'));
+          expect(r.message, contains('勿重试'));
+        }
+      }
+    }
+  });
   test('a source-restricted native receipt replaces prior observations before replanning or stopping', () async {
     for (final mode in ['retry', 'cancel', 'notice', 'budget', 'ordinary-denial']) {
       final stopped = mode == 'cancel' || mode == 'notice';

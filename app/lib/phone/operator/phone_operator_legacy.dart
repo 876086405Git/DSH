@@ -22,6 +22,7 @@ class PhoneOperatorToolOutput {
     this.readRestricted = false,
     this.screenBodyOffset,
     this.targetSensitive,
+    this.expectMetAtDispatch,
   });
   final String text;
   final bool isError;
@@ -29,7 +30,7 @@ class PhoneOperatorToolOutput {
   final String? imageMime, openedPackage;
   final Map<Object?, Object?>? planResult;
   final bool userInterjected, postScreenConfirmed, readRestricted;
-  final bool? targetSensitive;
+  final bool? targetSensitive, expectMetAtDispatch;
   final List<String> userInterjections;
   String get directNotice => userInterjections.map((text) => '用户插话：「$text」').join('\n\n'); // l10n:keep native receipt
   final int? screenBodyOffset;

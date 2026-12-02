@@ -502,6 +502,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                     val tap = plan.steps.singleOrNull()
                     if (plan.outcome == PlanOutcome.DONE && tap?.action == "tap" && tap.completed && !tap.skipped) {
                         tap.targetSensitive?.let { put("targetSensitive", it) }
+                        tap.expectMetAtDispatch?.let { put("expectMetAtDispatch", it) }
                     }
                 }
                 if (userInterjected(value.text, plan) || plan?.sourceReadDenied == true && value.nativeInterjections.isNotEmpty()) {

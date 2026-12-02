@@ -769,6 +769,19 @@ class PhoneOperatorBridgeTest {
         }
     }
 
+    @Test fun onlyThePrivateTapReceiptCarriesItsObservedDispatchExpectation() {
+        for (fact in listOf(true, false, null)) {
+            val step = PlanStepResult(1, "tap", expectMetAtDispatch = fact)
+            val plan = PhonePlanResult(PlanOutcome.DONE, null, steps = listOf(step))
+            val result = ToolOutput("opaque").also { it.nativePlanResult = plan }
+            val receipt = PhoneOperatorBridge.output(result, "run")
+            assertEquals(fact, receipt["expectMetAtDispatch"])
+            assertEquals(fact != null, receipt.containsKey("expectMetAtDispatch"))
+            assertFalse(Json.write(plan.toJson()).contains("expectMetAtDispatch"))
+            assertFalse(PhoneOperatorBridge.output(result).containsKey("expectMetAtDispatch"))
+        }
+    }
+
     @Test fun theOperatorAdvertisesTypedSingletonPlansAndRejectsBatchActionsBeforeAnyWrite() {
         val (_, reply) = startRun()
         val id = invocation()

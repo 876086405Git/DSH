@@ -244,6 +244,15 @@ Future<PhoneOperatorStepResult> _runOne(
         after == null || after.text == before.text ? current : after,
       );
     }
+    if (actionConfirmed && risk && reply.expectMetAtDispatch == true) {
+      return PhoneOperatorStepResult(
+        PhoneOperatorOutcome.unknown,
+        screen,
+        detail: '派发前预期已成立；$effectNotice',
+        actionConfirmed: true,
+        effectUnverified: true,
+      );
+    }
     if (after == null) return unknown();
     // Only the actual tap target classified by the native gate can exempt an acknowledged ordinary tap.
     if (risk && !(outcome == PhoneOperatorOutcome.notFound && matches && row['resolved'] == null)) {
