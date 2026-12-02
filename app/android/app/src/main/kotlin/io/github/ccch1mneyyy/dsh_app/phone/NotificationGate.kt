@@ -57,7 +57,7 @@ class NotificationGate(
         // authorizes one step, so it gets the two-answer form instead of a 本轮 grant.
         val round = request.allowRound && request.visualScope == null
         val buttons = buildList {
-            add(AppStrings.get(app, R.string.overlay_allow_once) to "allow")
+            if (request.appPackages.isEmpty()) add(AppStrings.get(app, R.string.overlay_allow_once) to "allow")
             if (round) add(AppStrings.get(app, R.string.overlay_allow_round) to "round")
             add(AppStrings.get(app, R.string.overlay_decline) to "deny")
         }

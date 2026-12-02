@@ -259,6 +259,8 @@ data class ConfirmRequest(
     /** Exact native task lifetime; never inferred from the visible conversation. */
     val owner: PhoneTasks.Owner? = null,
     val visualScope: VisualScope? = null,
+    /** Plan-start app approval: a task grant, with no single action to offer ALLOW_ONCE for. */
+    val appPackages: Set<String> = emptySet(),
 )
 
 /**

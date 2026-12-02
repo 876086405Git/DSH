@@ -1327,16 +1327,25 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         // A visual scope is its own grant: allow visual taps for this task, or only this one step.
         val visual = request.visualScope != null
         val round = !visual && request.allowRound
+        val once = request.appPackages.isEmpty()
         val primary = GuardedButton(service, armedAt).apply {
-            text = AppStrings.get(service, if (visual) R.string.phone_prompt_allow_visual else R.string.overlay_allow_once)
+            text = AppStrings.get(service, when {
+                visual -> R.string.phone_prompt_allow_visual
+                once -> R.string.overlay_allow_once
+                else -> R.string.overlay_allow_round
+            })
             style(this, c.accent, c.onAccent, c)
-            setOnClickListener { decide(if (visual) Decision.ALLOW_VISUAL_FOR_TASK else Decision.ALLOW_ONCE) }
+            setOnClickListener { decide(when {
+                visual -> Decision.ALLOW_VISUAL_FOR_TASK
+                once -> Decision.ALLOW_ONCE
+                else -> Decision.ALLOW_APP_FOR_TASK
+            }) }
         }
         guarded += primary
         card.addView(primary, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(8) })
         val decline = textButton(AppStrings.get(service, R.string.overlay_decline), c.ink, c) { decide(Decision.DENY) }
         decline.background = outlined(c)
-        if (round || visual) {
+        if (round && once || visual) {
             val second = GuardedButton(service, armedAt).apply {
                 text = AppStrings.get(service, if (round) R.string.overlay_allow_round else R.string.overlay_allow_once)
                 style(this, c.accentSoft, c.onAccentSoft, c)

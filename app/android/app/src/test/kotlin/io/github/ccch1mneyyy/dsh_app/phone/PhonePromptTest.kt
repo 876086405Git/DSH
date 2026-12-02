@@ -57,6 +57,28 @@ class PhonePromptTest {
         assertEquals(PromptOutcome.ALLOW_APP, t.await().outcome)
     }
 
+    @Test fun planApplicationNotificationMustOpenTheSameFullCardBeforeApproval() {
+        val packages = (1..16).map { "example.app$it." + "segment".repeat(34) }.toSet()
+        val text = packages.joinToString("\n") { "Application with a long display name · $it" }
+        assertTrue(text.length > 4096)
+        val request = ConfirmRequest(text, null, null, false, appPackages = packages)
+        val content = PromptContent(PromptKind.NATIVE_CONFIRM, text, request)
+        val ticket = arbiter.begin(null, source, content, 30_000) { true }!!
+        val notification = shown(ticket, PromptSurface.NOTIFICATION)
+        assertFalse(notification.choose(PromptChoice.ALLOW_APP))
+        assertTrue(ticket.live)
+        assertEquals(listOf(PromptChoice.OPEN, PromptChoice.REJECT), content.notificationChoices)
+        // The existing native OPEN route retires this presentation, not the ticket.
+        notification.retire()
+        val full = shown(ticket, PromptSurface.APP)
+        assertEquals(text, full.ticket.content.text)
+        assertEquals(packages, full.ticket.content.native!!.appPackages)
+        assertFalse(notification.choose(PromptChoice.ALLOW_APP))
+        assertTrue(full.choose(PromptChoice.ALLOW_APP))
+        assertEquals(PromptOutcome.ALLOW_APP, ticket.finalResult().outcome)
+        assertEquals(PromptSurface.APP, ticket.finalResult().presented)
+    }
+
     @Test fun aOnceOnlyNativeRequestRejectsAnUnlistedRoundChoice() {
         val request = ConfirmRequest("once", "App", "example.app", false, allowRound = false)
         val t = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "once", request), 30_000) { true }!!

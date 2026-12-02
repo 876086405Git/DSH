@@ -38,6 +38,9 @@ class PhoneRuntimeResourcesTest {
         val c = apps[2]
         val alias = PhoneAppIdentity("sample.alias", b.uid)
         val opened = CopyOnWriteArrayList<Opened>()
+        val prompts = CopyOnWriteArrayList<ConfirmRequest>()
+        @Volatile var policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
+        @Volatile var answer: (ConfirmRequest) -> Decision = { Decision.ALLOW_APP_FOR_TASK }
         @Volatile var confirmed: (PhoneAppIdentity) -> Boolean = { true }
         @Volatile var beforeOpen: (PhoneTasks, PhoneAppIdentity) -> Unit = { _, _ -> }
         @Volatile var afterInvoke: (PhoneTasks) -> Unit = {}
@@ -83,11 +86,15 @@ class PhoneRuntimeResourcesTest {
             } }
             return PhoneCore(object : PhoneEnv {
                 override fun enabled() = true
-                override fun policies() = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
+                override fun policies() = this@Fixture.policies
                 override fun isLocked() = false
                 override fun driver(screen: PhoneScreen) = drivers.getValue(screen)
                 override fun driver(screen: PhoneScreen, owner: PhoneTasks.Owner) = ledger.bind(drivers.getValue(screen), owner)
-                override fun gate(): UserGate? = null
+                override fun gate() = object : UserGate {
+                    override fun confirm(request: ConfirmRequest): Decision { prompts += request; return answer(request) }
+                    override fun handoff(reason: String, timeoutMs: Long) = HandoffResult.STOP
+                    override fun status(text: String?) {}
+                }
                 override fun a11yState() = A11yState.CONNECTED
                 override fun backgroundUnavailable() = "unavailable"
                 override fun notifyFix(kind: String) {}
@@ -120,6 +127,8 @@ class PhoneRuntimeResourcesTest {
         fun open(session: String, app: PhoneAppIdentity): ToolOutput = sessions.run(
             sessions.admit(PhoneCaller(session, "run", "call", runLifecycle = 1)), PhoneToolCatalog.OPEN,
             mapOf("app" to app.packageName, "background" to true))
+        fun screen(session: String): ToolOutput = sessions.run(
+            sessions.admit(PhoneCaller(session, "run", "call", runLifecycle = 1)), PhoneToolCatalog.SCREEN, emptyMap())
         fun run(session: String, vararg targets: PhoneAppIdentity): ToolOutput = sessions.run(
             sessions.admit(PhoneCaller(session, "run", "call", runLifecycle = 1)), PhoneToolCatalog.RUN,
             mapOf("screen" to "background", "steps" to targets.map { mapOf("do" to "open", "app" to it.packageName) }))
@@ -265,6 +274,48 @@ class PhoneRuntimeResourcesTest {
                 assertFalse(next.get(5, TimeUnit.SECONDS).isError)
                 assertEquals(listOf(f.c), f.physicalOpens("next"))
             } finally { f.end("plan"); f.end("next") }
+        }
+    }
+
+    @Test fun rejectingThePlanApplicationListReturnsOnlyItsBorrowedMainBeforeTheTurnEnds() {
+        Fixture().use { f ->
+            f.policies = PhonePolicies(confirmMode = ConfirmMode.ASK)
+            f.answer = { Decision.DENY }
+            val result = f.run("cancelled", f.a)
+            assertEquals(PlanOutcome.DENIED, result.nativePlanResult?.outcome)
+            assertTrue(checkNotNull(result.nativePlanResult).steps.isEmpty())
+            assertEquals(1, f.prompts.size)
+            assertTrue(f.physicalOpens("cancelled").isEmpty())
+            assertTrue(f.task("cancelled").tasks.snapshot().active)
+            // A different known app isolates MAIN from the existing unknown-app exclusion.
+            // Retain the plan's app/BG leases; only its new temporary MAIN borrowing ends.
+            assertEquals(setOf(f.a), f.task("cancelled").heldApps)
+            assertEquals(true, f.view("cancelled")["backgroundSlot"])
+            val next = f.pool.submit<ToolOutput> { f.open("next", f.b) }
+            try {
+                assertFalse(next.get(5, TimeUnit.SECONDS).isError)
+                assertEquals(listOf(f.b), f.physicalOpens("next"))
+                assertTrue(f.task("cancelled").tasks.snapshot().active)
+            } finally { f.end("cancelled"); f.end("next") }
+        }
+    }
+
+    @Test fun rejectingThePlanApplicationListCannotReleaseMainAlreadyHeldByItsTask() {
+        Fixture().use { f ->
+            assertFalse(f.screen("holder").isError)
+            f.policies = PhonePolicies(confirmMode = ConfirmMode.ASK)
+            f.answer = { Decision.DENY }
+            val result = f.run("holder", f.a)
+            assertEquals(PlanOutcome.DENIED, result.nativePlanResult?.outcome)
+            assertTrue(f.physicalOpens("holder").isEmpty())
+            val waiting = f.waitForMain("next")
+            val next = f.pool.submit<ToolOutput> { f.open("next", f.b) }
+            try {
+                assertTrue(waiting.await(5, TimeUnit.SECONDS))
+                assertTrue(f.physicalOpens("next").isEmpty())
+                f.end("holder")
+                assertFalse(next.get(5, TimeUnit.SECONDS).isError)
+            } finally { f.end("holder"); f.end("next") }
         }
     }
 

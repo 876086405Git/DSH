@@ -240,6 +240,25 @@ class SafetyGate(
         return null
     }
 
+    /** Moves only known first-in-app questions before a plan; action-specific checks stay live. */
+    internal fun checkPlanApps(apps: Map<String, String?>): Verdict {
+        val p = policies()
+        if (waived(p)) return Verdict.Allow
+        val pending = apps.filterKeys { pkg ->
+            !tasks.isApproved(pkg) && !roundGranted(p, pkg, "first-in-app") &&
+                pkg !in p.confirmEveryWritePackages && pkg !in p.denyPackages &&
+                (pkg != ownPackage || p.unlocks.ownApp) &&
+                (!SafetyRules.isSystemPackage(pkg) || p.unlocks.systemPages)
+        }
+        if (pending.isEmpty()) return Verdict.Allow
+        val shown = pending.entries.joinToString("\n") { (pkg, label) ->
+            if (label.isNullOrBlank() || label == pkg) pkg else "${SafetyRules.quoteText(label)} · $pkg"
+        }
+        val sentence = uiText.get("phone_confirm_plan_apps", "允许 DSH 在本任务中操作以下应用？\n%1\$s", shown) // l10n:keep test default
+        return Verdict.Confirm(ConfirmRequest(sentence, null, null, firstInApp = false,
+            appPackages = pending.keys.toSet()), null, "first-in-app")
+    }
+
     /**
      * One write on a screen. [target] is the resolved element (null for tap_xy / key / scroll
      * without an element); [pkg] is the app in front of that screen.
@@ -370,6 +389,8 @@ class SafetyGate(
             return Result.No("确认返回了本请求不提供的权限，未继续操作；不要自动重试。", "denied") // l10n:keep
         if (v.request.visualScope != null && decision == Decision.ALLOW_APP_FOR_TASK)
             return Result.No("确认返回了本请求不提供的权限，未继续操作；不要自动重试。", "denied") // l10n:keep
+        if (v.request.appPackages.isNotEmpty() && decision in setOf(Decision.ALLOW_ONCE, Decision.ALLOW_VISUAL_FOR_TASK))
+            return Result.No("确认返回了本请求不提供的权限，未继续操作；不要自动重试。", "denied") // l10n:keep
         return when (decision) {
             Decision.ALLOW_VISUAL_FOR_TASK -> {
                 val visual = v.request.visualScope
@@ -377,11 +398,12 @@ class SafetyGate(
             }
             Decision.ALLOW_ONCE -> if (tasks.confirmIfCurrent(owner)) Result.Go("confirmed") else stopped()
             Decision.ALLOW_APP_FOR_TASK -> {
-                // 本轮允许: record this app + kind for the rest of the turn (or waive it in 本任务免确认 mode).
-                val pkg = v.packageName
-                val approved = pkg?.takeUnless { it in policies().confirmEveryWritePackages }
-                val waive = policies().confirmMode == ConfirmMode.TASK
-                if (tasks.confirmIfCurrent(owner, pkg = approved, waiveTask = waive, grant = v.grant))
+                // A plan list grants only its displayed apps. Original action cards keep the TASK waiver.
+                val policy = policies()
+                val approved = (v.request.appPackages + listOfNotNull(v.packageName))
+                    .filterNot { it in policy.confirmEveryWritePackages }.toSet()
+                val waive = v.request.appPackages.isEmpty() && policy.confirmMode == ConfirmMode.TASK
+                if (tasks.confirmIfCurrent(owner, packages = approved, waiveTask = waive, grant = v.grant))
                     Result.Go("confirmed-app") else stopped()
             }
             Decision.DENY -> Result.No(PhoneTasks.CANCELLED_MESSAGE + "。", "denied")

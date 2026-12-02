@@ -132,6 +132,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             "phone_key_recents" -> R.string.phone_key_recents
             "phone_key_notifications" -> R.string.phone_key_notifications
             "phone_confirm_first_app" -> R.string.phone_confirm_first_app
+            "phone_confirm_plan_apps" -> R.string.phone_confirm_plan_apps
             "phone_confirm_element" -> R.string.phone_confirm_element
             "phone_confirm_tap" -> R.string.phone_confirm_tap
             "phone_confirm_long_tap" -> R.string.phone_confirm_long_tap

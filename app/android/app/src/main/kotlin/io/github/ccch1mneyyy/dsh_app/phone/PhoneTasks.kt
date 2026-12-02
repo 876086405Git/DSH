@@ -320,11 +320,13 @@ class PhoneTasks(
     }
 
     /** Applying a late waiver and checking its owner are one operation. */
-    fun confirmIfCurrent(owner: Owner, pkg: String? = null, waiveTask: Boolean = false, grant: String? = null): Boolean {
+    fun confirmIfCurrent(owner: Owner, pkg: String? = null, waiveTask: Boolean = false, grant: String? = null,
+                         packages: Set<String> = emptySet()): Boolean {
         var changed = false
         synchronized(lock) {
             if (!owner.active || !currentLocked(owner)) return false
             if (pkg != null) approved += pkg
+            approved += packages
             if (grant != null) grants += grant
             if (waiveTask && !waived) { waived = true; changed = true }
         }

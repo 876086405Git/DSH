@@ -3,6 +3,7 @@
     <string name="phone_prompt_approval_title">DSH Go · 请你授权</string>
     <string name="phone_prompt_review_title">DSH Go · 等你查看</string>
     <string name="phone_prompt_native_title">DSH Go · 手机操控确认</string>
+    <string name="phone_confirm_plan_apps">允许 DSH 在本任务中操作以下应用？\n%1$s</string>
     <string name="phone_prompt_handoff_title">DSH Go · 请你操作</string>
     <string name="phone_prompt_allow_once">允许一次</string>
     <string name="phone_prompt_allow_app">本轮允许</string>
