@@ -38,7 +38,12 @@ String fileTimeLabel(DateTime at, DateTime now) {
   final local = at.toLocal();
   String two(int v) => v.toString().padLeft(2, '0');
   final hm = '${two(local.hour)}:${two(local.minute)}';
-  final days = DateTime(now.year, now.month, now.day).difference(DateTime(local.year, local.month, local.day)).inDays;
+  // Compare calendar dates independently of daylight-saving day lengths.
+  final days = DateTime.utc(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime.utc(local.year, local.month, local.day)).inDays;
   if (days <= 0) return hm;
   if (days == 1) return appL10n.botsYesterdayTime(hm);
   if (local.year == now.year) return appL10n.monthDay(local);

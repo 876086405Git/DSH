@@ -11,6 +11,8 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../chat/support/harness.dart';
 import 'support/files_harness.dart';
@@ -230,5 +232,28 @@ void main() {
     expect(fileTimeLabel(DateTime(2026, 10, 23, 22, 1), now), '昨天 22:01');
     expect(fileTimeLabel(DateTime(2026, 3, 2, 8), now), '3月2日');
     expect(fileTimeLabel(DateTime(2025, 1, 3), now), '2025/1/3');
+  });
+
+  test('fileTimeLabel follows calendar dates across daylight saving changes', () {
+    if (!tz.timeZoneDatabase.isInitialized) tzdata.initializeTimeZones();
+    final previous = tz.local;
+    addTearDown(() => tz.setLocalLocation(previous));
+    final zone = tz.getLocation('America/New_York');
+    tz.setLocalLocation(zone);
+    DateTime at(int year, int month, int day, [int hour = 9, int minute = 5]) =>
+        tz.TZDateTime(zone, year, month, day, hour, minute);
+
+    expect(at(2026, 3, 9, 0, 0).difference(at(2026, 3, 8, 0, 0)).inHours, 23);
+    expect(at(2026, 11, 2, 0, 0).difference(at(2026, 11, 1, 0, 0)).inHours, 25);
+    for (final (now, value, expected) in [
+      (at(2026, 3, 9), at(2026, 3, 8), '昨天 09:05'),
+      (at(2026, 3, 9), at(2026, 3, 7), '3月7日'),
+      (at(2026, 11, 2), at(2026, 11, 1), '昨天 09:05'),
+      (at(2026, 3, 8), at(2026, 3, 9), '09:05'),
+      (at(2026, 1, 1), at(2025, 12, 31), '昨天 09:05'),
+    ]) {
+      expect(value.toLocal(), same(value));
+      expect(fileTimeLabel(value, now), expected, reason: '$now / $value');
+    }
   });
 }

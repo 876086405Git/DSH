@@ -36,11 +36,12 @@ String formatWhen(DateTime at, {DateTime? now}) {
   final clock = DateTime.now();
   final today = now ?? clock;
   final hm = '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-  final dayDiff = DateTime(
+  // Compare calendar dates independently of daylight-saving day lengths.
+  final dayDiff = DateTime.utc(
     local.year,
     local.month,
     local.day,
-  ).difference(DateTime(today.year, today.month, today.day)).inDays;
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
   return switch (dayDiff) {
     0 => appL10n.featuresTodayTime(hm),
     1 => appL10n.featuresTomorrowTime(hm),
