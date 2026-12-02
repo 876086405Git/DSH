@@ -43,7 +43,10 @@ void main() {
       },
     );
     await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 1999));
+    expect(error, isNull);
+    expect(client.closed, isFalse);
+    await tester.pump(const Duration(milliseconds: 1));
     expect(error, isA<PhoneOperatorModelError>().having((value) => value.code, 'code', 'timeout'));
     expect(completed, isFalse);
     expect(client.closed, isTrue);
