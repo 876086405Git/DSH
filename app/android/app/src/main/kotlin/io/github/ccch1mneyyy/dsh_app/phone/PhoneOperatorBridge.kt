@@ -8,7 +8,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
 /** The engine's original MCP call drives the loop, without occupying a device execution lane between steps. */
-internal class PhoneOperatorBridge(private val clock: () -> Long) {
+internal class PhoneOperatorBridge(private val clock: () -> Long, private val traceProcessId: String? = null) {
     interface Client {
         /** A null completion means the channel could not deliver a valid Dart tool result. */
         fun start(arguments: Map<String, Any?>, complete: (Any?) -> Unit)
@@ -333,7 +333,8 @@ internal class PhoneOperatorBridge(private val clock: () -> Long) {
                     if (remaining() == 0L) return handoff(timeout())
                     val request = mutableMapOf<String, Any?>("invocation" to id, "sessionId" to caller.sessionId,
                         "runId" to caller.runId, "callId" to caller.callId,
-                        "taskId" to owner.taskId, "goal" to goal, "initialOutput" to output(initial),
+                        "taskId" to owner.taskId, "traceProcessId" to traceProcessId,
+                        "goal" to goal, "initialOutput" to output(initial),
                         "background" to background, "deadlineRemainingMs" to remaining(),
                         "supportsRun" to (PhoneToolCatalog.RUN in PhoneToolCatalog.names), "runResultVersion" to 1,
                         "supportsTargetSensitivity" to true, "supportsPrelaunch" to true)

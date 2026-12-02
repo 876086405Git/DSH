@@ -14,6 +14,9 @@ class PhoneTrace(
     private val completed: (Map<String, Any?>) -> Unit,
     private val process: String = UUID.randomUUID().toString(),
 ) {
+    /** The same incarnation prefixes every trace_id, including records retained after a restart. */
+    val processId: String get() = process
+
     private class Task(val traceId: String, var taskId: Long?, val session: String?, val run: String?, var start: Long,
                        val waits: WaitState = WaitState()) {
         val calls = mutableListOf<Map<String, Any?>>()

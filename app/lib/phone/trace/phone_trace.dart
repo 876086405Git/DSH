@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../operator/phone_operator_receipts.dart';
+import '../operator/phone_operator_request_log.dart';
+
 /// A native task uses one Android elapsedRealtime clock, including device sleep.
 /// Identifiers used to join engine records never enter the exported report.
 class PhoneTraceEntry {
@@ -46,6 +49,8 @@ class PhoneTraceEntry {
   final bool waitsTruncated;
 
   int? get elapsedMs => completed && endMs != null ? endMs! - startMs : null;
+
+  String get processId => traceId.substring(0, traceId.lastIndexOf('-'));
 }
 
 class PhoneTrace {
@@ -260,9 +265,13 @@ class PhoneEngineAttempt {
 }
 
 class PhoneTraceSummary {
-  const PhoneTraceSummary(this.trace, {this.engineAttempts});
+  PhoneTraceSummary(this.trace, {this.engineAttempts, PhoneOperatorRequestLog? requestLog})
+    : _operatorReceipts = trace.entry.taskId == null
+          ? const []
+          : requestLog?.peek(trace.entry.taskId!, traceProcessId: trace.entry.processId) ?? const [];
 
   final PhoneTrace trace;
+  final List<PhoneOperatorRequestReceipt> _operatorReceipts;
 
   /// Null until the exact full engine turn is known. Even a complete turn does
   /// not establish physical request coverage or complete provider token totals.
@@ -330,10 +339,25 @@ class PhoneTraceSummary {
       'calls': [
         for (final (index, call) in trace.calls.indexed) call.toJson(index, completeWaits: !entry.waitsTruncated),
       ],
-      // This container holds explicitly tagged engine observations. Its length
-      // and usage fields never establish physical request or task token totals.
+      // Observations have distinct scopes; neither list proves complete task coverage.
       'model_requests': [
         for (final (index, attempt) in (attempts ?? <PhoneEngineAttempt>[]).indexed) attempt.toJson(index),
+        for (final (index, receipt) in _operatorReceipts.indexed)
+          {
+            'index': (attempts?.length ?? 0) + index,
+            'observation': 'operator_request',
+            // Native invocation UUID plus its request ordinal; contains no application text.
+            'request_id': receipt.requestId,
+            'duration_ms': (receipt.endedAt - receipt.startedAt).inMilliseconds,
+            // Stream consumption can wait for a native step. This is not pure provider latency.
+            'duration_scope': 'request_stream_including_consumer_wait',
+            'outcome': receipt.outcome.name,
+            'usage_scope': 'provider_reported',
+            'input_tokens': receipt.inputTokens,
+            'output_tokens': receipt.outputTokens,
+            'cached_input_tokens': receipt.cachedInputTokens,
+            'cached_input_source': receipt.cachedInputSource,
+          },
       ],
     };
   }

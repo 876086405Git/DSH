@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 const channel = PhoneOperatorBridge.channel;
+const traceProcess = 'ac079df0-aab0-4a9b-95f7-85628e82d333';
 final model = PhoneOperatorModel(
   endpoint: Uri.parse('https://example.invalid/v1/chat/completions'),
   protocol: ProviderApi.openaiCompletions,
@@ -886,10 +887,12 @@ void main() {
       }),
     )..attach();
     final published = log.events.take(2).toList();
-    final end = await push('operatorStart', {...start('mixed'), 'taskId': 9821}) as Map;
+    final end = await push('operatorStart', {...start('mixed'), 'taskId': 9821, 'traceProcessId': traceProcess}) as Map;
     expect(end['isError'], false);
     expect(count, 2);
-    final saved = log.take(9821);
+    final saved = log.peek(9821, traceProcessId: traceProcess);
+    expect(log.peek(9821, traceProcessId: traceProcess), saved);
+    expect(log.peek(9821, traceProcessId: 'other-native-process'), isEmpty);
     expect(saved, await published);
     expect(saved.map((r) => r.requestId), ['mixed/1', 'mixed/2']);
     expect(saved.every((r) => r.nativeTaskId == 9821 && r.outcome == PhoneOperatorRequestOutcome.success), true);
@@ -897,7 +900,27 @@ void main() {
     expect(saved[1].startedAt, greaterThanOrEqualTo(saved[0].endedAt));
     expect(saved[1].endedAt, greaterThanOrEqualTo(saved[1].startedAt));
     expect(saved.map((r) => (r.inputTokens, r.outputTokens, r.cachedInputTokens)), [(0, 0, 0), (null, null, null)]);
+    expect(log.take(9821), saved);
     expect(log.take(9821), isEmpty);
+  });
+
+  test('two invocations on one task keep both ordinal-one receipts and old hosts stay unassociated', () async {
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async => model,
+      clientFactory: () => MockClient((_) async => response('{"handoff":"需要用户补充目标"}\n')),
+    )..attach();
+    for (final id in ['362740e1-7011-477e-9004-575d934a99dd', '82fe07ae-f1a1-47d9-a1ac-29c04a53ec59']) {
+      await push('operatorStart', {...start(id), 'traceProcessId': traceProcess});
+    }
+    await push('operatorStart', start('old-host'));
+    final saved = log.peek(73, traceProcessId: traceProcess);
+    expect(saved.map((receipt) => receipt.requestId), [
+      '362740e1-7011-477e-9004-575d934a99dd/1',
+      '82fe07ae-f1a1-47d9-a1ac-29c04a53ec59/1',
+    ]);
+    expect(log.peek(73, traceProcessId: traceProcess), saved);
+    expect(log.take(73), hasLength(3));
   });
 
   test('a failed startup retains the native observation without generating a model receipt', () async {

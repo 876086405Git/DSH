@@ -10,6 +10,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanStepResult
+import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTrace
 import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CompletableFuture
@@ -135,11 +136,12 @@ class PhoneOperatorBridgeTest {
                 }
             } as SystemApi
     }
+    private val trace = PhoneTrace(clock::get, {})
     private val legacy = PhoneTasks()
     private fun core(tasks: PhoneTasks) = PhoneCore(env, tasks, ActionLog(), worker)
     private val sessions = PhoneTaskSessions(clock::get, AtomicLong()::incrementAndGet,
-        { tasks, _ -> core(tasks) }, legacy, core(legacy), changed = { afterSessionChanged() })
-    private val bridge = PhoneOperatorBridge(clock::get)
+        { tasks, _ -> core(tasks) }, legacy, core(legacy), changed = { afterSessionChanged() }, trace = trace)
+    private val bridge = PhoneOperatorBridge(clock::get, trace.processId)
     private val start = CompletableFuture<Map<String, Any?>>()
     private lateinit var finish: (ToolOutput?) -> Unit
     private val cancelled = CompletableFuture<String>()
@@ -637,6 +639,10 @@ class PhoneOperatorBridgeTest {
         assertEquals("屏幕 s1 · Example\n[1] 公开屏幕", (start.get()["initialOutput"] as Map<*, *>)["text"])
         val owner = sessions.all().single { it.sessionId == "session" }.tasks.activeOwner()!!
         assertEquals(owner.taskId, start.get()["taskId"])
+        assertEquals(trace.processId, start.get()["traceProcessId"])
+        val recorded = trace.current().single()
+        assertEquals(owner.taskId, recorded["task_id"])
+        assertTrue((recorded["trace_id"] as String).startsWith("${start.get()["traceProcessId"]}-"))
         val args = mapOf("screen" to "s1", "id" to 1)
         decision = Decision.ALLOW_ONCE
         assertFalse(step(id, "tap", args).isError)
