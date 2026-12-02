@@ -53,6 +53,10 @@ internal object PhoneSkillScriptCompiler {
         val selector: Boolean = false, val name: Pair<Int, String>? = null)
     private data class Binding(val source: Source, val parameter: PhoneSkillScript.Parameter)
 
+    /** A verified native close, sanitized against all task inputs before retention.
+     * The global trace position is temporary evidence, not persisted application knowledge. */
+    data class ClosedControl(val packageName: String, val label: String, val traceIndex: Int)
+
     /** Task-drain payload. The template contains the parameterized locators and observed conditions;
      * the result contains only receipts, counters and native package facts, never page/input text. */
     class RunRecord internal constructor(
@@ -61,6 +65,8 @@ internal object PhoneSkillScriptCompiler {
         val script: PhoneSkillScript?,
         val rejection: Reason?,
         internal val admitted: Boolean = false,
+        val closedControls: List<ClosedControl> = emptyList(),
+        val knowledgeLimited: Boolean = false,
     )
 
     /** Call-local preparation. Retain only appendPrepared's return value in the existing run scope;
@@ -164,13 +170,22 @@ internal object PhoneSkillScriptCompiler {
             }
             val document = scriptDocument(plan.screen, steps, inputs.map { it.name },
                 labels.mapNotNull { (name, values) -> values.singleOrNull()?.let { name to it } }.toMap())
-            val script = sanitize(document, inputs, PrivacyScan(inputs))
+            val scan = PrivacyScan(inputs)
+            val script = sanitize(document, inputs, scan)
             val receipts = safeResult.copy(steps = immutable(safeResult.steps.map { step ->
                 step.copy(textParameter = references[step.step to "text"])
             }))
-            PreparedRun(RunRecord(plan.screen, receipts, script, null), immutable(inputs)).also {
-                if (retainedBytes(listOf(it)) > PhoneTaskTrace.MAX_BYTES) reject(Reason.LIMIT)
-            }
+            val prepared = PreparedRun(RunRecord(plan.screen, receipts, script, null), immutable(inputs))
+            if (retainedBytes(listOf(prepared)) > PhoneTaskTrace.MAX_BYTES) reject(Reason.LIMIT)
+            withKnowledge(listOf(prepared), scan, false) {
+                result.steps.asSequence().flatMap { it.localActions.asSequence() }.mapNotNull { local ->
+                    if (local.outcome != PlanOutcome.DONE || local.closed != true || local.resolved == null || local.label.isBlank())
+                        return@mapNotNull null
+                    val pkg = PhoneTaskTrace.safePackage(local.packageName) ?: return@mapNotNull null
+                    val index = local.traceIndex?.takeIf { it in 0 until PhoneTaskTrace.MAX_STEPS } ?: return@mapNotNull null
+                    ClosedControl(pkg, local.label, index)
+                }
+            }.single()
         } catch (failure: CannotCompile) { failed(failure.reason)
         } catch (_: IllegalArgumentException) { failed(Reason.INVALID_INPUT) }
     }
@@ -228,9 +243,39 @@ internal object PhoneSkillScriptCompiler {
                 PreparedRun(RunRecord(value.record.screen, value.record.result, script, null, true), value.inputs)
             }
             if (retainedBytes(cleaned) > PhoneTaskTrace.MAX_BYTES) reject(Reason.LIMIT)
-            immutable(cleaned)
+            withKnowledge(cleaned, scan, combined.any { it.record.knowledgeLimited }) { index ->
+                combined[index].record.closedControls.asSequence()
+            }
         } catch (failure: CannotCompile) { failed(failure.reason)
         } catch (_: IllegalArgumentException) { failed(Reason.INVALID_INPUT) }
+    }
+
+    /** Scripts consume their original budget first. A derived fact failure clears only this table,
+     * remains sticky across appends, and cannot revoke the original script or page knowledge. */
+    private fun withKnowledge(base: List<PreparedRun>, scan: PrivacyScan, limited: Boolean,
+        candidates: (Int) -> Sequence<ClosedControl>): List<PreparedRun> {
+        fun retain(value: PreparedRun, facts: List<ClosedControl>, failed: Boolean): PreparedRun = value.record.let { old ->
+            PreparedRun(RunRecord(old.screen, old.result, old.script, old.rejection, old.admitted,
+                immutable(facts), failed), value.inputs)
+        }
+        fun cleared() = immutable(base.map { retain(it, emptyList(), true) })
+        if (limited) return cleared()
+        var bytes = retainedBytes(base)
+        return try {
+            immutable(base.mapIndexed { index, value ->
+                val facts = linkedSetOf<ClosedControl>()
+                for (fact in candidates(index)) {
+                    if (fact in facts || scan.containsPrivate(fact.label)) continue
+                    bytes += closedControlBytes(fact)
+                    if (bytes > PhoneTaskTrace.MAX_BYTES) reject(Reason.LIMIT)
+                    facts += fact
+                }
+                retain(value, facts.toList(), false)
+            })
+        } catch (failure: CannotCompile) {
+            if (failure.reason != Reason.LIMIT) throw failure
+            cleared()
+        }
     }
 
     /** Final task eligibility is checked here, using only admitted records with no input fingerprints. */
@@ -463,8 +508,11 @@ internal object PhoneSkillScriptCompiler {
         256L + Json.write(run.record.result.toJson()).toByteArray(Charsets.UTF_8).size +
             run.record.result.steps.sumOf { 128L + (it.packageAfter?.length ?: 0) } +
             (run.record.script?.let { Json.write(it.toMap()).toByteArray(Charsets.UTF_8).size } ?: 0) +
-            run.inputs.sumOf { 256L + it.privateValues.size * 160L }
+            run.inputs.sumOf { 256L + it.privateValues.size * 160L } +
+            run.record.closedControls.sumOf(::closedControlBytes)
     }
+    private fun closedControlBytes(value: ClosedControl): Long = 128L + Json.write(mapOf(
+        "package" to value.packageName, "label" to value.label, "traceIndex" to value.traceIndex)).toByteArray(Charsets.UTF_8).size
     private fun <T> immutable(values: List<T>): List<T> = Collections.unmodifiableList(ArrayList(values))
     private val ACTIONS = setOf("open", "tap", "type", "scroll", "key", "wait", "collect", "read")
 

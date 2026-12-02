@@ -59,6 +59,6 @@ class PhoneSkillPageKnowledgeTest {
         val group = PhoneSkillPageKnowledge.project("main", all(exists(first), exists(second)))!!
         val document = PhoneSkillPageKnowledge.document(mapOf("example.shop" to listOf(group, group)))
         val decoded = PhoneSkillPageKnowledge.decode(Json.parseStrict(Json.write(document)))
-        assertEquals(mapOf("example.shop" to listOf(group)), decoded)
+        assertEquals(PhoneSkillPageKnowledge.Knowledge(mapOf("example.shop" to listOf(group))), decoded)
     }
 }

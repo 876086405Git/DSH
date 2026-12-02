@@ -1,12 +1,14 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skills
 
+import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
-import io.github.ccch1mneyyy.dsh_app.phone.PhonePolicies
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
+import io.github.ccch1mneyyy.dsh_app.phone.PhonePolicies
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyGate
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
+import io.github.ccch1mneyyy.dsh_app.phone.TargetInfo
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
 import java.io.File
@@ -101,6 +103,199 @@ class PhoneSkillKnowledgeServiceTest {
     }
     private fun read(store: PhoneSkillStore, pkg: String = app) = service.engine(
         mapOf("op" to "knowledge", "package" to pkg), store, runs.epoch(), null)
+
+    /** The trace records a real fixture call; the verified native close receipt is supplied as data. */
+    private fun tracedClose(label: String, long: Boolean = false): LocalActionResult {
+        val pkg = "example.popup"
+        val index = trace.snapshot(owner)!!.steps.size
+        val target = TargetInfo("s1", 2, "按钮", label, pkg, null, false, false, false)
+        trace.finish(trace.beginAction(owner, PhoneAction.Tap("s1", 2, long), target), true, false, true)
+        return LocalActionResult(label, PlanOutcome.DONE, true, PlanSelector.Literal(text = label), pkg, index)
+    }
+
+    private fun executeClosed(labels: List<String>): PhonePlanResult {
+        val start = trace.snapshot(owner)!!.steps.size
+        val original = execute(listOf(conjunction), record = false)
+        val native = original.copy(steps = listOf(original.steps.single().copy(localActions = labels.map { tracedClose(it) })))
+        val plan = PhonePlan(listOf(PlanStep(PlanAction.Tap(next), conjunction)))
+        runs.recordPlan(owner, plan, native, start, trace.snapshot(owner)!!.steps.size)
+        return native
+    }
+
+    @Test fun aVerifiedCloseKeepsTheProposalAndBelongsToItsActualTargetPackage() {
+        val store = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val original = execute(record = false)
+        val popupPackage = "example.popup"
+        val index = trace.snapshot(owner)!!.steps.size
+        val target = TargetInfo("s1", 2, "按钮", "Skip", popupPackage, null, false, false, false)
+        trace.finish(trace.beginAction(owner, PhoneAction.Tap("s1", 2, false), target), true, false, true)
+        // Native receipts are fixtures here; the real Runs/Service consumes them without a Core substitute.
+        val local = LocalActionResult("Skip", PlanOutcome.DONE, true,
+            PlanSelector.Literal(text = "Skip"), popupPackage, index)
+        val nativeResult = original.copy(steps = original.steps.dropLast(1) +
+            original.steps.last().copy(localActions = listOf(local)))
+        val plan = PhonePlan(List(3) { PlanStep(PlanAction.Tap(next), conjunction) })
+        runs.recordPlan(owner, plan, nativeResult, 0, trace.snapshot(owner)!!.steps.size)
+
+        val (drained, reply) = finish(store, epoch)
+
+        assertNotNull(reply["ticket"]); assertNotNull(reply["prompt"])
+        assertFalse(reply.containsKey("knowledgeError"))
+        assertEquals(listOf("Skip"), read(store, popupPackage)["closedControls"])
+        assertEquals(emptyList<String>(), read(store)["closedControls"])
+        assertEquals(emptyList<Any>(), read(store, popupPackage)["groups"])
+        assertEquals(1, (read(store)["groups"] as List<*>).size)
+        assertTrue(drained.plans.single().result.steps.all { it.localActions.isEmpty() })
+        assertSame(local, nativeResult.steps.last().localActions.single())
+        val control = PhoneSkillScriptCompiler.appendPrepared(emptyList(), PhoneSkillScriptCompiler.prepareRun(plan, original))
+        val expected = (PhoneSkillScriptCompiler.compilePrepared(drained.trace, control.map { it.record }) as
+            PhoneSkillScriptCompiler.Result.Ready).script.toMap()
+        val document = PhoneSkillDocument("phone-search", "Search", "Search the app", "When searching",
+            listOf(app), PhoneSkillDocument.englishHeadings.mapValues { "Check the app." }, true)
+        val response = document.render("trial", "learned", null)
+            .replace("state: trial\ndisable-model-invocation: true\nuser-invocable: false\n", "")
+        service.engine(mapOf("op" to "offer", "ticket" to reply["ticket"], "response" to response), store, epoch, null)
+        assertEquals(Json.write(expected), Json.write(store.list().drafts.single().script))
+    }
+
+    @Test fun multipleClosesKeepTheirGlobalTracePositionsAcrossCallsWithoutAddingPlanSteps() {
+        val store = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        execute()
+        val native = executeClosed(listOf("Skip", "Not now"))
+        assertEquals(listOf(4, 5), native.steps.single().localActions.map { it.traceIndex })
+        val (drained, reply) = finish(store, epoch)
+        assertNotNull(reply["ticket"])
+        assertEquals(listOf("Not now", "Skip"), read(store, "example.popup")["closedControls"])
+        assertEquals(1, (read(store)["groups"] as List<*>).size)
+        assertEquals(2, drained.plans.size)
+        assertTrue(drained.plans.all { it.result.steps.all { step -> step.localActions.isEmpty() } })
+        val offered = runs.take(reply["ticket"] as String, epoch)!!
+        assertEquals(4, (offered.script!!["steps"] as List<*>).size)
+    }
+
+    @Test fun aWaitCanOwnTheFirstAuxiliaryDispatchAtTraceIndexZero() {
+        val store = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val locals = listOf("Skip", "Not now", "Got it").map { tracedClose(it) }
+        assertEquals(listOf(0, 1, 2), locals.map { it.traceIndex })
+        val plan = PhonePlan(listOf(PlanStep(PlanAction.Wait(conjunction), conjunction)))
+        val native = PhonePlanResult(PlanOutcome.DONE, steps = listOf(PlanStepResult(1, "wait",
+            packageAfter = app, satisfiedExpect = conjunction, localActions = locals)))
+        runs.recordPlan(owner, plan, native, 0, trace.snapshot(owner)!!.steps.size)
+        val (drained, reply) = finish(store, epoch)
+        assertTrue(drained.trace.canLearn)
+        assertNotNull(reply["ticket"])
+        assertEquals(listOf("Got it", "Not now", "Skip"), read(store, "example.popup")["closedControls"])
+        assertEquals(1, drained.plans.single().script!!.steps.size)
+        assertTrue(drained.plans.single().result.steps.single().localActions.isEmpty())
+    }
+
+    @Test fun inputBeforeOrAfterTheCloseRemovesItsTextBeforeDrainingAndStorage() {
+        val store = store()
+        for (value in listOf("Skip", "SKIP", "Ｓｋｉｐ", "ki")) for (inputFirst in listOf(true, false)) {
+            val epoch = runs.start(owner, key.session, key.run)!!
+            fun inputCall() = execute(actions = listOf(PlanAction.Type(value, input), PlanAction.Tap(next), PlanAction.Tap(next)))
+            if (inputFirst) inputCall()
+            val native = executeClosed(listOf("Skip"))
+            if (!inputFirst) inputCall()
+            val (drained, reply) = finish(store, epoch)
+            assertNotNull(reply["ticket"])
+            assertFalse(reply.containsKey("knowledgeError"))
+            assertTrue(drained.plans.all { it.closedControls.isEmpty() })
+            assertEquals(emptyList<String>(), read(store, "example.popup")["closedControls"])
+            assertEquals("Skip", native.steps.single().localActions.single().label)
+            // Check knowledge values, not arbitrary JSON substrings such as "ki" in structural keys.
+            assertEquals(1, (read(store)["groups"] as List<*>).size)
+        }
+    }
+
+    @Test fun traceValidationPrecedesDeduplicationAndRejectsMismatchedPackageOrAction() {
+        val store = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val original = execute(record = false)
+        val valid = tracedClose("Skip")
+        val longTap = tracedClose("Not now", long = true)
+        val wrongPackage = tracedClose("Got it").copy(packageName = "example.wrong")
+        val locals = listOf(valid.copy(traceIndex = 0), valid, longTap, wrongPackage)
+        val native = original.copy(steps = original.steps.dropLast(1) + original.steps.last().copy(localActions = locals))
+        runs.recordPlan(owner, PhonePlan(List(3) { PlanStep(PlanAction.Tap(next), conjunction) }), native, 0,
+            trace.snapshot(owner)!!.steps.size)
+        val (_, reply) = finish(store, epoch)
+        assertNotNull(reply["ticket"])
+        assertEquals(listOf("Skip"), read(store, "example.popup")["closedControls"])
+        assertEquals(emptyList<String>(), read(store, "example.wrong")["closedControls"])
+        assertEquals(locals, native.steps.last().localActions)
+    }
+
+    @Test fun closeBudgetFailureStillLearnsTheNewPageGroupAndPreservesTheOffer() {
+        val store = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val actions = listOf(PlanAction.Type("q".repeat(300), input), PlanAction.Tap(next), PlanAction.Tap(next))
+        val original = execute(actions = actions, record = false)
+        // Synthetic scan pressure, not a Core candidate or a claim of a physically closed 8 KiB label.
+        val pressure = LocalActionResult("x".repeat(8_000), PlanOutcome.DONE, true,
+            PlanSelector.Literal(text = "Skip"), "example.popup", 1)
+        val native = original.copy(steps = original.steps.dropLast(1) + original.steps.last().copy(localActions = listOf(pressure)))
+        val plan = PhonePlan(actions.map { PlanStep(it, conjunction) })
+        runs.recordPlan(owner, plan, native, 0, trace.snapshot(owner)!!.steps.size)
+        val (drained, reply) = finish(store, epoch)
+        assertTrue(drained.plans.single().knowledgeLimited)
+        assertTrue(drained.plans.single().closedControls.isEmpty())
+        assertEquals("limit", reply["knowledgeError"])
+        assertNotNull(reply["ticket"]); assertNotNull(reply["prompt"])
+        // The original S13 fact is new in this task; preserving an old file alone would not prove this.
+        assertEquals(1, (read(store)["groups"] as List<*>).size)
+        assertEquals(emptyList<String>(), read(store, "example.popup")["closedControls"])
+        val control = PhoneSkillScriptCompiler.appendPrepared(emptyList(), PhoneSkillScriptCompiler.prepareRun(plan, original))
+        val expected = (PhoneSkillScriptCompiler.compilePrepared(drained.trace, control.map { it.record }) as
+            PhoneSkillScriptCompiler.Result.Ready).script.toMap()
+        val document = PhoneSkillDocument("phone-budget", "Search", "Search the app", "When searching",
+            listOf(app), PhoneSkillDocument.englishHeadings.mapValues { "Check the app." }, true)
+        val response = document.render("trial", "learned", null)
+            .replace("state: trial\ndisable-model-invocation: true\nuser-invocable: false\n", "")
+        service.engine(mapOf("op" to "offer", "ticket" to reply["ticket"], "response" to response), store, epoch, null)
+        assertEquals(Json.write(expected), Json.write(store.list().drafts.single().script))
+    }
+
+    @Test fun closeWriteFailurePreservesBothOldTablesAndTheNewProposal() {
+        val store = store()
+        var epoch = runs.start(owner, key.session, key.run)!!
+        executeClosed(listOf("Skip", "Not now"))
+        assertNotNull(finish(store, epoch).second["ticket"])
+        val old = knowledge.readBytes()
+        val permissions = Files.getPosixFilePermissions(native.toPath())
+        val reply: Map<String, Any?>
+        try {
+            Files.setPosixFilePermissions(native.toPath(), setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE))
+            epoch = runs.start(owner, key.session, key.run)!!
+            executeClosed(listOf("Got it", "Remind me later"))
+            reply = finish(store, epoch).second
+            assertEquals("io", reply["knowledgeError"])
+            assertNotNull(reply["ticket"]); assertNotNull(reply["prompt"])
+            assertArrayEquals(old, knowledge.readBytes())
+        } finally { Files.setPosixFilePermissions(native.toPath(), permissions) }
+        assertEquals(listOf("Not now", "Skip"), read(store, "example.popup")["closedControls"])
+        assertEquals(1, (read(store)["groups"] as List<*>).size)
+        assertNotNull(runs.take(reply["ticket"] as String, epoch)?.script)
+    }
+
+    @Test fun aVerifiedCloseDoesNotBypassTaskSuccessLearningOrManualTakeover() {
+        val store = store()
+        for (gate in listOf("failed", "learning", "manual")) {
+            val epoch = runs.start(owner, key.session, key.run)!!
+            executeClosed(listOf("Skip", "Not now"))
+            if (gate == "learning") learning = false
+            if (gate == "manual") trace.userIntervened(owner)
+            assertTrue(runs.complete(owner, epoch, if (gate == "failed") "failed" else "completed"))
+            val drained = runs.awaitFinish(key, epoch)!!
+            val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), store, epoch, drained)
+            assertTrue(reply.isEmpty())
+            assertFalse(knowledge.exists())
+            learning = true
+        }
+    }
 
     @Test fun verifiedConjunctionReachesTheRealReadOperationAfterReceiptClearing() {
         val store = store()
@@ -249,18 +444,17 @@ class PhoneSkillKnowledgeServiceTest {
     }
 
     private fun seedKnowledge(store: PhoneSkillStore, pkg: String = app) {
-        val expect = mapOf("all" to listOf(
-            mapOf("exists" to first.toJson()), mapOf("exists" to second.toJson())))
-        val group = checkNotNull(PhoneSkillPageKnowledge.project("main", expect))
-        store.rememberKnowledge(mapOf(pkg to listOf(group)))
+        val group = checkNotNull(PhoneSkillPageKnowledge.project("main",
+            mapOf("all" to listOf(mapOf("exists" to first.toJson()), mapOf("exists" to second.toJson())))))
+        store.rememberKnowledge(mapOf(pkg to listOf(group)), mapOf(pkg to listOf("Skip")))
     }
 
-    @Test fun revokingAppReadBlocksSavedPageKnowledgeWithoutDeletingHistory() {
+    @Test fun revokingAppReadBlocksBothKnowledgeTablesWithoutDeletingHistory() {
         val store = store()
         seedKnowledge(store)
         val expected = read(store)
-        assertEquals(1, expected["version"])
         assertEquals(1, (expected["groups"] as List<*>).size)
+        assertEquals(listOf("Skip"), expected["closedControls"])
         val before = knowledge.readBytes()
 
         readPolicy = readPolicy.copy(denyPackages = listOf(app))
@@ -286,8 +480,8 @@ class PhoneSkillKnowledgeServiceTest {
 
         readPolicy = readPolicy.copy(unlocks = PhoneUnlocks(ownApp = true))
         val allowed = read(store, pkg)
-        assertEquals(1, allowed["version"])
         assertEquals(1, (allowed["groups"] as List<*>).size)
+        assertEquals(listOf("Skip"), allowed["closedControls"])
         assertArrayEquals(before, knowledge.readBytes())
     }
 

@@ -121,8 +121,10 @@ internal class PhoneSkillService(
         }
     }
 
-    private fun rememberKnowledge(completed: PhoneSkillRuns.Drained, store: PhoneSkillStore): String? {
+    private fun rememberKnowledge(completed: PhoneSkillRuns.Drained, store: PhoneSkillStore): String? = try {
         val observed = mutableMapOf<String, MutableList<PhoneSkillPageKnowledge.Group>>()
+        val closedControls = mutableMapOf<String, MutableList<String>>()
+        val limited = completed.plans.any { it.knowledgeLimited }
         for (record in completed.plans) {
             val receipts = record.result.steps.associateBy { it.step }
             for ((index, step) in checkNotNull(record.script).steps.withIndex()) {
@@ -130,13 +132,20 @@ internal class PhoneSkillService(
                 val group = PhoneSkillPageKnowledge.project(record.screen.name.lowercase(), step["expect"]) ?: continue
                 observed.getOrPut(pkg) { mutableListOf() } += group
             }
+            if (!limited) for (control in record.closedControls) {
+                val dispatch = completed.trace.steps.getOrNull(control.traceIndex) ?: continue
+                if (dispatch.action != PhoneTaskTrace.Action.TAP || dispatch.receipt != PhoneTaskTrace.Receipt.RETURNED_OK ||
+                    dispatch.screen != record.screen || dispatch.packageName != control.packageName) continue
+                closedControls.getOrPut(control.packageName) { mutableListOf() } += control.label
+            }
         }
-        return try {
-            store.rememberKnowledge(observed)
-            null
-        } catch (problem: PhoneSkillProblem) { problem.code
-        } catch (_: IOException) { "io" }
-    }
+        // A limit in the optional close table does not discard this task's valid page groups.
+        store.rememberKnowledge(observed, closedControls)
+        if (limited) "limit" else null
+    } catch (problem: PhoneSkillProblem) { problem.code
+    } catch (_: IOException) { "io"
+    } catch (_: IllegalArgumentException) { "invalid"
+    } catch (_: IllegalStateException) { "invalid" }
 
     private fun row(skill: PhoneSkillSaved) = skill.toMap(false) + mapOf(
         "fingerprint" to skill.fingerprint, "readFingerprint" to skill.readFingerprint)

@@ -51,28 +51,36 @@ internal class PhoneSkillStore(
             "previousScript" to previousScript, "statusOnly" to statusOnly)
     }
 
-    fun knowledge(packageName: String): Map<String, Any?> = mapOf("version" to 1, "package" to packageName,
-        "groups" to readKnowledge()[packageName].orEmpty().map(PhoneSkillPageKnowledge.Group::toMap))
+    fun knowledge(packageName: String): Map<String, Any?> = readKnowledge().let {
+        mapOf("version" to 2, "package" to packageName,
+            "groups" to it.apps[packageName].orEmpty().map(PhoneSkillPageKnowledge.Group::toMap),
+            "closedControls" to it.closedControls[packageName].orEmpty())
+    }
 
-    fun rememberKnowledge(observed: Map<String, List<PhoneSkillPageKnowledge.Group>>) {
-        if (observed.values.all { it.isEmpty() }) return
+    fun rememberKnowledge(observed: Map<String, List<PhoneSkillPageKnowledge.Group>>,
+        closedControls: Map<String, List<String>> = emptyMap()) {
+        if (observed.values.all { it.isEmpty() } && closedControls.values.all { it.isEmpty() }) return
         val old = readKnowledge()
-        val next = old.toMutableMap()
+        val apps = old.apps.toMutableMap()
         for ((pkg, groups) in observed) if (groups.isNotEmpty())
-            next[pkg] = PhoneSkillPageKnowledge.normalized(old[pkg].orEmpty() + groups)
+            apps[pkg] = PhoneSkillPageKnowledge.normalized(old.apps[pkg].orEmpty() + groups)
+        val controls = old.closedControls.toMutableMap()
+        for ((pkg, labels) in closedControls) if (labels.isNotEmpty())
+            controls[pkg] = PhoneSkillPageKnowledge.normalizedControls(old.closedControls[pkg].orEmpty() + labels)
+        val next = PhoneSkillPageKnowledge.Knowledge(apps, controls)
         if (next == old) return
-        val encoded = Json.write(PhoneSkillPageKnowledge.document(next))
+        val encoded = Json.write(PhoneSkillPageKnowledge.document(next.apps, next.closedControls))
         if (encoded.toByteArray(Charsets.UTF_8).size > PhoneSkillPageKnowledge.MAX_BYTES)
             throw PhoneSkillProblem("limit", "Page knowledge is full.")
         directory(privateRoot)
         atomic(knowledgeFile, encoded)
     }
 
-    private fun readKnowledge(): Map<String, List<PhoneSkillPageKnowledge.Group>> {
-        if (!Files.exists(privateRoot, NOFOLLOW_LINKS)) return emptyMap()
+    private fun readKnowledge(): PhoneSkillPageKnowledge.Knowledge {
+        if (!Files.exists(privateRoot, NOFOLLOW_LINKS)) return PhoneSkillPageKnowledge.Knowledge()
         if (!Files.isDirectory(privateRoot, NOFOLLOW_LINKS)) invalidSkill("Invalid page knowledge directory.")
         val path = knowledgeFile
-        if (!Files.exists(path, NOFOLLOW_LINKS)) return emptyMap()
+        if (!Files.exists(path, NOFOLLOW_LINKS)) return PhoneSkillPageKnowledge.Knowledge()
         if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) invalidSkill("Invalid page knowledge file.")
         val bytes = ByteBuffer.allocate(PhoneSkillPageKnowledge.MAX_BYTES + 1)
         FileChannel.open(path, READ, NOFOLLOW_LINKS).use { channel ->

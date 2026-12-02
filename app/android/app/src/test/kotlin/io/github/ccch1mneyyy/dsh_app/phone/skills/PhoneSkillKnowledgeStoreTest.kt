@@ -24,7 +24,8 @@ class PhoneSkillKnowledgeStoreTest {
     }
 
     @Test fun missingKnowledgeReadsEmptyWithoutCreatingPrivateFiles() {
-        assertEquals(mapOf("version" to 1, "package" to pkg, "groups" to emptyList<Any>()), store().knowledge(pkg))
+        assertEquals(mapOf("version" to 2, "package" to pkg, "groups" to emptyList<Any>(),
+            "closedControls" to emptyList<String>()), store().knowledge(pkg))
         assertFalse(native.exists())
     }
 
