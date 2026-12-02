@@ -343,4 +343,76 @@ void main() {
     expect(finalStore.backups.single.toJson(), backup.toJson());
     expect((await finalStore.read(finalStore.backups.single)).gzipBytes, orderedEquals(data.gzipBytes));
   });
+
+  test('a catalog write failure removes only the new blob and preserves the original error', () async {
+    await store.add(backup, data);
+    final catalogBefore = await catalog().readAsBytes();
+    final originalBlob = await blob(backup).readAsBytes();
+    final blocked = Directory('${directory.path}/catalog.enc.tmp');
+    await blocked.create();
+    FileSystemException? writeError;
+    try {
+      await File(blocked.path).writeAsBytes([0]);
+    } on FileSystemException catch (error) {
+      writeError = error;
+    }
+    expect(writeError, isNotNull);
+    final other = _backup(data, id: _secondId);
+
+    await expectLater(
+      store.add(other, data),
+      throwsA(isA<FileSystemException>().having((e) => e.message, 'original write error', writeError!.message)),
+    );
+
+    expect(await blob(other).exists(), isFalse);
+    expect(await blocked.exists(), isTrue, reason: 'the occupied directory is not a staging file');
+    expect(store.backups.single.toJson(), backup.toJson());
+    expect(await catalog().readAsBytes(), orderedEquals(catalogBefore));
+    expect(await blob(backup).readAsBytes(), orderedEquals(originalBlob));
+    final reopened = await reopen();
+    expect(reopened.backups.single.toJson(), backup.toJson());
+    expect((await reopened.read(backup)).gzipBytes, orderedEquals(data.gzipBytes));
+  });
+
+  test('a failed catalog write does not delete an already existing backup ID', () async {
+    await store.add(backup, data);
+    final catalogBefore = await catalog().readAsBytes();
+    await Directory('${directory.path}/catalog.enc.tmp').create();
+
+    await expectLater(store.add(backup, data), throwsA(isA<FileSystemException>()));
+
+    expect(await blob(backup).exists(), isTrue);
+    expect(await catalog().readAsBytes(), orderedEquals(catalogBefore));
+    final reopened = await reopen();
+    expect(reopened.backups.single.toJson(), backup.toJson());
+    expect((await reopened.read(backup)).gzipBytes, orderedEquals(data.gzipBytes));
+  });
+
+  test('a blob rename failure removes its temporary file without changing the catalog', () async {
+    await store.add(backup, data);
+    final catalogBefore = await catalog().readAsBytes();
+    final other = _backup(data, id: _secondId);
+    final blocked = Directory(blob(other).path);
+    await blocked.create();
+
+    await expectLater(store.add(other, data), throwsA(isA<FileSystemException>()));
+
+    expect(await File('${blob(other).path}.tmp').exists(), isFalse);
+    expect(await blocked.exists(), isTrue);
+    expect(store.backups.single.toJson(), backup.toJson());
+    expect(await catalog().readAsBytes(), orderedEquals(catalogBefore));
+    expect((await store.read(backup)).gzipBytes, orderedEquals(data.gzipBytes));
+  });
+
+  test('a catalog rename failure removes both unpublished files', () async {
+    final blocked = Directory(catalog().path);
+    await blocked.create();
+
+    await expectLater(store.add(backup, data), throwsA(isA<FileSystemException>()));
+
+    expect(await blob(backup).exists(), isFalse);
+    expect(await File('${catalog().path}.tmp').exists(), isFalse);
+    expect(await blocked.exists(), isTrue);
+    expect(store.backups, isEmpty);
+  });
 }

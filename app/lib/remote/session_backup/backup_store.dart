@@ -195,8 +195,21 @@ class SessionBackupStore {
   Future<void> _writeEncrypted(String name, List<int> bytes) async {
     final box = await _aes.encrypt(bytes, secretKey: _key);
     final temporary = File('${directory.path}/$name.tmp');
-    await temporary.writeAsBytes(box.concatenation(), flush: true);
-    await temporary.rename('${directory.path}/$name');
+    try {
+      await temporary.writeAsBytes(box.concatenation(), flush: true);
+      await temporary.rename('${directory.path}/$name');
+    } catch (_) {
+      await _deleteUncommitted(temporary);
+      rethrow;
+    }
+  }
+
+  Future<void> _deleteUncommitted(File file) async {
+    try {
+      await file.delete();
+    } on FileSystemException {
+      // Keep the original write failure when cleanup is also refused.
+    }
   }
 
   Future<void> _save(List<SessionBackup> backups, List<BackupRestore> restores) async {
@@ -215,8 +228,16 @@ class SessionBackupStore {
   }
 
   Future<void> add(SessionBackup backup, SessionTransferData data) async {
+    final blob = File('${directory.path}/${backup.id}.enc');
+    final existed = await blob.exists();
     await _writeEncrypted('${backup.id}.enc', data.gzipBytes);
-    await _save([backup, ..._backups], _restores);
+    try {
+      await _save([backup, ..._backups], _restores);
+    } catch (_) {
+      // Only this newly created payload is waiting for its first catalog entry.
+      if (!existed) await _deleteUncommitted(blob);
+      rethrow;
+    }
   }
 
   Future<SessionTransferData> read(SessionBackup backup) async => SessionTransferData(
