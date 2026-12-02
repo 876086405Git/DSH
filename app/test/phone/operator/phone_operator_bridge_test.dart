@@ -96,6 +96,46 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
+  test('optional dispatch metadata preserves the model request and native steps', () async {
+    final bodies = <List<int>>[];
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async => model,
+      clientFactory: () => MockClient((request) async {
+        bodies.add(List<int>.of(request.bodyBytes));
+        return response('{"do":"read"}\n{"handoff":"finished read"}\n');
+      }),
+    )..attach();
+    final results = <Object?>[];
+    for (final auxiliary in [
+      <String, Object?>{},
+      {'dispatchSeq': 0},
+      {'dispatchSeq': 2},
+      {'dispatchSeq': 9007199254740991},
+    ]) {
+      results.add(await push('operatorStart', {
+        ...start('same-dispatch'),
+        'runId': 'same-run',
+        'callId': 'same-call',
+        ...auxiliary,
+      }));
+    }
+    expect(bodies, hasLength(4));
+    for (final body in bodies.skip(1)) {
+      expect(body, bodies.first);
+    }
+    for (final result in results) {
+      expect(result, results.first);
+      expect((result as Map)['text'], contains('read → done'));
+    }
+    final steps = calls.where((call) => call.method == 'operatorStep').toList();
+    expect(steps, hasLength(4));
+    expect(steps.map((call) => call.arguments['name']), everyElement('screen'));
+    for (final step in steps.skip(1)) {
+      expect(step.arguments, steps.first.arguments);
+    }
+  });
+
   test('hinted continuation keeps prior actions separate and only returns newly confirmed action names', () async {
     final inputs = <Map>[];
     bridge = PhoneOperatorBridge(

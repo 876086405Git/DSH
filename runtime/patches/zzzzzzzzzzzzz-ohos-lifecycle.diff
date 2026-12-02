@@ -153,7 +153,7 @@
  	const slots = group.map(() => void 0);
  	const callSeqs = group.map(() => void 0);
  	let nextToStart = 0;
-@@ -119,22 +127,31 @@
+@@ -119,14 +127,20 @@
  			const slot = slots[committed];
  			if (slot === void 0) break;
  			const call = group[committed];
@@ -176,6 +176,10 @@
  		const call = group[index];
  		callSeqs[index] = settlement.start(call.block);
  		started++;
+@@ -134,11 +148,14 @@
+ 		if (call.exec.name === "mcp__phone__task" && call.exec.phoneCaller !== void 0) {
+ 			call.exec = { ...call.exec, phoneCaller: Object.freeze({ ...call.exec.phoneCaller, dispatchSeq }) };
+ 		}
 -		const prepared = await pipeline.prepare(call.exec);
 +		if (lifecycle) await lifecycle.prepared(metaFor(index));
 +		const prepare = () => pipeline.prepare(call.exec);
@@ -189,7 +193,7 @@
  					slots[index] = {
  						...outcome,
  						exec: prepared.exec
-@@ -181,6 +198,7 @@
+@@ -185,6 +202,7 @@
  	} catch (error) {
  		schedulerFailure ??= { error };
  		await Promise.allSettled(inFlight.values());
@@ -197,7 +201,7 @@
  		throw schedulerFailure.error;
  	}
  	if (aborted) {
-@@ -219,12 +237,12 @@
+@@ -225,12 +243,12 @@
  			arguments: block.arguments
  		}).seq;
  	}

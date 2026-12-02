@@ -80,7 +80,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
         val scope = caller.sessionId to caller.runId
         val slot = Slot()
         val previous = continuations.put(scope, slot)?.history
-        val run = Run(host, caller, sessions, first, goal, previous, slot)
+        val run = Run(host, caller, sessions, first, goal, previous, slot, call.dispatchSeq)
         runs[run.id] = run
         return PhoneCallWork(
             invoke = { call.run { _, _, _ ->
@@ -116,7 +116,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
 
     private inner class Run(val client: Client, val caller: PhoneCaller, val sessions: PhoneTaskSessions,
                             val first: PhoneTaskSessions.Admission, val goal: String,
-                            val previous: Continuation?, val slot: Slot) {
+                            val previous: Continuation?, val slot: Slot, val dispatchSeq: Long?) {
         val id = UUID.randomUUID().toString()
         private val record = checkNotNull(first.task)
         private val task = record.tasks
@@ -349,6 +349,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                         "supportsRun" to (PhoneToolCatalog.RUN in PhoneToolCatalog.names), "runResultVersion" to 1,
                         "supportsTargetSensitivity" to true, "supportsPrelaunch" to true)
                     request["supportsContinuation"] = true
+                    if (dispatchSeq != null) request["dispatchSeq"] = dispatchSeq
                     if (resumed != null) {
                         request["previousCompletedSteps"] = resumed.actions
                         if (resumed.truncated) request["previousStepsTruncated"] = true

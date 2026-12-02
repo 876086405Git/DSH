@@ -50,9 +50,10 @@ class PhoneCallerTest {
         assertEquals(setOf("content", "isError"), McpServer.toolResult(output).keys)
     }
 
-    private fun request(id: Int, caller: Any?, includeCaller: Boolean = true, args: Map<String, Any?> = emptyMap()): String =
+    private fun request(id: Int, caller: Any?, includeCaller: Boolean = true, args: Map<String, Any?> = emptyMap(),
+                        name: String = "screen"): String =
         Json.write(mapOf("jsonrpc" to "2.0", "id" to id, "method" to "tools/call", "params" to buildMap {
-            put("name", "screen")
+            put("name", name)
             put("arguments", args)
             if (includeCaller) put("_meta", mapOf(PhoneCaller.META_KEY to caller))
         }))
@@ -81,6 +82,81 @@ class PhoneCallerTest {
         )))
         assertEquals("A", seen[0]?.sessionId)
         assertNull(seen[1])
+    }
+
+    @Test fun safeDispatchSequenceDoesNotChangeCallerArgumentsOrPublicReply() {
+        var calls = 0
+        val args = mapOf("goal" to "same goal")
+        val expected = PhoneCaller("A", "run-A", "call-A")
+        val server = McpServer(emptyList(), { name, actual, owner ->
+            calls++
+            assertEquals(PhoneToolCatalog.TASK, name)
+            assertEquals(args, actual)
+            assertEquals(expected, owner)
+            ToolOutput("ok")
+        })
+        val ordinary = server.handle(request(1, caller("A"), args = args, name = PhoneToolCatalog.TASK))
+        for (seq in listOf(0L, 2L, 9_007_199_254_740_991L)) {
+            val call = server.dispatch(request(1, caller("A") + ("dispatchSeq" to seq),
+                args = args, name = PhoneToolCatalog.TASK)) as McpServer.Dispatch.Call
+            assertEquals(seq, call.dispatchSeq)
+            assertEquals(expected, call.caller)
+            assertEquals(ordinary, call.run())
+        }
+        assertEquals(4, calls)
+    }
+
+    @Test fun invalidDispatchSequenceOnlyRemovesTheOptionalAssociation() {
+        var calls = 0
+        val server = McpServer(emptyList(), { name, args, owner ->
+            calls++
+            assertEquals(PhoneToolCatalog.TASK, name)
+            assertEquals(mapOf("goal" to "same goal"), args)
+            assertEquals(PhoneCaller("A", "run-A", "call-A"), owner)
+            ToolOutput("ok")
+        })
+        val tokens = listOf("null", "false", "true", "\"0\"", "0.5", "1.0", "1e0", "-1",
+            "9007199254740992", "9223372036854775807", "[]", "{}")
+        for (token in tokens) {
+            val wire = """
+                {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                  "name":"task","arguments":{"goal":"same goal"},"_meta":{
+                    "${PhoneCaller.META_KEY}":{"v":1,"sessionId":"A","runId":"run-A","callId":"call-A","dispatchSeq":$token}
+                  }
+                }}
+            """.trimIndent()
+            val call = server.dispatch(wire) as McpServer.Dispatch.Call
+            assertNull(token, call.dispatchSeq)
+            assertEquals(McpServer.result(1L, McpServer.toolResult(ToolOutput("ok"))), call.run())
+        }
+        assertEquals(tokens.size, calls)
+    }
+
+    @Test fun dispatchSequenceRequiresPrivateCallerMetadataAndTheDirectTaskTool() {
+        val server = McpServer(emptyList(), { _, _, _ -> ToolOutput("ok") })
+        val context = caller("A") + mapOf("v" to 1L, "dispatchSeq" to 2L)
+        val screen = server.dispatch(request(1, context)) as McpServer.Dispatch.Call
+        assertNull(screen.dispatchSeq)
+        assertEquals(PhoneCaller("A", "run-A", "call-A"), screen.caller)
+        val arguments = mapOf("dispatchSeq" to 17L, "_meta" to mapOf(PhoneCaller.META_KEY to context))
+        val legacy = server.dispatch(request(2, null, includeCaller = false, args = arguments,
+            name = PhoneToolCatalog.TASK)) as McpServer.Dispatch.Call
+        assertNull(legacy.caller)
+        assertNull(legacy.dispatchSeq)
+        assertEquals(arguments, legacy.args)
+        val missing = server.dispatch(request(3, caller("A"), args = arguments,
+            name = PhoneToolCatalog.TASK)) as McpServer.Dispatch.Call
+        assertNull(missing.dispatchSeq)
+        val attributed = server.dispatch(request(4, context, args = arguments,
+            name = PhoneToolCatalog.TASK)) as McpServer.Dispatch.Call
+        assertEquals(2L, attributed.dispatchSeq)
+        assertEquals(missing.caller, attributed.caller)
+        assertEquals(arguments, attributed.args)
+        val topLevel = server.dispatch(Json.write(mapOf("jsonrpc" to "2.0", "id" to 5, "method" to "tools/call",
+            "params" to mapOf("name" to PhoneToolCatalog.TASK, "arguments" to emptyMap<String, Any?>(),
+                "_meta" to mapOf(PhoneCaller.META_KEY to caller("A"), "dispatchSeq" to 2L))))) as McpServer.Dispatch.Call
+        assertNull(topLevel.dispatchSeq)
+        assertEquals(missing.caller, topLevel.caller)
     }
 
     @Test fun malformedOrUnsupportedCallerNeverExecutesAndNeverBecomesLegacy() {

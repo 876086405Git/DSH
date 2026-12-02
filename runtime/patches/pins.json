@@ -968,6 +968,22 @@
         }
       }
     },
+    "phone-task-dispatch-seq.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js": {
+          "after": "8dbba90e0272a8e77c3debcceb7bae266a380be60f129ebc5d98b2c0ed59beba",
+          "before": "9de568c80e1475cb77bb3cb44b117b540e5b8d99966031d6d98e11692e6ff9aa"
+        },
+        "node_modules/@deepseek-ai/dsh-tools/lib/types/batch.js": {
+          "after": "68c210fbbe6c2aacad6c6afca05543df4a43908fe93fd444bbd1c995ade3947d",
+          "before": "2cc768ad7e841eb96806b1b0ef144a2fdd73d11e869a58948908aa1909ccf0c9"
+        },
+        "node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts": {
+          "after": "33d856934b59fe10cc4b83af0b04b8cb36b689c1fcf60dfd2fa2ac66deb923aa",
+          "before": "1ffde725339118581cb60ae10e67fdc423a51ff14a545661e6a56124418ec5f8"
+        }
+      }
+    },
     "piai-anthropic-opus55-thinking.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
@@ -2589,8 +2605,8 @@
           "before": "0ddd2b2fe82241455fefbf7ab61d6305d5553997433277de9e22a1b08b60595e"
         },
         "node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js": {
-          "after": "e84d7508e43c12d0c5ad57cf4ae68617c34281b9efd6862a02f6fc80188942d4",
-          "before": "9de568c80e1475cb77bb3cb44b117b540e5b8d99966031d6d98e11692e6ff9aa"
+          "after": "2f070a0b9849d1ebf6bb40e3fd44963a46941e176a00e4c82a72653b397a0c78",
+          "before": "8dbba90e0272a8e77c3debcceb7bae266a380be60f129ebc5d98b2c0ed59beba"
         }
       }
     },
@@ -3323,7 +3339,8 @@
       "companion-screen-lines.diff",
       "companion-screen-lines-rpc.diff",
       "phone-task-call-run-id.diff",
-      "phone-model-minimum-reasoning.diff"
+      "phone-model-minimum-reasoning.diff",
+      "phone-task-dispatch-seq.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3560,6 +3577,7 @@
       "companion-screen-lines-rpc.diff",
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
+      "phone-task-dispatch-seq.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",
