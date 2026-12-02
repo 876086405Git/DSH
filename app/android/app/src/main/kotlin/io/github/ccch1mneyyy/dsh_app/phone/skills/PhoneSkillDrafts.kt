@@ -76,18 +76,6 @@ internal class PhoneSkillDrafts(private val newId: () -> String = { UUID.randomU
         val document = PhoneSkillDraft.render(source, "phone-task-$nameId", true) as? PhoneSkillDraft.Ready
             ?: return Rejected(Code.UNAVAILABLE)
         val prospective = Editor(id, client, source, document, source.steps.indices.toList())
-        // No editor is exposed or old write cancelled until the complete group is validated.
-        val descriptors = PhoneSkillReplayApps.descriptors
-        val route = if (descriptors.isEmpty()) PhoneSkillNavigationRoute.Result.NotEligible
-            else PhoneSkillNavigationRoute.build(source, document, newId(), prospective.revision + 1, descriptors)
-        when (route) {
-            PhoneSkillNavigationRoute.Result.NotEligible -> Unit
-            is PhoneSkillNavigationRoute.Result.Invalid -> return Rejected(
-                if (route.reason == io.github.ccch1mneyyy.dsh_app.runtime.PhoneSkillBundleReader.Reason.SIZE)
-                    Code.TOO_LARGE else Code.INVALID)
-            is PhoneSkillNavigationRoute.Result.Ready ->
-                if (!bind(prospective, route.bundle, route.preview)) return Rejected(Code.INVALID)
-        }
         if (previous != null && !cancel(previous)) return Rejected(Code.BUSY)
         editor = prospective
         return shown(prospective)

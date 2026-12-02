@@ -46,6 +46,26 @@ class PhoneSkillDraftsTest {
             code(f.manager.beginSave(f.client, view.draftId, 1, 1, false)))
     }
 
+    @Test fun completeNavigationTraceKeepsTheOriginalTemplateWithoutABundle() {
+        val owner = PhoneTasks.Owner(7, 1, true)
+        val trace = PhoneTaskTrace(); trace.start(owner)
+        val ticket = trace.beginAction(owner, PhoneAction.Tap("s1", 1),
+            TargetInfo("s1", 1, "按钮", "更多", "public.app", "Public", false, false, false))
+        trace.finish(ticket, true, false, true, PhoneSkillNavigationWitness(10123, 1, 1, "a".repeat(64)))
+        trace.complete(owner, true)
+        val source = checkNotNull(trace.snapshot(owner)).also { assertTrue(it.canDraft) }
+        var id = 0
+        val manager = PhoneSkillDrafts { (++id).toString(16).padStart(32, '0') }
+        val client = manager.attachClient()
+        assertTrue(manager.offer(manager.currentEpoch(), source))
+        val view = (manager.open(client, source.owner, true) as PhoneSkillDrafts.Shown).view
+        val original = PhoneSkillDraft.render(source, view.skillName, true) as PhoneSkillDraft.Ready
+        assertEquals(1L, view.revision); assertNull(view.bundleRevision)
+        assertEquals(original.markdown, view.markdown)
+        assertNull((manager.beginSave(client, view.draftId, 7, view.revision, true)
+            as PhoneSkillDrafts.Started).write.bundle)
+    }
+
     @Test fun editedFreeTextIsRemovedAndEveryNewPreviewRevokesOldConfirmation() {
         val f = Fixture(); val view = f.open()
         val edited = (f.manager.edit(f.client, view.draftId, 1, 1, changes(listOf(1, 0))) as PhoneSkillDrafts.Shown).view
@@ -238,6 +258,41 @@ class PhoneSkillDraftsTest {
                 post = PhoneSkillRoute.Post.PageIs("home"))))
         return (B.freeze(view.skillName, rev, revision, markdown.toByteArray(), route,
             mapOf("fixture-only" to descriptor)) as B.Frozen.Ready).document
+    }
+
+    @Test fun writeCommittingOrFinishingAfterOpenSettleKeepsItsOriginalEditorOrReceipt() {
+        for (finish in listOf(false, true)) {
+            val source = candidate(count = 1); var id = 0; var onId: () -> Unit = {}
+            val manager = PhoneSkillDrafts { onId(); (++id).toString(16).padStart(32, '0') }
+            val client = manager.attachClient(); val epoch = manager.currentEpoch(); manager.offer(epoch, source)
+            val old = (manager.open(client, source.owner, true) as PhoneSkillDrafts.Shown).view
+            val document = bundle(old)
+            val bound = (manager.bindBundle(epoch, old.owner, old.draftId, old.revision, document)
+                as PhoneSkillDrafts.Shown).view
+            val write = (manager.beginSave(client, bound.draftId, bound.owner.taskId, bound.revision, true)
+                as PhoneSkillDrafts.Started).write
+            onId = {
+                onId = {}
+                assertTrue(write.beginCommit())
+                if (finish) write.finish(PhoneSkillInstallResult.BundleUnverified(document.identity,
+                    B.Publication.PUBLISHED, B.Verification.VERIFICATION_UNAVAILABLE))
+            }
+            assertEquals(PhoneSkillDrafts.Code.BUSY,
+                (manager.open(client, source.owner, true) as PhoneSkillDrafts.Rejected).code)
+            if (finish) {
+                val receipt = manager.view(client, bound.draftId, bound.owner.taskId) as PhoneSkillDrafts.Unverified
+                assertEquals(document.identity, receipt.bundle)
+                assertEquals(B.Publication.PUBLISHED, receipt.publication)
+                assertEquals(receipt, manager.open(client, source.owner, true))
+            } else {
+                assertEquals(PhoneSkillWrite.Phase.COMMITTING, write.phase())
+                val retained = (manager.view(client, bound.draftId, bound.owner.taskId) as PhoneSkillDrafts.Shown).view
+                assertEquals(bound.draftId, retained.draftId); assertEquals(bound.revision, retained.revision)
+                assertEquals(bound.markdown, retained.markdown); assertEquals(bound.bundleRevision, retained.bundleRevision)
+                assertSame(write, (manager.beginSave(client, bound.draftId, bound.owner.taskId, bound.revision, true)
+                    as PhoneSkillDrafts.Existing).write)
+            }
+        }
     }
 
     @Test fun nativeBundleBindingRevokesTheAlreadyShownTemplateConfirmation() {
