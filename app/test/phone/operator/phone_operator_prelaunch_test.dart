@@ -280,6 +280,8 @@ void main() {
       'Open Maps to search for cafés later',
       'Open Maps to search for cafés tomorrow',
       'Open Maps to search for cafés next week',
+      'Open Maps to search for cafés _next week_',
+      'Open Maps to search for cafés __NEXT WEEK__',
       '打开微信搜索咖啡 下周执行',
       '打开微信搜索咖啡（稍后）',
       '打开微信搜索咖啡（晚点）',
@@ -291,6 +293,9 @@ void main() {
     for (final goal in [
       'Open Maps to search for "later"',
       'Open Maps to search for "next week"',
+      'Open Maps to search for "_next week_"',
+      'Open Maps to search for authors of _next weekend_',
+      'Open Maps to search for tag foo_next week_bar',
       '打开微信搜索“下周”',
       '打开微信搜索“稍后”',
       'Open Maps to search for "cafés (wait for my go-ahead to open Maps)"',
