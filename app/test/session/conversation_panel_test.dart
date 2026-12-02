@@ -12,7 +12,10 @@ import 'package:dsh_app/ui/chat/chat_header.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart' show chatClock;
+import 'package:dsh_app/ui/chat/mention/mention_text_controller.dart';
 import 'package:dsh_app/ui/chat/model_sheet.dart';
+import 'package:dsh_app/ui/chat/voice/voice_bridge.dart';
+import 'package:dsh_app/ui/chat/voice/voice_controller.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
 import 'package:dsh_app/ui/session/conversation_overview.dart';
 import 'package:dsh_app/ui/session/conversation_panel.dart';
@@ -28,6 +31,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../chat/support/composer_fakes.dart';
 import '../chat/support/harness.dart';
 import '../chat/support/sample_chat.dart';
 
@@ -154,6 +158,197 @@ void main() {
       expect(corners(), isNot(capsule));
     });
 
+    testWidgets('a long wrapped draft stays on top at full width when the keyboard goes down', (tester) async {
+      await screen(tester, const Size(390, 844));
+      BorderRadiusGeometry? corners() => tester
+          .widget<GlassSurface>(find.ancestor(of: find.byType(TextField), matching: find.byType(GlassSurface)).first)
+          .borderRadius;
+      final capsule = corners();
+      final resting = tester.getSize(find.byType(Composer)).height;
+
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+
+      const longDraft = '《DSH Go 的 SSH 手册》放进猫窝自己的知识库，归在 05-渠道与运维。总索引和现况总览都已指向新手册。手册写了连接命令、手机换网后怎么更新 IPv6，以及';
+      final controller = tester.widget<TextField>(find.byType(TextField)).controller!;
+      controller.text = longDraft;
+      await tester.pumpAndSettle();
+
+      final openField = tester.getRect(find.byType(TextField));
+      final openPlus = tester.getRect(find.byType(AttachButton));
+      expect(openField.bottom, lessThanOrEqualTo(openPlus.top), reason: 'text sits above the keys row');
+
+      // Keyboard animates down: the field must never narrow between the keys on any frame.
+      for (final inset in [200.0, 100.0, 0.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pump(const Duration(milliseconds: 16));
+        final field = tester.getRect(find.byType(TextField));
+        final plus = tester.getRect(find.byType(AttachButton));
+        expect(field.width, moreOrLessEquals(openField.width, epsilon: 0.5));
+        expect(field.bottom, lessThanOrEqualTo(plus.top));
+      }
+      await tester.pumpAndSettle();
+      expect(corners(), isNot(capsule));
+      expect(tester.getRect(find.byType(TextField)).width, moreOrLessEquals(openField.width, epsilon: 0.5));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+
+      // Losing focus completely also keeps the long draft on top at full width.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(corners(), isNot(capsule));
+      expect(tester.getRect(find.byType(TextField)).width, moreOrLessEquals(openField.width, epsilon: 0.5));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+
+      // Clearing the draft (e.g. after sending) folds it back into the single-row capsule.
+      controller.clear();
+      await tester.pumpAndSettle();
+      expect(corners(), capsule);
+      expect(tester.getSize(find.byType(Composer)).height, resting);
+      expect(tester.getRect(find.byType(TextField)).width, lessThan(openField.width));
+    });
+
+    testWidgets('short single-line draft folds back; medium draft that would wrap between keys stays on top', (
+      tester,
+    ) async {
+      await screen(tester, const Size(390, 844));
+      BorderRadiusGeometry? corners() => tester
+          .widget<GlassSurface>(find.ancestor(of: find.byType(TextField), matching: find.byType(GlassSurface)).first)
+          .borderRadius;
+      final capsule = corners();
+      final resting = tester.getSize(find.byType(Composer)).height;
+      final controller = tester.widget<TextField>(find.byType(TextField)).controller!;
+
+      // Short single-line draft collapses cleanly when keyboard drops.
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      final openWidth = tester.getSize(find.byType(TextField)).width;
+      controller.text = '你好';
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(corners(), capsule);
+      expect(tester.getSize(find.byType(Composer)).height, resting);
+      expect(tester.getRect(find.byType(TextField)).left, greaterThan(tester.getRect(find.byType(AttachButton)).right));
+
+      // Medium draft: fits on one wide line while open, but would wrap to two lines if squeezed between the keys.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      controller.text = '这是一段在单行里放不下但全宽一排能放下的中等字数草稿';
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(corners(), isNot(capsule));
+      expect(tester.getSize(find.byType(TextField)).width, moreOrLessEquals(openWidth, epsilon: 0.5));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+
+      // Explicit newline while unfocused also opens onto the top row, then folds once cleared.
+      FocusManager.instance.primaryFocus?.unfocus();
+      controller.clear();
+      await tester.pumpAndSettle();
+      expect(corners(), capsule);
+      controller.text = '第一行\n第二行';
+      await tester.pumpAndSettle();
+      expect(corners(), isNot(capsule));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+      controller.clear();
+      await tester.pumpAndSettle();
+      expect(corners(), capsule);
+      expect(tester.getSize(find.byType(Composer)).height, resting);
+    });
+
+    testWidgets('opening the model sheet while keyboard is down does not resurrect the keyboard on close', (
+      tester,
+    ) async {
+      await screen(tester, const Size(390, 844));
+      final controller = tester.widget<TextField>(find.byType(TextField)).controller!;
+      final focus = tester.widget<TextField>(find.byType(TextField)).focusNode!;
+
+      // Branch 1: while typing (keyboard up), dismissing the model sheet restores editor focus.
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      controller.text = '《DSH Go 的 SSH 手册》放进猫窝自己的知识库，归在 05-渠道与运维。总索引和现况总览都已指向新手册。手册写了连接命令、手机换网后怎么更新 IPv6，以及';
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('composer-model')));
+      await tester.pumpAndSettle();
+      expect(find.text('思考深度'), findsOneWidget);
+      final whileTypingLogStart = tester.testTextInput.log.length;
+      await tester.tapAt(const Offset(195, 60));
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isTrue);
+      expect(
+        tester.testTextInput.log.skip(whileTypingLogStart).map((c) => c.method),
+        contains('TextInput.show'),
+        reason: 'closing the sheet while typing restores the keyboard',
+      );
+
+      // Branch 2: Android hides the keyboard without blurring the field; opening & closing the
+      // model sheet must NOT restore focus or send TextInput.show.
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isTrue);
+      final openWidth = tester.getSize(find.byType(TextField)).width;
+
+      await tester.tap(find.byKey(const ValueKey('composer-model')));
+      await tester.pumpAndSettle();
+      expect(find.text('思考深度'), findsOneWidget);
+      final afterDismissLogStart = tester.testTextInput.log.length;
+      await tester.tapAt(const Offset(195, 60));
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isFalse);
+      expect(
+        tester.testTextInput.log.skip(afterDismissLogStart).map((c) => c.method),
+        isNot(contains('TextInput.show')),
+        reason: 'dismissed keyboard must stay hidden after closing the model sheet',
+      );
+      expect(tester.getSize(find.byType(TextField)).width, moreOrLessEquals(openWidth, epsilon: 0.5));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+    });
+
+    testWidgets('a long draft written during a pending post-frame measurement still opens the composer', (
+      tester,
+    ) async {
+      await screen(tester, const Size(390, 844));
+      final controller = tester.widget<TextField>(find.byType(TextField)).controller!;
+      final restingWidth = tester.getSize(find.byType(TextField)).width;
+
+      // Queue an earlier post-frame callback that writes a wrapping draft after the short-draft
+      // measurement has already been scheduled for the same frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        controller.text = '这是一段在已有待执行测量回调的同一帧 post-frame 里写入的长草稿，必须安排下一帧复测并保持上方整宽展开';
+      });
+      controller.text = '短草稿';
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(TextField)).width, greaterThan(restingWidth + 40));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the keys slide down evenly as it opens, no jump', (tester) async {
       await screen(tester, const Size(390, 844));
       final key = find.byKey(const ValueKey('composer-model'));
@@ -267,6 +462,161 @@ void main() {
       focus.unfocus();
       await tester.pumpAndSettle();
       even(tester, open: false);
+    });
+
+    testWidgets('inline mention chips measure cleanly and keep long drafts on top when unfocused', (tester) async {
+      usePhoneView(tester);
+      final input = MentionTextController();
+      final focus = FocusNode();
+      addTearDown(input.dispose);
+      addTearDown(focus.dispose);
+      await tester.pumpWidget(
+        testApp(
+          Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: Composer(
+                controller: input,
+                focusNode: focus,
+                connected: true,
+                running: false,
+                onSend: () {},
+                onStop: () {},
+                leading: AttachButton(onPressed: () {}),
+                accessory: const SizedBox(key: Key('ring'), width: 56, height: 36),
+                footer: const SizedBox(key: Key('pill'), width: 100, height: 36),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final restingWidth = tester.getSize(find.byType(TextField)).width;
+
+      // One short mention chip stays inside the single-row capsule.
+      input.value = const TextEditingValue(text: '@', selection: TextSelection.collapsed(offset: 1));
+      input.insertMention('@lib/main.dart', start: 0, end: 1);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(TextField)).width, moreOrLessEquals(restingWidth, epsilon: 0.5));
+
+      // Adding enough text to wrap beside the keys opens onto the top row without error.
+      input.text = '@lib/main.dart 请顺手把输入框键盘收起之后长文本自动置顶宽排的问题一起查一下';
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(TextField)).width, greaterThan(restingWidth + 60));
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'narrowing the single-row space (e.g. context ring appearing) lifts a wrapping draft onto the top row',
+      (tester) async {
+        usePhoneView(tester);
+        final input = TextEditingController(text: '这段话不带环时刚好能放进单排一行');
+        final focus = FocusNode();
+        final showRing = ValueNotifier(false);
+        addTearDown(input.dispose);
+        addTearDown(focus.dispose);
+        addTearDown(showRing.dispose);
+        await tester.pumpWidget(
+          testApp(
+            Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: showRing,
+                  builder: (context, hasRing, _) => Composer(
+                    controller: input,
+                    focusNode: focus,
+                    connected: true,
+                    running: false,
+                    onSend: () {},
+                    onStop: () {},
+                    leading: AttachButton(onPressed: () {}),
+                    accessory: hasRing ? const SizedBox(key: Key('ring'), width: 64, height: 36) : null,
+                    footer: const SizedBox(key: Key('pill'), width: 100, height: 36),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        // Without the ring, the draft fits on one row beside the + button.
+        expect(
+          tester.getRect(find.byType(TextField)).left,
+          greaterThan(tester.getRect(find.byType(AttachButton)).right),
+        );
+
+        // Once the context ring appears and shrinks the single-row width, the draft wraps and lifts onto the top row.
+        showRing.value = true;
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(find.byType(TextField)).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('long voice dictation opens onto the top row without showing the footer until dictation stops', (
+      tester,
+    ) async {
+      usePhoneView(tester);
+      final input = MentionTextController();
+      final focus = FocusNode();
+      final bridge = FakeVoiceBridge();
+      final voice = VoiceInputController(input: input, bridge: bridge, client: () => null, observeLifecycle: false);
+      addTearDown(input.dispose);
+      addTearDown(focus.dispose);
+      addTearDown(voice.dispose);
+      await tester.pumpWidget(
+        testApp(
+          Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: Composer(
+                controller: input,
+                focusNode: focus,
+                connected: true,
+                running: false,
+                onSend: () {},
+                onStop: () {},
+                leading: AttachButton(onPressed: () {}),
+                voice: voice,
+                footer: const SizedBox(key: Key('pill'), width: 100, height: 36),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final restingWidth = tester.getSize(find.byType(TextField)).width;
+
+      await voice.start();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      bridge.emit(const VoicePartial('这是一段通过语音听写输入的长内容，用来验证听写超出单行以后输入框也会自动把文字抬到上面一整行显示'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(tester.getSize(find.byType(TextField)).width, greaterThan(restingWidth + 40));
+      expect(find.byKey(const Key('pill')), findsNothing, reason: 'footer stays hidden while dictating');
+
+      bridge.emit(const VoiceFinal('这是一段通过语音听写输入的长内容，用来验证听写超出单行以后输入框也会自动把文字抬到上面一整行显示'));
+      bridge.emit(const VoiceEnd());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(tester.getSize(find.byType(TextField)).width, greaterThan(restingWidth + 40));
+      expect(find.byKey(const Key('pill')), findsOneWidget, reason: 'footer returns once dictation finishes');
+      expect(
+        tester.getRect(find.byType(TextField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top),
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 

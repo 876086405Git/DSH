@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../feel/feel.dart';
@@ -154,7 +155,8 @@ class Composer extends StatefulWidget {
 
   /// Shown beside the keys while the field is being typed in: the capsule opens into a
   /// rounded rectangle, the text on a line of its own and the keys and this in a row
-  /// below. It closes again when the keyboard goes. Null: the capsule stays as it is.
+  /// below. It closes again when the keyboard goes, unless the draft takes more than
+  /// one line between the keys. Null: the capsule stays as it is.
   final Widget? footer;
 
   /// The keyboard's height, from a page that still knows it: how [footer] tells the
@@ -174,6 +176,12 @@ class Composer extends StatefulWidget {
     return (available * 0.4 / line).floor().clamp(2, 6);
   }
 
+  /// Clears remembered editor focus before a [footer] sheet opens while the
+  /// keyboard is already down, so closing the sheet does not pop the keyboard
+  /// back up.
+  static void prepareFooterAction(BuildContext context) =>
+      context.findAncestorStateOfType<_ComposerState>()?._clearHiddenKeyboardFocus();
+
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -192,6 +200,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
   void _draftChanged() {
     _draftEmpty.value = widget.controller.text.trimLeft().isEmpty;
+    if (widget.footer != null && !_typing) _syncOpen(fromDraft: true);
   }
 
   // One value for everything that moves when the composer opens: the corners, the text's
@@ -203,18 +212,100 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   bool _keyboardDown = false;
   double _keyboardPeak = 0;
 
-  void _syncOpen() {
-    if (!mounted || widget.footer == null) return;
-    // A page or sheet over it (the model sheet) takes the focus and the keyboard for a
-    // moment: they come back with it, and the composer waits as it is.
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
-    final open = (widget.focusNode?.hasFocus ?? false) && !_keyboardDown;
+  /// Width the field would have on one row, between the leading and trailing keys.
+  /// Updated by [_RenderComposerRows.performLayout]; cleared when [footer] is removed.
+  double? _restWidth;
+
+  /// Guards against queueing duplicate post-frame draft-wrap checks in one frame.
+  bool _measureScheduled = false;
+
+  /// Set when a draft or width update arrives mid-frame while a post-frame check
+  /// is already queued, so we re-measure once the new text has actually rendered.
+  bool _recheckAfterMeasure = false;
+
+  bool get _typing => (widget.focusNode?.hasFocus ?? false) && !_keyboardDown;
+
+  void _clearHiddenKeyboardFocus() {
+    if (_keyboardDown && (widget.focusNode?.hasFocus ?? false)) {
+      widget.focusNode!.unfocus();
+    }
+  }
+
+  void _applyOpen(bool open) {
     _openController.duration = AppMotion.of(context, AppMotion.collapse);
     if (open && _openController.status != AnimationStatus.forward && !_openController.isCompleted) {
       unawaited(_openController.forward());
     } else if (!open && _openController.status != AnimationStatus.reverse && !_openController.isDismissed) {
       unawaited(_openController.reverse());
     }
+  }
+
+  /// Whether the draft wraps past one line if laid out at the collapsed single-row width.
+  /// Must run post-frame so `RenderEditable` already holds the latest text and inline chips.
+  bool _draftWrapsOnOneRow() {
+    final rest = _restWidth;
+    if (rest == null || rest <= 0 || widget.maxLines <= 1) return false;
+    final box = _fieldKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached) return false;
+    final line = MediaQuery.textScalerOf(context).scale(_fontSize) * _lineHeight;
+    final textPad = math.max(4.0, (_keySize - line) / 2);
+    final singleLine = line + 2 * textPad;
+    final height = box.getDryLayout(BoxConstraints.tightFor(width: rest)).height;
+    return height > singleLine + line * 0.5;
+  }
+
+  void _scheduleMeasure({bool fromDraft = false}) {
+    if (_measureScheduled) {
+      final phase = WidgetsBinding.instance.schedulerPhase;
+      if (phase == SchedulerPhase.postFrameCallbacks || (fromDraft && phase == SchedulerPhase.persistentCallbacks)) {
+        _recheckAfterMeasure = true;
+      }
+      return;
+    }
+    _measureScheduled = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _measureScheduled = false;
+        if (_recheckAfterMeasure) {
+          _recheckAfterMeasure = false;
+          _scheduleMeasure();
+          return;
+        }
+        _syncOpen(canMeasure: true);
+      })
+      ..ensureVisualUpdate();
+  }
+
+  void _onRestWidthChanged(double width) {
+    final prev = _restWidth;
+    _restWidth = width;
+    if (prev != null && (width - prev).abs() <= 0.5) return;
+    if (!_typing && widget.controller.text.isNotEmpty) _scheduleMeasure();
+  }
+
+  void _syncOpen({bool canMeasure = false, bool fromDraft = false}) {
+    if (!mounted || widget.footer == null) return;
+    // A page or sheet over it (the model sheet) takes the focus and the keyboard for a
+    // moment: they come back with it, and the composer waits as it is.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (_typing) {
+      _applyOpen(true);
+      return;
+    }
+    final text = widget.controller.text;
+    if (text.isEmpty) {
+      _applyOpen(false);
+      return;
+    }
+    if (widget.maxLines > 1 && text.contains('\n')) {
+      _applyOpen(true);
+      return;
+    }
+    if (!canMeasure) {
+      _scheduleMeasure(fromDraft: fromDraft);
+      return;
+    }
+    _applyOpen(_draftWrapsOnOneRow());
   }
 
   void _focusChanged() {
@@ -239,7 +330,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen(canMeasure: true));
   }
 
   void _send() {
@@ -328,7 +419,10 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     }
     if (oldWidget.keyboardInset != widget.keyboardInset) _keyboardMoved(oldWidget.keyboardInset);
     if ((oldWidget.footer == null) != (widget.footer == null)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen());
+      if (widget.footer == null) _restWidth = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen(canMeasure: true));
+    } else if (oldWidget.maxLines != widget.maxLines && widget.footer != null && !_typing) {
+      _scheduleMeasure();
     }
     if (oldWidget.voice != widget.voice) {
       if (oldWidget.voice?.onMessage == _voiceMessage) {
@@ -549,6 +643,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                   )
                 : _ComposerRows(
                     open: _open,
+                    onRestWidthChanged: _onRestWidthChanged,
                     // A new line grows the glass here: opening is its own motion, with no
                     // second one chasing it.
                     text: SmoothSize(
@@ -558,7 +653,16 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                       child: field,
                     ),
                     leading: leadingKey ?? const SizedBox.shrink(),
-                    footer: FadeTransition(opacity: _open, child: footer),
+                    footer: dictating
+                        ? const SizedBox.shrink()
+                        : FadeTransition(
+                            opacity: _open,
+                            child: Listener(
+                              behavior: HitTestBehavior.translucent,
+                              onPointerDown: (_) => _clearHiddenKeyboardFocus(),
+                              child: footer,
+                            ),
+                          ),
                     // Exactly a key tall, whatever sits beside the key: the row's height is
                     // what keeps the gaps around it even.
                     trailing: SizedBox(
@@ -621,15 +725,29 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                       children: [
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: VoiceBeam(
-                              active: dictating,
-                              level: voice.level,
-                              levelScale: voice.engine == VoiceEngine.system
-                                  ? VoiceLevelScale.linear
-                                  : VoiceLevelScale.playback,
-                              borderRadius: widget.footer != null && _open.value > 0.5 ? AppShape.lg : AppShape.xl,
-                              child: const SizedBox.expand(),
-                            ),
+                            child: widget.footer == null
+                                ? VoiceBeam(
+                                    active: dictating,
+                                    level: voice.level,
+                                    levelScale: voice.engine == VoiceEngine.system
+                                        ? VoiceLevelScale.linear
+                                        : VoiceLevelScale.playback,
+                                    borderRadius: AppShape.xl,
+                                    child: const SizedBox.expand(),
+                                  )
+                                : AnimatedBuilder(
+                                    animation: _open,
+                                    builder: (context, child) => VoiceBeam(
+                                      active: dictating,
+                                      level: voice.level,
+                                      levelScale: voice.engine == VoiceEngine.system
+                                          ? VoiceLevelScale.linear
+                                          : VoiceLevelScale.playback,
+                                      borderRadius: ui.lerpDouble(AppShape.xl, AppShape.lg, _open.value)!,
+                                      child: child!,
+                                    ),
+                                    child: const SizedBox.expand(),
+                                  ),
                           ),
                         ),
                         padded,
@@ -660,9 +778,7 @@ class _ComposerGlass extends StatelessWidget {
     final closedRadius = themeStyle.pack == null
         ? AppShape.radiusXl
         : BorderRadius.all(Radius.circular(themeStyle.composerRadius));
-    final openedRadius = themeStyle.pack == null
-        ? _opened
-        : themeStyle.scaledBorderRadius(AppShape.lg);
+    final openedRadius = themeStyle.pack == null ? _opened : themeStyle.scaledBorderRadius(AppShape.lg);
     final scheme = Theme.of(context).colorScheme;
     final GlassStyle? variantStyle = switch (themeStyle.components.composerStyle) {
       ThemeComposerStyle.floatingGlass => null,
@@ -692,12 +808,7 @@ class _ComposerGlass extends StatelessWidget {
             hairline: border,
           );
     if (open == null) {
-      return GlassSurface(
-        tier: GlassTier.chrome,
-        style: overrideStyle,
-        borderRadius: closedRadius,
-        child: child,
-      );
+      return GlassSurface(tier: GlassTier.chrome, style: overrideStyle, borderRadius: closedRadius, child: child);
     }
     return AnimatedBuilder(
       animation: open,
@@ -724,6 +835,7 @@ class _ComposerGlass extends StatelessWidget {
 class _ComposerRows extends MultiChildRenderObjectWidget {
   _ComposerRows({
     required this.open,
+    this.onRestWidthChanged,
     required Widget text,
     required Widget leading,
     required Widget footer,
@@ -731,12 +843,17 @@ class _ComposerRows extends MultiChildRenderObjectWidget {
   }) : super(children: [text, leading, footer, trailing]);
 
   final Animation<double> open;
+  final ValueChanged<double>? onRestWidthChanged;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderComposerRows(open);
+  RenderObject createRenderObject(BuildContext context) => _RenderComposerRows(open, onRestWidthChanged);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderComposerRows renderObject) => renderObject.open = open;
+  void updateRenderObject(BuildContext context, _RenderComposerRows renderObject) {
+    renderObject
+      ..open = open
+      ..onRestWidthChanged = onRestWidthChanged;
+  }
 }
 
 class _ComposerRowsParentData extends ContainerBoxParentData<RenderBox> {}
@@ -745,7 +862,9 @@ class _RenderComposerRows extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _ComposerRowsParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _ComposerRowsParentData> {
-  _RenderComposerRows(this._open);
+  _RenderComposerRows(this._open, this.onRestWidthChanged);
+
+  ValueChanged<double>? onRestWidthChanged;
 
   /// Beside the text, on one row.
   static const _gap = 8.0;
@@ -788,8 +907,11 @@ class _RenderComposerRows extends RenderBox
   /// The footer answers and is read out once it is mostly there.
   bool get _footerLive => _open.value > 0.5;
 
+  double _restWidth(double width, double leading, double trailing) =>
+      math.max(0.0, width - (leading > 0 ? leading + _gap : 0) - _gap - trailing);
+
   double _textWidth(double width, double leading, double trailing) {
-    final rest = width - (leading > 0 ? leading + _gap : 0) - _gap - trailing;
+    final rest = _restWidth(width, leading, trailing);
     return math.max(0.0, ui.lerpDouble(rest, width - 2 * _inset, _open.value)!);
   }
 
@@ -817,6 +939,7 @@ class _RenderComposerRows extends RenderBox
   void performLayout() {
     size = _measure(constraints, ChildLayoutHelper.layoutChild);
     final [text, leading, footer, trailing] = getChildrenAsList();
+    onRestWidthChanged?.call(_restWidth(size.width, leading.size.width, trailing.size.width));
     final t = _open.value;
     void place(RenderBox child, double x, double y) =>
         (child.parentData! as _ComposerRowsParentData).offset = Offset(x, y);

@@ -28,6 +28,7 @@ import '../providers/provider_form_page.dart';
 import '../providers/providers_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'composer.dart';
 
 /// 模型名的短写:去掉 "DeepSeek-" 前缀,连字符换空格,首字母大写。
 /// `DeepSeek-V4-Pro` → `V4 Pro`。
@@ -76,7 +77,11 @@ class ComposerModelPill extends ConsumerWidget {
     final effective = selection ?? catalog?.defaultSelection;
     final effort = effective?.reasoningEffort;
     final name = modelShortName(effective, catalog);
-    void open() => showModelSheet(context, current: effective, onSelected: onSelected);
+    void open() {
+      Composer.prepareFooterAction(context);
+      showModelSheet(context, current: effective, onSelected: onSelected);
+    }
+
     return Semantics(
       button: true,
       label: [
