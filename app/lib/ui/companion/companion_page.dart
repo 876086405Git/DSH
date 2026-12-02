@@ -348,6 +348,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   CompanionVoiceSource? _ttsSource;
   bool _ttsRanges = false;
   int _ttsSerial = 0;
+  /// The latest voice preparation; only it may set [_ttsReady].
+  int _ttsAttempt = 0;
   String _spokenPrefix = '';
   final Map<String, int> _ttsPending = {};
   // Phone steps of the current reply seen so far, and, while she is on the
@@ -528,6 +530,14 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     ref.listenManual(companionEffectiveVoiceProvider, (_, settings) {
       if (settings != null) unawaited(_prepareVoice(settings));
     }, fireImmediately: true);
+    // Her DeepSeek voice with no phone key cannot get ready before a Host is
+    // here, in either mode; try again when one arrives. A voice already ready
+    // keeps its per-line fallback.
+    ref.listenManual(activeConnectionProvider, (_, connection) {
+      if (_ttsReady || connection.value == null) return;
+      final voice = ref.read(companionEffectiveVoiceProvider);
+      if (voice != null && voice.on && voice.source == CompanionVoiceSource.deepseek) unawaited(_prepareVoice(voice));
+    });
     _focus.addListener(_refreshMood);
     _input.addListener(_inputChanged);
     _rooms = ref.read(_openRooms)..add(this);
@@ -1590,9 +1600,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
 
   /// Ready to speak with [settings] (or silent when they are off).
   Future<void> _prepareVoice(CompanionVoiceSettings settings) async {
-    // The phone's ready reply remains valid when this Page first binds its role.
-    final current = settings.source == CompanionVoiceSource.system ? () => _attachment.isAttached : _currentRoom();
-    if (!current()) return;
+    if (!_attachment.isAttached) return;
+    final attempt = ++_ttsAttempt;
     if (!settings.on) {
       _ttsReady = false;
       _hush();
@@ -1608,8 +1617,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _stage.command('quiet');
     }
     final ready = await preparing;
-    // A slow Host probe must not replace a newer voice's readiness.
-    if (current() && identical(ref.read(companionEffectiveVoiceProvider), settings)) _ttsReady = ready;
+    // Only the latest preparation decides. Binding her or another role starts
+    // a new room but changes nothing about whether her voice can speak.
+    if (_attachment.isAttached && attempt == _ttsAttempt) _ttsReady = ready;
   }
 
   /// Reads [text] aloud when her voice is on; false when it isn't (then her
