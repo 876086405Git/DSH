@@ -162,7 +162,9 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             screen.setLength(0)
             hasDeltas = false
             collections.clear()
-            runNotice = if (plan == null || userInterjected(result.text, plan)) result.text
+            runNotice = if (plan?.sourceReadDenied == true) {
+                listOfNotNull(result.directNotice().takeIf { it.isNotEmpty() }, plan.message, plan.screen).joinToString("\n\n")
+            } else if (plan == null || userInterjected(result.text, plan)) result.text
                 else listOfNotNull(plan.message, plan.screen).joinToString("\n\n")
             return true
         }
@@ -466,12 +468,15 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             return text.takeIf { it.startsWith(prefix) }?.substring(prefix.length)
         }
 
-        private fun ToolOutput.readRestricted(tool: String) = tool == PhoneToolCatalog.SCREEN && isError &&
-            bodyWithoutInterjections()?.startsWith("没有读取这个屏幕的内容。") == true // l10n:keep native refusal
+        private fun ToolOutput.readRestricted(tool: String) =
+            (tool == PhoneToolCatalog.RUN && nativePlanResult?.sourceReadDenied == true) ||
+            (tool == PhoneToolCatalog.SCREEN && isError &&
+                bodyWithoutInterjections()?.startsWith("没有读取这个屏幕的内容。") == true) // l10n:keep native refusal
 
         fun output(value: ToolOutput, tool: String = PhoneToolCatalog.SCREEN): Map<String, Any?> = linkedMapOf<String, Any?>("text" to value.text,
             "isError" to value.isError).apply {
-            if ((tool == PhoneToolCatalog.APPS || tool == PhoneToolCatalog.OPEN) && value.nativeInterjections.isNotEmpty()) {
+            if (value.nativeInterjections.isNotEmpty() && (tool == PhoneToolCatalog.APPS || tool == PhoneToolCatalog.OPEN ||
+                tool == PhoneToolCatalog.RUN && value.nativePlanResult?.sourceReadDenied == true)) {
                 put("userInterjections", value.nativeInterjections)
             }
             if (tool == PhoneToolCatalog.OPEN && !value.isError) {
@@ -492,7 +497,9 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                         tap.targetSensitive?.let { put("targetSensitive", it) }
                     }
                 }
-                if (userInterjected(value.text, plan)) put("userInterjected", true)
+                if (userInterjected(value.text, plan) || plan?.sourceReadDenied == true && value.nativeInterjections.isNotEmpty()) {
+                    put("userInterjected", true)
+                }
             }
             if (value.image != null && value.imageMime != null) {
                 put("image", value.image)

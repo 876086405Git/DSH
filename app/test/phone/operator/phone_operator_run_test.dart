@@ -44,6 +44,83 @@ PhoneOperatorToolOutput result(
 PhoneOperatorStep step(Map<String, Object?> json) =>
     PhoneOperatorCommand.parse(json, background: null) as PhoneOperatorStep;
 void main() {
+  test('a source-restricted native receipt replaces prior observations before replanning or stopping', () async {
+    for (final mode in ['retry', 'cancel', 'notice', 'budget', 'ordinary-denial']) {
+      final stopped = mode == 'cancel' || mode == 'notice';
+      final parent = PhoneOperatorCancellation();
+      final calls = <String>[];
+      final inputs = <String>[];
+      final old = page('s2', '列表 [1] Sample A · 可下滑', 1);
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (name, _) async {
+          calls.add(name);
+          if (calls.length == 1) return result('collect', old, data: 'sample row');
+          if (mode == 'cancel') parent.cancel();
+          final ordinary = mode == 'ordinary-denial';
+          final typed = result(
+            'collect',
+            stopped ? null : end,
+            outcome: stopped
+                ? 'stopped'
+                : ordinary
+                ? 'denied'
+                : 'expect_failed',
+          );
+          return PhoneOperatorToolOutput(
+            typed.text,
+            isError: true,
+            readRestricted: !ordinary,
+            planResult: typed.planResult,
+            userInterjected: mode == 'notice',
+            userInterjections: mode == 'notice' ? ['换一个目标'] : [],
+          );
+        },
+      );
+      final r = await runPhoneOperator(
+        goal: 'read the list',
+        cancellation: parent,
+        initialScreen: PhoneOperatorScreen(old.replaceFirst('s2', 's1')),
+        maxSteps: mode == 'budget' ? 2 : 4,
+        timeBudget: const Duration(seconds: 2),
+        execute: adapter.execute,
+        request: (_, input, _) {
+          inputs.add(input);
+          return Stream.value(
+            inputs.length == 1
+                ? '{"do":"collect","on":{"text":"Sample A"}}\n{"do":"collect","on":{"text":"Sample A"},"expect":{"exists":{"text":"Later"}}}\n{"do":"key","key":"home"}\n'
+                : mode == 'budget'
+                ? '{"do":"key","key":"home"}\n'
+                : '{"handoff":"finished inspection"}\n',
+          );
+        },
+      );
+      expect(calls, ['run', 'run']);
+      expect(r.completed, false);
+      expect(r.confirmedActions, ['collect']);
+      expect(r.collected, isEmpty);
+      expect(r.screen.text, stopped ? '' : end);
+      expect(r.steps, hasLength(2));
+      if (mode == 'ordinary-denial') {
+        expect(r.steps.first, contains('Sample A'));
+        expect(inputs, hasLength(1));
+        continue;
+      }
+      expect(r.steps.first, 'collect → done');
+      expect(r.message, isNot(contains('Sample A')));
+      if (mode == 'budget') expect(r.reason, contains('步数预算已用完'));
+      if (mode == 'notice') expect(r.reason, contains('换一个目标'));
+      expect(r.message, isNot(contains('sample row')));
+      expect(inputs, hasLength(stopped ? 1 : 2));
+      if (!stopped) {
+        final sent = jsonDecode(inputs.last);
+        expect(sent['screens'], [end]);
+        expect(inputs.last, isNot(contains('Sample A')));
+        expect(sent.containsKey('collected_data'), false);
+      }
+    }
+  });
+
   test('passes the literal collection stop text and page cap to either native tool', () async {
     const on = {'role': 'list'};
     const receipt = '收集到 1 条（翻了 1 页，停下原因：untilMatched）：\n1. Page 3 item 4';

@@ -75,6 +75,7 @@ class PhoneOperatorContext {
   final bool previousStepsTruncated;
   final List<String> confirmedActions = [];
   final List<String> steps = [];
+  final List<String> _receipts = [];
   final List<String> collected = [];
   final List<String> _pendingData = [];
   final List<PhoneOperatorScreen> _screens;
@@ -88,8 +89,24 @@ class PhoneOperatorContext {
     _pendingData.clear();
   }
 
-  void record(String summary, PhoneOperatorScreen screen, {String? data, bool withholdCollected = false}) {
-    if (withholdCollected) {
+  void record(
+    String summary,
+    PhoneOperatorScreen screen, {
+    String? data,
+    bool withholdCollected = false,
+    bool sourceReadDenied = false,
+    String? receipt,
+  }) {
+    if (sourceReadDenied) {
+      // Prior screens and selector details have no per-row provenance. Keep the
+      // action/status receipts and their count for progress and the step budget.
+      steps.setAll(0, _receipts);
+      _screens
+        ..clear()
+        ..add(screen);
+    }
+    _receipts.add(receipt ?? summary);
+    if (sourceReadDenied || withholdCollected) {
       // Earlier collections carry no per-item source to recheck for this invocation.
       withholdCollections();
     } else if (data != null && data.isNotEmpty) {

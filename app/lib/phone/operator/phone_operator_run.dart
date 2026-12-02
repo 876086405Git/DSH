@@ -35,24 +35,31 @@ Future<PhoneOperatorStepResult> _runOne(
   PhoneOperatorScreen screen = current;
   String? data;
   var withholdCollected = false;
+  var sourceReadDenied = false;
   PhoneOperatorStepResult unknown() => PhoneOperatorStepResult(
     PhoneOperatorOutcome.unknown,
     screen,
     detail: '原生未确认本段结果，勿重试动作',
     data: data,
     withholdCollected: withholdCollected,
+    sourceReadDenied: sourceReadDenied,
   );
   try {
     final reply = await native.call('run', {
       'screen': before.id.startsWith('b') ? 'background' : 'main',
       'steps': [step.json],
     });
+    sourceReadDenied = reply.readRestricted;
+    if (sourceReadDenied) screen = PhoneOperatorScreen('');
     final plan = reply.planResult;
     final outcome = _runOutcomes[plan?['outcome']];
-    withholdCollected = outcome == PhoneOperatorOutcome.denied || outcome == PhoneOperatorOutcome.sensitive;
+    withholdCollected =
+        sourceReadDenied || outcome == PhoneOperatorOutcome.denied || outcome == PhoneOperatorOutcome.sensitive;
     final raw = plan?['screen'];
     var after = raw is String ? _Frame.parse(raw) : null;
-    if (after != null && after.id[0] != before.id[0]) after = null;
+    if (after != null && (after.id[0] != before.id[0] || sourceReadDenied && _protectedScreen(after.text))) {
+      after = null;
+    }
     final digest =
         raw is String &&
         raw.startsWith('屏幕 ${before.id[0]}') &&
@@ -100,17 +107,18 @@ Future<PhoneOperatorStepResult> _runOne(
               outcome == PhoneOperatorOutcome.expectFailed ||
               outcome == PhoneOperatorOutcome.timeout ||
               outcome == PhoneOperatorOutcome.stopped);
-      final retainBeforeWrite = unconfirmedPost && (raw == null || after != null);
+      final retainBeforeWrite = !sourceReadDenied && unconfirmedPost && (raw == null || after != null);
       return PhoneOperatorStepResult(
         PhoneOperatorOutcome.stopped,
         retainBeforeWrite ? current : screen,
         detail: [
-          if (reply.userInterjected) reply.text,
+          if (reply.userInterjected) sourceReadDenied ? reply.directNotice : reply.text,
           if (actionConfirmed && risk) effectNotice,
           if (unconfirmedPost) retainBeforeWrite ? '动作后屏幕未确认；所附为动作前最后确认的屏幕，勿重试动作' : '动作后屏幕未确认，勿重试动作',
         ].join('\n'),
         data: data,
         withholdCollected: withholdCollected,
+        sourceReadDenied: sourceReadDenied,
         actionConfirmed: actionConfirmed,
         effectUnverified: actionConfirmed && risk,
       );
@@ -127,7 +135,7 @@ Future<PhoneOperatorStepResult> _runOne(
         matches && !acknowledged) {
       return unknown();
     }
-    if (raw is String && _protectedScreen(raw)) {
+    if (!sourceReadDenied && raw is String && _protectedScreen(raw)) {
       return PhoneOperatorStepResult(
         PhoneOperatorOutcome.sensitive,
         PhoneOperatorScreen(''),
@@ -145,6 +153,21 @@ Future<PhoneOperatorStepResult> _runOne(
         plan['stopped_at'] != 1 ||
         !matches && (outcome == PhoneOperatorOutcome.notFound || outcome == PhoneOperatorOutcome.expectFailed)) {
       return unknown();
+    }
+    if (sourceReadDenied) {
+      // Core can retain the original failure after discarding the source's data.
+      // Replan only with this receipt's public frame. Never read again to rebuild it.
+      if (done ||
+          (outcome == PhoneOperatorOutcome.expectFailed || outcome == PhoneOperatorOutcome.notFound) && after == null) {
+        return unknown();
+      }
+      return PhoneOperatorStepResult(
+        outcome,
+        screen,
+        detail: plan['message'] is String ? plan['message'] as String : '',
+        withholdCollected: true,
+        sourceReadDenied: true,
+      );
     }
     if (outcome == PhoneOperatorOutcome.ambiguous) {
       final candidates = plan['candidates'];

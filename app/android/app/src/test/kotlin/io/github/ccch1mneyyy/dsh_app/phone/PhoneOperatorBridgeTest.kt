@@ -24,6 +24,22 @@ import org.junit.Test
 
 /** Real admission, policy and worker; the model channel and Android device are the two fakes. */
 class PhoneOperatorBridgeTest {
+    @Test fun onlyThePrivateRunReceiptCarriesTheSourceRestriction() {
+        val note = "保留这条用户补充"
+        fun output(denied: Boolean) = ToolOutput("opaque", true).apply {
+            nativeInterjections = listOf(note)
+            nativePlanResult = PhonePlanResult(PlanOutcome.EXPECT_FAILED, 1, sourceReadDenied = denied)
+        }
+        val actual = output(true)
+        val wire = PhoneOperatorBridge.output(actual, PhoneToolCatalog.RUN)
+        assertEquals(true, wire["readRestricted"])
+        assertEquals(listOf(note), wire["userInterjections"])
+        assertEquals(true, wire["userInterjected"])
+        assertNull(PhoneOperatorBridge.output(output(false), PhoneToolCatalog.RUN)["readRestricted"])
+        assertNull(PhoneOperatorBridge.output(actual, PhoneToolCatalog.SCREEN)["readRestricted"])
+        assertFalse(checkNotNull(actual.nativePlanResult).toJson().containsKey("sourceReadDenied"))
+    }
+
     private val clock = AtomicLong(1)
     private val reads = AtomicInteger()
     private val collections = AtomicInteger()
