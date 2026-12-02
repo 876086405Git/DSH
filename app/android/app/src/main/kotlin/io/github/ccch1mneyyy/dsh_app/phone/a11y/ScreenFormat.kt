@@ -303,7 +303,7 @@ object ScreenFormat {
             return "w${window.id}|${node.bounds}|$role|$identity" + (checkedState?.let { "|c=$it" } ?: "")
         }
 
-        fun observationKey() = "${fingerprint()}|${content.orEmpty().length}:${content.orEmpty()}|${states.joinToString("|")}"
+        fun observationKey() = "${fingerprint()}|${content.orEmpty().length}:${content.orEmpty()}|${states.joinToString("|") { "${it.length}:$it" }}"
 
         fun key() = "$role|${clip(label, LABEL_CAP)}"
 

@@ -42,6 +42,69 @@ class ScreenObservationFormatTest {
         assertNotEquals(before.elements.first().observationKey, contentOnly.elements.first().observationKey)
     }
 
+    @Test fun aSelectedStateCannotBeHiddenByASeparatorInTheDescription() {
+        assertStateDescriptionTransition(false, "已选|忙", true, "忙")
+    }
+
+    @Test fun clearingSelectedStateCannotBeHiddenByASeparatorInTheDescription() {
+        assertStateDescriptionTransition(true, "忙", false, "已选|忙")
+    }
+
+    @Test fun unchangedStateDescriptionsKeepTheCompactDigest() {
+        for ((selected, description) in listOf(false to "已选|忙", true to "忙")) {
+            val beforeWindows = stateWindows(selected, description)
+            val afterWindows = stateWindows(selected, description)
+            val before = format(beforeWindows, "s1")
+            val after = format(afterWindows, "s2")
+            val beforeObservation = observation(beforeWindows)
+            val afterObservation = observation(afterWindows)
+            val canReuse = afterObservation.comparableTo(beforeObservation) &&
+                afterObservation.sameContext(beforeObservation) &&
+                afterObservation.keyboardShown == beforeObservation.keyboardShown
+            assertTrue(canReuse)
+            assertFalse(afterObservation.changedFrom(beforeObservation))
+            val text = ScreenDigest.text("s1", before, "s2", after,
+                canReuse = canReuse, observationChanged = afterObservation.changedFrom(beforeObservation))
+            assertTrue(text, text.contains("（与 s1 相同，编号不变）"))
+            assertFalse(text, text.contains("[1]"))
+        }
+    }
+
+    private fun assertStateDescriptionTransition(beforeSelected: Boolean, beforeDescription: String,
+                                                afterSelected: Boolean, afterDescription: String) {
+        val beforeWindows = stateWindows(beforeSelected, beforeDescription)
+        val afterWindows = stateWindows(afterSelected, afterDescription)
+        val before = format(beforeWindows, "s1")
+        val after = format(afterWindows, "s2")
+        val beforeRow = before.text.lines().single { it.trimStart().startsWith("[1] ") }
+        val afterRow = after.text.lines().single { it.trimStart().startsWith("[1] ") }
+        assertNotEquals(beforeRow, afterRow)
+        val beforeObservation = observation(beforeWindows)
+        val afterObservation = observation(afterWindows)
+        val canReuse = afterObservation.comparableTo(beforeObservation) &&
+            afterObservation.sameContext(beforeObservation) &&
+            afterObservation.keyboardShown == beforeObservation.keyboardShown
+        assertTrue(canReuse)
+        val text = ScreenDigest.text("s1", before, "s2", after,
+            canReuse = canReuse, observationChanged = afterObservation.changedFrom(beforeObservation))
+        assertTrue(text, text.lines().contains(afterRow))
+        assertFalse(text, text.contains("（与 s1 相同，编号不变）"))
+        assertTrue(afterObservation.changedFrom(beforeObservation))
+        assertFalse(text, text.contains("Stable 1"))
+    }
+
+    private fun stateWindows(selected: Boolean, description: String): List<UiWindow> {
+        val button = UiNode(className = "android.widget.Button", text = "项目", clickable = true,
+            selected = selected, stateDesc = description, bounds = Box(0, 100, 400, 150))
+        val stable = (1..5).map { i -> UiNode(text = "Stable $i",
+            bounds = Box(0, 200 + i * 60, 400, 250 + i * 60)) }
+        return listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame,
+            UiNode(bounds = frame, children = listOf(button) + stable)))
+    }
+
+    private fun observation(windows: List<UiWindow>) =
+        ScreenObservation("example.app", windows, frame, false, false, false, ScreenFormat.observationKeys(windows))
+
     @Test fun passwordsAndCodesNeverEnterObservationSignatures() {
         for ((password, hint) in listOf(true to "Password", false to "验证码")) {
             val beforeWindows = windows("never-expose-secret-A", password = password, hint = hint)
