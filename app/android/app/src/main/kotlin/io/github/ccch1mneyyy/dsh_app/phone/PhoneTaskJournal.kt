@@ -19,6 +19,7 @@ class PhoneTaskJournal(
     private val failedClears = mutableSetOf<String>()
     private var batch = emptySet<String>()
     private var batchToken: String? = null
+    private var corruptToken: String? = null
     private var error: String? = null
     @Volatile private var summary: Map<String, Any?> = mapOf(
         "version" to 1, "state" to "loading", "count" to 0, "batchToken" to null, "error" to null)
@@ -32,14 +33,19 @@ class PhoneTaskJournal(
         if (loaded) return true
         if (attempted) return false
         attempted = true
+        val raw = try { read() } catch (_: Exception) { error = "loadFailed"; publish(); return false }
         return try {
-            val raw = read()
             records = if (raw == null) emptyList() else decode(raw)
             loaded = true
             error = null
             publish()
             true
-        } catch (_: Exception) { error = "loadFailed"; publish(); false }
+        } catch (_: Exception) {
+            corruptToken = UUID.randomUUID().toString()
+            error = null
+            publish()
+            false
+        }
     }
 
     /** Runs on the bridge call thread, before Begin/prepare and outside all task locks. */
@@ -67,6 +73,13 @@ class PhoneTaskJournal(
     }
 
     fun acknowledge(token: String): Boolean = synchronized(lock) {
+        if (token == corruptToken) {
+            val ok = persist(emptyList())
+            if (ok) { loaded = true; corruptToken = null }
+            error = if (ok) null else "writeFailed"
+            publish()
+            return ok
+        }
         if (!loaded || error != null || token != batchToken || batch.isEmpty()) return false
         write(records.filterNot { it.process != processInstance && it.token in batch })
     }
@@ -74,14 +87,19 @@ class PhoneTaskJournal(
     /** Retry an actual read or persist the last known snapshot after a failed transaction.
      * Failed ACK is not replayed; the original visible batch still needs its user's ACK. */
     fun retryStorage(): Boolean = synchronized(lock) {
+        if (corruptToken != null) return false
         if (!loaded) { attempted = false; return loadLocked() }
         if (error == null) true else write(records)
     }
 
-    private fun write(next: List<Record>): Boolean {
-        val ok = try { commit(Json.write(mapOf("version" to 1, "records" to next.map { r -> mapOf(
+    private fun persist(next: List<Record>): Boolean = try {
+        commit(Json.write(mapOf("version" to 1, "records" to next.map { r -> mapOf(
             "token" to r.token, "processInstance" to r.process, "taskId" to r.taskId,
-            "lifecycle" to r.lifecycle, "startedAt" to r.startedAt) }))) } catch (_: Exception) { false }
+            "lifecycle" to r.lifecycle, "startedAt" to r.startedAt) })))
+    } catch (_: Exception) { false }
+
+    private fun write(next: List<Record>): Boolean {
+        val ok = persist(next)
         if (ok) { records = next; error = if (failedClears.isEmpty()) null else "writeFailed" } else error = "writeFailed"
         publish()
         return ok
@@ -90,8 +108,14 @@ class PhoneTaskJournal(
     private fun publish() {
         val old = records.filter { it.process != processInstance }.map { it.token }.toSet()
         if (old != batch) { batch = old; batchToken = if (old.isEmpty()) null else UUID.randomUUID().toString() }
-        summary = mapOf("version" to 1, "state" to if (error != null) "error" else if (loaded) "ready" else "loading",
-            "count" to batch.size, "batchToken" to if (error == null && loaded) batchToken else null, "error" to error)
+        val state = when {
+            corruptToken != null -> "corrupt"
+            error != null -> "error"
+            loaded -> "ready"
+            else -> "loading"
+        }
+        summary = mapOf("version" to 1, "state" to state, "count" to batch.size,
+            "batchToken" to (corruptToken ?: batchToken.takeIf { state == "ready" }), "error" to error)
     }
 
     private fun decode(raw: String): List<Record> {

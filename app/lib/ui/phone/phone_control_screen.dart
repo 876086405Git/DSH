@@ -408,6 +408,8 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
                 title: l10n.phoneInterruptionTitle,
                 subtitle: status.taskInterruption.state == 'loading'
                     ? l10n.phoneInterruptionLoading
+                    : status.taskInterruption.state == 'corrupt'
+                    ? l10n.phoneInterruptionCorrupt
                     : status.taskInterruption.state == 'error'
                     ? l10n.phoneInterruptionStorageError
                     : l10n.phoneInterruptionHint(status.taskInterruption.count),
@@ -415,7 +417,9 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
                     ? null
                     : FixButton(
                         key: const ValueKey('phone-task-interruption-action'),
-                        label: status.taskInterruption.canAcknowledge
+                        label: status.taskInterruption.state == 'corrupt'
+                            ? l10n.phoneInterruptionRebuild
+                            : status.taskInterruption.canAcknowledge
                             ? l10n.phoneInterruptionAcknowledge
                             : l10n.phoneInterruptionRetry,
                         onPressed: !ready || _interruptionBusy

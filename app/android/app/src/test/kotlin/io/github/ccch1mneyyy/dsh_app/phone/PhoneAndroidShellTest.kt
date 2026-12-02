@@ -363,8 +363,14 @@ class PhoneAndroidShellTest {
             val sessions = PhoneTaskSessions(System::currentTimeMillis, ids::incrementAndGet,
                 { tasks, _ -> PhoneCore(f.env, tasks, f.log, f.core.worker) }, f.tasks, f.core)
             try {
-                val admission = sessions.admit(PhoneCaller("session-shell", "run", "call", 1))
-                assertFalse(sessions.run(admission, PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id")).isError)
+                val server = McpServer(PhoneToolCatalog.listJson(), { _, _, _ -> error("unexpected dispatch") })
+                val request = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                    "name":"android_shell","arguments":{"command":"id","timeout_ms":5000},
+                    "_meta":{"dsh-go/phone-caller":{"v":1,"sessionId":"session-shell","runId":"run","callId":"call","runLifecycle":1}}}}"""
+                val dispatch = server.dispatch(request) as McpServer.Dispatch.Call
+                assertEquals(PhoneCaller("session-shell", "run", "call", 1), dispatch.caller)
+                assertFalse(sessions.run(sessions.admit(dispatch.caller), dispatch.name, dispatch.args).isError)
+                assertEquals(5000L, f.capturedTimeout)
                 val task = sessions.all().single { it.sessionId == "session-shell" }
                 assertTrue(task.holdsUnknownApp)
                 assertTrue(task.heldApps.isEmpty())

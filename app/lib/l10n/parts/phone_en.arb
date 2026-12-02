@@ -629,6 +629,8 @@
   "phoneInterruptionTitle": "Previous phone tasks did not confirm completion",
   "phoneInterruptionLoading": "Reading interrupted task records…",
   "phoneInterruptionStorageError": "Task completion records could not be saved or read. Retry; this does not mean background resources were released.",
+  "phoneInterruptionCorrupt": "Previous actions may already have taken effect. Rebuilding only replaces this damaged record and does not repeat any action.",
+  "phoneInterruptionRebuild": "Rebuild record",
   "phoneInterruptionHint": "{count} tasks were interrupted or could not save completion. Actions may already have taken effect. Check first. Acknowledging only confirms you saw this notice; it does not resume actions or prove background resources were released.",
   "phoneInterruptionAcknowledge": "I checked the interruption notice",
   "phoneInterruptionRetry": "Retry saving or reading",

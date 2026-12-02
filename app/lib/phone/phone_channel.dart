@@ -540,7 +540,7 @@ class PhoneTaskInterruption {
   final String? batchToken;
   final String? error;
   bool get visible => state != 'ready' || count > 0;
-  bool get canAcknowledge => state == 'ready' && count > 0 && batchToken != null;
+  bool get canAcknowledge => batchToken != null && (state == 'corrupt' || state == 'ready' && count > 0);
 
   static PhoneTaskInterruption parse(Object? raw) {
     if (raw == null) return const PhoneTaskInterruption(); // Older native modules.
@@ -550,16 +550,16 @@ class PhoneTaskInterruption {
     final count = raw['count'];
     final token = raw['batchToken'];
     final error = raw['error'];
-    if (state is! String || !const ['loading', 'ready', 'error'].contains(state) ||
+    if (state is! String || !const ['loading', 'ready', 'error', 'corrupt'].contains(state) ||
         count is! int || count < 0 || count > 256) {
       return invalid;
     }
-    if (state == 'ready') {
-      if (error != null || (count == 0 && token != null)) return invalid;
-      if (count > 0 && (token is! String ||
-          !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(token))) {
-        return invalid;
-      }
+    final hasToken = token is String &&
+        RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(token);
+    if (state == 'corrupt') {
+      if (count != 0 || !hasToken || (error != null && error != 'writeFailed')) return invalid;
+    } else if (state == 'ready') {
+      if (error != null || (count == 0 ? token != null : !hasToken)) return invalid;
     } else if (token != null || (state == 'loading' && (error != null || count != 0)) ||
         (state == 'error' && error != 'loadFailed' && error != 'writeFailed')) {
       return invalid;

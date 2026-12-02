@@ -42,16 +42,17 @@ internal class ShellAdbBackend(private val context: Context, private val onChang
 
     private fun discover(pairing: Boolean) {
         synchronized(guard) {
-            if (connectMdns != null && (!pairing || pairMdns != null)) return
+            if (pairing && pairMdns != null) return
             val ticket = ++discoveryGeneration
-            runCatching { pairMdns?.stop() }; runCatching { connectMdns?.stop() }
+            runCatching { pairMdns?.stop() }; pairMdns = null
+            runCatching { connectMdns?.stop() }; connectMdns = null
             pairPort = null; connectPort = null
-            if (pairing) pairMdns = AdbMdns(context, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { address, port ->
-                publish(ticket, true, address, port)
+            // Wireless debugging can rotate the connect port while the pairing stays valid.
+            val serviceType = if (pairing) AdbMdns.SERVICE_TYPE_TLS_PAIRING else AdbMdns.SERVICE_TYPE_TLS_CONNECT
+            val mdns = AdbMdns(context, serviceType) { address, port ->
+                publish(ticket, pairing, address, port)
             }.also { it.start() }
-            connectMdns = AdbMdns(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT) { address, port ->
-                publish(ticket, false, address, port)
-            }.also { it.start() }
+            if (pairing) pairMdns = mdns else connectMdns = mdns
         }
     }
 
@@ -68,9 +69,10 @@ internal class ShellAdbBackend(private val context: Context, private val onChang
 
     private fun port(pairing: Boolean, manual: Int?, wanted: () -> Boolean): Int? {
         if (manual != null) return manual.takeIf { it in 1..65535 }
-        discover(pairing)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
         synchronized(guard) {
+            if (!wanted()) return null
+            discover(pairing)
             while (wanted()) {
                 (if (pairing) pairPort else connectPort)?.let { return it }
                 val remaining = deadline - System.nanoTime()
@@ -125,7 +127,6 @@ internal class ShellAdbBackend(private val context: Context, private val onChang
             }
             ShellConnection(candidate)
         } catch (_: Exception) {
-            synchronized(guard) { connectPort = null }
             ShellConnection(errorCode = "connectFailed")
         } finally {
             if (!published) { candidate?.close(); runCatching { manager.disconnect() } }
