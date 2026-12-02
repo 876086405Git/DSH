@@ -10,14 +10,27 @@ Future<List<PhoneEngineAttempt>?> readPhoneEngineAttempts(DshClient client, Phon
   if (session == null || turn == null || trace.entry.taskId == null || !trace.entry.completed || trace.calls.isEmpty) {
     return null;
   }
-  final cut = await client.projections(session);
+  final SessionProjections? cut;
+  try {
+    cut = await client.projections(session);
+  } on StateError {
+    // The optional SDK read can fail when its HTTP client is retired. This
+    // boundary also includes SDK decoding; native and attribution parsing do not.
+    return null;
+  }
   if (cut == null || cut.asOfSeq < 0) return null;
   final events = <SessionLogEvent>[];
   int? before;
   // Native tasks can outlive the chat history window. Page to this exact turn,
   // with a bound on a developer export's work; missing history remains unknown.
   while (events.length < 10000) {
-    final page = await client.history(session, throughSeq: cut.asOfSeq, beforeSeq: before, maxMessages: 500);
+    final HistoryPage page;
+    try {
+      page = await client.history(session, throughSeq: cut.asOfSeq, beforeSeq: before, maxMessages: 500);
+    } on StateError {
+      // A partial history cannot establish a complete set of engine attempts.
+      return null;
+    }
     if (page.events.isEmpty) return null;
     final oldest = page.events.map((event) => event.seq).reduce((a, b) => a < b ? a : b);
     if (before != null && oldest >= before) return null;
