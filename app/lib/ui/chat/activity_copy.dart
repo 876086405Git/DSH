@@ -17,6 +17,13 @@ const rareOdds = 150;
 /// 一次性提醒(长时间运行)显示多久。
 const reminderWindow = Duration(seconds: 8);
 
+/// 技巧槽用的独立盐值:让连续两条技巧(如 slot 1 与 slot 4)按自己的顺序轮换,不撞句。
+const _tipSeedSalt = 0x71B5;
+
+/// 每 3 个窗口穿插 1 条实用技巧(slot 1、4、7、10…):开场先留给趣味文案或彩蛋,
+/// 随后每 2 句趣味穿插 1 条技巧。
+bool isTipSlot(int slot) => slot >= 1 && slot % 3 == 1;
+
 int _imul(int a, int b) {
   a &= 0xFFFFFFFF;
   b &= 0xFFFFFFFF;
@@ -204,6 +211,70 @@ List<String> get writingPhrases => [
   appL10n.activityWritingBreeze,
   appL10n.activityWritingFormat,
 ];
+
+/// 全平台通用的 dsh-Go 功能与操作技巧(单行短句,不截断)。
+List<String> get universalTipPhrases => [
+  appL10n.activityTipTapTrace,
+  appL10n.activityTipHoldSpeed,
+  appL10n.activityTipSteer,
+  appL10n.activityTipSendModes,
+  appL10n.activityTipSlash,
+  appL10n.activityTipMention,
+  appL10n.activityTipCompact,
+  appL10n.activityTipPlan,
+  appL10n.activityTipGoal,
+  appL10n.activityTipExport,
+  appL10n.activityTipSwipePanel,
+  appL10n.activityTipHoldSettings,
+  appL10n.activityTipFork,
+  appL10n.activityTipEditResend,
+  appL10n.activityTipVoiceCall,
+  appL10n.activityTipReadAloud,
+  appL10n.activityTipShareReplay,
+  appL10n.activityTipArchiveRestore,
+  appL10n.activityTipWebMode,
+  appL10n.activityTipRemoteHosts,
+  appL10n.activityTipAllFeatures,
+  appL10n.activityTipPetDrag,
+  appL10n.activityTipCompanionPat,
+  appL10n.activityTipTavern,
+  appL10n.activityTipWorkshop,
+  appL10n.activityTipSchedules,
+];
+
+/// Android 专属技巧(仅在 `operatingSystem == 'android'` 混入)。
+List<String> get androidTipPhrases => [
+  appL10n.activityTipAndroidFloatPet,
+  appL10n.activityTipAndroidSnapAsk,
+  appL10n.activityTipAndroidPetJump,
+  appL10n.activityTipAndroidPhoneControl,
+];
+
+/// iOS 专属技巧(仅在 `operatingSystem == 'ios'` 混入)。
+List<String> get iosTipPhrases => [
+  appL10n.activityTipIosLiveActivity,
+  appL10n.activityTipIosPetPip,
+  appL10n.activityTipIosLinux,
+  appL10n.activityTipIosPhoneControl,
+];
+
+/// 鸿蒙专属技巧(仅在 `operatingSystem == 'ohos'` 混入)。
+List<String> get ohosTipPhrases => [
+  appL10n.activityTipOhosSystemActions,
+  appL10n.activityTipOhosLinux,
+  appL10n.activityTipOhosWidget,
+];
+
+/// 按系统返回可用的技巧池:未指定或其他平台只含通用技巧,三端各自混入专属项。
+List<String> tipPhrasesFor(String? operatingSystem) => switch (operatingSystem) {
+  'android' => [...universalTipPhrases, ...androidTipPhrases],
+  'ios' => [...universalTipPhrases, ...iosTipPhrases],
+  'ohos' => [...universalTipPhrases, ...ohosTipPhrases],
+  _ => universalTipPhrases,
+};
+
+/// 默认(通用)技巧池。
+List<String> get tipPhrases => tipPhrasesFor(null);
 
 /// 00:00–06:00 混进思考池。
 List<String> get nightPhrases => [
@@ -531,6 +602,9 @@ enum FlavorSource {
 
   /// 普通轮换文案。
   phrase,
+
+  /// 实用功能与操作技巧(与趣味文案 2:1 穿插轮换)。
+  tip,
 }
 
 /// 活动条标题后面那句话。
@@ -543,8 +617,9 @@ typedef ActivityFlavor = ({String text, FlavorSource source});
 ///
 /// 轮换的话和相邻窗口实际显示的那句不重复([_rotateAt]);同样的输入永远
 /// 同样的输出。去重不看时区(种子、窗口都按时间戳和经过的时间算);节日、
-/// 周末、深夜照旧按本地时间。
-ActivityFlavor? activityFlavor(RunActivity a, DateTime now) {
+/// 周末、深夜照旧按本地时间。[operatingSystem] 为 `'android'` / `'ios'` /
+/// `'ohos'` 时会混入对应平台的专属技巧,缺省只用全平台通用技巧。
+ActivityFlavor? activityFlavor(RunActivity a, DateTime now, {String? operatingSystem}) {
   final hostNow = now.subtract(a.skew);
   final phaseStart = a.since ?? a.turnStart;
   final elapsed = phaseStart == null ? Duration.zero : _nonNegative(hostNow.difference(phaseStart));
@@ -572,11 +647,14 @@ ActivityFlavor? activityFlavor(RunActivity a, DateTime now) {
     return (text: narration, source: FlavorSource.narration);
   }
 
+  final tips = tipPhrasesFor(operatingSystem);
+
   // What window k draws from. The first window may open with an egg; a rare
-  // turn rotates through the rare lines; otherwise the phase's own copy, and
-  // for thinking the longer-thinking tiers, both judged at the window's start
-  // so crossing 30 s or 06:00 halfway through a window doesn't swap the line
-  // under the reader. The neighbours' pools are what [_rotateAt] compares with.
+  // turn rotates through the rare lines; tip slots (1, 4, 7, …) interleave
+  // practical dsh-Go tips; otherwise the phase's own copy, and for thinking
+  // the longer-thinking tiers, both judged at the window's start so crossing
+  // 30 s or 06:00 halfway through a window doesn't swap the line under the
+  // reader. The neighbours' pools are what [_rotateAt] compares with.
   (List<String>, FlavorSource) poolAt(int k) {
     if (k == 0) {
       final after = a.after;
@@ -593,6 +671,7 @@ ActivityFlavor? activityFlavor(RunActivity a, DateTime now) {
       }
     }
     if (a.firstStep && rareTurn(a.turnStart)) return (rarePhrases, FlavorSource.egg);
+    if (isTipSlot(k)) return (tips, FlavorSource.tip);
     switch (a.kind) {
       case ActivityKind.waiting:
         return (waitingPhrases, FlavorSource.phrase);
@@ -614,6 +693,9 @@ ActivityFlavor? activityFlavor(RunActivity a, DateTime now) {
   if (turnStart != null && !(slot == 0 && source == FlavorSource.egg)) {
     final reminder = longTurnReminder(_nonNegative(hostNow.difference(turnStart)));
     if (reminder != null) return (text: reminder, source: FlavorSource.egg);
+  }
+  if (source == FlavorSource.tip) {
+    return (text: pickAt(tips, seed ^ _tipSeedSalt, (slot - 1) ~/ 3), source: FlavorSource.tip);
   }
   return (text: _rotateAt(seed, slot, (k) => poolAt(k).$1), source: source);
 }

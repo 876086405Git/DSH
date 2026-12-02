@@ -210,7 +210,7 @@ void main() {
       await tester.tap(find.text('退出登录'));
       await _settle(tester);
       expect(find.text('退出 DeepSeek 账号？'), findsOneWidget);
-      expect(find.textContaining('API Key 都会保留'), findsOneWidget);
+      expect(find.textContaining('API Key 均会保留'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, '取消'));
       await _settle(tester);
@@ -249,7 +249,7 @@ void main() {
       await pumpPage(tester, FakeAccountApi(initial: signedInView())..runningTasks = true);
       await tester.tap(find.text('退出登录'));
       await _settle(tester);
-      expect(find.textContaining('退出会立即中断它们'), findsOneWidget);
+      expect(find.textContaining('退出会立即中断正在使用账号模型的任务'), findsOneWidget);
     });
 
     testWidgets('a wallet failure keeps the page usable', (tester) async {

@@ -159,7 +159,7 @@ void main() {
     expect(find.widgetWithText(SettingsTile, '没有生效'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ui-config-status')));
     await tester.pumpAndSettle();
-    expect(find.text('ui.json · 没有生效，仍在用上一次的配置'), findsOneWidget);
+    expect(find.text('ui.json · 未生效，沿用上次配置'), findsOneWidget);
     expect(find.text('第 1 行第 36 列：多余的逗号'), findsOneWidget);
   });
 

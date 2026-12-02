@@ -57,7 +57,7 @@ void main() {
     final paste = FakePaste(tester, reply: {'status': 'busy'});
     await pump(tester, os: 'ohos');
     await tapPaste(tester);
-    const text = '粘贴窗口尚未结束或仍在关闭，请完成或取消后重试。';
+    const text = '粘贴弹窗还没关好，请先完成或取消再试';
     expect(find.text(text), findsOneWidget);
     expect(field(tester), isEmpty);
     paste.reply = FakePaste.text('ab');

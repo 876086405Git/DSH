@@ -261,7 +261,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tavern-live2d')));
     await drain(() => find.textContaining('运行库').evaluate().isNotEmpty);
-    expect(find.text('手机上还没有 Live2D 运行库：先在伙伴小屋装一个形象，或者导入完整的素材包。'), findsOneWidget);
+    expect(find.text('手机还没装 Live2D 运行库，先去伙伴小屋装个形象或导完整素材包吧。'), findsOneWidget);
     expect(find.text('未导入'), findsOneWidget);
 
     withRuntime = true;

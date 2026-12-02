@@ -8,7 +8,7 @@
   "riskAllowForChatBody": "Commands and changes in this chat run without asking. Turn it off above the message box anytime.",
   "riskAllowForChatAction": "Allow all",
   "riskPetOverlayTitle": "Show over other apps?",
-  "riskPetOverlayBody": "Turn on “Display over other apps” for DSH Go in system settings so your pet can appear outside the app.",
+  "riskPetOverlayBody": "Allow “Display over other apps” for DSH Go in settings so your pet can appear over other apps.",
   "riskPetOverlayAction": "Open settings",
   "askAiTooltip": "Ask AI",
   "askAiHelpTitle": "Help",

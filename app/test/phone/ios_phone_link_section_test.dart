@@ -190,7 +190,7 @@ void main() {
     link = _Link(_status(paired: true, enabled: true, lastCheckCode: 'OK', phase: PhoneLinkPhase.faulted));
     await show(tester);
     expect(find.text('上一次连接没能确认已经关掉'), findsOneWidget);
-    expect(find.textContaining('在后台彻底关掉 App'), findsOneWidget);
+    expect(find.textContaining('从后台划掉 App'), findsOneWidget);
     expect(find.text('连接正常'), findsNothing);
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, '检查')).onPressed, isNull);
     expect(tester.widget<Switch>(find.byType(Switch).first).onChanged, isNotNull, reason: 'turning it off still works');

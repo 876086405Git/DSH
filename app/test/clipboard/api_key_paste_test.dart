@@ -94,7 +94,7 @@ void main() {
     await pump(tester, os: 'ohos');
     await tapPaste(tester);
     expect(value(tester).text, isEmpty);
-    expect(find.text('无法读取剪贴板，请重试或手动输入。'), findsOneWidget);
+    expect(find.text('读不到剪贴板，请重试或手动输入'), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 3));
   });
 

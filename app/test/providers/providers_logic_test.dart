@@ -195,7 +195,7 @@ void main() {
 
     test('discovery failures name what to fix, in Chinese', () {
       expect(copy('https://gw.example.com/v1/models answered 401; check the API key'), 'API Key 无效或没有权限');
-      expect(copy('https://gw.example.com/models answered 404'), '找不到模型列表。检查 Base URL；有的服务不提供模型列表，可以手动添加模型');
+      expect(copy('https://gw.example.com/models answered 404'), '未找到模型列表。请检查 Base URL，若服务不提供列表可手动添加');
       expect(copy('https://gw.example.com/v1/models answered 429'), '请求太频繁，稍后再试');
       expect(copy('https://gw.example.com/v1/models answered 502'), '服务暂时不可用（502）');
       expect(copy('https://gw.example.com/v1/models answered 418'), '服务返回了 418');
@@ -206,7 +206,7 @@ void main() {
         '这个协议不能获取模型，请手动添加',
       );
       expect(copy('stale', 'settings/conflict'), '渠道刚被改过，返回后重试');
-      expect(copy('shadowed', 'credential/rejected'), '引擎的启动环境已提供这个 Key，无法在这里修改');
+      expect(copy('shadowed', 'credential/rejected'), '该 Key 由引擎启动环境提供，此处不可修改');
       expect(copy('no such method', 'gateway/not-found'), '当前引擎版本不支持这个操作');
       expect(copy('llm-pi-ai: provider "x" names api "y"'), '引擎拒绝了这个配置，检查协议和模型');
     });

@@ -343,7 +343,7 @@ void main() {
       await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('导出安装包')));
       await tester.pumpAndSettle();
       expect(update.exports, 1);
-      expect(find.text('已存到 下载/DSH-Go/dsh-go-1.2.0-arm64.apk'), findsOneWidget);
+      expect(find.text('已存到「下载/DSH-Go/dsh-go-1.2.0-arm64.apk」'), findsOneWidget);
     });
 
     testWidgets('nothing was downloaded, so nothing is offered for signing', (tester) async {

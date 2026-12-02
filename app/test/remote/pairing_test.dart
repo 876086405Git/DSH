@@ -236,7 +236,7 @@ void main() {
       );
       expect(find.textContaining('c3d2 e1f0'), findsOneWidget);
 
-      await tester.tap(find.text('确认是这台电脑，开始配对'));
+      await tester.tap(find.text('是这台电脑，开始配对'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(backend.claims, ['ds-user-42'], reason: 'only the DeepSeek account id goes along');
@@ -244,7 +244,7 @@ void main() {
         expect(find.text(d), findsWidgets);
       }
       expect(find.bySemanticsLabel(RegExp('验证码 0 0 1 2 3 4 5 6')), findsOneWidget);
-      expect(find.textContaining('只有一次机会'), findsOneWidget);
+      expect(find.textContaining('仅一次机会'), findsOneWidget);
       expect(find.textContaining('等电脑确认'), findsOneWidget);
 
       backend.phases.add(RelayPairingPhase.approved);

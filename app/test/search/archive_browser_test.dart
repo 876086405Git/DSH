@@ -187,7 +187,7 @@ void main() {
     await _openActions(tester);
     expect(tester.widget<ListTile>(_deleteAction).enabled, isFalse);
     expect(tester.widget<ListTile>(_deleteAction).onTap, isNull);
-    expect(find.text('此主机不支持安全永久删除，仍可使用归档。'), findsOneWidget);
+    expect(find.text('这台主机不支持永久删除，可以先用归档。'), findsOneWidget);
     await tester.tap(find.text('恢复并打开'));
     await settle(tester);
     expect(host.argsOf('workspace/unarchiveSession'), hasLength(1));

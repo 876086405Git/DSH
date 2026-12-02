@@ -3,27 +3,27 @@
   "selfUpdateSystem": "Normal installation (default)",
   "selfUpdateShizuku": "Shizuku",
   "selfUpdateAdb": "Local ADB",
-  "selfUpdateSecurityNote": "Every route remains subject to APK signatures and Android/vendor security policies. Skipping scans is not guaranteed. Root is unsupported; routes never switch automatically after a failure.",
-  "selfUpdateNativeConfirm": "Only a verified update for this app is installed, with native confirmation still required. Authorizing Shizuku does not approve installation. Phone control and AI Shell can remain off.",
+  "selfUpdateSecurityNote": "All routes follow APK signature and system security rules; scans may still run. Root isn’t supported, and failed routes won’t switch automatically.",
+  "selfUpdateNativeConfirm": "Installs only verified updates for this app, with system confirmation still required. Authorizing Shizuku doesn’t approve installation, and Phone control can stay off.",
   "selfUpdateAuthorize": "Request Shizuku authorization for updates",
   "selfUpdateRefresh": "Refresh transport status",
   "selfUpdateShizukuStatus": "Shizuku: {status}",
   "selfUpdateReady": "Authorized",
   "selfUpdatePermissionRequired": "Install, start, and authorize Shizuku first",
-  "selfUpdateUnsupportedIdentity": "Only shell UID 2000 is supported; root and other identities are unsupported",
-  "selfUpdateAdbHint": "Use this phone's paired wireless-debugging identity; connection starts only when you press Install. If unpaired, open the existing Android Shell pairing page without enabling Phone control or AI Shell. Pairing codes and ports are not saved or logged.",
+  "selfUpdateUnsupportedIdentity": "Supports shell UID 2000 only; root and other identities aren’t supported",
+  "selfUpdateAdbHint": "Uses this phone’s wireless-debugging pairing and connects only on Install—no need to enable Phone control or AI Shell. Pairing codes and ports are never saved or logged.",
   "selfUpdatePairing": "Open Android Shell pairing guidance",
   "selfUpdateAdbPaired": "Local ADB paired",
   "selfUpdateAdbNotPaired": "Local ADB not paired",
   "selfUpdatePendingTitle": "Verifying installation outcome",
-  "selfUpdatePendingMessage": "The installation may still be running. There is no automatic retry or route switch. Check system prompts, then read the actual installed state.",
+  "selfUpdatePendingMessage": "Installation may still be running (no auto-retry or route switch). Check system prompts, then refresh the installed status.",
   "selfUpdateUnknownTitle": "Installation outcome unknown",
-  "selfUpdateUnknownMessage": "A timeout, lost connection, or exited process does not prove failure. There is no automatic retry or route switch. Read the actual installed state first.",
+  "selfUpdateUnknownMessage": "A timeout or disconnect doesn’t mean it failed (no auto-retry or route switch). Check the actual installed status first.",
   "selfUpdateReadResult": "Read actual installed state",
   "selfUpdateVerifiedTitle": "Installed version verified",
-  "selfUpdateVerifiedVersion": "Current version {version} (build {code}), verified by the native layer.",
+  "selfUpdateVerifiedVersion": "Verified at {version} (build {code}).",
   "selfUpdateFailedTitle": "Installation did not complete",
-  "selfUpdateFailedMessage": "The native layer reported this installation failed. Check system prompts and the error code, then explicitly choose an installation route.",
+  "selfUpdateFailedMessage": "Installation failed. Check the system prompt and error code, then pick an installation route to retry.",
   "selfUpdateErrorCode": "Error code: {code}",
   "@selfUpdateShizukuStatus": {
     "placeholders": {
@@ -50,5 +50,5 @@
     }
   },
   "selfUpdateEndWaiting": "End this wait",
-  "selfUpdateEndWaitingNote": "End this wait only after confirming the system is no longer installing. Clearing the record does not cancel a system installation or retry/switch routes. Native confirmation is required again."
+  "selfUpdateEndWaitingNote": "Only end waiting once the system is done. This clears our wait state without cancelling the system install or auto-retrying; reinstalling still needs confirmation."
 }

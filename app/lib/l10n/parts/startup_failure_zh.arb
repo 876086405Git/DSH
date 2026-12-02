@@ -8,6 +8,6 @@
       }
     }
   },
-  "phoneStartupTokenTimeout": "启动等待已超时（180 秒内未收到启动标记），请查看日志",
-  "phoneStartupPortNotReady": "已收到启动标记，但本机服务端口尚未就绪，请查看日志"
+  "phoneStartupTokenTimeout": "启动超时（180 秒未收到启动标记），请查看日志。",
+  "phoneStartupPortNotReady": "已收到启动标记，但本机端口未就绪，请查看日志。"
 }

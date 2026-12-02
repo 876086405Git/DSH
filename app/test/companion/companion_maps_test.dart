@@ -159,7 +159,7 @@ void main() {
         restore();
         await open(tester, id);
         expect(peer.calls.map((call) => call.method), ['capabilities']);
-        expect(find.text('还不能确定地图有没有打开，不会自动再打开。'), findsOneWidget);
+        expect(find.text('不确定地图开没开，先不自动重开。'), findsOneWidget);
         String? copied;
         binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
           if (call.method == 'Clipboard.setData') {
@@ -199,7 +199,7 @@ void main() {
           expect(memory.store.mapTask(id)!['state'], 'cancelled');
           expect(memory.store.mapTask(id)!['task_rev'], 2);
           expect(peer.calls.where((call) => call.method == 'handoff'), isEmpty);
-          expect(find.text('已取消这次打开。如果地图已经打开，不会替你关闭。'), findsOneWidget);
+          expect(find.text('已取消打开（若地图已经开了，不会替你关掉）。'), findsOneWidget);
           expect(find.byType(ExpansionTile), findsNothing);
         }
         final originalReceipts = memory.store.taskReceipts(id).where((row) => row['attempt_id'] == attempt).toList();
@@ -234,7 +234,7 @@ void main() {
       peer.executorId = 'new-installation';
       await open(tester, task['task_id']! as String);
       expect(find.text('地址已交给地图打开。'), findsOneWidget);
-      expect(find.text('这是之前留下的记录。需要的话，可以复制地址或再打开一次。'), findsOneWidget);
+      expect(find.text('这是早先的记录，需要的话可以复制地址或再打开。'), findsOneWidget);
       expect(find.text(_address), findsOneWidget);
       expect(peer.calls.where((call) => call.method == 'handoff'), isEmpty);
       await tester.pumpWidget(const SizedBox());

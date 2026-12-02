@@ -89,7 +89,7 @@ void main() {
     await tester.drag(body, const Offset(0, -420));
     await tester.pumpAndSettle();
     expect(find.text('• ${builds.last}').hitTestable(), findsOneWidget);
-    expect(find.textContaining('只在你信任这个插件时允许').hitTestable(), findsOneWidget);
+    expect(find.textContaining('仅在你信任此插件时允许').hitTestable(), findsOneWidget);
     expect(carrier.argsOf('pluginManager/installBundle'), hasLength(1));
 
     await tester.tap(find.widgetWithText(FilledButton, '允许并重试').hitTestable());
@@ -340,7 +340,7 @@ void main() {
       carrier.handlers['pluginManager/installBundle'] = (_) => finish.future;
       await pumpScreen(tester, tab: PluginsTab.market);
       await openSheet(tester, 'novel-writer');
-      expect(find.textContaining('插件以 DSH 的权限运行'), findsOneWidget);
+      expect(find.textContaining('插件以 DSH 权限运行'), findsOneWidget);
       expect(find.textContaining('由第三方提供，DSH 官方未审核。'), findsOneWidget);
       expect(carrier.argsOf('pluginManager/installBundle'), isEmpty, reason: 'opening the sheet installs nothing');
 
@@ -443,7 +443,7 @@ void main() {
       expect(carrier.argsOf('pluginManager/removeBundle'), hasLength(1), reason: 'the retry only installs');
       expect(carrier.argsOf('pluginManager/installBundle'), hasLength(2));
       expect(find.text('需要重启引擎'), findsOneWidget);
-      expect(find.text('「Approval Gate」重启引擎后生效，进行中的回复会中断。'), findsOneWidget);
+      expect(find.text('重启引擎后「Approval Gate」生效，进行中的回复会中断。'), findsOneWidget);
     });
 
     testWidgets('restart-required on the phone offers 重启引擎', (tester) async {
@@ -480,7 +480,7 @@ void main() {
         await tapSheetAction(tester, '更新到 0.4.0');
         await tester.pumpAndSettle();
         expect(find.text('更新「Approval Gate」？'), findsOneWidget);
-        expect(find.textContaining('会先卸载 0.3.0，再安装 0.4.0'), findsOneWidget);
+        expect(find.textContaining('会先卸载 0.3.0，再装 0.4.0'), findsOneWidget);
         // The dialog's button (the row's 更新 capsule sits under it).
         await tester.tap(find.widgetWithText(FilledButton, '更新').last);
         await tester.pumpAndSettle();
@@ -497,7 +497,7 @@ void main() {
           expect(find.text('需要重启引擎'), findsNothing);
         } else {
           expect(find.text('需要重启引擎'), findsOneWidget);
-          expect(find.text('「Approval Gate」重启引擎后生效，进行中的回复会中断。'), findsOneWidget);
+          expect(find.text('重启引擎后「Approval Gate」生效，进行中的回复会中断。'), findsOneWidget);
           await tester.tap(find.text('稍后'));
           await tester.pumpAndSettle();
           expect(find.text('需要重启引擎'), findsNothing);

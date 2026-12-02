@@ -299,7 +299,7 @@ void main() {
 
   // done: the native runner set the alarm anyway and keeps why it cannot ring
   // yet. waiting: an older build stopped before setting it; nothing claims it is.
-  for (final (state, line) in [('done', '设好了，可通知还关着，到点我叫不到你。去系统设置里打开通知就好。'), ('waiting', '好，提醒记下了，还没确认设好。')]) {
+  for (final (state, line) in [('done', '设好啦，但系统通知关着，到点叫不到你。去系统设置打开通知就行。'), ('waiting', '好，提醒记下了，还没确认设好。')]) {
     testWidgets('D a $state reminder with notifications off asks for them and reads again on return', (tester) async {
       final created = (await submit(await source('create', _raw))).task;
       if (state == 'done') registered(created);

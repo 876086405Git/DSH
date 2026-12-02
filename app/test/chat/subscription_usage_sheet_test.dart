@@ -140,7 +140,7 @@ void main() {
     expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '刷新额度')).onPressed, isNull);
     pending.complete(const SubscriptionUsage(status: SubscriptionUsageStatus.unavailable, reason: 'permission_denied'));
     await tester.pumpAndSettle();
-    expect(find.text('订阅没有权限查询额度'), findsOneWidget);
+    expect(find.text('当前订阅无权查额度'), findsOneWidget);
     expect(find.text('已使用 0%'), findsNothing);
     expect(find.text('已使用 25%'), findsNothing);
     expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '刷新额度')).onPressed, isNotNull);

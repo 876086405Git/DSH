@@ -2,15 +2,15 @@
   "workspaceRecoveryTitle": "Workspace index recovery",
   "workspaceRecoveryEnable": "Use a recovery workspace index",
   "workspaceRecoveryDisable": "Use the original index again",
-  "workspaceRecoveryHint": "This phone only: use a separate index to access readable conversations when the original workspace index fails.",
-  "workspaceRecoveryActive": "The separate recovery index is selected. Both the original and recovery indexes are retained.",
+  "workspaceRecoveryHint": "Local only: switch to a separate recovery index if the main workspace index breaks.",
+  "workspaceRecoveryActive": "Using the recovery index (both original and recovery indexes are kept).",
   "workspaceRecoveryWorking": "Working…",
-  "workspaceRecoveryEnableBody": "The local engine will stop, switch to a separate recovery index, and start again. The original workspace index stays untouched. Conversation files, plugins, and credentials are not deleted.\n\nOn first use, the new index is built from readable conversations whose folders still exist. Old workspace names, order, defaults, archived state, and pins are not inherited automatically. Empty workspaces and conversations with missing folders may not appear. Original local grouping and pin preferences are retained.\n\nThe recovery index is retained and reused the next time you enable it. This bypasses the original index failure; it does not repair the original index.",
-  "workspaceRecoveryDisableBody": "The local engine will stop, switch back to the original workspace index, and start again. The original failure may return.\n\nConversation files created during recovery and the recovery index are both retained. Workspace membership and order do not sync between the two indexes. Some conversations created during recovery may not appear with the original index. Enable the recovery index again to continue using it.",
+  "workspaceRecoveryEnableBody": "Restarts the local engine on a separate recovery index. Your original index, chats, plugins, and credentials stay untouched.\n\nFirst run rebuilds the list from existing folders: old names, order, and archives aren’t carried over, and empty or missing folders may not appear. Local groups and pins are kept.\n\nNote: this works around the fault without repairing the original index.",
+  "workspaceRecoveryDisableBody": "Restarts the local engine on the original index; the earlier fault may return.\n\nThe recovery index and chats created during recovery are kept, but the two indexes don’t sync. New chats may not appear in the original index; you can switch back anytime.",
   "workspaceRecoveryEnableStart": "Enable and restart",
   "workspaceRecoveryDisableStart": "Use original and restart",
-  "workspaceRecoveryUnavailable": "This version does not support workspace index recovery. Check the local engine status and update the app.",
-  "workspaceRecoveryRestartIncomplete": "The index mode changed, but the engine has not been confirmed stopped or restarted. Wait for it to stop before starting it again.",
-  "workspaceRecoverySaveFailed": "The index mode could not be saved. No new start was requested. Check the local engine status and logs.",
-  "workspaceRecoveryFailed": "The operation did not finish. Check the local engine status and logs. This page shows whether the index mode changed."
+  "workspaceRecoveryUnavailable": "Index recovery isn’t supported in this version. Check the local engine or update the app.",
+  "workspaceRecoveryRestartIncomplete": "Mode switched, but the engine hasn’t finished stopping yet. Wait for it to stop, then start it again.",
+  "workspaceRecoverySaveFailed": "Couldn’t save index mode; engine wasn’t restarted. Check engine status and logs.",
+  "workspaceRecoveryFailed": "Operation didn’t finish. Check engine status and logs; this page reflects the active mode."
 }

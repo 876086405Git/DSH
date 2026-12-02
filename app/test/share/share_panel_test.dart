@@ -567,7 +567,7 @@ void main() {
     await _key(tester, 'share-to-link');
     await _key(tester, 'share-link-make');
     expect(find.byKey(const ValueKey('share-link-copy')), findsOneWidget);
-    expect(find.textContaining('链接已创建'), findsOneWidget);
+    expect(find.textContaining('链接已生成可用'), findsOneWidget);
   });
   testWidgets('session-only undo restores the link and displays restart warning', (tester) async {
     final panel = await _open(tester, state: _fixture(), reply: 'a6', operatingSystem: 'ohos');

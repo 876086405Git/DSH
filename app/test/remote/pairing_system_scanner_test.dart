@@ -69,7 +69,7 @@ void main() {
     await tester.pumpWidget(app('ohos'));
     expect(find.byType(MobileScanner), findsNothing);
     expect(find.text('从相册识别'), findsNothing, reason: 'the system scan page has its own album entry');
-    expect(find.text('打开系统扫码，里面也能从相册选截图'), findsOneWidget);
+    expect(find.text('用系统扫码，也支持从相册选截图'), findsOneWidget);
     expect(calls, isEmpty, reason: 'nothing opens before the tap');
 
     await tester.tap(find.text('扫码'));
@@ -86,8 +86,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, ['scanQrCode']);
     expect(reported, isEmpty);
-    expect(find.textContaining('二维码识别器不可用'), findsNothing);
-    expect(find.text('打开系统扫码，里面也能从相册选截图'), findsOneWidget);
+    expect(find.textContaining('扫码器不可用'), findsNothing);
+    expect(find.text('用系统扫码，也支持从相册选截图'), findsOneWidget);
     // Ready for another try.
     answer = () async => _code;
     await tester.tap(find.text('扫码'));
@@ -103,13 +103,13 @@ void main() {
       await tester.tap(find.text('扫码'));
       await tester.pumpAndSettle();
       expect(reported, isEmpty);
-      expect(find.text('二维码识别器不可用。可以粘贴配对链接继续配对。'), findsOneWidget);
+      expect(find.text('扫码器不可用，可以粘贴配对链接继续'), findsOneWidget);
       expect(find.text('native text'), findsNothing);
 
       answer = () async => _code;
       await tester.tap(find.text('扫码'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('二维码识别器不可用'), findsNothing);
+      expect(find.textContaining('扫码器不可用'), findsNothing);
       expect(reported, [_code]);
       await leave(tester);
     });
@@ -121,7 +121,7 @@ void main() {
     await tester.pumpWidget(app('ohos'));
     await tester.tap(find.text('扫码'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('二维码识别器不可用'), findsOneWidget);
+    expect(find.textContaining('扫码器不可用'), findsOneWidget);
     expect(reported, isEmpty);
     await leave(tester);
   });
@@ -131,7 +131,7 @@ void main() {
     await tester.pumpWidget(app('ohos'));
     await tester.tap(find.text('扫码'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('二维码识别器不可用'), findsNothing);
+    expect(find.textContaining('扫码器不可用'), findsNothing);
     expect(reported, isEmpty);
     await leave(tester);
   });

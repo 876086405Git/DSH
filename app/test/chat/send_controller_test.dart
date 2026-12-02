@@ -477,7 +477,7 @@ void main() {
     expect(client.uploads, isEmpty);
     expect(client.prompts, hasLength(1));
     expect(state().pending, isEmpty);
-    expect(state().error, '当前模型未声明支持图片。请换模型，或把自定义模型的输入类型设为「文本和图片」再发');
+    expect(state().error, '模型未声明识图。请换模型，或将其输入设为「文本和图片」后再发');
   });
 
 

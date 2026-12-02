@@ -60,7 +60,7 @@
   "updateInstallUnconfirmed": "尚未确认安装结果",
   "updateInstallUnconfirmedMessage": "安装包已保留。可先检查系统提示，再重试或用系统安装器打开。",
   "updateSignatureMismatch": "签名不一致，不能直接覆盖",
-  "updateSignatureMismatchMessage": "手机上的 DSH Go 签名不同（多半是测试包），需要先卸载旧版再装新版。卸载会清空对话、Linux 环境和设置。",
+  "updateSignatureMismatchMessage": "当前已装版本签名不同（多为测试包），需先卸载旧版再装新版。\n\n注意：卸载会清空所有对话、Linux 环境和设置。",
   "updateWrongPackage": "不是 DSH 的安装包",
   "updateWrongPackageMessage": "下载到的文件不对，已删除，请稍后重试。",
   "updateDowngradeBlocked": "不能降级安装",
@@ -70,7 +70,7 @@
   "updatePackageCorrupt": "安装包已损坏",
   "updatePackageCorruptMessage": "已删除，请重新下载。",
   "updateInstallBlocked": "安装被拦截了",
-  "updateInstallBlockedMessage": "在系统的安装确认里允许；如果系统直接拦下（小米等机型），试试下面的「安装路线」：Shizuku 或本机 ADB，不用重新签名。",
+  "updateInstallBlockedMessage": "请在系统弹窗中允许安装。若被系统直接拦截（小米等机型），可在下方「安装路线」改用 Shizuku 或本机 ADB，无需重签。",
   "updateInstallIncomplete": "安装没有完成",
   "updateInstallIncompleteMessage": "可以重试，或去发布页手动下载。",
   "updateBrowserOpenFailed": "没能打开浏览器，请手动访问 {host}{path}",
@@ -130,8 +130,8 @@
   "updateSystemInstallerFailed": "没能打开系统安装器",
   "updateExportApk": "导出安装包",
   "updateExportApkTitle": "导出安装包？",
-  "updateExportApkMessage": "会把这次下载并校验过的安装包复制到「下载/DSH-Go」，可以用 MT 管理器之类的工具重新签名后再装。\n\n重新签名后，手机上的签名和官方包不同，App 内更新会一直提示「签名不一致」，以后每次更新都要这样手动重签安装。\n\n如果只是系统拦着装不上（小米等机型），先试「安装路线」里的 Shizuku 或本机 ADB，那条路不用重新签名。",
-  "updateExportApkDone": "已存到 下载/{path}",
+  "updateExportApkMessage": "将已校验的安装包复制到「下载/DSH-Go」，供 MT 管理器等工具重签安装。\n\n注意：自签名与官方签名不同，之后 App 内更新都会提示「签名不一致」，每次需手动重签。\n\n若只是系统拦截（小米等机型），建议先试「安装路线」里的 Shizuku 或本机 ADB，无需重签。",
+  "updateExportApkDone": "已存到「下载/{path}」",
   "@updateExportApkDone": {
     "placeholders": {
       "path": {

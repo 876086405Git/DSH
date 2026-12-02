@@ -326,7 +326,7 @@ void main() {
     await tester.tap(find.byKey(ValueKey('tavern-draft-apply-${_card.physicalResourceId}')));
     await tester.pumpAndSettle();
     expect(tavern.applied.single.ids, ['c1', 'c2', 'c3']);
-    expect(find.textContaining('在起草之后改过了'), findsOneWidget);
+    expect(find.textContaining('起草后又被改过了'), findsOneWidget);
 
     await tester.tap(find.byKey(ValueKey('tavern-draft-catch-up-${_card.physicalResourceId}')));
     await tester.pumpAndSettle();

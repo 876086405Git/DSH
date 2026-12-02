@@ -136,10 +136,10 @@ void main() {
   }
 
   for (final (locale, reason) in const [
-    (AppLocale.zhCN, '对话同步中断：当前引擎无法读取此对话的日志格式，请导出诊断包排查'),
+    (AppLocale.zhCN, '对话同步中断：当前引擎不兼容此对话格式，请导出诊断包排查'),
     (
       AppLocale.en,
-      "Chat sync interrupted: This engine cannot read this chat's log format. Export diagnostics to investigate.",
+      'Chat sync interrupted: This engine can’t read this chat’s log format. Export diagnostics to check.',
     ),
   ]) {
     testWidgets('unsupported history shows its reason before the first snapshot: $locale', (tester) async {
@@ -255,7 +255,7 @@ void main() {
       });
       await _pumpUntil(tester, () => h.state.streamLost);
       await pumpFrames(tester);
-      const reason = '对话同步中断：当前引擎无法读取此对话的日志格式，请导出诊断包排查';
+      const reason = '对话同步中断：当前引擎不兼容此对话格式，请导出诊断包排查';
       expect(find.text(reason), findsOneWidget);
       release.complete();
       await _pumpUntil(tester, () => accepted != null);

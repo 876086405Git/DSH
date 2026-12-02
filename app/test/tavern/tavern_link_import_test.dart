@@ -110,7 +110,7 @@ void main() {
       (_) => http.Response('<html></html>', 200, headers: {'content-type': 'text/html; charset=utf-8'}),
     );
     expect(tavern.imported, isEmpty);
-    expect(find.textContaining('这是网页，不是卡文件'), findsOneWidget);
+    expect(find.textContaining('这是网页不是卡文件'), findsOneWidget);
   });
 
   testWidgets('a failed download says the status', (tester) async {

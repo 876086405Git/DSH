@@ -317,7 +317,7 @@ void main() {
             matching: find.byType(Switch),
           ),
         );
-        expect(find.textContaining('不会发给模型'), findsOneWidget);
+        expect(find.textContaining('不发给模型'), findsOneWidget);
         expect(row('留意别的对话').value, isTrue);
         expect(row('提一句').value, isTrue);
         expect(row('用声音说出来').value, isFalse);

@@ -3,6 +3,7 @@
 // and every easter egg's trigger (after-tool, milestones, holidays, weekend,
 // night, rare, long turns), plus the live activity derived from chat state.
 
+import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/ui/chat/activity_copy.dart';
 import 'package:dsh_app/ui/chat/run_info.dart';
@@ -36,7 +37,8 @@ RunActivity model(
   );
 }
 
-ActivityFlavor? flavorAt(RunActivity a, Duration into) => activityFlavor(a, a.since!.add(into));
+ActivityFlavor? flavorAt(RunActivity a, Duration into, {String? operatingSystem}) =>
+    activityFlavor(a, a.since!.add(into), operatingSystem: operatingSystem);
 
 /// A turn start whose seed does (or does not) draw the rare egg.
 DateTime rareStart({required bool rare}) {
@@ -64,11 +66,14 @@ void main() {
       final first = flavorAt(a, Duration.zero)!.text;
       expect(flavorAt(a, const Duration(milliseconds: 3999))!.text, first);
       for (var slot = 1; slot < 40; slot++) {
-        final here = flavorAt(a, phraseWindow * slot)!.text;
-        final before = flavorAt(a, phraseWindow * (slot - 1))!.text;
-        expect(here, isNot(before), reason: 'slot $slot');
+        final here = flavorAt(a, phraseWindow * slot)!;
+        final before = flavorAt(a, phraseWindow * (slot - 1))!;
+        expect(here.text, isNot(before.text), reason: 'slot $slot');
         // Past 28 s the long-thinking tiers take over (tested below).
-        if (slot < 7) expect(thinkingPhrases, contains(here));
+        if (slot < 7) {
+          expect(isTipSlot(slot) ? tipPhrases : thinkingPhrases, contains(here.text));
+          expect(here.source, isTipSlot(slot) ? FlavorSource.tip : FlavorSource.phrase);
+        }
       }
     });
 
@@ -92,9 +97,12 @@ void main() {
 
     test('long thinking moves to the tiers at the window start', () {
       final a = model(ActivityKind.thinking, turnStart: rareStart(rare: false));
-      // 28–32 s: the window began at 28 s, before the 30 s tier.
-      expect(thinkingPhrases, contains(flavorAt(a, const Duration(seconds: 31))!.text));
+      // 24–28 s (slot 6) is still normal thinking copy; 28–32 s (slot 7) is a
+      // tip slot whose window began before 30 s and stays out of the 30 s tier.
+      expect(thinkingPhrases, contains(flavorAt(a, const Duration(seconds: 27))!.text));
+      expect(tipPhrases, contains(flavorAt(a, const Duration(seconds: 31))!.text));
       expect(thinkingTiers[2].$2, contains(flavorAt(a, const Duration(seconds: 33))!.text));
+      expect(thinkingTiers[2].$2, contains(flavorAt(a, const Duration(seconds: 59))!.text));
       expect(thinkingTiers[1].$2, contains(flavorAt(a, const Duration(seconds: 61))!.text));
       expect(thinkingTiers[0].$2, contains(flavorAt(a, const Duration(minutes: 6))!.text));
     });
@@ -275,7 +283,8 @@ void main() {
       final egg = activityFlavor(at(programmersDay), programmersDay)!;
       expect(egg.source, FlavorSource.egg);
       expect(holidayPhrases['10-24'], contains(egg.text));
-      expect(activityFlavor(at(programmersDay), programmersDay.add(phraseWindow))!.source, FlavorSource.phrase);
+      expect(activityFlavor(at(programmersDay), programmersDay.add(phraseWindow))!.source, FlavorSource.tip);
+      expect(activityFlavor(at(programmersDay), programmersDay.add(phraseWindow * 2))!.source, FlavorSource.phrase);
       expect(activityFlavor(at(programmersDay, firstStep: false), programmersDay)!.source, FlavorSource.phrase);
 
       final sunday = DateTime(2026, 10, 25, 15);
@@ -374,6 +383,132 @@ void main() {
       expect(a.kind, ActivityKind.compaction);
       expect(a.title, '压缩上下文');
       expect(a.turnStart, runInfoTurnTwoStart);
+    });
+  });
+
+  group('tips', () {
+    test('interleave 2:1 on waiting, thinking and writing without repeating back-to-back tips', () {
+      final start = rareStart(rare: false);
+      for (final kind in [ActivityKind.waiting, ActivityKind.thinking, ActivityKind.writing]) {
+        final a = model(kind, turnStart: start);
+        expect(flavorAt(a, Duration.zero)!.source, FlavorSource.phrase);
+        String? prevTip;
+        for (var slot = 0; slot < 45; slot++) {
+          final flavor = flavorAt(a, phraseWindow * slot)!;
+          if (isTipSlot(slot)) {
+            expect(flavor.source, FlavorSource.tip, reason: '$kind slot $slot');
+            expect(tipPhrases, contains(flavor.text));
+            if (prevTip != null) {
+              expect(flavor.text, isNot(prevTip), reason: '$kind consecutive tips at slot $slot');
+            }
+            prevTip = flavor.text;
+          } else {
+            expect(flavor.source, FlavorSource.phrase, reason: '$kind slot $slot');
+          }
+        }
+      }
+    });
+
+    test('narration, rare eggs, long-turn reminders and non-model phases outrank tips', () {
+      final start = rareStart(rare: false);
+      final narrated = model(ActivityKind.thinking, turnStart: start, narration: '查一下配置');
+      expect(flavorAt(narrated, phraseWindow), (text: '查一下配置', source: FlavorSource.narration));
+
+      final rare = RunActivity(
+        kind: ActivityKind.thinking,
+        title: '思考中',
+        since: rareStart(rare: true),
+        turnStart: rareStart(rare: true),
+        firstStep: true,
+      );
+      expect(flavorAt(rare, phraseWindow)!.source, FlavorSource.egg);
+
+      final longTurn = RunActivity(
+        kind: ActivityKind.thinking,
+        title: '思考中',
+        since: start.add(const Duration(minutes: 9, seconds: 56)),
+        turnStart: start,
+      );
+      // 4 s into this step is slot 1 (a tip slot), right on the 10-minute mark.
+      expect(flavorAt(longTurn, phraseWindow), (text: '10 分钟了，这活不小', source: FlavorSource.egg));
+
+      for (final kind in [ActivityKind.tool, ActivityKind.approval, ActivityKind.question]) {
+        expect(flavorAt(model(kind, turnStart: start), phraseWindow), isNull);
+      }
+      expect(flavorAt(model(ActivityKind.compaction, turnStart: start), phraseWindow)!.source, FlavorSource.phrase);
+      expect(flavorAt(model(ActivityKind.retry, turnStart: start), phraseWindow)!.source, FlavorSource.phrase);
+    });
+
+    test('platform filtering includes only the active OS tips and never leaks other OS tips', () {
+      final start = rareStart(rare: false);
+      final androidOnly = androidTipPhrases.toSet();
+      final iosOnly = iosTipPhrases.toSet();
+      final ohosOnly = ohosTipPhrases.toSet();
+
+      Set<String> sample(String? os) {
+        final seen = <String>{};
+        for (var i = 0; i < 6; i++) {
+          final a = model(ActivityKind.thinking, turnStart: start.add(Duration(seconds: i * 17)));
+          for (var tipIndex = 0; tipIndex < 40; tipIndex++) {
+            final slot = 1 + tipIndex * 3;
+            seen.add(flavorAt(a, phraseWindow * slot, operatingSystem: os)!.text);
+          }
+        }
+        return seen;
+      }
+
+      final defaultSeen = sample(null);
+      expect(defaultSeen, containsAll(universalTipPhrases));
+      expect(defaultSeen.intersection(androidOnly), isEmpty);
+      expect(defaultSeen.intersection(iosOnly), isEmpty);
+      expect(defaultSeen.intersection(ohosOnly), isEmpty);
+
+      final androidSeen = sample('android');
+      expect(androidSeen.intersection(androidOnly), androidOnly);
+      expect(androidSeen.intersection(iosOnly), isEmpty);
+      expect(androidSeen.intersection(ohosOnly), isEmpty);
+
+      final iosSeen = sample('ios');
+      expect(iosSeen.intersection(iosOnly), iosOnly);
+      expect(iosSeen.intersection(androidOnly), isEmpty);
+      expect(iosSeen.intersection(ohosOnly), isEmpty);
+
+      final ohosSeen = sample('ohos');
+      expect(ohosSeen.intersection(ohosOnly), ohosOnly);
+      expect(ohosSeen.intersection(androidOnly), isEmpty);
+      expect(ohosSeen.intersection(iosOnly), isEmpty);
+    });
+
+    test('all zh and en tips are distinct, disjoint from fun copy and fit a single pill line', () {
+      int displayColumns(String text) {
+        var cols = 0;
+        for (final r in text.runes) {
+          final wide =
+              (r >= 0x2E80 && r <= 0xA4CF) || (r >= 0xAC00 && r <= 0xD7A3) || (r >= 0xF900 && r <= 0xFAFF) || (r >= 0xFF00 && r <= 0xFF60);
+          cols += wide ? 2 : 1;
+        }
+        return cols;
+      }
+
+      final saved = AppLocale.current;
+      addTearDown(() => AppLocale.use(saved));
+
+      for (final (locale, maxCols) in [(AppLocale.zhCN, 32), (AppLocale.en, 36)]) {
+        AppLocale.use(locale);
+        final allTips = [
+          ...universalTipPhrases,
+          ...androidTipPhrases,
+          ...iosTipPhrases,
+          ...ohosTipPhrases,
+        ];
+        expect(allTips.toSet().length, allTips.length, reason: '${locale.languageCode} duplicate tip');
+        final funPools = {...thinkingPhrases, ...waitingPhrases, ...writingPhrases, ...nightPhrases};
+        expect(allTips.toSet().intersection(funPools), isEmpty);
+        for (final tip in allTips) {
+          expect(tip.trim(), isNotEmpty);
+          expect(displayColumns(tip), lessThanOrEqualTo(maxCols), reason: '${locale.languageCode} too wide: "$tip"');
+        }
+      }
     });
   });
 }

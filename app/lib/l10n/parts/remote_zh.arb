@@ -2,17 +2,17 @@
   "remoteDshMode": "实例管理",
   "remoteManaged": "托管启动",
   "remoteAttachOnly": "只连接",
-  "remoteManagedHelp": "自动启动或复用 App 托管的 DSH；不会自动替换存活但无法复用的实例。",
-  "remoteAttachOnlyHelp": "只转发到远端 127.0.0.1 的固定端口；不启动、停止或重启 DSH。",
+  "remoteManagedHelp": "自动启动或复用托管 DSH；若已有实例无法复用，不会自动替换。",
+  "remoteAttachOnlyHelp": "仅转发到远端 127.0.0.1 指定端口，不启停或重启 DSH。",
   "remoteDshPort": "远端 DSH 端口",
   "remoteDshToken": "DSH 登录令牌",
-  "remoteDshTokenHelp": "填写既有实例启动链接中的 token，仅保存在这台手机的安全存储中。",
-  "remoteAttachWorkingDirectoryHelp": "既有实例不执行目录探测；请填写远端绝对路径，留空使用 DSH 默认目录。",
+  "remoteDshTokenHelp": "填入既有实例启动链接中的 token，仅存于本机安全存储。",
+  "remoteAttachWorkingDirectoryHelp": "既有实例不自动探测目录；请填远端绝对路径，留空则用 DSH 默认目录。",
   "remoteSshCompression": "SSH 压缩",
-  "remoteSshCompressionHelp": "默认开启；与服务器协商认证后压缩，不支持时使用未压缩传输。",
+  "remoteSshCompressionHelp": "默认开启；认证后协商压缩，服务器不支持时自动回退无压缩。",
   "remoteRestartManaged": "重启托管 DSH",
-  "remoteRestartManagedWarning": "这会停止 App 记录的远端 DSH 并重新启动，可能中断其他客户端和进行中的对话。确认没有其他人在使用后再继续。普通测试连接不会执行此操作。",
-  "remoteErrSharedInstance": "远端托管 DSH 仍在运行，但启动命令不同或缺少有效启动日志。为保护共享实例，未自动重启；请检查配置，改用“只连接”，或在编辑主机中明确选择“重启托管 DSH”。",
+  "remoteRestartManagedWarning": "将停止并重启 App 记录的远端 DSH，可能中断其他客户端和进行中的对话。\n\n请确认无人使用后再继续。普通测试连接不会触发此操作。",
+  "remoteErrSharedInstance": "远端托管 DSH 仍在运行，但启动命令不一致或缺少启动日志。\n\n为保护共享实例未自动重启。请核对配置、改用「只连接」，或在「编辑主机」中手动选择「重启托管 DSH」。",
   "remoteErrAttachSettings": "请填写有效的远端 DSH 端口和登录令牌",
   "remoteDshAttached": "已连接既有 DSH",
   "remoteConnectionSettings": "连接设置",
@@ -38,7 +38,7 @@
   "remoteErrHostNotInAccount": "账号下找不到这台主机",
   "remoteHostFallback": "这台主机",
   "remoteErrHostOffline": "主机现在不在线",
-  "remoteErrHostRemoved": "{name}已不在你的 DSH Remote 账号下",
+  "remoteErrHostRemoved": "{name} 已不在你的 DSH Remote 账号下",
   "@remoteErrHostRemoved": {
     "placeholders": {
       "name": {
@@ -82,7 +82,7 @@
       }
     }
   },
-  "remoteErrDshMissing": "主机上没有 dsh，装好后重试，或在启动命令里填完整路径",
+  "remoteErrDshMissing": "主机未安装 dsh，请安装后重试，或在启动命令填完整路径",
   "remoteStartCommandExample": "启动命令示例：~/.nvm/versions/node/v22.0.0/bin/dsh web",
   "remoteErrDshStartTimeout": "远端 DSH 启动超时",
   "remoteErrDshExited": "远端 DSH 启动后立即退出",
@@ -103,7 +103,7 @@
   "remoteErrDshPort": "远端 DSH 端口连不上",
   "remoteDshReused": "复用了远端已在运行的 DSH",
   "remoteDshStarted": "已在远端启动 DSH",
-  "remoteErrDshTokenRejected": "远端 DSH 拒绝了登录令牌，未自动重启；请检查令牌，或在编辑主机中明确重启托管实例",
+  "remoteErrDshTokenRejected": "远端 DSH 拒绝了登录令牌，未自动重启。请检查令牌，或在「编辑主机」中手动重启托管实例",
   "remoteErrDshSignIn": "没能登录远端 DSH",
   "remoteErrDshTunnel": "没能通过隧道连接 DSH",
   "remoteErrDshSignInExpired": "远端 DSH 登录已失效",
@@ -523,7 +523,7 @@
   },
   "remoteForumNoMore": "没有更多了",
   "remoteHostKeyTrustTitle": "信任这台主机？",
-  "remoteHostKeyFirstConnection": "首次连接「{name}」（{address}）。核对指纹，确认是你自己的主机。",
+  "remoteHostKeyFirstConnection": "首次连接「{name}」（{address}），请核对指纹确认是你的主机。",
   "@remoteHostKeyFirstConnection": {
     "placeholders": {
       "name": {
@@ -536,7 +536,7 @@
   },
   "remoteHostKeyTrustConnect": "信任并连接",
   "remoteHostKeyChangedTitle": "身份指纹变了",
-  "remoteRelayKeyChangedBody": "「{name}」的身份密钥和上次不一样。只在确认这台主机重装过远程插件时继续，否则可能有人冒充它。",
+  "remoteRelayKeyChangedBody": "「{name}」的身份密钥已变化。\n\n仅在确认主机重装过远程插件时继续，否则可能存在冒充风险。",
   "@remoteRelayKeyChangedBody": {
     "placeholders": {
       "name": {
@@ -544,7 +544,7 @@
       }
     }
   },
-  "remoteRelayKeyFirstBody": "首次连接「{name}」。核对身份指纹，与主机上远程插件显示的一致再继续。",
+  "remoteRelayKeyFirstBody": "首次连接「{name}」，请核对指纹与主机远程插件上一致再继续。",
   "@remoteRelayKeyFirstBody": {
     "placeholders": {
       "name": {
@@ -584,7 +584,7 @@
   "remoteRelayLoginRequired": "填写服务器地址、邮箱和密码",
   "remoteErrSignIn": "没能登录",
   "remoteSelfHostedServer": "自建服务器",
-  "remoteSelfHostedSignInHelp": "填写服务器地址，可用邮箱密码登录，也可先使用此服务器再选择其他登录方式。",
+  "remoteSelfHostedSignInHelp": "填入服务器地址后，可直接用邮箱密码登录，或先切到该服务器再选其他登录方式。",
   "remoteUseServer": "使用此服务器",
   "remoteServerAddress": "服务器地址",
   "remoteEmail": "邮箱",
@@ -641,7 +641,7 @@
   },
   "remoteErrRefreshHosts": "没能刷新主机列表",
   "remoteSwitchWarning": "一次只连一台主机，切换会断开上一台",
-  "remoteHostOfflineHint": "「{name}」现在不在线。在那台电脑上打开 DSH 后再试",
+  "remoteHostOfflineHint": "「{name}」离线中，请在电脑上启动 DSH 后重试",
   "@remoteHostOfflineHint": {
     "placeholders": {
       "name": {
@@ -655,7 +655,7 @@
   "remoteNoHosts": "还没有主机",
   "remoteRelaySetupHelp": "在主机的 DSH 里装好远程插件并登录",
   "remoteRelaySignOutTitle": "退出 DSH Remote？",
-  "remoteRelaySignOutBody": "这台手机会从账号中移除。主机上的 DSH 和对话不受影响，随时可以重新登录。",
+  "remoteRelaySignOutBody": "将从账号移除这台手机；主机上的 DSH 和对话不受影响，随时可重登。",
   "remoteRelaySignInTitle": "登录 DSH Remote",
   "remoteRelaySignInHelp": "无需配置网络，连接端到端加密",
   "remoteBrowserSignIn": "在浏览器中登录",
@@ -676,7 +676,7 @@
   "remoteSshPasswordRequired": "填写 SSH 密码，或改用私钥",
   "remoteSshKeyRequired": "粘贴私钥（以 -----BEGIN 开头的整段文本）",
   "remoteHostKeyResetTitle": "重置主机指纹？",
-  "remoteHostKeyResetBody": "只在确认这台主机重装或更换过时才这么做。下次连接会重新请你核对指纹。",
+  "remoteHostKeyResetBody": "仅在主机重装或更换后使用；下次连接将重新核对指纹。",
   "remoteReset": "重置",
   "remoteDeleteHostTitle": "删除「{name}」？",
   "@remoteDeleteHostTitle": {
@@ -686,7 +686,7 @@
       }
     }
   },
-  "remoteDeleteHostBody": "这台主机的设置和保存在手机上的密码、私钥都会删除。主机上的 DSH 和对话不受影响。",
+  "remoteDeleteHostBody": "将删除这台主机的配置及手机上保存的密码与私钥；主机上的 DSH 和对话不受影响。",
   "remoteErrReadKey": "没能读取：{error}",
   "@remoteErrReadKey": {
     "placeholders": {
@@ -973,7 +973,7 @@
     }
   },
   "remoteForumSemanticsSeparator": "，",
-  "remoteHostKeyVerifyCommand": "在那台主机上运行 {command} 能看到同样的指纹。之后指纹一旦变化，App 会拒绝连接。",
+  "remoteHostKeyVerifyCommand": "在主机运行 {command} 可核对同一指纹。此后指纹若有变化，App 会拒绝连接。",
   "@remoteHostKeyVerifyCommand": {
     "placeholders": {
       "command": {
@@ -1043,11 +1043,11 @@
   "remoteNetworkMeasureFailed": "暂时无法测量，可以稍后重试",
   "remoteNetworkDisconnected": "连接已断开，重新连接后可测量",
   "remoteNetworkFallback": "回落原因",
-  "remoteNetworkFallbackUnknown": "直连未能建立，已自动使用可用路径",
+  "remoteNetworkFallbackUnknown": "直连未成功，已自动切到可用路径",
   "remoteNetworkFallbackWebrtcUnavailable": "设备暂不支持 WebRTC，已使用 Relay 中继",
-  "remoteNetworkFallbackDirectFailed": "LAN / P2P 直连未成功，已自动尝试后续路径",
-  "remoteNetworkFallbackDirectTimeout": "LAN / P2P 直连超时，已自动尝试后续路径",
-  "remoteNetworkFallbackDirectRecentlyFailed": "近期直连未成功，本次先使用可用中继",
+  "remoteNetworkFallbackDirectFailed": "LAN / P2P 直连失败，已尝试备用路径",
+  "remoteNetworkFallbackDirectTimeout": "LAN / P2P 直连超时，已尝试备用路径",
+  "remoteNetworkFallbackDirectRecentlyFailed": "近期直连失败，本次先走可用中继",
   "remoteNetworkFallbackTurnUnavailable": "TURN 服务暂不可用，已使用 Relay 中继",
   "remoteNetworkFallbackTurnFailed": "TURN 未能连接，已使用 Relay 中继",
   "remoteNetworkFallbackTurnTimeout": "TURN 连接超时，已使用 Relay 中继",
@@ -1059,20 +1059,20 @@
       }
     }
   },
-  "remoteNetworkSnapshotHint": "显示最近一次确认的路径与延迟，刷新可重新检测。",
+  "remoteNetworkSnapshotHint": "显示上次检测的路径与延迟，刷新可重测",
   "remoteNetworkObservedAt": "最近观测",
-  "remoteHostedLoadFailed": "无法读取已保存的分享链接，请重试。",
-  "remoteHostedSaveFailed": "分享链接的更改尚未保存，请重试。",
-  "remoteHostedDeleteSaveFailed": "删除未完成，链接仍然有效。请重试。",
-  "remoteHostedUndoUnsaved": "本次删除已取消，但撤销尚未保存。重启后可能继续删除，请到“我的分享链接”重试保存。",
-  "remoteHostedUndoFailed": "无法恢复分享，删除可能已开始。请检查“我的分享链接”。",
-  "remoteHostedCreatedUnsaved": "链接已创建，可以复制使用，但尚未保存到本机。请保留链接，并到“我的分享链接”重试保存。",
-  "remoteHostedStopFailed": "未能停止分享，链接仍然有效。请重试。",
+  "remoteHostedLoadFailed": "读不到已保存的分享链接，请重试",
+  "remoteHostedSaveFailed": "分享链接改动未保存，请重试",
+  "remoteHostedDeleteSaveFailed": "删除未生效，链接依然有效，请重试",
+  "remoteHostedUndoUnsaved": "本次删除已取消，但撤销未保存，重启后可能继续删除。请到「我的分享链接」重试保存。",
+  "remoteHostedUndoFailed": "无法恢复分享，删除可能已启动，请查看「我的分享链接」。",
+  "remoteHostedCreatedUnsaved": "链接已生成可用，但未存入本机。请先保存好链接，并到「我的分享链接」重试保存。",
+  "remoteHostedStopFailed": "没能停止分享，链接依然有效，请重试",
   "remoteNetworkLocalIpVersion": "手机 ICE IP 版本",
   "remoteNetworkRemoteIpVersion": "主机 ICE IP 版本",
   "remoteNetworkIceProtocol": "ICE 协议",
   "remoteCompactHistory": "精简历史",
-  "remoteErrHistoryModeChanged": "主机已不支持精简历史，请切换到其他主机后再连回来，或重启 App，重新加载历史",
-  "remoteCompactHistoryHint": "支持的 DSH Remote 主机会精简历史工具详情，实时回复和审批不变。切换主机或重启 App 后生效；旧主机仍传输完整历史。",
+  "remoteErrHistoryModeChanged": "主机不再支持精简历史。请切到别的主机再切回，或重启 App 重新加载",
+  "remoteCompactHistoryHint": "精简历史消息里的工具详情，实时回复和审批不受影响。\n\n切换主机或重启 App 后生效；旧版主机仍传完整历史。",
   "searchKwRemoteCompactHistory": "精简 简洁 历史 工具 传输 流量 远程 compact slim lite"
 }

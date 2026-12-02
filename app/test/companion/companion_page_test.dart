@@ -3003,7 +3003,7 @@ void main() {
               await _notesVisible(tester, find.byType(CompanionTasksPage));
               expect(find.text(address), findsOneWidget);
               expect(
-                find.text(scenario == 'query-empty' ? '刚才打开的是选择页面，还不能确定地址交给了哪个地图。' : '地址已交给地图打开。'),
+                find.text(scenario == 'query-empty' ? '刚才弹了选择页，还不确定交给哪个地图了。' : '地址已交给地图打开。'),
                 findsOneWidget,
               );
               expect(peer.calls.where((call) => call.method == 'handoff'), hasLength(1));
@@ -5148,7 +5148,7 @@ void main() {
               await tester.pump(const Duration(milliseconds: 500));
               expect(find.byType(CompanionTasksPage), findsOneWidget);
               expect(find.text(findDraft ? '查找目录：/实际笔记' : '笔记在：/实际笔记'), findsOneWidget);
-              expect(find.textContaining('没法确定你离没离开'), findDraft ? findsNothing : findsOneWidget);
+              expect(find.textContaining('判断不了你离没离开'), findDraft ? findsNothing : findsOneWidget);
               expect(find.text('让电脑接着做'), findsNothing);
             } else if (scenario == 'cancel-after-acceptance') {
               await tester.enterText(find.byType(TextField), '别找了');
@@ -8023,14 +8023,14 @@ void main() {
           await _settle(tester);
         }
         expect(adapting, isEmpty);
-        expect(find.textContaining('这个模型要适配一下'), findsOneWidget);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsOneWidget);
         await tester.tap(find.text('适配'));
         final file = File('${root.path}/pack/character/adapter.json');
         for (var i = 0; i < 40 && !commands.any((c) => c.$1 == 'adapter'); i++) {
           await _settle(tester);
         }
         expect(adapting, hasLength(1));
-        expect(find.textContaining('这个模型要适配一下'), findsNothing);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsNothing);
         final asked = ((adapting.single['messages']! as List).single as Map)['content'] as String;
         final requestProbe = (jsonDecode(asked) as Map)['probe'] as Map;
         expect((requestProbe['params'] as List).first, {
@@ -8074,12 +8074,12 @@ void main() {
         for (var i = 0; i < 4; i++) {
           await _settle(tester);
         }
-        expect(find.textContaining('这个模型要适配一下'), findsNothing);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsNothing);
         events.onProbe!(bareProbe);
         for (var i = 0; i < 4; i++) {
           await _settle(tester);
         }
-        expect(find.textContaining('这个模型要适配一下'), findsNothing);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsNothing);
         expect(adapting, isEmpty);
 
         await tester.pumpWidget(const SizedBox());

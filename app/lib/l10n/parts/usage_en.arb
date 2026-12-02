@@ -1,12 +1,12 @@
 {
   "usageStatsTitle": "Send anonymous usage stats",
   "usageStatsSection": "Improve DSH Go",
-  "usageStatsFooter": "This switch controls dsh-go’s own statistics: feature counts (tavern messages, companion room visits and voice calls included), the token counts model replies report, versions, phone maker and model, and system version. It includes no chats, character cards, files or accounts, and does not control Google ML Kit SDK statistics.",
+  "usageStatsFooter": "Covers only dsh-go feature counts, token usage, and device/version info—no chats, cards, files, or accounts. Does not control Google ML Kit SDK.",
   "usageNoticeBody": "No chats or personal info.\nTurn off anytime.",
-  "usageUpgradeNotice": "New: anonymous usage stats, to help improve DSH Go.\nNo chats or personal info.",
-  "usageV4Welcome": "Daily usage and token counts. No chats. Turn off anytime.",
-  "usageV4Notice": "Anonymous stats summarize feature results, model usage and abnormal exits. No chats.",
+  "usageUpgradeNotice": "New: anonymous usage stats to help improve DSH Go.\nNo chats or personal info.",
+  "usageV4Welcome": "Daily feature and token summaries. No chats. Turn off anytime.",
+  "usageV4Notice": "Daily summaries of feature usage, token counts, and crashes. No chats.",
   "usageUpgradeLearn": "Learn more",
   "usageUpgradeOff": "Turn off",
-  "usageStatsAndroidFooter": "Anonymous stats report how some features are used (no chats, files, or account info). When turned off, Android only collects daily activity data."
+  "usageStatsAndroidFooter": "Sends anonymous feature stats (no chats, files, or accounts). When off, Android collects daily active counts only."
 }

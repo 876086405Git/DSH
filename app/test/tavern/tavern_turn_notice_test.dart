@@ -89,7 +89,7 @@ void main() {
   testWidgets('a reply cut off at the reply limit says so, and 接着写 carries it on', (tester) async {
     final tavern = _Ending(finishReason: 'length');
     await _sendOneLine(tester, tavern);
-    expect(_inNotice('回复上限'), findsOneWidget);
+    expect(_inNotice('回复字数上限'), findsOneWidget);
     // Not an error: no red banner.
     expect(find.byKey(const ValueKey('tavern-error')), findsNothing);
     await tester.tap(_button('接着写'));
@@ -136,7 +136,7 @@ void main() {
 
   testWidgets("a tool's failure says which", (tester) async {
     await _sendOneLine(tester, _Ending(failure: TavernFailure.toolFailure, toolCode: 'budget_exhausted'));
-    expect(_inBanner('这一回合用工具的次数用完了'), findsOneWidget);
+    expect(_inBanner('本轮工具调用次数用完了'), findsOneWidget);
   });
 
   testWidgets("a tool's failure not known here gives its detail", (tester) async {

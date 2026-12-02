@@ -83,7 +83,7 @@ void main() {
   testWidgets('a word finds every message with it, newest first, and says how many', (tester) async {
     final (tavern, chat) = await _chat(tester);
     await _pump(tester, tavern, TavernSearchPage(chatId: chat));
-    expect(find.textContaining('所有分支'), findsOneWidget);
+    expect(find.textContaining('全部分支'), findsOneWidget);
 
     await _type(tester, '地下室');
     expect(find.text('找到 3 条，新的在前'), findsOneWidget);
@@ -99,7 +99,7 @@ void main() {
     await _type(tester, '码头');
     expect(find.text('没有找到「码头」'), findsOneWidget);
     await _type(tester, '');
-    expect(find.textContaining('所有分支'), findsOneWidget);
+    expect(find.textContaining('全部分支'), findsOneWidget);
   });
 
   testWidgets('a hit opens whole, and copies', (tester) async {

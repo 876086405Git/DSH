@@ -32,7 +32,7 @@ void main() {
       final h = await pumpPhone(tester, const RestrictedSettingsGuidePage());
       bool selected(String label) => tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label)).selected;
       expect(selected('vivo / iQOO'), isTrue);
-      expect(find.textContaining('点右上角的三个点'), findsOneWidget);
+      expect(find.textContaining('点右上角三个点，选「允许受限制的设置」'), findsOneWidget);
       expect(find.textContaining('OriginOS'), findsOneWidget);
       expect(find.byType(GuideDiagram), findsOneWidget);
 
@@ -186,7 +186,7 @@ void main() {
       h.native!.push(privilegedStatus(provider: 'sui', granted: true));
       await settlePhone(tester);
       expect(find.text('用 Sui 开启'), findsNothing);
-      expect(find.text('Sui 接口当前不可用。确认 Sui 模块已启用，重启手机后再试。'), findsOneWidget);
+      expect(find.text('Sui 接口不可用，请确认模块已启用并重启手机后重试。'), findsOneWidget);
     });
 
     testWidgets('a refused mode shows the native reason', (tester) async {

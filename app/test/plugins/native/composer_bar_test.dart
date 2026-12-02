@@ -271,7 +271,7 @@ void main() {
       final bridge = await allowed(tester);
       await tapAndAllow(tester);
       expect(bridge.invocations, isEmpty);
-      expect(find.text('无法读取剪贴板，请重试或手动输入。'), findsOneWidget);
+      expect(find.text('读不到剪贴板，请重试或手动输入'), findsOneWidget);
     });
 
     testWidgets('an empty clipboard goes on without one, as on Android; the toast has said it', (tester) async {

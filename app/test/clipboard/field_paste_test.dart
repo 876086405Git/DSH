@@ -86,11 +86,11 @@ void main() {
   });
 
   const words = {
-    'empty': '剪贴板中没有可粘贴的文本。',
-    'denied': '系统未授予粘贴权限，请重新点击粘贴按钮。',
-    'busy': '粘贴窗口尚未结束或仍在关闭，请完成或取消后重试。',
-    'readFailed': '无法读取剪贴板，请重试或手动输入。',
-    'unavailable': '无法读取剪贴板，请重试或手动输入。',
+    'empty': '剪贴板里没有可粘贴的文字',
+    'denied': '未获粘贴权限，请再点一次「粘贴」',
+    'busy': '粘贴弹窗还没关好，请先完成或取消再试',
+    'readFailed': '读不到剪贴板，请重试或手动输入',
+    'unavailable': '读不到剪贴板，请重试或手动输入',
   };
 
   for (final MapEntry(key: status, value: text) in words.entries) {

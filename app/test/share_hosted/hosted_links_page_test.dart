@@ -141,7 +141,7 @@ void main() {
     );
     await pumpFrames(tester, 6);
     expect(find.text(_links[1].title), findsOneWidget);
-    expect(find.textContaining('尚未保存'), findsOneWidget);
+    expect(find.textContaining('未保存'), findsOneWidget);
   });
   testWidgets('undo save failure restores the row and warns about restart instead of deleting', (tester) async {
     usePhoneView(tester);

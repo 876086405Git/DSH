@@ -8,8 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  const serviceReason = '所需的引擎服务未就绪，请查看引擎日志或导出诊断包';
-  const operationReason = '引擎当前无法执行此操作，请查看引擎日志';
+  const serviceReason = '引擎服务未就绪，请查看日志或导出诊断包';
+  const operationReason = '引擎暂无法执行此操作，请查看日志';
   const privateMessage = 'answered 403; could not reach; fetch failed; aborted; private-sentinel';
 
   setUp(() {
@@ -124,9 +124,9 @@ void main() {
     for (final describe in [describeProviderError, describeLoginError]) {
       expect(
         describe(service),
-        'The required engine service is not ready. Check the engine logs or export diagnostics.',
+        'Engine service isn’t ready. Check logs or export diagnostics.',
       );
-      expect(describe(operation), 'The engine cannot run this operation right now. Check the engine logs.');
+      expect(describe(operation), 'Engine can’t run this right now. Check the engine logs.');
     }
   });
 }

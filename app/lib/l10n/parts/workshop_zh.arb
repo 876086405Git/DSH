@@ -19,13 +19,13 @@
     }
   },
   "workshopEmptyTitle": "这里还空着",
-  "workshopEmptyMessage": "还没有人投稿。做了宠物或伙伴的话，可以第一个发上来。",
+  "workshopEmptyMessage": "暂时还没人投稿，来做第一个分享作品的人吧。",
   "workshopNoMatchTitle": "没有找到",
   "workshopNoMatchMessage": "换个名字或作者再试试。",
   "workshopUnavailableTitle": "暂时打不开工坊",
   "workshopNotOpenTitle": "工坊还没有开放",
   "workshopNotOpenMessage": "这个版本还没有接入工坊服务。",
-  "workshopShowingOlder": "没能刷新，显示的是 {when} 取到的内容。",
+  "workshopShowingOlder": "没能刷新，先显示 {when} 缓存的内容。",
   "@workshopShowingOlder": {
     "placeholders": {
       "when": {
@@ -33,7 +33,7 @@
       }
     }
   },
-  "workshopLocalUnknown": "读不出本机已装了哪些，「已安装」的标记可能不准。",
+  "workshopLocalUnknown": "读不出本机已装了哪些，「已安装」状态可能不准。",
   "workshopStatVersion": "版本",
   "workshopStatSize": "大小",
   "workshopStatLicense": "许可",
@@ -81,13 +81,13 @@
     }
   },
   "workshopInstallDone": "装好了",
-  "workshopInstallDonePet": "装好了，到宠物页就能换上它。",
-  "workshopInstallDoneCompanion": "装好了，到伙伴小屋就能见到她。",
+  "workshopInstallDonePet": "装好了！去「宠物」页就能换上。",
+  "workshopInstallDoneCompanion": "装好了！去「伙伴小屋」就能见到她。",
   "workshopInstallDoneRefreshIssue": "装好了，但列表没能刷新，重新进来就能看到。",
   "workshopInstallCancelled": "已取消，没有改动本机的内容。",
   "workshopInstallBusy": "上一个安装或卸载还没结束，等它完成再试。",
   "workshopReplaceTitle": "覆盖本机已有的？",
-  "workshopReplaceMessage": "本机已经有一个同名的资源，不是从工坊这一条装的。继续会用「{title}」替换它，替换后找不回来。",
+  "workshopReplaceMessage": "本机已有非本工坊条目安装的同名资源。\n\n继续将用「{title}」覆盖它，且无法恢复。",
   "@workshopReplaceMessage": {
     "placeholders": {
       "title": {
@@ -98,29 +98,29 @@
   "workshopReplaceConfirm": "覆盖",
   "workshopReport": "举报",
   "workshopErrorNetwork": "网络不通，稍后再试。",
-  "workshopErrorTimeout": "等得太久没有回应，稍后再试。",
-  "workshopErrorServer": "工坊服务暂时出了问题，稍后再试。",
+  "workshopErrorTimeout": "请求超时，稍后再试。",
+  "workshopErrorServer": "工坊服务暂时异常，稍后再试。",
   "workshopErrorRateLimited": "操作太频繁了，过一会儿再试。",
-  "workshopErrorBadData": "工坊返回的内容不对，没有采用。稍后再试。",
+  "workshopErrorBadData": "工坊返回数据异常，已忽略，请稍后再试。",
   "workshopErrorCatalogChanged": "这个作品刚刚有变化，请刷新后再看。",
   "workshopErrorNotFound": "找不到这个作品了，可能已经下架。",
   "workshopErrorWithdrawn": "这个版本已经被撤回，不能安装。",
-  "workshopErrorMinApp": "App 版本太旧，更新后才能安装。",
-  "workshopErrorUnsupported": "这个版本的 App 还不认识这类作品。",
+  "workshopErrorMinApp": "请先更新 App 后再安装。",
+  "workshopErrorUnsupported": "当前 App 版本暂不支持此类作品。",
   "workshopErrorCompanionOff": "伙伴类作品暂时关闭了。",
   "workshopErrorUploadOff": "工坊暂时不接收投稿。",
   "workshopErrorNoSpace": "手机空间不够，腾出一些再试。",
   "workshopErrorStorage": "没能读写手机上的文件。",
-  "workshopErrorIntegrity": "下载的内容和登记的不一致，已丢弃。请重试。",
-  "workshopErrorDowngrade": "本机装的版本更新，不会换成旧的。",
-  "workshopErrorRuntimeMissing": "要先在伙伴小屋里请过一位角色，才能装别的伙伴。",
-  "workshopErrorReadersBusy": "她正在用着，先离开伙伴小屋或关掉悬浮窗再试。",
-  "workshopErrorInstallRecord": "本机的安装记录对不上，没有动它。",
+  "workshopErrorIntegrity": "文件校验不通过，已丢弃，请重试。",
+  "workshopErrorDowngrade": "本机已是更新版本，不支持降级。",
+  "workshopErrorRuntimeMissing": "请先在「伙伴小屋」邀请一位角色，再安装其他伙伴。",
+  "workshopErrorReadersBusy": "她正在使用中，先退出「伙伴小屋」或关闭悬浮窗再试。",
+  "workshopErrorInstallRecord": "本机安装记录不匹配，未做更改。",
   "workshopErrorOtherOrigin": "这是从别的工坊装的。",
   "workshopErrorSignIn": "需要先登录 GitHub 账号。",
-  "workshopErrorConsent": "需要先同意把登录凭据交给工坊核对身份。",
-  "workshopErrorAccountMismatch": "登录的账号来源和工坊认的不一致，请重新登录。",
-  "workshopErrorAccountDown": "暂时没能向 GitHub 核对身份，稍后再试。",
+  "workshopErrorConsent": "请先同意让工坊核对你的登录身份。",
+  "workshopErrorAccountMismatch": "当前登录的账号类型与该工坊不匹配，请重新登录。",
+  "workshopErrorAccountDown": "暂时无法通过 GitHub 核对身份，稍后再试。",
   "workshopErrorPreferences": "没能保存本机的记录，这一步没有继续。",
   "workshopErrorBusy": "上一步还没结束，稍等。",
   "workshopErrorCancelled": "已取消。",
@@ -134,7 +134,7 @@
       }
     }
   },
-  "workshopErrorPackage": "包里有文件不符合要求，没法上传（{code}）。",
+  "workshopErrorPackage": "包内有文件不符合规范，无法上传（{code}）。",
   "@workshopErrorPackage": {
     "placeholders": {
       "code": {
@@ -143,17 +143,17 @@
     }
   },
   "workshopDisclosureTitle": "让工坊核对你的 GitHub 身份",
-  "workshopDisclosureLead": "投稿、管理自己的投稿和举报，工坊都要先知道你是谁。办法是把你的 GitHub 登录凭据发给下面这个工坊服务，由它去问 GitHub 你是哪个账号。",
+  "workshopDisclosureLead": "投稿、管理投稿或举报需确认身份。你的 GitHub 登录凭据会发给下方工坊服务，由它向 GitHub 核对账号。",
   "workshopDisclosureWorker": "收到凭据的工坊",
   "workshopDisclosureAccount": "核对身份的账号服务",
-  "workshopDisclosureUse": "投稿、查看或撤回自己的投稿、举报时都会带上它。工坊只拿它向 GitHub 确认身份，不保存。",
-  "workshopDisclosureKept": "凭据只存在这台手机上，本机另外记下你同意过这两个地址；换了其中一个会再问。",
+  "workshopDisclosureUse": "仅在投稿、管理投稿和举报时附带，工坊只用来向 GitHub 核验身份，不会保存。",
+  "workshopDisclosureKept": "凭据仅存于本机，同时记录你已同意上述两个地址；若任一地址变动会重新确认。",
   "workshopDisclosureStale": "地址刚刚有变化，请按现在显示的重新确认。",
   "workshopDisclosureAccept": "同意并继续",
   "workshopDisclosureDecline": "暂不",
   "workshopDisclosureUnsaved": "这次同意已经生效，但没能记在本机，下次可能再问一遍。",
   "workshopSignInTitle": "用 GitHub 登录",
-  "workshopSignInLead": "工坊用 GitHub 账号认人。这次授权只能读你的公开资料（用户名和账号编号），不能动你的仓库。",
+  "workshopSignInLead": "工坊用 GitHub 识别作者。本次授权仅读取公开资料（用户名和账号 ID），不会访问你的仓库。",
   "workshopSignInPreparing": "正在向 GitHub 要验证码…",
   "workshopSignInSteps": "在 GitHub 验证页输入验证码并授权，再回到这里。",
   "workshopSignInOpen": "复制并打开 GitHub",
@@ -166,7 +166,7 @@
   "workshopSignInAgain": "重新获取验证码",
   "workshopAccountLine": "GitHub 账号 {login}",
   "workshopAccountSignOut": "退出登录",
-  "workshopAccountSignedOut": "已退出。要彻底收回授权，去 GitHub 设置里的 Applications 页撤销。",
+  "workshopAccountSignedOut": "已退出。如需彻底撤销授权，请前往 GitHub 设置中的「Applications」移除。",
   "workshopAccountSignOutFailed": "没能退出，稍后再试。",
   "@workshopAccountLine": {
     "placeholders": {

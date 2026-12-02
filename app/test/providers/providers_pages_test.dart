@@ -206,7 +206,7 @@ void main() {
         ),
       );
       expect(find.byTooltip('编辑'), findsNothing);
-      expect(find.text('这个渠道在网页版里配置，这里只能查看和删除'), findsOneWidget);
+      expect(find.text('该渠道在网页版配置，此处仅支持查看和删除'), findsOneWidget);
     });
 
     testWidgets('missing key offers one primary edit action only when writable', (tester) async {
