@@ -79,13 +79,20 @@ internal object ScreenDigest {
 
     private fun changedLines(current: FormattedScreen, keep: Set<Int>): StringBuilder {
         val out = StringBuilder()
+        var zone: String? = null
         for ((index, line) in current.text.split('\n').withIndex()) {
+            // l10n:keep a middle list is its own header, even when its row is unchanged
+            if (line.startsWith("列表 [")) zone = null
             val id = ELEMENT_LINE.find(line)?.groupValues?.get(1)?.toIntOrNull()
             when {
                 index == 0 || line.startsWith(NOTE) -> out.append(line).append('\n')
-                id != null -> if (ELEMENT_ID.findAll(line).any { it.groupValues[1].toIntOrNull() in keep }) out.append(line).append('\n')
+                id != null -> if (ELEMENT_ID.findAll(line).any { it.groupValues[1].toIntOrNull() in keep }) {
+                    zone?.let { out.append(it).append('\n') }
+                    zone = null
+                    out.append(line).append('\n')
+                }
                 // l10n:keep agent screen format
-                line.trim() in ZONES -> out.append(line).append('\n')
+                line.trim() in ZONES -> zone = line
             }
         }
         return out

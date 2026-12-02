@@ -13,7 +13,7 @@ duplicate-buttons	1	6	175	205	0	425	1	42	1	0	0	1	1	0
 form-submit	1	16	525	204	0	865	2	112	3	0	0	3	3	0
 gate-delete-denied	2	2	0	200	300	710	1	14	0	0	0	0	0	0
 gate-send-denied	2	2	0	209	400	810	1	14	0	0	0	0	0	0
-keyboard-obscures	3	14	720	579	0	1450	1	98	3	0	0	3	3	0
+keyboard-obscures	3	14	720	576	0	1450	1	98	3	0	0	3	3	0
 login-code-refused-handoff	3	3	0	463	700	1315	0	21	0	1	0	0	0	0
 login-wall-handoff	2	2	0	425	900	1310	0	14	0	1	0	0	0	0
 mid-task-confirmation	1	11	545	203	700	1540	2	77	2	0	0	2	2	0
