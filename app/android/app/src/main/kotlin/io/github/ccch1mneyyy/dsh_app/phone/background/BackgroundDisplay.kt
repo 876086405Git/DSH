@@ -68,6 +68,7 @@ class BackgroundDisplay internal constructor(
     private var coordinateSupported = false
     private var afterVisualSupported = false
     private var navigationSupported = false
+    private var runtimeWaitSupported = false
     private val coordinateImage = BackgroundCoordinateImage()
     private var coordinateOcrEpoch: Long? = null
     private var counter = 0
@@ -75,6 +76,8 @@ class BackgroundDisplay internal constructor(
     private var lastElements: List<Element> = emptyList()
     private var previousLabels: Set<String> = emptySet()
     private val runtimeWaits = RuntimeDriverWait()
+    private data class ActionWait(val before: RuntimeFrame?, val firstMs: Long)
+    private val actionWaits = ThreadLocal<ActionWait?>()
     private val collecting = ThreadLocal<Boolean>()
     @Volatile private var lastRuntime: RuntimeFrame? = null
     private var lastRuntimeResponse: Bundle? = null
@@ -87,24 +90,31 @@ class BackgroundDisplay internal constructor(
     private fun baselineCapture(): Pair<Bundle, RuntimeFrame>? {
         if (currentTarget == null) return null
         return try {
-            val response = readRuntimeResponse(invalidateOnFailure = false)
+            val response = readRuntimeResponse(invalidateOnFailure = false) ?: return null
             response to privateRuntimeFrame(response)
         }
         catch (error: InterruptedException) { Thread.currentThread().interrupt(); throw error }
         catch (_: Exception) { null } // Missing evidence cannot create a new refusal or an old-frame baseline.
     }
 
-    private fun runtimeBeforeDispatch(): ActionResult? {
+    private fun runtimeBeforeDispatch(op: String? = null): ActionResult? {
         if (collecting.get() == true) return null
         val scope = runtimeWaits.current() ?: return null
-        val refused = BackgroundRuntime.beforeDispatch(scope.request, ::baselineCapture,
+        val deferred = runtimeWaitSupported && BackgroundRuntime.validRequest(op, true, 1)
+        val captured = if (scope.request.onBeforeDispatch != null || deferred) baselineCapture() else null
+        if (deferred) actionWaits.set(ActionWait(captured?.second, BackgroundRuntime.firstMs(checkNotNull(op))))
+        val refused = BackgroundRuntime.beforeDispatch(scope.request, { captured },
             { it.second }, { publishRuntimeResponse(it.first) })
         if (refused != null) scope.recordStop(RuntimeStop(PlanOutcome.SENSITIVE, refused.message))
         return refused
     }
 
-    override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T): RuntimeDriverResult<T> =
-        runtimeWaits.within(wait, block)
+    override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T): RuntimeDriverResult<T> {
+        val previous = actionWaits.get()
+        actionWaits.remove()
+        try { return runtimeWaits.within(wait, block) }
+        finally { if (previous == null) actionWaits.remove() else actionWaits.set(previous) }
+    }
 
     override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch {
         fun await(): RuntimeDispatch {
@@ -121,7 +131,7 @@ class BackgroundDisplay internal constructor(
             return RuntimeDispatch(frame = snapshot?.let { runtimeFrame(it.id) }, waitMs = scope.waitMs - before,
                 waitedFor = scope.waitedFor, candidates = scope.candidates)
         }
-        return if (runtimeWaits.current() == null) runtimeWaits.within(wait, ::await).value else await()
+        return if (runtimeWaits.current() == null) withRuntimeWait(wait, ::await).value else await()
     }
 
     override fun availability(): Availability {
@@ -143,7 +153,7 @@ class BackgroundDisplay internal constructor(
 
     override fun open(target: PhoneAppIdentity, allowed: () -> Boolean): ActionResult {
         return try {
-            if (allowed()) runtimeBeforeDispatch()?.let { return it }
+            if (allowed()) runtimeBeforeDispatch(Proto.OP_LAUNCH)?.let { return it }
             val response = resourceIo.call {
                 if (!allowed()) throw NotAdmitted()
                 clearSnapshot()
@@ -170,6 +180,7 @@ class BackgroundDisplay internal constructor(
                         probe.getInt(Proto.BACKGROUND_COORDINATES) == 1
                     afterVisualSupported = BackgroundAfterVisual.supported(probe.get(Proto.AFTER_LOCAL_VISUAL))
                     navigationSupported = BackgroundNavigationProtocol.supported(probe.get(Proto.REPLAY_NAVIGATION))
+                    runtimeWaitSupported = BackgroundRuntime.supported(probe.get(Proto.RUNTIME_WAIT))
                     check(mayUse() && !resourceIo.previewClosed()) { Reasons.of("deviceUnavailable") }
                     // The first request creates the screen and pins this peer before any transport write.
                     OwnerScopeProtocol.first(resourceIo, active, request) { commit ->
@@ -580,7 +591,8 @@ class BackgroundDisplay internal constructor(
             is PhoneAction.TapXY -> return performCoordinates(action, target, allowed, after)
         }
         // l10n:keep agent screen protocol
-        if (allowed()) runtimeBeforeDispatch()?.let { return it }
+        if (allowed()) runtimeBeforeDispatch(checkNotNull(request.getString(Proto.OP)))?.let { return it }
+        requestRuntimeWait(request)
         val response = try {
             dispatch(allowed) { OwnerScopeProtocol.execute(channel(), ownerToken, request, it) }
         } catch (error: Exception) { clearSnapshot(); throw error }
@@ -716,6 +728,15 @@ class BackgroundDisplay internal constructor(
         coordinateOcrEpoch = null
         val after = if (read.requested && BackgroundAfterVisual.supported(response.get(Proto.AFTER_LOCAL_VISUAL)))
             response.get(Proto.AFTER_VISUAL) as? Bundle else null
+        if (actionWaits.get() != null && collecting.get() != true) {
+            // OCR and coordinate evidence must belong to the selected final frame, not the
+            // peer's immediate post-action attachment. Private samples publish no ids/tokens.
+            val selected = runtimePostRead(after?.takeIf { it.get(Proto.OK) == true } ?: response,
+                pixels = read.requested) ?: return null
+            val target = shownApp(selected) ?: return publishEmptySnapshot(selected)
+            val local = readLocalText(selected, target, read.epoch, read.started)
+            return ocrSnapshot(selected, target, true, false, local, read.epoch)
+        }
         val shown = if (after != null && after.get(Proto.OK) == true) shownApp(after) else null
         if (shown != null) {
             val observed = checkNotNull(after)
@@ -734,7 +755,7 @@ class BackgroundDisplay internal constructor(
 
     private fun toResult(response: Bundle, target: PhoneAppIdentity, okMessage: String, textAction: Boolean = false, after: AfterRead? = null): ActionResult {
         val ok = response.getBoolean(Proto.OK)
-        val message = if (ok) okMessage + backgroundVisualNote(response.get(Proto.VISUAL_CHANGE)) else Reasons.of(
+        val message = if (ok) okMessage + actionVisualNote(response.get(Proto.VISUAL_CHANGE)) else Reasons.of(
             response.getString(Proto.ERROR), response.getString(Proto.ERROR_DETAIL),
             // ACTION_SET_TEXT may have returned true before a later refresh/submit failed.
             // This acknowledgement is not text readback or business-success evidence.
@@ -772,6 +793,12 @@ class BackgroundDisplay internal constructor(
         } finally { if (prior == null) collecting.remove() else collecting.set(prior) }
         if (snap == null) coordinateImage.invalidateScope()
         return ActionResult(ok, message, snap)
+    }
+
+    private fun actionVisualNote(value: Any?): String {
+        val note = backgroundVisualNote(value)
+        // The native receipt describes its first post-action frame, before App-side settling.
+        return if (actionWaits.get() != null && note.isNotEmpty()) "；动作后首帧" + note.removePrefix("；") else note // l10n:keep
     }
 
     private fun snapshot(response: Bundle, target: PhoneAppIdentity, markNew: Boolean, publishImage: Boolean = true,
@@ -812,13 +839,16 @@ class BackgroundDisplay internal constructor(
             return@commitObservation ScreenSnapshot(id, text, appLabel, pkg, secure = false, poorTree = true, readPackages = setOf(pkg))
                 .also { rememberRuntime(it, response, emptyList()) }
         }
-        val elements = buildElements(response, markNew)
+        val compactRuntime = runtimeWaitSupported && actionWaits.get() != null && runtimeWaits.current()?.request?.condition == null
+        val elements = buildElements(response, markNew).let { all ->
+            if (compactRuntime) all.take(120).map { it.copy(bounds = null) } else all
+        }
         lastElements = elements
         lastScreenId = id
         val poor = response.getBoolean(Proto.POOR)
         val portrait = response.getBoolean(Proto.PORTRAIT, true)
         val keyboardUp = response.getBoolean(Proto.KEYBOARD_UP, false)
-        val detailed = response.containsKey(Proto.A_BOUNDS)
+        val detailed = response.containsKey(Proto.A_BOUNDS) && !compactRuntime
         var text = BackgroundTree.render(id, appLabel, portrait, keyboardUp, elements, background = true, poorTree = poor,
             overflow = if (detailed) response.getInt(Proto.ELEMENT_OVERFLOW, 0) else 0,
             detailed = detailed,
@@ -853,7 +883,15 @@ class BackgroundDisplay internal constructor(
 
     private fun runtimeCondition() = collecting.get() != true && runtimeWaits.current()?.request?.condition != null
 
-    private fun readRuntimeResponse(invalidateOnFailure: Boolean = true): Bundle {
+    private fun requestRuntimeWait(request: Bundle) {
+        // Admission can resume after the pre-read check. Without this invocation's wait
+        // state the peer must retain its original delay, even if it supports the capability.
+        if (actionWaits.get() != null && runtimeWaitSupported && runtimeWaits.current() != null && collecting.get() != true &&
+            BackgroundRuntime.validRequest(request.getString(Proto.OP), true, 1))
+            request.putInt(Proto.RUNTIME_WAIT, 1)
+    }
+
+    private fun readRuntimeResponse(invalidateOnFailure: Boolean = true, pixels: Boolean = false, allowPending: Boolean = false): Bundle? {
         val caller = Thread.currentThread()
         val requestScope = runtimeWaits.current()?.request
         fun active() = !caller.isInterrupted && requestScope?.remainingMs?.invoke()?.let { it > 0 } != false
@@ -862,15 +900,18 @@ class BackgroundDisplay internal constructor(
         val request = Bundle().apply {
             putString(Proto.OP, Proto.OP_OBSERVE); putString(Proto.OWNER, ownerToken)
             putTarget(this, target); putOpened(this)
-            putBoolean(Proto.DETAIL, true); putBoolean(Proto.WANT_IMAGE, false)
+            putBoolean(Proto.DETAIL, true); putBoolean(Proto.WANT_IMAGE, pixels)
+            if (pixels && coordinateSupported) putInt(Proto.BACKGROUND_COORDINATES, 1)
+            putBoolean(Proto.LOCAL_VISUAL, true)
         }
         val reply = dispatch(::allowed) { OwnerScopeProtocol.execute(channel(), ownerToken, request, it) }
             ?: if (!active()) throw InterruptedException() else throw IllegalStateException(Reasons.of("deviceUnavailable"))
         if (!active()) throw InterruptedException()
         check(mayUse() && !resourceIo.previewClosed()) { Reasons.of("deviceUnavailable") }
-        if (invalidateOnFailure) requireObservation(reply.getBoolean(Proto.OK), reply.getString(Proto.ERROR), reply.getString(Proto.ERROR_DETAIL))
-        else check(reply.getBoolean(Proto.OK)) { Reasons.of(reply.getString(Proto.ERROR), reply.getString(Proto.ERROR_DETAIL)) }
-        return reply
+        return BackgroundRuntime.observation(reply, reply.getBoolean(Proto.OK), reply.getString(Proto.ERROR), allowPending) {
+            if (invalidateOnFailure) requireObservation(reply.getBoolean(Proto.OK), reply.getString(Proto.ERROR), reply.getString(Proto.ERROR_DETAIL))
+            else check(reply.getBoolean(Proto.OK)) { Reasons.of(reply.getString(Proto.ERROR), reply.getString(Proto.ERROR_DETAIL)) }
+        }
     }
 
     private fun privateRuntimeFrame(reply: Bundle): RuntimeFrame {
@@ -884,21 +925,35 @@ class BackgroundDisplay internal constructor(
     }
 
     /** Private reads never advance b<n>, target state, coordinates or the task's observation ledger. */
-    private fun runtimePostRead(initial: Bundle?): Bundle? {
-        if (!runtimeCondition()) return initial
-        val scope = checkNotNull(runtimeWaits.current())
+    private fun runtimePostRead(initial: Bundle?, pixels: Boolean = false): Bundle? {
+        if (collecting.get() == true) return initial
+        val scope = runtimeWaits.current() ?: return initial
+        if (scope.request.condition == null && actionWaits.get() == null) return initial
         fun allowed() = mayUse() && !resourceIo.previewClosed() && scope.request.remainingMs() > 0 &&
             !Thread.currentThread().isInterrupted
-        val waited = BackgroundRuntime.poll(initial, scope.limit(3_000), scope.request.remainingMs,
-            SystemClock::uptimeMillis, Thread::sleep, { !allowed() }, read = { readRuntimeResponse() },
-            condition = { reply -> checkNotNull(scope.request.condition)(privateRuntimeFrame(reply)) })
+        val action = actionWaits.get()
+        var observed: Bundle? = null
+        var frame: RuntimeFrame? = null
+        fun frame(reply: Bundle): RuntimeFrame {
+            if (reply !== observed) { observed = reply; frame = privateRuntimeFrame(reply) }
+            return checkNotNull(frame)
+        }
+        val waited = BackgroundRuntime.poll(initial, BackgroundRuntime.postReadLimit(scope, 3_000), scope.request.remainingMs,
+            SystemClock::uptimeMillis, Thread::sleep, { !allowed() },
+            read = { readRuntimeResponse(pixels = pixels, allowPending = scope.request.condition != null) },
+            condition = scope.request.condition?.let { condition -> { reply -> condition(frame(reply)) } },
+            firstMs = action?.firstMs ?: 250L,
+            same = { a, b -> BackgroundRuntime.same(privateRuntimeFrame(a), frame(b)) },
+            changed = { reply -> BackgroundRuntime.changed(action?.before, frame(reply)) })
+        scope.recordEvents(0) // The protocol has no accessibility-event source; samples are not events.
         scope.record(waited.waitMs, waited.waitedFor, waited.candidates)
         return waited.value
     }
 
     private fun publishRuntimeResponse(response: Bundle): ScreenSnapshot {
         val target = shownApp(response) ?: return publishEmptySnapshot(response)
-        return publishSnapshot(response, target, false, publishImage = false, coordinatesAllowed = false)
+        val markNew = actionWaits.get() != null && runtimeWaits.current()?.request?.condition == null
+        return publishSnapshot(response, target, markNew, publishImage = false, coordinatesAllowed = false)
     }
 
     private fun rememberRuntime(snapshot: ScreenSnapshot, response: Bundle, elements: List<Element>) {
@@ -915,7 +970,7 @@ class BackgroundDisplay internal constructor(
         }
         val count = response.getInt(Proto.COUNT, 0)
         val complete = response.get(Proto.TREE_COMPLETE) == true && response.get(Proto.FRAME_NOT_READY) != true &&
-            elements.size == count && response.getStringArray(Proto.A_ROLE)?.size == count &&
+            elements.size == count && elements.all { it.bounds != null } && response.getStringArray(Proto.A_ROLE)?.size == count &&
             response.getStringArray(Proto.A_LABEL)?.size == count && flags?.size == count &&
             response.getIntArray(Proto.A_INDENT)?.size == count && response.getIntArray(Proto.A_BOUNDS)?.size == count * 4
         return BackgroundRuntime.frame(snapshot, facts, complete, response.getInt(Proto.ELEMENT_OVERFLOW, 0).coerceAtLeast(0),

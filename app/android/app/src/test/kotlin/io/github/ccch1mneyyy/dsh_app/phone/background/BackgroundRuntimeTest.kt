@@ -186,12 +186,14 @@ class BackgroundRuntimeTest {
     @Test fun theStepDeadlineStopsSamplingWithoutInventingStability() {
         var time = 0L
         var reads = 0
+        var checks = 0
         val sleeps = mutableListOf<Long>()
         val result = BackgroundRuntime.poll(0, 600, { 10_000 - time }, { time },
             sleep = { sleeps += it; time += it }, cancelled = { false }, read = { ++reads },
-            condition = { ConditionCheck.Pending })
+            condition = { checks++; ConditionCheck.Pending })
         assertEquals(listOf(250L, 250L, 100L), sleeps)
         assertEquals(2, reads)
+        assertEquals(3, checks) // Initial reply plus the two actual reads; none at the expired deadline.
         assertEquals(600L, result.waitMs)
         assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
     }
@@ -207,5 +209,120 @@ class BackgroundRuntimeTest {
             }
             assertEquals(if (cancel) 250L else 100L, time)
         }
+    }
+
+    @Test fun aChangedBackgroundPageNeedsTwoMatchingSamplesBeforeTheOldDelay() {
+        var time = 0L; var reads = 0
+        val before = frame(listOf(fact(1, "before dispatch")))
+        val after = frame(listOf(fact(1, "new page")))
+        val result = BackgroundRuntime.poll(after, 3_000, { 10_000 - time }, { time },
+            sleep = { time += it }, cancelled = { false }, read = { reads++; after },
+            same = BackgroundRuntime::same, changed = { BackgroundRuntime.changed(before, it) })
+        assertEquals(100L, time)
+        assertEquals(1, reads)
+        assertSame(after, result.value)
+        assertEquals(WaitedFor.STABLE, result.waitedFor)
+    }
+
+    @Test fun incompleteOrCanvasEvidenceKeepsTheOriginalAllowanceWithoutAddingARefusal() {
+        val before = frame(listOf(fact(1, "before")))
+        val after = frame(listOf(fact(1, "after")))
+        val partialBefore = before.copy(complete = false)
+        val partialAfter = after.copy(complete = false)
+        val canvas = after.copy(snapshot = after.snapshot.copy(poorTree = true))
+        for ((baseline, current) in listOf(null to after, partialBefore to after, before to partialAfter, before to canvas)) {
+            assertFalse(BackgroundRuntime.changed(baseline, current))
+            var time = 0L; var reads = 0
+            val result = BackgroundRuntime.poll(current, 3_000, { 10_000 - time }, { time },
+                sleep = { time += it }, cancelled = { false }, read = { reads++; current },
+                same = BackgroundRuntime::same, changed = { BackgroundRuntime.changed(baseline, it) })
+            assertEquals(250L, time)
+            assertEquals(1, reads)
+            assertSame(current, result.value)
+            assertEquals(WaitedFor.STABLE, result.waitedFor)
+        }
+        assertFalse(BackgroundRuntime.same(partialAfter, partialAfter))
+        assertFalse(BackgroundRuntime.same(canvas, canvas))
+    }
+
+    @Test fun aPreviouslyPublishedPageCannotReplaceTheFreshDispatchBaseline() {
+        var time = 0L; var reads = 0
+        val published = "old published page"
+        val before = "page already changed before dispatch"
+        assertNotEquals(published, before)
+        val result = BackgroundRuntime.poll(before, 3_000, { 10_000 - time }, { time },
+            sleep = { time += it }, cancelled = { false }, read = {
+                reads++
+                if (time < 200) before else "response"
+            }, changed = { it != before })
+        assertEquals("response", result.value)
+        assertEquals(350L, time)
+        assertEquals(2, reads)
+        assertEquals(WaitedFor.STABLE, result.waitedFor)
+    }
+
+    @Test fun noResponseAndUnknownBaselinesKeepEachOriginalAllowance() {
+        for (first in listOf(200L, 250L, 300L)) {
+            for (before in listOf<String?>("same page", null)) {
+                var time = 0L; var reads = 0
+                val result = BackgroundRuntime.poll("same page", 3_000, { 10_000 - time }, { time },
+                    sleep = { time += it }, cancelled = { false }, read = { reads++; "same page" },
+                    firstMs = first, changed = { before != null && before != it })
+                assertEquals(first, time)
+                assertEquals(if (first > 250) 2 else 1, reads)
+                assertEquals(WaitedFor.STABLE, result.waitedFor)
+            }
+        }
+    }
+
+    @Test fun aChangingResponseMustSettleAndDoesNotReuseAnEarlierEqualPair() {
+        var time = 0L; var reads = 0
+        val result = BackgroundRuntime.poll("loading", 3_000, { 10_000 - time }, { time },
+            sleep = { time += it }, cancelled = { false }, read = {
+                reads++
+                if (time < 200) "loading $time" else "ready"
+            }, changed = { it != "before" })
+        assertEquals("ready", result.value)
+        assertEquals(300L, time)
+        assertEquals(3, reads)
+        assertEquals(WaitedFor.STABLE, result.waitedFor)
+    }
+
+    @Test fun anUnavailableFrameDoesNotBecomeStableAndStoppingPreventsAnotherRead() {
+        var time = 0L
+        val unavailable = BackgroundRuntime.poll("empty", 3_000, { 10_000 - time }, { time },
+            sleep = { time += it }, cancelled = { false }, read = { "empty" },
+            ready = { false }, changed = { true })
+        assertEquals(WaitedFor.TIMEOUT, unavailable.waitedFor)
+        assertEquals(250L, time)
+        time = 0
+        assertThrows(InterruptedException::class.java) {
+            BackgroundRuntime.poll("new page", 3_000, { 10_000 - time }, { time },
+                sleep = { time += it }, cancelled = { time >= 100 }, read = { error("read after stop") },
+                changed = { true })
+        }
+        assertEquals(100L, time)
+    }
+
+    @Test fun onlyTheAdvertisedVersionCanDeferTheOriginalNativeWait() {
+        assertTrue(BackgroundRuntime.supported(1))
+        for (bad in listOf<Any?>(null, true, 1L, "1", 0, 2)) {
+            assertFalse(BackgroundRuntime.supported(bad))
+            assertFalse(BackgroundRuntime.validRequest(Proto.OP_TAP, true, bad))
+        }
+        for (op in listOf(Proto.OP_TAP, Proto.OP_SCROLL, Proto.OP_KEY, Proto.OP_TEXT)) {
+            assertTrue(BackgroundRuntime.validRequest(op, true, 1))
+            assertTrue(BackgroundRuntime.validRequest(op, false, null))
+        }
+        // An explicit condition can return immediately, so this capability cannot preserve
+        // the coordinate operation's mandatory original 250 ms post-injection allowance.
+        for (op in listOf(null, Proto.OP_COORDINATE, Proto.OP_CREATE, Proto.OP_LAUNCH, Proto.OP_OBSERVE, Proto.OP_PROBE,
+            Proto.OP_RELEASE, Proto.OP_PREVIEW)) {
+            assertFalse(BackgroundRuntime.validRequest(op, true, 1))
+            assertTrue(BackgroundRuntime.validRequest(op, false, null))
+        }
+        assertEquals(300L, BackgroundRuntime.firstMs(Proto.OP_LAUNCH))
+        assertEquals(250L, BackgroundRuntime.firstMs(Proto.OP_TAP))
+        assertEquals(200L, BackgroundRuntime.firstMs(Proto.OP_TEXT))
     }
 }

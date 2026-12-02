@@ -9,12 +9,36 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.ConditionCheck
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanCandidate
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverWait
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWaitClock
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWaiter
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.WaitedFor
 
 /** Adapts the existing flat wire elements; missing description/value/window metadata stays unknown. */
 internal object BackgroundRuntime {
     data class Fact(val element: Element, val clickable: Boolean, val longClickable: Boolean, val focused: Boolean)
+
+    fun supported(value: Any?): Boolean = value is Int && value == 1
+
+    fun validRequest(op: String?, present: Boolean, value: Any?): Boolean = !present ||
+        supported(value) && op in setOf(Proto.OP_TAP,
+            Proto.OP_SCROLL, Proto.OP_KEY, Proto.OP_TEXT)
+
+    fun firstMs(op: String): Long = when (op) {
+        Proto.OP_CREATE, Proto.OP_LAUNCH -> 300L
+        Proto.OP_TEXT -> 200L
+        else -> 250L
+    }
+
+    /** Missing/partial/canvas evidence keeps the old allowance; it is not a new refusal. */
+    fun changed(before: RuntimeFrame?, after: RuntimeFrame): Boolean =
+        before != null && comparable(before) && comparable(after) && before.observationKeys != after.observationKeys
+
+    fun same(before: RuntimeFrame, after: RuntimeFrame): Boolean =
+        comparable(before) && comparable(after) && before.observationKeys == after.observationKeys
+
+    private fun comparable(frame: RuntimeFrame): Boolean = frame.complete && !frame.snapshot.poorTree
 
     /** Only an already-required fresh baseline can add this refusal; no callback means no new read. */
     fun <T> beforeDispatch(wait: RuntimeWait?, read: () -> T?, frame: (T) -> RuntimeFrame,
@@ -62,29 +86,64 @@ internal object BackgroundRuntime {
     data class Poll<T>(val value: T?, val waitMs: Long, val waitedFor: WaitedFor,
                        val candidates: List<PlanCandidate> = emptyList())
 
-    /** No event source exists on this wire. Check the postread first, then sample at most every 250 ms. */
+    /** timeout_ms bounds a condition; unconditional settling only uses the call's budget. */
+    fun postReadLimit(scope: RuntimeDriverWait.Scope, defaultMs: Long): Long =
+        if (scope.request.condition != null) scope.limit(defaultMs)
+        else minOf(defaultMs, scope.request.remainingMs()).coerceAtLeast(0)
+
+    /** The driver supplies its existing invalidation/error behavior for rejected observations. */
+    fun <T> observation(value: T, ok: Boolean, code: String?, allowPending: Boolean, validate: () -> Unit): T? {
+        if (allowPending && !ok && code == Proto.FRAME_NOT_READY) return null
+        validate()
+        return value
+    }
+
+    /** No event source exists on this wire: timed samples keep a constant event cursor. */
     fun <T> poll(initial: T?, timeoutMs: Long, remainingMs: () -> Long, nowMs: () -> Long,
-                 sleep: (Long) -> Unit, cancelled: () -> Boolean, read: () -> T,
-                 condition: (T) -> ConditionCheck): Poll<T> {
+                 sleep: (Long) -> Unit, cancelled: () -> Boolean, read: () -> T?,
+                 condition: ((T) -> ConditionCheck)? = null, firstMs: Long = 250,
+                 ready: (T) -> Boolean = { true }, same: (T, T) -> Boolean = { a, b -> a == b },
+                 changed: (T) -> Boolean = { false }): Poll<T> {
         val started = nowMs()
-        fun elapsed() = (nowMs() - started).coerceAtLeast(0)
-        fun active() { if (cancelled() || remainingMs() <= 0) throw InterruptedException() }
-        var value = initial
-        var initialCheck = true
-        while (true) {
-            active()
-            if (value != null && (initialCheck || elapsed() <= timeoutMs)) when (val result = condition(value)) {
-                ConditionCheck.Met -> return Poll(value, elapsed(), WaitedFor.EXPECT)
-                is ConditionCheck.Ambiguous -> return Poll(value, elapsed(), WaitedFor.EXPECT, result.candidates)
-                ConditionCheck.Pending -> Unit
+        val deadline = started + timeoutMs
+        val now = nowMs
+        val clock = object : RuntimeWaitClock {
+            override fun nowMs(): Long = now()
+            override fun stamp() = RuntimeWaitClock.Stamp(0, started)
+            override fun awaitChange(since: Long, deadlineMs: Long, cancelled: () -> Boolean) {
+                if (cancelled()) throw InterruptedException()
+                val duration = minOf(250L, (deadlineMs - nowMs()).coerceAtLeast(0), remainingMs())
+                if (duration > 0) sleep(duration)
             }
-            initialCheck = false
-            val left = minOf((timeoutMs - elapsed()).coerceAtLeast(0), remainingMs())
-            if (left <= 0) return Poll(value, elapsed(), WaitedFor.TIMEOUT)
-            if (value != null) sleep(minOf(250L, left))
-            active()
-            if (elapsed() >= timeoutMs) return Poll(value, elapsed(), WaitedFor.TIMEOUT)
-            value = read()
         }
+        var value = initial
+        var lastValue = initial
+        var firstRead = true
+        var samplePending = false
+        var checked: ConditionCheck? = null
+        val result = RuntimeWaiter(clock).await<T?>(0, firstMs, firstMs, timeoutMs,
+            cancelled = { cancelled() || remainingMs() <= 0 },
+            read = {
+                samplePending = firstRead && value != null
+                if ((!firstRead || value == null) && nowMs() < deadline) {
+                    value = read()
+                    samplePending = value != null
+                    if (value != null) lastValue = value
+                }
+                firstRead = false
+                value
+            },
+            ready = { it != null && ready(it) },
+            same = { a, b -> a != null && b != null && same(a, b) },
+            changed = { it != null && changed(it) },
+            expect = condition?.let { expected -> { current: T? ->
+                checked = if (samplePending) current?.let(expected) ?: ConditionCheck.Pending else ConditionCheck.Pending
+                samplePending = false
+                checked != ConditionCheck.Pending
+            } }, fixedFallback = true)
+        // A missing sample cannot prove a condition or stability. Retain the last actual
+        // observation only for the result, never as a replacement sample in the waiter.
+        return Poll(lastValue, result.waitMs, result.waitedFor,
+            (checked as? ConditionCheck.Ambiguous)?.candidates.orEmpty())
     }
 }
