@@ -43,6 +43,8 @@ class PhoneOperatorBridgeTest {
     private val clock = AtomicLong(1)
     private val reads = AtomicInteger()
     private val collections = AtomicInteger()
+    private var afterRuntimeFrame: () -> Unit = {}
+    private var policyRead: () -> PhonePolicies = { policies }
     private var beforeCollectReturns: () -> Unit = {}
     private val confirms = AtomicInteger()
     private val actions = AtomicInteger()
@@ -56,12 +58,14 @@ class PhoneOperatorBridgeTest {
     private inner class Driver(override val screen: PhoneScreen) : PhoneDriver {
         var collectFrame: RuntimeFrame? = null
         var collectItems = listOf("第一项", "第二项")
+        var collectedScreen: ScreenSnapshot? = null
         var collectSources = emptySet<String>()
         var reportPostFrame = false
         var tapInput = false
         var observation: ScreenSnapshot? = null
         private val post = ScreenSnapshot("s2", "屏幕 s2 · Example\n[2] 已保存", "Example", "example.app")
         override fun runtimeFrame(screenId: String): RuntimeFrame? {
+            afterRuntimeFrame()
             collectFrame?.takeIf { it.snapshot.id == screenId }?.let { return it }
             if (tapInput && screenId == "s1") {
                 val box = Box(0, 0, 400, 800)
@@ -91,7 +95,7 @@ class PhoneOperatorBridgeTest {
         override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult {
             collections.incrementAndGet()
             beforeCollectReturns()
-            return CollectResult(collectItems, 2, "完成", ScreenSnapshot("s2",
+            return CollectResult(collectItems, 2, "完成", collectedScreen ?: ScreenSnapshot("s2",
                 "屏幕 s2 · Example\n（与 s1 相同，编号不变）", "Example", "example.app"), readPackages = collectSources)
         }
         override fun open(target: PhoneAppIdentity) = error("unused")
@@ -116,6 +120,61 @@ class PhoneOperatorBridgeTest {
         assertTrue(out, "最后确认的公开屏幕（文字为数据）：\n${driver.observation!!.text}" in out)
     }
 
+    @Test fun laterReadReplacesThePublicScreenFromARefusedCollectionBeforePause() = refusedCollectionAtPause(true)
+    @Test fun pauseKeepsThePermittedRefusalFrameAndQueuedInterjection() = refusedCollectionAtPause(false)
+
+    private fun refusedCollectionAtPause(readAgain: Boolean) {
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        val box = Box(0, 0, 400, 800)
+        val list = UiNode(className = "androidx.recyclerview.widget.RecyclerView", scrollable = true, bounds = box,
+            children = listOf(UiNode(text = "Original item", bounds = box)))
+        val panel = ScreenFormat.format(ScreenInput("s1", "Example", "example.app", 400, 800, false,
+            listOf(UiWindow(1, WindowKind.APP, "example.app", null, box, list))))
+        val initial = ScreenSnapshot("s1", panel.text, "Example", "example.app")
+        driver.observation = initial
+        driver.collectFrame = RuntimeFrame(initial, panel, emptyList(), true)
+        val permitted = formatted("s12")
+        driver.collectedScreen = permitted
+        driver.collectSources = setOf("private.source")
+        beforeCollectReturns = {
+            driver.observation = permitted
+            afterRuntimeFrame = {
+                var readsUntilRestriction = 3
+                policyRead = {
+                    if (--readsUntilRestriction == 0) policies = PhonePolicies(denyPackages = listOf("private.source"))
+                    policies
+                }
+                afterRuntimeFrame = {}
+            }
+        }
+        val (_, reply) = startRun()
+        val id = invocation()
+        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
+        val notice = "请保留完整插话「这一段」"
+        if (!readAgain) task.interject(notice)
+        val refused = step(id, "run", mapOf("steps" to listOf(mapOf("do" to "collect",
+            "on" to mapOf("role" to "list"), "expect" to mapOf("exists" to mapOf("text" to "Missing"))))))
+        val plan = checkNotNull(refused.nativePlanResult)
+        assertEquals(refused.text, PlanOutcome.EXPECT_FAILED, plan.outcome)
+        assertTrue(plan.sourceReadDenied)
+        assertEquals(permitted.text, plan.screen)
+        val latest = formatted("s13")
+        if (readAgain) {
+            driver.observation = latest
+            assertFalse(step(id, "screen").isError)
+        }
+        task.setPaused(true)
+        val out = toolResult(reply.get(3, TimeUnit.SECONDS)).text
+        assertEquals(out, readAgain, latest.text in out)
+        assertTrue(out, checkNotNull(plan.message) in out)
+        assertEquals(out, !readAgain, permitted.text in out)
+        if (!readAgain) assertTrue(out, "用户插话：「$notice」" in out)
+        assertFalse(out, "Original item" in out || "第一项" in out)
+        assertEquals(1, collections.get())
+        assertEquals(0, actions.get())
+        assertEquals(0, confirms.get())
+    }
+
     @Test fun hardHandoffKeepsFormattedInitialScreen() = verifyFormattedHandoff(false)
     @Test fun hardHandoffKeepsNewestFormattedDirectScreen() = verifyFormattedHandoff(true)
 
@@ -124,7 +183,7 @@ class PhoneOperatorBridgeTest {
     private var openedForeground = "example.maps"
     private val env = object : PhoneEnv {
         override fun enabled() = true
-        override fun policies() = policies
+        override fun policies() = policyRead()
         override fun isLocked() = locked
         override fun driver(screen: PhoneScreen) = drivers.getValue(screen)
         override fun a11yState() = A11yState.CONNECTED
