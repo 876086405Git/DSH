@@ -371,8 +371,13 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                                     task.isPaused -> paused()
                                     else -> null
                                 }
-                                if (failure == null && !result.isError) {
-                                    slot.history = continuation(task, owner, goal, resumed, (value as Map<*, *>)["continuationSteps"])
+                                if (failure == null) {
+                                    if (!result.isError) {
+                                        slot.history = continuation(task, owner, goal, resumed, (value as Map<*, *>)["continuationSteps"])
+                                    } else if (!restricted && initial.nativeInterjections.isEmpty() && !busy && receipts.isEmpty()) {
+                                        // Startup failed before any child step. Retain only the previously confirmed actions.
+                                        slot.history = resumed
+                                    }
                                 }
                                 terminal = { if (failure == null) result else handoff(failure) }
                             }

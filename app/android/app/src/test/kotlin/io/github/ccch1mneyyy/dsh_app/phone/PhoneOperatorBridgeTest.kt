@@ -375,6 +375,44 @@ class PhoneOperatorBridgeTest {
         } finally { bridge.detach(client) }
     }
 
+    @Test fun aStartupErrorPreservesExistingHistoryOnlyBeforeAnyStepOrInterjection() {
+        val saved = mapOf("text" to "handoff", "isError" to false, "continuationSteps" to listOf("read"))
+        val error = mapOf("text" to "startup error", "isError" to true, "continuationSteps" to listOf("tap"))
+        var result = saved
+        var dispatchRead = false
+        var previous: Any? = null
+        val client = object : PhoneOperatorBridge.Client {
+            override fun start(arguments: Map<String, Any?>, complete: (Any?) -> Unit) {
+                previous = arguments["previousCompletedSteps"]
+                if (dispatchRead) {
+                    bridge.step(this, arguments["invocation"] as String, "screen", emptyMap()) { screen ->
+                        assertFalse(screen.text, screen.isError)
+                        complete(result)
+                    }
+                } else complete(result)
+            }
+            override fun cancel(invocation: String) {}
+        }
+        fun invoke(response: Map<String, Any>, read: Boolean = false): Any? {
+            result = response
+            dispatchRead = read
+            val reply = toolResult(admit().run())
+            assertEquals(response["text"], reply.text)
+            assertEquals(response["isError"], reply.isError)
+            return previous
+        }
+        bridge.attach(client)
+        try {
+            assertNull(invoke(saved, read = true))
+            assertEquals(listOf("read"), invoke(error))
+            assertEquals(listOf("read"), invoke(error, read = true))
+            assertNull(invoke(saved, read = true))
+            sessions.all().single { it.sessionId == caller.sessionId }.tasks.interject("pause here")
+            assertEquals(listOf("read"), invoke(error))
+            assertNull(invoke(saved, read = true))
+        } finally { bridge.detach(client) }
+    }
+
     @Test fun aRetryableInitialReadPreservesOnlyEligibleContinuationHistory() {
         var received: Map<String, Any?>? = null
         var actions = listOf("open")
