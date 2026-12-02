@@ -619,6 +619,7 @@ class PhoneCore(
         var latestProgress: RuntimeProgress? = null
         val collectedSources = mutableSetOf<String>()
         val inputSources = mutableSetOf<String>()
+        var candidateReadSources: Set<String>? = null
         var finalSourceRefusal: SafetyGate.Verdict.Refuse? = null
         var opened = false
         var allOpensConfirmed = true
@@ -706,7 +707,8 @@ class PhoneCore(
                     PlanOutcome.STOPPED, message = "当前驱动未提供可定位的页面观察，请使用单步工具或交回用户。") // l10n:keep
             }
 
-            private fun guarded(wait: RuntimeWait, refused: AtomicReference<RuntimeStop?>): RuntimeWait = wait.copy(
+            private fun guarded(wait: RuntimeWait, refused: AtomicReference<RuntimeStop?>,
+                                candidateSources: AtomicReference<Set<String>?>): RuntimeWait = wait.copy(
                 remainingMs = { if (interrupted() == null) wait.remainingMs() else 0L },
                 stopOnSensitive = call.name == PhoneToolCatalog.RUN,
                 // Initial reads and earlier steps are private; only this call's final screen is returned.
@@ -719,7 +721,12 @@ class PhoneCore(
                             ?.let { RuntimeStop(PlanOutcome.DENIED, it.message) }
                     }
                     if (blocked != null) { refused.compareAndSet(null, blocked); ConditionCheck.Met }
-                    else condition(current)
+                    else condition(current).also { checked ->
+                        if (checked is ConditionCheck.Ambiguous) candidateSources.set(buildSet {
+                            addAll(snap.readPackages)
+                            snap.packageName?.let(::add)
+                        })
+                    }
                 } },
                 onBeforeDispatch = wait.onBeforeDispatch?.let { accept -> { frame: RuntimeFrame? ->
                     val policy = env.policies()
@@ -728,17 +735,21 @@ class PhoneCore(
             )
 
             override fun await(frame: RuntimeFrame, wait: RuntimeWait): RuntimeDispatch {
+                candidateReadSources = null
                 val driver = when (val d = driverFor(plan.screen, owner)) {
                     is Either.Left -> return RuntimeDispatch(PlanOutcome.STOPPED, frame, d.value)
                     is Either.Right -> d.value
                 }
                 val refused = AtomicReference<RuntimeStop?>(null)
-                val result = driver.awaitRuntime(guarded(wait, refused)) ?: return RuntimeDispatch(
+                val candidateSources = AtomicReference<Set<String>?>(null)
+                val result = driver.awaitRuntime(guarded(wait, refused, candidateSources)) ?: return RuntimeDispatch(
                     PlanOutcome.STOPPED, frame, "当前驱动不支持条件等待，请交回模型核对。") // l10n:keep
+                candidateReadSources = candidateSources.get().takeIf { result.candidates.isNotEmpty() }
                 val shown = result.frame?.snapshot?.let { returnedScreen(driver, it, owner) }
                 val policy = env.policies()
                 val actual = finalFrame(shown, policy)
                 readRefusal(shown, policy)?.let {
+                    candidateReadSources = null
                     return result.copy(outcome = PlanOutcome.DENIED, frame = null, message = it.message,
                         output = null, candidates = emptyList())
                 }
@@ -750,10 +761,12 @@ class PhoneCore(
             }
 
             override fun dispatch(action: PlanAction, frame: RuntimeFrame?, target: ScreenElement?, wait: RuntimeWait): RuntimeDispatch {
+                candidateReadSources = null
                 val refused = AtomicReference<RuntimeStop?>(null)
+                val candidateSources = AtomicReference<Set<String>?>(null)
                 // Numbered actions bind an owned screen. A key has no such reference requirement.
                 val request = if (legacy) wait.copy(fullResultScreen = call.name == PhoneToolCatalog.KEY)
-                    else guarded(wait, refused)
+                    else guarded(wait, refused, candidateSources)
                 val driver = env.driver(plan.screen, owner)
                 fun invoke(): Out {
                     if (legacy) return if (call.name == PhoneToolCatalog.KEY) key(call.args, owner) else act(call.name, call.args, scope, owner)
@@ -827,6 +840,10 @@ class PhoneCore(
                 rememberStep(action, out)
                 val stop = interrupted() ?: observed.stop ?: refused.get()
                 val sensitiveResult = sensitive(actual) || out.screen?.secure == true || stop?.outcome == PlanOutcome.SENSITIVE
+                val candidates = if (readRefused == null && !sensitiveResult) observed.candidates else emptyList()
+                // A failed publication can replace the displayed frame after this private
+                // condition has already produced candidates. Keep only their original sources.
+                candidateReadSources = candidateSources.get().takeIf { candidates.isNotEmpty() }
                 return RuntimeDispatch(stop?.outcome ?: when {
                     readRefused != null -> PlanOutcome.DENIED
                     observed.candidates.isNotEmpty() -> PlanOutcome.AMBIGUOUS
@@ -834,18 +851,20 @@ class PhoneCore(
                     else -> runtimeOutcome(out)
                 }, actual, stop?.message ?: readRefused?.message ?: out.text, observed.waitMs, observed.waitedFor,
                     if (action is PlanAction.Collect && readRefused == null && !sensitiveResult && !out.error) out.text else null,
-                    if (readRefused == null && !sensitiveResult) observed.candidates else emptyList(),
+                    candidates,
                     observed.waitEventCount, observed.treeNodeVisits,
                     targetSensitive = out.targetSensitive, inputLabel = out.inputLabel.takeIf { readRefused == null && inputReadable && !sensitiveResult })
             }
         }
         val result = PhoneInterpreter(host, { state -> latestProgress = state; progress?.invoke(state) }).run(plan, ::remaining, legacy).let { raw ->
             val policy = env.policies()
-            val inputReadable = latestShown?.secure != true && readRefusal(latestShown, policy) == null &&
-                safety.checkReadSources(policy, inputSources) == null
+            val screenReadable = latestShown?.secure != true && readRefusal(latestShown, policy) == null
+            val candidatesReadable = candidateReadSources?.let { safety.checkReadSources(policy, it) == null } ?: screenReadable
+            val inputReadable = screenReadable && safety.checkReadSources(policy, inputSources) == null
             finalFrame(null, policy)
             finalSourceRefusal = safety.checkReadSources(policy, collectedSources)
-            val readable = if (inputReadable) raw else raw.copy(steps = raw.steps.map { it.copy(inputLabel = null) })
+            val readable = raw.copy(candidates = if (candidatesReadable) raw.candidates else emptyList(),
+                steps = if (inputReadable) raw.steps else raw.steps.map { it.copy(inputLabel = null) })
             val it = if (finalSourceRefusal == null) readable else readable.copy(
                 outcome = if (raw.outcome == PlanOutcome.DONE) PlanOutcome.DENIED else raw.outcome,
                 message = finalSourceRefusal!!.message,
@@ -866,7 +885,7 @@ class PhoneCore(
         }
         if (call.name != PhoneToolCatalog.RUN) {
             if (!current(owner)) return stoppedOut(call.name)
-            lastOut?.let { if (runtimeOutcome(it) == result.outcome) return it.copy(planResult = result) }
+            lastOut?.let { if (runtimeOutcome(it) == result.outcome) return it.copy(screen = it.screen?.let { shown -> latestShown ?: shown }, planResult = result) }
             val reason = result.message?.takeIf { it.isNotEmpty() } ?: when (result.outcome) {
                 PlanOutcome.NOT_FOUND -> "没有找到匹配的目标，请核对当前屏幕。" // l10n:keep
                 PlanOutcome.AMBIGUOUS -> "多个目标匹配，请补充选择器：" + result.candidates.joinToString("；") { "${it.id} ${it.role} ${it.text}" } // l10n:keep

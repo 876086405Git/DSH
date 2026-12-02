@@ -838,8 +838,10 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                 // l10n:keep agent screen result
                 return ActionResult(false, "打开「$name」失败：${e.message ?: e.javaClass.simpleName}")
             }
+            val frontWaitStarted = clock.nowMs()
             val frontCapture = waitCapture(before, null, gen, 800, 400,
                 timeoutMs = 6_000, expect = { it.packageName == packageName }, runtimeCondition = false)
+            val frontWaitMs = (clock.nowMs() - frontWaitStarted).coerceAtLeast(0)
             val front = frontCapture.packageName
             val snap = if (!availability().ok) {
                 frontCapture.recycle()
@@ -854,7 +856,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             // l10n:keep agent screen result
             return if (front == packageName) ActionResult(true, "已打开「$name」。", snap)
             // l10n:keep agent screen result
-            else ActionResult(false, "已请求打开「$name」，但 6 秒内它没有到前台（现在是「${label(front) ?: front ?: "未知"}」）。", snap)
+            else ActionResult(false, "已请求打开「$name」，但等待 $frontWaitMs 毫秒后它仍没有到前台（现在是「${label(front) ?: front ?: "未知"}」）。", snap)
         }
     }
 
