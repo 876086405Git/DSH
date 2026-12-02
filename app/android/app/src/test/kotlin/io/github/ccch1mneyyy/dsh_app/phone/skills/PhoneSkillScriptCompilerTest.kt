@@ -151,16 +151,13 @@ class PhoneSkillScriptCompilerTest {
         assertEquals("replacement", (plan.steps.single().expect as PlanCondition.TextEquals).text)
     }
 
-    @Test fun partialInputIsRemovedFromAllLiteralAttributesIncludingContainers() {
+    @Test fun removingPrivateAttributesCannotLeaveAnAllRoleActionTarget() {
         val value = "private-query-417"
         val target = PlanSelector.Literal(text = "Results for $value", desc = "Description $value",
             viewId = "example:id/$value", role = "input",
             within = PlanSelector.Literal(text = "Container $value", viewId = "example:id/container_$value", role = "list"))
-        val script = ready(one(mapOf("do" to "type", "text" to value), target, PlanCondition.Exists(target), "Query"))
-        val on = script.steps.single()["on"] as Map<*, *>
-        assertEquals(mapOf("role" to "input", "in" to mapOf("role" to "list")), on)
-        assertEquals(mapOf("exists" to on), script.steps.single()["expect"])
-        assertFalse(Json.write(script.toMap()).contains(value))
+        assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.EMPTY_SELECTOR),
+            compile(one(mapOf("do" to "type", "text" to value), target, PlanCondition.Exists(target), "Query")))
     }
 
     @Test fun exactViewIdAndTextBecomeParameterReferencesUnderTheLiteralRule() {
@@ -276,15 +273,25 @@ class PhoneSkillScriptCompilerTest {
     @Test fun inputMatchingStructureDoesNotRewriteOperationRoleOrApp() {
         for (value in listOf("type", "tap", "input", "a")) {
             val target = input.copy(viewId = "com.example.shop:id/query")
+            if (value == "a") {
+                assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.EMPTY_SELECTOR),
+                    compile(one(mapOf("do" to "type", "text" to value), target, PlanCondition.App("com.example.shop"), "Query")))
+                continue
+            }
             val script = ready(one(mapOf("do" to "type", "text" to value), target, PlanCondition.App("com.example.shop"), "Query"))
             val step = script.steps.single()
             assertEquals("type", step["do"])
             val on = step["on"] as Map<*, *>
             assertEquals("input", on["role"])
             assertEquals(mapOf("app" to "com.example.shop"), step["expect"])
-            if (value == "a") assertFalse(on.containsKey("view_id"))
-            else assertEquals("com.example.shop:id/query", on["view_id"])
+            assertEquals("com.example.shop:id/query", on["view_id"])
         }
+        val target = input.copy(viewId = "com.shop:id/query")
+        val step = ready(one(mapOf("do" to "type", "text" to "a"), target,
+            PlanCondition.App("com.example.shop"), "Query")).steps.single()
+        assertEquals("type", step["do"])
+        assertEquals(mapOf("view_id" to "com.shop:id/query", "role" to "input"), step["on"])
+        assertEquals(mapOf("app" to "com.example.shop"), step["expect"])
     }
 
     @Test fun normalizedEchoCannotBePersistedOrPretendToEqualTheOriginalInput() {

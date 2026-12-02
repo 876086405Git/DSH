@@ -1,6 +1,5 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skills
 
-import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
@@ -68,11 +67,8 @@ class PhoneSkillPreparedSelectorTest {
             button("Result $value", 300, 33))
         val original = target(screen, 33)
         assertEquals(1, original.resolved.index)
-        val compiled = compiledTap(original.resolved)
-        assertNull(compiled.index)
-        val replay = PhoneSelector.resolve(compiled, screen)
-        assertTrue("A reduced selector must be ambiguous, not select ${(replay as? SelectorResolution.Found)?.element?.ref}",
-            replay is SelectorResolution.Ambiguous && !replay.scope)
+        assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.EMPTY_SELECTOR),
+            compile(original.resolved))
     }
 
     @Test fun removingAPrivateScopeClearsItsIndexAndTheDependentOuterIndex() {
@@ -117,20 +113,15 @@ class PhoneSkillPreparedSelectorTest {
         assertTrue(replay is SelectorResolution.Ambiguous && !replay.scope)
     }
 
-    @Test fun allLiteralAttributesAreRemovedInLocatorsAndNestedObservedConditions() {
+    @Test fun removingAllLiteralActionAttributesCannotLeaveARoleOnlyScopeTree() {
         val contaminated = PlanSelector.Literal(text = "Result $value", desc = "Description $value",
             viewId = "example:id/$value", role = "button", index = 1,
             within = PlanSelector.Literal(text = "Group $value", desc = "Scope $value",
                 viewId = "example:id/scope_$value", role = "list", index = 1))
         val expect = PlanCondition.AllOf(listOf(PlanCondition.Exists(contaminated), PlanCondition.AnyOf(listOf(
             PlanCondition.Gone(contaminated), PlanCondition.TextEquals(contaminated, "Done")))))
-        val script = ready(contaminated, expect)
-        assertFalse(Json.write(script.toMap()).contains(value))
-        val step = script.bind(mapOf(script.parameters.single().name to "replacement")).steps.last()
-        val cleaned = PlanSelector.Literal(role = "button", within = PlanSelector.Literal(role = "list"))
-        assertEquals(cleaned, (step.action as PlanAction.Tap).on)
-        assertEquals(PlanCondition.AllOf(listOf(PlanCondition.Exists(cleaned), PlanCondition.AnyOf(listOf(
-            PlanCondition.Gone(cleaned), PlanCondition.TextEquals(cleaned, "Done"))))), step.expect)
+        assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.EMPTY_SELECTOR),
+            compile(contaminated, expect))
     }
 
     @Test fun anEmptySelectorOrScopeRejectsWithoutDroppingTheScope() {

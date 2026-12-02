@@ -307,7 +307,7 @@ internal object PhoneSkillScriptCompiler {
             }
             return literal
         }
-        fun selector(raw: Any?): Map<String, Any?> {
+        fun selector(raw: Any?, actionTarget: Boolean = false): Map<String, Any?> {
             fun project(raw: Any?): Pair<Map<String, Any?>, Boolean> {
                 val fields = linkedMapOf<String, Any?>()
                 var reduced = false
@@ -330,7 +330,9 @@ internal object PhoneSkillScriptCompiler {
                 if (reduced) fields.remove("index")
                 return fields to reduced
             }
-            return project(raw).first
+            val (fields, reduced) = project(raw)
+            if (actionTarget && reduced && !hasLocatorAttribute(fields)) reject(Reason.EMPTY_SELECTOR)
+            return fields
         }
         fun condition(raw: Any?): Map<String, Any?> = objectMap(raw).mapValues { (key, value) -> when (key) {
             "exists", "gone" -> selector(value)
@@ -342,7 +344,7 @@ internal object PhoneSkillScriptCompiler {
         val steps = (document["steps"] as List<*>).map { raw ->
             val step = objectMap(raw)
             step.mapValues { (key, value) -> when (key) {
-                "on" -> selector(value)
+                "on" -> selector(value, actionTarget = step["do"] == "tap" || step["do"] == "type")
                 "until", "expect" -> condition(value)
                 else -> value
             } }
@@ -367,6 +369,10 @@ internal object PhoneSkillScriptCompiler {
 
     @Suppress("UNCHECKED_CAST")
     private fun objectMap(value: Any?) = value as? Map<String, Any?> ?: reject(Reason.INVALID_INPUT)
+    private fun hasLocatorAttribute(fields: Map<String, Any?>): Boolean =
+        listOf("text", "desc", "view_id").any(fields::containsKey) ||
+            fields["in"]?.let { hasLocatorAttribute(objectMap(it)) } == true
+
     private fun rename(value: Map<String, Any?>, names: Map<String, String>): Map<String, Any?> {
         fun visit(item: Any?): Any? = when (item) {
             is Map<*, *> -> if (item.keys == setOf("parameter")) parameter(names.getValue(item["parameter"] as String))
@@ -527,7 +533,7 @@ internal object PhoneSkillScriptCompiler {
                 else -> reject(Reason.AMBIGUOUS_PARAMETER)
             }
         }
-        fun selector(value: PlanSelector): Map<String, Any?> {
+        fun selector(value: PlanSelector, actionTarget: Boolean = false): Map<String, Any?> {
             fun project(value: PlanSelector): Pair<Map<String, Any?>, Boolean> {
                 val literal = value as? PlanSelector.Literal ?: reject(Reason.MISSING_RESOLUTION)
                 val fields = linkedMapOf<String, Any?>()
@@ -551,7 +557,9 @@ internal object PhoneSkillScriptCompiler {
                 if (!reduced) literal.index?.let { fields["index"] = it }
                 return fields to reduced
             }
-            return project(value).first
+            val (fields, reduced) = project(value)
+            if (actionTarget && reduced && !hasLocatorAttribute(fields)) reject(Reason.EMPTY_SELECTOR)
+            return fields
         }
         fun condition(value: PlanCondition): Map<String, Any?> = when (value) {
             is PlanCondition.Exists -> mapOf("exists" to selector(value.selector))
@@ -580,12 +588,12 @@ internal object PhoneSkillScriptCompiler {
                     is OpenTarget.Url -> step["url"] = input(index, "url")
                 }
                 is PlanAction.Tap -> {
-                    step["on"] = selector(on(row, action.on)!!)
+                    step["on"] = selector(on(row, action.on)!!, actionTarget = true)
                     if (action.long) step["long"] = true
                 }
                 is PlanAction.Type -> {
                     step["text"] = input(index, "text")
-                    on(row, action.on)?.let { step["on"] = selector(it) }
+                    on(row, action.on)?.let { step["on"] = selector(it, actionTarget = true) }
                     if (action.submit) step["submit"] = true
                 }
                 is PlanAction.Scroll -> {
