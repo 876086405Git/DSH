@@ -59,7 +59,8 @@ internal class PhoneBenchmarkFixture(
     val worker = SerialWorker("phone-benchmark", { clock.now }, { it.await(); true })
     val env = object : PhoneEnv {
         override fun enabled() = true
-        override fun policies() = PhonePolicies()
+        // Keep the fixed single-action scripts as the historical control without automatic dismissal.
+        override fun policies() = PhonePolicies(autoDismissEnabled = false)
         override fun isLocked() = false
         override fun nowMs() = clock.now
         override fun gate() = gate

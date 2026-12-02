@@ -27108,6 +27108,18 @@ abstract class L10n {
   /// **'文字识别'**
   String get phoneLocalOcrTitle;
 
+  /// No description provided for @phoneAutoDismissTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动点掉弹窗'**
+  String get phoneAutoDismissTitle;
+
+  /// No description provided for @phoneAutoDismissSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'等页面时遇到「跳过」「以后再说」「我知道了」这类按钮，直接点掉，不用再问模型。'**
+  String get phoneAutoDismissSummary;
+
   /// No description provided for @phoneLocalOcrUnknown.
   ///
   /// In zh, this message translates to:

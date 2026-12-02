@@ -159,7 +159,7 @@ class PhoneController extends Notifier<PhoneState> {
     if (policies == null) {
       final current = state.policies;
       if (current != null) {
-        state = state.copyWith(policies: current.withLocalOcrEnabled(null));
+        state = state.copyWith(policies: current.withLocalOcrEnabled(null).withAutoDismissEnabled(null));
       }
       return;
     }
@@ -349,7 +349,7 @@ class PhoneController extends Notifier<PhoneState> {
   }
 
   // The old setter writes these fields. Preserve newer read-only settings,
-  // unlocks and OCR state rather than restoring the pre-await object.
+  // unlocks, OCR and dismissal state rather than restoring the pre-await object.
   PhonePolicies? _acceptedPolicyWrite(PhonePolicies written) {
     final current = state.policies;
     if (current == null) return null;
@@ -364,6 +364,7 @@ class PhoneController extends Notifier<PhoneState> {
       defaultConfirm: current.defaultConfirm,
       unlocks: current.unlocks,
       localOcrEnabled: current.localOcrEnabled,
+      autoDismissEnabled: current.autoDismissEnabled,
     );
   }
 
@@ -376,6 +377,19 @@ class PhoneController extends Notifier<PhoneState> {
     final current = state.policies;
     if (current != null) {
       state = state.copyWith(policies: current.withLocalOcrEnabled(readback?.localOcrEnabled));
+    }
+    return ok;
+  }
+
+  Future<bool> setAutoDismissEnabled(bool enabled) async {
+    if (state.policies?.autoDismissEnabled == null) return false;
+    final ok = await _channel.setAutoDismissEnabled(enabled);
+    if (!ref.mounted) return ok;
+    final readback = await _channel.getPolicies();
+    if (!ref.mounted) return ok;
+    final current = state.policies;
+    if (current != null) {
+      state = state.copyWith(policies: current.withAutoDismissEnabled(readback?.autoDismissEnabled));
     }
     return ok;
   }

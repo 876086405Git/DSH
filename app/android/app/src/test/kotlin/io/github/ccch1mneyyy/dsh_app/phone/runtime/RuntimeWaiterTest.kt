@@ -299,6 +299,98 @@ class RuntimeWaiterTest {
         assertTrue(result.waitMs >= 100)
     }
 
+    @Test fun aLocalCandidateYieldsOnItsEventWithoutClaimingThePendingCondition() {
+        val clock = Clock(listOf(Event(20, "跳过")))
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 3_000,
+            cancelled = { false }, read = clock::read, ready = { true }, same = { a, b -> a == b },
+            changed = { it != "old" }, expect = { it == "done" }, yieldForLocalAction = { it == "跳过" })
+        assertEquals("跳过", result.value)
+        assertEquals(20L, result.waitMs)
+        assertEquals(2, clock.reads)
+        assertEquals(WaitedFor.NONE, result.waitedFor)
+        assertTrue(result.yieldedForLocalAction)
+    }
+
+    @Test fun anExistingCandidateDoesNotNeedAStabilityRead() {
+        val clock = Clock(emptyList(), "跳过")
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 3_000,
+            cancelled = { false }, read = clock::read, ready = { true }, same = { a, b -> a == b },
+            changed = { true }, yieldForLocalAction = { it == "跳过" })
+        assertEquals(0L, result.waitMs)
+        assertEquals(1, clock.reads)
+        assertEquals(WaitedFor.NONE, result.waitedFor)
+        assertTrue(result.yieldedForLocalAction)
+    }
+
+    @Test fun aReadableDismissalCanYieldEvenWhenThePageIsTooSparseForStability() {
+        val clock = Clock(emptyList(), "跳过")
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 3_000,
+            cancelled = { false }, read = { clock.now = 1_500; clock.read() }, ready = { false },
+            same = { a, b -> a == b }, changed = { true }, yieldForLocalAction = { it == "跳过" })
+        assertEquals(1_500L, result.waitMs)
+        assertEquals(1, clock.reads)
+        assertEquals(WaitedFor.NONE, result.waitedFor)
+        assertTrue(result.yieldedForLocalAction)
+    }
+
+    @Test fun theActualConditionWinsBeforeLocalCandidateDetection() {
+        val clock = Clock(emptyList(), "跳过")
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 3_000,
+            cancelled = { false }, read = clock::read, ready = { true }, same = { a, b -> a == b },
+            changed = { true }, expect = { it == "跳过" },
+            yieldForLocalAction = { error("the requested condition already finished") })
+        assertEquals(0L, result.waitMs)
+        assertEquals(WaitedFor.EXPECT, result.waitedFor)
+        assertFalse(result.yieldedForLocalAction)
+        assertEquals(1, clock.reads)
+    }
+
+    @Test fun aMissedCandidatePreservesTheOriginalReadAndWaitCounts() {
+        val clock = Clock(listOf(Event(20, "new")))
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 3_000,
+            cancelled = { false }, read = clock::read, ready = { true }, same = { a, b -> a == b },
+            changed = { it != "old" }, yieldForLocalAction = { false })
+        assertEquals(120L, result.waitMs)
+        assertEquals(3, clock.reads)
+        assertEquals(WaitedFor.STABLE, result.waitedFor)
+        assertFalse(result.yieldedForLocalAction)
+    }
+
+    @Test fun aReadThatUsesTheDeadlineCannotYieldItsLocalCandidate() {
+        val clock = Clock(emptyList())
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 100,
+            cancelled = { false }, read = { clock.now = 100; clock.read() }, ready = { true },
+            same = { a, b -> a == b }, changed = { true }, expect = { false },
+            yieldForLocalAction = { error("no local action after the deadline") })
+        assertEquals(100L, result.waitMs)
+        assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        assertFalse(result.yieldedForLocalAction)
+    }
+
+    @Test fun cancellationDuringAConditionCheckPreventsLocalCandidateDetection() {
+        val clock = Clock(emptyList())
+        var cancelled = false
+        try {
+            RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 100,
+                cancelled = { cancelled }, read = clock::read, ready = { true },
+                same = { a, b -> a == b }, changed = { true }, expect = { cancelled = true; false },
+                yieldForLocalAction = { error("no local action after cancellation") })
+            throw AssertionError("expected cancellation")
+        } catch (_: InterruptedException) {
+            assertEquals(1, clock.reads)
+        }
+    }
+
+    @Test fun candidateDetectionCannotRunPastTheDeadlineAndStillYield() {
+        val clock = Clock(emptyList())
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 1_500, quietMs = 300, timeoutMs = 100,
+            cancelled = { false }, read = clock::read, ready = { true }, same = { a, b -> a == b },
+            changed = { true }, yieldForLocalAction = { clock.now = 100; true })
+        assertEquals(100L, result.waitMs)
+        assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        assertFalse(result.yieldedForLocalAction)
+    }
+
     /** The original first-event/quiet-gap policy, driven by the same event timeline. */
     private fun legacyWait(events: List<Long>): Long {
         var last = 0L

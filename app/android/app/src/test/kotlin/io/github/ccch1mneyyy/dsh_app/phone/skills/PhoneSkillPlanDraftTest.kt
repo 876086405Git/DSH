@@ -104,6 +104,47 @@ class PhoneSkillPlanDraftTest {
         assertNotNull(store.list().drafts.single().script)
     }
 
+    @Test fun successfulRunDrainsWithoutPrivateLocalActionReceipts() {
+        val epoch = start()
+        val (plan, result) = execute(List(3) { PlanAction.Tap(next) }, record = false)
+        val local = LocalActionResult("Close private_customer_4821", PlanOutcome.DONE, true,
+            PlanSelector.Literal(viewId = "example:id/private_customer_4821", role = "button"), app, cursor())
+        physical(PlanAction.Tap(local.resolved!!))
+        val native = result.copy(steps = result.steps.dropLast(1) + result.steps.last().copy(localActions = listOf(local)))
+        runs.recordPlan(owner, plan, native, 0, cursor())
+        val drained = drain(epoch)
+        assertTrue(drained.planCoverageComplete)
+        assertEquals(4, drained.trace.steps.size)
+        val record = drained.plans.single()
+        assertNull(record.rejection)
+        assertTrue(record.result.steps.all { it.localActions.isEmpty() })
+        val bound = record.script!!.bind(emptyMap())
+        assertEquals(3, bound.steps.size)
+        assertTrue(bound.steps.all { !it.optional && it.expect == PlanCondition.App(app) })
+        assertSame(local, native.steps.last().localActions.single())
+        assertEquals("example:id/private_customer_4821", native.steps.last().localActions.single().resolved!!.viewId)
+    }
+
+    @Test fun stoppedRunDrainsWithoutPrivateLocalActionReceipts() {
+        val epoch = start()
+        val (plan, result) = execute(List(3) { PlanAction.Tap(next) }, outcome = PlanOutcome.STOPPED, record = false)
+        val local = LocalActionResult("Close private_customer_4821", PlanOutcome.DONE, true,
+            PlanSelector.Literal(viewId = "example:id/private_customer_4821", role = "button"), app, cursor())
+        physical(PlanAction.Tap(local.resolved!!))
+        val native = result.copy(steps = result.steps.dropLast(1) + result.steps.last().copy(localActions = listOf(local)))
+        runs.recordPlan(owner, plan, native, 0, cursor())
+        val drained = drain(epoch, "user-stop")
+        assertTrue(drained.planCoverageComplete)
+        assertEquals(4, drained.trace.steps.size)
+        val record = drained.plans.single()
+        assertEquals(PhoneSkillScriptCompiler.Reason.UNSUCCESSFUL_RUN, record.rejection)
+        assertNull(record.script)
+        assertTrue(record.result.steps.all { it.localActions.isEmpty() })
+        assertSame(local, native.steps.last().localActions.single())
+        assertEquals(PlanOutcome.STOPPED, native.outcome)
+        assertEquals("example:id/private_customer_4821", native.steps.last().localActions.single().resolved!!.viewId)
+    }
+
     @Test fun theExistingDraftPathStoresFreshFactsOnlyForTheObservedApplications() {
         val store = store()
         val epoch = start()

@@ -15464,6 +15464,13 @@ class L10nEn extends L10n {
   String get phoneLocalOcrTitle => 'Text recognition';
 
   @override
+  String get phoneAutoDismissTitle => 'Close pop-ups automatically';
+
+  @override
+  String get phoneAutoDismissSummary =>
+      'While waiting for a page, tap buttons like Skip, Not now or Got it right away instead of asking the model.';
+
+  @override
   String get phoneLocalOcrUnknown => 'This setting could not be read. Refresh and try again.';
 
   @override

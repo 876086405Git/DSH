@@ -157,6 +157,8 @@ class PrivilegedDisplayCore internal constructor(
         try {
             if (!BackgroundAfterVisual.validRequest(op, request.containsKey(Proto.AFTER_LOCAL_VISUAL),
                     request.get(Proto.AFTER_LOCAL_VISUAL))) throw Fault("invalidArguments")
+            if (!BackgroundLocalDismiss.validRequest(op, request.containsKey(Proto.LOCAL_DISMISS),
+                    request.get(Proto.LOCAL_DISMISS))) throw Fault("invalidArguments")
             if (!BackgroundRuntime.validRequest(op, request.containsKey(Proto.RUNTIME_WAIT),
                     request.get(Proto.RUNTIME_WAIT))) throw Fault("invalidArguments")
             if (op == Proto.OP_PROBE) {
@@ -345,7 +347,8 @@ class PrivilegedDisplayCore internal constructor(
                 response.putInt(Proto.DISPLAY_ID, displayId())
                 launchPackage(pkg, checkNotNull(launch))
                 sleepChecked(300)
-                observe(openedPackage(request, pkg), request.getBoolean(Proto.WANT_IMAGE), response, localVisual = localVisual)
+                observe(openedPackage(request, pkg), request.getBoolean(Proto.WANT_IMAGE), response,
+                    detail = request.getBoolean(Proto.DETAIL), localVisual = localVisual)
             }
             // A read never refuses over which app is on top: it reports what is there.
             Proto.OP_OBSERVE -> observe(openedPackage(request, pkg), request.getBoolean(Proto.WANT_IMAGE), response, requireTree = true, detail = request.getBoolean(Proto.DETAIL), localVisual = localVisual, coordinates = request.containsKey(Proto.BACKGROUND_COORDINATES))
@@ -984,14 +987,14 @@ class PrivilegedDisplayCore internal constructor(
                                    coordinatePost: BackgroundCoordinateObservation? = null) {
         if (!request.containsKey(Proto.AFTER_LOCAL_VISUAL)) {
             observe(openedPackage(request, pkg), false, response,
-                detail = BackgroundRuntime.supported(request.get(Proto.RUNTIME_WAIT)),
+                detail = request.getBoolean(Proto.DETAIL) || BackgroundRuntime.supported(request.get(Proto.RUNTIME_WAIT)),
                 localVisual = localVisual, coordinatePost = coordinatePost)
             return
         }
         val after = Bundle()
         try {
             observe(openedPackage(request, pkg), true, after,
-                detail = BackgroundRuntime.supported(request.get(Proto.RUNTIME_WAIT)),
+                detail = request.getBoolean(Proto.DETAIL) || BackgroundRuntime.supported(request.get(Proto.RUNTIME_WAIT)),
                 localVisual = localVisual, coordinates = true, coordinatePost = coordinatePost)
             after.putBoolean(Proto.OK, after.containsKey(Proto.COUNT) && !after.getBoolean(Proto.FRAME_NOT_READY))
         } catch (error: Exception) {
@@ -1100,8 +1103,11 @@ class PrivilegedDisplayCore internal constructor(
         }
         response.putBoolean(Proto.COORDINATE_SCOPE_KNOWN, tree?.complete == true && tree.visualWindow != null)
         val elements = tree?.elements.orEmpty()
-        if (detail) response.putAll(detailedElements(elements, tree?.complete == true))
-        else emitElements(elements, response)
+        val dismissalContext = tree?.let {
+            BackgroundLocalDismiss.contextSafe(it.complete, it.visualWindow != null, it.hasSecrets)
+        } == true
+        if (detail) response.putAll(detailedElements(elements, tree?.complete == true, dismissalContext))
+        else emitElements(elements, response, dismissalContext = dismissalContext)
         // Only expose indices that survived the actual bounded output, never merely <=120.
         if (coordinateObservation != null && coordinates && tree != null) {
             val ids = tree.eligibleNodes.mapNotNull { tree.coordinateElementIds[it] }
@@ -1116,7 +1122,7 @@ class PrivilegedDisplayCore internal constructor(
     }
 
     /** Only encodes copied tree facts; never starts another accessibility transaction. */
-    private fun detailedElements(elements: List<BgNode>, complete: Boolean): Bundle {
+    private fun detailedElements(elements: List<BgNode>, complete: Boolean, dismissalContext: Boolean = false): Bundle {
         val models = elements.mapIndexed { index, e ->
             Element(index + 1, e.role, e.label, Region.MIDDLE, indent = e.indent,
                 states = e.states, sensitive = e.flags and Proto.FLAG_SENSITIVE != 0,
@@ -1124,7 +1130,7 @@ class PrivilegedDisplayCore internal constructor(
                 inputLabel = e.inputLabel)
         }
         fun payloadFor(count: Int) = Bundle().apply {
-            emitElements(elements, this, count, detail = true)
+            emitElements(elements, this, count, detail = true, dismissalContext = dismissalContext)
             putInt(Proto.ELEMENT_OVERFLOW, elements.size - count)
             putBoolean(Proto.TREE_COMPLETE, complete)
         }
@@ -1145,7 +1151,8 @@ class PrivilegedDisplayCore internal constructor(
         return payload
     }
 
-    private fun emitElements(elements: List<BgNode>, response: Bundle, count: Int = 120, detail: Boolean = false) {
+    private fun emitElements(elements: List<BgNode>, response: Bundle, count: Int = 120, detail: Boolean = false,
+                             dismissalContext: Boolean = false) {
         val capped = elements.take(count)
         val n = capped.size
         response.putInt(Proto.COUNT, n)
@@ -1161,7 +1168,8 @@ class PrivilegedDisplayCore internal constructor(
             role[i] = e.role; label[i] = e.label; states[i] = e.states.joinToString("\u0001")
             viewIds[i] = e.viewId
             inputLabels[i] = e.inputLabel
-            flags[i] = e.flags; region[i] = e.region; indent[i] = e.indent
+            flags[i] = if (dismissalContext) e.flags else e.flags and Proto.FLAG_DISMISS_DESCRIPTION_SAFE.inv()
+            region[i] = e.region; indent[i] = e.indent
             if (bounds != null) {
                 bounds[i * 4] = e.bounds.left; bounds[i * 4 + 1] = e.bounds.top
                 bounds[i * 4 + 2] = e.bounds.right; bounds[i * 4 + 3] = e.bounds.bottom
@@ -1643,6 +1651,7 @@ class PrivilegedDisplayCore internal constructor(
         if (node.isFocused) flags = flags or Proto.FLAG_FOCUSED
         val viewId = node.viewIdResourceName
         if (SensitiveWords.confirmHit(label, viewId) != null) flags = flags or Proto.FLAG_SENSITIVE
+        if (BackgroundLocalDismiss.descriptionSafe(description)) flags = flags or Proto.FLAG_DISMISS_DESCRIPTION_SAFE
         val inputLabel = if (node.isEditable) BackgroundTree.inputLabel(description, hint,
             node.text?.toString(), node.isShowingHintText, viewId) else null
         return BgNode(role, label, states, flags, indent, rect, node.packageName?.toString(), viewId, inputLabel)
@@ -1710,7 +1719,12 @@ class PrivilegedDisplayCore internal constructor(
         val index = request.getInt(Proto.ELEMENT, -1)
         if (index < 1) throw Fault("invalidArguments")
         val e = if (target == null) {
-            readTree(displayId(), pkg).elements.getOrNull(index - 1) ?: throw Fault("elementMissing")
+            val tree = readTree(displayId(), pkg)
+            val fresh = tree.elements.getOrNull(index - 1) ?: throw Fault("elementMissing")
+            if (request.containsKey(Proto.LOCAL_DISMISS) &&
+                !BackgroundLocalDismiss.freshTargetSafe(tree.complete, fresh.flags, fresh.states,
+                    singleWindow = tree.visualWindow != null, hasSecrets = tree.hasSecrets)) throw Fault("staleSnapshot")
+            fresh
         } else {
             val fresh = readTargetSnapshot(target.run, 0)
             if (fresh.windowId != target.windowId || fresh.index != index || fresh.element.bounds != target.element.bounds)

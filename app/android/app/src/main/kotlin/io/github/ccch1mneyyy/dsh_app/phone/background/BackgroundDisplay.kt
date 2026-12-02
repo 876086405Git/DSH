@@ -119,17 +119,21 @@ class BackgroundDisplay internal constructor(
     override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch {
         fun await(): RuntimeDispatch {
             val scope = checkNotNull(runtimeWaits.current())
+            val before = scope.waitMs
             if (scope.request.condition == null) {
                 val snapshot = observeFrame(true, false, false)
-                return RuntimeDispatch(frame = runtimeFrame(snapshot.id))
+                // Reuse this wait's existing observation; cleanup alone must not start polling.
+                runtimePostRead(lastRuntimeResponse)
+                return RuntimeDispatch(frame = runtimeFrame(snapshot.id), waitMs = scope.waitMs - before,
+                    waitedFor = scope.waitedFor, yieldedForLocalAction = scope.yieldedForLocalAction)
             }
-            val before = scope.waitMs
             val response = runtimePostRead(lastRuntimeResponse)
             val snapshot = if (response == null) lastRuntime?.snapshot
                 else if (response === lastRuntimeResponse) lastRuntime?.snapshot
                 else publishRuntimeResponse(response)
             return RuntimeDispatch(frame = snapshot?.let { runtimeFrame(it.id) }, waitMs = scope.waitMs - before,
-                waitedFor = scope.waitedFor, candidates = scope.candidates)
+                waitedFor = scope.waitedFor, candidates = scope.candidates,
+                yieldedForLocalAction = scope.yieldedForLocalAction)
         }
         return if (runtimeWaits.current() == null) withRuntimeWait(wait, ::await).value else await()
     }
@@ -152,6 +156,8 @@ class BackgroundDisplay internal constructor(
     override fun open(target: PhoneAppIdentity): ActionResult = open(target) { true }
 
     override fun open(target: PhoneAppIdentity, allowed: () -> Boolean): ActionResult {
+        // The IO lane does not inherit the invocation's ThreadLocal runtime scope.
+        val detailedPostRead = runtimeWaits.current()?.request?.onLocalAction != null
         return try {
             if (allowed()) runtimeBeforeDispatch(Proto.OP_LAUNCH)?.let { return it }
             val response = resourceIo.call {
@@ -172,6 +178,7 @@ class BackgroundDisplay internal constructor(
                     putString(Proto.VIEWPORT_PRESET, viewport.preset)
                     putBoolean(Proto.LOCAL_VISUAL, true)
                     putInt(Proto.WANT_IMAGE, 0)
+                    if (detailedPostRead) putBoolean(Proto.DETAIL, true)
                 }
                 val response = if (resourceIo.peer() == null) {
                     // Optional features only: a missing field turns that feature off, never the screen.
@@ -560,6 +567,8 @@ class BackgroundDisplay internal constructor(
         val after = AfterRead(started, epoch, target, afterVisualSupported && epoch != null && localReadAllowed(target))
         val request = Bundle().apply {
             if (after.requested) putInt(Proto.AFTER_LOCAL_VISUAL, 1)
+            if (collecting.get() != true && runtimeWaits.current()?.request?.onLocalAction != null)
+                putBoolean(Proto.DETAIL, true)
             putString(Proto.OWNER, ownerToken)
             putTarget(this, target)
             putOpened(this)
@@ -567,6 +576,7 @@ class BackgroundDisplay internal constructor(
         when (action) {
             is PhoneAction.Tap -> {
                 request.putString(Proto.OP, Proto.OP_TAP)
+                if (runtimeWaits.current()?.request?.localDismissAction == true) request.putInt(Proto.LOCAL_DISMISS, 1)
                 request.putBoolean(Proto.LOCAL_VISUAL, true)
                 request.putInt(Proto.ELEMENT, action.elementId)
                 request.putBoolean(Proto.LONG, action.long)
@@ -637,6 +647,8 @@ class BackgroundDisplay internal constructor(
         val request = Bundle().apply {
             if (after.requested) putInt(Proto.AFTER_LOCAL_VISUAL, 1)
             putString(Proto.OP, Proto.OP_COORDINATE)
+            if (collecting.get() != true && runtimeWaits.current()?.request?.onLocalAction != null)
+                putBoolean(Proto.DETAIL, true)
             putString(Proto.OWNER, ownerToken)
             putTarget(this, target)
             putInt(Proto.BACKGROUND_COORDINATES, 1)
@@ -850,7 +862,8 @@ class BackgroundDisplay internal constructor(
             return@commitObservation ScreenSnapshot(id, text, appLabel, pkg, secure = false, poorTree = true, readPackages = setOf(pkg))
                 .also { rememberRuntime(it, response, emptyList()) }
         }
-        val compactRuntime = runtimeWaitSupported && actionWaits.get() != null && runtimeWaits.current()?.request?.condition == null
+        val compactRuntime = runtimeWaitSupported && actionWaits.get() != null &&
+            runtimeWaits.current()?.request?.let { it.condition == null && it.onLocalAction == null } == true
         val elements = buildElements(response, markNew).let { all ->
             if (compactRuntime) all.take(120).map { it.copy(bounds = null) } else all
         }
@@ -900,6 +913,10 @@ class BackgroundDisplay internal constructor(
 
     private fun runtimeCondition() = collecting.get() != true && runtimeWaits.current()?.request?.condition != null
 
+    private fun runtimeWaiting() = collecting.get() != true && runtimeWaits.current()?.request?.let {
+        it.condition != null || it.onLocalAction != null
+    } == true
+
     private fun requestRuntimeWait(request: Bundle) {
         // Admission can resume after the pre-read check. Without this invocation's wait
         // state the peer must retain its original delay, even if it supports the capability.
@@ -945,7 +962,7 @@ class BackgroundDisplay internal constructor(
     private fun runtimePostRead(initial: Bundle?, pixels: Boolean = false): Bundle? {
         if (collecting.get() == true) return initial
         val scope = runtimeWaits.current() ?: return initial
-        if (scope.request.condition == null && actionWaits.get() == null) return initial
+        if (scope.request.condition == null && actionWaits.get() == null && scope.request.onLocalAction == null) return initial
         fun allowed() = mayUse() && !resourceIo.previewClosed() && scope.request.remainingMs() > 0 &&
             !Thread.currentThread().isInterrupted
         val action = actionWaits.get()
@@ -961,9 +978,12 @@ class BackgroundDisplay internal constructor(
             condition = scope.request.condition?.let { condition -> { reply -> condition(frame(reply)) } },
             firstMs = action?.firstMs ?: 250L,
             same = { a, b -> BackgroundRuntime.same(privateRuntimeFrame(a), frame(b)) },
-            changed = { reply -> BackgroundRuntime.changed(action?.before, frame(reply)) })
+            changed = { reply -> BackgroundRuntime.changed(action?.before, frame(reply)) },
+            yieldForLocalAction = scope.request.onLocalAction?.let { detect -> { reply -> detect(frame(reply)) } },
+            settleWithoutCondition = action != null)
         scope.recordEvents(0) // The protocol has no accessibility-event source; samples are not events.
         scope.record(waited.waitMs, waited.waitedFor, waited.candidates)
+        if (waited.yieldedForLocalAction) scope.recordLocalActionYield()
         return waited.value
     }
 
@@ -986,7 +1006,8 @@ class BackgroundDisplay internal constructor(
         val facts = elements.mapIndexed { index, element ->
             val f = flags?.getOrNull(index) ?: 0
             BackgroundRuntime.Fact(element, f and Proto.FLAG_CLICKABLE != 0,
-                f and Proto.FLAG_LONGCLICK != 0, f and Proto.FLAG_FOCUSED != 0)
+                f and Proto.FLAG_LONGCLICK != 0, f and Proto.FLAG_FOCUSED != 0,
+                dismissDescriptionSafe = f and Proto.FLAG_DISMISS_DESCRIPTION_SAFE != 0)
         }
         val count = response.getInt(Proto.COUNT, 0)
         val complete = response.get(Proto.TREE_COMPLETE) == true && response.get(Proto.FRAME_NOT_READY) != true &&
@@ -994,7 +1015,8 @@ class BackgroundDisplay internal constructor(
             response.getStringArray(Proto.A_LABEL)?.size == count && flags?.size == count &&
             response.getIntArray(Proto.A_INDENT)?.size == count && response.getIntArray(Proto.A_BOUNDS)?.size == count * 4
         return BackgroundRuntime.frame(snapshot, facts, complete, response.getInt(Proto.ELEMENT_OVERFLOW, 0).coerceAtLeast(0),
-            response.get(Proto.PORTRAIT) as? Boolean, response.get(Proto.KEYBOARD_UP) as? Boolean)
+            response.get(Proto.PORTRAIT) as? Boolean, response.get(Proto.KEYBOARD_UP) as? Boolean,
+            singleWindow = response.get(Proto.COORDINATE_SCOPE_KNOWN) == true)
     }
 
     private fun buildElements(response: Bundle, markNew: Boolean): List<Element> {

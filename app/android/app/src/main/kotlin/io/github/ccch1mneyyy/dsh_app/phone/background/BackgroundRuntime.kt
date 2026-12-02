@@ -17,7 +17,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.runtime.WaitedFor
 
 /** Adapts the existing flat wire elements; missing description/value/window metadata stays unknown. */
 internal object BackgroundRuntime {
-    data class Fact(val element: Element, val clickable: Boolean, val longClickable: Boolean, val focused: Boolean)
+    data class Fact(val element: Element, val clickable: Boolean, val longClickable: Boolean, val focused: Boolean,
+                    val dismissDescriptionSafe: Boolean = false)
 
     fun supported(value: Any?): Boolean = value is Int && value == 1
 
@@ -54,7 +55,7 @@ internal object BackgroundRuntime {
     }
 
     fun frame(snapshot: ScreenSnapshot, facts: List<Fact>, complete: Boolean, hidden: Int,
-              portrait: Boolean?, keyboardUp: Boolean?): RuntimeFrame {
+              portrait: Boolean?, keyboardUp: Boolean?, singleWindow: Boolean = false): RuntimeFrame {
         val lists = mutableListOf<Element>()
         val elements = facts.map { fact ->
             val e = fact.element
@@ -64,27 +65,33 @@ internal object BackgroundRuntime {
             val fields = listOf(e.role, e.label, e.viewId.orEmpty(), e.bounds.toString(), e.region.name,
                 e.indent.toString(), e.states.joinToString("\u0001"), e.isPassword.toString(),
                 e.isSecretField.toString(), e.isEditable.toString(), e.isScrollable.toString(),
-                fact.clickable.toString(), fact.longClickable.toString(), fact.focused.toString())
-            val key = fields.joinToString("|") { "${it.length}:$it" }
+                fact.clickable.toString(), fact.longClickable.toString(), fact.focused.toString(), e.sensitive.toString())
+            val observationKey = fields.joinToString("|") { "${it.length}:$it" }
+            // Dismissal permission can be absent from a coordinate baseline without a page change.
+            val key = (fields + fact.dismissDescriptionSafe.toString()).joinToString("|") { "${it.length}:$it" }
             ScreenElement(e.id, 0, e.packageName, e.id - 1,
                 when { e.isEditable -> ElementKind.INPUT; e.isScrollable -> ElementKind.LIST; else -> ElementKind.ITEM },
                 e.role, e.label, e.label, e.bounds?.let { Box(it.left, it.top, it.right, it.bottom) } ?: Box(0, 0, 0, 0),
                 fact.clickable, fact.longClickable, e.isEditable, e.isPassword, e.isSecretField,
                 checkable = false, scroll = 0, horizontal = false, viewId = e.viewId, sensitiveWord = null,
-                listId = parent, parentId = null, fingerprint = key, key = key,
-                description = null, value = null, focused = e.isEditable && fact.focused)
+                listId = parent, parentId = null, fingerprint = key, key = key, observationKey = observationKey,
+                description = null, value = null, focused = e.isEditable && fact.focused,
+                nativeSensitive = e.sensitive, enabled = "不可用" !in e.states, // l10n:keep native state matcher
+                nativeDismissAllowed = singleWindow && fact.dismissDescriptionSafe)
         }
         // The wire selects one application window. Zero groups that window locally; it is not a native window id.
         val formatted = FormattedScreen(snapshot.text, elements, elements.count { it.label.isNotEmpty() },
             snapshot.poorTree, elements.map { it.key }.toSet(), hidden)
-        val keys = listOf(snapshot.packageName.orEmpty(), portrait.toString(), keyboardUp.toString()) + elements.map { it.key }
+        val keys = listOf(snapshot.packageName.orEmpty(), portrait.toString(), keyboardUp.toString()) +
+            elements.map { it.observationKey }
         return RuntimeFrame(snapshot, formatted, keys,
             complete && hidden == 0 && !snapshot.secure && snapshot.packageName != null,
             facts.any { it.element.isPassword || it.element.isSecretField })
     }
 
     data class Poll<T>(val value: T?, val waitMs: Long, val waitedFor: WaitedFor,
-                       val candidates: List<PlanCandidate> = emptyList())
+                       val candidates: List<PlanCandidate> = emptyList(),
+                       val yieldedForLocalAction: Boolean = false)
 
     /** timeout_ms bounds a condition; unconditional settling only uses the call's budget. */
     fun postReadLimit(scope: RuntimeDriverWait.Scope, defaultMs: Long): Long =
@@ -103,8 +110,21 @@ internal object BackgroundRuntime {
                  sleep: (Long) -> Unit, cancelled: () -> Boolean, read: () -> T?,
                  condition: ((T) -> ConditionCheck)? = null, firstMs: Long = 250,
                  ready: (T) -> Boolean = { true }, same: (T, T) -> Boolean = { a, b -> a == b },
-                 changed: (T) -> Boolean = { false }): Poll<T> {
+                 changed: (T) -> Boolean = { false },
+                 yieldForLocalAction: ((T) -> Boolean)? = null,
+                 settleWithoutCondition: Boolean = yieldForLocalAction == null): Poll<T> {
         val started = nowMs()
+        // Local-only cleanup inspects the already-returned postread without adding an observation or delay.
+        if (condition == null && !settleWithoutCondition) {
+            fun elapsed() = (nowMs() - started).coerceAtLeast(0)
+            fun active() { if (cancelled() || remainingMs() <= 0) throw InterruptedException() }
+            active()
+            if (initial != null && elapsed() < timeoutMs && yieldForLocalAction?.invoke(initial) == true) {
+                active()
+                if (elapsed() < timeoutMs) return Poll(initial, elapsed(), WaitedFor.NONE, yieldedForLocalAction = true)
+            }
+            return Poll(initial, elapsed(), WaitedFor.NONE)
+        }
         val deadline = started + timeoutMs
         val now = nowMs
         val clock = object : RuntimeWaitClock {
@@ -140,10 +160,13 @@ internal object BackgroundRuntime {
                 checked = if (samplePending) current?.let(expected) ?: ConditionCheck.Pending else ConditionCheck.Pending
                 samplePending = false
                 checked != ConditionCheck.Pending
-            } }, fixedFallback = true)
+            } }, fixedFallback = true,
+            yieldForLocalAction = yieldForLocalAction?.let { detect -> { current: T? ->
+                current != null && detect(current)
+            } })
         // A missing sample cannot prove a condition or stability. Retain the last actual
         // observation only for the result, never as a replacement sample in the waiter.
         return Poll(lastValue, result.waitMs, result.waitedFor,
-            (checked as? ConditionCheck.Ambiguous)?.candidates.orEmpty())
+            (checked as? ConditionCheck.Ambiguous)?.candidates.orEmpty(), result.yieldedForLocalAction)
     }
 }

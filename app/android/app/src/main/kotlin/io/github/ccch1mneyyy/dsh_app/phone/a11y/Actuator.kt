@@ -45,13 +45,13 @@ internal class Actuator(private val service: AccessibilityService, private val o
     fun close() { gestureThread.quitSafely() }
 
     /** Try one node action; use a tap gesture only when neither node nor ancestor offers one. */
-    fun click(node: AccessibilityNodeInfo, bounds: Box, screen: Box, long: Boolean, allowed: () -> Boolean): Outcome {
+    fun click(node: AccessibilityNodeInfo, bounds: Box, screen: Box, long: Boolean, allowed: (AccessibilityNodeInfo?) -> Boolean): Outcome {
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         fun able(n: AccessibilityNodeInfo) = n.isEnabled && if (long) n.isLongClickable else n.isClickable
         // A node click is our input too: confirm cards refuse accessibility clicks while it lasts.
         InjectGuard.mark(0)
         if (able(node)) {
-            if (!allowed()) return Outcome(false, null)
+            if (!allowed(node)) return Outcome(false, null)
             val ok = node.performAction(action)
             return Outcome(ok, if (ok) Via.NODE else null)
         }
@@ -62,7 +62,7 @@ internal class Actuator(private val service: AccessibilityService, private val o
         while (parent != null && depth < 4) {
             parent.getBoundsInScreen(rect)
             if (able(parent) && rect.contains(bounds.centerX, bounds.centerY)) {
-                if (!allowed()) return Outcome(false, null)
+                if (!allowed(parent)) return Outcome(false, null)
                 val ok = parent.performAction(action)
                 return Outcome(ok, if (ok) Via.ANCESTOR else null)
             }
@@ -70,7 +70,7 @@ internal class Actuator(private val service: AccessibilityService, private val o
             depth++
         }
         val point = visiblePoint(bounds, screen) ?: return Outcome(false, null)
-        val ok = tap(point.first, point.second, long, start = { send -> allowed() && send() })
+        val ok = tap(point.first, point.second, long, start = { send -> allowed(null) && send() })
         // Ordinary fallback keeps await's throw-and-clear interruption contract.
         if (Thread.interrupted()) throw InterruptedException()
         return Outcome(ok, if (ok) Via.GESTURE else null)

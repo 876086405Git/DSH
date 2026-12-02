@@ -19,10 +19,12 @@ class BackgroundCoordinateBaselineTest {
         Proto.A_REGION to intArrayOf(1), Proto.A_INDENT to intArrayOf(0),
         Proto.A_BOUNDS to intArrayOf(1, 2, 20, 30))
     private fun valid(values: Map<String, Any?>) = BackgroundCoordinateBaseline.valid(target, values::get)
-    private fun frame(label: String, complete: Boolean = true) = BackgroundRuntime.frame(
+    private fun frame(label: String, complete: Boolean = true, dismissDescriptionSafe: Boolean = false,
+                      singleWindow: Boolean = false) = BackgroundRuntime.frame(
         ScreenSnapshot("b0", "", null, target.packageName, readPackages = setOf(target.packageName)),
         listOf(BackgroundRuntime.Fact(Element(1, "按钮", label, Region.MIDDLE, packageName = target.packageName,
-            bounds = ElementBounds(1, 2, 20, 30)), true, false, false)), complete, 0, true, null)
+            bounds = ElementBounds(1, 2, 20, 30)), true, false, false,
+            dismissDescriptionSafe = dismissDescriptionSafe)), complete, 0, true, null, singleWindow)
 
     @Test fun completeVersionedBeforeFactsRequireTheOriginalTarget() {
         val values = payload()
@@ -126,5 +128,41 @@ class BackgroundCoordinateBaselineTest {
         assertNotNull(BackgroundCoordinateRequest.parse(request.keys, request::get))
         val extended = request + (Proto.COORDINATE_BEFORE to payload())
         assertNull(BackgroundCoordinateRequest.parse(extended.keys, extended::get))
+    }
+
+    @Test fun dismissalPermissionDoesNotMakeAnUnchangedCoordinatePageLookChanged() {
+        val capturedBefore = frame("Skip")
+        val after = frame("Skip", dismissDescriptionSafe = true, singleWindow = true)
+        var baseline: RuntimeFrame? = null
+        val wait = RuntimeWait({ 1000 }, condition = { current ->
+            RuntimeConditions.check(PlanCondition.Changed, current, baseline)
+        }, onBeforeDispatch = { baseline = it })
+        val fields = payload() + (Proto.A_LABEL to arrayOf("Skip"))
+        BackgroundCoordinateBaseline.accept(wait, target, { fields },
+            { values, key -> values[key] }, { capturedBefore })
+        assertSame(capturedBefore, baseline)
+        assertNull(LocalDismissCandidates.find(capturedBefore))
+        assertNotNull(LocalDismissCandidates.find(after))
+        assertNotEquals(capturedBefore.formatted.elements.single().key, after.formatted.elements.single().key)
+        assertEquals(ConditionCheck.Pending, wait.condition!!.invoke(after))
+        assertFalse(BackgroundRuntime.changed(capturedBefore, after))
+        assertTrue(BackgroundRuntime.same(capturedBefore, after))
+    }
+
+    @Test fun actualContentChangesRemainVisibleWhenDismissalPermissionBecomesKnown() {
+        val capturedBefore = frame("Skip")
+        val after = frame("Got it", dismissDescriptionSafe = true, singleWindow = true)
+        var baseline: RuntimeFrame? = null
+        val wait = RuntimeWait({ 1000 }, condition = { current ->
+            RuntimeConditions.check(PlanCondition.Changed, current, baseline)
+        }, onBeforeDispatch = { baseline = it })
+        val fields = payload() + (Proto.A_LABEL to arrayOf("Skip"))
+        BackgroundCoordinateBaseline.accept(wait, target, { fields },
+            { values, key -> values[key] }, { capturedBefore })
+        assertNull(LocalDismissCandidates.find(capturedBefore))
+        assertNotNull(LocalDismissCandidates.find(after))
+        assertEquals(ConditionCheck.Met, wait.condition!!.invoke(after))
+        assertTrue(BackgroundRuntime.changed(capturedBefore, after))
+        assertFalse(BackgroundRuntime.same(capturedBefore, after))
     }
 }

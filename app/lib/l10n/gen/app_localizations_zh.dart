@@ -14648,6 +14648,12 @@ class L10nZh extends L10n {
   String get phoneLocalOcrTitle => '文字识别';
 
   @override
+  String get phoneAutoDismissTitle => '自动点掉弹窗';
+
+  @override
+  String get phoneAutoDismissSummary => '等页面时遇到「跳过」「以后再说」「我知道了」这类按钮，直接点掉，不用再问模型。';
+
+  @override
   String get phoneLocalOcrUnknown => '暂时无法读取本机文字识别设置，请刷新后再试。';
 
   @override

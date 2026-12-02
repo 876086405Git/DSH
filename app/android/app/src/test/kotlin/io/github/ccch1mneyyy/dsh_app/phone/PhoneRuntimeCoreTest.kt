@@ -1351,7 +1351,8 @@ class PhoneRuntimeCoreTest {
             val out = f.core.call(PhoneToolCatalog.OPEN, mapOf("app" to "sample.app"))
             assertFalse(out.text, out.isError)
             assertEquals("different.foreground", out.openedPackage)
-            assertNull(out.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, out.nativePlanResult!!.outcome)
+            assertEquals("open", out.nativePlanResult!!.steps.single().action)
         }
         Fixture().use { f ->
             f.main.available = false

@@ -80,6 +80,11 @@ class PhoneTaskObservations(private val tasks: PhoneTasks) {
                 if (!taskAllowed()) throw InterruptedException()
                 accept(frame)
             } },
+            onLocalAction = wait.onLocalAction?.let { detect -> { frame: RuntimeFrame ->
+                current()
+                if (!taskAllowed()) throw InterruptedException()
+                detect(frame).also { current(); if (!taskAllowed()) throw InterruptedException() }
+            } },
         )
         override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T): RuntimeDriverResult<T> {
             current()

@@ -69,11 +69,13 @@ internal class PhoneInterpreter(
                     if (results.lastOrNull()?.let { it.step == number && !it.completed } == true) results.removeAt(results.lastIndex)
                     results += PlanStepResult(number, original.action.name, resolved,
                         if (original.action is PlanAction.Type) "text_$number" else null,
-                        resolveMs, if (original.action is PlanAction.Wait || original.action is PlanAction.Read) 0 else (elapsed - waitMs).coerceAtLeast(0),
+                        resolveMs, if ((original.action is PlanAction.Wait || original.action is PlanAction.Read) &&
+                            dispatch?.localActions.isNullOrEmpty()) 0 else (elapsed - waitMs).coerceAtLeast(0),
                         waitMs, dispatch?.waitedFor ?: WaitedFor.NONE, skipped, dispatch?.output,
                         waitEventCount = if (dispatch == null) resolveEvents else addCounts(resolveEvents, dispatch.waitEventCount),
                         treeNodeVisits = if (dispatch == null) resolveNodes else addCounts(resolveNodes, dispatch.treeNodeVisits),
-                        targetSensitive = dispatch?.targetSensitive, inputLabel = dispatch?.inputLabel)
+                        targetSensitive = dispatch?.targetSensitive, inputLabel = dispatch?.inputLabel,
+                        localActions = dispatch?.localActions.orEmpty())
                     checkpoint()
                 }
                 val step = when (val bound = item.bound) {

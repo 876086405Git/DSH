@@ -14,6 +14,8 @@ data class PhonePolicies(
     val alwaysAllowEnabled: Boolean = false,
     /** 始终允许的 App: set only from 设置 › 手机操控 › 始终允许, never from a confirmation. */
     val alwaysAllowPackages: List<String> = emptyList(),
+    /** Allows local dismissal of known ordinary prompts during a wait. */
+    val autoDismissEnabled: Boolean = true,
 ) {
     fun toMap(): Map<String, Any?> = linkedMapOf(
         "denyPackages" to denyPackages,
@@ -22,6 +24,7 @@ data class PhonePolicies(
         "unlocks" to unlocks.toMap(),
         "alwaysAllowEnabled" to alwaysAllowEnabled,
         "alwaysAllowPackages" to alwaysAllowPackages,
+        "autoDismissEnabled" to autoDismissEnabled,
     )
 
     companion object {
@@ -38,6 +41,7 @@ data class PhonePolicies(
                 unlocks = PhoneUnlocks.fromMap(map?.get("unlocks") as? Map<*, *>, base.unlocks),
                 alwaysAllowEnabled = map?.get("alwaysAllowEnabled") as? Boolean ?: base.alwaysAllowEnabled,
                 alwaysAllowPackages = list("alwaysAllowPackages", base.alwaysAllowPackages),
+                autoDismissEnabled = map?.get("autoDismissEnabled") as? Boolean ?: base.autoDismissEnabled,
             )
         }
 

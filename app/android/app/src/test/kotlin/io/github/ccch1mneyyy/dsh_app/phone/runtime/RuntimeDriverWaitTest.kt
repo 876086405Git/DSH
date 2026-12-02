@@ -7,6 +7,46 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 class RuntimeDriverWaitTest {
+    @Test fun aLocalActionYieldClearsAnEarlierReasonWithoutChangingTheBudget() {
+        val waits = RuntimeDriverWait()
+        val result = waits.within(RuntimeWait({ 1_000 }, timeoutMs = 200)) {
+            val scope = waits.current()!!
+            scope.record(20, WaitedFor.EXPECT, listOf(PlanCandidate(1, "same", "button")))
+            scope.record(5, WaitedFor.NONE)
+            scope.recordLocalActionYield()
+            assertEquals(175L, scope.limit(3_000))
+            "retained frame"
+        }
+        assertEquals(25L, result.waitMs)
+        assertEquals(WaitedFor.NONE, result.waitedFor)
+        assertTrue(result.candidates.isEmpty())
+        assertTrue(result.yieldedForLocalAction)
+        assertFalse(waits.within(RuntimeWait({ 1_000 })) { "next invocation" }.yieldedForLocalAction)
+    }
+
+    @Test fun nestedLocalActionYieldsPropagateOnBothExitPaths() {
+        for (fail in listOf(false, true)) {
+            val waits = RuntimeDriverWait()
+            val result = waits.within(RuntimeWait({ 1_000 })) {
+                val outer = waits.current()!!
+                outer.record(20, WaitedFor.STABLE)
+                val invoke = {
+                    waits.within(RuntimeWait({ 100 })) {
+                        waits.current()!!.record(7, WaitedFor.NONE)
+                        waits.current()!!.recordLocalActionYield()
+                        if (fail) throw IllegalStateException("closed")
+                    }
+                }
+                if (fail) assertThrows(IllegalStateException::class.java) { invoke() } else invoke()
+                assertSame(outer, waits.current())
+            }
+            assertEquals(27L, result.waitMs)
+            assertEquals(WaitedFor.NONE, result.waitedFor)
+            assertTrue(result.yieldedForLocalAction)
+            assertNull(waits.current())
+        }
+    }
+
     @Test fun multipleDriverWaitsAreCountedOnceAndKeepTheLastMeaningfulReason() {
         val waits = RuntimeDriverWait()
         val candidates = listOf(PlanCandidate(3, "same", "button"))

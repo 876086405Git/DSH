@@ -8,7 +8,8 @@ internal interface RuntimeWaitClock {
     fun awaitChange(since: Long, deadlineMs: Long, cancelled: () -> Boolean)
 }
 
-internal data class RuntimeWaitResult<T>(val value: T, val waitMs: Long, val waitedFor: WaitedFor)
+internal data class RuntimeWaitResult<T>(val value: T, val waitMs: Long, val waitedFor: WaitedFor,
+                                       val yieldedForLocalAction: Boolean = false)
 
 /** Reads on events and at a confirmation/deadline, never in a periodic polling loop. */
 internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
@@ -25,6 +26,7 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         expect: ((T) -> Boolean)? = null,
         unfinishedMs: Long = 0,
         fixedFallback: Boolean = false,
+        yieldForLocalAction: ((T) -> Boolean)? = null,
     ): RuntimeWaitResult<T> {
         val start = clock.nowMs()
         val settleDeadline = start + timeoutMs
@@ -35,11 +37,18 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         var value = read()
         var stableAt = clock.nowMs() + CONFIRM_MS
         var confirmed = false
-        fun result(reason: WaitedFor) = RuntimeWaitResult(value, clock.nowMs() - start, reason)
+        fun result(reason: WaitedFor, yielded: Boolean = false) =
+            RuntimeWaitResult(value, clock.nowMs() - start, reason, yielded)
         while (true) {
             if (cancelled()) throw InterruptedException()
             val now = clock.nowMs()
             if (expect != null && now <= deadline && expect(value)) return result(WaitedFor.EXPECT)
+            if (cancelled()) throw InterruptedException()
+            if (clock.nowMs() < deadline && yieldForLocalAction?.invoke(value) == true) {
+                if (cancelled()) throw InterruptedException()
+                if (clock.nowMs() >= deadline) return result(WaitedFor.TIMEOUT)
+                return result(WaitedFor.NONE, yielded = true)
+            }
             val stamp = clock.stamp()
             val legacyAt = minOf(settleDeadline,
                 if (fixedFallback || stamp.count == since) start + firstMs else stamp.atMs + quietMs)
@@ -51,7 +60,7 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
                 unfinished = true
                 deadline = now + unfinishedMs
             }
-            if (now >= deadline) return result(WaitedFor.TIMEOUT)
+            if (clock.nowMs() >= deadline) return result(WaitedFor.TIMEOUT)
             if (expect == null && usable) {
                 if (confirmed && changed(value) && now >= stableAt) return result(WaitedFor.STABLE)
                 // A click event alone does not prove a response. Keep the old wait in this case.

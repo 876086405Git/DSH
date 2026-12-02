@@ -9,15 +9,16 @@ import org.junit.Test
 class BackgroundRuntimeTest {
     private fun fact(id: Int, label: String = "item", indent: Int = 0, list: Boolean = false,
                      input: Boolean = false, focused: Boolean = false, password: Boolean = false,
-                     secret: Boolean = false, marked: Boolean = false) = BackgroundRuntime.Fact(
+                     secret: Boolean = false, marked: Boolean = false, sensitive: Boolean = false) = BackgroundRuntime.Fact(
         Element(id, if (list) "列表" else if (input) "输入框" else "按钮", label, Region.MIDDLE,
             indent = indent, isScrollable = list, isEditable = input, isPassword = password,
-            isSecretField = secret, isNew = marked), clickable = !list && !input, longClickable = false, focused = focused)
+            isSecretField = secret, isNew = marked, sensitive = sensitive), clickable = !list && !input, longClickable = false, focused = focused,
+        dismissDescriptionSafe = true)
 
     private fun frame(facts: List<BackgroundRuntime.Fact>, complete: Boolean = true, hidden: Int = 0,
-                      id: String = "b1", keyboard: Boolean? = false, secure: Boolean = false) =
+                      id: String = "b1", keyboard: Boolean? = false, secure: Boolean = false, singleWindow: Boolean = true) =
         BackgroundRuntime.frame(ScreenSnapshot(id, "screen $id", "Example", "example.app", secure = secure),
-            facts, complete, hidden, true, keyboard)
+            facts, complete, hidden, true, keyboard, singleWindow)
 
     @Test fun theSameFreshSensitiveCaptureRefusesBeforeDispatchAndPublishesARealId() {
         for (secure in listOf(false, true)) {
@@ -105,6 +106,47 @@ class BackgroundRuntimeTest {
         }
         assertFalse(frame(listOf(fact(1))).hasSecretFields)
         assertNull(frame(listOf(fact(1))).treeNodeVisits)
+    }
+
+    @Test fun theNativeSensitiveFlagCannotBeLostBehindAnOrdinaryDismissalName() {
+        val current = frame(listOf(fact(1, "我知道了", sensitive = true)))
+        assertTrue(current.formatted.elements.single().nativeSensitive)
+        assertNull(current.formatted.elements.single().sensitiveWord)
+        assertNull(LocalDismissCandidates.find(current))
+        assertNotNull(LocalDismissCandidates.find(frame(listOf(fact(1, "我知道了")))))
+    }
+
+    @Test fun onlyAPositiveNativeDescriptionCheckAllowsAutomaticDismissal() {
+        val raw = fact(1, "Skip")
+        for (description in listOf<String?>(null, "", "ordinary hint", "支付", "verification code")) {
+            val safe = BackgroundLocalDismiss.descriptionSafe(description)
+            val current = frame(listOf(raw.copy(dismissDescriptionSafe = safe)))
+            assertEquals(safe, LocalDismissCandidates.find(current) != null)
+            assertFalse(current.formatted.elements.single().nativeSensitive)
+            assertNull(current.formatted.elements.single().description)
+            assertFalse(BackgroundPolicy.needsConfirm(Proto.FLAG_CLICKABLE, "Skip", false, false))
+        }
+        // An old peer never established this fact, even when its bounded tree is complete.
+        val oldPeer = frame(listOf(BackgroundRuntime.Fact(raw.element, true, false, false)))
+        assertTrue(oldPeer.complete)
+        assertNull(LocalDismissCandidates.find(oldPeer))
+        val extraWindow = frame(listOf(raw), singleWindow = false)
+        assertTrue(extraWindow.complete) // Privacy traversal alone does not emit the other window's candidates.
+        assertNull(LocalDismissCandidates.find(extraWindow))
+    }
+
+    @Test fun aBackgroundCheckRoleIsNotPromotedToAnOrdinaryButton() {
+        val raw = fact(1, "跳过")
+        val check = raw.copy(element = raw.element.copy(role = "勾选框"))
+        assertNull(LocalDismissCandidates.find(frame(listOf(check))))
+    }
+
+    @Test fun aTransmittedDisabledStateCannotYieldAnAutomaticClick() {
+        val raw = fact(1, "Skip")
+        val disabled = frame(listOf(raw.copy(element = raw.element.copy(states = listOf("不可用")))))
+        assertFalse(disabled.formatted.elements.single().enabled)
+        assertNull(LocalDismissCandidates.find(disabled))
+        assertNotNull(LocalDismissCandidates.find(frame(listOf(raw))))
     }
 
     @Test fun absenceNeedsACompleteUntruncatedKnownApplicationRead() {
@@ -208,6 +250,69 @@ class BackgroundRuntimeTest {
                     read = { error("read after cancellation") }, condition = { ConditionCheck.Pending })
             }
             assertEquals(if (cancel) 250L else 100L, time)
+        }
+    }
+
+    @Test fun noConditionInspectsOnlyTheExistingPostreadAndNeverPolls() {
+        for (candidate in listOf(false, true)) {
+            var checks = 0
+            val result = BackgroundRuntime.poll("postread", 3_000, { 10_000 }, { 0 },
+                sleep = { error("no additional native wait") }, cancelled = { false },
+                read = { error("no additional observation") }, yieldForLocalAction = { checks++; candidate })
+            assertEquals("postread", result.value)
+            assertEquals(0L, result.waitMs)
+            assertEquals(WaitedFor.NONE, result.waitedFor)
+            assertEquals(candidate, result.yieldedForLocalAction)
+            assertEquals(1, checks)
+        }
+        val missing = BackgroundRuntime.poll<String>(null, 3_000, { 10_000 }, { 0 },
+            sleep = { error("no additional native wait") }, cancelled = { false },
+            read = { error("no observation solely for cleanup") }, yieldForLocalAction = { error("no frame") })
+        assertNull(missing.value)
+        assertFalse(missing.yieldedForLocalAction)
+    }
+
+    @Test fun aRealMetOrAmbiguousConditionWinsBeforeTheLocalAction() {
+        val candidates = listOf(PlanCandidate(1, "same", "button"))
+        for (check in listOf(ConditionCheck.Met, ConditionCheck.Ambiguous(candidates))) {
+            val result = BackgroundRuntime.poll("postread", 3_000, { 10_000 }, { 0 },
+                sleep = { error("extra wait") }, cancelled = { false }, read = { error("extra read") },
+                condition = { check }, yieldForLocalAction = { error("condition already finished") })
+            assertEquals(WaitedFor.EXPECT, result.waitedFor)
+            assertFalse(result.yieldedForLocalAction)
+            assertEquals(if (check is ConditionCheck.Ambiguous) candidates else emptyList<PlanCandidate>(), result.candidates)
+        }
+    }
+
+    @Test fun pendingConditionsCanYieldOnABoundedSampleWithoutPretendingToMatch() {
+        var time = 0L; var reads = 0
+        val sleeps = mutableListOf<Long>()
+        val result = BackgroundRuntime.poll("initial", 3_000, { 10_000 - time }, { time },
+            sleep = { sleeps += it; time += it }, cancelled = { false }, read = { reads++; "popup" },
+            condition = { ConditionCheck.Pending }, yieldForLocalAction = { it == "popup" })
+        assertEquals(250L, result.waitMs)
+        assertEquals(listOf(250L), sleeps)
+        assertEquals(1, reads)
+        assertEquals("popup", result.value)
+        assertTrue(result.yieldedForLocalAction)
+        assertEquals(WaitedFor.NONE, result.waitedFor)
+    }
+
+    @Test fun anExpiredStepBudgetCannotYieldAnExistingCandidate() {
+        val result = BackgroundRuntime.poll("popup", 0, { 10_000 }, { 0 },
+            sleep = { error("expired wait") }, cancelled = { false }, read = { error("expired read") },
+            condition = { ConditionCheck.Pending }, yieldForLocalAction = { error("expired cleanup") })
+        assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        assertFalse(result.yieldedForLocalAction)
+    }
+
+    @Test fun cancellationDuringConditionCheckingStopsBeforeLocalDetection() {
+        var cancelled = false
+        assertThrows(InterruptedException::class.java) {
+            BackgroundRuntime.poll("popup", 3_000, { 10_000 }, { 0 },
+                sleep = { error("cancelled wait") }, cancelled = { cancelled }, read = { error("cancelled read") },
+                condition = { cancelled = true; ConditionCheck.Pending },
+                yieldForLocalAction = { error("cancelled cleanup") })
         }
     }
 
@@ -324,5 +429,32 @@ class BackgroundRuntimeTest {
         assertEquals(300L, BackgroundRuntime.firstMs(Proto.OP_LAUNCH))
         assertEquals(250L, BackgroundRuntime.firstMs(Proto.OP_TAP))
         assertEquals(200L, BackgroundRuntime.firstMs(Proto.OP_TEXT))
+    }
+
+    @Test fun localDetectionCanYieldDuringADeferredActionsRealStabilityWait() {
+        var time = 0L; var reads = 0
+        val result = BackgroundRuntime.poll("initial", 3_000, { 10_000 - time }, { time },
+            sleep = { time += it }, cancelled = { false }, read = { reads++; "popup" },
+            changed = { it != "before" }, yieldForLocalAction = { it == "popup" },
+            settleWithoutCondition = true)
+        assertEquals(100L, result.waitMs)
+        assertEquals(1, reads)
+        assertEquals("popup", result.value)
+        assertTrue(result.yieldedForLocalAction)
+        assertEquals(WaitedFor.NONE, result.waitedFor)
+    }
+
+    @Test fun aMissingSampleNeverReplaysAnOldLocalCandidate() {
+        var time = 0L; var reads = 0; var checks = 0
+        val result = BackgroundRuntime.poll("popup", 500, { 10_000 - time }, { time },
+            sleep = { time += it }, cancelled = { false }, read = { reads++; null },
+            condition = { ConditionCheck.Pending }, yieldForLocalAction = { ++checks > 1 },
+            settleWithoutCondition = true)
+        assertEquals(500L, result.waitMs)
+        assertEquals(1, reads)
+        assertEquals(1, checks)
+        assertEquals("popup", result.value)
+        assertFalse(result.yieldedForLocalAction)
+        assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
     }
 }

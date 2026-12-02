@@ -9,6 +9,7 @@ data class RuntimeDriverResult<T>(
     val waitEventCount: Long? = null,
     val treeNodeVisits: Long? = null,
     val stop: RuntimeStop? = null,
+    val yieldedForLocalAction: Boolean = false,
 )
 
 /** Invocation-local requirements; a shared driver must not inherit another worker's condition. */
@@ -26,8 +27,17 @@ internal class RuntimeDriverWait {
             private set
         var stop: RuntimeStop? = null
             private set
+        var yieldedForLocalAction = false
+            private set
 
         fun recordStop(value: RuntimeStop) { if (stop == null) stop = value }
+
+        /** The retained frame needs host handling; no condition or stability was established. */
+        fun recordLocalActionYield() {
+            yieldedForLocalAction = true
+            waitedFor = WaitedFor.NONE
+            candidates = emptyList()
+        }
 
         fun recordEvents(count: Long) { waitEventCount = (waitEventCount ?: 0) + count }
         fun recordNodes(count: Long) { treeNodeVisits = (treeNodeVisits ?: 0) + count }
@@ -43,7 +53,8 @@ internal class RuntimeDriverWait {
             }
         }
 
-        fun <T> result(value: T) = RuntimeDriverResult(value, waitMs, waitedFor, candidates, waitEventCount, treeNodeVisits, stop)
+        fun <T> result(value: T) = RuntimeDriverResult(value, waitMs, waitedFor, candidates, waitEventCount,
+            treeNodeVisits, stop, yieldedForLocalAction)
     }
 
     private val local = ThreadLocal<Scope?>()
@@ -62,6 +73,7 @@ internal class RuntimeDriverWait {
                 scope.waitEventCount?.let(previous::recordEvents)
                 scope.treeNodeVisits?.let(previous::recordNodes)
                 scope.stop?.let(previous::recordStop)
+                if (scope.yieldedForLocalAction) previous.recordLocalActionYield()
             }
         }
     }

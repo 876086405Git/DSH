@@ -4499,6 +4499,8 @@
   "phoneInterruptionRetry": "Retry saving or reading",
   "phoneInterruptionActionFailed": "Task records are not confirmed yet. Please retry.",
   "phoneLocalOcrTitle": "Text recognition",
+  "phoneAutoDismissTitle": "Close pop-ups automatically",
+  "phoneAutoDismissSummary": "While waiting for a page, tap buttons like Skip, Not now or Got it right away instead of asking the model.",
   "phoneLocalOcrUnknown": "This setting could not be read. Refresh and try again.",
   "phoneLocalOcrDisclosure": "Recognition runs on this device. Screenshots and text are not sent to Google; Google’s SDK collects usage statistics such as device model, app version and processing time.",
   "phoneLocalOcrDetails": "Enabled by default. While off, text recognition requests do not trigger SDK loading or initialization. Remote pairing initializes the shared SDK separately when its scanner opens; it does not enable text recognition. Screenshots and recognized text may be sent to your configured model. Turning this off prevents new local recognition; work already started may still finish. It does not uninstall the SDK or promise to clear or stop sending previously accumulated SDK statistics.",

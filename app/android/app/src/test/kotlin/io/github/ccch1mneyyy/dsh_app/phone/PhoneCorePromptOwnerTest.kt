@@ -797,6 +797,53 @@ class PhoneCorePromptOwnerTest {
         assertTrue(core.log.last()!!.summary.contains("已尝试"))
     }
 
+    @Test fun boundStoppingDuringSettlePreservesTheReturnedSystemResultWithoutReading() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.awaiting = { tasks.stop("stop during settle"); null }
+        assertStoppedSystemReceipt(openApp())
+    }
+
+    @Test fun boundInterruptedSettlePreservesTheReturnedSystemResultWithoutReading() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.awaiting = { throw InterruptedException("settle interrupted") }
+        assertStoppedSystemReceipt(openApp())
+    }
+
+    @Test fun boundSystemReceiptDoesNotCarryAnEarlierScreenAfterStop() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.observedText = "OLD_PRIVATE_SCREEN [1] Continue"
+        main.observedImage = byteArrayOf(1, 2, 3)
+        boundMain!!.observe(detail = false, image = true)
+        main.reads = 0
+        main.awaiting = { tasks.stop("stop during settle"); null }
+        val result = openApp()
+        assertStoppedSystemReceipt(result)
+        assertFalse(result.text.contains("OLD_PRIVATE_SCREEN"))
+        assertFalse(result.text.contains("[1]"))
+    }
+
+    private fun assertStoppedSystemReceipt(result: ToolOutput) {
+        assertTrue(result.text, result.isError)
+        assertTrue(result.text, result.text.startsWith(PhoneTasks.STOPPED_MESSAGE))
+        assertTrue(result.text, result.text.contains("launched"))
+        assertNull(result.image)
+        assertNull(result.openedPackage)
+        assertEquals(1, launches)
+        assertEquals(1, main.awaitCalls)
+        assertEquals(0, main.reads)
+        assertEquals("stopped", core.log.last()!!.decision)
+        assertTrue(core.log.last()!!.summary.contains("已尝试"))
+        assertFalse(core.log.last()!!.summary.contains("launched"))
+        val plan = checkNotNull(result.nativePlanResult)
+        assertEquals(io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED, plan.outcome)
+        assertNull(plan.screen)
+        assertTrue(plan.candidates.isEmpty())
+        assertTrue(plan.steps.all { it.resolved == null && it.output == null })
+    }
+
     @Test fun aFailedSystemReturnIsPreservedWhenItsOwnerWasReplaced() {
         launchResult = SysResult(false, "platform rejected private payload")
         afterStart = { replace(); tasks.setApp("successor") }

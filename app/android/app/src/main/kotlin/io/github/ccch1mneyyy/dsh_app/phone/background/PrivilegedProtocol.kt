@@ -54,6 +54,8 @@ object Proto {
     const val DIR = "dir"
     const val WANT_IMAGE = "image"
     const val DETAIL = "detail"
+    /** Private auxiliary tap only; integer 1 requests revalidation on its existing fresh tree. */
+    const val LOCAL_DISMISS = "localDismiss"
 
     // ops
     const val OP_PREVIEW = "preview"
@@ -191,6 +193,8 @@ object Proto {
     const val FLAG_SCROLLABLE = 1 shl 5
     const val FLAG_SENSITIVE = 1 shl 6
     const val FLAG_FOCUSED = 1 shl 7
+    /** Positive raw description check, emitted only from a complete single window without secrets. */
+    const val FLAG_DISMISS_DESCRIPTION_SAFE = 1 shl 8
 }
 
 /** Stable reason codes → one short Chinese sentence for the model (after Phase's set). */

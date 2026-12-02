@@ -11,6 +11,18 @@ data class PlanCandidate(val id: Int, val text: String, val role: String, val re
     fun toJson(): Map<String, Any?> = linkedMapOf("id" to id, "text" to text, "role" to role, "region" to region)
 }
 
+/** A local close control attempt; a missing receipt cannot prove dispatch or disappearance. */
+data class LocalActionResult(
+    val label: String,
+    val outcome: PlanOutcome? = null,
+    val closed: Boolean? = null,
+    /** Present only for a verified close during the parent step's wait. */
+    val resolved: PlanSelector.Literal? = null,
+    val packageName: String? = null,
+    /** Zero-based position of the actual auxiliary dispatch in the task trace. */
+    val traceIndex: Int? = null,
+)
+
 data class PlanStepResult(
     /** One-based plan position; skipped optional steps also have an entry. */
     val step: Int,
@@ -38,6 +50,8 @@ data class PlanStepResult(
     internal val inputLabel: String? = null,
     /** Bound wait condition, published only after every check for that step succeeds. */
     internal val satisfiedUntil: PlanCondition? = null,
+    /** Auxiliary actions do not add user-plan steps or change their indices. */
+    internal val localActions: List<LocalActionResult> = emptyList(),
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

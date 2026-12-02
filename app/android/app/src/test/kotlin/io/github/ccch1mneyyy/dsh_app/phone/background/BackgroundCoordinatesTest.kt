@@ -32,12 +32,29 @@ class BackgroundCoordinatesTest {
         assertNull(parse(request().apply { put(Proto.COORDINATE_OBSERVATION, "") }))
     }
 
-    @Test fun afterVisualIsTheOnlyNewOptionalCoordinateFieldAndMustBeExactVersionOne() {
+    @Test fun afterVisualMustBeExactVersionOneAndCannotRequestAnImage() {
         assertNotNull(parse(request() + (Proto.AFTER_LOCAL_VISUAL to 1)))
         for (bad in listOf<Any?>(null, true, 1L, "1", 0, 2))
             assertNull(parse(request() + (Proto.AFTER_LOCAL_VISUAL to bad)))
         assertNull(parse(request() + (Proto.AFTER_VISUAL to "reply-only")))
         assertNull(parse(request() + (Proto.AFTER_LOCAL_VISUAL to 1) + (Proto.WANT_IMAGE to true)))
+    }
+
+    @Test fun aDetailedPostReadAcceptsOnlyABooleanWithoutChangingCoordinateAuthority() {
+        for (gesture in listOf("tap", "long", "swipe")) {
+            val fields = request(gesture).apply {
+                if (gesture == "swipe") { put(Proto.X2, 47); put(Proto.Y2, 0) }
+            }
+            val original = checkNotNull(parse(fields))
+            for (detail in listOf(false, true)) {
+                assertEquals(original, parse(fields + (Proto.DETAIL to detail)))
+                assertEquals(original, parse(fields + (Proto.DETAIL to detail) + (Proto.AFTER_LOCAL_VISUAL to 1)))
+            }
+            for (bad in listOf<Any?>(null, 1, 1L, "true")) assertNull(parse(fields + (Proto.DETAIL to bad)))
+            assertNull(parse(fields + (Proto.DETAIL to true) + ("displayId" to 8)))
+            assertNull(parse(fields + (Proto.DETAIL to true) + (Proto.WANT_IMAGE to true)))
+            assertNull(parse(fields + (Proto.DETAIL to true) - Proto.COORDINATE_OBSERVATION))
+        }
     }
 
     @Test fun runtimeWaitCannotBypassTheOriginalCoordinateAllowance() {
