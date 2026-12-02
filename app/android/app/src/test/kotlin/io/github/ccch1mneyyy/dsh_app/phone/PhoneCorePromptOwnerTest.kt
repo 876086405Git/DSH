@@ -518,6 +518,36 @@ class PhoneCorePromptOwnerTest {
         assertEquals(0, launches + urls + intents)
     }
 
+    @Test fun pauseBeforeAppStartPreventsTheSystemDispatch() = pausedSystemStart(call = ::openApp)
+
+    @Test fun pauseBeforeUrlStartPreventsTheSystemDispatch() = pausedSystemStart(call = ::openUrl)
+
+    @Test fun pauseBeforeIntentStartPreventsTheSystemDispatch() = pausedSystemStart(call = ::shareIntent)
+
+    @Test fun pauseBeforePlanOpenPreventsTheSystemDispatch() {
+        confirm = { Decision.ALLOW_APP_FOR_TASK }
+        pausedSystemStart(confirmations = 1) {
+            core.call(PhoneToolCatalog.RUN, mapOf("steps" to listOf(
+                mapOf("do" to "open", "app" to "example.app"))))
+        }
+    }
+
+    private fun pausedSystemStart(confirmations: Int = 0, call: () -> ToolOutput) {
+        var reached = 0
+        prepareSystem = {
+            reached++
+            assertTrue(tasks.setPausedIfCurrent(checkNotNull(tasks.activeOwner()), true))
+        }
+        val result = call()
+        assertEquals("the final system start boundary must be reached", 1, reached)
+        assertEquals("a paused task must not submit a system start", 0, launches + urls + intents)
+        assertTrue(result.text, result.isError)
+        assertTrue(tasks.isPaused)
+        assertEquals(0, main.reads + background.reads)
+        assertEquals(0, main.awaitCalls + background.awaitCalls)
+        assertEquals(confirmations, asked)
+    }
+
     @Test fun aCommittedLateStartCannotRenameOrReadTheSuccessor() {
         afterStart = { replace(); tasks.setApp("successor") }
         assertTrue(openApp().isError)

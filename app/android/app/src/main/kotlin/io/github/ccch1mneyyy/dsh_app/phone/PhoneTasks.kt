@@ -278,7 +278,7 @@ class PhoneTasks(
         private var noticeCommitted = false
 
         fun commitStart(): Boolean = synchronized(lock) {
-            if (startCommitted || !owner.active || !currentLocked(owner) || Thread.currentThread().isInterrupted) return false
+            if (startCommitted || paused || !owner.active || !currentLocked(owner) || Thread.currentThread().isInterrupted) return false
             if (!allowed()) return false
             startCommitted = true
             true
