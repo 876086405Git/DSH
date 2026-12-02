@@ -6,6 +6,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.UiNode
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.UiWindow
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.WindowKind
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverResult
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
@@ -51,9 +53,16 @@ class PhoneOperatorBridgeTest {
     private var policies = PhonePolicies()
     private var decision = Decision.DENY
     private var beforeConfirm: () -> Unit = {}
+    private var beforePhysicalAction: () -> Unit = {}
+    private var afterPhysicalAction: () -> Unit = {}
+    private var actionResult: ActionResult? = null
+    private var driverLookup: ((PhoneScreen) -> PhoneDriver?)? = null
+    private val physicalDeadlines = mutableListOf<Long?>()
     private var locked = false
     private var afterSessionChanged: () -> Unit = {}
-    private val worker = SerialWorker("operator-test")
+    @Volatile private var workerClock: (() -> Long)? = null
+    private val worker = SerialWorker("operator-test", { workerClock?.invoke() ?: SerialWorker.now() },
+        { it.await(1000, TimeUnit.MILLISECONDS) })
     private val pool = Executors.newSingleThreadExecutor()
     private inner class Driver(override val screen: PhoneScreen) : PhoneDriver {
         var collectFrame: RuntimeFrame? = null
@@ -91,7 +100,22 @@ class PhoneOperatorBridgeTest {
         override fun target(screenId: String, elementId: Int) =
             TargetInfo(screenId, elementId, if (elementId == 2) "输入框" else "button", "Example", "example.app",
                 "Example", false, false, isEditable = elementId == 2)
-        override fun perform(action: PhoneAction): ActionResult { actions.incrementAndGet(); return ActionResult(true, "done", post) }
+        private var dispatchDeadline: Long? = null
+        override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T): RuntimeDriverResult<T> {
+            val previous = dispatchDeadline
+            dispatchDeadline = wait.deadlineElapsedMs
+            try { return RuntimeDriverResult(block()) } finally { dispatchDeadline = previous }
+        }
+        override fun perform(action: PhoneAction, allowed: () -> Boolean): ActionResult {
+            beforePhysicalAction()
+            return if (allowed()) perform(action) else ActionResult(false, "not admitted")
+        }
+        override fun perform(action: PhoneAction): ActionResult {
+            actions.incrementAndGet()
+            physicalDeadlines += dispatchDeadline
+            afterPhysicalAction()
+            return actionResult ?: ActionResult(true, "done", post)
+        }
         override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult {
             collections.incrementAndGet()
             beforeCollectReturns()
@@ -185,7 +209,8 @@ class PhoneOperatorBridgeTest {
         override fun enabled() = true
         override fun policies() = policyRead()
         override fun isLocked() = locked
-        override fun driver(screen: PhoneScreen) = drivers.getValue(screen)
+        override fun driver(screen: PhoneScreen): PhoneDriver? =
+            (driverLookup ?: { drivers.getValue(it) }).invoke(screen)
         override fun a11yState() = A11yState.CONNECTED
         override fun gate() = object : UserGate {
             override fun confirm(request: ConfirmRequest): Decision { confirms.incrementAndGet(); beforeConfirm(); return decision }
@@ -1170,6 +1195,217 @@ class PhoneOperatorBridgeTest {
             assertFalse(sessions.run(sessions.admit(caller), "screen", mapOf("image" to false)).isError)
             assertEquals(2, reads.get())
         } finally { release.countDown() }
+    }
+
+    @Test fun aCancellationRecordedBeforeTheDeadlineKeepsItsCauseAtTheWriteGate() {
+        workerClock = { 1L }
+        val tasks = PhoneTasks(clock = clock::get, idleMs = Long.MAX_VALUE)
+        val core = core(tasks)
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        val call = (core.prepareCall("tap", mapOf("screen" to "s1", "id" to 1), owner) as Either.Right).value
+        val remaining = AtomicLong(1_000)
+        var recordedDeadline: Boolean? = null
+        decision = Decision.ALLOW_ONCE
+        beforeConfirm = { recordedDeadline = false; remaining.set(0) }
+        val result = core.call(call, worker, remainingMs = remaining::get, deadlineReached = { recordedDeadline })
+        assertTrue(result.text, result.isError)
+        assertEquals(result.text, PlanOutcome.STOPPED, result.nativePlanResult?.outcome)
+        assertEquals(1, confirms.get())
+        assertEquals(0, actions.get())
+        assertFalse(result.text, "总期限已到" in result.text)
+    }
+
+    @Test fun aRecordedCancellationKeepsItsCauseWhenALaterInputStageHitsTheDeadline() = cancellationAfterPartialInput(false)
+    @Test fun aTypedRunKeepsThePartialReceiptAndTheEarlierCancellationCause() = cancellationAfterPartialInput(true)
+
+    private fun cancellationAfterPartialInput(typed: Boolean) {
+        workerClock = { 1L }
+        if (typed) {
+            val box = Box(0, 0, 400, 800)
+            val nodes = listOf(
+                UiNode(ref = 1, className = "android.widget.Button", text = "Continue", clickable = true, bounds = Box(0, 0, 400, 60)),
+                UiNode(ref = 2, className = "android.widget.EditText", hint = "Query", editable = true, bounds = Box(0, 80, 400, 140)))
+            val formatted = ScreenFormat.format(ScreenInput("s1", "Example", "example.app", 400, 800, false,
+                listOf(UiWindow(1, WindowKind.APP, "example.app", null, box, UiNode(bounds = box, children = nodes)))))
+            val snapshot = ScreenSnapshot("s1", formatted.text, "Example", "example.app")
+            drivers.getValue(PhoneScreen.MAIN).apply {
+                observation = snapshot
+                collectFrame = RuntimeFrame(snapshot, formatted, formatted.elements.map { it.observationKey }, true)
+            }
+        }
+        val tasks = PhoneTasks(clock = clock::get, idleMs = Long.MAX_VALUE)
+        val core = core(tasks)
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        val name = if (typed) "run" else "type"
+        val args = if (typed) mapOf("steps" to listOf(mapOf("do" to "type", "on" to mapOf("role" to "input"),
+            "text" to "value", "submit" to true)))
+            else mapOf("screen" to "s1", "id" to 2, "text" to "value", "submit" to true)
+        val call = (core.prepareCall(name, args, owner) as Either.Right).value
+        val remaining = AtomicLong(1_000)
+        var recordedDeadline: Boolean? = null
+        decision = Decision.ALLOW_ONCE
+        actionResult = ActionResult(false, "文字请求已接受，未提交", deadlineReached = true)
+        afterPhysicalAction = { recordedDeadline = false; remaining.set(0) }
+        val result = core.call(call, worker, remainingMs = remaining::get, deadlineReached = { recordedDeadline })
+        assertTrue(result.text, result.isError)
+        assertEquals(result.text, PlanOutcome.STOPPED, result.nativePlanResult?.outcome)
+        assertEquals(1, confirms.get())
+        assertEquals(1, actions.get())
+        assertTrue(result.text, "文字请求已接受，未提交" in result.text)
+    }
+
+    @Test fun aDelayedPhysicalAdmissionRechecksTheOriginalParentDeadline() = deadlineAtPhysicalAction(true)
+    @Test fun anAcknowledgedActionKeepsItsReceiptWhenTheDeadlinePassesAfterDispatch() = deadlineAtPhysicalAction(false)
+
+    @Test fun aTypedRunKeepsItsAcknowledgementWhenTheParentDeadlinePassesAfterDispatch() = deadlineAtPhysicalAction(false, typed = true)
+
+    private fun deadlineAtPhysicalAction(before: Boolean, typed: Boolean = false) {
+        workerClock = { 1L }
+        if (typed) drivers.getValue(PhoneScreen.MAIN).tapInput = true
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, parentReply) = startRun()
+        val id = invocation()
+        clock.set(deadline - 2)
+        decision = Decision.ALLOW_ONCE
+        if (before) beforePhysicalAction = { clock.addAndGet(4) }
+        else afterPhysicalAction = { clock.addAndGet(4) }
+        val result = if (typed) step(id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue")))))
+            else step(id, "tap", mapOf("screen" to "s1", "id" to 1))
+        finish(ToolOutput("done"))
+        val parent = toolResult(parentReply.get(3, TimeUnit.SECONDS))
+        val diagnostic = result.text + "\n" + parent.text
+        assertEquals(diagnostic, 1, confirms.get())
+        assertEquals(diagnostic, deadline + 2, clock.get())
+        assertEquals(diagnostic, if (before) 0 else 1, actions.get())
+        assertTrue(diagnostic, parent.isError)
+        if (!before) {
+            assertTrue(diagnostic, "done" in result.text)
+            assertEquals(listOf(deadline), physicalDeadlines)
+        }
+    }
+
+    @Test fun aTimedOutInputReceiptCannotRetainARevokedFieldLabelOrInventConfirmation() {
+        workerClock = { 1L }
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, parentReply) = startRun()
+        val id = invocation()
+        clock.set(deadline - 2)
+        decision = Decision.ALLOW_ONCE
+        actionResult = ActionResult(false, "private-input-field：文字请求已接受，未提交", deadlineReached = true)
+        afterPhysicalAction = {
+            clock.addAndGet(4)
+            policies = PhonePolicies(denyPackages = listOf("example.app"))
+        }
+        val result = step(id, "type", mapOf("screen" to "s1", "id" to 2, "text" to "value", "submit" to true))
+        finish(ToolOutput("done"))
+        parentReply.get(3, TimeUnit.SECONDS)
+        assertEquals(result.text, 1, actions.get())
+        assertTrue(result.text, result.isError)
+        assertFalse(result.text, "private-input-field" in result.text)
+        assertFalse(result.text, "输入操作已获系统确认" in result.text)
+        assertTrue(result.text, "输入步骤已停止" in result.text)
+    }
+
+    @Test fun aTimedOutTapReceiptCannotRetainARevokedLabelOrInventConfirmation() {
+        workerClock = { 1L }
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, parentReply) = startRun()
+        val id = invocation()
+        clock.set(deadline - 2)
+        decision = Decision.ALLOW_ONCE
+        actionResult = ActionResult(false, "private-button-label：本次点击已停止", deadlineReached = true)
+        afterPhysicalAction = {
+            clock.addAndGet(4)
+            policies = PhonePolicies(denyPackages = listOf("example.app"))
+        }
+        val result = step(id, "tap", mapOf("screen" to "s1", "id" to 1))
+        finish(ToolOutput("done"))
+        parentReply.get(3, TimeUnit.SECONDS)
+        assertEquals(result.text, 1, confirms.get())
+        assertEquals(result.text, deadline + 2, clock.get())
+        assertEquals(result.text, 1, actions.get())
+        assertTrue(result.text, result.isError)
+        assertFalse(result.text, "private-button-label" in result.text)
+        assertFalse(result.text, "本步动作已获系统确认" in result.text)
+        assertTrue(result.text, "本步动作已停止" in result.text)
+    }
+
+    @Test fun anAcknowledgedTapKeepsOnlyItsGenericReceiptAfterTheSourceIsRevoked() {
+        workerClock = { 1L }
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, parentReply) = startRun()
+        val id = invocation()
+        clock.set(deadline - 2)
+        decision = Decision.ALLOW_ONCE
+        actionResult = ActionResult(true, "已点击 private-button-label")
+        afterPhysicalAction = {
+            clock.addAndGet(4)
+            policies = PhonePolicies(denyPackages = listOf("example.app"))
+        }
+        val result = step(id, "tap", mapOf("screen" to "s1", "id" to 1))
+        finish(ToolOutput("done"))
+        parentReply.get(3, TimeUnit.SECONDS)
+        assertEquals(result.text, 1, actions.get())
+        assertTrue(result.text, result.isError)
+        assertFalse(result.text, "private-button-label" in result.text)
+        assertTrue(result.text, "本步动作已获系统确认" in result.text)
+    }
+
+    @Test fun aRecoveredDriverReceivesTheOriginalDeadlineBeforeItsWrite() = driverRecoveryAtDispatch(true)
+    @Test fun anUnavailableDriverDoesNotRecoverOutsideTheDispatchScope() = driverRecoveryAtDispatch(false)
+
+    private fun driverRecoveryAtDispatch(recover: Boolean) {
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, parentReply) = startRun()
+        val id = invocation()
+        var lookups = 0
+        driverLookup = { screen ->
+            lookups++
+            if (lookups == 1 || !recover && lookups == 2) null else drivers.getValue(screen)
+        }
+        val beforeReads = reads.get()
+        val result = step(id, "key", mapOf("key" to "back"))
+        finish(ToolOutput("done"))
+        parentReply.get(3, TimeUnit.SECONDS)
+        assertEquals(result.text, !recover, result.isError)
+        assertEquals(result.text, 2, lookups)
+        assertEquals(result.text, if (recover) 1 else 0, actions.get())
+        assertEquals(0, confirms.get())
+        assertEquals(beforeReads, reads.get())
+        assertEquals(if (recover) listOf(deadline) else emptyList<Long?>(), physicalDeadlines)
+    }
+
+    @Test fun confirmationCrossingTheParentDeadlineCannotDispatchBeforeCancellationArrives() =
+        confirmationAtParentDeadline(remainingAtConfirmation = 2L, expectedActions = 0)
+
+    @Test fun confirmationWithinTheParentDeadlineStillDispatchesOnce() =
+        confirmationAtParentDeadline(remainingAtConfirmation = 20L, expectedActions = 1)
+
+    private fun confirmationAtParentDeadline(remainingAtConfirmation: Long, expectedActions: Int) {
+        // Keep the polling fallback unobserved while the authoritative admission clock advances.
+        // A positive worker time preserves Scope.userWait's waitingSince sentinel contract.
+        workerClock = { 1L }
+        val admittedAt = clock.get()
+        val (_, parentReply) = startRun()
+        val id = invocation()
+        val deadline = admittedAt + PhoneCore.MAX_TOTAL_MS
+        val confirmAt = deadline - remainingAtConfirmation
+        clock.set(confirmAt)
+        decision = Decision.ALLOW_ONCE
+        beforeConfirm = {
+            assertEquals(confirmAt, clock.get())
+            assertFalse(Thread.currentThread().isInterrupted)
+            clock.addAndGet(4L)
+        }
+        val child = step(id, "tap", mapOf("screen" to "s1", "id" to 1))
+        // Finish the in-time control normally; an expired parent still uses its real deadline check.
+        finish(ToolOutput("done"))
+        val parent = toolResult(parentReply.get(3, TimeUnit.SECONDS))
+        val diagnostic = "child: ${child.text}\nparent: ${parent.text}"
+        assertEquals(diagnostic, 1, confirms.get())
+        assertEquals(diagnostic, confirmAt + 4L, clock.get())
+        assertEquals(diagnostic, expectedActions, actions.get())
+        assertEquals(diagnostic, expectedActions == 0, parent.isError)
     }
 
     @Test fun deadlineDuringConfirmationCannotDispatchThePendingWrite() {

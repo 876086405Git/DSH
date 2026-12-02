@@ -79,4 +79,25 @@ class PrivilegedInputReasonTest {
         assertFalse(Reasons.of("deviceUnavailable", null).contains("（"))
         assertTrue(Reasons.withDetail("gate", "adb closed").endsWith("（adb closed）"))
     }
+
+    @Test fun anExactDeadlineReceiptCanDistinguishNoAttemptFromPriorFocus() {
+        val before = Reasons.of("deadlineReached", null, actionAttempted = false)
+        assertTrue(before, before.contains("尚未开始执行"))
+        for (attempted in listOf(true, null)) {
+            val partial = Reasons.of("deadlineReached", null, actionAttempted = attempted)
+            assertTrue(partial, partial.contains("部分效果"))
+            assertFalse(partial, partial.contains("尚未开始执行"))
+            assertFalse(partial, partial.contains("已接受文字请求"))
+        }
+    }
+
+    @Test fun expiryBeforeSubmitPreservesTheAcceptedWriteWithoutClaimingSuccess() {
+        val result = Reasons.of("deadlineReached", "private detail", textAccepted = true, actionAttempted = true)
+        assertTrue(result, result.contains("已接受文字请求"))
+        assertTrue(result, result.contains("截止时间"))
+        assertTrue(result, result.contains("不要自动重复输入或提交"))
+        assertFalse(result, result.contains("尚未开始执行"))
+        assertFalse(result, result.contains("已成功"))
+        assertFalse(result, result.contains("private detail"))
+    }
 }

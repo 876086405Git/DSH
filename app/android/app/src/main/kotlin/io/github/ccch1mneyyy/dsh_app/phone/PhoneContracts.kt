@@ -128,6 +128,8 @@ data class ActionResult(
     internal val navigationWitness: io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillNavigationWitness? = null,
     /** Comparable local observations only. A screen change does not prove business success. */
     internal val screenChanged: Boolean? = null,
+    /** This request explicitly stopped a subsequent write at its absolute deadline. */
+    internal val deadlineReached: Boolean = false,
 )
 
 /** A definite refusal before collection starts; normal empty and partial results have none. */
@@ -143,6 +145,7 @@ data class CollectResult(
     /** Union of known packages whose pages contributed items, independent of the last screen. */
     internal val readPackages: Set<String> = emptySet(),
     internal val rejection: CollectRejection? = null,
+    internal val deadlineReached: Boolean = false,
 )
 
 /** Whether a driver can work right now, and if not, a sentence the model can relay. */

@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.ActionDeadline
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.LockSupport
@@ -9,6 +10,7 @@ internal class CoordinateDispatch(
     private val caller: Thread,
     private val current: () -> Boolean,
     private val admission: ((() -> Boolean) -> Boolean),
+    private val deadline: ActionDeadline? = null,
     private val dispatch: () -> Boolean,
 ) : Runnable {
     private enum class Phase { QUEUED, CLAIMED, CANCELLED, FINISHED }
@@ -27,7 +29,7 @@ internal class CoordinateDispatch(
         }
         } catch (_: Throwable) { cancelQueued(); return }
         if (!claimed) { cancelQueued(); return }
-        try { sent = dispatch() } catch (_: Throwable) { sent = false }
+        try { sent = deadline?.permits() != false && dispatch() } catch (_: Throwable) { sent = false }
         finally { synchronized(lock) { phase = Phase.FINISHED }; done.countDown(); LockSupport.unpark(caller) }
     }
 

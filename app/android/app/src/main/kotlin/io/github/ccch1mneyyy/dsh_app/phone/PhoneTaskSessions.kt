@@ -81,7 +81,7 @@ class PhoneTaskSessions(
     }
     class Admission internal constructor(internal val task: Task?, internal val epoch: Long, internal val refusal: String? = null,
         internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long,
-        internal val caller: PhoneCaller? = null) {
+        internal val caller: PhoneCaller? = null, internal val parentDeadlineMs: Long? = null) {
         @Volatile internal var expired = false
         // Capture the first expiry's clock fact before interrupting its runner.
         @Volatile internal var expiredAt: Long? = null
@@ -90,10 +90,10 @@ class PhoneTaskSessions(
         internal var runner: Thread? = null // Protected by this Admission, including interrupt and detach.
     }
 
-    internal fun deadlineMs(a: Admission): Long = a.startedAt + PhoneCore.MAX_TOTAL_MS
+    internal fun deadlineMs(a: Admission): Long = minOf(a.startedAt + PhoneCore.MAX_TOTAL_MS, a.parentDeadlineMs ?: Long.MAX_VALUE)
 
     internal fun remainingMs(a: Admission): Long = if (a.expired) 0L else
-        (PhoneCore.MAX_TOTAL_MS - (clock() - a.startedAt).coerceAtLeast(0)).coerceAtLeast(0)
+        (deadlineMs(a) - maxOf(clock(), a.startedAt)).coerceAtLeast(0)
 
     internal fun expire(a: Admission): ToolOutput {
         synchronized(a) {
@@ -218,7 +218,7 @@ class PhoneTaskSessions(
     }
 
     /** Called while PhoneBridge still holds its launch lock, before dispatch enters its pool. */
-    fun admit(attribution: PhoneCaller?): Admission {
+    fun admit(attribution: PhoneCaller?, parentDeadlineMs: Long? = null): Admission {
         val startedAt = clock()
         // Platform state reads may use Binder; bind their result to the current stop epoch.
         val readinessEpoch = synchronized(lock) { epoch }
@@ -226,19 +226,19 @@ class PhoneTaskSessions(
         return synchronized(lock) {
             if (attribution?.runLifecycle == 1) modernCallerSeen = true
             // l10n:keep agent resource admission
-            if (selfCheck != null) return Admission(null, epoch, "本地自检正在占用手机，请稍后重试。", startedAt = startedAt, caller = attribution)
+            if (selfCheck != null) return Admission(null, epoch, "本地自检正在占用手机，请稍后重试。", startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
             // Runtime reset / an old task still winding down refuses this one call only.
             if (resetting || retiring.any { it.cancelling })
-                return Admission(null, epoch, "手机操控正在重置，这一条没有执行；稍后再试。", startedAt = startedAt, caller = attribution) // l10n:keep agent reset result
+                return Admission(null, epoch, "手机操控正在重置，这一条没有执行；稍后再试。", startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs) // l10n:keep agent reset result
             // B1 attribution alone does not prove the client can deliver an exact run end.
             val caller = attribution?.takeIf { it.runLifecycle == 1 }
             val key = Key(caller?.sessionId, caller?.runId)
             if (caller != null) {
-                if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution)
-                if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution)
+                if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
+                if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
                 if (caller.sessionId in stoppedSessions && !recoverAmbientStop(key, ambientReady && readinessEpoch == epoch))
-                    return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution)
-                if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt, caller = attribution)
+                    return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
+                if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
             }
             val task = entries.getOrPut(key) {
                 val tasks = PhoneTasks(clock = clock, idleMs = Long.MAX_VALUE, idSource = idSource)
@@ -246,7 +246,7 @@ class PhoneTaskSessions(
             }
             if (!blocked(task) && !task.closing) lastAdmitted[task.sessionId] = task
             task.pending++
-            Admission(task, epoch, startedAt = startedAt, caller = attribution)
+            Admission(task, epoch, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
         }
     }
 
@@ -413,7 +413,8 @@ class PhoneTaskSessions(
                 lane
             }
             return task.core.call(call, selected, { remainingMs(admission) },
-                deadlineReached = { admission.expiredAt?.let { it >= deadlineMs(admission) } })
+                deadlineReached = { admission.expiredAt?.let { it >= deadlineMs(admission) } },
+                deadlineElapsedMs = deadlineMs(admission))
                 .also { admission.operatorReceipt?.set(it) }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()

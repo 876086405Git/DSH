@@ -23,7 +23,7 @@ sealed interface ConditionCheck {
     data class Ambiguous(val candidates: List<PlanCandidate>) : ConditionCheck
 }
 
-/** A duration crosses clock domains; each driver derives its own monotonic deadline. */
+/** Wait durations use driver clocks; write admission retains the original elapsed deadline. */
 data class RuntimeWait(
     val remainingMs: () -> Long,
     val timeoutMs: Long? = null,
@@ -41,6 +41,8 @@ data class RuntimeWait(
     val onDispatchObservation: ((RuntimeFrame?) -> Unit)? = null,
     /** Only this auxiliary tap must revalidate the dismissal rules on its normal fresh capture. */
     val localDismissAction: Boolean = false,
+    /** Same-device elapsedRealtime deadline, never restarted after confirmation or transport. */
+    val deadlineElapsedMs: Long? = null,
 ) {
     internal fun shouldStopForSensitive(hidden: Boolean, hasSecretFields: () -> Boolean): Boolean =
         stopOnSensitive && (hidden || hasSecretFields())

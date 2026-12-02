@@ -46,6 +46,7 @@ class BackgroundDisplay internal constructor(
     private val onResourceReady: (PrivilegedChannel) -> Unit = {},
     private val localOcr: MlKitLocalOcr? = null,
     private val localOcrAllowed: (PhoneAppIdentity) -> Boolean = { false },
+    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) : PhoneDriver {
 
     private val resourceIo = BackgroundDisplayIo<PrivilegedChannel>()
@@ -76,6 +77,8 @@ class BackgroundDisplay internal constructor(
     private var lastElements: List<Element> = emptyList()
     private var previousLabels: Set<String> = emptySet()
     private val runtimeWaits = RuntimeDriverWait()
+    private val parentReadDeadlineStop = RuntimeStop(PlanOutcome.TIMEOUT, Reasons.of("deadlineReached"))
+    private class ParentReadDeadline : InterruptedException()
     private data class ActionWait(val before: RuntimeFrame?, val firstMs: Long)
     private val actionWaits = ThreadLocal<ActionWait?>()
     private val collecting = ThreadLocal<Boolean>()
@@ -105,6 +108,8 @@ class BackgroundDisplay internal constructor(
         if (deferred) actionWaits.set(ActionWait(captured?.second, BackgroundRuntime.firstMs(checkNotNull(op))))
         val refused = BackgroundRuntime.beforeDispatch(scope.request, { captured },
             { it.second }, { publishRuntimeResponse(it.first) })
+        if (parentReadStopped(scope)) return ActionResult(false,
+            Reasons.of("deadlineReached", null, actionAttempted = false), deadlineReached = true)
         if (refused != null) scope.recordStop(RuntimeStop(PlanOutcome.SENSITIVE, refused.message))
         return refused
     }
@@ -124,10 +129,20 @@ class BackgroundDisplay internal constructor(
                 val snapshot = observeFrame(true, false, false)
                 // Reuse this wait's existing observation; cleanup alone must not start polling.
                 runtimePostRead(lastRuntimeResponse)
+                if (scope.stop === parentReadDeadlineStop) {
+                    if (!parentReadStopped(scope)) throw InterruptedException()
+                    return RuntimeDispatch(PlanOutcome.TIMEOUT, message = parentReadDeadlineStop.message,
+                        waitMs = scope.waitMs - before, waitedFor = scope.waitedFor)
+                }
                 return RuntimeDispatch(frame = runtimeFrame(snapshot.id), waitMs = scope.waitMs - before,
                     waitedFor = scope.waitedFor, yieldedForLocalAction = scope.yieldedForLocalAction)
             }
             val response = runtimePostRead(lastRuntimeResponse)
+            if (scope.stop === parentReadDeadlineStop) {
+                if (!parentReadStopped(scope)) throw InterruptedException()
+                return RuntimeDispatch(PlanOutcome.TIMEOUT, message = parentReadDeadlineStop.message,
+                    waitMs = scope.waitMs - before, waitedFor = scope.waitedFor)
+            }
             val snapshot = if (response == null) lastRuntime?.snapshot
                 else if (response === lastRuntimeResponse) lastRuntime?.snapshot
                 else publishRuntimeResponse(response)
@@ -158,6 +173,7 @@ class BackgroundDisplay internal constructor(
     override fun open(target: PhoneAppIdentity, allowed: () -> Boolean): ActionResult {
         // The IO lane does not inherit the invocation's ThreadLocal runtime scope.
         val detailedPostRead = runtimeWaits.current()?.request?.onLocalAction != null
+        val deadlineElapsedMs = runtimeWaits.current()?.request?.deadlineElapsedMs
         return try {
             if (allowed()) runtimeBeforeDispatch(Proto.OP_LAUNCH)?.let { return it }
             val response = resourceIo.call {
@@ -179,6 +195,7 @@ class BackgroundDisplay internal constructor(
                     putBoolean(Proto.LOCAL_VISUAL, true)
                     putInt(Proto.WANT_IMAGE, 0)
                     if (detailedPostRead) putBoolean(Proto.DETAIL, true)
+                    deadlineElapsedMs?.let { putLong(Proto.ACTION_DEADLINE_ELAPSED_MS, it) }
                 }
                 val response = if (resourceIo.peer() == null) {
                     // Optional features only: a missing field turns that feature off, never the screen.
@@ -357,7 +374,8 @@ class BackgroundDisplay internal constructor(
         val previous = collecting.get()
         if (allowed()) runtimeBeforeDispatch()?.let {
             return CollectResult(emptyList(), 0, it.message, it.screen, it.screen?.readPackages.orEmpty(),
-                rejection = CollectRejection.READ_REFUSED)
+                rejection = if (it.deadlineReached) null else CollectRejection.READ_REFUSED,
+                deadlineReached = it.deadlineReached)
         }
         collecting.set(true)
         val result = try { collectPages(screenId, listElementId, maxPages, until, allowed, canRead) }
@@ -392,6 +410,7 @@ class BackgroundDisplay internal constructor(
         var stop = "listEnd"
         var last: ScreenSnapshot? = null
         val readPackages = LinkedHashSet<String>()
+        var deadlineReached = false
         while (pages < maxPages.coerceIn(1, 30)) {
             if (!allowed()) { stop = PhoneTasks.STOPPED_MESSAGE; break }
             val snap = observeFrame(detail = false, image = false, requestLocalText = false)
@@ -409,9 +428,9 @@ class BackgroundDisplay internal constructor(
             if (pages >= maxPages) { stop = "pageLimit"; break }
             // Preserve the legacy whole-page collect path; explicit list tracking is separate.
             val result = perform(PhoneAction.Scroll(snap.id, null, PhoneAction.Direction.DOWN)) { allowed() && canRead(shown) }
-            if (!result.ok) { stop = result.message; break }
+            if (!result.ok) { stop = result.message; deadlineReached = result.deadlineReached; break }
         }
-        return CollectResult(seen.toList(), pages, stop, last, readPackages.toSet())
+        return CollectResult(seen.toList(), pages, stop, last, readPackages.toSet(), deadlineReached = deadlineReached)
     }
 
     override fun target(screenId: String, elementId: Int): TargetInfo? {
@@ -552,6 +571,8 @@ class BackgroundDisplay internal constructor(
     override fun perform(action: PhoneAction): ActionResult = perform(action) { true }
 
     override fun perform(action: PhoneAction, allowed: () -> Boolean): ActionResult {
+        // Capture on the invocation thread, including collect's internal scrolls.
+        val deadlineElapsedMs = runtimeWaits.current()?.request?.deadlineElapsedMs
         val started = if (afterVisualSupported) SystemClock.uptimeMillis() else 0L
         val epoch = localOcr?.enabledEpoch()
         // l10n:keep agent screen protocol
@@ -566,6 +587,7 @@ class BackgroundDisplay internal constructor(
         }
         val after = AfterRead(started, epoch, target, afterVisualSupported && epoch != null && localReadAllowed(target))
         val request = Bundle().apply {
+            deadlineElapsedMs?.let { putLong(Proto.ACTION_DEADLINE_ELAPSED_MS, it) }
             if (after.requested) putInt(Proto.AFTER_LOCAL_VISUAL, 1)
             if (collecting.get() != true && runtimeWaits.current()?.request?.onLocalAction != null)
                 putBoolean(Proto.DETAIL, true)
@@ -604,7 +626,7 @@ class BackgroundDisplay internal constructor(
                 request.putString(Proto.OP, Proto.OP_KEY)
                 request.putString(Proto.DIR, "back")
             }
-            is PhoneAction.TapXY -> return performCoordinates(action, target, allowed, after)
+            is PhoneAction.TapXY -> return performCoordinates(action, target, allowed, after, deadlineElapsedMs)
         }
         // l10n:keep agent screen protocol
         if (allowed()) runtimeBeforeDispatch(checkNotNull(request.getString(Proto.OP)))?.let { return it }
@@ -639,7 +661,8 @@ class BackgroundDisplay internal constructor(
 
     private class NotAdmitted : RuntimeException()
 
-    private fun performCoordinates(action: PhoneAction.TapXY, target: PhoneAppIdentity, allowed: () -> Boolean, after: AfterRead): ActionResult {
+    private fun performCoordinates(action: PhoneAction.TapXY, target: PhoneAppIdentity, allowed: () -> Boolean, after: AfterRead,
+                                   deadlineElapsedMs: Long?): ActionResult {
         // l10n:keep agent coordinate protocol
         if (!coordinateSupported) return ActionResult(false, "当前后台通道不支持截图坐标，请更新并重新连接；未执行，也不会转到主屏。")
         if (!allowed()) return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
@@ -652,6 +675,7 @@ class BackgroundDisplay internal constructor(
         // l10n:keep agent coordinate protocol
         if (!points.fits(image.width, image.height)) return ActionResult(false, "坐标超出原截图范围；未执行，请重新读屏。")
         val request = Bundle().apply {
+            deadlineElapsedMs?.let { putLong(Proto.ACTION_DEADLINE_ELAPSED_MS, it) }
             if (after.requested) putInt(Proto.AFTER_LOCAL_VISUAL, 1)
             putString(Proto.OP, Proto.OP_COORDINATE)
             if (collecting.get() != true && runtimeWaits.current()?.request?.onLocalAction != null)
@@ -679,9 +703,11 @@ class BackgroundDisplay internal constructor(
         if (!result.ok) {
             clearSnapshot()
             // l10n:keep agent coordinate protocol
-            val message = if (result.attempted) "后台坐标手势可能已经产生作用，但后续结果未确认。请重新读屏，不要直接重试。" else
-                "后台坐标动作在注入前被拒绝；原观察不再可用，请重新读屏核对。"
-            return ActionResult(false, message)
+            val deadlineReached = response.getString(Proto.ERROR) == "deadlineReached"
+            val message = if (deadlineReached) Reasons.of("deadlineReached", null, actionAttempted = result.attempted)
+                else if (result.attempted) "后台坐标手势可能已经产生作用，但后续结果未确认。请重新读屏，不要直接重试。" else
+                    "后台坐标动作在注入前被拒绝；原观察不再可用，请重新读屏核对。"
+            return ActionResult(false, message, deadlineReached = deadlineReached)
         }
         // The peer copied these facts before injection. Set Changed's baseline before any
         // private postread; never issue a new read that would consume a coordinate nonce.
@@ -692,7 +718,7 @@ class BackgroundDisplay internal constructor(
             afterSnapshot(response, after)
         } catch (error: Exception) {
             clearSnapshot()
-            if (runtimeCondition()) throw error
+            if (runtimeCondition() && !(error is ParentReadDeadline && parentReadStopped())) throw error
             null // The legacy gesture acknowledgement already exists.
         }
         if (snap == null) coordinateImage.invalidateScope()
@@ -762,7 +788,10 @@ class BackgroundDisplay internal constructor(
             // OCR and coordinate evidence must belong to the selected final frame, not the
             // peer's immediate post-action attachment. Private samples publish no ids/tokens.
             val selected = runtimePostRead(after?.takeIf { it.get(Proto.OK) == true } ?: response,
-                pixels = read.requested) ?: return null
+                pixels = read.requested) ?: run {
+                    clearSnapshot()
+                    return null
+                }
             val target = shownApp(selected) ?: return publishEmptySnapshot(selected)
             val local = readLocalText(selected, target, read.epoch, read.started)
             return ocrSnapshot(selected, target, true, false, local, read.epoch)
@@ -790,6 +819,7 @@ class BackgroundDisplay internal constructor(
             // ACTION_SET_TEXT may have returned true before a later refresh/submit failed.
             // This acknowledgement is not text readback or business-success evidence.
             textAccepted = textAction && response.get(Proto.ACCEPTED) == true,
+            actionAttempted = response.get(Proto.ACTION_ATTEMPTED) as? Boolean,
         )
         if (!ok && response.getString(Proto.ERROR) == "staleSnapshot") {
             // Invalidate before any optional snapshot decoding or subsequent refresh can fail.
@@ -818,11 +848,13 @@ class BackgroundDisplay internal constructor(
             observed ?: if (ok && runtimeCondition()) runtimePostRead(null)?.let(::publishRuntimeResponse) else null
         } catch (error: Exception) {
             clearSnapshot()
-            if (runtimeCondition()) throw error
+            if (runtimeCondition() && !(error is ParentReadDeadline && parentReadStopped())) throw error
             null // A legacy optional postread cannot rewrite the action ACK.
         } finally { if (prior == null) collecting.remove() else collecting.set(prior) }
         if (snap == null) coordinateImage.invalidateScope()
-        return ActionResult(ok, message, snap)
+        return ActionResult(ok, message, snap,
+            deadlineReached = !ok && response.get(Proto.ACTION_ATTEMPTED) is Boolean &&
+                response.getString(Proto.ERROR) == "deadlineReached")
     }
 
     private fun actionVisualNote(value: Any?): String {
@@ -835,6 +867,7 @@ class BackgroundDisplay internal constructor(
                          localText: LocalOcrVisual.Output? = null, coordinatesAllowed: Boolean = true,
                          ocrOnlyEpoch: Long? = null, runtimeAfter: Boolean = false): ScreenSnapshot {
         val selected = if (runtimeAfter) runtimePostRead(response) else response
+        if (runtimeAfter && runtimeWaits.current()?.stop === parentReadDeadlineStop) throw ParentReadDeadline()
         if (selected != null && selected !== response) return publishRuntimeResponse(selected)
         return publishSnapshot(response, target, markNew, publishImage, localText, coordinatesAllowed, ocrOnlyEpoch)
     }
@@ -934,11 +967,33 @@ class BackgroundDisplay internal constructor(
             request.putInt(Proto.RUNTIME_WAIT, 1)
     }
 
+    /** Freeze a parent deadline only at an existing budget check, never in a later catch. */
+    private fun runtimeRemaining(scope: RuntimeDriverWait.Scope, caller: Thread): Long {
+        val remaining = scope.request.remainingMs()
+        val deadline = scope.request.deadlineElapsedMs
+        if (remaining <= 0 && deadline != null && scope.stop == null && !caller.isInterrupted &&
+            mayUse() && !resourceIo.previewClosed() && elapsedRealtime() >= deadline &&
+            !caller.isInterrupted && mayUse() && !resourceIo.previewClosed()) scope.recordStop(parentReadDeadlineStop)
+        return remaining
+    }
+
+    private fun parentReadStopped(scope: RuntimeDriverWait.Scope? = runtimeWaits.current(),
+                                  caller: Thread = Thread.currentThread()): Boolean =
+        scope?.stop === parentReadDeadlineStop && !caller.isInterrupted && mayUse() && !resourceIo.previewClosed()
+
     private fun readRuntimeResponse(invalidateOnFailure: Boolean = true, pixels: Boolean = false, allowPending: Boolean = false): Bundle? {
         val caller = Thread.currentThread()
-        val requestScope = runtimeWaits.current()?.request
-        fun active() = !caller.isInterrupted && requestScope?.remainingMs?.invoke()?.let { it > 0 } != false
-        fun allowed() = active() && mayUse() && !resourceIo.previewClosed()
+        val scope = runtimeWaits.current()
+        val requestScope = scope?.request
+        var deniedActive: Boolean? = null
+        fun active() = !caller.isInterrupted && scope?.let { runtimeRemaining(it, caller) }?.let { it > 0 } != false &&
+            scope?.stop !== parentReadDeadlineStop
+        fun allowed(): Boolean {
+            val running = active()
+            val allowed = running && mayUse() && !resourceIo.previewClosed()
+            if (!allowed && deniedActive == null) deniedActive = running
+            return allowed
+        }
         val target = currentTarget ?: throw IllegalStateException("后台屏还没有打开应用") // l10n:keep
         val request = Bundle().apply {
             putString(Proto.OP, Proto.OP_OBSERVE); putString(Proto.OWNER, ownerToken)
@@ -948,8 +1003,18 @@ class BackgroundDisplay internal constructor(
             putBoolean(Proto.LOCAL_VISUAL, true)
         }
         val reply = dispatch(::allowed) { OwnerScopeProtocol.execute(channel(), ownerToken, request, it) }
-            ?: if (!active()) throw InterruptedException() else throw IllegalStateException(Reasons.of("deviceUnavailable"))
-        if (!active()) throw InterruptedException()
+            ?: if (requestScope?.deadlineElapsedMs != null) {
+                // The failed admission already sampled its cause. Do not classify it using a later clock.
+                if (deniedActive == false) {
+                    if (parentReadStopped(scope, caller)) return null
+                    throw InterruptedException()
+                }
+                throw IllegalStateException(Reasons.of("deviceUnavailable"))
+            } else if (!active()) throw InterruptedException() else throw IllegalStateException(Reasons.of("deviceUnavailable"))
+        if (!active()) {
+            if (parentReadStopped(scope, caller)) return null
+            throw InterruptedException()
+        }
         check(mayUse() && !resourceIo.previewClosed()) { Reasons.of("deviceUnavailable") }
         return BackgroundRuntime.observation(reply, reply.getBoolean(Proto.OK), reply.getString(Proto.ERROR), allowPending) {
             if (invalidateOnFailure) requireObservation(reply.getBoolean(Proto.OK), reply.getString(Proto.ERROR), reply.getString(Proto.ERROR_DETAIL))
@@ -971,9 +1036,13 @@ class BackgroundDisplay internal constructor(
     private fun runtimePostRead(initial: Bundle?, pixels: Boolean = false): Bundle? {
         if (collecting.get() == true) return initial
         val scope = runtimeWaits.current() ?: return initial
+        if (parentReadStopped(scope)) return null
         if (scope.request.condition == null && actionWaits.get() == null && scope.request.onLocalAction == null) return initial
-        fun allowed() = mayUse() && !resourceIo.previewClosed() && scope.request.remainingMs() > 0 &&
-            !Thread.currentThread().isInterrupted
+        val caller = Thread.currentThread()
+        fun allowed() = if (scope.request.deadlineElapsedMs == null)
+            mayUse() && !resourceIo.previewClosed() && scope.request.remainingMs() > 0 && !caller.isInterrupted
+        else !caller.isInterrupted && mayUse() && !resourceIo.previewClosed() &&
+            runtimeRemaining(scope, caller) > 0 && scope.stop !== parentReadDeadlineStop
         val action = actionWaits.get()
         var observed: Bundle? = null
         var frame: RuntimeFrame? = null
@@ -981,7 +1050,9 @@ class BackgroundDisplay internal constructor(
             if (reply !== observed) { observed = reply; frame = privateRuntimeFrame(reply) }
             return checkNotNull(frame)
         }
-        val waited = BackgroundRuntime.poll(initial, BackgroundRuntime.postReadLimit(scope, 3_000), scope.request.remainingMs,
+        val started = if (scope.request.deadlineElapsedMs == null) 0L else SystemClock.uptimeMillis()
+        val waited = try { BackgroundRuntime.poll(initial, BackgroundRuntime.postReadLimit(scope, 3_000),
+            { runtimeRemaining(scope, caller) },
             SystemClock::uptimeMillis, Thread::sleep, { !allowed() },
             read = { readRuntimeResponse(pixels = pixels, allowPending = scope.request.condition != null) },
             condition = scope.request.condition?.let { condition -> { reply -> condition(frame(reply)) } },
@@ -990,6 +1061,12 @@ class BackgroundDisplay internal constructor(
             changed = { reply -> BackgroundRuntime.changed(action?.before, frame(reply)) },
             yieldForLocalAction = scope.request.onLocalAction?.let { detect -> { reply -> detect(frame(reply)) } },
             settleWithoutCondition = action != null)
+        } catch (error: InterruptedException) {
+            if (!parentReadStopped(scope, caller)) throw error
+            scope.recordEvents(0)
+            scope.record(SystemClock.uptimeMillis() - started, io.github.ccch1mneyyy.dsh_app.phone.runtime.WaitedFor.TIMEOUT)
+            return null
+        }
         scope.recordEvents(0) // The protocol has no accessibility-event source; samples are not events.
         scope.record(waited.waitMs, waited.waitedFor, waited.candidates)
         if (waited.yieldedForLocalAction) scope.recordLocalActionYield()
@@ -1095,6 +1172,7 @@ class BackgroundDisplay internal constructor(
     /** The screen has no app on top: say so, and where the opened app went. Nothing to act on. */
     private fun emptySnapshot(response: Bundle, runtimeAfter: Boolean = false): ScreenSnapshot {
         val selected = if (runtimeAfter) runtimePostRead(response) else response
+        if (runtimeAfter && runtimeWaits.current()?.stop === parentReadDeadlineStop) throw ParentReadDeadline()
         return if (selected != null && selected !== response) publishRuntimeResponse(selected) else publishEmptySnapshot(response)
     }
 

@@ -387,7 +387,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                         pending.also { activeStep = it; pending = null }
                     } ?: return cancelAndReport(timeout())
                     val result = try {
-                        val child = sessions.admit(caller)
+                        val child = sessions.admit(caller, parentDeadlineMs = deadline)
                         synchronized(lock) {
                             if (terminal != null || remaining() == 0L || child.task !== first.task ||
                                 child.epoch != first.epoch || child.scopeEpoch != first.scopeEpoch ||
