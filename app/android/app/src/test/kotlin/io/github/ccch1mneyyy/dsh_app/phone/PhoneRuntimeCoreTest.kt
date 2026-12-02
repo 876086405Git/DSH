@@ -54,6 +54,10 @@ class PhoneRuntimeCoreTest {
             var available = true
             var reads = 0
             var counter = 0
+            var reportReadCounters = true
+            var secureRead = false
+            var exposeRuntimeFrame = true
+            val observationCounters = mutableListOf<Pair<Long?, Long?>>()
             var latest: RuntimeFrame? = null
             var collectStop: RuntimeStop? = null
             var secureCollect = false
@@ -83,13 +87,13 @@ class PhoneRuntimeCoreTest {
                 val root = UiNode(bounds = bounds, children = nodes)
                 fun visits(node: UiNode): Long = 1 + node.children.sumOf(::visits)
                 val count = visits(root)
-                waiting.current()?.recordNodes(count)
+                if (reportReadCounters) waiting.current()?.recordNodes(count)
                 val native = ScreenFormat.format(ScreenInput(id, "Sample", packageName, 400, 800, false,
                     listOf(UiWindow(1, WindowKind.APP, packageName, null, bounds, root))))
                 val ocr = localOcr?.numbered((native.elements.maxOfOrNull { it.id } ?: 0) + 1, 1, packageName)
                 val formatted = ocr?.appendTo(native) ?: native
                 val snapshot = ScreenSnapshot(id, formatted.text, "Sample", packageName,
-                    readPackages = setOf(packageName) + additionalReadPackages)
+                    secure = secureRead, readPackages = setOf(packageName) + additionalReadPackages)
                 return RuntimeFrame(snapshot, formatted, formatted.elements.map { it.observationKey }, true,
                     hasSecretFields = formatted.elements.any { it.password || it.secret }, treeNodeVisits = count)
             }
@@ -102,11 +106,11 @@ class PhoneRuntimeCoreTest {
                 beforeObserve()
                 return if (available) publish() else ScreenSnapshot("${screen.prefix}0", "screen unavailable", null, null)
             }
-            override fun runtimeFrame(screenId: String) = latest?.takeIf { it.snapshot.id == screenId }?.also { afterRuntimeFrame() }
+            override fun runtimeFrame(screenId: String) = latest?.takeIf { exposeRuntimeFrame && it.snapshot.id == screenId }?.also { afterRuntimeFrame() }
             override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T) = waiting.within(wait) {
-                waiting.current()!!.apply { recordEvents(0); recordNodes(0) }
+                if (reportReadCounters) waiting.current()!!.apply { recordEvents(0); recordNodes(0) }
                 block()
-            }
+            }.also { observationCounters += it.waitEventCount to it.treeNodeVisits }
             private fun settle(scope: RuntimeDriverWait.Scope) {
                 val ms = minOf(7, scope.limit(7))
                 time.addAndGet(ms)
@@ -831,6 +835,75 @@ class PhoneRuntimeCoreTest {
                 assertFalse(f.lastOutput!!.text.contains(key))
             }
             assertEquals(3, f.main.reads)
+        }
+    }
+
+    private fun assertReadCounters(f: Fixture, outcome: PlanOutcome, events: Long?, nodes: Long?) {
+        f.run(mapOf("do" to "read"))
+        val output = checkNotNull(f.lastOutput)
+        val result = checkNotNull(output.nativePlanResult)
+        assertEquals(outcome, result.outcome)
+        assertEquals(if (outcome == PlanOutcome.DONE) null else 1, result.stoppedAt)
+        assertEquals(1, f.main.reads)
+        assertTrue(f.actions.isEmpty())
+        assertEquals(0, f.launchCount)
+        assertTrue(f.prompts.isEmpty())
+        assertEquals(listOf(events to nodes), f.main.observationCounters)
+        val step = result.steps.single()
+        assertEquals(events, step.waitEventCount)
+        assertEquals(nodes, step.treeNodeVisits)
+        for (key in listOf("waitEventCount", "treeNodeVisits", "wait_event_count", "tree_node_visits")) {
+            assertFalse(Json.write(result.toJson()).contains(key))
+            assertFalse(output.text.contains(key))
+        }
+    }
+
+    @Test fun ordinaryReadKeepsKnownZeroEventsAndActualVisitedNodes() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(input()) + List(28) { UiNode(text = "row $it", bounds = bounds) }
+            assertReadCounters(f, PlanOutcome.DONE, 0L, 30L)
+            assertFalse(f.main.latest!!.hasSecretFields)
+        }
+    }
+
+    @Test fun sensitiveReadKeepsCountersFromTheSameObservation() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(input(secret = true)) + List(28) { UiNode(text = "row $it", bounds = bounds) }
+            assertReadCounters(f, PlanOutcome.SENSITIVE, 0L, 30L)
+            assertTrue(f.main.latest!!.hasSecretFields)
+        }
+    }
+
+    @Test fun refusedReadKeepsCountersWithoutPublishingBlockedNodes() {
+        Fixture().use { f ->
+            f.afterRuntimeFrame = { f.policies = PhonePolicies(denyPackages = listOf("sample.app")) }
+            assertReadCounters(f, PlanOutcome.DENIED, 0L, 2L)
+            assertFalse(f.lastOutput!!.text.contains("继续"))
+        }
+    }
+
+    @Test fun protectedScreenReadKeepsCountersWhileWithholdingContent() {
+        Fixture().use { f ->
+            f.main.secureRead = true
+            assertReadCounters(f, PlanOutcome.SENSITIVE, 0L, 2L)
+            assertFalse(f.lastOutput!!.text.contains("继续"))
+        }
+    }
+
+    @Test fun readWithoutALocatableFrameKeepsObservedCounters() {
+        Fixture().use { f ->
+            f.main.exposeRuntimeFrame = false
+            assertReadCounters(f, PlanOutcome.STOPPED, 0L, 2L)
+            assertNotNull(f.main.latest)
+        }
+    }
+
+    @Test fun missingObservationCountersStayUnknownEvenWhenTheFrameHasNodeCounts() {
+        for (secret in listOf(false, true)) Fixture().use { f ->
+            f.main.reportReadCounters = false
+            f.main.nodes = listOf(input(secret = secret))
+            assertReadCounters(f, if (secret) PlanOutcome.SENSITIVE else PlanOutcome.DONE, null, null)
+            assertEquals(2L, f.main.latest!!.treeNodeVisits)
         }
     }
 

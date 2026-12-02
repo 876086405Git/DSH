@@ -791,12 +791,16 @@ class PhoneCore(
                 val out = observation.value
                 val policy = env.policies()
                 val observed = finalFrame(out.screen, policy)
-                readRefusal(out.screen, policy)?.let { return RuntimeDispatch(PlanOutcome.DENIED, message = it.message) }
-                if (out.error || out.screen?.secure == true) return readFailure(out)
-                if (sensitive(observed)) return RuntimeDispatch(PlanOutcome.SENSITIVE, observed,
-                    "当前页面含密码或验证码输入，请交回用户完成后再继续计划。") // l10n:keep
-                return if (observed != null) RuntimeDispatch(frame = observed, waitEventCount = observation.waitEventCount, treeNodeVisits = observation.treeNodeVisits) else RuntimeDispatch(
-                    PlanOutcome.STOPPED, message = "当前驱动未提供可定位的页面观察，请使用单步工具或交回用户。") // l10n:keep
+                val refusal = readRefusal(out.screen, policy)
+                return when {
+                    refusal != null -> RuntimeDispatch(PlanOutcome.DENIED, message = refusal.message)
+                    out.error || out.screen?.secure == true -> readFailure(out)
+                    sensitive(observed) -> RuntimeDispatch(PlanOutcome.SENSITIVE, observed,
+                        "当前页面含密码或验证码输入，请交回用户完成后再继续计划。") // l10n:keep
+                    observed != null -> RuntimeDispatch(frame = observed)
+                    else -> RuntimeDispatch(PlanOutcome.STOPPED,
+                        message = "当前驱动未提供可定位的页面观察，请使用单步工具或交回用户。") // l10n:keep
+                }.copy(waitEventCount = observation.waitEventCount, treeNodeVisits = observation.treeNodeVisits)
             }
 
             private fun guarded(wait: RuntimeWait, refused: AtomicReference<RuntimeStop?>,
