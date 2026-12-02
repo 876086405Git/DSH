@@ -1,15 +1,21 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skills
 
 import io.github.ccch1mneyyy.dsh_app.phone.*
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
+import io.github.ccch1mneyyy.dsh_app.phone.benchmark.*
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
+import java.io.File
 import java.time.ZoneId
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** Real Core, worker and safety boundary with contract fakes; no Android stubs or log parsing. */
 class PhoneSkillCoreTest {
-    private class Fixture(worker: SerialWorker = SerialWorker("skill-core-test")) : AutoCloseable {
+    private class Fixture(worker: SerialWorker = SerialWorker("skill-core-test"),
+                          private val clock: () -> Long = SerialWorker::now) : AutoCloseable {
         val tasks = PhoneTasks()
         var approve = true
         var field = TargetInfo("b1", 1, "按钮", "搜索", "example.app", "PRIVATE_APP", false, false, false)
@@ -18,6 +24,9 @@ class PhoneSkillCoreTest {
         var failRead = false
         var writes = 0
         var opens = 0
+        var mainDriver: PhoneDriver? = null
+        var resolveSkill: ((String, Map<String, Any?>, PhoneTasks.Owner, (PhonePlan) -> Unit) -> Either<String, PhonePlan>)? = null
+        var recordPlan: (PhoneTasks.Owner, PhonePlan, PhonePlanResult, Int?, Int?) -> Unit = { _, _, _, _, _ -> }
         val driver = object : PhoneDriver {
             override val screen = PhoneScreen.BACKGROUND
             override fun availability() = Availability(true)
@@ -57,13 +66,20 @@ class PhoneSkillCoreTest {
                 override fun handoff(reason: String, timeoutMs: Long) = HandoffResult.CONTINUE
                 override fun status(text: String?) {}
             }
-            override fun driver(screen: PhoneScreen) = if (screen == PhoneScreen.BACKGROUND) driver else null
+            override fun driver(screen: PhoneScreen) = if (screen == PhoneScreen.BACKGROUND) driver else mainDriver
             override fun a11yState() = A11yState.CONNECTED
             override fun backgroundUnavailable() = "unavailable"
             override fun zone() = ZoneId.of("UTC")
             override fun notifyFix(kind: String) {}
             override fun sleep(ms: Long) {}
+            override fun nowMs() = clock()
             override fun system() = system
+            override fun resolvePlanSkill(name: String, params: Map<String, Any?>, owner: PhoneTasks.Owner,
+                                          onPrepared: (PhonePlan) -> Unit): Either<String, PhonePlan> =
+                resolveSkill?.invoke(name, params, owner, onPrepared)
+                    ?: super<PhoneEnv>.resolvePlanSkill(name, params, owner, onPrepared)
+            override fun recordPlanRun(owner: PhoneTasks.Owner, plan: PhonePlan, result: PhonePlanResult,
+                                       traceStart: Int?, traceEnd: Int?) = recordPlan(owner, plan, result, traceStart, traceEnd)
         }, tasks, ActionLog(), worker)
         fun tap() = core.call(PhoneToolCatalog.TAP, mapOf("screen" to "b1", "id" to 1))
         fun snapshot() = core.skillTrace.snapshot(tasks.activeOwner()!!)!!
@@ -209,6 +225,102 @@ class PhoneSkillCoreTest {
             assertEquals(PhoneTaskTrace.Receipt.CALLED, trace.steps.single().receipt)
             assertEquals(PhoneTaskTrace.Gap.UNCERTAIN_RESULT, trace.gap)
         }
+    }
+
+    @Test fun parameterizedSkillChecksItsActualPostconditionAndPersistsOneOutcome() {
+        val folder = TemporaryFolder()
+        folder.create()
+        try {
+            val root = folder.newFolder("rootfs")
+            File(root, "root/.dsh").mkdirs()
+            val native = folder.newFolder("native")
+            fun store() = PhoneSkillStore(root, native, PhoneSkillValidation::clean, PhoneSkillValidation::redactLegacy)
+            val queryId = "${DeviceFrame.PACKAGE}:id/query"
+            val input = "new query from this invocation"
+            val parameter = mapOf("parameter" to "query")
+            val selector = mapOf("view_id" to queryId)
+            val script = PhoneSkillScript.parse(mapOf("version" to 1, "revision" to 1,
+                "parameters" to listOf(mapOf("name" to "query", "label" to "Query")),
+                "apps" to listOf(mapOf("package" to DeviceFrame.PACKAGE)),
+                "steps" to listOf(mapOf("do" to "type", "on" to selector, "text" to parameter,
+                    "expect" to mapOf("text_equals" to mapOf("on" to selector, "text" to parameter))))))
+            val document = PhoneSkillDocument("phone-query", "Query", "Enter a query", "When entering a query",
+                listOf(DeviceFrame.PACKAGE), PhoneSkillDocument.englishHeadings.mapValues { "Enter the query and check the input." }, true)
+            val source = store()
+            val saved = source.accept(source.putDraft(document, PhoneSkillOrigin("chat", 1), script = script.toMap()).id)
+            val template = Json.write(saved.script)
+            fun frame(text: String) = DeviceFrame(listOf(UiWindow(1, WindowKind.APP, DeviceFrame.PACKAGE,
+                null, DeviceFrame.DISPLAY, UiNode(bounds = DeviceFrame.DISPLAY, children =
+                    listOf(UiNode(ref = 1, className = "android.widget.EditText", text = text, desc = "Query",
+                        viewId = queryId, bounds = Box(0, 20, 300, 80), editable = true, clickable = true)) +
+                    listOf("Search", "Recent searches", "Suggestions", "Help").mapIndexed { index, label ->
+                        UiNode(ref = index + 2, className = "android.widget.TextView", text = label,
+                            bounds = Box(0, 100 + index * 50, 300, 140 + index * 50))
+                    }))))
+            val clock = BenchmarkClock()
+            val device = ScriptedPhoneDriver(clock, frame(""), listOf(
+                DeviceTransition(PhoneToolCatalog.TYPE, queryId, frame(input), typed = input)), BenchmarkWaitPolicy.RUNTIME)
+            Fixture(SerialWorker("skill-core-replay", { clock.now }, { it.await(); true }), { clock.now }).use { f ->
+                f.mainDriver = device
+                val runs = PhoneSkillRuns(f.core.skillTrace)
+                val key = PhoneSkillRuns.Key("chat", "query-run")
+                val owner = (f.tasks.begin() as PhoneTasks.Begin.Go).owner
+                val epoch = runs.start(owner, key.session, key.run)!!
+                PhoneSkillPlanResolverTest.Worker(source).use { worker ->
+                    f.resolveSkill = { name, params, actualOwner, accept ->
+                        PhoneSkillPlanResolver.resolve(name, params, actualOwner, runs, worker, accept)
+                    }
+                    f.recordPlan = runs::recordPlan
+                    val output = f.core.call(PhoneToolCatalog.RUN,
+                        mapOf("skill" to saved.document.name, "params" to mapOf("query" to input)), owner)
+                    assertFalse(output.text, output.isError)
+                    val result = checkNotNull(output.nativePlanResult)
+                    assertEquals(PlanOutcome.DONE, result.outcome)
+                    val step = result.steps.single()
+                    assertTrue(step.completed)
+                    assertEquals(DeviceFrame.PACKAGE, step.packageAfter)
+                    assertEquals(PlanCondition.TextEquals(PlanSelector.Literal(viewId = queryId), input), step.satisfiedExpect)
+                    device.assertFinished()
+                    assertEquals(1, device.actions)
+                    worker.drained()
+                    assertEquals(1, worker.prepares.get())
+                    assertEquals(1, worker.completions.get())
+                    assertTrue(worker.failures.toString(), worker.failures.isEmpty())
+                    val persisted = store().get(saved.document.name)
+                    assertEquals(1L, persisted.status.uses)
+                    assertEquals(listOf("ok"), persisted.status.recent)
+                    assertEquals(template, Json.write(persisted.script))
+                    assertEquals(parameter, PhoneSkillScript.parse(checkNotNull(persisted.script)).steps.single()["text"])
+                    assertFalse(Json.write(persisted.script).contains(input))
+                    assertFalse(persisted.body.contains(input))
+
+                    // Drive the actual run APIs; Android's task-end callback is outside this test.
+                    assertTrue(runs.complete(owner, epoch, "completed"))
+                    val drained = checkNotNull(runs.awaitFinish(key, epoch))
+                    assertEquals(PhoneSkillOrigin(key.session, owner.taskId), drained.from)
+                    assertEquals(PhoneTaskTrace.Action.TYPE, drained.trace.steps.single().action)
+                    assertEquals("ok", drained.outcome)
+                    assertTrue(drained.planCoverageComplete)
+                    val recorded = drained.plans.single()
+                    assertEquals(PlanOutcome.DONE, recorded.result.outcome)
+                    assertEquals("type", recorded.result.steps.single().action)
+                    assertNull(recorded.rejection)
+                    assertNotNull(recorded.script)
+                    assertTrue(drained.replayOnly)
+                    assertFalse(drained.hasNaturalUse)
+                    assertNull(runs.awaitFinish(key, epoch))
+                    // One type is below the learning threshold, independently of replay coverage.
+                    assertFalse(drained.trace.canLearn)
+                    val service = PhoneSkillService(runs, { true }, {}, { true }, { "Draft a procedure" }, {})
+                    assertTrue(service.engine(mapOf("op" to "finish", "draft" to true,
+                        "observationComplete" to true), source, epoch, drained).isEmpty())
+                    val afterFinish = store()
+                    assertEquals(1L, afterFinish.get(saved.document.name).status.uses)
+                    assertEquals(listOf("ok"), afterFinish.get(saved.document.name).status.recent)
+                    assertTrue(afterFinish.list().drafts.isEmpty())
+                }
+            }
+        } finally { folder.delete() }
     }
 
     private companion object { const val NAME = "phone-task-0123456789abcdef0123456789abcdef" }

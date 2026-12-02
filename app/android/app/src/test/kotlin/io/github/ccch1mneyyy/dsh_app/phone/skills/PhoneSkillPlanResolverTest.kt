@@ -37,7 +37,7 @@ class PhoneSkillPlanResolverTest {
         }
     }
 
-    private class Worker(private val store: PhoneSkillStore) : PhoneSkillPlanResolver.Worker, AutoCloseable {
+    internal class Worker(private val store: PhoneSkillStore) : PhoneSkillPlanResolver.Worker, AutoCloseable {
         private val executor = Executors.newSingleThreadExecutor { Thread(it, "captured-skill-worker") }
         val prepares = AtomicInteger()
         val completions = AtomicInteger()
