@@ -611,7 +611,7 @@ class PhoneCore(
                 PhoneToolCatalog.OPEN -> if (call.runtimePlan != null)
                     runPlan(call, scope, owner, deadline, deadlineElapsedMs, legacy = true, progress = progress, systemReceipt = systemReceipt)
                     else open(call, scope, owner, systemReceipt = systemReceipt, deadline = deadline)
-                PhoneToolCatalog.INTENT -> intent(call, scope, owner)
+                PhoneToolCatalog.INTENT -> intent(call, scope, owner, deadline)
                 PhoneToolCatalog.CALENDAR_LIST -> calendarList(a, owner)
                 PhoneToolCatalog.NOTIFY -> notify(a, owner)
                 PhoneToolCatalog.CLIPBOARD -> clipboard(a, owner)
@@ -1637,7 +1637,8 @@ class PhoneCore(
         }
     }
 
-    private fun intent(call: PreparedCall, scope: SerialWorker.Scope, owner: PhoneTasks.Owner): Out {
+    private fun intent(call: PreparedCall, scope: SerialWorker.Scope, owner: PhoneTasks.Owner,
+                       deadline: DispatchDeadline): Out {
         if (!current(owner)) return stoppedOut("intent")
         val kind = call.args.str("kind") ?: ""
         if (env.isLocked()) return locked("intent $kind")
@@ -1656,7 +1657,8 @@ class PhoneCore(
         if (!current(owner)) return stoppedOut("intent $kind")
         confirmSystem(plan, scope, owner, "intent $kind")?.let { return it }
         skillTrace.markIncomplete(owner)
-        val r = launchSystem(plan, owner, subject)
+        val r = launchSystem(plan, owner, subject, deadline)
+        if (!r.ok && deadline.reached.get()) return deadlineOut("intent $kind")
         return afterSystem(owner, scope, r, "intent $kind")
     }
 

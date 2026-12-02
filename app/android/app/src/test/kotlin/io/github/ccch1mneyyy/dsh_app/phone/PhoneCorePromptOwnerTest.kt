@@ -12,6 +12,7 @@ import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -258,6 +259,69 @@ class PhoneCorePromptOwnerTest {
     private fun openUrl() = core.call(PhoneToolCatalog.OPEN, mapOf("url" to "https://example.com"))
     private fun shareIntent() = core.call(PhoneToolCatalog.INTENT,
         mapOf("kind" to "share", "app" to "example.app", "text" to "example"))
+
+    @Test fun intentConfirmationCrossingTheParentDeadlineCannotStart() =
+        intentAtParentDeadline(remainingAtStart = 0L, expectedDecision = "timeout")
+
+    @Test fun intentConfirmationWithinTheParentDeadlineStillStartsOnce() =
+        intentAtParentDeadline(remainingAtStart = 20L, expectedDecision = "ok")
+
+    @Test fun intentPreparationCrossingTheParentDeadlineCannotStart() =
+        intentAtParentDeadline(remainingAtStart = 0L, expectedDecision = "timeout", expireBeforeCommit = true)
+
+    @Test fun intentCancellationBeforeTheParentDeadlineKeepsItsCause() =
+        intentAtParentDeadline(remainingAtStart = 0L, expectedDecision = "stopped", cancelled = true)
+
+    private fun intentAtParentDeadline(remainingAtStart: Long, expectedDecision: String,
+                                       expireBeforeCommit: Boolean = false, cancelled: Boolean = false) {
+        val remaining = AtomicLong(20L)
+        var recordedDeadline: Boolean? = null
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        var startBoundaries = 0
+        if (!expireBeforeCommit) preparedTarget = SystemTarget.Unknown
+        confirm = {
+            assertTrue(tasks.isCurrent(owner))
+            assertFalse(Thread.currentThread().isInterrupted)
+            if (cancelled) recordedDeadline = false
+            remaining.set(remainingAtStart)
+            Decision.ALLOW_ONCE
+        }
+        prepareSystem = {
+            startBoundaries++
+            assertTrue(tasks.isCurrent(owner))
+            assertFalse(Thread.currentThread().isInterrupted)
+            if (expireBeforeCommit) remaining.set(remainingAtStart)
+        }
+        val call = (core.prepareCall(PhoneToolCatalog.INTENT,
+            mapOf("kind" to "settings", "page" to "wifi"), owner) as Either.Right).value
+        // Advance only the admission budget; a positive fixed clock keeps worker polling
+        // from cancelling first and preserves Scope.userWait's waitingSince sentinel.
+        val executionWorker = SerialWorker("intent-deadline", { 1L }, { it.await(1, TimeUnit.SECONDS) })
+        val result = try {
+            core.call(call, executionWorker, remainingMs = remaining::get, deadlineReached = { recordedDeadline })
+        } finally { executionWorker.shutdown() }
+        val diagnostic = "decision=${core.log.last()?.decision}, starts=$intents, reads=${main.reads}, " +
+            "waits=${main.awaitCalls}, confirms=$asked, boundary=$startBoundaries, text=${result.text}"
+        val expectedStarts = if (expectedDecision == "ok") 1 else 0
+        assertEquals(diagnostic, 1, startBoundaries)
+        assertEquals(diagnostic, if (expireBeforeCommit) 0 else 1, asked)
+        assertTrue(diagnostic, tasks.isCurrent(owner))
+        assertEquals(diagnostic, expectedStarts, intents)
+        assertEquals(diagnostic, 0, launches + urls)
+        assertEquals(diagnostic, expectedStarts, main.reads)
+        assertEquals(diagnostic, expectedStarts, main.awaitCalls)
+        assertEquals(diagnostic, 0, background.reads + background.awaitCalls)
+        assertEquals(diagnostic, expectedDecision, core.log.last()?.decision)
+        assertEquals(diagnostic, expectedStarts == 0, result.isError)
+        if (expectedStarts == 1) {
+            assertSame(preparedPlan, startedPlan)
+            assertTrue(diagnostic, result.text.contains("attempted"))
+        } else {
+            assertNull(startedPlan)
+            assertFalse(diagnostic, result.text.contains("attempted"))
+            assertEquals(diagnostic, expectedDecision == "timeout", result.text.contains("总期限"))
+        }
+    }
 
     @Test fun everySystemEntryUsesOneManualReviewAndNeverRepeatsTheLaunch() {
         reviewRequired = true
