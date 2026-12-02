@@ -5,12 +5,15 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
 import java.util.UUID
@@ -28,6 +31,7 @@ internal class PhoneSkillStore(
     private val privateRoot = privateDir.toPath().toAbsolutePath().normalize()
     private val records get() = directory(directory(privateRoot).resolve("records"))
     private val pendingFile get() = directory(privateRoot).resolve("drafts.json")
+    private val knowledgeFile get() = privateRoot.resolve("knowledge.json")
     private val skills: Path get() {
         val home = root.resolve("root/.dsh")
         if (!Files.isDirectory(home, NOFOLLOW_LINKS) || home.toFile().canonicalFile.toPath() != home)
@@ -45,6 +49,45 @@ internal class PhoneSkillStore(
         fun disk() = mapOf("body" to body, "status" to status.toMap(), "updated" to updated,
             "versions" to versions.map { it.disk() }, "script" to script, "previous" to previous,
             "previousScript" to previousScript, "statusOnly" to statusOnly)
+    }
+
+    fun knowledge(packageName: String): Map<String, Any?> = mapOf("version" to 1, "package" to packageName,
+        "groups" to readKnowledge()[packageName].orEmpty().map(PhoneSkillPageKnowledge.Group::toMap))
+
+    fun rememberKnowledge(observed: Map<String, List<PhoneSkillPageKnowledge.Group>>) {
+        if (observed.values.all { it.isEmpty() }) return
+        val old = readKnowledge()
+        val next = old.toMutableMap()
+        for ((pkg, groups) in observed) if (groups.isNotEmpty())
+            next[pkg] = PhoneSkillPageKnowledge.normalized(old[pkg].orEmpty() + groups)
+        if (next == old) return
+        val encoded = Json.write(PhoneSkillPageKnowledge.document(next))
+        if (encoded.toByteArray(Charsets.UTF_8).size > PhoneSkillPageKnowledge.MAX_BYTES)
+            throw PhoneSkillProblem("limit", "Page knowledge is full.")
+        directory(privateRoot)
+        atomic(knowledgeFile, encoded)
+    }
+
+    private fun readKnowledge(): Map<String, List<PhoneSkillPageKnowledge.Group>> {
+        if (!Files.exists(privateRoot, NOFOLLOW_LINKS)) return emptyMap()
+        if (!Files.isDirectory(privateRoot, NOFOLLOW_LINKS)) invalidSkill("Invalid page knowledge directory.")
+        val path = knowledgeFile
+        if (!Files.exists(path, NOFOLLOW_LINKS)) return emptyMap()
+        if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) invalidSkill("Invalid page knowledge file.")
+        val bytes = ByteBuffer.allocate(PhoneSkillPageKnowledge.MAX_BYTES + 1)
+        FileChannel.open(path, READ, NOFOLLOW_LINKS).use { channel ->
+            while (bytes.hasRemaining() && channel.read(bytes) >= 0) Unit
+        }
+        if (bytes.position() > PhoneSkillPageKnowledge.MAX_BYTES) invalidSkill("Page knowledge is too large.")
+        return try {
+            val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes.array(), 0, bytes.position())).toString()
+            PhoneSkillPageKnowledge.decode(Json.parseStrict(text))
+        } catch (_: Json.JsonException) { invalidSkill("Invalid page knowledge.")
+        } catch (_: CharacterCodingException) { invalidSkill("Invalid page knowledge.")
+        } catch (_: IllegalArgumentException) { invalidSkill("Invalid page knowledge.")
+        } catch (_: IllegalStateException) { invalidSkill("Invalid page knowledge.") }
     }
 
     fun list(): PhoneSkillListing {

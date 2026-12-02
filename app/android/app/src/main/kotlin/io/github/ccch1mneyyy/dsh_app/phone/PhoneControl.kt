@@ -227,7 +227,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     private val learnedSkills = PhoneSkillService(skillRuns, ::learnsSkills, { on ->
         check(prefs.edit().putBoolean(K_LEARN_SKILLS, on).commit()) { "Could not save learning preference." }
     }, { AppStrings.isEnglish(app) }, { app.assets.open(PhoneSkillDrafter.TEMPLATE_ASSET).bufferedReader().use { it.readText() } },
-        ::publishSkillEvent, system::currentSkillApps)
+        ::publishSkillEvent, system::currentSkillApps,
+        readRefusal = { pkg -> core.safety.checkRead(pkg, null) })
     private val displaySelection = PhoneDisplaySelection()
     private val legacyObservations = PhoneTaskObservations(tasks)
     val core = PhoneCore(this, tasks, log, skillTrace = skillTrace,

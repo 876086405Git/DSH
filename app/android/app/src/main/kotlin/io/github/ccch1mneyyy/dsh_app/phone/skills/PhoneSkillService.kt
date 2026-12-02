@@ -1,5 +1,8 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skills
 
+import io.github.ccch1mneyyy.dsh_app.phone.SafetyGate
+import java.io.IOException
+
 /** Native channel projections and the smaller, engine-only proposal/observation protocol. */
 internal class PhoneSkillService(
     private val runs: PhoneSkillRuns,
@@ -9,6 +12,9 @@ internal class PhoneSkillService(
     private val template: () -> String,
     private val event: (Map<String, Any?>) -> Unit,
     private val currentApps: (Set<String>) -> List<PhoneSkillScript.App> = { emptyList() },
+    private val readRefusal: (String) -> SafetyGate.Verdict.Refuse? = {
+        throw PhoneSkillProblem("unavailable", "Phone control is unavailable.")
+    },
 ) {
     fun ui(method: String, args: Map<*, *>, store: PhoneSkillStore): Map<String, Any?> = when (method) {
         "skills.list" -> store.list().toMap(learn())
@@ -45,6 +51,14 @@ internal class PhoneSkillService(
                     "quarantined" to store.quarantined(skills.map { it.document.name }.toSet()))
             }
             "get" -> store.get(args.string("name")).let { row(it) + ("body" to it.body) }
+            "knowledge" -> {
+                val pkg = PhoneTaskTrace.safePackage(args.string("package")) ?: invalidSkill("package")
+                fun checkRead() { readRefusal(pkg)?.let { throw PhoneSkillProblem("denied", it.message) } }
+                checkRead()
+                val knowledge = store.knowledge(pkg)
+                checkRead()
+                knowledge
+            }
             "read" -> {
                 val key = runKey(args)
                 val reads = args["reads"] as? List<*> ?: invalidSkill("reads")
@@ -86,7 +100,10 @@ internal class PhoneSkillService(
                     (PhoneSkillScriptCompiler.compilePrepared(completed.trace, completed.plans, currentApps(packages)) as?
                         PhoneSkillScriptCompiler.Result.Ready)?.script?.toMap()
                 } else null
-                mapOf("ticket" to runs.ticket(PhoneSkillRuns.Offer(completed.from, request, script), epoch), "prompt" to request.prompt)
+                val reply = mutableMapOf<String, Any?>("ticket" to runs.ticket(PhoneSkillRuns.Offer(completed.from, request, script), epoch),
+                    "prompt" to request.prompt)
+                if (script != null) rememberKnowledge(completed, store)?.let { reply["knowledgeError"] = it }
+                reply
             }
             "offer" -> {
                 val offer = runs.take(args.string("ticket"), epoch) ?: changedSkill()
@@ -99,6 +116,23 @@ internal class PhoneSkillService(
             }
             else -> invalidSkill("Unknown skill operation.")
         }
+    }
+
+    private fun rememberKnowledge(completed: PhoneSkillRuns.Drained, store: PhoneSkillStore): String? {
+        val observed = mutableMapOf<String, MutableList<PhoneSkillPageKnowledge.Group>>()
+        for (record in completed.plans) {
+            val receipts = record.result.steps.associateBy { it.step }
+            for ((index, step) in checkNotNull(record.script).steps.withIndex()) {
+                val pkg = receipts[index + 1]?.packageAfter ?: continue
+                val group = PhoneSkillPageKnowledge.project(record.screen.name.lowercase(), step["expect"]) ?: continue
+                observed.getOrPut(pkg) { mutableListOf() } += group
+            }
+        }
+        return try {
+            store.rememberKnowledge(observed)
+            null
+        } catch (problem: PhoneSkillProblem) { problem.code
+        } catch (_: IOException) { "io" }
     }
 
     private fun row(skill: PhoneSkillSaved) = skill.toMap(false) + mapOf(
