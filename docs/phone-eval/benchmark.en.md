@@ -2,6 +2,8 @@
 
 [中文](benchmark.md) · [Evaluation workflow](README.en.md)
 
+This document describes the current single-request benchmark. The four resources from before the launch-wait change remain available at [fixed commit b4870a01](https://github.com/ccch1mneyyy/dsh-Go/tree/b4870a01768e46016852cb8c54b162a70755e24e/app/android/app/src/test/resources/phone); current resources with the same names do not represent that historical run. See the [same-task request strategy comparison](plan-benchmark.en.md) for the separately named current-Core baselines, regression entry points and batched plans.
+
 These JVM benchmarks feed deterministic device screens, accessibility events and scripted model requests through production `PhoneCore`. The 25 scenarios cover search, forms, toggles, paging, ads, slow navigation, continuous events, duplicate labels, keyboards, denied confirmations, handoffs, collection, background routing and text fallback boundaries. The default uses the baseline wait policy. See the [25-scenario wait comparison](wait-benchmark.en.md) for the production-waiter results. Neither establishes real-device speed or success rates.
 
 ## Running and reviewing the baseline
@@ -15,7 +17,7 @@ gradle :app:testArm64DebugUnitTest \
   -x :app:compileFlutterBuildArm64Debug
 ```
 
-Use the repository's normal Android JVM environment (JDK, Android SDK, Flutter plugins and Gradle). Reports are written to `app/build/reports/phone-benchmark/current.tsv` and `events.tsv` in the same directory, then compared byte-for-byte with `benchmark-baseline.tsv` and `benchmark-events-baseline.tsv` under `app/android/app/src/test/resources/phone/`. CI uploads both reports. Rows are sorted deterministically, without calendar timestamps or host performance measurements. Current reports are saved even when comparison fails.
+Use the repository's normal Android JVM environment (JDK, Android SDK, Flutter plugins and Gradle). Reports are written to `app/build/reports/phone-benchmark/core-baseline.tsv` and `core-baseline-events.tsv` in the same directory, then compared byte-for-byte with `benchmark-core-baseline.tsv` and `benchmark-core-baseline-events.tsv` under `app/android/app/src/test/resources/phone/`. CI uploads both reports. Rows are sorted deterministically, without calendar timestamps or host performance measurements. Current reports are saved even when comparison fails.
 
 The initial baseline runs production code from `04aab0ac3010f69118dc5e4fcdb83ea30426a253`. Before updating it, explain each counter change and verify that the scenario still checks its original goal. CI never accepts new totals automatically.
 
@@ -82,4 +84,4 @@ Text fallback supplies synthetic `LocalOcrResult` values and a declared admitted
 
 Baseline `EventClock` binds directly to Android `SystemClock`, `Looper` and `Object.wait`. Ordinary actions use its simulated 1500 ms first-event deadline, 300 ms quiet interval and 3000 ms total cap. At a deadline tie the simulator delivers events before checking the deadline; Android scheduling does not guarantee this ordering. The suite does not execute Android `EventClock`, Binder, native input readback, a recognition engine, screenshots, actual background screens or platform scheduling, and cannot establish real-device speed or error rates.
 
-The driver's wait policy is replaceable. The [runtime comparison](wait-benchmark.en.md) connects production `RuntimeWaiter` to the same clock while preserving scenario events and postconditions; the default baseline policy and resources remain unchanged. Batched or fast model execution still needs its real entry point connected; simply decreasing scripted requests is not evidence.
+The driver's wait policy is replaceable. The [runtime comparison](wait-benchmark.en.md) connects production `RuntimeWaiter` to the same clock while preserving scenario events and postconditions. The [request strategy comparison](plan-benchmark.en.md) invokes production `run` with actual batched requests; counts come from requests emitted by the fake model. It does not measure physical provider requests or a fast model's behavior.

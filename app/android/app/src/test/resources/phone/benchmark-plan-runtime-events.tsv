@@ -1,0 +1,22 @@
+# phone-device-benchmark-events-v1
+# Delivered synthetic events only; 1000 ms buckets from scenario start. Noise labels are fixture inputs.
+scenario	bucket_start_ms	event_type	events	wait_events	noise_events
+cold-start-popup	0	content_changed	1	1	0
+cold-start-popup	1000	content_changed	3	3	0
+collect-repeat-stop	0	content_changed	2	2	0
+collect-until	0	content_changed	2	2	0
+continuous-feed	0	content_changed	2	2	0
+draft-save	0	content_changed	2	2	0
+duplicate-buttons	0	content_changed	1	1	0
+form-submit	0	content_changed	3	3	0
+keyboard-obscures	0	content_changed	2	2	0
+keyboard-obscures	1000	content_changed	1	1	0
+mid-task-confirmation	0	content_changed	1	1	0
+mid-task-confirmation	1000	content_changed	1	1	0
+paged-list	0	content_changed	2	2	0
+paged-list	1000	content_changed	1	1	0
+search-results	0	content_changed	2	2	0
+slow-navigation	0	content_changed	1	1	0
+web-filter	0	content_changed	1	1	0
+web-page-two	0	content_changed	1	1	1
+web-page-two	0	window_changed	1	1	0

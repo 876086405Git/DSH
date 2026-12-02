@@ -12,16 +12,16 @@ class PhoneDeviceBenchmarkTest {
         val events = PhoneDeviceBenchmarks.eventReport(rows)
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "docs/phone-eval").isDirectory }
-        File(root, "app/build/reports/phone-benchmark/current.tsv").apply {
+        File(root, "app/build/reports/phone-benchmark/core-baseline.tsv").apply {
             parentFile.mkdirs()
             writeText(report)
         }
-        File(root, "app/build/reports/phone-benchmark/events.tsv").writeText(events)
-        val expected = checkNotNull(javaClass.getResource("/phone/benchmark-baseline.tsv"))
+        File(root, "app/build/reports/phone-benchmark/core-baseline-events.tsv").writeText(events)
+        val expected = checkNotNull(javaClass.getResource("/phone/benchmark-core-baseline.tsv"))
             .readText()
         assertEquals("Review counter changes before updating the fixture baseline", expected, report)
         assertEquals("Review event observations before updating the fixture baseline",
-            checkNotNull(javaClass.getResource("/phone/benchmark-events-baseline.tsv")).readText(), events)
+            checkNotNull(javaClass.getResource("/phone/benchmark-core-baseline-events.tsv")).readText(), events)
     }
 
     @Test fun independentRunsAndScenarioOrderProduceTheSameReport() {

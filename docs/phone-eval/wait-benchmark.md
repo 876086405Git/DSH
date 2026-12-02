@@ -2,11 +2,13 @@
 
 [English](wait-benchmark.en.md) · [场景与指标口径](benchmark.md) · [通用比较器](compare.md)
 
+本页保留主线已更新的等待策略对照；以下计数已在主线 `a76cbcdc8fe82133811e5fe99ede57ad6edaa1a8` 的生产源码上重新执行核对。启动等待入口变化前的历史页与四表见[固定提交 b4870a01](https://github.com/ccch1mneyyy/dsh-Go/blob/b4870a01768e46016852cb8c54b162a70755e24e/docs/phone-eval/wait-benchmark.md)。当前测试使用 `core-` 前缀报告和另名资源；同版本单步与批量计划见[请求策略比较](plan-benchmark.md)，不把生产版本变化归为请求合批收益。
+
 在同一 25 场景、模型脚本、设备事件队列和目标断言下，将旧等待适配器替换为生产 `RuntimeWaiter`，得到下面的离散事件计数。两侧的模型请求、动作派发、确认、交还、用户时间、OCR 纯边界调用与输出字符逐场景相同。等待减少伴随更多捕获；列表收集的总时长保持原值。这些数字来自合成输入和假时钟。
 
 ## 源码与可重复入口
 
-本次测量执行 `afd383e1ec63e472d8a24a00fcadea0745350c82` 中的 Core、[RuntimeWaiter](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/runtime/RuntimeWaiter.kt) 与模拟驱动；派发前新观察基线和列表加载窗口延续 `08d2e7bcfcd19285e8caf189b5df64e4f56a85c6` 的修正。适配器实际调用 [ActionObservations / CollectionWaitPolicy](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/a11y/ScreenObservation.kt)。动作与收集的旧策略保留 `04aab0ac3010f69118dc5e4fcdb83ea30426a253` 的等待语义；两侧启动均使用当前 Core 的等待接缝。既有旧策略主表与事件附表保持不变。
+主线记录最初执行 `afd383e1ec63e472d8a24a00fcadea0745350c82` 中的 Core、[RuntimeWaiter](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/runtime/RuntimeWaiter.kt) 与模拟驱动；本次固定 a76cbcdc 的生产源码重新执行后得到相同计数。派发前新观察基线和列表加载窗口延续 `08d2e7bcfcd19285e8caf189b5df64e4f56a85c6` 的修正。适配器实际调用 [ActionObservations / CollectionWaitPolicy](../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/a11y/ScreenObservation.kt)。动作与收集的旧策略保留 `04aab0ac3010f69118dc5e4fcdb83ea30426a253` 的等待语义；两侧启动均使用当前 Core 的等待接缝。历史提交中的旧表保留原版本含义。
 
 `ScriptedPhoneDriver` 仍替代 Android 设备层；本次基线更新没有修改生产等待器。其新适配把每次 `read` 接到原来的捕获入口，保留最后一次捕获供动作结果或下一轮收集使用。全局按键没有派发前捕获，不能借用旧屏作为动作响应的证据；启动场景走真实 `PhoneCore.SystemApi`，由 Core 调用 `awaitRuntime`，模拟驱动再调用生产等待器，不再经过 `env.sleep`。启动的 `fixedFallback` 保留未观察到实际新树时的首次等待边界，不以早到事件和安静间隔代替页面变化。
 
@@ -20,14 +22,14 @@ gradle :app:testArm64DebugUnitTest \
   -x :app:compileFlutterBuildArm64Debug
 ```
 
-报告目录为仓库根的 `app/build/reports/phone-benchmark/`：`current.tsv` / `events.tsv` 是旧策略，`runtime.tsv` / `runtime-events.tsv` 是真实等待器。测试先写报告，再逐字核对四份资源基准；候选数字改变会失败。CI 随后调用已有比较器，生成 `comparison.tsv` 和 `event-comparison.tsv`，连同四份报告上传同一 artifact。从仓库根也可单独运行：
+报告目录为仓库根的 `app/build/reports/phone-benchmark/`：`core-baseline.tsv` / `core-baseline-events.tsv` 是旧策略，`core-runtime.tsv` / `core-runtime-events.tsv` 是真实等待器。测试先写报告，再逐字核对四份资源基准；候选数字改变会失败。CI 随后调用已有比较器，生成 `core-wait-comparison.tsv` 和 `core-wait-event-comparison.tsv`，连同四份报告上传同一 artifact。从仓库根也可单独运行：
 
 ```bash
-python3 tooling/phone_compare.py app/build/reports/phone-benchmark/current.tsv app/build/reports/phone-benchmark/runtime.tsv --format tsv --output app/build/reports/phone-benchmark/comparison.tsv
-python3 tooling/phone_compare.py app/build/reports/phone-benchmark/events.tsv app/build/reports/phone-benchmark/runtime-events.tsv --format tsv --output app/build/reports/phone-benchmark/event-comparison.tsv
+python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-baseline.tsv app/build/reports/phone-benchmark/core-runtime.tsv --format tsv --output app/build/reports/phone-benchmark/core-wait-comparison.tsv
+python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-baseline-events.tsv app/build/reports/phone-benchmark/core-runtime-events.tsv --format tsv --output app/build/reports/phone-benchmark/core-wait-event-comparison.tsv
 ```
 
-离散基准的 Kotlin main 接受 `--runtime` 选择新策略、`--events` 选择事件表；无参数仍输出旧策略主表。资源目录的 [benchmark-runtime.tsv](../../app/android/app/src/test/resources/phone/benchmark-runtime.tsv) 与 [benchmark-runtime-events.tsv](../../app/android/app/src/test/resources/phone/benchmark-runtime-events.tsv) 由实际执行生成。
+离散基准的 Kotlin main 接受 `--runtime` 选择新策略、`--events` 选择事件表；无参数仍输出旧策略主表。资源目录的 [benchmark-core-runtime.tsv](../../app/android/app/src/test/resources/phone/benchmark-core-runtime.tsv) 与 [benchmark-core-runtime-events.tsv](../../app/android/app/src/test/resources/phone/benchmark-core-runtime-events.tsv) 由实际执行生成。
 
 ## 逐场景计数
 

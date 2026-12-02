@@ -13,15 +13,15 @@ class PhoneWaitBenchmarkTest {
         val events = PhoneDeviceBenchmarks.eventReport(rows)
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "docs/phone-eval").isDirectory }
-        File(root, "app/build/reports/phone-benchmark/runtime.tsv").apply {
+        File(root, "app/build/reports/phone-benchmark/core-runtime.tsv").apply {
             parentFile.mkdirs()
             writeText(report)
         }
-        File(root, "app/build/reports/phone-benchmark/runtime-events.tsv").writeText(events)
+        File(root, "app/build/reports/phone-benchmark/core-runtime-events.tsv").writeText(events)
         assertEquals("Review actual wait-policy counter changes before updating the fixture",
-            checkNotNull(javaClass.getResource("/phone/benchmark-runtime.tsv")).readText(), report)
+            checkNotNull(javaClass.getResource("/phone/benchmark-core-runtime.tsv")).readText(), report)
         assertEquals("Review event delivery changes before updating the fixture",
-            checkNotNull(javaClass.getResource("/phone/benchmark-runtime-events.tsv")).readText(), events)
+            checkNotNull(javaClass.getResource("/phone/benchmark-core-runtime-events.tsv")).readText(), events)
     }
 
     @Test fun bothPoliciesCompleteTheSameScriptsWithTheSameActionsAndHumanDecisions() {
