@@ -235,6 +235,15 @@ internal class PhoneOperatorBridge(private val clock: () -> Long) {
                 rememberStep(step, result, restricted)
                 return
             }
+            if (step.name == PhoneToolCatalog.COLLECT && !result.isError) {
+                // Direct collect exposes its filtered rows and optional screen as one public body.
+                // Keep it intact: a row can itself contain a screen header.
+                val body = result.bodyWithoutInterjections()?.takeIf { it.isNotEmpty() } ?: return
+                activeName = null
+                receipts += "collect → ok"
+                collections += body
+                return
+            }
             // A hard stop can win between this single native execution and delivery to Dart.
             // Preserve its acknowledgement without asserting that the intended effect was observed.
             val plan = result.nativePlanResult ?: return
@@ -244,6 +253,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long) {
                 activeName = null
                 val after = plan.confirmedPostScreen()
                 receipts += if (after == null) "${row.action} → 已执行，后屏未确认" else "${row.action} → 已执行" // l10n:keep
+                if (row.action == "collect") row.output?.takeIf { it.isNotEmpty() }?.let(collections::add)
                 after?.let(::rememberScreen)
             }
         }

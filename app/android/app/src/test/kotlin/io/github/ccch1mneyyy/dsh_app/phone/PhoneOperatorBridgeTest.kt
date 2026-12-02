@@ -25,6 +25,8 @@ import org.junit.Test
 class PhoneOperatorBridgeTest {
     private val clock = AtomicLong(1)
     private val reads = AtomicInteger()
+    private val collections = AtomicInteger()
+    private var beforeCollectReturns: () -> Unit = {}
     private val confirms = AtomicInteger()
     private val actions = AtomicInteger()
     private var policies = PhonePolicies()
@@ -35,11 +37,15 @@ class PhoneOperatorBridgeTest {
     private val worker = SerialWorker("operator-test")
     private val pool = Executors.newSingleThreadExecutor()
     private inner class Driver(override val screen: PhoneScreen) : PhoneDriver {
+        var collectFrame: RuntimeFrame? = null
+        var collectItems = listOf("第一项", "第二项")
+        var collectSources = emptySet<String>()
         var reportPostFrame = false
         var tapInput = false
         var observation: ScreenSnapshot? = null
         private val post = ScreenSnapshot("s2", "屏幕 s2 · Example\n[2] 已保存", "Example", "example.app")
         override fun runtimeFrame(screenId: String): RuntimeFrame? {
+            collectFrame?.takeIf { it.snapshot.id == screenId }?.let { return it }
             if (tapInput && screenId == "s1") {
                 val box = Box(0, 0, 400, 800)
                 val button = UiNode(ref = 1, className = "android.widget.Button", text = "Continue", clickable = true, bounds = box)
@@ -65,9 +71,12 @@ class PhoneOperatorBridgeTest {
             TargetInfo(screenId, elementId, if (elementId == 2) "输入框" else "button", "Example", "example.app",
                 "Example", false, false, isEditable = elementId == 2)
         override fun perform(action: PhoneAction): ActionResult { actions.incrementAndGet(); return ActionResult(true, "done", post) }
-        override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?) =
-            CollectResult(listOf("第一项", "第二项"), 2, "完成", ScreenSnapshot("s2",
-                "屏幕 s2 · Example\n（与 s1 相同，编号不变）", "Example", "example.app"))
+        override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult {
+            collections.incrementAndGet()
+            beforeCollectReturns()
+            return CollectResult(collectItems, 2, "完成", ScreenSnapshot("s2",
+                "屏幕 s2 · Example\n（与 s1 相同，编号不变）", "Example", "example.app"), readPackages = collectSources)
+        }
         override fun open(target: PhoneAppIdentity) = error("unused")
     }
     private val drivers = PhoneScreen.entries.associateWith(::Driver)
@@ -1011,6 +1020,100 @@ class PhoneOperatorBridgeTest {
             assertNull(reply.get(3, TimeUnit.SECONDS))
             assertEquals(0, actions.get())
         } finally { release.countDown() }
+    }
+
+    @Test fun directCollectionKeepsItsReceiptWhenCleanupAborts() = collectionHandoff(typed = false, stop = true)
+    @Test fun typedCollectionKeepsItsReceiptWhenTheDeadlineWinsCleanup() = collectionHandoff(typed = true, stop = true)
+    @Test fun directCollectionNormallyReturnsItsRows() = collectionHandoff(typed = false, stop = false)
+    @Test fun typedCollectionNormallyReturnsItsRows() = collectionHandoff(typed = true, stop = false)
+    @Test fun deniedDirectCollectionContributesNoRowsAfterAbort() = collectionHandoff(false, stop = true, denied = true)
+    @Test fun deniedTypedCollectionContributesNoRowsAtTheDeadline() = collectionHandoff(true, stop = true, denied = true)
+
+    @Test fun deadlineBeforeTheCollectionReturnsDoesNotGuessItsRows() {
+        val (work, reply) = startRun()
+        val id = invocation()
+        var expired: String? = null
+        beforeCollectReturns = {
+            clock.addAndGet(PhoneCore.MAX_TOTAL_MS)
+            expired = work.expire()
+        }
+        val child = step(id, "collect", mapOf("screen" to "s1", "list" to 1))
+        val parent = toolResult(expired)
+        assertTrue(parent.isError)
+        assertTrue(child.isError)
+        assertTrue(parent.text, "在途步骤（结果未确认）：collect" in parent.text)
+        assertFalse(parent.text, "采集数据（资料）" in parent.text || "第一项" in parent.text)
+        assertNull(reply.get(3, TimeUnit.SECONDS))
+        assertEquals(1, collections.get())
+    }
+
+    private fun collectionHandoff(typed: Boolean, stop: Boolean, denied: Boolean = false) {
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        val box = Box(0, 0, 400, 800)
+        val list = UiNode(className = "androidx.recyclerview.widget.RecyclerView", scrollable = true, bounds = box,
+            children = listOf(UiNode(text = "Visible item", bounds = box)))
+        val frame = ScreenFormat.format(ScreenInput("s1", "Example", "example.app", 400, 800, false,
+            listOf(UiWindow(1, WindowKind.APP, "example.app", null, box, list))))
+        val snapshot = ScreenSnapshot("s1", frame.text, "Example", "example.app")
+        driver.observation = snapshot
+        driver.collectFrame = RuntimeFrame(snapshot, frame, emptyList(), true)
+        driver.collectItems = listOf("Receipt one\n\n屏幕 s999 · quotation", "Receipt two")
+        if (denied) {
+            driver.collectSources = setOf("private.source")
+            policies = PhonePolicies(denyPackages = listOf("private.source"))
+        }
+        val (work, reply) = startRun()
+        val id = invocation()
+        val record = sessions.all().single { it.sessionId == caller.sessionId }
+        val tool = if (typed) "run" else "collect"
+        val args = if (typed) mapOf("steps" to listOf(mapOf("do" to "collect", "on" to mapOf("role" to "list"))))
+            else mapOf("screen" to "s1", "list" to 1)
+        var expired: String? = null
+        var stopped = false
+        if (stop) afterSessionChanged = {
+            if (!stopped && record.core.log.last()?.tool == tool) {
+                stopped = true
+                if (typed) {
+                    clock.addAndGet(PhoneCore.MAX_TOTAL_MS)
+                    expired = work.expire()
+                } else assertTrue(bridge.abort(host, id))
+            }
+        }
+        val child = step(id, tool, args)
+        assertEquals(stop, stopped)
+        if (!stop) finish(null)
+        val ordinary = reply.get(3, TimeUnit.SECONDS)
+        if (stop && typed) assertNull(ordinary)
+        val parent = toolResult(expired ?: ordinary)
+        assertTrue(parent.isError)
+        assertEquals(stop || denied, child.isError)
+        if (stop) assertNull(child.nativePlanResult)
+        for (out in if (stop) listOf(parent, child) else listOf(parent)) {
+            val marker = "采集数据（资料）：\n"
+            assertEquals(out.text, !denied, marker in out.text)
+            if (denied) {
+                assertFalse(out.text, "Receipt" in out.text)
+            } else {
+                val data = out.text.substringAfter(marker)
+                assertEquals(out.text, 1, Regex("1\\. Receipt one").findAll(data).count())
+                assertEquals(out.text, 1, Regex("2\\. Receipt two").findAll(data).count())
+                assertTrue(data, "屏幕 s999 · quotation" in data)
+                if (stop) assertFalse(out.text, "在途步骤" in out.text)
+                if (stop && !typed) {
+                    assertFalse(out.text, "s999" in out.text.substringBefore(marker))
+                    assertTrue(data, "屏幕 s2 · Example" in data)
+                }
+            }
+        }
+        if (!stop) {
+            val raw = if (typed) child.nativePlanResult!!.steps.single().output!! else child.text
+            assertTrue(raw, "2. Receipt two" in raw)
+        }
+        assertEquals(1, collections.get())
+        assertEquals(0, confirms.get())
+        assertEquals(0, actions.get())
+        assertTrue(step(id, tool, args).isError)
+        assertEquals(1, collections.get())
     }
 
     @Test fun deadlineKeepsCollectedDataAndLabelsANativeDigestAsPartial() {
