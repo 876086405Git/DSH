@@ -373,6 +373,96 @@ void main() {
     }
   });
 
+  test('Messages rejects text from a closed block and still accepts distinct or unindexed blocks', () async {
+    Map<String, Object?> delta(int? i) => {
+      'type': 'content_block_delta',
+      'index': ?i,
+      'delta': {'type': 'text_delta', 'text': 'next'},
+    };
+    const stop = {'type': 'content_block_stop', 'index': 0};
+    const finish = {
+      'type': 'message_delta',
+      'delta': {'stop_reason': 'end_turn'},
+    };
+    const end = {'type': 'message_stop'};
+    Stream<String> decode(List<Object> events) =>
+        _stream(_Client(Future.value(_events(events))), ProviderApi.anthropicMessages);
+    for (final event in [
+      delta(0),
+      {
+        'type': 'content_block_start',
+        'index': 0,
+        'content_block': {'type': 'text', 'text': 'late'},
+      },
+    ]) {
+      await expectLater(
+        decode([delta(0), stop, event, finish, end]),
+        emitsInOrder([
+          'next',
+          emitsError(isA<PhoneOperatorModelError>().having((e) => e.code, 'code', 'invalid_response')),
+          emitsDone,
+        ]),
+      );
+    }
+    expect(await decode([delta(0), stop, delta(1), delta(null), finish, end]).toList(), ['next', 'next', 'next']);
+  });
+
+  test('Responses text and part finalizers close only that part, and an item finalizer closes the item', () async {
+    const part = {'item_id': 'a', 'output_index': 0, 'content_index': 0};
+    const itemDone = {
+      'type': 'response.output_item.done',
+      'output_index': 0,
+      'item': {'id': 'a'},
+    };
+    const end = {
+      'type': 'response.completed',
+      'response': {'status': 'completed'},
+    };
+    Map<String, Object?> delta(Map<String, Object?> key) => {
+      'type': 'response.output_text.delta',
+      ...key,
+      'delta': 'next',
+    };
+    Stream<String> decode(List<Object> events) =>
+        _stream(_Client(Future.value(_events(events))), ProviderApi.openaiResponses);
+    for (final terminal in ['response.output_text.done', 'response.content_part.done']) {
+      final close = {'type': terminal, ...part};
+      await expectLater(
+        decode([delta(part), close, delta(part), end]),
+        emitsInOrder([
+          'next',
+          emitsError(isA<PhoneOperatorModelError>().having((e) => e.code, 'code', 'invalid_response')),
+          emitsDone,
+        ]),
+      );
+      expect(
+        await decode([
+          close,
+          delta({...part, 'content_index': 1}),
+          end,
+        ]).toList(),
+        ['next'],
+      );
+    }
+    await expectLater(
+      decode([
+        itemDone,
+        delta({...part, 'content_index': 2}),
+        end,
+      ]),
+      emitsError(isA<PhoneOperatorModelError>().having((e) => e.code, 'code', 'invalid_response')),
+    );
+    expect(
+      await decode([
+        itemDone,
+        delta({'item_id': 'b', 'output_index': 1, 'content_index': 0}),
+        delta({}),
+        end,
+      ]).toList(),
+      ['next', 'next'],
+    );
+  });
+
   test('Responses only completes at a completed response event', () async {
     final client = _Client(
       Future.value(

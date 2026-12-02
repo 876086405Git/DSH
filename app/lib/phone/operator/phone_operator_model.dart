@@ -314,6 +314,9 @@ final class _PhoneOperatorWire {
   final bool requiresFinishReason;
   var complete = false;
   String? _stopReason;
+  final _closedBlocks = <int>{};
+  final _closedItems = <(String, int)>{};
+  final _closedParts = <((String, int), int)>{};
   int? inputTokens, outputTokens, cachedInputTokens;
   String? cachedInputSource;
 
@@ -364,6 +367,8 @@ final class _PhoneOperatorWire {
   }
 
   String? _messages(Map<String, Object?> value) {
+    final index = value['index'];
+    final closed = index is int && _closedBlocks.contains(index);
     switch (value['type']) {
       case 'message_start':
         final message = value['message'];
@@ -372,12 +377,14 @@ final class _PhoneOperatorWire {
         final block = value['content_block'];
         if (block is! Map) throw const PhoneOperatorModelError('invalid_response');
         if (block['type'] == 'tool_use') throw const PhoneOperatorModelError('unexpected_tool');
-        return block['type'] == 'text' ? _text(block['text']) : null;
+        return block['type'] == 'text' ? _text(block['text'], closed: closed) : null;
       case 'content_block_delta':
         final delta = value['delta'];
         if (delta is! Map) throw const PhoneOperatorModelError('invalid_response');
         if (delta['type'] == 'input_json_delta') throw const PhoneOperatorModelError('unexpected_tool');
-        return delta['type'] == 'text_delta' ? _text(delta['text']) : null;
+        return delta['type'] == 'text_delta' ? _text(delta['text'], closed: closed) : null;
+      case 'content_block_stop':
+        if (index is int && index >= 0) _closedBlocks.add(index);
       case 'message_delta':
         _usage(value['usage']);
         final delta = value['delta'];
@@ -429,14 +436,24 @@ final class _PhoneOperatorWire {
   String? _responses(Map<String, Object?> value) {
     final response = value['response'];
     if (response is Map) _usage(response['usage']);
+    final item = value['item'];
+    final id = value['type'] == 'response.output_item.done' ? (item is Map ? item['id'] : null) : value['item_id'];
+    final index = value['output_index'];
+    final part = value['content_index'];
+    final itemKey = id is String && id.isNotEmpty && index is int && index >= 0 ? (id, index) : null;
+    final partKey = itemKey != null && part is int && part >= 0 ? (itemKey, part) : null;
     switch (value['type']) {
       case 'response.output_text.delta':
-        return _text(value['delta']);
+        return _text(value['delta'], closed: _closedParts.contains(partKey) || _closedItems.contains(itemKey));
+      case 'response.output_text.done':
+      case 'response.content_part.done':
+        if (partKey != null) _closedParts.add(partKey);
+      case 'response.output_item.done':
+        if (itemKey != null) _closedItems.add(itemKey);
       case 'response.refusal.delta':
       case 'response.refusal.done':
         throw const PhoneOperatorModelError('refused');
       case 'response.output_item.added':
-        final item = value['item'];
         if (item is Map && item['type'] == 'function_call') throw const PhoneOperatorModelError('unexpected_tool');
       case 'response.failed':
       case 'response.incomplete':
@@ -450,8 +467,8 @@ final class _PhoneOperatorWire {
     return null;
   }
 
-  String _text(Object? value) {
-    if (value is! String || _stopReason != null && value.isNotEmpty) {
+  String _text(Object? value, {bool closed = false}) {
+    if (value is! String || value.isNotEmpty && (closed || _stopReason != null)) {
       throw const PhoneOperatorModelError('invalid_response');
     }
     return value;
