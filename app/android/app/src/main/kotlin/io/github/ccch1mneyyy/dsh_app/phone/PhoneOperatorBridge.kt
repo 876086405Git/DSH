@@ -123,6 +123,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
         private val deadline = sessions.deadlineMs(first)
         private val lock = Object()
         private var terminal: (() -> ToolOutput)? = null
+        private var stopBeforeDeadline: ToolOutput? = null
         private var pending: Step? = null
         private var busy = false
         private var active: PhoneTaskSessions.Admission? = first
@@ -285,6 +286,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
         fun cancel(reason: ToolOutput): Boolean {
             val queued = synchronized(lock) {
                 if (terminal != null) return false
+                if (remaining() > 0) stopBeforeDeadline = reason
                 terminal = { handoff(reason) }
                 slot.history = null
                 active?.let(sessions::expire)
@@ -298,7 +300,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
 
         fun cancelAndReport(reason: ToolOutput): ToolOutput {
             cancel(reason)
-            return synchronized(lock) { slot.history = null; handoff(reason) }
+            return synchronized(lock) { slot.history = null; handoff(stopBeforeDeadline ?: reason) }
         }
 
         fun execute(hint: String?): ToolOutput {
@@ -365,12 +367,14 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                         }
                         synchronized(lock) {
                             if (terminal == null) {
-                                val failure = when {
-                                    remaining() == 0L -> timeout()
+                                val taskFailure = when {
                                     !task.isCurrent(owner) || task.admissionEpoch() != first.scopeEpoch -> stopped()
                                     task.isPaused -> paused()
                                     else -> null
                                 }
+                                val beforeDeadline = remaining() > 0
+                                val failure = if (beforeDeadline) taskFailure else timeout()
+                                if (beforeDeadline && taskFailure != null) stopBeforeDeadline = taskFailure
                                 if (failure == null) {
                                     if (!result.isError) {
                                         slot.history = continuation(task, owner, goal, resumed, (value as Map<*, *>)["continuationSteps"])

@@ -241,7 +241,8 @@ class PhoneOperatorBridgeTest {
     private fun core(tasks: PhoneTasks) = PhoneCore(env, tasks, ActionLog(), worker)
     private val sessions = PhoneTaskSessions(clock::get, AtomicLong()::incrementAndGet,
         { tasks, _ -> core(tasks) }, legacy, core(legacy), changed = { afterSessionChanged() }, trace = trace)
-    private val bridge = PhoneOperatorBridge(clock::get, trace.processId)
+    private var bridgeClock: () -> Long = clock::get
+    private val bridge = PhoneOperatorBridge({ bridgeClock() }, trace.processId)
     private val start = CompletableFuture<Map<String, Any?>>()
     private lateinit var finish: (ToolOutput?) -> Unit
     private val cancelled = CompletableFuture<String>()
@@ -1200,6 +1201,72 @@ class PhoneOperatorBridgeTest {
         assertTrue(step(id, "tap", mapOf("screen" to "s1", "id" to 1)).isError)
         assertTrue(reply.get(3, TimeUnit.SECONDS)!!.contains("暂停"))
         assertEquals(0, actions.get())
+    }
+
+    @Test fun aPauseBeforeTheDeadlineSurvivesPublicCommitAtTheDeadline() = pauseAtCommit(2L)
+
+    @Test fun aPauseAtTheDeadlineDoesNotReplaceThePublicTimeout() = pauseAtCommit(0L)
+
+    @Test fun aPauseFirstSeenByDartCompletionSurvivesTheDeadline() = pauseAtCommit(1L, completionFirst = true)
+
+    @Test fun dartCompletionFirstSeeingAPauseAtTheDeadlineKeepsTimeout() = pauseAtCommit(0L, completionFirst = true)
+
+    private fun pauseAtCommit(timeLeft: Long, completionFirst: Boolean = false) {
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        bridge.attach(host)
+        val work = admit()
+        val record = sessions.all().single { it.sessionId == caller.sessionId }
+        var completionObservedPause = false
+        if (completionFirst) {
+            // The pause is already visible when Dart completes, before the operator's task listener runs.
+            record.tasks.addListener { state ->
+                if (state.paused && !completionObservedPause) {
+                    completionObservedPause = true
+                    // The next clock sample is the last one before the cutoff when timeLeft is positive.
+                    bridgeClock = { clock.getAndSet(deadline) }
+                    finish(ToolOutput("normal-result"))
+                }
+            }
+        }
+        val reply = pool.submit<String?> { work.run() }
+        val id = invocation()
+        var paused = false
+        afterSessionChanged = {
+            if (!paused && record.core.log.last()?.tool == "key") {
+                paused = true
+                clock.set(deadline - timeLeft)
+                record.tasks.setPaused(true)
+                assertEquals(completionFirst, completionObservedPause)
+                if (!completionFirst) assertEquals(id, cancelled.getNow(null))
+                clock.set(deadline)
+            }
+        }
+        val child = step(id, "key", mapOf("screen" to "s1", "key" to "back"))
+        val parent = toolResult(reply.get(3, TimeUnit.SECONDS))
+        assertTrue(paused && child.isError && parent.isError)
+        assertTrue(parent.text, "key → 已执行" in parent.text)
+        assertFalse(parent.text, "normal-result" in parent.text)
+        if (timeLeft > 0) assertTrue(child.text, "手机任务已暂停" in child.text)
+        assertEquals(parent.text, timeLeft > 0, "手机任务已暂停" in parent.text)
+        assertEquals(parent.text, timeLeft == 0L, "总期限已到" in parent.text)
+        assertEquals(1, actions.get())
+        assertNull(work.expire())
+    }
+
+    @Test fun anUncommittedNormalResultStillTimesOut() {
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        bridge.attach(object : PhoneOperatorBridge.Client {
+            override fun start(arguments: Map<String, Any?>, complete: (Any?) -> Unit) {
+                clock.set(deadline - 1)
+                complete(mapOf("text" to "normal-result", "isError" to false))
+                clock.set(deadline)
+            }
+            override fun cancel(invocation: String) {}
+        })
+        val result = toolResult(admit().run())
+        assertTrue(result.isError)
+        assertTrue(result.text, "总期限已到" in result.text)
+        assertFalse(result.text, "normal-result" in result.text)
     }
 
     @Test fun deadlineBeforeStartingConsumesOneAdmissionAndReadsNothing() {
