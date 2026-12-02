@@ -14,7 +14,7 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
     data class Key(val session: String, val run: String)
     data class Read(val document: PhoneSkillDocument, val cursor: Int, val fingerprint: String? = null)
     data class Drained(val from: PhoneSkillOrigin, val trace: PhoneTaskTrace.Snapshot,
-        val followed: PhoneSkillDocument?, val ambiguous: Boolean, val outcome: String,
+        val followed: PhoneSkillDocument?, val ambiguous: Boolean, val outcome: String, val hasNaturalUse: Boolean,
         val followedFingerprint: String? = null, val replayOnly: Boolean = false,
         val plans: List<PhoneSkillScriptCompiler.RunRecord> = emptyList(),
         val planCoverageComplete: Boolean = false)
@@ -152,7 +152,7 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
                     it.steps.lastOrNull()?.receipt == PhoneTaskTrace.Receipt.RETURNED_OK -> "ok"
                 else -> "void"
             }
-            Drained(PhoneSkillOrigin(key.session, owner.taskId), it, used.singleOrNull()?.document, used.size > 1, outcome,
+            Drained(PhoneSkillOrigin(key.session, owner.taskId), it, used.singleOrNull()?.document, used.size > 1, outcome, natural.isNotEmpty(),
                 used.singleOrNull()?.fingerprint, replayOnly, run.plans.map { prepared -> prepared.record },
                 run.planCoverage && run.pendingPlans == 0 && run.planCalls > 0 &&
                     run.plans.size == run.planCalls && run.planEnd == it.steps.size)

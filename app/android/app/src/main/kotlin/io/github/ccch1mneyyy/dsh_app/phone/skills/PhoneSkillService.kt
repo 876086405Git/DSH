@@ -65,6 +65,7 @@ internal class PhoneSkillService(
                 if (completed.replayOnly) return emptyMap()
                 val followed = completed.followed
                 if (followed != null) {
+                    if (!completed.hasNaturalUse) return emptyMap()
                     val result = store.record(followed.name, completed.outcome, followed, completed.followedFingerprint)
                     result.change?.let { change -> event(mapOf("type" to "skillOutcome", "name" to followed.name,
                         "display" to followed.display, "state" to result.skill.status.state, "change" to change,
