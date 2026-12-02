@@ -272,11 +272,17 @@ class _ModeTile extends StatelessWidget {
       children: [
         AspectRatio(
           aspectRatio: 0.8,
-          child: CustomPaint(
-            foregroundPainter: _RingPainter(
-              color: scheme.primary.withValues(alpha: selected ? 1 : 0),
-              width: ring,
-              radius: AppShape.md + ring + gap,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: selected ? 1.0 : 0.0),
+            duration: AppMotion.of(context, AppMotion.quick),
+            curve: AppMotion.std,
+            builder: (context, ringAlpha, child) => CustomPaint(
+              foregroundPainter: _RingPainter(
+                color: scheme.primary.withValues(alpha: ringAlpha),
+                width: ring,
+                radius: AppShape.md + ring + gap,
+              ),
+              child: child,
             ),
             child: Padding(
               padding: const EdgeInsets.all(room),

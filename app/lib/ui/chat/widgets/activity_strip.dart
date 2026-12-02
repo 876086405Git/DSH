@@ -12,6 +12,7 @@ import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/run_pulse.dart';
+import '../../common/fluid_bits.dart';
 import '../../pets/pet_perch.dart';
 import '../../theme/theme.dart';
 import '../activity_copy.dart';
@@ -401,12 +402,14 @@ class TodoProgress extends StatelessWidget {
     final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
     final fraction = total == 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    final duration = AppMotion.of(context, AppMotion.standard);
+    final barColor = fraction >= 1 ? dsh.success : colors.primary;
     return Semantics(
       label: l10n.chatTodoProgress(done, total),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          RollingCount(
             showLabel ? l10n.chatProgress(done, total) : '$done/$total',
             style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(fontSize: 12, color: dsh.textTertiary)),
           ),
@@ -416,14 +419,18 @@ class TodoProgress extends StatelessWidget {
             height: 3,
             alignment: Alignment.centerLeft,
             decoration: ShapeDecoration(color: colors.onSurface.withValues(alpha: 0.10), shape: const StadiumBorder()),
-            child: FractionallySizedBox(
-              widthFactor: fraction,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: fraction >= 1 ? dsh.success : colors.primary,
-                  shape: const StadiumBorder(),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: fraction),
+              duration: duration,
+              curve: AppMotion.std,
+              builder: (context, value, _) => FractionallySizedBox(
+                widthFactor: value,
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: AppMotion.std,
+                  height: 3,
+                  decoration: ShapeDecoration(color: barColor, shape: const StadiumBorder()),
                 ),
-                child: const SizedBox(height: 3),
               ),
             ),
           ),

@@ -22,6 +22,7 @@ import '../../pets/pet_prefs.dart';
 import '../../pets/pet_signals.dart';
 import '../../pets/pet_state.dart';
 import '../bots/bot_sheets.dart' show confirmDelete;
+import '../common/app_dialog.dart';
 import '../common/pressable.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -137,7 +138,7 @@ class _PetPickerState extends ConsumerState<PetPicker> {
     }
   }
 
-  Future<void> _showCodexWarnings(PetPack pack, List<String> warnings) => showDialog<void>(
+  Future<void> _showCodexWarnings(PetPack pack, List<String> warnings) => showAppDialog<void>(
     context: context,
     builder: (dialog) {
       final l10n = dialog.l10n;

@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../../companion/companion_memory_embeddings.dart';
 import '../../l10n/l10n.dart';
+import '../common/app_dialog.dart';
 
 Future<void> showCompanionMemoryModelDialog(BuildContext context, CompanionMemoryEmbeddings embeddings) async {
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
     builder: (_) => _MemoryModelDialog(embeddings: embeddings),
   );

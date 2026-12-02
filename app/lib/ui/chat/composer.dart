@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/expand_reveal.dart';
+import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../fx/voice_glow/voice_beam.dart';
 import '../pets/pet_perch.dart';
@@ -206,7 +207,13 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   // One value for everything that moves when the composer opens: the corners, the text's
   // width, the height, the keys and the footer's fade. One motion, not several in step.
   late final AnimationController _openController = AnimationController(vsync: this, duration: AppMotion.collapse);
-  late final Animation<double> _open = CurvedAnimation(parent: _openController, curve: AppMotion.collapseCurve);
+  late final CurvedAnimation _open = CurvedAnimation(parent: _openController, curve: AppMotion.collapseCurve);
+  late final CurvedAnimation _footerFade = CurvedAnimation(
+    parent: _open,
+    curve: const Interval(0.35, 1.0, curve: Curves.easeOut),
+    reverseCurve: const Interval(0.0, 0.55, curve: Curves.easeIn),
+  );
+  String? _lastModeLabel;
 
   /// The keyboard went down with the field still focused.
   bool _keyboardDown = false;
@@ -437,6 +444,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     widget.controller.removeListener(_draftChanged);
     _draftEmpty.dispose();
     widget.focusNode?.removeListener(_focusChanged);
+    _footerFade.dispose();
+    _open.dispose();
     _openController.dispose();
     if (widget.voice?.onMessage == _voiceMessage) {
       widget.voice?.onMessage = null;
@@ -630,6 +639,27 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
               },
             );
             final footer = widget.footer;
+            final accessorySlot = SmoothSize(
+              duration: AppMotion.of(context, AppMotion.quick),
+              curve: AppMotion.std,
+              alignment: AlignmentDirectional.centerEnd,
+              child: AnimatedSwitcher(
+                duration: AppMotion.of(context, AppMotion.quick),
+                switchInCurve: AppMotion.std,
+                switchOutCurve: AppMotion.std,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(scale: Tween(begin: 0.9, end: 1.0).animate(anim), child: child),
+                ),
+                child: accessory == null
+                    ? const SizedBox.shrink(key: ValueKey('none'))
+                    : Padding(
+                        key: ValueKey(dictating ? 'voice-wave' : 'accessory'),
+                        padding: EdgeInsets.only(right: footer == null ? 2 : _keyGap),
+                        child: accessory,
+                      ),
+              ),
+            );
             final row = footer == null
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -637,7 +667,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                       if (leadingKey != null) ...[leadingKey, const SizedBox(width: 8)],
                       Expanded(child: field),
                       const SizedBox(width: 8),
-                      if (accessory != null) ...[accessory, const SizedBox(width: 2)],
+                      accessorySlot,
                       sendKey,
                     ],
                   )
@@ -656,7 +686,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     footer: dictating
                         ? const SizedBox.shrink()
                         : FadeTransition(
-                            opacity: _open,
+                            opacity: _footerFade,
                             child: Listener(
                               behavior: HitTestBehavior.translucent,
                               onPointerDown: (_) => _clearHiddenKeyboardFocus(),
@@ -670,26 +700,31 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (accessory != null) ...[accessory, const SizedBox(width: _keyGap)],
+                          accessorySlot,
                           sendKey,
                         ],
                       ),
                     ),
                   );
+            if (widget.modeLabel case final label?) _lastModeLabel = label;
             // The tray unfolds above the text and folds away again: the
             // glass grows and shrinks, the text row never jumps.
             final content = Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (widget.modeLabel case final label?)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(_keyGap, 2, _keyGap, _keyGap),
-                    child: Text(
-                      label,
-                      style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
-                  ),
+                ExpandReveal(
+                  open: widget.modeLabel != null,
+                  child: _lastModeLabel == null
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.fromLTRB(_keyGap, 2, _keyGap, _keyGap),
+                          child: Text(
+                            _lastModeLabel!,
+                            style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                ),
                 ExpandReveal(
                   open: widget.tray != null,
                   child: Padding(
@@ -714,6 +749,15 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
               padding: EdgeInsets.fromLTRB(leading == null ? 18 : _keyGap, _keyGap, _keyGap, _keyGap),
               child: content,
             );
+            final closedBeamRadius = themeStyle.pack == null ? AppShape.xl : themeStyle.composerRadius;
+            final openedBeamRadius = themeStyle.pack == null ? AppShape.lg : themeStyle.scaleRadius(AppShape.lg);
+            Widget buildVoiceBeam(double radius) => VoiceBeam(
+              active: dictating,
+              level: voice!.level,
+              levelScale: voice.engine == VoiceEngine.system ? VoiceLevelScale.linear : VoiceLevelScale.playback,
+              borderRadius: radius,
+              child: const SizedBox.expand(),
+            );
             // Dictating: the pet steps away from the voice controls, and a soft light
             // (Libraries.dev Voice) rises from the glass's bottom edge with the voice,
             // under the text and keys.
@@ -725,28 +769,13 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                       children: [
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: widget.footer == null
-                                ? VoiceBeam(
-                                    active: dictating,
-                                    level: voice.level,
-                                    levelScale: voice.engine == VoiceEngine.system
-                                        ? VoiceLevelScale.linear
-                                        : VoiceLevelScale.playback,
-                                    borderRadius: AppShape.xl,
-                                    child: const SizedBox.expand(),
-                                  )
+                            child: footer == null
+                                ? buildVoiceBeam(closedBeamRadius)
                                 : AnimatedBuilder(
                                     animation: _open,
-                                    builder: (context, child) => VoiceBeam(
-                                      active: dictating,
-                                      level: voice.level,
-                                      levelScale: voice.engine == VoiceEngine.system
-                                          ? VoiceLevelScale.linear
-                                          : VoiceLevelScale.playback,
-                                      borderRadius: ui.lerpDouble(AppShape.xl, AppShape.lg, _open.value)!,
-                                      child: child!,
+                                    builder: (_, _) => buildVoiceBeam(
+                                      ui.lerpDouble(closedBeamRadius, openedBeamRadius, _open.value)!,
                                     ),
-                                    child: const SizedBox.expand(),
                                   ),
                           ),
                         ),
@@ -1121,11 +1150,16 @@ class _SendButtonState extends State<_SendButton> {
               transitionBuilder: (child, anim) =>
                   fluid ? _FluidKeySwap(animation: anim, child: child) : ScaleTransition(scale: anim, child: child),
               child: widget.busy
-                  ? Padding(
-                      key: const ValueKey('busy'),
-                      padding: const EdgeInsets.all(11),
-                      child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-                    )
+                  ? fluid
+                        ? Center(
+                            key: const ValueKey('busy'),
+                            child: QuietArc(size: 16, color: fg),
+                          )
+                        : Padding(
+                            key: const ValueKey('busy'),
+                            padding: const EdgeInsets.all(11),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                          )
                   : Icon(icon, key: ValueKey(mode), size: size, color: fg),
             ),
           ),

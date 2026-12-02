@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../common/pressable.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 
@@ -108,17 +109,20 @@ class VoiceCancelKey extends StatelessWidget {
     return Semantics(
       button: true,
       label: l10n.chatCancelVoiceInput,
-      child: InkResponse(
-        onTap: () {
-          Feel.tick();
-          onPressed();
-        },
-        radius: 22,
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(color: scheme.onSurface.withValues(alpha: 0.06), shape: BoxShape.circle),
-          child: Icon(AppIcons.close, size: 22, color: scheme.onSurface),
+      child: Pressable(
+        behavior: HitTestBehavior.translucent,
+        child: InkResponse(
+          onTap: () {
+            Feel.tick();
+            onPressed();
+          },
+          radius: 22,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: scheme.onSurface.withValues(alpha: 0.06), shape: BoxShape.circle),
+            child: Icon(AppIcons.close, size: 22, color: scheme.onSurface),
+          ),
         ),
       ),
     );

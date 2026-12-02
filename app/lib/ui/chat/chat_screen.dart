@@ -2255,16 +2255,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                   kind: PerchKind.banner,
                                   child: SafeModeBanner(padding: EdgeInsets.only(bottom: 8)),
                                 ),
-                                if (connected && sessionId != null)
-                                  PetPerch(
-                                    kind: PerchKind.banner,
-                                    child: UnknownResultsBanner(
-                                      sessionId: sessionId,
-                                      padding: const EdgeInsets.only(bottom: 8),
-                                    ),
+                                PetPerch(
+                                  kind: PerchKind.banner,
+                                  child: SmoothSize(
+                                    duration: AppMotion.of(context, AppMotion.standard),
+                                    curve: AppMotion.std,
+                                    alignment: Alignment.bottomCenter,
+                                    child: connected && sessionId != null
+                                        ? UnknownResultsBanner(
+                                            sessionId: sessionId,
+                                            padding: const EdgeInsets.only(bottom: 8),
+                                          )
+                                        : const SizedBox(width: double.infinity),
                                   ),
-                                if (sessionId != null && !readOnly)
-                                  PhoneSkillBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8)),
+                                ),
+                                SmoothSize(
+                                  duration: AppMotion.of(context, AppMotion.standard),
+                                  curve: AppMotion.std,
+                                  alignment: Alignment.bottomCenter,
+                                  child: sessionId != null && !readOnly
+                                      ? PhoneSkillBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8))
+                                      : const SizedBox(width: double.infinity),
+                                ),
                                 SmoothSize(
                                   duration: AppMotion.of(context, AppMotion.standard),
                                   curve: AppMotion.std,
@@ -2324,16 +2336,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     ),
                                   ),
                                 if (_preparedPhoneSkill case final prepared?)
-                                  Card(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(12),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: GlassSurface(
+                                      tier: GlassTier.card,
+                                      borderRadius: AppShape.radiusLg,
+                                      padding: const EdgeInsets.all(14),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.stretch,
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(l10n.phoneSkillReplayReview),
-                                          SelectableText(prepared.text),
+                                          Text(
+                                            l10n.phoneSkillReplayReview,
+                                            style: Theme.of(context).textTheme.titleSmall,
+                                          ),
+                                          const SizedBox(height: 6),
+                                          SelectableText(
+                                            prepared.text,
+                                            style: Theme.of(context).textTheme.bodyMedium,
+                                          ),
+                                          const SizedBox(height: 10),
                                           Row(
+                                            mainAxisAlignment: MainAxisAlignment.end,
                                             children: [
                                               TextButton(
                                                 onPressed: _phoneSkillSending
@@ -2341,6 +2365,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                                     : () => setState(_dropPreparedPhoneSkill),
                                                 child: Text(l10n.commonClose),
                                               ),
+                                              const SizedBox(width: 8),
                                               FilledButton(
                                                 onPressed: _phoneSkillSending || readOnly || !connected
                                                     ? null

@@ -32,6 +32,8 @@ import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_dialog.dart';
 import '../common/bleed.dart';
+import '../common/fluid_bits.dart';
+import '../common/smooth_size.dart';
 import '../common/ui_trace.dart';
 import '../pets/pet_perch.dart';
 import '../theme/app_icons.dart';
@@ -1656,17 +1658,30 @@ class _HistoryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!loading && !hasMore) return const SizedBox.shrink();
-    return SizedBox(
-      height: 48,
-      child: Center(
-        child: loading
-            ? SizedBox.square(
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 1.8, color: Theme.of(context).colorScheme.primary),
-              )
-            : const SizedBox.shrink(),
-      ),
+    final primary = Theme.of(context).colorScheme.primary;
+    final fluid = AppMotion.fluid(context);
+    return SmoothSize(
+      duration: AppMotion.of(context, AppMotion.quick),
+      curve: AppMotion.std,
+      child: !loading && !hasMore
+          ? const SizedBox.shrink()
+          : SizedBox(
+              height: 48,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: AppMotion.of(context, AppMotion.quick),
+                  child: loading
+                      ? fluid
+                            ? QuietArc(key: const ValueKey('loading'), size: 16, color: primary)
+                            : SizedBox.square(
+                                key: const ValueKey('loading'),
+                                dimension: 16,
+                                child: CircularProgressIndicator(strokeWidth: 1.8, color: primary),
+                              )
+                      : const SizedBox.shrink(key: ValueKey('idle')),
+                ),
+              ),
+            ),
     );
   }
 }

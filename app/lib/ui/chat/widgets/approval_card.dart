@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/host_text.dart';
 import '../../../l10n/l10n.dart';
+import '../../common/fluid_bits.dart';
 import '../../common/risk_notice.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
@@ -256,11 +257,17 @@ class _BusySwap extends StatelessWidget {
     return AnimatedSwitcher(
       duration: AppMotion.of(context, AppMotion.quick),
       child: busy
-          ? SizedBox.square(
-              key: const ValueKey('busy'),
-              dimension: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: color),
-            )
+          ? AppMotion.fluid(context)
+                ? QuietArc(
+                    key: const ValueKey('busy'),
+                    size: 16,
+                    color: color ?? Theme.of(context).colorScheme.primary,
+                  )
+                : SizedBox.square(
+                    key: const ValueKey('busy'),
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: color),
+                  )
           : KeyedSubtree(key: const ValueKey('idle'), child: child),
     );
   }

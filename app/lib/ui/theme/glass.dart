@@ -8,6 +8,7 @@ import '../common/ui_trace.dart';
 import 'motion.dart';
 import 'shapes.dart';
 import 'surfaces.dart';
+import 'theme_style.dart';
 
 /// 玻璃表面:**模糊背后的内容 → 叠半透明填充 → 发丝描边 + 顶边高光 → 外投影**。
 ///
@@ -98,15 +99,21 @@ class GlassSurface extends StatelessWidget {
 
   bool get _isStadium => stadium || (!circle && borderRadius == null && tier == GlassTier.pill);
 
-  ShapeBorder get _shape {
+  ShapeBorder _shapeFor(DshThemeStyle themeStyle, TextDirection? textDirection) {
     if (circle) return const CircleBorder();
     if (_isStadium) return const StadiumBorder();
-    return RoundedSuperellipseBorder(borderRadius: _radius);
+    if (themeStyle.pack == null) return RoundedSuperellipseBorder(borderRadius: _radius);
+    final resolved = _radius.resolve(textDirection);
+    final scaled = borderRadius == null && tier == GlassTier.card
+        ? BorderRadius.all(Radius.circular(themeStyle.cardRadius))
+        : resolved;
+    return themeStyle.shapeFor(scaled);
   }
 
   @override
   Widget build(BuildContext context) {
     final surfaces = DshSurfaces.of(context);
+    final themeStyle = DshThemeStyle.of(context);
     final s = style ?? surfaces.glass(tier);
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     final reduce = !surfaces.blurEnabled || highContrast || uiTraceNoBlur;
@@ -117,21 +124,23 @@ class GlassSurface extends StatelessWidget {
     final fill = useBlur
         ? Color.lerp(s.fallbackFill, s.fill, settled ?? 1)!
         : (reduce || s.blurs ? s.fallbackFill : s.fill);
-    final shape = _shape;
     final textDirection = Directionality.maybeOf(context);
+    final shape = _shapeFor(themeStyle, textDirection);
+    final tappable = onTap != null || onLongPress != null;
 
     Widget content = child ?? const SizedBox.shrink();
     if (padding != null) content = Padding(padding: padding!, child: content);
-    if (onTap != null || onLongPress != null) {
-      // Press feedback on the content, not the glass: scaling a surface that
+    if (tappable) {
+      // Press feedback on the content when blurring: scaling a surface that
       // blurs would re-sample what is behind it at a new size every frame.
+      // Non-blurring cards and pills scale as a whole shell below.
       content = Material(
         type: MaterialType.transparency,
         child: InkWell(
           customBorder: shape,
           onTap: onTap,
           onLongPress: onLongPress,
-          child: Pressable(behavior: HitTestBehavior.translucent, child: content),
+          child: useBlur ? Pressable(behavior: HitTestBehavior.translucent, child: content) : content,
         ),
       );
     }
@@ -156,7 +165,7 @@ class GlassSurface extends StatelessWidget {
       content = grouped
           ? BackdropFilter.grouped(filterConfig: config, enabled: sampling, child: content)
           : BackdropFilter(filterConfig: config, enabled: sampling, child: content);
-      content = _clip(content);
+      content = _clip(content, shape);
     }
 
     if (s.shadows.isNotEmpty) {
@@ -165,15 +174,21 @@ class GlassSurface extends StatelessWidget {
         child: content,
       );
     }
+    if (tappable && !useBlur) {
+      content = Pressable(behavior: HitTestBehavior.translucent, child: content);
+    }
     return content;
   }
 
-  Widget _clip(Widget child) {
+  Widget _clip(Widget child, ShapeBorder shape) {
     if (circle) return ClipOval(child: child);
     if (_isStadium) {
       return ClipRRect(borderRadius: const BorderRadius.all(Radius.circular(999)), child: child);
     }
-    return ClipRSuperellipse(borderRadius: _radius, child: child);
+    if (shape is RoundedSuperellipseBorder) {
+      return ClipRSuperellipse(borderRadius: shape.borderRadius, child: child);
+    }
+    return ClipPath(clipper: ShapeBorderClipper(shape: shape), child: child);
   }
 
   static ImageFilterConfig _filterFor(double sigma, double saturation) {

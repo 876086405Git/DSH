@@ -2,6 +2,8 @@
 // The menu every message opens (long-press, or ⋯ in a reply's row) is in
 // `message_menu.dart`.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -80,11 +82,20 @@ class ReplyActionRow extends StatefulWidget {
 
 class _ReplyActionRowState extends State<ReplyActionRow> {
   bool _copied = false;
+  Timer? _copiedReset;
+
+  @override
+  void dispose() {
+    _copiedReset?.cancel();
+    super.dispose();
+  }
 
   void _copy() {
     copyMessage(context, widget.text(), toast: false);
     setState(() => _copied = true);
-    Future.delayed(const Duration(milliseconds: 1400), () {
+    _copiedReset?.cancel();
+    _copiedReset = Timer(const Duration(milliseconds: 1400), () {
+      _copiedReset = null;
       if (mounted) setState(() => _copied = false);
     });
   }
@@ -94,6 +105,7 @@ class _ReplyActionRowState extends State<ReplyActionRow> {
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final muted = DshColors.of(context).textTertiary;
+    final fluid = AppMotion.fluid(context);
     // 36 的圆钮、20 的图标:图标四周各 8,和 Bleed 的 8 一起让第一个图标
     // 贴正文左缘、脚注的箭头贴正文右缘。
     final style = IconButton.styleFrom(
@@ -125,11 +137,13 @@ class _ReplyActionRowState extends State<ReplyActionRow> {
       style: style,
       icon: swap(
         busy
-            ? SizedBox.square(
-                key: ValueKey('${action.name}-busy'),
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: muted),
-              )
+            ? fluid
+                  ? QuietArc(key: ValueKey('${action.name}-busy'), size: 16, color: muted)
+                  : SizedBox.square(
+                      key: ValueKey('${action.name}-busy'),
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: muted),
+                    )
             : Icon(action.icon, key: ValueKey(action.name)),
       ),
     );
@@ -176,11 +190,13 @@ class _ReplyActionRowState extends State<ReplyActionRow> {
             ),
             icon: swap(switch (reading) {
               ReadAloudPhase.idle => const Icon(AppIcons.readAloud, key: ValueKey('read-idle')),
-              ReadAloudPhase.loading => SizedBox.square(
-                key: const ValueKey('read-loading'),
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary),
-              ),
+              ReadAloudPhase.loading => fluid
+                  ? QuietArc(key: const ValueKey('read-loading'), size: 16, color: colors.primary)
+                  : SizedBox.square(
+                      key: const ValueKey('read-loading'),
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary),
+                    ),
               ReadAloudPhase.playing => const Icon(AppIcons.stop, key: ValueKey('read-playing')),
             }),
           ),

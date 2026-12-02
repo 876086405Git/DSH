@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../state/goal_dock_state.dart';
+import '../../common/fluid_bits.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import 'dock_pill.dart';
@@ -66,12 +67,18 @@ class GoalBar extends StatelessWidget {
               ? null
               : Text(look.state!, style: DockText.title(context, color: look.stateColor)),
           trailing: DockGlyph(
-            child: goal.busy
-                ? SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 1.6, color: dsh.textTertiary),
-                  )
-                : Icon(AppIcons.more, size: DockGlyph.iconSize, color: dsh.textTertiary),
+            child: AnimatedSwitcher(
+              duration: AppMotion.of(context, AppMotion.quick),
+              child: goal.busy
+                  ? AppMotion.fluid(context)
+                        ? QuietArc(key: const ValueKey('busy'), size: 14, color: dsh.textTertiary)
+                        : SizedBox.square(
+                            key: const ValueKey('busy'),
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 1.6, color: dsh.textTertiary),
+                          )
+                  : Icon(AppIcons.more, key: const ValueKey('more'), size: DockGlyph.iconSize, color: dsh.textTertiary),
+            ),
           ),
         ),
       ),

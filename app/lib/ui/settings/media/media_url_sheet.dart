@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../state/media_settings.dart';
+import '../../common/app_dialog.dart';
 import '../../engine_settings/field_sheets.dart';
 
 String? mediaUrlIssueText(L10n l10n, MediaUrlIssue? issue) => switch (issue) {
@@ -22,7 +23,7 @@ Future<bool> confirmMediaTarget(BuildContext context, String before, String afte
         : l10n.mediaConfigKeyUnknown;
   }
 
-  return await showDialog<bool>(
+  return await showAppDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
           title: Text(l10n.mediaConfigTargetTitle),

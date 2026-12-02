@@ -529,13 +529,29 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
     _arm();
   }
 
+  void _syncBreath() {
+    if (!_shown) return;
+    if (AppMotion.reduced(context)) {
+      _breath.stop();
+      _breath.value = 1;
+    } else if (!_breath.isAnimating) {
+      unawaited(_breath.repeat(reverse: true));
+    }
+  }
+
   void _arm() {
     _wait?.cancel();
     _wait = Timer(_StallDot._after, () {
       if (!mounted) return;
       setState(() => _shown = true);
-      unawaited(_breath.repeat(reverse: true));
+      _syncBreath();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncBreath();
   }
 
   @override
