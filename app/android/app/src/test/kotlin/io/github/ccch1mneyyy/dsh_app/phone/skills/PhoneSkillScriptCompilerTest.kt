@@ -158,6 +158,8 @@ class PhoneSkillScriptCompilerTest {
             within = PlanSelector.Literal(text = "Container $value", viewId = "example:id/container_$value", role = "list"))
         assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.EMPTY_SELECTOR),
             compile(one(mapOf("do" to "type", "text" to value), target, PlanCondition.Exists(target), "Query")))
+        assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+            compile(one(mapOf("do" to "type", "text" to value), input, PlanCondition.Exists(target), "Query")))
         val stable = target.copy(viewId = "example:id/stable")
         val script = ready(one(mapOf("do" to "type", "text" to value), stable, done, "Query"))
         assertEquals(mapOf("view_id" to "example:id/stable", "role" to "input", "in" to mapOf("role" to "list")),

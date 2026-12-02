@@ -148,9 +148,8 @@ class PhoneSkillUnicodeInputEchoTest {
                 assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
                     compile(listOf(typed(value), tap(status, expect))))
             }
-            val script = ready(listOf(typed(value), tap(status, mapOf("exists" to target.toJson()))))
-            val condition = script.bind(script.parameters.associate { it.name to "replacement" }).steps.last().expect
-            assertEquals(PlanCondition.Exists(PlanSelector.Literal(viewId = "example:id/result", role = "button")), condition)
+            assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+                compile(listOf(typed(value), tap(status, mapOf("exists" to target.toJson())))))
         }
     }
 

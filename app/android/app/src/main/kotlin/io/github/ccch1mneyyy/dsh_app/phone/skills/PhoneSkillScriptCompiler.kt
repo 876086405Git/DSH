@@ -308,7 +308,8 @@ internal object PhoneSkillScriptCompiler {
             }
             return literal
         }
-        fun selector(raw: Any?, allowReduction: Boolean = true, allowScopeReduction: Boolean = true, actionTarget: Boolean = false): Map<String, Any?> {
+        fun selector(raw: Any?, allowReduction: Boolean = true, allowScopeReduction: Boolean = true,
+            actionTarget: Boolean = false): Map<String, Any?> {
             fun project(raw: Any?): Pair<Map<String, Any?>, Boolean> {
                 val fields = linkedMapOf<String, Any?>()
                 var reduced = false
@@ -337,9 +338,9 @@ internal object PhoneSkillScriptCompiler {
             if (actionTarget && reduced && !hasLocatorAttribute(fields)) reject(Reason.EMPTY_SELECTOR)
             return fields
         }
-        // Only positive existence remains implied after widening a local predicate.
+        // Replay conditions must retain their full observed predicate.
         fun condition(raw: Any?): Map<String, Any?> = objectMap(raw).mapValues { (key, value) -> when (key) {
-            "exists" -> selector(value, allowScopeReduction = false)
+            "exists" -> selector(value, allowReduction = false, allowScopeReduction = false)
             "gone" -> selector(value, allowReduction = false)
             "text_equals" -> objectMap(value).let {
                 mapOf("on" to selector(it["on"], allowReduction = false), "text" to text(it["text"]))
@@ -555,7 +556,8 @@ internal object PhoneSkillScriptCompiler {
                 else -> reject(Reason.AMBIGUOUS_PARAMETER)
             }
         }
-        fun selector(value: PlanSelector, allowReduction: Boolean = true, allowScopeReduction: Boolean = true, actionTarget: Boolean = false): Map<String, Any?> {
+        fun selector(value: PlanSelector, allowReduction: Boolean = true, allowScopeReduction: Boolean = true,
+            actionTarget: Boolean = false): Map<String, Any?> {
             fun project(value: PlanSelector): Pair<Map<String, Any?>, Boolean> {
                 val literal = value as? PlanSelector.Literal ?: reject(Reason.MISSING_RESOLUTION)
                 val fields = linkedMapOf<String, Any?>()
@@ -586,7 +588,7 @@ internal object PhoneSkillScriptCompiler {
             return fields
         }
         fun condition(value: PlanCondition): Map<String, Any?> = when (value) {
-            is PlanCondition.Exists -> mapOf("exists" to selector(value.selector, allowScopeReduction = false))
+            is PlanCondition.Exists -> mapOf("exists" to selector(value.selector, allowReduction = false, allowScopeReduction = false))
             is PlanCondition.Gone -> mapOf("gone" to selector(value.selector, allowReduction = false))
             is PlanCondition.App -> mapOf("app" to value.packageName)
             PlanCondition.Changed -> mapOf("changed" to true)

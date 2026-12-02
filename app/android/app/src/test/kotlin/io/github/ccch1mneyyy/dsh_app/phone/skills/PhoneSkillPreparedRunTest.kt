@@ -11,6 +11,8 @@ class PhoneSkillPreparedRunTest {
     private val done = PlanCondition.Exists(PlanSelector.Literal(text = "Done", role = "text"))
     private val app = "com.example.shop"
     private val privateValue = "private-query-417"
+    private val selectorEchoes = listOf(privateValue to "Results for $privateValue", "  $privateValue  " to privateValue,
+        "ＰＲＩＶＡＴＥ４１７" to "PRIVATE417", "私有 查询" to "Results:%e7%a7%81%e6%9c%89%20%e6%9f%a5%e8%af%a2")
 
     private fun trace(size: Int = 1) = PhoneTaskTrace.Snapshot(PhoneTaskTrace.OwnerKey(1, 1),
         List(size) { PhoneTaskTrace.Step(PhoneTaskTrace.Action.TAP, PhoneScreen.MAIN, PhoneTaskTrace.Role.BUTTON,
@@ -217,18 +219,27 @@ class PhoneSkillPreparedRunTest {
         assertEquals("replacement", ((bound.steps.first().action as PlanAction.Tap).on as PlanSelector.Literal).text)
     }
 
-    @Test fun partialNormalizedTrimmedAndEncodedSelectorAttributesAreRemovedInEitherOrder() {
-        val cases = listOf(privateValue to "Results for $privateValue", "  $privateValue  " to privateValue,
-            "ＰＲＩＶＡＴＥ４１７" to "PRIVATE417", "私有 查询" to "Results:%e7%a7%81%e6%9c%89%20%e6%9f%a5%e8%af%a2")
-        for ((value, echo) in cases) {
+    @Test fun partialNormalizedTrimmedAndEncodedActionAttributesAreRemovedInEitherOrder() {
+        for ((value, echo) in selectorEchoes) {
             val target = PlanSelector.Literal(text = echo, viewId = "example:id/result", role = "button")
-            val tap = prepare(PlanAction.Tap(target), target, PlanCondition.Exists(target))
+            val tap = prepare(PlanAction.Tap(target), target, PlanCondition.App(app))
             for (records in listOf(append(typed(value), tap), append(tap, typed(value)))) {
                 val plan = ready(records).let { it.bind(mapOf(it.parameters.single().name to "replacement")) }
                 val step = plan.steps.single { it.action is PlanAction.Tap }
                 val cleaned = target.copy(text = null)
                 assertEquals(cleaned, (step.action as PlanAction.Tap).on)
-                assertEquals(PlanCondition.Exists(cleaned), step.expect)
+                assertEquals(PlanCondition.App(app), step.expect)
+                assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
+            }
+        }
+    }
+
+    @Test fun partialNormalizedTrimmedAndEncodedConditionsAreRejectedInEitherOrder() {
+        for ((value, echo) in selectorEchoes) {
+            val target = PlanSelector.Literal(text = echo, viewId = "example:id/result", role = "button")
+            val observed = prepare(PlanAction.Read, observed = PlanCondition.Exists(target))
+            for (records in listOf(append(typed(value), observed), append(observed, typed(value)))) {
+                rejected(records, PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL)
                 assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
             }
         }
@@ -243,17 +254,29 @@ class PhoneSkillPreparedRunTest {
         assertFalse(retained(records).contains(privateValue))
     }
 
-    @Test fun caseVariantEchoesAreRemovedAcrossCallsInEitherOrder() {
+    @Test fun caseVariantActionAttributesAreRemovedAcrossCallsInEitherOrder() {
         val value = "alice@example.test"
         val echo = "Account ALICE@EXAMPLE.TEST"
         val target = PlanSelector.Literal(text = echo, viewId = "example:id/result", role = "button")
-        val tap = prepare(PlanAction.Tap(target), target, PlanCondition.Exists(target))
+        val tap = prepare(PlanAction.Tap(target), target, PlanCondition.App(app))
         for (records in listOf(append(typed(value), tap), append(tap, typed(value)))) {
-            val plan = ready(records).let { it.bind(mapOf(it.parameters.single().name to "replacement")) }
+            val script = ready(records)
+            val plan = script.bind(mapOf(script.parameters.single().name to "replacement"))
             val step = plan.steps.single { it.action is PlanAction.Tap }
             val cleaned = target.copy(text = null)
             assertEquals(cleaned, (step.action as PlanAction.Tap).on)
-            assertEquals(PlanCondition.Exists(cleaned), step.expect)
+            assertEquals(PlanCondition.App(app), step.expect)
+            assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
+        }
+    }
+
+    @Test fun caseVariantConditionsAreRejectedAcrossCallsInEitherOrder() {
+        val value = "alice@example.test"
+        val echo = "Account ALICE@EXAMPLE.TEST"
+        val target = PlanSelector.Literal(text = echo, viewId = "example:id/result", role = "button")
+        val observed = prepare(PlanAction.Read, observed = PlanCondition.Exists(target))
+        for (records in listOf(append(typed(value), observed), append(observed, typed(value)))) {
+            rejected(records, PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL)
             assertFalse(retained(records).contains(value)); assertFalse(retained(records).contains(echo))
         }
         rejected(append(typed(value, observed = PlanCondition.TextEquals(input, "ALICE@EXAMPLE.TEST"))),

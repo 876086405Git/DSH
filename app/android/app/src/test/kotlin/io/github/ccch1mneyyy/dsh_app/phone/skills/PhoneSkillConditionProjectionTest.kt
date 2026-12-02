@@ -104,6 +104,37 @@ class PhoneSkillConditionProjectionTest {
         return projected
     }
 
+    private fun rejectsExistsThatWouldAcceptAnUnrelatedLaterControl(wait: Boolean, legacy: Boolean) {
+        for (viewId in listOf(null, "example:id/result")) {
+            val current = frame(button("Result $value", 10, 100, viewId = viewId))
+            val later = frame(button("Continue", 10, 100, viewId = viewId))
+            val target = PlanSelector.Literal(text = "Result $value", viewId = viewId, role = "button", index = 0)
+            val original = PlanCondition.Exists(target)
+            val weakened = PlanCondition.Exists(target.copy(text = null, index = null))
+            assertEquals(ConditionCheck.Met, RuntimeConditions.check(original, current, null))
+            assertEquals(ConditionCheck.Pending, RuntimeConditions.check(original, later, null))
+            assertEquals(ConditionCheck.Met, RuntimeConditions.check(weakened, later, null))
+            for (inputFirst in listOf<Boolean?>(null, true, false))
+                rejected(current, original, wait = wait, inputFirst = inputFirst, legacy = legacy)
+        }
+    }
+
+    @Test fun preparedExpectExistsCannotAcceptAnUnrelatedLaterControl() {
+        rejectsExistsThatWouldAcceptAnUnrelatedLaterControl(wait = false, legacy = false)
+    }
+
+    @Test fun preparedUntilExistsCannotAcceptAnUnrelatedLaterControl() {
+        rejectsExistsThatWouldAcceptAnUnrelatedLaterControl(wait = true, legacy = false)
+    }
+
+    @Test fun legacyExpectExistsCannotAcceptAnUnrelatedLaterControl() {
+        rejectsExistsThatWouldAcceptAnUnrelatedLaterControl(wait = false, legacy = true)
+    }
+
+    @Test fun legacyUntilExistsCannotAcceptAnUnrelatedLaterControl() {
+        rejectsExistsThatWouldAcceptAnUnrelatedLaterControl(wait = true, legacy = true)
+    }
+
     @Test fun goneCannotDropAnyLiteralAttributeIncludingInsideAllOrAny() {
         val current = frame(button("Continue", 10, 100))
         val selectors = listOf(
@@ -143,14 +174,19 @@ class PhoneSkillConditionProjectionTest {
         }
     }
 
-    @Test fun positiveExistsMayDropLocalAttributesAndKeepAnUnchangedScope() {
+    @Test fun existsCannotDropLocalAttributesEvenWithAnUnchangedScope() {
         val current = frame(group("Public group", 10, 50, listOf(
-            button("Result $value", 11, 150), button("Continue", 12, 300))))
+            button("Result $value", 11, 150, "Status $value", "example:id/$value"), button("Continue", 12, 300))))
         val scope = PlanSelector.Literal(text = "Public group", role = "item", index = 0)
-        for (parent in listOf(null, scope)) {
-            val selector = PlanSelector.Literal(text = "Result $value", role = "button", within = parent, index = 0)
-            assertEquals(PlanCondition.Exists(PlanSelector.Literal(role = "button", within = parent)),
-                retained(current, PlanCondition.Exists(selector)))
+        val selectors = listOf(
+            PlanSelector.Literal(text = "Result $value", role = "button", index = 0),
+            PlanSelector.Literal(desc = "Status $value", role = "button", index = 0),
+            PlanSelector.Literal(viewId = "example:id/$value", role = "button", index = 0))
+        val missing = PlanCondition.Exists(PlanSelector.Literal(text = "Never present", role = "button"))
+        for (parent in listOf(null, scope)) for (selector in selectors) {
+            val exists = PlanCondition.Exists(selector.copy(within = parent))
+            for (condition in listOf(exists, PlanCondition.AllOf(listOf(app, exists)), PlanCondition.AnyOf(listOf(missing, exists))))
+                for (legacy in listOf(false, true)) rejected(current, condition, legacy = legacy)
         }
     }
 
@@ -158,6 +194,8 @@ class PhoneSkillConditionProjectionTest {
         val current = frame(button(value, 10, 100), button(value, 11, 300),
             button("Done", 12, 500), button("Done", 13, 700))
         val conditions = listOf(
+            PlanCondition.Exists(PlanSelector.Literal(text = value, role = "button", index = 1)),
+            PlanCondition.Exists(PlanSelector.Literal(text = "Done", role = "button", index = 1)),
             PlanCondition.Gone(PlanSelector.Literal(text = "Missing", role = "button", index = 0)),
             PlanCondition.Gone(PlanSelector.Literal(text = value, role = "button", index = 2)),
             PlanCondition.TextEquals(PlanSelector.Literal(text = value, role = "button", index = 1), value),
@@ -185,11 +223,13 @@ class PhoneSkillConditionProjectionTest {
             within = PlanSelector.Literal(text = "Group $value", role = "item", index = 0))), legacy = true)
     }
 
-    @Test fun legacyCompilerKeepsProvenPositiveAndExactConditions() {
+    @Test fun legacyCompilerRejectsReducedExistsAndKeepsExactConditions() {
         val current = frame(button("Result $value", 10, 100), button(value, 11, 300), button("Continue", 12, 500))
         val positive = PlanCondition.Exists(PlanSelector.Literal(text = "Result $value", role = "button", index = 0))
-        assertEquals(PlanCondition.Exists(PlanSelector.Literal(role = "button")), retained(current, positive, legacy = true))
+        rejected(current, positive, legacy = true)
         for (condition in listOf(
+            PlanCondition.Exists(PlanSelector.Literal(text = value, role = "button", index = 0)),
+            PlanCondition.Exists(PlanSelector.Literal(text = "Continue", role = "button", index = 0)),
             PlanCondition.Gone(PlanSelector.Literal(text = value, role = "button", index = 1)),
             PlanCondition.TextEquals(PlanSelector.Literal(text = value, role = "button", index = 0), value))) {
             assertEquals(condition, retained(current, condition, legacy = true))
