@@ -104,12 +104,17 @@ async function responsesBody(model, options, scope, readImage) {
     }
     return item
   })
+  if (options.system) {
+    input.unshift({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: options.system }] })
+  }
   if (options.tools?.length) {
-    input.unshift({ type: 'additional_tools', role: 'developer', tools: convertResponsesTools(options.tools) })
+    // Keep the initial developer messages cacheable without moving tools past conversation turns.
+    let toolIndex = 0
+    while (input[toolIndex]?.role === 'developer') toolIndex++
+    input.splice(toolIndex, 0, { type: 'additional_tools', role: 'developer', tools: convertResponsesTools(options.tools) })
   }
   return {
     model: model.id, input, store: false, stream: true,
-    ...(options.system ? { instructions: options.system } : {}),
     ...(options.reasoningEffort === undefined ? {} : { reasoning: { effort: options.reasoningEffort } }),
   }
 }
