@@ -232,7 +232,8 @@ tz.TZDateTime? inZone(DateTime instant, String zone) {
 }
 
 /// The instant of a wall-clock time in [zone]; null for an unknown zone or a
-/// time the zone skips (a DST gap), which the Host also skips.
+/// time the zone skips (a DST gap). Repeated times use the earlier occurrence,
+/// matching the Host.
 DateTime? zonedInstant(String zone, int year, int month, int day, int hour, int minute, [int second = 0]) {
   final location = zoneLocation(zone);
   if (location == null) return null;
@@ -240,5 +241,13 @@ DateTime? zonedInstant(String zone, int year, int month, int day, int hour, int 
   if (at.year != year || at.month != month || at.day != day || at.hour != hour || at.minute != minute) {
     return null;
   }
-  return DateTime.fromMillisecondsSinceEpoch(at.millisecondsSinceEpoch, isUtc: true);
+  final wall = DateTime.utc(year, month, day, hour, minute, second).millisecondsSinceEpoch;
+  var earliest = at.millisecondsSinceEpoch;
+  for (final timeZone in location.zones) {
+    final candidate = wall - timeZone.offset.inMilliseconds;
+    if (candidate < earliest && location.timeZone(candidate).offset == timeZone.offset) {
+      earliest = candidate;
+    }
+  }
+  return DateTime.fromMillisecondsSinceEpoch(earliest, isUtc: true);
 }

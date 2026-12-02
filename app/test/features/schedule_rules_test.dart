@@ -307,6 +307,58 @@ void main() {
     });
   });
 
+  group('wall-clock transitions', () {
+    for (final hour in [0, 1]) {
+      test('an unchanged stored occurrence at $hour:30 UTC keeps its committed instant', () {
+        final at = DateTime.utc(2026, 10, 25, hour, 30);
+        final now = at.subtract(const Duration(minutes: 15));
+        final draft = ScheduleDraft.fromTask(
+          _task('at', {'scheduledAt': at.toIso8601String()}),
+          deviceZone: 'Europe/Berlin',
+          now: now,
+        );
+        expect((draft.hour, draft.minute), (2, 30));
+        expect(draft.nextRuns(now, anchor: at), [at]);
+        expect(draft.nextRuns(at, anchor: at), isEmpty);
+      });
+    }
+
+    for (final (zone, local, earlier) in [
+      ('Europe/Berlin', [2026, 10, 25, 2, 30], '2026-10-25T00:30:00.000Z'),
+      ('Europe/London', [2026, 10, 25, 1, 30], '2026-10-25T00:30:00.000Z'),
+      ('America/New_York', [2026, 11, 1, 1, 30], '2026-11-01T05:30:00.000Z'),
+      ('Australia/Sydney', [2026, 4, 5, 2, 30], '2026-04-04T15:30:00.000Z'),
+      ('Australia/Sydney', [2031, 4, 6, 2, 30], '2031-04-05T15:30:00.000Z'),
+      ('Australia/Lord_Howe', [2026, 4, 5, 1, 45], '2026-04-04T14:45:00.000Z'),
+      ('Antarctica/Troll', [2026, 10, 25, 2, 30], '2026-10-25T00:30:00.000Z'),
+    ]) {
+      test('$zone ${local[0]} resolves an overlap to the earlier Host occurrence', () {
+        expect(zonedInstant(zone, local[0], local[1], local[2], local[3], local[4]), DateTime.parse(earlier));
+      });
+    }
+
+    test('spring gaps stay unavailable, including a half-hour transition', () {
+      expect(zonedInstant('Europe/Berlin', 2026, 3, 29, 2, 30), isNull);
+      expect(zonedInstant('America/New_York', 2026, 3, 8, 2, 30), isNull);
+      expect(zonedInstant('Australia/Lord_Howe', 2026, 10, 4, 2, 15), isNull);
+    });
+
+    test('an elapsed earlier occurrence is not offered again during the overlap', () {
+      final now = DateTime.utc(2026, 10, 25, 0, 45);
+      final once = ScheduleDraft.initial(
+        timeZone: 'Europe/Berlin',
+        now: now,
+      ).copyWith(kind: RepeatKind.once, date: DateTime.utc(2026, 10, 25), hour: 2, minute: 30);
+      expect(once.validate(now), isNotNull);
+      expect(once.nextRuns(now), isEmpty);
+      expect(once.copyWith(kind: RepeatKind.daily).nextRuns(now).first, DateTime.utc(2026, 10, 26, 1, 30));
+      expect(
+        once.copyWith(kind: RepeatKind.cron, expression: '30 2 * * *').nextRuns(now).first,
+        DateTime.utc(2026, 10, 26, 1, 30),
+      );
+    });
+  });
+
   group('time zones', () {
     test('offset labels and city names', () {
       expect(formatUtcOffset(const Duration(hours: 8)), 'UTC+08:00');

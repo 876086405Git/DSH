@@ -308,8 +308,8 @@ class ScheduleDraft {
   }
 
   /// The next [count] runs after [now], as UTC instants. [anchor] is the
-  /// committed target of an unchanged fixed-rate rule; without it a fixed
-  /// rate counts from [now], like a save does.
+  /// committed target of an unchanged one-shot or fixed-rate rule; without
+  /// it a fixed rate counts from [now], like a save does.
   List<DateTime> nextRuns(DateTime now, {int count = 3, DateTime? anchor}) {
     final runs = <DateTime>[];
     switch (kind) {
@@ -326,8 +326,8 @@ class ScheduleDraft {
         }
         return runs;
       case RepeatKind.once:
-        final at = zonedInstant(timeZone, date.year, date.month, date.day, hour, minute, second);
-        return at != null && at.isAfter(now) ? [at] : runs;
+        final at = anchor ?? zonedInstant(timeZone, date.year, date.month, date.day, hour, minute, second);
+        return at != null && at.isAfter(now) ? [at.toUtc()] : runs;
       default:
         break;
     }

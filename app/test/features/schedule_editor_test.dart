@@ -112,13 +112,13 @@ void main() {
   });
   tearDown(() => client.close());
 
-  List<Override> overrides() => [
+  List<Override> overrides({String deviceZone = 'Asia/Shanghai'}) => [
     activeConnectionProvider.overrideWithValue(AsyncData(fakeHost(client))),
     activeHostProvider.overrideWith(_ActiveHost.new),
     sessionsProvider.overrideWith(() => sessions),
     settingsProvider.overrideWith(_Settings.new),
     localRuntimeProvider.overrideWith(StaticRuntime.new),
-    deviceTimeZoneProvider.overrideWith((ref) async => 'Asia/Shanghai'),
+    deviceTimeZoneProvider.overrideWith((ref) async => deviceZone),
     hostWorkspacesProvider.overrideWith(
       (ref) async => const [
         Workspace(workspaceId: 'w1', path: '/root/workspace', title: 'workspace', sessionIds: []),
@@ -128,9 +128,20 @@ void main() {
     modelCatalogProvider.overrideWith((ref) async => testCatalog),
   ];
 
-  Future<void> pump(WidgetTester tester, Widget page, {Brightness brightness = Brightness.light}) async {
+  Future<void> pump(
+    WidgetTester tester,
+    Widget page, {
+    Brightness brightness = Brightness.light,
+    String deviceZone = 'Asia/Shanghai',
+  }) async {
     usePhoneView(tester);
-    await tester.pumpWidget(testApp(page, brightness: brightness, overrides: overrides()));
+    await tester.pumpWidget(
+      testApp(
+        page,
+        brightness: brightness,
+        overrides: overrides(deviceZone: deviceZone),
+      ),
+    );
     await pumpFrames(tester, 6);
   }
 
@@ -445,6 +456,34 @@ void main() {
       expect(request['title'], '新名字');
       expect(request.containsKey('prompt'), isFalse);
     });
+
+    for (final editPrompt in [false, true]) {
+      testWidgets('editing only ${editPrompt ? 'prompt' : 'name'} keeps a stored later overlap', (tester) async {
+        final at = DateTime.utc(2026, 10, 25, 1, 30);
+        final now = DateTime.utc(2026, 10, 25, 0, 45);
+        final entry = _entry('sch-overlap', 'at', {'scheduledAt': at.toIso8601String()});
+        carrier.handlers['schedule/update'] = (_) => {
+          'id': 'sch-overlap',
+          'updated': false,
+          'code': 'schedule_conflict',
+        };
+        await pump(
+          tester,
+          ScheduleEditorPage(task: _task(entry), now: now),
+          deviceZone: 'Europe/Berlin',
+        );
+        final preview = tester.widget<SchedulePreview>(find.byType(SchedulePreview));
+        expect(preview.draft.nextRuns(now, anchor: preview.anchor), [at]);
+        expect(find.text('选一个以后的时间'), findsNothing);
+        await tester.enterText(find.byType(TextField).at(editPrompt ? 1 : 0), '修改后的内容');
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+        final request = carrier.argsOf('schedule/update').single['request']! as Map;
+        expect(request['expected'], containsPair('scheduledAt', at.toIso8601String()));
+        expect(request[editPrompt ? 'prompt' : 'title'], '修改后的内容');
+        expect(request.containsKey('change'), isFalse);
+      });
+    }
 
     testWidgets('a refused update shows a short reason and stays', (tester) async {
       carrier.handlers['schedule/update'] = (_) => {'id': 'sch-1', 'updated': false, 'code': 'schedule_conflict'};
