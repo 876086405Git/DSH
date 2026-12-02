@@ -85,7 +85,18 @@ class PhoneOperatorContext {
 
   PhoneOperatorScreen get current => _screens.last;
 
-  void replaceCurrent(PhoneOperatorScreen screen) => _screens.last = screen;
+  void replaceCurrent(PhoneOperatorScreen screen, {bool sourceReadDenied = false, bool withholdCollected = false}) {
+    if (sourceReadDenied) {
+      // Old observations have no per-row provenance. Keep one action/status receipt per step.
+      steps.setAll(0, _receipts);
+      _screens
+        ..clear()
+        ..add(screen);
+    } else {
+      _screens.last = screen;
+    }
+    if (sourceReadDenied || withholdCollected) withholdCollections();
+  }
 
   void withholdCollections() {
     collected.clear();
@@ -101,21 +112,14 @@ class PhoneOperatorContext {
     String? receipt,
   }) {
     if (sourceReadDenied) {
-      // Prior screens and selector details have no per-row provenance. Keep the
-      // action/status receipts and their count for progress and the step budget.
-      steps.setAll(0, _receipts);
-      _screens
-        ..clear()
-        ..add(screen);
-    }
-    _receipts.add(receipt ?? summary);
-    if (sourceReadDenied || withholdCollected) {
-      // Earlier collections carry no per-item source to recheck for this invocation.
+      replaceCurrent(screen, sourceReadDenied: true);
+    } else if (withholdCollected) {
       withholdCollections();
     } else if (data != null && data.isNotEmpty) {
       collected.add(data);
       _pendingData.add(data);
     }
+    _receipts.add(receipt ?? summary);
     steps.add(summary.replaceAll(RegExp(r'[\r\n]+'), ' '));
     if (identical(screen, current)) return;
     if (_screens.length == 2) _screens.removeAt(0);

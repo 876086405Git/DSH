@@ -215,6 +215,7 @@ Future<PhoneOperatorStepResult> _runOne(
               read.withholdCollected ||
               read.outcome == PhoneOperatorOutcome.sensitive ||
               read.outcome == PhoneOperatorOutcome.denied,
+          sourceReadDenied: read.sourceReadDenied,
           actionConfirmed: actionConfirmed,
           effectUnverified: actionConfirmed && risk,
         );

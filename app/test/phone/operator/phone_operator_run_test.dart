@@ -458,7 +458,15 @@ void main() {
       expect(r.completed, false);
       expect(r.reason, contains('任务已停止'));
       expect(r.confirmedActions, ['collect', 'key']);
-      expect(r.steps.last, contains('key "back" → done'));
+      expect(r.steps, hasLength(2));
+      if (restricted) {
+        expect(r.steps.first, 'collect → done');
+        expect(r.steps.last, startsWith('key → done'));
+        expect(r.message, isNot(contains('"back"')));
+      } else {
+        expect(r.steps.first, contains('"role":"list"'));
+        expect(r.steps.last, contains('key "back" → done'));
+      }
       expect(r.collected, restricted ? isEmpty : ['earlier-record']);
       expect(r.screen.text, restricted ? isEmpty : detail);
       expect(calls, ['run', 'run', 'screen']);

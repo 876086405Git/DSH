@@ -442,6 +442,7 @@ void main() {
       final reading = (await h.legacy.observeWeakScreen(initial.screen, h.cancel))!;
       expect(reading.observation.outcome, PhoneOperatorOutcome.stopped);
       expect(reading.observation.withholdCollected, protected);
+      expect(reading.observation.sourceReadDenied, isFalse);
       expect(reading.observation.screen.text, protected ? isEmpty : body);
       expect(reading.jpeg, isNull);
     });
@@ -518,11 +519,11 @@ void main() {
         var requests = 0;
         final result = await runPhoneOperator(
           goal: '收集条目',
-          initialScreen: PhoneOperatorScreen(cart),
+          initialScreen: PhoneOperatorScreen(page('s1', '列表 [1] 旧列表标题', 1)),
           observeForRequest: (current, task) async => (await h.legacy.observeWeakScreen(current, task))?.observation,
           request: (_, _, _) {
             requests++;
-            return Stream.value('{"do":"collect","on":{"role":"list"}}\n');
+            return Stream.value('{"do":"collect","on":{"text":"旧列表标题"}}\n');
           },
           execute: h.legacy.execute,
           cancellation: h.cancel,
@@ -532,6 +533,14 @@ void main() {
         expect(requests, 1);
         expect(h.calls.map((c) => c.$1), ['collect', 'screen']);
         expect(result.completed, isFalse);
+        expect(result.steps, hasLength(1));
+        expect(result.confirmedActions, ['collect']);
+        if (refused) {
+          expect(result.steps.single, 'collect → done');
+          expect(result.message, isNot(contains('旧列表标题')));
+        } else {
+          expect(result.steps.single, contains('旧列表标题'));
+        }
         expect(result.collected, refused ? isEmpty : [receipt]);
         expect(result.screen.text, refused ? isEmpty : weak);
         expect(result.reason, refused ? refusal : pause);

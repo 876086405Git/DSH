@@ -96,6 +96,7 @@ class PhoneOperatorLegacy {
           !restricted && !sameRoute ? current : observed,
           detail: output.text,
           withholdCollected: restricted,
+          sourceReadDenied: output.readRestricted,
         ),
         jpeg: null,
       );
@@ -198,6 +199,7 @@ class PhoneOperatorLegacy {
         PhoneOperatorScreen(''),
         detail: output.text,
         withholdCollected: true,
+        sourceReadDenied: true,
       );
     }
     final parsed = fromRead && output.isError ? null : _Frame.parse(output.text, fromRead: fromRead);
