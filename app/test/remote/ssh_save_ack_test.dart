@@ -86,7 +86,7 @@ class _Rig {
 
   SshHostConfig get platformHost => SshHostConfig.fromJson((jsonDecode(values[_hostKey]! as String) as List).single)!;
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, {bool editName = true}) async {
     usePhoneSurface(tester);
     await tester.pumpWidget(
       goldenApp(
@@ -113,11 +113,21 @@ class _Rig {
     container = ProviderScope.containerOf(tester.element(find.byType(SshHostFormPage)));
     expect(container.read(hostsProvider).loaded, isTrue);
     expect(container.read(hostsProvider).ssh.single, _host);
-    await tester.enterText(find.widgetWithText(TextField, _host.name), _editedName);
+    if (editName) await tester.enterText(find.widgetWithText(TextField, _host.name), _editedName);
   }
 
   Future<void> save(WidgetTester tester) async {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> remove(WidgetTester tester) async {
+    final delete = find.text('删除这台主机');
+    await tester.ensureVisible(delete);
+    await tester.pumpAndSettle();
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
   }
 
@@ -133,6 +143,32 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   for (final reply in [_Reply.refused, _Reply.exception]) {
+    testWidgets('deletion ${reply.name} keeps the form open for a later retry', (tester) async {
+      final rig = _Rig()..reply = reply;
+      await rig.open(tester, editName: false);
+      await rig.remove(tester);
+
+      expect(rig.hostWrites, 1);
+      expect(rig.platformHost, _host);
+      expect(rig.container.read(hostsProvider).ssh, isEmpty);
+      expect(rig.secrets.values, isEmpty, reason: 'the confirmed credential cleanup still runs');
+      final prefs = await SharedPreferences.getInstance();
+      expect(jsonDecode(prefs.getString(HostsController.prefsKey)!), isEmpty);
+      expect(find.byType(SshHostFormPage), findsOneWidget);
+      expect(find.text('没能删除'), findsOneWidget);
+      expect(rig.returned, isEmpty);
+      expect(tester.takeException(), isNull);
+
+      rig.reply = _Reply.success;
+      await rig.remove(tester);
+      expect(rig.hostWrites, 2);
+      expect(jsonDecode(rig.values[_hostKey]! as String), isEmpty);
+      expect(find.byType(SshHostFormPage), findsNothing);
+      expect(rig.returned, [null]);
+      expect(rig.secrets.values, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('configuration ${reply.name} keeps the form open and a later retry succeeds', (tester) async {
       final rig = _Rig()..reply = reply;
       await rig.open(tester);

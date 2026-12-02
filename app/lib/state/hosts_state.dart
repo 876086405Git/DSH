@@ -235,9 +235,10 @@ class HostsController extends Notifier<HostsState> {
   }
 
   /// Removes the host and its secrets; switches back to 本机 if it was active.
-  Future<void> removeSsh(String id) async {
-    if (!await _waitForSnapshot()) return;
-    await _persist([...state.ssh.where((h) => h.id != id)]);
+  /// Returns whether the host list was saved; credential cleanup remains best effort.
+  Future<bool> removeSsh(String id) async {
+    if (!await _waitForSnapshot()) return false;
+    final saved = await _persist([...state.ssh.where((h) => h.id != id)]);
     for (final key in [
       SshSecrets.passwordKey(id),
       SshSecrets.privateKeyKey(id),
@@ -249,6 +250,7 @@ class HostsController extends Notifier<HostsState> {
       } catch (_) {}
     }
     unawaited(ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.ssh(id)));
+    return saved;
   }
 
   /// Trust on first use: remembers the key the person accepted.

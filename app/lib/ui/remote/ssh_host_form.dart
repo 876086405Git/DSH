@@ -415,10 +415,15 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     Feel.thud();
-    await ref.read(hostsProvider.notifier).removeSsh(_id);
-    if (mounted) Navigator.of(context).pop();
+    final removed = await ref.read(hostsProvider.notifier).removeSsh(_id);
+    if (!mounted) return;
+    if (!removed) {
+      setState(() => _formError = context.l10n.featuresDeleteFailed);
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   Future<void> _pasteKey() async {
