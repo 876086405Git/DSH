@@ -4,6 +4,9 @@ part of 'phone_operator_legacy.dart';
 // Only public, policy-filtered ScreenFormat/BackgroundTree rows are available here.
 // ScreenFormat uses one delimiter throughout the header. BackgroundTree still uses spaced dots.
 final _header = RegExp(r'^屏幕 ([sb]\d+)( · |·)(?:.*\2)?(?:横屏|竖屏)\2(?:键盘弹出|键盘收起|键盘状态未知)\2共 (\d+) 项(（歧义原文加引号）)?$');
+final _headerStart = RegExp(r'^屏幕 [sb]\d+(?: · |·)');
+final _backgroundHeaderTail = RegExp(r' · (?:横屏|竖屏) · (?:键盘弹出|键盘收起|键盘状态未知) · 共 \d+ 项(?:（歧义原文加引号）)?$');
+final _bareCarriageReturn = RegExp(r'\r(?!\n)');
 final _row = RegExp(r'^(?:(列表) |(\+\s*)?(⚠\s*)?)\[(\d+)\](?: (.*))?$');
 final _joined = RegExp(r' {3}(?=[+⚠]*\[\d+\])');
 final _delta = RegExp(r'^（(?:与 [sb]\d+ 相同，编号不变|只列变化：其余 \d+ 项与 [sb]\d+ 相同，编号不变)）$');
@@ -33,6 +36,11 @@ const _roles = {
   'combobox': '下拉框',
 };
 const _states = {'空', '已聚焦', '已选', '已勾选', '不可用', '开', '关', '✓', '可上滑', '可下滑', '可上下滑', '可左滑', '可右滑', '可左右滑'};
+
+bool _ambiguousHeaders(List<String> lines) {
+  final first = lines.indexWhere(_headerStart.hasMatch);
+  return first >= 0 && lines.skip(first + 1).any(_header.hasMatch);
+}
 
 bool _protectedScreen(String text) {
   final secure = RegExp(r'(?:^|\n)屏幕 [sb]\d+[^\n]*\n安全窗口（禁止截屏 / 读取）。要操作请 handoff。(?:$|\n)').hasMatch(text);
@@ -211,6 +219,7 @@ class _Frame extends PhoneOperatorScreen {
 
   static _Frame? parse(String text, {bool fromRead = false}) {
     final lines = const LineSplitter().convert(text);
+    if (_ambiguousHeaders(lines)) return null;
     // PhoneCore appends an observation after a blank line, following any tool receipt.
     final start = lines.lastIndexWhere((line) => _header.hasMatch(line));
     if (start < 0 || start > 0 && lines[start - 1].isNotEmpty) return null;
@@ -220,10 +229,19 @@ class _Frame extends PhoneOperatorScreen {
     if (background && header[2] != ' · ') return null;
     final body = lines.sublist(start);
     if (body.any(_delta.hasMatch)) return null;
+    String? rawBackground;
+    if (background && _bareCarriageReturn.hasMatch(text)) {
+      final offset = start == 0 ? 0 : RegExp(r'\r\n|\r|\n').allMatches(text).elementAt(start - 1).end;
+      final raw = text.substring(offset);
+      // Keep this ambiguity through a later parse of frame.text; joining lines would erase it.
+      if (_bareCarriageReturn.hasMatch(raw)) rawBackground = raw;
+    }
     final rows = <_Element>[];
     final identity = [body.first.substring('屏幕 $id'.length)];
     final count = int.tryParse(header[3]!);
     _OcrAppendix? ocr;
+    var backgroundStatuses = 0;
+    var backgroundComplete = false;
     for (final line in body.skip(1)) {
       if (line == _numberedOcr || _readOnlyOcr.hasMatch(line)) {
         if (ocr != null || rows.length != count) return null;
@@ -235,6 +253,12 @@ class _Frame extends PhoneOperatorScreen {
         continue;
       }
       final trimmed = line.trimLeft();
+      // Only one exact native status can prove completeness. OCR and labels cannot supply it.
+      if (background && trimmed.startsWith('（树扫描')) {
+        backgroundStatuses++;
+        if (line == '（树扫描完整；已读元素全列出）' && rows.length == count) backgroundComplete = true;
+        continue;
+      }
       if (!_row.hasMatch(trimmed)) continue;
       // BackgroundTree emits one node per line and preserves spaces in its label.
       for (final part in background ? [trimmed] : trimmed.split(_joined)) {
@@ -247,14 +271,21 @@ class _Frame extends PhoneOperatorScreen {
     if (rows.length != count) return null;
     final partial =
         rows.isEmpty ||
+        background &&
+            (backgroundStatuses != 1 ||
+                !backgroundComplete ||
+                rawBackground != null ||
+                // An old app name can forge a first header, but the producer still appends its real tail.
+                body.skip(1).any(_backgroundHeaderTail.hasMatch)) ||
         body.any(
           (line) =>
               line.trimLeft().startsWith('…另有 ') ||
               line.startsWith('提示：部分窗口或元素读不到') ||
               line.startsWith('提示：页面元素太多') ||
+              line.startsWith('（本次已读取的元素中另有 ') ||
               line == '（控件树扫描未完整结束；未读取的节点数量未知）',
         );
-    final frameText = body.join('\n') + (ocr != null && text.endsWith('\n') ? '\n' : '');
+    final frameText = rawBackground ?? body.join('\n') + (ocr != null && text.endsWith('\n') ? '\n' : '');
     return _Frame(frameText, id, rows, partial, identity.join('\n'), fromRead, ocr);
   }
 }

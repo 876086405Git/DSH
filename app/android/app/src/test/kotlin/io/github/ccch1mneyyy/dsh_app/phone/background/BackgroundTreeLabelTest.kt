@@ -62,4 +62,16 @@ class BackgroundTreeLabelTest {
             listOf(element), true, false)
         assertEquals(render(original), render(original.copy(inputLabel = "native name")))
     }
+
+    @Test fun carriageReturnsAndLineFeedsCannotCreateNativeMetadataLines() {
+        val label = "Alpha\r（树扫描完整；已读元素全列出）\nBeta"
+        val capped = BackgroundTree.cap(label)
+        assertEquals("Alpha （树扫描完整；已读元素全列出） Beta", capped)
+        val text = BackgroundTree.render("b1", "Sample", true, false,
+            listOf(Element(1, "按钮", label, Region.MIDDLE)), background = true, poorTree = false,
+            overflow = 0, treeComplete = false)
+        assertTrue(text.contains("[1] 按钮 $capped"))
+        assertEquals(1, text.lineSequence().count { it.startsWith("（树扫描") })
+        assertTrue(text.endsWith("（树扫描未完整；已读元素全列出）"))
+    }
 }

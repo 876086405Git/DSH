@@ -853,7 +853,7 @@ class BackgroundDisplay internal constructor(
                 response.get(Proto.TARGET_IDENTITY_VERSION), response.get(Proto.PKG), response.get(Proto.TARGET_UID))
         coordinateImage.publishScope(id, knownScope, ownerToken, target)
         val pkg = target.packageName
-        val appLabel = response.getString(Proto.APP_LABEL)
+        val appLabel = response.getString(Proto.APP_LABEL)?.let { BackgroundTree.cap(it) }
         val switched = shownNote(target, appLabel, response.getString(Proto.SHOWN_NOTE))
         if (response.getBoolean(Proto.SECURE)) {
             lastScreenId = id; lastElements = emptyList(); previousLabels = emptySet()
@@ -871,8 +871,10 @@ class BackgroundDisplay internal constructor(
         }
         val compactRuntime = runtimeWaitSupported && actionWaits.get() != null &&
             runtimeWaits.current()?.request?.let { it.condition == null && it.onLocalAction == null } == true
-        val elements = buildElements(response, markNew).let { all ->
-            if (compactRuntime) all.take(120).map { it.copy(bounds = null) } else all
+        val decoded = buildElements(response, markNew)
+        val elements = if (compactRuntime) decoded.take(120).map { it.copy(bounds = null) } else decoded
+        val overflow = (response.get(Proto.ELEMENT_OVERFLOW) as? Int)?.takeIf {
+            it >= 0 && response.get(Proto.COUNT) == decoded.size
         }
         lastElements = elements
         lastScreenId = id
@@ -881,9 +883,9 @@ class BackgroundDisplay internal constructor(
         val keyboardUp = response.getBoolean(Proto.KEYBOARD_UP, false)
         val detailed = response.containsKey(Proto.A_BOUNDS) && !compactRuntime
         var text = BackgroundTree.render(id, appLabel, portrait, keyboardUp, elements, background = true, poorTree = poor,
-            overflow = if (detailed) response.getInt(Proto.ELEMENT_OVERFLOW, 0) else 0,
+            overflow = overflow, omittedByHost = decoded.size - elements.size,
             detailed = detailed,
-            treeComplete = if (response.containsKey(Proto.TREE_COMPLETE)) response.getBoolean(Proto.TREE_COMPLETE) else null) + switched
+            treeComplete = response.get(Proto.TREE_COMPLETE) as? Boolean) + switched
         if (response.getBoolean(Proto.IMAGE_OMITTED)) {
             // l10n:keep agent screen protocol
             text += "\n（本页含敏感输入或控件树未完整读取，已省略截图；可继续使用已脱敏的文字信息）"
@@ -1017,11 +1019,12 @@ class BackgroundDisplay internal constructor(
                 dismissDescriptionSafe = f and Proto.FLAG_DISMISS_DESCRIPTION_SAFE != 0)
         }
         val count = response.getInt(Proto.COUNT, 0)
-        val complete = response.get(Proto.TREE_COMPLETE) == true && response.get(Proto.FRAME_NOT_READY) != true &&
+        val overflow = (response.get(Proto.ELEMENT_OVERFLOW) as? Int)?.takeIf { it >= 0 }
+        val complete = overflow != null && response.get(Proto.TREE_COMPLETE) == true && response.get(Proto.FRAME_NOT_READY) != true &&
             elements.size == count && elements.all { it.bounds != null } && response.getStringArray(Proto.A_ROLE)?.size == count &&
             response.getStringArray(Proto.A_LABEL)?.size == count && flags?.size == count &&
             response.getIntArray(Proto.A_INDENT)?.size == count && response.getIntArray(Proto.A_BOUNDS)?.size == count * 4
-        return BackgroundRuntime.frame(snapshot, facts, complete, response.getInt(Proto.ELEMENT_OVERFLOW, 0).coerceAtLeast(0),
+        return BackgroundRuntime.frame(snapshot, facts, complete, overflow ?: 0,
             response.get(Proto.PORTRAIT) as? Boolean, response.get(Proto.KEYBOARD_UP) as? Boolean,
             singleWindow = response.get(Proto.COORDINATE_SCOPE_KNOWN) == true)
     }

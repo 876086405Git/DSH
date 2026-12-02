@@ -128,13 +128,14 @@ object BackgroundTree {
     }
 
     fun cap(text: String, max: Int = LINE_CAP): String {
-        val clean = text.replace('\n', ' ').trim()
+        val clean = text.replace('\n', ' ').replace('\r', ' ').trim()
         return if (clean.length <= max) clean else clean.take(max - 1) + "…"
     }
 
     /**
      * Render the screen text. [screenId] e.g. "b1"; background screens carry the 后台屏 marker.
-     * [overflow] is the count dropped past [SCREEN_CAP]; when > 0 a trailing hint is appended.
+     * [overflow] counts native prefix omissions, or is unknown; [omittedByHost] counts decoded
+     * elements omitted by the publisher. [treeComplete] describes the bounded scan only.
      */
     fun render(
         screenId: String,
@@ -144,9 +145,10 @@ object BackgroundTree {
         elements: List<Element>,
         background: Boolean,
         poorTree: Boolean,
-        overflow: Int = 0,
+        overflow: Int? = null,
         detailed: Boolean = false,
         treeComplete: Boolean? = null,
+        omittedByHost: Int = 0,
     ): String {
         val header = buildString {
             // l10n:keep model screen format and matchers
@@ -173,12 +175,28 @@ object BackgroundTree {
             }
             lines.add(renderLine(e))
         }
-        // l10n:keep model screen format and matchers
-        if (overflow > 0) {
-            // l10n:keep model screen format
-            if (detailed) lines.add("（本次已读取的元素中另有 $overflow 项未列出；未列出的元素没有可用编号）")
-            else lines.add("  …另有 $overflow 项，用 collect 或 scroll")
+        val totalOverflow = overflow?.toLong()?.plus(omittedByHost)
+        // The scan and serialization prefix describe this observation independently.
+        // l10n:keep-begin bounded observation facts for the model and legacy consumer
+        if (background) {
+            val scan = when (treeComplete) {
+                true -> "树扫描完整"
+                false -> "树扫描未完整"
+                null -> "树扫描未知"
+            }
+            val omitted = when {
+                totalOverflow == null && omittedByHost > 0 -> "至少 $omittedByHost 项已读元素未列出，总数未知"
+                totalOverflow == null -> "已读元素省略数未知"
+                totalOverflow > 0 -> "另有 $totalOverflow 项已读元素未列出"
+                else -> "已读元素全列出"
+            }
+            lines.add("（$scan；$omitted）")
         }
+        if (totalOverflow != null && totalOverflow > 0) {
+            if (detailed) lines.add("（本次已读取的元素中另有 $totalOverflow 项未列出；未列出的元素没有可用编号）")
+            else if (!background) lines.add("  …另有 $totalOverflow 项，用 collect 或 scroll")
+        }
+        // l10n:keep-end
         // This is the bounded accessibility scan, never a claim about all app/web content.
         // l10n:keep model screen format
         if (detailed && treeComplete == false) lines.add("（控件树扫描未完整结束；未读取的节点数量未知）")

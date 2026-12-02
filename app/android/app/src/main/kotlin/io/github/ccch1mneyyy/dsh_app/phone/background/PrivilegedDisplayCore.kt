@@ -1116,7 +1116,11 @@ class PrivilegedDisplayCore internal constructor(
             BackgroundLocalDismiss.contextSafe(it.complete, it.visualWindow != null, it.hasSecrets)
         } == true
         if (detail) response.putAll(detailedElements(elements, tree?.complete == true, dismissalContext))
-        else emitElements(elements, response, dismissalContext = dismissalContext)
+        else {
+            emitElements(elements, response, dismissalContext = dismissalContext)
+            response.putInt(Proto.ELEMENT_OVERFLOW, elements.size - response.getInt(Proto.COUNT))
+            tree?.let { response.putBoolean(Proto.TREE_COMPLETE, it.complete) }
+        }
         // Only expose indices that survived the actual bounded output, never merely <=120.
         if (coordinateObservation != null && coordinates && tree != null) {
             val ids = tree.eligibleNodes.mapNotNull { tree.coordinateElementIds[it] }
