@@ -14,6 +14,7 @@ import '../features/feature_kit.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'phone_skill_script_page.dart';
 import 'phone_skills_page.dart';
 import 'phone_widgets.dart';
 
@@ -101,6 +102,25 @@ class PhoneSkillDetailPage extends ConsumerWidget {
         ),
         const SizedBox(height: 20),
         ListPageCard(title: l10n.phoneSkillFieldWhen, children: [_SectionText(skill.whenToUse)]),
+        if (skill.script case final script?) ...[
+          const SizedBox(height: 16),
+          ListPageCard(
+            children: [
+              ListPageRow(
+                key: const ValueKey('phone-skill-script'),
+                icon: AppIcons.play,
+                title: l10n.phoneSkillScriptTitle,
+                subtitle: [
+                  l10n.phoneSkillScriptStepCount(script.steps.length),
+                  for (final parameter in script.parameters) '〔${parameter.name}〕',
+                ].join(l10n.viewListSeparator),
+                onTap: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => PhoneSkillScriptPage(name: skill.name))),
+              ),
+            ],
+          ),
+        ],
         if (sections != null)
           for (final (title, read) in skillSections(context)) ...[
             const SizedBox(height: 16),

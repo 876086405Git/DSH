@@ -27888,6 +27888,312 @@ abstract class L10n {
   /// **'技能、学会、熟练、沉淀、存成技能、做法'**
   String get searchKwPhoneSkills;
 
+  /// No description provided for @phoneSkillScriptTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'回放脚本'**
+  String get phoneSkillScriptTitle;
+
+  /// No description provided for @phoneSkillScriptStepCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 步'**
+  String phoneSkillScriptStepCount(int count);
+
+  /// No description provided for @phoneSkillScriptParameters.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数'**
+  String get phoneSkillScriptParameters;
+
+  /// No description provided for @phoneSkillScriptStepsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'步骤'**
+  String get phoneSkillScriptStepsTitle;
+
+  /// No description provided for @phoneSkillScriptParamFrom.
+  ///
+  /// In zh, this message translates to:
+  /// **'来自「{label}」输入框'**
+  String phoneSkillScriptParamFrom(String label);
+
+  /// No description provided for @phoneSkillScriptNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'脚本是从你成功做过的一次任务里学来的。回放时手机按顺序执行，哪一步对不上就停下，交给模型接着做。'**
+  String get phoneSkillScriptNote;
+
+  /// No description provided for @phoneSkillScriptRelearn.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用更新过。下次回放偏离时会重新学。'**
+  String get phoneSkillScriptRelearn;
+
+  /// No description provided for @phoneSkillStepOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开{app}'**
+  String phoneSkillStepOpen(String app);
+
+  /// No description provided for @phoneSkillStepTap.
+  ///
+  /// In zh, this message translates to:
+  /// **'点{target}'**
+  String phoneSkillStepTap(String target);
+
+  /// No description provided for @phoneSkillStepLongPress.
+  ///
+  /// In zh, this message translates to:
+  /// **'长按{target}'**
+  String phoneSkillStepLongPress(String target);
+
+  /// No description provided for @phoneSkillStepType.
+  ///
+  /// In zh, this message translates to:
+  /// **'在{target}输入{text}'**
+  String phoneSkillStepType(String target, String text);
+
+  /// No description provided for @phoneSkillStepTypeFocused.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入{text}'**
+  String phoneSkillStepTypeFocused(String text);
+
+  /// No description provided for @phoneSkillStepSubmit.
+  ///
+  /// In zh, this message translates to:
+  /// **'并提交'**
+  String get phoneSkillStepSubmit;
+
+  /// No description provided for @phoneSkillStepScroll.
+  ///
+  /// In zh, this message translates to:
+  /// **'向{dir}滑'**
+  String phoneSkillStepScroll(String dir);
+
+  /// No description provided for @phoneSkillStepKey.
+  ///
+  /// In zh, this message translates to:
+  /// **'按{key}'**
+  String phoneSkillStepKey(String key);
+
+  /// No description provided for @phoneSkillStepWait.
+  ///
+  /// In zh, this message translates to:
+  /// **'等到{condition}'**
+  String phoneSkillStepWait(String condition);
+
+  /// No description provided for @phoneSkillStepCollect.
+  ///
+  /// In zh, this message translates to:
+  /// **'采集{target}里的内容'**
+  String phoneSkillStepCollect(String target);
+
+  /// No description provided for @phoneSkillStepCollectUntil.
+  ///
+  /// In zh, this message translates to:
+  /// **'采集{target}里的内容，直到出现{until}'**
+  String phoneSkillStepCollectUntil(String target, String until);
+
+  /// No description provided for @phoneSkillStepRead.
+  ///
+  /// In zh, this message translates to:
+  /// **'读一下屏幕'**
+  String get phoneSkillStepRead;
+
+  /// No description provided for @phoneSkillStepOptional.
+  ///
+  /// In zh, this message translates to:
+  /// **'（有就做）'**
+  String get phoneSkillStepOptional;
+
+  /// No description provided for @phoneSkillStepExpect.
+  ///
+  /// In zh, this message translates to:
+  /// **'应看到：{condition}'**
+  String phoneSkillStepExpect(String condition);
+
+  /// No description provided for @phoneSkillConditionExists.
+  ///
+  /// In zh, this message translates to:
+  /// **'出现{target}'**
+  String phoneSkillConditionExists(String target);
+
+  /// No description provided for @phoneSkillConditionGone.
+  ///
+  /// In zh, this message translates to:
+  /// **'{target}消失'**
+  String phoneSkillConditionGone(String target);
+
+  /// No description provided for @phoneSkillConditionApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入{app}'**
+  String phoneSkillConditionApp(String app);
+
+  /// No description provided for @phoneSkillConditionChanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面变化'**
+  String get phoneSkillConditionChanged;
+
+  /// No description provided for @phoneSkillConditionTextEquals.
+  ///
+  /// In zh, this message translates to:
+  /// **'{target}显示为{text}'**
+  String phoneSkillConditionTextEquals(String target, String text);
+
+  /// No description provided for @phoneSkillConditionOr.
+  ///
+  /// In zh, this message translates to:
+  /// **'或'**
+  String get phoneSkillConditionOr;
+
+  /// No description provided for @phoneSkillConditionAnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'且'**
+  String get phoneSkillConditionAnd;
+
+  /// No description provided for @phoneSkillQuoted.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{text}」'**
+  String phoneSkillQuoted(String text);
+
+  /// No description provided for @phoneSkillTargetAny.
+  ///
+  /// In zh, this message translates to:
+  /// **'某个控件'**
+  String get phoneSkillTargetAny;
+
+  /// No description provided for @phoneSkillTargetFocused.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前输入框'**
+  String get phoneSkillTargetFocused;
+
+  /// No description provided for @phoneSkillTargetWithin.
+  ///
+  /// In zh, this message translates to:
+  /// **'{container}里的{target}'**
+  String phoneSkillTargetWithin(String target, String container);
+
+  /// No description provided for @phoneSkillTargetIndex.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {n} 个{target}'**
+  String phoneSkillTargetIndex(String target, int n);
+
+  /// No description provided for @phoneSkillRoleButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'按钮'**
+  String get phoneSkillRoleButton;
+
+  /// No description provided for @phoneSkillRoleInput.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入框'**
+  String get phoneSkillRoleInput;
+
+  /// No description provided for @phoneSkillRoleList.
+  ///
+  /// In zh, this message translates to:
+  /// **'列表'**
+  String get phoneSkillRoleList;
+
+  /// No description provided for @phoneSkillRoleTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'标签'**
+  String get phoneSkillRoleTab;
+
+  /// No description provided for @phoneSkillRoleSwitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'开关'**
+  String get phoneSkillRoleSwitch;
+
+  /// No description provided for @phoneSkillRoleCheckbox.
+  ///
+  /// In zh, this message translates to:
+  /// **'勾选框'**
+  String get phoneSkillRoleCheckbox;
+
+  /// No description provided for @phoneSkillRoleImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片'**
+  String get phoneSkillRoleImage;
+
+  /// No description provided for @phoneSkillRoleLink.
+  ///
+  /// In zh, this message translates to:
+  /// **'链接'**
+  String get phoneSkillRoleLink;
+
+  /// No description provided for @phoneSkillDirUp.
+  ///
+  /// In zh, this message translates to:
+  /// **'上'**
+  String get phoneSkillDirUp;
+
+  /// No description provided for @phoneSkillDirDown.
+  ///
+  /// In zh, this message translates to:
+  /// **'下'**
+  String get phoneSkillDirDown;
+
+  /// No description provided for @phoneSkillDirLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'左'**
+  String get phoneSkillDirLeft;
+
+  /// No description provided for @phoneSkillDirRight.
+  ///
+  /// In zh, this message translates to:
+  /// **'右'**
+  String get phoneSkillDirRight;
+
+  /// No description provided for @phoneSkillKeyBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回键'**
+  String get phoneSkillKeyBack;
+
+  /// No description provided for @phoneSkillKeyHome.
+  ///
+  /// In zh, this message translates to:
+  /// **'主页键'**
+  String get phoneSkillKeyHome;
+
+  /// No description provided for @phoneSkillKeyEnter.
+  ///
+  /// In zh, this message translates to:
+  /// **'回车'**
+  String get phoneSkillKeyEnter;
+
+  /// No description provided for @phoneSkillConditionGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'（{text}）'**
+  String phoneSkillConditionGroup(String text);
+
+  /// No description provided for @phoneSkillStepPageCap.
+  ///
+  /// In zh, this message translates to:
+  /// **'，最多翻 {pages} 页'**
+  String phoneSkillStepPageCap(int pages);
+
+  /// No description provided for @phoneSkillStepScrollIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'在{target}里向{dir}滑'**
+  String phoneSkillStepScrollIn(String target, String dir);
+
   /// No description provided for @phoneModeTitle.
   ///
   /// In zh, this message translates to:
