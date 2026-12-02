@@ -594,6 +594,38 @@ extension CompanionApi on DshClient {
     if (response.statusCode != 200 && response.statusCode != 202) throw companionHttpError(path, response);
   }
 
+  /// Bind a clean room to the phone archive before it can receive screen lines.
+  /// No user request, context lease or usage receipt is prepared. False means
+  /// an older bridge/engine or relay; other failures must be reported by callers.
+  Future<bool> bindCompanionPhoneMemory({
+    required String sessionId,
+    required String archiveId,
+    required int controlRevision,
+    required int historyAfterSeq,
+  }) async {
+    if (!canReachDshGo) return false;
+    const path = '$dshGoCompanionPath/phone-memory/bind';
+    final binding = <String, Object?>{
+      'sessionId': sessionId,
+      'archiveId': archiveId,
+      'controlRevision': controlRevision,
+      'historyAfterSeq': historyAfterSeq,
+    };
+    final response = await _bridge.postJson(path, binding, timeout: const Duration(seconds: 8));
+    final code = _codeOf(response);
+    if (response.statusCode == 404 && (code == null || code == 'route-not-found' || code == 'companion/not-found') ||
+        response.statusCode == 409 && code == 'companion/phone-memory-unsupported') {
+      return false;
+    }
+    if (response.statusCode != 200) throw companionHttpError(path, response);
+    final body = asMap(tryDecodeJson(response.text));
+    if (response.contentType != 'application/json' || body == null ||
+        binding.entries.any((entry) => body[entry.key] != entry.value)) {
+      throw const DshProtocolException('Unconfirmed companion phone memory binding');
+    }
+    return true;
+  }
+
   /// Restore a replaced companion session without changing the Host default.
   /// An old bridge or relay can already have the desired default. If it does
   /// not, keep the requested model for a later retry on an upgraded host.

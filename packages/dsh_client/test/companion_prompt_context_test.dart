@@ -184,6 +184,39 @@ void main() {
     }
     expect(requests, ['POST', 'POST', 'POST']);
   });
+  test('phone ownership binds the exact generation without preparing a user request', () async {
+    const binding = {'sessionId': session, 'archiveId': 'phone', 'controlRevision': 4, 'historyAfterSeq': 7};
+    handler = (req) async {
+      expect(req.uri.path, '$dshGoCompanionPath/phone-memory/bind');
+      expect(req.headers.value('cookie'), 'dsh-auth-fixture=synthetic');
+      expect(jsonDecode(await utf8.decoder.bind(req).join()), binding);
+      await reply(req, 200, binding);
+    };
+    expect(await client.bindCompanionPhoneMemory(
+      sessionId: session, archiveId: 'phone', controlRevision: 4, historyAfterSeq: 7,
+    ), isTrue);
+    expect(requests, ['POST']);
+  });
+  test('phone binding skips only unsupported routes and never retries a rejected generation', () async {
+    Future<bool> bind() => client.bindCompanionPhoneMemory(
+      sessionId: session, archiveId: 'phone', controlRevision: 4, historyAfterSeq: 7,
+    );
+    handler = (req) => reply(req, 404, {'error': {'code': 'companion/not-found'}});
+    expect(await bind(), isFalse);
+    handler = (req) => reply(req, 404, {'error': {'code': 'route-not-found'}});
+    expect(await bind(), isFalse);
+    handler = (req) => reply(req, 409, {'error': {'code': 'companion/phone-memory-unsupported'}});
+    expect(await bind(), isFalse);
+    handler = (req) => reply(req, 409, {'error': {'code': 'companion/memory-context-stale'}});
+    await expectLater(bind(), throwsA(isA<DshRemoteException>().having(
+      (error) => error.code, 'code', 'companion/memory-context-stale',
+    )));
+    handler = (req) => reply(req, 200, {
+      'sessionId': session, 'archiveId': 'phone', 'controlRevision': 4, 'historyAfterSeq': 6,
+    });
+    await expectLater(bind(), throwsA(isA<DshProtocolException>()));
+    expect(requests, ['POST', 'POST', 'POST', 'POST', 'POST']);
+  });
   test('a failed screen-line write never retries', () async {
     handler = (req) => reply(req, 503, {'error': {'code': 'companion/session-unavailable'}});
     await expectLater(

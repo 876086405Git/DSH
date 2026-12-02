@@ -334,7 +334,7 @@ class _CompanionAgentVisit {
 
   /// 清空对话 in progress: nothing new is taken until it is done, or its run
   /// would be dropped along with the old conversation's.
-  Future<void>? clearingNow;
+  ({int epoch, Future<void> work})? clearingNow;
   bool get clearing => clearingNow != null;
   bool entered = false;
   CompanionInitiativeRoom? enteredRoom;
@@ -1028,18 +1028,29 @@ class _CompanionAgentVisit {
     changed();
   }
 
-  /// A second 清空 while one is running waits for that one, so the guard is
+  /// A second 清空 in the same room waits for that one, so the guard is
   /// let go only when the conversation is really clear.
   Future<void> restart() async {
     if (!active) return;
-    await (clearingNow ??= () async {
+    final pending = clearingNow;
+    if (pending != null && pending.epoch == epoch) {
+      await pending.work;
+      return;
+    }
+    final roomEpoch = epoch;
+    late final Future<void> work;
+    work = () async {
       try {
         await _clear();
       } finally {
-        clearingNow = null;
-        changed();
+        if (identical(clearingNow?.work, work)) {
+          clearingNow = null;
+          changed();
+        }
       }
-    }());
+    }();
+    clearingNow = (epoch: roomEpoch, work: work);
+    await work;
   }
 
   Future<void> _clear() async {
@@ -1063,6 +1074,7 @@ class _CompanionAgentVisit {
           key,
           memoryArchiveId: owner.store.archive['id']! as String,
           memoryControlRevision: owner.store.archive['control_revision']! as int,
+          memoryHistoryAfterSeq: owner.store.archive['history_after_seq']! as int,
           phoneScreenAfterSeq: (owner.store.archive['next_seq']! as int) - 1,
         );
         fresh = true;

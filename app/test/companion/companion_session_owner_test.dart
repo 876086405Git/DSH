@@ -251,7 +251,7 @@ void main() {
     };
     final first = room.sessions.ensureForCharacter(role, memoryArchiveId: archive, memoryControlRevision: 4);
     await started.future.timeout(const Duration(seconds: 5));
-    final fresh = room.sessions.startNewForCharacter(role, memoryArchiveId: archive, memoryControlRevision: 4);
+    final fresh = room.sessions.startNewForCharacter(role, memoryArchiveId: archive, memoryControlRevision: 4, memoryHistoryAfterSeq: 0);
     room.a.held['session/create'] = (_) async => const RpcOk({'sessionId': 'other-still-live'});
     expect((await room.sessions.ensureForCharacter(other)).sessionId, 'other-still-live');
     expect(room.a.argsOf('workspace/archiveSession'), isEmpty);
@@ -288,7 +288,7 @@ void main() {
     final fresh = await room.sessions.startNewForCharacter(
       role,
       memoryArchiveId: archive,
-      memoryControlRevision: 4,
+      memoryControlRevision: 4, memoryHistoryAfterSeq: 0,
       phoneScreenAfterSeq: 23,
     );
     expect(fresh.phoneScreenAfterSeq, 23);
@@ -355,7 +355,7 @@ void main() {
 
     expect(
       await _outcome(room.sessions.startNewForCharacter(
-        role, memoryArchiveId: archive, memoryControlRevision: 4, phoneScreenAfterSeq: 23,
+        role, memoryArchiveId: archive, memoryControlRevision: 4, memoryHistoryAfterSeq: 0, phoneScreenAfterSeq: 23,
       )),
       isA<StateError>(),
     );
@@ -396,7 +396,7 @@ void main() {
 
     expect(
       await _outcome(room.sessions.startNewForCharacter(
-        role, memoryArchiveId: archive, memoryControlRevision: 4, phoneScreenAfterSeq: 23,
+        role, memoryArchiveId: archive, memoryControlRevision: 4, memoryHistoryAfterSeq: 0, phoneScreenAfterSeq: 23,
       )),
       isA<DshRemoteException>().having((error) => error.code, 'code', 'preset/denied'),
     );
@@ -417,6 +417,58 @@ void main() {
     expect(room.a.argsOf('session/create'), hasLength(2), reason: 'preset recovery reuses the saved partial creation');
   });
 
+  test('a refused character forget reports failure and keeps the binding a cold reload finds', () async {
+    final platform = _bindingPreferences();
+    final room = _Room();
+    await room.sessions.ready;
+    const role = 'import:forget-result';
+    const archive = 'phone-archive';
+    final first = await room.sessions.ensureForCharacter(role, memoryArchiveId: archive, memoryControlRevision: 4);
+    final storedBefore = (await platform.getAll())['flutter.companion_sessions'];
+    final callsBefore = room.a.calls.length;
+    platform.refuseNextBinding = true;
+
+    await expectLater(
+      room.sessions.forgetCharacter(role).timeout(const Duration(seconds: 5)),
+      throwsA(isA<StateError>()),
+    );
+    expect(room.sessions.ofCharacter(HostRef.local, role)?.toJson(), first.toJson(),
+        reason: 'full mode keeps the saved host conversation before the app reopens');
+    expect(platform.bindingWrites, 2, reason: 'forget reports the refused write without retrying it');
+    expect((await platform.getAll())['flutter.companion_sessions'], storedBefore);
+    expect(room.a.calls, hasLength(callsBefore), reason: 'forget has no Host archive or allocation step');
+
+    // A provider reload alone would still read the plugin's warm cache.
+    SharedPreferences.resetStatic();
+    room.container.invalidate(companionSessionsProvider);
+    await room.sessions.ready.timeout(const Duration(seconds: 5));
+    final reopened = room.sessions.ofCharacter(HostRef.local, role)!;
+    expect(reopened.toJson(), first.toJson(), reason: 'the failed write leaves the old platform binding intact');
+    expect(platform.bindingWrites, 2);
+    expect(room.a.calls, hasLength(callsBefore));
+  });
+
+  test('a refused clear does not bring back a room a later clear removed', () async {
+    final platform = _bindingPreferences();
+    final room = _Room();
+    await room.sessions.ready;
+    const role = 'import:forget-twice';
+    await room.sessions.ensureForCharacter(role, memoryArchiveId: 'phone-archive', memoryControlRevision: 4);
+    platform.refuseNextBinding = true;
+
+    final refused = room.sessions.forgetCharacter(role);
+    final later = room.sessions.forgetCharacter(role);
+    await expectLater(refused.timeout(const Duration(seconds: 5)), throwsA(isA<StateError>()));
+    await later.timeout(const Duration(seconds: 5));
+    expect(platform.bindingWrites, 3);
+    expect(room.sessions.ofCharacter(HostRef.local, role), isNull);
+
+    SharedPreferences.resetStatic();
+    room.container.invalidate(companionSessionsProvider);
+    await room.sessions.ready.timeout(const Duration(seconds: 5));
+    expect(room.sessions.ofCharacter(HostRef.local, role), isNull, reason: 'live state and a cold start agree');
+  });
+
   test('a queued new conversation never continues on a replacement host', () async {
     _savedA();
     final room = _Room();
@@ -428,7 +480,7 @@ void main() {
       return archive.future;
     };
     final result = _outcome(room.sessions.startNewForCharacter(
-      companionBundledCharacterKey, memoryArchiveId: 'phone', memoryControlRevision: 0,
+      companionBundledCharacterKey, memoryArchiveId: 'phone', memoryControlRevision: 0, memoryHistoryAfterSeq: 0,
     ));
     await entered.future.timeout(const Duration(seconds: 5));
     room.host.change(_Room.bHost);
@@ -450,13 +502,13 @@ void main() {
       return created.future;
     };
     final retiring = _outcome(room.sessions.startNewForCharacter(
-      'pack:first', memoryArchiveId: 'phone', memoryControlRevision: 0,
+      'pack:first', memoryArchiveId: 'phone', memoryControlRevision: 0, memoryHistoryAfterSeq: 0,
     ));
     await entered.future.timeout(const Duration(seconds: 5));
     // The actual visit calls retirePending synchronously in updateCharacter.
     room.sessions.retirePending();
     final next = await room.sessions.startNewForCharacter(
-      'pack:next', memoryArchiveId: 'phone', memoryControlRevision: 0,
+      'pack:next', memoryArchiveId: 'phone', memoryControlRevision: 0, memoryHistoryAfterSeq: 0,
     );
     created.complete(const RpcOk({'sessionId': 'late-first'}));
     expect(await retiring, isA<DshClosedException>());

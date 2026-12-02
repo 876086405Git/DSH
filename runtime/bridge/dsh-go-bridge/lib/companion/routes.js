@@ -1,6 +1,6 @@
 import { CompanionError, MAX_BODY_BYTES, invalid, ioError } from "./schema.js";
 import { createCompanionStore } from "./store.js";
-import { cleanPhoneSession, contextId, FULL_PRESET, validatePromptContext } from './prompt-context.js';
+import { cleanPhoneSession, contextId, FULL_PRESET, validatePhoneBinding, validatePromptContext } from './prompt-context.js';
 import { createRecallCoordinator } from "./recall.js";
 import { recallError } from "./recall-schema.js";
 import { createCompanionAuxiliaryRoutes } from './auxiliary.js';
@@ -99,7 +99,8 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
     // resolve a new Agent with the same id to authenticate an old receipt.
     return promptContext.usageSnapshot(Object.fromEntries(names.map(name => [name, params.get(name)])));
   }
-  async function promptRoute(req, restoringModel) {
+  async function promptRoute(req, kind) {
+    const restoringModel = kind === 'restore-model', bindingPhone = kind === 'phone-memory/bind';
     const connection = ctx?.get('connection');
     if (!promptContext || typeof connection?.admit !== 'function') {
       throw new CompanionError(503, 'unavailable', 'Companion prompt context is unavailable');
@@ -108,7 +109,7 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
     if (admission?.peer?.principal?.kind !== 'owner') {
       throw new CompanionError(admission?.rejection ?? 403, 'forbidden', 'Companion prompt context requires the host owner');
     }
-    if (req.method !== 'POST' && (req.method !== 'GET' || restoringModel)) {
+    if (req.method !== 'POST' && (req.method !== 'GET' || restoringModel || bindingPhone)) {
       throw new CompanionError(405, 'invalid-request', 'Use GET or POST');
     }
     let body;
@@ -121,6 +122,8 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
         const model = body?.model;
         if (!model || !contextId(model.provider) || !contextId(model.model) ||
             (model.reasoningEffort !== undefined && !contextId(model.reasoningEffort))) throw invalid();
+      } else if (bindingPhone) {
+        body = validatePhoneBinding(await readJson(req, MAX_BODY_BYTES, true));
       } else {
         body = validatePromptContext(await readJson(req, 1024 * 1024));
       }
@@ -164,6 +167,7 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
       }
       return { sessionId, model: agent.model.current() };
     }
+    if (bindingPhone) return promptContext.bindPhone(found.agent, body);
     if (!body) return promptContext.info(found.agent);
     const memoryTicket = promptContext.captureMemory(found.agent);
     const recalled = body.query === undefined || !memoryTicket.allowed
@@ -236,8 +240,8 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
           if (!res.destroyed) send(res, 200, result);
           return true;
         }
-        if (path === `${ROOT}/prompt-context` || path === `${ROOT}/restore-model`) {
-          const result = await promptRoute(req, path === `${ROOT}/restore-model`);
+        if (path === `${ROOT}/prompt-context` || path === `${ROOT}/restore-model` || path === `${ROOT}/phone-memory/bind`) {
+          const result = await promptRoute(req, path.slice(ROOT.length + 1));
           req.resume();
           if (!res.destroyed) send(res, 200, result);
           return true;

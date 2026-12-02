@@ -623,6 +623,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     unawaited(_agentEvents?.cancel());
     _lateUseTimer?.cancel();
     unawaited(_taskSignals?.cancel());
+    _rosterLoads.dispose();
     unawaited(_muxGenerations?.cancel());
     unawaited(_muxStates?.cancel());
     _signals.leave();
@@ -1989,7 +1990,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   /// once her page or panel is open, not before: reading holds the pack store.
   List<CompanionRosterEntry> _roster = const [];
   bool _rosterWanted = false;
-  int _rosterLoads = 0;
+  // An open menu sheet is its own route: it rebuilds when the roster arrives.
+  final _rosterLoads = ValueNotifier<int>(0);
 
   Future<void> _loadRoster() async {
     final store = _store;
@@ -2004,7 +2006,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       if (mounted) {
         setState(() {
           _roster = roster;
-          _rosterLoads++;
+          _rosterLoads.value++;
         });
       }
     } on Object {
@@ -3447,17 +3449,20 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         // Scrolls on a short screen instead of overflowing.
         builder: (sheet) => SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _panelHeader(context.l10n),
-                ..._panel(context.l10n, (action, {stage = false}) {
-                  Navigator.of(sheet).pop();
-                  action();
-                }, tiles: true),
-              ],
+          child: ValueListenableBuilder<int>(
+            valueListenable: _rosterLoads,
+            builder: (_, _, _) => SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _panelHeader(context.l10n),
+                  ..._panel(context.l10n, (action, {stage = false}) {
+                    Navigator.of(sheet).pop();
+                    action();
+                  }, tiles: true),
+                ],
+              ),
             ),
           ),
         ),
@@ -3552,7 +3557,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         children: [
           for (final entry in _roster)
             CompanionRosterRow(
-              key: ValueKey('roster-${entry.key}-$_rosterLoads'),
+              key: ValueKey('roster-${entry.key}-${_rosterLoads.value}'),
               name: entry.active ? _name(l10n) : entry.character.name ?? l10n.companionDefaultName,
               active: entry.active,
               cover: entry.cover,
@@ -3788,10 +3793,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     try {
       await _attachment.restart();
     } on Object catch (error) {
-      if (mounted && _attachment.isAttached) failed(error);
+      if (mounted && current()) failed(error);
       return;
     }
-    if (!mounted || !_attachment.isAttached) return;
+    if (!mounted || !current()) return;
     setState(() {
       _running = false;
       _myLine = null;

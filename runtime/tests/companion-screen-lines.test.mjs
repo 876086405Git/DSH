@@ -124,6 +124,75 @@ test('first-bound phone lines keep their unbound id and precede the real user pr
   assert.deepEqual(f.prompts, [], 'screen admission never dispatches the ordinary prompt command');
 });
 
+test('a phone-bound clean room keeps screen speech before its first real user preparation', options, async t => {
+  const httpFetch = globalThis.fetch;
+  const f = await fixture(t);
+  f.ctx.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' } } }) });
+  let preparations = 0, queries = 0;
+  const prepare = f.promptContext.prepare;
+  f.promptContext.prepare = (...args) => { preparations++; return prepare(...args); };
+  const routes = createCompanionRoutes({ ctx: f.ctx, promptContext: f.promptContext,
+    store: { ...f.store, async getContext() { queries++; throw Error('Phone binding must not query Host memory'); } },
+    send: (res, status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body));
+    } });
+  const server = createServer((req, res) => routes.handle(req, res, new URL(req.url, 'http://local').pathname));
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(async () => {
+    await routes.dispose(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+  });
+  const post = async (endpoint, body) => {
+    const response = await httpFetch(`http://127.0.0.1:${server.address().port}/dsh-go/v1/companion/${endpoint}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const agent = f.agent, session = agent.session, before = session.seq, requestId = 'first-user-after-restart';
+  const phone = { archiveId: 'restarted-phone', controlRevision: 4, historyAfterSeq: 7 };
+  const binding = { sessionId: agent.id, ...phone };
+  assert.deepEqual(await post('phone-memory/bind', binding), { status: 200, body: binding });
+  assert.equal(preparations, 0); assert.equal(queries, 0);
+  assert.equal(session.seq, before); assert.equal(f.requests.length, 0);
+  assert.equal(f.promptContext.captureMemory(agent).allowed, false, 'a bound room never queries Host memory');
+  const capability = f.promptContext.info(agent);
+  assert.equal(capability.memoryMode, 'phone'); assert.equal(capability.profileRevision, 0);
+  assert.equal(f.promptContext.profile(agent), undefined);
+  const usage = f.promptContext.usageSnapshot({ instanceId: capability.instanceId, sessionId: agent.id, requestId });
+  assert.equal(usage.state, 'unknown'); assert.deepEqual(usage.gaps, ['not-retained']);
+  const item = line(agent.id, '新房间里一起看到的结尾真意外。');
+  assert.equal((await post('screen-lines', item)).body.status, 'appended');
+  const block = JSON.stringify({ type: 'companion_memory', version: 3, scope: 'real', items: [] });
+  assert.equal((await post('prompt-context', {
+    v: 1, instanceId: capability.instanceId, sessionId: agent.id, requestId, events: [],
+    phoneMemory: { ...phone, block },
+  })).status, 200);
+  const human = '我也没想到是这个结尾。';
+  agent.followup(f.engine.llm.createUserMessage({ source: { kind: 'user', rpcId: requestId },
+    content: [{ type: 'text', text: human }] }));
+  await agent.whenIdle();
+  assert.equal(agent.session, session); assert.equal(f.ctx.agents.get(agent.id), agent);
+  assert.equal(preparations, 1); assert.equal(queries, 0); assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].sessionId, agent.id);
+  assert(JSON.stringify(f.requests[0].body.messages).includes(item.text));
+  assert(JSON.stringify(f.requests[0].body.messages).includes(human));
+  const [screen] = screenEvents(session);
+  const user = session.snapshotEvents().find(event => event.type === 'user/message');
+  assert.equal(screen.data.message.id, item.id); assert.equal(screen.data.saidAtUtc, item.saidAtUtc);
+  assert(screen.seq < user.seq); assert.equal(user.data.source.rpcId, requestId);
+});
+
+test('a room that cannot take phone ownership leaves the bound generation alone', options, async t => {
+  const f = await fixture(t);
+  const phone = { archiveId: 'shared-phone', controlRevision: 4, historyAfterSeq: 7 };
+  const bound = { sessionId: f.agent.id, ...phone };
+  assert.deepEqual(f.promptContext.bindPhone(f.agent, bound), bound);
+  const { agent: spoken } = await f.createAgent('SPOKEN_BEFORE_BINDING');
+  assert.equal((await f.screen.append(line(spoken.id))).status, 'appended');
+  assert.throws(() => f.promptContext.bindPhone(spoken, { sessionId: spoken.id, ...phone, controlRevision: 5 }),
+    error => error.code === 'companion/memory-context-stale');
+  assert.deepEqual(f.promptContext.bindPhone(f.agent, bound), bound, 'the refused room did not retire the bound one');
+});
+
 for (const selected of [false, true]) {
   test(`phone memory is prepared before first-bound screen history (${selected ? 'selected' : 'empty'} cards)`, options, async t => {
     const httpFetch = globalThis.fetch;

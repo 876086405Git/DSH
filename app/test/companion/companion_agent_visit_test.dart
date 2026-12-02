@@ -28,12 +28,16 @@ import 'package:dsh_app/companion/companion_widget.dart';
 import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/notify/chat_alerts.dart';
 import 'package:dsh_app/pets/pet_signals.dart';
+import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/models_state.dart';
+import 'package:dsh_app/state/sessions_state.dart';
+import 'package:dsh_app/state/workspaces_state.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -191,6 +195,57 @@ class _ScreenSession extends CompanionSessions {
   CompanionBinding? ofCharacter(HostRef host, String? sourceKey) => const CompanionBinding('bound-screen-session');
 }
 
+// Keep real Bindings and SessionsController.createForConnection. Only carrier
+// replies, background lists, the workspace choice and native Runtime are ports.
+class _RestartRpc extends DshCarrier {
+  final calls = <(String, Map<String, Object?>)>[];
+  final held = <String, Future<RpcResult> Function(Map<String, Object?>)>{};
+  int created = 0;
+
+  Iterable<Map<String, Object?>> argsOf(String endpoint) => calls.where((call) => call.$1 == endpoint).map((call) => call.$2);
+  @override
+  String get kind => 'companion-restart-test';
+  @override
+  DshTracer? get tracer => null;
+  @override
+  Future<void> close() async {}
+  @override
+  Future<DshMuxLink> openLink(MuxOptions options) => throw StateError('no stream is needed by this test');
+  @override
+  Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
+    calls.add((endpoint, args));
+    final wait = held.remove(endpoint);
+    if (wait != null) return await wait(args);
+    return RpcOk(switch (endpoint) {
+      'session/create' => {'sessionId': 'restart-${++created}'},
+      'session/projections' => {'sessionId': (args['request']! as Map)['sessionId']},
+      'workspace/archiveSession' => {'archivedSessionIds': [(args['request']! as Map)['sessionId']]},
+      'agentPresets/list' => {'presets': [{'id': companionPresetId}]},
+      'agentPresets/select' => companionPresetId,
+      _ => throw StateError('unexpected RPC $endpoint'),
+    });
+  }
+}
+
+class _RestartLists extends SessionsController {
+  @override
+  Future<List<SessionSummary>> build() async => const [];
+  @override
+  Future<void> refresh() async {}
+}
+
+class _RestartSelection extends WorkspacePrefsController {
+  @override
+  WorkspacePrefs build() => const WorkspacePrefs(loaded: true);
+  @override
+  Future<String?> selection() async => null;
+}
+
+class _RestartRuntime extends LocalRuntimeController {
+  @override
+  LocalRuntimeState build() => const LocalRuntimeState(loaded: true);
+}
+
 // Only Host allocation is staged; the public attachment runs the real clear.
 class _RestartScreenBinding extends CompanionSessions {
   _RestartScreenBinding({required this.publishBeforeFailure});
@@ -205,6 +260,7 @@ class _RestartScreenBinding extends CompanionSessions {
   Future<CompanionBinding> startNewForCharacter(String? sourceKey, {
     required String memoryArchiveId,
     required int memoryControlRevision,
+    required int memoryHistoryAfterSeq,
     int phoneScreenAfterSeq = 0,
   }) async {
     if (publishBeforeFailure) {
@@ -732,6 +788,7 @@ class _Visit {
     String apiKey = 'controlled-test-key',
     CompanionSessions? sessions,
     ModelCatalog? catalog,
+    List<Override> extra = const [],
   }) async {
     int now() => clock?.call().wallMs ?? _now;
     final root = await Directory.systemTemp.createTemp('agent-public-visit-');
@@ -801,6 +858,7 @@ class _Visit {
         companionInitiativeClockProvider.overrideWithValue(
           clock ?? (() => CompanionInitiativeClock(wallMs: _now, monoMs: 0, offsetMinutes: 480)),
         ),
+        ...extra,
       ],
     );
     // Keep the actual Ref dependencies active, rather than only reading a
@@ -3881,6 +3939,92 @@ void main() {
       }
     }, _Loopback()),
   );
+
+  test('a new role restart owns its clear while the retired role finishes', () async {
+    final rpc = _RestartRpc();
+    final client = DshClient.withCarrier(rpc);
+    addTearDown(client.close);
+    final visit = await _Visit.open(
+      [],
+      connection: HostConnection(client: client, isLocal: true),
+      extra: [
+        sessionsProvider.overrideWith(_RestartLists.new),
+        workspacePrefsProvider.overrideWith(_RestartSelection.new),
+        localRuntimeProvider.overrideWith(_RestartRuntime.new),
+      ],
+    );
+    final bindings = visit.container.read(companionSessionsProvider.notifier);
+    await bindings.ready;
+    await visit.container.read(companionModeProvider.notifier).choose(CompanionMode.full);
+    const roleA = 'local:restart-A';
+    const roleB = 'local:restart-B';
+    visit.attachment.updateCharacter(const CompanionCharacter(name: 'A'), const CompanionMoves(), sourceKey: roleA);
+    final store = visit.memory.store;
+    final phone = store.lightSessionId;
+    final archive = store.archive['id']! as String;
+    final revision = store.archive['control_revision']! as int;
+    final oldA = await bindings.ensureForCharacter(roleA, memoryArchiveId: archive, memoryControlRevision: revision);
+    final oldB = await bindings.ensureForCharacter(roleB, memoryArchiveId: archive, memoryControlRevision: revision);
+    final characterB = store.ensureCompanionCharacter(sourceKey: roleB)['id']! as String;
+    store.submitMessage(id: 'screen:${oldA.sessionId}:00000000-0000-4000-8000-000000000001', sessionId: phone,
+        role: 'assistant', text: 'A 的旧台词。', saidAtUtc: _now, offsetMinutes: 480,
+        characterId: visit.attachment.characterId);
+    store.submitMessage(id: 'user:${oldB.sessionId}:00000000-0000-4000-8000-000000000002', sessionId: phone,
+        text: 'B 已有的聊天。', saidAtUtc: _now, offsetMinutes: 480, characterId: characterB);
+    final history = store.messages();
+    final enteredA = Completer<void>();
+    final enteredB = Completer<void>();
+    final releaseA = Completer<RpcResult>();
+    final releaseB = Completer<RpcResult>();
+    Future<Object?>? clearingA;
+    Future<Object?>? clearingB;
+    addTearDown(() async {
+      if (!releaseA.isCompleted) releaseA.complete(RpcOk({'archivedSessionIds': [oldA.sessionId]}));
+      if (!releaseB.isCompleted) releaseB.complete(RpcOk({'archivedSessionIds': [oldB.sessionId]}));
+      for (final work in [clearingA, clearingB]) {
+        if (work != null) await work.timeout(const Duration(seconds: 5));
+      }
+    });
+    rpc.held['workspace/archiveSession'] = (args) {
+      expect((args['request']! as Map)['sessionId'], oldA.sessionId);
+      enteredA.complete();
+      return releaseA.future;
+    };
+    final first = visit.attachment.restart().then<Object?>((_) => null, onError: (Object error) => error);
+    clearingA = first;
+    await enteredA.future.timeout(const Duration(seconds: 5));
+    visit.attachment.updateCharacter(const CompanionCharacter(name: 'B'), const CompanionMoves(), sourceKey: roleB);
+    expect(visit.attachment.characterId, characterB);
+    expect(visit.attachment.preparing, isTrue, reason: 'the old clear remains busy until a clear actually settles');
+    expect(bindings.ofCharacter(HostRef.local, roleB), same(oldB));
+    rpc.held['workspace/archiveSession'] = (args) {
+      expect((args['request']! as Map)['sessionId'], oldB.sessionId);
+      enteredB.complete();
+      return releaseB.future;
+    };
+    final second = visit.attachment.restart().then<Object?>((_) => null, onError: (Object error) => error);
+    clearingB = second;
+    // Give the new call an event turn without requiring concurrent execution.
+    await Future<void>.delayed(Duration.zero);
+    releaseA.complete(RpcOk({'archivedSessionIds': [oldA.sessionId]}));
+    expect(await first.timeout(const Duration(seconds: 5)), isA<DshClosedException>());
+    await Future.any<void>([enteredB.future, second.then<void>((_) {})]).timeout(const Duration(seconds: 5));
+    expect(enteredB.isCompleted, isTrue, reason: 'B must reach its own clear instead of consuming A\'s cancellation');
+    expect(visit.attachment.preparing, isTrue, reason: 'A finishing must not release the pending B guard');
+    releaseB.complete(RpcOk({'archivedSessionIds': [oldB.sessionId]}));
+    expect(await second.timeout(const Duration(seconds: 5)), isNull);
+
+    final freshB = bindings.ofCharacter(HostRef.local, roleB)!;
+    expect(freshB.sessionId, isNot(oldB.sessionId));
+    expect(freshB.phoneScreenAfterSeq, history.last['first_seq']);
+    expect(bindings.ofCharacter(HostRef.local, roleA)!.sessionId, oldA.sessionId);
+    expect(rpc.argsOf('workspace/archiveSession').map((args) => (args['request']! as Map)['sessionId']),
+        [oldA.sessionId, oldB.sessionId]);
+    expect(rpc.argsOf('session/create'), hasLength(3), reason: 'two fixture rooms and only B\'s fresh room');
+    expect(visit.attachment.preparing, isFalse);
+    expect(store.lightSessionId, phone);
+    expect(store.messages(), history);
+  });
 
   for (final published in [false, true]) {
     test('full restart preserves ${published ? 'an already published new' : 'the old'} binding on allocation error', () async {
