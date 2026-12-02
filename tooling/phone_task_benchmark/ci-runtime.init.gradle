@@ -1,0 +1,61 @@
+import groovy.json.JsonOutput
+import org.gradle.api.GradleException
+import org.gradle.api.tasks.testing.Test
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+
+// Opt-in instrumentation for the existing JVM test task. It does not change
+// test selection, classpath, JVM options, or failure handling.
+def configuredGradleVersion = gradle.gradleVersion
+
+gradle.allprojects { project ->
+    project.tasks.withType(Test).configureEach { Test test ->
+        if (test.path == ':app:testArm64DebugUnitTest') {
+            def checkoutDirectory = project.rootProject.projectDir
+            // A cache hit would skip doFirst and would not establish this run's
+            // actual test-runtime metadata. Compilation tasks retain their caches.
+            test.outputs.upToDateWhen { false }
+            test.doFirst {
+                // Plugin included builds also load this init script. Require the
+                // opt-in path only when the actual benchmark Test starts.
+                def outputPath = project.gradle.startParameter.projectProperties['phoneBenchmarkRuntimeFile']
+                if (outputPath == null || outputPath.isBlank()) {
+                    throw new GradleException('Supply -PphoneBenchmarkRuntimeFile=<metadata.json>')
+                }
+                def outputFile = new File(outputPath)
+                def git = new ProcessBuilder('git', '-C', checkoutDirectory.absolutePath,
+                    'rev-parse', 'HEAD', 'HEAD^{tree}').redirectErrorStream(true).start()
+                def identity = git.inputStream.getText('UTF-8').trim().readLines()
+                if (git.waitFor() != 0 || identity.size() != 2 ||
+                    !identity.every { it ==~ /[0-9a-f]{40}/ }) {
+                    throw new GradleException('Cannot identify the checkout for phone benchmark runtime metadata')
+                }
+                def metadata = [
+                    schema_version: 1,
+                    task_path: test.path,
+                    source_head: identity[0],
+                    source_tree: identity[1],
+                    gradle_version: configuredGradleVersion,
+                    java_executable: test.javaLauncher.get().executablePath.asFile.absolutePath,
+                    working_directory: test.workingDir.absolutePath,
+                    classpath: test.classpath.asPath,
+                    classpath_entries: test.classpath.files.collect { it.absolutePath },
+                    test_classes_dirs: test.testClassesDirs.files.collect { it.absolutePath },
+                ]
+                def text = JsonOutput.prettyPrint(JsonOutput.toJson(metadata)) + '\n'
+                outputFile.parentFile?.mkdirs()
+                outputFile.setText(text, 'UTF-8')
+                def digest = MessageDigest.getInstance('SHA-256')
+                    .digest(text.getBytes(StandardCharsets.UTF_8)).encodeHex().toString()
+                println('PHONE_BENCHMARK_RUNTIME ' + JsonOutput.toJson([
+                    schema_version: 1, task_path: metadata.task_path,
+                    source_head: metadata.source_head, source_tree: metadata.source_tree,
+                    gradle_version: metadata.gradle_version, java_executable: metadata.java_executable,
+                    classpath_entries: metadata.classpath_entries.size(),
+                    test_classes_dirs: metadata.test_classes_dirs,
+                    metadata_sha256: digest,
+                ]))
+            }
+        }
+    }
+}

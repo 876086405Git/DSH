@@ -1,0 +1,27 @@
+# phone-task-benchmark-v1
+scenario	goal_verified	task_route	single_main_calls	run_main_calls	task_main_calls	task_fast_calls	single_output_utf16	run_output_utf16	task_main_output_utf16	task_fast_observation_utf16	task_native_internal_utf16	single_elapsed_ms	run_elapsed_ms	task_elapsed_ms
+background-collect-one	true	screen+task	2	2	2	2	309	309	399	695	835	405	405	820
+background-read	true	screen+task	1	1	2	1	196	196	258	196	447	205	205	610
+cold-start-popup	true	task	3	2	1	4	599	380	122	1251	793	2050	1855	2465
+collect-repeat-stop	true	task	2	2	1	2	482	482	270	659	421	2125	2125	2330
+collect-until	true	task+collect	2	2	2	1	662	662	1001	179	717	1325	1325	1525
+continuous-feed	true	task	2	2	1	2	385	385	83	537	421	620	620	725
+draft-save	true	task	3	2	1	2	594	362	142	533	604	1045	850	845
+duplicate-buttons	true	task	2	2	1	2	377	377	108	518	416	625	625	830
+form-submit	true	task	4	2	1	2	706	359	120	534	791	1465	1070	965
+gate-delete-denied	true	task	2	2	1	1	191	191	410	162	500	710	710	715
+gate-send-denied	true	task	2	2	1	1	200	200	439	171	518	810	810	815
+keyboard-obscures	true	task	4	4	1	2	744	744	108	541	816	1650	1650	1250
+login-code-refused-handoff	false	task	3	3	1	1	445	445	526	189	559	1315	1315	410
+login-wall-handoff	true	task+handoff+task	2	2	3	2	407	407	670	375	648	1310	1310	1915
+mid-task-confirmation	true	task	3	2	1	2	457	360	112	518	589	1940	1745	1845
+paged-list	true	task	4	4	1	4	797	797	129	1253	795	1465	1465	1365
+read-order	true	task	1	1	1	1	149	149	90	149	204	205	205	405
+read-shelf	true	task	1	1	1	1	182	182	55	182	237	205	205	405
+search-results	true	task	3	2	1	2	596	361	93	535	606	1045	850	950
+slow-navigation	true	task+screen+screen+screen+screen	3	3	5	3	485	485	805	677	1055	2930	2930	3175
+toggle-setting	true	task	2	2	1	2	306	306	88	579	449	545	545	750
+visual-empty-handoff	true	task+handoff+task	2	2	3	2	341	341	657	310	582	910	910	1515
+visual-text-fallback	true	task	1	1	1	1	281	281	172	280	336	205	205	405
+web-filter	true	task	2	2	1	2	327	327	126	446	366	625	625	830
+web-page-two	true	task	2	2	1	2	295	295	81	521	412	620	620	825

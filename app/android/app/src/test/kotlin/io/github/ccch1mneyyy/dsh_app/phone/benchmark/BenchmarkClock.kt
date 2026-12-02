@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.benchmark
 
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWaitClock
 import java.util.PriorityQueue
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A single deterministic device timeline. Only the worker (or the idle model) advances it. */
 internal class BenchmarkClock : RuntimeWaitClock {
@@ -12,6 +13,9 @@ internal class BenchmarkClock : RuntimeWaitClock {
     private val delivered = mutableListOf<Delivered>()
     private var nextOrder = 0L
     private var waiting = false
+    private val advancing = AtomicBoolean()
+    private val timeMs = linkedMapOf("main_model" to 0L, "fast_model" to 0L, "capture" to 0L,
+        "dispatch" to 0L, "device_wait" to 0L, "user_wait" to 0L, "unallocated" to 0L)
     @Volatile var now = 1L
         private set
     var eventCount = 0L
@@ -28,27 +32,37 @@ internal class BenchmarkClock : RuntimeWaitClock {
         events += Event(now + afterMs, nextOrder++, accessibility, type, fixtureNoise, apply)
     }
 
-    fun advance(ms: Long) {
+    fun advance(ms: Long, category: String = "unallocated") {
         require(ms >= 0)
-        val end = now + ms
-        while (events.peek()?.at?.let { it <= end } == true) {
-            val event = events.remove()
-            now = event.at
-            event.apply()
-            if (event.accessibility) {
-                eventCount++
-                lastEventAt = now
-                delivered += Delivered(now - 1, event.type, waiting, event.noise)
+        require(category in timeMs)
+        check(advancing.compareAndSet(false, true)) { "Nested or concurrent benchmark clock advance" }
+        try {
+            val end = now + ms
+            while (events.peek()?.at?.let { it <= end } == true) {
+                val event = events.remove()
+                now = event.at
+                event.apply()
+                if (event.accessibility) {
+                    eventCount++
+                    lastEventAt = now
+                    delivered += Delivered(now - 1, event.type, waiting, event.noise)
+                }
             }
-        }
-        now = end
+            now = end
+            timeMs[category] = timeMs.getValue(category) + ms
+        } finally { advancing.set(false) }
+    }
+
+    fun timeTotals(): Map<String, Long> {
+        check(!advancing.get() && timeMs.values.sum() == now - 1) { "Incomplete benchmark time accounting" }
+        return timeMs.toMap()
     }
 
     fun waitFor(ms: Long) {
         waitMs += ms
         check(!waiting)
         waiting = true
-        try { advance(ms) } finally { waiting = false }
+        try { advance(ms, "device_wait") } finally { waiting = false }
     }
 
     fun deliveredEvents(): List<Delivered> = delivered.toList()

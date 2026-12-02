@@ -68,7 +68,7 @@ internal class ScriptedPhoneDriver(
 
     private fun capture(): DeviceFrame {
         screenReads++
-        clock.advance(5)
+        clock.advance(5, "capture")
         fun nodes(node: UiNode): Long = 1L + node.children.sumOf(::nodes)
         val visited = frame.windows.sumOf { it.root?.let(::nodes) ?: 0L }
         captureNodes += visited
@@ -225,7 +225,7 @@ internal class ScriptedPhoneDriver(
         clock.schedule(change.readyMs, accessibility = false) { frame = change.next }
         change.eventsMs.forEach { clock.schedule(it, type = change.eventType) }
         change.noiseEventsMs.forEach { clock.schedule(it, type = "content_changed", fixtureNoise = true) }
-        clock.advance(change.dispatchMs)
+        clock.advance(change.dispatchMs, "dispatch")
         actions++
         return before
     }

@@ -23,7 +23,7 @@ internal class PhoneBenchmarkFixture(
             val index = confirmations++
             val delay = scenario.confirmationDelays.getOrElse(index) { 0L }
             userWait += delay
-            clock.advance(delay)
+            clock.advance(delay, "user_wait")
             return scenario.confirmationDecisions.getOrElse(index) { Decision.ALLOW_APP_FOR_TASK }
         }
         override fun handoff(reason: String, timeoutMs: Long): HandoffResult {
@@ -31,7 +31,7 @@ internal class PhoneBenchmarkFixture(
             val handoff = scenario.handoffs.getOrNull(handoffs++) ?: error("Unexpected handoff")
             check(handoff.delayMs in 0..timeoutMs)
             userWait += handoff.delayMs
-            clock.advance(handoff.delayMs)
+            clock.advance(handoff.delayMs, "user_wait")
             driver.afterUser(handoff.next)
             return handoff.result
         }
@@ -83,7 +83,7 @@ internal class PhoneBenchmarkFixture(
         check(handoffs == scenario.handoffs.size) { "An expected handoff was not reached" }
         return BenchmarkRow(scenario.id, modelCalls, driver.screenReads, clock.waitMs, outputChars,
             userWait, clock.now - 1, confirmations, driver.captureNodes, driver.actions, handoffs,
-            driver.ocrCalls, clock.deliveredEvents(), confirmationRequests.toList(), handoffRequests.toList())
+            driver.ocrCalls, clock.deliveredEvents(), confirmationRequests.toList(), handoffRequests.toList(), clock.timeTotals())
     }
 
     override fun close() { worker.shutdown() }
