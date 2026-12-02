@@ -14,12 +14,14 @@ import 'package:dsh_app/companion/companion_moves.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_public_lookup.dart';
 import 'package:dsh_app/companion/companion_state.dart';
+import 'package:dsh_app/companion/companion_voice.dart';
 import 'package:dsh_app/companion/companion_voice_source.dart';
 import 'package:dsh_app/companion/companion_widget.dart';
 import 'package:dsh_app/links/launcher_entries.dart';
 import 'package:dsh_app/pets/pet_mood.dart';
 import 'package:dsh_app/pets/pet_signals.dart';
 import 'package:dsh_app/notify/chat_alerts.dart' show companionHostKey;
+import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_settings.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
@@ -75,6 +77,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'phone_keeper_fake.dart';
 import 'companion_test_settle.dart';
+import '../../../tooling/companion/offline_http.dart';
 import '../support/companion_notes_peer.dart';
 import '../support/companion_session_peer.dart';
 import '../support/companion_compare_peer.dart';
@@ -1127,6 +1130,133 @@ void main() {
       // Leave cleanly: timers cancelled with the page.
       await tester.pumpWidget(_app(const SizedBox()));
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('a late unavailable DeepSeek voice cannot mute the newly ready system voice', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'companion_touch_hint_done': true,
+        'companion_home_hint_done': true,
+        'companion_mode': 'light',
+        'companion_voice_enabled': true,
+        'companion_voice_v1': '{"source":"system"}',
+      });
+      invalidateDeepSeekSpeech();
+      // The Host speech probe opens its own HttpClient, which the widget
+      // binding would answer with 400; let it reach the loopback peer.
+      final previousHttp = HttpOverrides.current;
+      HttpOverrides.global = CompanionOfflineHttpOverrides();
+      final peer = (await tester.runAsync(NotesPeer.open))!;
+      final probeEntered = Completer<void>();
+      final releaseProbe = Completer<void>();
+      final resolverSettled = Completer<void>();
+      final otherwise = peer.respond;
+      peer.respond = (request, body) async {
+        if (request.uri.path != '/dsh-go/v1/speech') return otherwise(request, body);
+        if (!probeEntered.isCompleted) probeEntered.complete();
+        await releaseProbe.future;
+        await NotesPeer.json(request, {'v': 1, 'credential': null});
+      };
+      const channel = MethodChannel('dsh/companion_voice');
+      final spoken = <Map<String, Object?>>[];
+      final greeting = Completer<Map<String, Object?>>();
+      final systemReady = Completer<void>();
+      var readyCalls = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'ready') {
+          // Initial system, DeepSeek's warmPhone, then the newly selected system.
+          if (++readyCalls == 3) systemReady.complete();
+          return true;
+        }
+        if (call.method == 'speak') {
+          final args = Map<String, Object?>.from(call.arguments as Map);
+          spoken.add(args);
+          if (!greeting.isCompleted) greeting.complete(args);
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() async {
+        if (!releaseProbe.isCompleted) releaseProbe.complete();
+        if (probeEntered.isCompleted) await settleMixed(tester, resolverSettled.future);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+        await tester.runAsync(peer.close);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+        invalidateDeepSeekSpeech();
+        HttpOverrides.global = previousHttp;
+      });
+      CompanionStageEvents? stageEvents;
+      await tester.pumpWidget(
+        _app(
+          CompanionPage(
+            storeOverride: installedStore(),
+            stageBuilder: (_, events) {
+              stageEvents = events;
+              return const SizedBox.expand();
+            },
+          ),
+          connection: HostConnection(client: peer.client, isLocal: true),
+          extra: [
+            settingsProvider.overrideWith(() => _Settings('')),
+            companionSpeakerProvider.overrideWith((ref) {
+              final resolve = ref.watch(deepSeekSpeechProvider);
+              final speaker = CompanionSpeaker(
+                ref.watch(companionVoiceProvider),
+                ref.watch(companionVoiceClientProvider),
+                ref.watch(companionVoiceFolderProvider),
+                () async {
+                  try {
+                    // Observe the real HTTP resolver without changing its
+                    // result, exceptions or Speaker.ready implementation.
+                    return await resolve();
+                  } finally {
+                    if (!resolverSettled.isCompleted) resolverSettled.complete();
+                  }
+                },
+              );
+              ref.onDispose(speaker.dispose);
+              return speaker;
+            }),
+          ],
+        ),
+      );
+      final stage = await _stageUp(tester, () => stageEvents);
+      stage.onReady();
+      final first = await settleMixed(tester, greeting.future);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(MethodCall('event', {'type': 'done', 'id': first['id']})),
+        (_) {},
+      );
+      await tester.pump();
+      spoken.clear();
+
+      await tester.tap(find.byIcon(AppIcons.more));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('她的声音'));
+      await tester.tap(find.text('她的声音'));
+      await _settle(tester);
+      await tester.ensureVisible(find.byKey(const ValueKey('voice-source-deepseek')));
+      await tester.tap(find.byKey(const ValueKey('voice-source-deepseek')));
+      await settleMixed(tester, probeEntered.future);
+      await tester.ensureVisible(find.byKey(const ValueKey('voice-source-system')));
+      await tester.tap(find.byKey(const ValueKey('voice-source-system')));
+      await settleMixed(tester, systemReady.future);
+      await tester.pump();
+      expect(resolverSettled.isCompleted, isFalse, reason: 'the old Host check must finish after the new system ready');
+      releaseProbe.complete();
+      await settleMixed(tester, resolverSettled.future);
+      // The resolver's finally precedes Page's await continuation.
+      await tester.pump();
+      await tester.tap(find.byTooltip('返回'));
+      await _settle(tester);
+
+      // This is the actual local touch response, not an Agent/model reply.
+      stage.onTouch('tail', 'tap');
+      await tester.pump();
+      final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+      await _settle(tester);
+      expect(spoken.map((args) => args['text']), contains(line));
     });
 
     testWidgets('the section: her room, what she remembers and her own page share one bar', (tester) async {

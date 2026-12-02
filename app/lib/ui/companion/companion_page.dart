@@ -1607,7 +1607,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _stage.command('quiet');
     }
     final ready = await preparing;
-    if (current()) _ttsReady = ready;
+    // A slow Host probe must not replace a newer voice's readiness.
+    if (current() && identical(ref.read(companionEffectiveVoiceProvider), settings)) _ttsReady = ready;
   }
 
   /// Reads [text] aloud when her voice is on; false when it isn't (then her
@@ -3525,7 +3526,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             label: l10n.companionMenuVoice,
             onTap: () => run(
               () => unawaited(
-                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CompanionVoicePage())),
+                Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => CompanionVoicePage(beforePreview: _hush))),
               ),
             ),
           ),
