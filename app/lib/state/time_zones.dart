@@ -1,20 +1,20 @@
 // IANA time zones for the run-time editor: the phone's own zone (the
 // default, like the official page's system zone), the zone list with UTC
 // offsets and Chinese city names, and wall-clock math in any zone. Rules come
-// from `package:timezone` (10-year window), the same IANA data the Host's
-// Temporal uses.
+// from the default IANA database in `package:timezone` so they cover the
+// editor's selectable dates and recurring-task preview.
 
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:timezone/data/latest_10y.dart' as tzdata;
+import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../l10n/l10n.dart';
 
 bool _ready = false;
 
-/// Loads the zone rules once (a few milliseconds).
+/// Loads the zone rules once.
 void ensureTimeZones() {
   if (_ready) return;
   tzdata.initializeTimeZones();
