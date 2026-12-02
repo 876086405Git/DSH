@@ -3478,6 +3478,40 @@ void main() {
     }
   });
 
+  test('a resident keeps its resolved role after an unbound window leaves', () async {
+    final visit = await _Visit.open([]);
+    expect(visit.attachment.characterId, isNull);
+    final resident = visit.agent.retainAlwaysOn(
+      root: Future.value(visit.root),
+      character: const CompanionCharacter(name: '伙伴'),
+      moves: const CompanionMoves(),
+      sourceKey: companionBundledCharacterKey,
+      ui: _AmbientUi(),
+      mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+    );
+    try {
+      await resident.openMemory();
+      visit.attachment.detach();
+      expect(
+        await visit.agent.presentScreenQuip(
+          text: '刚才一起看到这一页。',
+          emotion: 'neutral',
+          observedAtMs: _now,
+          source: const ModelSelection(provider: 'deepseek', model: 'deepseek-chat'),
+        ),
+        isTrue,
+      );
+      final role = visit.memory.store.messages().single['character_id'] as String?;
+      expect(
+        role == null ? null : visit.memory.store.companionCharacter(role)?['source_key'],
+        companionBundledCharacterKey,
+      );
+    } finally {
+      resident.close();
+      await visit.close();
+    }
+  });
+
   test('resident lease preserves the original turn across window detach and reattachment', () async {
     final entered = Completer<void>();
     final release = Completer<void>();

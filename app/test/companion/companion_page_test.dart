@@ -1093,6 +1093,72 @@ void main() {
       await _settle(tester);
     });
 
+    testWidgets('cold voice readiness survives the first character binding', (tester) async {
+      const channel = MethodChannel('dsh/companion_voice');
+      final readyEntered = Completer<void>();
+      final releaseReady = Completer<bool>();
+      final readyReturned = Completer<void>();
+      final spoken = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'ready' && !readyEntered.isCompleted) {
+          readyEntered.complete();
+          final answer = await releaseReady.future;
+          readyReturned.complete();
+          return answer;
+        }
+        if (call.method == 'speak') spoken.add((call.arguments as Map)['text'] as String);
+        return switch (call.method) {
+          'ready' || 'speak' => true,
+          _ => null,
+        };
+      });
+      try {
+        await tester.pumpWidget(_app(const Scaffold(body: Text('首页'))));
+        final home = tester.element(find.text('首页'));
+        final container = ProviderScope.containerOf(home);
+        final voice = container.read(companionVoiceSettingsProvider.notifier);
+        final saved = await settleMixed(tester, voice.ready());
+        await settleMixed(
+          tester,
+          voice.update(saved.copyWith(on: true, source: CompanionVoiceSource.system, follow: false)),
+        );
+        final pack = installedStore();
+        expect(await settleMixed(tester, pack.characterKey()), isNotNull);
+        CompanionStageEvents? stageEvents;
+        unawaited(
+          Navigator.of(home).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CompanionPage(
+                storeOverride: pack,
+                stageBuilder: (_, events) {
+                  stageEvents = events;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+        final stage = await _stageUp(tester, () => stageEvents);
+        await settleMixed(tester, readyEntered.future);
+        // The stage is built after the Page has published its actual pack role.
+        stage.onReady();
+        await _until2(tester, () => find.text('你好呀，我是鲸鱼娘。以后就住在这里了，请多指教。').evaluate().length == 1);
+        releaseReady.complete(true);
+        await settleMixed(tester, readyReturned.future);
+        await tester.pump(); // Deliver the native reply through the Page's await.
+
+        stage.onTouch('tail', 'tap');
+        await tester.pump(const Duration(milliseconds: 400));
+        final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+        expect(spoken, contains(line));
+      } finally {
+        if (!releaseReady.isCompleted) releaseReady.complete(true);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+
     testWidgets('once the stage is ready: greeting, name, input; touches get a line', (tester) async {
       final commands = <(String, Map<String, Object?>)>[];
       CompanionStageEvents? stageEvents;

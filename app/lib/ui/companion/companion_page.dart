@@ -1590,7 +1590,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
 
   /// Ready to speak with [settings] (or silent when they are off).
   Future<void> _prepareVoice(CompanionVoiceSettings settings) async {
-    final current = _currentRoom();
+    // The phone's ready reply remains valid when this Page first binds its role.
+    final current = settings.source == CompanionVoiceSource.system ? () => _attachment.isAttached : _currentRoom();
     if (!current()) return;
     if (!settings.on) {
       _ttsReady = false;
