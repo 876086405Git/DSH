@@ -3621,7 +3621,16 @@ class CompanionMemoryStore {
     required bool currentValueChange,
     required bool realityKnown,
   }) {
-    memory.validateWrite();
+    // Local model keywords are carried unchanged by the text editor. The
+    // legacy DTO's keyword bounds do not describe these stored search terms.
+    CompanionMemory(
+      id: memory.id,
+      text: memory.text,
+      kind: memory.kind,
+      pinned: memory.pinned,
+      source: memory.source,
+      expiresAt: memory.expiresAt,
+    ).validateWrite();
     return _transaction(() {
       final id = memory.id.toLowerCase();
       final rows = _db.select('SELECT * FROM memory_cards WHERE id = ?', [id]);

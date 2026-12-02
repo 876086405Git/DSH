@@ -2847,6 +2847,71 @@ void main() {
     expect(store.requests(), isEmpty);
   });
 
+  const longEditorKeyword = '我每个周末都会在家练习两个小时的古典吉他，然后和朋友一起散步。';
+  for (final fixture in [
+    (
+      name: 'long default keyword',
+      source: longEditorKeyword,
+      tool: 'remember',
+      input: <String, Object?>{'kind': 'fact', 'text': longEditorKeyword},
+      keywords: [longEditorKeyword],
+      edited: '我周末练习半小时吉他。',
+    ),
+    (
+      name: 'person alias beyond eight keywords',
+      source: '小周也叫周老师，是我的朋友。她周末练习古典吉他，也喜欢散步、红茶、读书和摄影。',
+      tool: 'person',
+      input: <String, Object?>{
+        'text': '小周是我的朋友，周末练习古典吉他，喜欢散步、红茶、读书和摄影。',
+        'keywords': ['朋友', '周末', '古典吉他', '散步', '红茶', '读书', '摄影', '小周'],
+        'aliases': ['周老师'],
+      },
+      keywords: ['朋友', '周末', '古典吉他', '散步', '红茶', '读书', '摄影', '小周', '周老师'],
+      edited: '周老师现在是我的吉他老师。',
+    ),
+  ]) {
+    test('manual editing keeps automatic keywords beyond legacy limits: ${fixture.name}', () {
+      final role = character('local:keyword-editor');
+      final original = sayAs('editor-source', fixture.source, role);
+      final turn = begin(original);
+      final receipt = call(turn, 'automatic-card', fixture.tool, fixture.input);
+      expect(receipt.applied, isTrue, reason: receipt.code);
+      store.closeAgentTurn(turn);
+      final cardId = receipt.targetId!;
+      final row = store.memoryPageCards(characterId: role).single;
+      expect(row['id'], cardId);
+      final keywords = row['keywords'] as List<String>;
+      expect(keywords, unorderedEquals(fixture.keywords));
+      // The page changes only the body and carries its typed keywords back.
+      final revision = store.saveManual(
+        CompanionMemory(
+          id: cardId,
+          text: fixture.edited,
+          kind: row['kind']! as String,
+          keywords: keywords,
+          pinned: row['pinned'] == true,
+          expiresAt: row['expires_at_ms'] == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(row['expires_at_ms']! as int, isUtc: true),
+        ),
+        expectedRowRev: row['row_rev']! as int,
+        currentValueChange: true,
+        realityKnown: true,
+      );
+      expect(revision, (row['row_rev']! as int) + 1);
+      reopen();
+      final saved = store.memoryPageCards(characterId: role).single;
+      expect(saved['id'], cardId);
+      expect(saved['row_rev'], revision);
+      expect(saved['text'], fixture.edited);
+      expect(saved['keywords'] as List<String>, unorderedEquals(keywords));
+      expect(saved['collection'], row['collection']);
+      expect(saved['topic_id'], row['topic_id']);
+      expect(saved['manual'], isTrue);
+      expect(store.messages().single['text'], original['text']);
+    });
+  }
+
   test('ADD49 a person card keeps typed editor keywords through manual save and reopen', () {
     final role = character('local:person-editor');
     final original = sayAs('person-source', '小周就是周老师，是我的朋友。', role);
