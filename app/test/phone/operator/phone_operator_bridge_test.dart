@@ -359,8 +359,9 @@ void main() {
         'supportsContinuation': true,
       }) as Map;
       expect(actions, allowed ? [kind, 'key'] : [kind], reason: '$kind/$risk/$capability');
-      expect(result['text'], contains(allowed ? '后续步骤已收到' : 'unknown'));
-      expect(result['continuationSteps'], allowed ? ['tap', 'key'] : isEmpty);
+      expect(result['text'], contains(allowed ? '后续步骤已收到' : 'acknowledged'));
+      expect((result['text'] as String).contains('效果未核实，勿重试'), !allowed);
+      expect(result['continuationSteps'], allowed ? ['tap', 'key'] : [kind]);
       expect(rules.last.contains('每次 tap 都要带 expect'), capability != true);
     }
     expect(rules, hasLength(6));
