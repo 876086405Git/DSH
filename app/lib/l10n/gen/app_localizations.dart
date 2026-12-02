@@ -38409,7 +38409,7 @@ abstract class L10n {
   /// No description provided for @speechAccountUnusable.
   ///
   /// In zh, this message translates to:
-  /// **'已登录的账号在这里付不了 DeepSeek 语音：当前连接的 DSH 版本较旧（更新后就行），或正经 DSH Remote 中继连接。在设置里填 DeepSeek API Key 就能用'**
+  /// **'已登录的DeepSeek账号无法直接使用语音功能。\n请填入DeepSeek API Key。'**
   String get speechAccountUnusable;
 
   /// No description provided for @speechSignIn.

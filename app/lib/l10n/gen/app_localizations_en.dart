@@ -22108,7 +22108,7 @@ class L10nEn extends L10n {
 
   @override
   String get speechAccountUnusable =>
-      'Your signed-in account can\'t pay for DeepSeek speech here: the DSH you\'re connected to is older (updating fixes it), or you\'re going through DSH Remote. Add a DeepSeek API key in Settings to use it';
+      'Your signed-in DeepSeek account can\'t use voice features directly.\nPlease enter a DeepSeek API key.';
 
   @override
   String get speechSignIn =>

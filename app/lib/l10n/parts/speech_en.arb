@@ -16,7 +16,7 @@
   "speechVoiceFollowHint": "The reading voice in Settings › Voice",
   "speechNotSetUp": "The reading voice isn't set up yet. See Settings › Voice",
   "speechNoCredential": "Sign in to DeepSeek or add an API key in Settings first",
-  "speechAccountUnusable": "Your signed-in account can't pay for DeepSeek speech here: the DSH you're connected to is older (updating fixes it), or you're going through DSH Remote. Add a DeepSeek API key in Settings to use it",
+  "speechAccountUnusable": "Your signed-in DeepSeek account can't use voice features directly.\nPlease enter a DeepSeek API key.",
   "speechSignIn": "Your DeepSeek account can't pay for speech (sign-in expired, or speech takes only an API key). Sign in again, or add an API key in Settings",
   "speechUnauthorized": "The DeepSeek API key was refused. Check it in Settings",
   "speechBalance": "Not enough DeepSeek balance",
