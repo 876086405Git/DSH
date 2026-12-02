@@ -265,7 +265,7 @@ internal class PhoneSkillStore(
         val rest = old.copy(versions = old.versions.drop(1))
         val hash = guestHash(name)
         if (hash != null && hash != old.body?.let(::skillFingerprint)) changedSkill()
-        return saved(commit(rest.copy(body = body, script = version.script, updated = now(), versions = archive(rest),
+        return saved(commit(rest.copy(body = body, script = version.script, updated = now(), versions = archive(rest, after = version.at),
             status = old.status.copy(needsRelearn = false)), hash, scriptHash(old.script), stateBeforeCommit = true))
     }
 
@@ -340,9 +340,9 @@ internal class PhoneSkillStore(
 
     private fun existing(name: String) = load(name)?.takeIf { it.body != null } ?: changedSkill()
 
-    private fun archive(old: Record?): List<Version> {
+    private fun archive(old: Record?, after: Long = old?.versions?.firstOrNull()?.at ?: -1): List<Version> {
         if (old?.body == null) return old?.versions.orEmpty()
-        val at = maxOf(now(), (old.versions.firstOrNull()?.at ?: -1) + 1)
+        val at = maxOf(now(), after + 1)
         return (listOf(Version(at, old.body, old.script)) + old.versions).take(5)
     }
 

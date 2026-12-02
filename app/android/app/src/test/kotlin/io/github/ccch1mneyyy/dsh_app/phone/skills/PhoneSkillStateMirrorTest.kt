@@ -130,8 +130,8 @@ class PhoneSkillStateMirrorTest {
     @Test fun interruptedRestoreRecoversItsPublicationWithoutRewritingTheMirror() {
         val original = install()
         val updated = store().save(document.name, display = "Updated")
-        val version = File(root, "root/.dsh/skills/.archive/${document.name}/${updated.history.single()}.md")
-        Files.delete(version.toPath())
+        val version = File(root, "root/.dsh/skills/.archive/${document.name}/${updated.history.single() + 1}.md")
+        assertFalse(version.exists())
         Files.createDirectory(version.toPath())
         File(version, "keep.txt").writeText("archive obstacle bytes")
         ioFailure { store().restore(document.name) }
