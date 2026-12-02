@@ -32,7 +32,7 @@ Future<TavernCharacter?> importTavernFiles(BuildContext context, WidgetRef ref) 
   final messenger = ScaffoldMessenger.maybeOf(context);
   final navigator = Navigator.of(context);
   final tavern = ref.read(tavernProvider);
-  final picked = await ref.read(tavernChatPickerProvider)();
+  final picked = await pickTavernFiles(context, ref);
   if (picked.isEmpty) return null;
   TavernCharacter? card;
   ({TavernImportKind kind, String id, String name})? report;

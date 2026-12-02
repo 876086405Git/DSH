@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dsh_app/tavern/tavern_preview.dart';
@@ -46,7 +47,12 @@ class _Files extends PreviewTavern {
 
 TavernChatFile _file(String name) => TavernChatFile(fileName: name, bytes: Uint8List.fromList(utf8.encode('{}\n')));
 
-Future<List<List<TavernChatFile>>> _open(WidgetTester tester, _Files tavern, List<TavernChatFile> picked) async {
+Future<List<List<TavernChatFile>>> _open(
+  WidgetTester tester,
+  _Files tavern,
+  List<TavernChatFile> picked, {
+  Future<List<TavernChatFile>> Function()? picker,
+}) async {
   final shared = <List<TavernChatFile>>[];
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
@@ -55,7 +61,7 @@ Future<List<List<TavernChatFile>>> _open(WidgetTester tester, _Files tavern, Lis
     ProviderScope(
       overrides: [
         tavernProvider.overrideWith((ref) => tavern),
-        tavernChatPickerProvider.overrideWithValue(() async => picked),
+        tavernChatPickerProvider.overrideWithValue(picker ?? () async => picked),
         tavernChatSinkProvider.overrideWithValue((files) async => shared.add(files)),
       ],
       child: MaterialApp(
@@ -107,6 +113,30 @@ void main() {
 
     expect(tavern.imported, isEmpty);
     expect(find.text('只能导入 .jsonl 聊天记录'), findsOneWidget);
+  });
+
+  testWidgets('a file read failure is reported without importing chats', (tester) async {
+    final tavern = _Files();
+    await _open(
+      tester,
+      tavern,
+      const [],
+      picker: () async => throw const FileSystemException('read failed', 'unreadable.jsonl'),
+    );
+    await _importFromMore(tester);
+
+    expect(tavern.imported, isEmpty);
+    expect(find.text("没能导入：FileSystemException: read failed, path = 'unreadable.jsonl'"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cancelling file selection stays quiet', (tester) async {
+    final tavern = _Files();
+    await _open(tester, tavern, const []);
+    await _importFromMore(tester);
+
+    expect(tavern.imported, isEmpty);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('a chat exports from its long-press menu, named after the character', (tester) async {

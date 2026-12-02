@@ -17,7 +17,7 @@ import '../features/feature_kit.dart' show QuietSpinner;
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
-import 'tavern_chat_files.dart' show tavernChatPickerProvider;
+import 'tavern_chat_files.dart' show pickTavernFiles;
 import 'tavern_pack_bindings_page.dart';
 import 'tavern_pack_page.dart';
 
@@ -36,7 +36,7 @@ class _TavernPacksPageState extends ConsumerState<TavernPacksPage> {
 
   Future<void> _import() async {
     final l10n = context.l10n;
-    final picked = await ref.read(tavernChatPickerProvider)();
+    final picked = await pickTavernFiles(context, ref);
     if (picked.isEmpty || !mounted) return;
     setState(() => _busy = true);
     TavernPackVersionRef? opened;
