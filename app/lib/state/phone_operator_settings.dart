@@ -4,7 +4,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Null follows the caller's conversation. Only route/model names are stored;
+/// Null leaves phone control to the main model. Only route/model names are stored;
 /// requests always resolve their credentials from the existing key stores.
 final phoneOperatorModelPreferenceProvider = AsyncNotifierProvider<PhoneOperatorModelPreference, ModelSelection?>(
   PhoneOperatorModelPreference.new,

@@ -15233,11 +15233,17 @@ class L10nEn extends L10n {
   String get phoneSelfCheckTitle => 'Check phone control';
 
   @override
-  String get phoneOperatorModelTitle => 'Model for phone steps';
+  String get phoneOperatorModelTitle => 'Fast phone control';
 
   @override
   String get phoneOperatorModelHint =>
-      'This model decides each step on the phone, with thinking at its lowest. A fast model makes phone tasks faster.';
+      'With a fast model picked, the chat model only states the goal and this model decides each step on the phone, with thinking at its lowest. If the chat model is already quick, leaving this off is faster.';
+
+  @override
+  String get phoneOperatorModelOff => 'Off';
+
+  @override
+  String get phoneOperatorModelOffDetail => 'The chat model operates the phone itself';
 
   @override
   String get phoneSelfCheckTechnicalDetails => 'Technical details';

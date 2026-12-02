@@ -26871,14 +26871,26 @@ abstract class L10n {
   /// No description provided for @phoneOperatorModelTitle.
   ///
   /// In zh, this message translates to:
-  /// **'操控用的模型'**
+  /// **'快速操控'**
   String get phoneOperatorModelTitle;
 
   /// No description provided for @phoneOperatorModelHint.
   ///
   /// In zh, this message translates to:
-  /// **'手机上的每一步由它来定，思考开到最低。选一个快的模型，操作会更快。'**
+  /// **'选一个快的模型后，主模型只交代目标，手机上的每一步交给它来定，思考开到最低。主模型本身就快时，关着反而更快。'**
   String get phoneOperatorModelHint;
+
+  /// No description provided for @phoneOperatorModelOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get phoneOperatorModelOff;
+
+  /// No description provided for @phoneOperatorModelOffDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'主模型直接操作手机'**
+  String get phoneOperatorModelOffDetail;
 
   /// No description provided for @phoneSelfCheckTechnicalDetails.
   ///

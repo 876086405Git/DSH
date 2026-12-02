@@ -2,6 +2,7 @@ import 'dart:async' as dart_async;
 
 import 'package:dsh_app/phone/operator/phone_operator_session_model.dart';
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/phone_operator_settings.dart';
 import 'package:dsh_app/state/provider_keys.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -16,6 +17,28 @@ typedef _RouteErrors = dart_async.ParallelWaitError<Object?, (dart_async.AsyncEr
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a stale task without an operator model does not query the caller or catalog', () async {
+    final carrier = FakePluginCarrier();
+    carrier.handlers['session/projections'] = (_) => {'values': <String, Object?>{}};
+    carrier.handlers['session/modelCatalog'] = (_) => {'groups': <Object?>[]};
+    final client = DshClient.withCarrier(carrier);
+    addTearDown(client.close);
+    final container = ProviderContainer(
+      overrides: [
+        localConnectionProvider.overrideWithBuild((_, _) => fakeHost(client)),
+        phoneOperatorModelPreferenceProvider.overrideWithBuild((_, _) => null),
+        settingsProvider.overrideWithBuild((_, _) => AppSettings(apiKey: 'fixture')),
+        providerKeyVaultProvider.overrideWithValue(MemoryProviderKeyVault({})),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(localConnectionProvider.future);
+    final selected = FutureProvider((ref) => loadPhoneOperatorModel(ref, 'session'));
+    expect(await container.read(selected.future), isNull);
+    expect(carrier.argsOf('session/projections'), isEmpty);
+    expect(carrier.argsOf('session/modelCatalog'), isEmpty);
+  });
 
   testWidgets('failed routes keep a verified model or report the aggregate if none are available', (tester) async {
     final carrier = FakePluginCarrier();

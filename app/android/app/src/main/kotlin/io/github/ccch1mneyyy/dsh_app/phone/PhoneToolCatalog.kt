@@ -324,6 +324,13 @@ object PhoneToolCatalog {
         "连续操作多个界面时交给 task，提供目标和可选提示；简单的一步直接用相应工具。", // l10n:keep agent tool catalog
         linkedMapOf("goal" to str("任务目标"), "hint" to str("可选的操作提示")), listOf("goal")) // l10n:keep agent tool catalog
 
+    /** The Flutter preference stores only the explicitly selected provider/model identifiers. */
+    internal fun hasOperatorModel(stored: String?): Boolean {
+        if (stored == null) return false
+        val choice = try { Json.parse(stored) as? Map<*, *> } catch (_: Json.JsonException) { null }
+        return !(choice?.get("provider") as? String).isNullOrBlank() && !(choice?.get("model") as? String).isNullOrBlank()
+    }
+
     fun listJson(): List<Map<String, Any?>> = tools.map { it.toJson() } + task.toJson()
 
     /** Tools that act on a screen through a [PhoneDriver] (need accessibility or the background display). */

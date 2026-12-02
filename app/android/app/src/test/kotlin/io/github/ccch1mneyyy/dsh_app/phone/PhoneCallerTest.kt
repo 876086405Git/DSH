@@ -4,6 +4,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneCallerTest {
+    @Test fun taskIsListedAndCallableOnlyWithAnExplicitOperatorModel() {
+        var stored: String? = null
+        val calls = mutableListOf<String>()
+        val server = McpServer(PhoneToolCatalog.listJson(), { name, _, _ ->
+            calls += name
+            ToolOutput("ok")
+        }, unavailableTool = { name ->
+            if (name == PhoneToolCatalog.TASK && !PhoneToolCatalog.hasOperatorModel(stored)) PhoneOperatorBridge.unavailable() else null
+        })
+        fun result(method: String, name: String? = null): Map<*, *> {
+            val wire = Json.write(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method,
+                "params" to mapOf("name" to name)))
+            return (Json.parse(server.handle(wire)!!) as Map<*, *>)["result"] as Map<*, *>
+        }
+        val capabilities = result("initialize")["capabilities"] as Map<*, *>
+        assertEquals(true, (capabilities["tools"] as Map<*, *>)["listChanged"])
+        val configured = """{"provider":"fixture","model":"fast"}"""
+        for (selection in listOf(null, "bad json", """{"provider":"fixture"}""", configured, null)) {
+            stored = selection
+            val selected = selection == configured
+            val listed = (result("tools/list")["tools"] as List<*>).map { (it as Map<*, *>)["name"] }
+            assertEquals(if (selected) PhoneToolCatalog.names + PhoneToolCatalog.TASK else PhoneToolCatalog.names, listed)
+            assertEquals(!selected, result("tools/call", "task")["isError"])
+            assertEquals(false, result("tools/call", "run")["isError"])
+        }
+        assertEquals(listOf("run", "run", "run", "task", "run", "run"), calls)
+
+        // A preference update between subscribing and snapshotting the first list is visible.
+        val list = server.dispatch("""{"jsonrpc":"2.0","id":"l","method":"tools/list"}""") { stored = configured }
+        val reply = Json.parse((list as McpServer.Dispatch.Reply).line) as Map<*, *>
+        val listed = (reply["result"] as Map<*, *>)["tools"] as List<*>
+        assertEquals(PhoneToolCatalog.TASK, (listed.last() as Map<*, *>)["name"])
+    }
+
     @Test fun nativeInterjectionsDoNotChangeThePublicMcpReply() {
         val output = ToolOutput("unchanged text", isError = true, image = byteArrayOf(1, 2), imageMime = "image/png")
         assertTrue(output.nativeInterjections.isEmpty())

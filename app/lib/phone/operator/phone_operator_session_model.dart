@@ -18,12 +18,13 @@ Future<PhoneOperatorModel?> loadPhoneOperatorModel(Ref ref, String sessionId) as
   final connection = ref.read(localConnectionProvider).value;
   if (connection == null) return null;
   final client = connection.client;
-  final preference = ref.read(phoneOperatorModelPreferenceProvider.future);
+  final preferred = await ref.read(phoneOperatorModelPreferenceProvider.future);
+  if (!ref.mounted || preferred == null) return null;
   final officialKey = ref.read(settingsProvider).apiKey;
   final vault = ref.read(providerKeyVaultProvider);
-  final (projections, catalog, preferred) = await (client.projections(sessionId), client.listModels(), preference).wait;
+  final (projections, catalog) = await (client.projections(sessionId), client.listModels()).wait;
   if (projections == null) return null;
-  final model = findModel(catalog, preferred ?? projections.nextModel ?? catalog.defaultSelection);
+  final model = findModel(catalog, preferred);
   if (model == null) return null;
   if (model.provider == 'deepseek-official') {
     if (officialKey.trim().isEmpty) return null;

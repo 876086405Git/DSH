@@ -27,7 +27,7 @@ class PhoneOperatorModelPicker extends ConsumerWidget {
     return ListPageRow(
       icon: AppIcons.model,
       title: l10n.phoneOperatorModelTitle,
-      subtitle: selected?.model ?? l10n.engineFieldFollowChat,
+      subtitle: selected?.model ?? l10n.phoneOperatorModelOff,
       onTap: preference.isLoading ? null : () => _pick(context, ref, selected),
     );
   }
@@ -39,11 +39,11 @@ class PhoneOperatorModelPicker extends ConsumerWidget {
         builder: (context, ref, _) {
           final l10n = context.l10n;
           final models = ref.watch(_localModels);
-          Widget option(String title, ModelSelection? model) {
+          Widget option(String title, ModelSelection? model, {String? subtitle}) {
             final selected = current?.provider == model?.provider && current?.model == model?.model;
             return ListPageRow(
               title: title,
-              subtitle: model?.provider,
+              subtitle: subtitle ?? model?.provider,
               chevron: false,
               trailing: selected ? const Icon(AppIcons.selected) : null,
               onTap: () => Navigator.pop(sheet, (model: model)),
@@ -68,7 +68,7 @@ class PhoneOperatorModelPicker extends ConsumerWidget {
                   child: ListView(
                     shrinkWrap: true,
                     children: [
-                      option(l10n.engineFieldFollowChat, null),
+                      option(l10n.phoneOperatorModelOff, null, subtitle: l10n.phoneOperatorModelOffDetail),
                       ...models.when(
                         loading: () => const [Center(child: CircularProgressIndicator())],
                         error: (_, _) => [
