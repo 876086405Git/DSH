@@ -51648,6 +51648,90 @@ abstract class L10n {
   /// **'在网页版查看'**
   String get viewUiDialectNote;
 
+  /// No description provided for @viewShowSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'看源码'**
+  String get viewShowSource;
+
+  /// No description provided for @viewShowRendered.
+  ///
+  /// In zh, this message translates to:
+  /// **'看效果'**
+  String get viewShowRendered;
+
+  /// No description provided for @viewPageClosed.
+  ///
+  /// In zh, this message translates to:
+  /// **'网页已关闭'**
+  String get viewPageClosed;
+
+  /// No description provided for @viewPreviewBackdrop.
+  ///
+  /// In zh, this message translates to:
+  /// **'换背景'**
+  String get viewPreviewBackdrop;
+
+  /// No description provided for @viewAudioUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台设备没法在 App 里播放这段音频'**
+  String get viewAudioUnsupported;
+
+  /// No description provided for @viewZipSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件 · 解压后 {size}'**
+  String viewZipSummary(int count, String size);
+
+  /// No description provided for @viewZipFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'筛选文件'**
+  String get viewZipFilter;
+
+  /// No description provided for @viewZipNoMatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的文件'**
+  String get viewZipNoMatch;
+
+  /// No description provided for @viewZipEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩包是空的'**
+  String get viewZipEmpty;
+
+  /// No description provided for @viewZipUnreadable.
+  ///
+  /// In zh, this message translates to:
+  /// **'读不出压缩包里的目录'**
+  String get viewZipUnreadable;
+
+  /// No description provided for @viewZipEncrypted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加密'**
+  String get viewZipEncrypted;
+
+  /// No description provided for @viewAudioBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'后退 15 秒'**
+  String get viewAudioBack;
+
+  /// No description provided for @viewAudioForward.
+  ///
+  /// In zh, this message translates to:
+  /// **'前进 15 秒'**
+  String get viewAudioForward;
+
+  /// No description provided for @viewPlaybackSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放速度'**
+  String get viewPlaybackSpeed;
+
   /// No description provided for @voiceSettingsTitle.
   ///
   /// In zh, this message translates to:

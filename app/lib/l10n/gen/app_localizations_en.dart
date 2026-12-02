@@ -29893,6 +29893,51 @@ class L10nEn extends L10n {
   String get viewUiDialectNote => 'Shown in DSH Web';
 
   @override
+  String get viewShowSource => 'View source';
+
+  @override
+  String get viewShowRendered => 'View rendered';
+
+  @override
+  String get viewPageClosed => 'Page closed';
+
+  @override
+  String get viewPreviewBackdrop => 'Change background';
+
+  @override
+  String get viewAudioUnsupported => 'This audio can’t be played in the app on this device';
+
+  @override
+  String viewZipSummary(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count files', one: '1 file');
+    return '$_temp0 · $size unpacked';
+  }
+
+  @override
+  String get viewZipFilter => 'Filter files';
+
+  @override
+  String get viewZipNoMatch => 'No matching files';
+
+  @override
+  String get viewZipEmpty => 'This archive is empty';
+
+  @override
+  String get viewZipUnreadable => 'Couldn’t read what’s in this archive';
+
+  @override
+  String get viewZipEncrypted => 'Encrypted';
+
+  @override
+  String get viewAudioBack => 'Back 15 seconds';
+
+  @override
+  String get viewAudioForward => 'Forward 15 seconds';
+
+  @override
+  String get viewPlaybackSpeed => 'Playback speed';
+
+  @override
   String get voiceSettingsTitle => 'Voice';
 
   @override

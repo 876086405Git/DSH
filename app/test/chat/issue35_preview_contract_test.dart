@@ -5,8 +5,10 @@ import 'package:dsh_app/ui/chat/widgets/artifact_card.dart';
 import 'package:dsh_app/ui/session/workspace_files.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
 import '../files/support/files_harness.dart';
+import '../plugins/islands/support/fakes.dart';
 import 'support/harness.dart';
 
 void main() {
@@ -28,20 +30,26 @@ void main() {
         );
         await tester.tap(find.text('open menu'));
         await tester.pumpAndSettle();
-        expect(find.text('预览'), extension == 'docx' && converts ? findsOneWidget : findsNothing);
+        // HTML renders in the app; a Word document needs the Host to convert it.
+        expect(find.text('预览'), extension == 'html' || converts ? findsOneWidget : findsNothing);
         expect(find.text('用其他应用打开'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
   }
 
-  testWidgets('opening HTML as a workspace preview displays source code', (tester) async {
+  testWidgets('an HTML preview renders, and one tap shows its source', (tester) async {
+    WebViewPlatform.instance = FakeWebViewPlatform();
     const source = '<h1>Preview contract</h1><script>throw new Error("must stay text")</script>';
     final workspace = sampleWorkspace()..write('page.html', source);
     await tester.pumpWidget(filesApp(FilePreviewPage(sessionId: 's1', path: '${workspace.root}/page.html'), workspace));
     await pumpFrames(tester, 8);
-    expect(previewModeOf('page.html'), PreviewMode.text);
+    expect(previewModeOf('page.html'), PreviewMode.web);
+    expect(find.byType(CodeBlock), findsNothing);
+    await tester.tap(find.byTooltip('看源码'));
+    await pumpFrames(tester, 8);
     expect(tester.widget<CodeBlock>(find.byType(CodeBlock)).code, contains(source));
+    expect(find.byTooltip('看效果'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
