@@ -1,3 +1,6 @@
+// TZ=America/New_York flutter test test/bots/bot_time_test.dart
+import 'dart:io';
+
 import 'package:dsh_app/ui/bots/bot_format.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -39,6 +42,22 @@ void main() {
     expect(shortTime(DateTime(2001, 12, 30, 9, 5)), '2001/12/30');
     botClock = () => DateTime(2002, 10, 24, 12);
     expect(shortTime(DateTime(2002, 3, 2)), '3月2日');
+  });
+
+  test('yesterday follows calendar dates across daylight-saving changes', () {
+    if (Platform.environment['TZ'] == 'America/New_York') {
+      expect(DateTime(2026, 3, 9).difference(DateTime(2026, 3, 8)).inHours, 23);
+      expect(DateTime(2026, 11, 2).difference(DateTime(2026, 11, 1)).inHours, 25);
+    }
+    for (final (now, yesterday, earlier, label) in [
+      (DateTime(2026, 3, 9, 12), DateTime(2026, 3, 8, 9, 5), DateTime(2026, 3, 7, 9, 5), '3月7日'),
+      (DateTime(2026, 11, 2, 12), DateTime(2026, 11, 1, 9, 5), DateTime(2026, 10, 31, 9, 5), '10月31日'),
+    ]) {
+      botClock = () => now;
+      expect(shortTime(yesterday), '昨天');
+      expect(shortTime(earlier), label);
+      expect(shortTime(DateTime(now.year, now.month, now.day, 9, 5)), '09:05');
+    }
   });
 
   test('explicit now and absent timestamps do not consult the default clock', () {

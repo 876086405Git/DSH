@@ -40,8 +40,9 @@ String shortTime(DateTime? time, {DateTime? now}) {
   final at = now ?? botClock();
   final diff = at.difference(time);
   if (diff.inSeconds.abs() < 60) return appL10n.botsJustNow;
-  final today = DateTime(at.year, at.month, at.day);
-  final day = DateTime(time.year, time.month, time.day);
+  // Compare calendar dates on a fixed-length day axis, including across DST.
+  final today = DateTime.utc(at.year, at.month, at.day);
+  final day = DateTime.utc(time.year, time.month, time.day);
   final hm = '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
   if (day == today) return hm;
   if (day == today.subtract(const Duration(days: 1))) return appL10n.commonYesterday;

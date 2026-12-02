@@ -668,6 +668,19 @@ void main() {
     expect(searchDateLabel(DateTime(2025, 12, 30), searchNow), '2025/12/30');
   });
 
+  // TZ=America/New_York flutter test test/search/session_search_logic_test.dart
+  test('date labels keep yesterday and earlier days distinct across daylight-saving changes', () {
+    for (final (now, yesterday, earlier, label) in [
+      (DateTime(2026, 3, 9, 12), DateTime(2026, 3, 8, 9, 5), DateTime(2026, 3, 7, 9, 5), '3月7日'),
+      (DateTime(2026, 11, 2, 12), DateTime(2026, 11, 1, 9, 5), DateTime(2026, 10, 31, 9, 5), '10月31日'),
+    ]) {
+      expect(searchDateLabel(yesterday.toUtc(), now), '昨天');
+      expect(searchDateLabel(earlier.toUtc(), now), label);
+      expect(searchDateLabel(DateTime(now.year, now.month, now.day, 9, 5), now), '09:05');
+      expect(searchDateLabel(DateTime(now.year, now.month, now.day + 1, 9, 5), now), '09:05');
+    }
+  });
+
   group('supplementing successful Host search for Han substrings', () {
     late List<ContentHit> hostHits;
     late bool hostMore;
