@@ -61,7 +61,12 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
       play: current?.play,
       on: useAtStart == _useRevision || _customSelected,
     );
-    await _store(selected);
+    try {
+      if (!await _store(selected)) return LaunchImportProblem.unreadable;
+    } on Object {
+      // The preferences cache may already use the new path; keep both copies.
+      return LaunchImportProblem.unreadable;
+    }
     // Only now: until the new one is saved, the old file is the one the next launch reads.
     if (current != null) await WallpaperImport.removeFiles(current, kept: selected);
     return null;
@@ -134,10 +139,10 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
     await _store(current.copyWith(play: play));
   }
 
-  Future<void> _store(CustomWallpaper wallpaper) {
+  Future<bool> _store(CustomWallpaper wallpaper) {
     // Only this preference's disk writes wait. A slower save must not restore an older file path.
     final save = _pendingSave.then((_) => CustomWallpaper.save(wallpaper));
-    _pendingSave = save.catchError((Object _) {});
+    _pendingSave = save.then<void>((_) {}, onError: (Object _) {});
     state = AsyncData(wallpaper);
     return save;
   }

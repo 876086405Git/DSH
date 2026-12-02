@@ -35,14 +35,20 @@ class CustomLaunchController extends AsyncNotifier<CustomLaunch?> {
     final (custom, problem) = await ref.read(launchImportProvider).pick(previous: previous);
     if (custom == null) return problem ?? LaunchImportProblem.unreadable;
     // Keep each new media type's import defaults unless the user chose that setting during the pick.
-    await _store(
-      custom.copyWith(
-        on: _changedSince(_mode, atStart),
-        fit: _changedSince(_fit, atStart),
-        backdrop: _changedSince(_backdrop, atStart),
-        sound: custom.kind == LaunchMediaKind.video ? _changedSince(_sound, atStart) : null,
-      ),
-    );
+    try {
+      final saved = await _store(
+        custom.copyWith(
+          on: _changedSince(_mode, atStart),
+          fit: _changedSince(_fit, atStart),
+          backdrop: _changedSince(_backdrop, atStart),
+          sound: custom.kind == LaunchMediaKind.video ? _changedSince(_sound, atStart) : null,
+        ),
+      );
+      if (!saved) return LaunchImportProblem.unreadable;
+    } on Object {
+      // The preferences cache may already use the new path; keep both copies.
+      return LaunchImportProblem.unreadable;
+    }
     // Only now: until the new choice is saved, the old files are the one the next launch reads.
     await LaunchImport.removeFiles(previous, except: custom);
     return null;
@@ -94,10 +100,10 @@ class CustomLaunchController extends AsyncNotifier<CustomLaunch?> {
     );
   }
 
-  Future<void> _store(CustomLaunch custom) {
+  Future<bool> _store(CustomLaunch custom) {
     // Path encoding may finish out of order. Queue before notifying listeners, which can select again.
     final save = _pendingSave.then((_) => CustomLaunch.save(custom));
-    _pendingSave = save.catchError((Object _) {});
+    _pendingSave = save.then<void>((_) {}, onError: (Object _) {});
     state = AsyncData(custom);
     return save;
   }
