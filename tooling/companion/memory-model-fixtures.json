@@ -52,11 +52,11 @@
     },
     {
       "path": "app/test/companion/companion_memory_worker_test.dart",
-      "sha256": "0ddaf608a495c30035402cef2bfe09ce37da6413e66ab735761361e878403448"
+      "sha256": "508a7869776e75c8f4b433b2dbbc0785921cd02a1ea4b6b36edace951f71dc08"
     },
     {
       "path": "app/test/companion/companion_page_test.dart",
-      "sha256": "ac12657de702aa6075c5730f808b72bcd6cfd9dee942cae1292d433c16af4c0a"
+      "sha256": "45ae92690137d9d86cce4afb8deaca3b6aad72a8eaa72fb1bcfad33638e7ed96"
     },
     {
       "path": "app/test/companion/companion_recall_room_test.dart",
@@ -72,7 +72,7 @@
     },
     {
       "path": "app/test/companion/companion_stream_state_test.dart",
-      "sha256": "b3a3cb6a5ca15df0e3ceac45bc754ac9f6dbb16f7f0f513a56f208c9fafcde19"
+      "sha256": "9260b6d79b645f49ac339c1f830291a347a0158c4c70075e96d8fa6c864e3032"
     },
     {
       "path": "app/test/companion/companion_test_settle.dart",

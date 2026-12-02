@@ -184,7 +184,7 @@ class _UnrestoredModel extends CompanionSessions {
   Map<String, CompanionBinding> build() => const {};
   @override
   Future<CompanionBinding> ensureForCharacter(String? sourceKey, {
-    String? memoryArchiveId, int? memoryControlRevision, String? replaceSessionId, String? requireSessionId,
+    String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq, String? replaceSessionId, String? requireSessionId,
   }) async => throw DshRemoteException(code, 'Original model could not be restored');
 }
 
@@ -290,7 +290,7 @@ class _FirstScreenBinding extends CompanionSessions {
   CompanionBinding? ofCharacter(HostRef host, String? sourceKey) => binding;
   @override
   Future<CompanionBinding> ensureForCharacter(String? sourceKey, {
-    String? memoryArchiveId, int? memoryControlRevision, String? replaceSessionId, String? requireSessionId,
+    String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq, String? replaceSessionId, String? requireSessionId,
   }) async {
     ensures++;
     await beforeEnsure?.call();
@@ -3940,6 +3940,68 @@ void main() {
     }, _Loopback()),
   );
 
+  test('leaving a restarting role before publication keeps its original room unarchived', () async {
+    final rpc = _RestartRpc();
+    final client = DshClient.withCarrier(rpc);
+    addTearDown(client.close);
+    final visit = await _Visit.open(
+      [],
+      connection: HostConnection(client: client, isLocal: true),
+      extra: [
+        sessionsProvider.overrideWith(_RestartLists.new),
+        workspacePrefsProvider.overrideWith(_RestartSelection.new),
+        localRuntimeProvider.overrideWith(_RestartRuntime.new),
+      ],
+    );
+    final bindings = visit.container.read(companionSessionsProvider.notifier);
+    await bindings.ready;
+    await visit.container.read(companionModeProvider.notifier).choose(CompanionMode.full);
+    const roleA = 'local:restart-before-publish-A';
+    const roleB = 'local:restart-before-publish-B';
+    visit.attachment.updateCharacter(const CompanionCharacter(name: 'A'), const CompanionMoves(), sourceKey: roleA);
+    final store = visit.memory.store;
+    final phone = store.lightSessionId;
+    final archive = store.archive['id']! as String;
+    final revision = store.archive['control_revision']! as int;
+    final oldA = await bindings.ensureForCharacter(roleA, memoryArchiveId: archive, memoryControlRevision: revision);
+    final oldB = await bindings.ensureForCharacter(roleB, memoryArchiveId: archive, memoryControlRevision: revision);
+    store.submitMessage(id: 'screen:${oldA.sessionId}:before-restart', sessionId: phone,
+        role: 'assistant', text: 'A 仍保留的旧台词。', saidAtUtc: _now, offsetMinutes: 480,
+        characterId: visit.attachment.characterId);
+    final history = store.messages();
+    final entered = Completer<void>();
+    final created = Completer<RpcResult>();
+    Future<Object?>? clearing;
+    addTearDown(() async {
+      if (!created.isCompleted) created.complete(const RpcOk({'sessionId': 'unused-A-room'}));
+      if (clearing != null) await clearing.timeout(const Duration(seconds: 5));
+    });
+    rpc.held['session/create'] = (_) {
+      entered.complete();
+      return created.future;
+    };
+    final pending = visit.attachment.restart().then<Object?>((_) => null, onError: (Object error) => error);
+    clearing = pending;
+    await entered.future.timeout(const Duration(seconds: 5));
+    expect(bindings.ofCharacter(HostRef.local, roleA), same(oldA), reason: 'the replacement has not been published');
+    visit.attachment.updateCharacter(const CompanionCharacter(name: 'B'), const CompanionMoves(), sourceKey: roleB);
+    expect(bindings.ofCharacter(HostRef.local, roleB), same(oldB));
+    created.complete(const RpcOk({'sessionId': 'unused-A-room'}));
+    expect(await pending.timeout(const Duration(seconds: 5)), isA<DshClosedException>());
+    expect(bindings.ofCharacter(HostRef.local, roleA), same(oldA));
+    expect(bindings.ofCharacter(HostRef.local, roleB), same(oldB));
+    expect(visit.attachment.preparing, isFalse);
+
+    visit.attachment.updateCharacter(const CompanionCharacter(name: 'A'), const CompanionMoves(), sourceKey: roleA);
+    expect(await bindings.ensureForCharacter(roleA, memoryArchiveId: archive, memoryControlRevision: revision), same(oldA));
+    expect(rpc.argsOf('workspace/archiveSession'), isEmpty,
+        reason: 'leaving before publication must not strand A in an archived room');
+    expect(rpc.argsOf('session/create'), hasLength(3), reason: 'returning to A reuses the still-live original room');
+    expect(rpc.argsOf('agentPresets/select'), hasLength(2), reason: 'the retired new room is not configured or published');
+    expect(store.lightSessionId, phone);
+    expect(store.messages(), history);
+  });
+
   test('a new role restart owns its clear while the retired role finishes', () async {
     final rpc = _RestartRpc();
     final client = DshClient.withCarrier(rpc);
@@ -4007,7 +4069,8 @@ void main() {
     // Give the new call an event turn without requiring concurrent execution.
     await Future<void>.delayed(Duration.zero);
     releaseA.complete(RpcOk({'archivedSessionIds': [oldA.sessionId]}));
-    expect(await first.timeout(const Duration(seconds: 5)), isA<DshClosedException>());
+    expect(await first.timeout(const Duration(seconds: 5)), isNull,
+        reason: 'A already published its new room before the held archive; its retired clear finishes without affecting B');
     await Future.any<void>([enteredB.future, second.then<void>((_) {})]).timeout(const Duration(seconds: 5));
     expect(enteredB.isCompleted, isTrue, reason: 'B must reach its own clear instead of consuming A\'s cancellation');
     expect(visit.attachment.preparing, isTrue, reason: 'A finishing must not release the pending B guard');
@@ -4017,10 +4080,11 @@ void main() {
     final freshB = bindings.ofCharacter(HostRef.local, roleB)!;
     expect(freshB.sessionId, isNot(oldB.sessionId));
     expect(freshB.phoneScreenAfterSeq, history.last['first_seq']);
-    expect(bindings.ofCharacter(HostRef.local, roleA)!.sessionId, oldA.sessionId);
+    expect(bindings.ofCharacter(HostRef.local, roleA)!.sessionId, isNot(oldA.sessionId),
+        reason: 'retiring A after publication keeps its own saved replacement');
     expect(rpc.argsOf('workspace/archiveSession').map((args) => (args['request']! as Map)['sessionId']),
         [oldA.sessionId, oldB.sessionId]);
-    expect(rpc.argsOf('session/create'), hasLength(3), reason: 'two fixture rooms and only B\'s fresh room');
+    expect(rpc.argsOf('session/create'), hasLength(4), reason: 'both roles published their own replacement before archiving');
     expect(visit.attachment.preparing, isFalse);
     expect(store.lightSessionId, phone);
     expect(store.messages(), history);

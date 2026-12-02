@@ -596,7 +596,7 @@ extension CompanionApi on DshClient {
 
   /// Bind a clean room to the phone archive before it can receive screen lines.
   /// No user request, context lease or usage receipt is prepared. False means
-  /// an older bridge/engine or relay; other failures must be reported by callers.
+  /// an older bridge/engine or relay; other failures throw for caller policy.
   Future<bool> bindCompanionPhoneMemory({
     required String sessionId,
     required String archiveId,

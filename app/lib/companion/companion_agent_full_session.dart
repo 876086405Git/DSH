@@ -39,6 +39,7 @@ extension on _CompanionAgentVisit {
         role,
         memoryArchiveId: run.memory.store.archive['id']! as String,
         memoryControlRevision: run.controlRevision,
+        memoryHistoryAfterSeq: run.memory.store.archive['history_after_seq']! as int,
         replaceSessionId: replaceId,
         requireSessionId: retry?.sessionId,
       );
@@ -80,21 +81,12 @@ extension on _CompanionAgentVisit {
   // input. An earlier conversation/attempt is a boundary, even on this phone.
   List<MemoryRow> _unboundScreenLinesBefore(_CompanionAgentRun run) {
     final source = run.source;
-    final lines = <MemoryRow>[];
-    for (final row in run.memory.store.modelMessages(
+    return run.memory.store.unboundScreenMessagesBefore(
       sessionId: source['session_id']! as String,
       characterId: source['character_id'] as String?,
-    ).reversed) {
-      if ((row['first_seq']! as int) >= (source['first_seq']! as int)) continue;
-      if (row['role'] != 'assistant' || !(row['id']! as String).startsWith('screen::')) break;
-      final age = (source['said_at_utc']! as int) - (row['said_at_utc']! as int);
-      if (age >= 0 && age <= const Duration(minutes: 30).inMilliseconds) lines.add(row);
-    }
-    lines.sort((a, b) {
-      final time = (a['said_at_utc']! as int).compareTo(b['said_at_utc']! as int);
-      return time != 0 ? time : (a['first_seq']! as int).compareTo(b['first_seq']! as int);
-    });
-    return lines.length <= 8 ? lines : lines.sublist(lines.length - 8);
+      beforeSeq: source['first_seq']! as int,
+      saidAtUtc: source['said_at_utc']! as int,
+    );
   }
 
   Future<void> _appendFirstScreenLines(

@@ -993,12 +993,16 @@ void main() {
   test('A2 a sent malformed tool turn closes without an automatic format retry or mutation', () async {
     final phone = _Phone()..pair();
     var calls = 0;
+    late http.Request sent;
     final worker = phone.withHttp((request) async {
       calls++;
-      _input(request);
+      sent = request;
       return _tool('merge', '{broken');
     });
     expect(await worker.consolidate(), CompanionMemoryWork.waiting);
+    // Check the captured body outside the transport's network-error handler.
+    _input(sent);
+    expect(phone.store.requests().single['terminal'], 'provider_error');
     expect(phone.store.cards(), hasLength(2));
     expect(phone.db.select('SELECT closed FROM memory_agent_turns').single['closed'], 1);
     phone.say('new-source', '我还开始学手风琴。');

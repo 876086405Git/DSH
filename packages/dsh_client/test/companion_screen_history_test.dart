@@ -104,4 +104,145 @@ void main() {
       isTrue,
     );
   });
+
+  group('first binding screen segment', () {
+    late CompanionMemoryStore store;
+    late String character;
+    late String phone;
+    var serial = 0;
+    const at = 4000000;
+
+    MemoryRow say(
+      String id, {
+      String role = 'assistant',
+      String? sessionId,
+      String? asCharacter,
+      bool legacy = false,
+      String scope = 'real',
+      int saidAt = at,
+    }) => store.submitMessage(
+      id: id,
+      sessionId: sessionId ?? phone,
+      characterId: legacy ? null : asCharacter ?? character,
+      role: role,
+      scope: scope,
+      text: id,
+      saidAtUtc: saidAt,
+      offsetMinutes: 0,
+    );
+
+    List<MemoryRow> before(MemoryRow source) => store.unboundScreenMessagesBefore(
+      sessionId: source['session_id']! as String,
+      characterId: source['character_id'] as String?,
+      beforeSeq: source['first_seq']! as int,
+      saidAtUtc: source['said_at_utc']! as int,
+    );
+    List<Object?> ids(List<MemoryRow> rows) => [for (final row in rows) row['id']];
+
+    setUp(() {
+      serial = 0;
+      store = CompanionMemoryStore(
+        sqlite3.openInMemory(),
+        nowMilliseconds: () => at,
+        createId: () => 'first-screen-${++serial}',
+      );
+      character = store.ensureCompanionCharacter(sourceKey: 'local:first-screen')['id']! as String;
+      phone = store.lightSessionId;
+    });
+    tearDown(() => store.close());
+
+    test('scopes before finding a boundary, regardless of the boundary time', () {
+      final other = store.ensureCompanionCharacter(sourceKey: 'local:other')['id']! as String;
+      say('screen::before-boundary');
+      // Case-sensitive startsWith: this is ordinary speech, even in the future.
+      say('Screen::ordinary-boundary', saidAt: at + 1);
+      say('screen::kept');
+      say('foreign-role', role: 'user', asCharacter: other);
+      say('screen::foreign-role', asCharacter: other);
+      say('foreign-phone', role: 'user', sessionId: 'light:other');
+      say('screen::foreign-phone', sessionId: 'light:other');
+      say('fiction', role: 'user', scope: 'story');
+      say('screen::fiction', scope: 'story');
+      say('legacy', role: 'user', legacy: true);
+      final source = say('first-user', role: 'user');
+      expect(ids(before(source)), ['screen::kept']);
+      say('later-ordinary');
+      say('screen::after-source');
+      expect(ids(before(source)), ['screen::kept']);
+
+      say('screen::before-bound-host');
+      say('screen:host:boundary', saidAt: at - 1800001);
+      // Preserve the original prefix rule; this query does not validate IDs.
+      say('screen::nested:suffix');
+      say('screen::');
+      final second = say('second-user', role: 'user');
+      expect(ids(before(second)), ['screen::nested:suffix', 'screen::']);
+
+      say('screen::before-user-boundary');
+      say('screen::not-assistant', role: 'user', saidAt: at + 1);
+      expect(before(say('third-user', role: 'user')), isEmpty);
+    });
+
+    test('skips old and future screen lines, then takes the latest eight by time and sequence', () {
+      say('screen::latest-first');
+      say('screen::expired', saidAt: at - 1800001);
+      say('screen::future', saidAt: at + 1);
+      for (var i = 0; i < 8; i++) {
+        // Newer sequence does not imply newer speaking time.
+        say('screen::earlier-$i', saidAt: at - (i + 1) * 1000);
+      }
+      say('screen::tie-first', saidAt: at - 1000);
+      say('screen::tie-second', saidAt: at - 1000);
+      final source = say('user', role: 'user');
+      expect(ids(before(source)), [
+        'screen::earlier-4',
+        'screen::earlier-3',
+        'screen::earlier-2',
+        'screen::earlier-1',
+        'screen::earlier-0',
+        'screen::tie-first',
+        'screen::tie-second',
+        'screen::latest-first',
+      ]);
+    });
+
+    test('keeps cutoff, inclusive time endpoints, current event fields and role validation', () {
+      final deleted = say('old-user', role: 'user');
+      say('screen::before-cutoff');
+      store.deleteMessage(id: deleted['id']! as String, expectedSourceRev: deleted['source_rev']! as int);
+      final edge = say('screen::thirty-minutes', saidAt: at - 1800000);
+      say('screen::now');
+      store.editMessage(
+        id: edge['id']! as String,
+        expectedSourceRev: edge['source_rev']! as int,
+        text: 'Corrected screen wording.',
+      );
+      store.setScreenMemoryEnabled(false);
+      final source = say('new-user', role: 'user');
+      final rows = before(source);
+      expect(ids(rows), ['screen::thirty-minutes', 'screen::now']);
+      expect(rows.first['source_rev'], 2);
+      expect(rows.first['text'], 'Corrected screen wording.');
+      expect(rows.every((row) => row['extraction_reason'] == 'screen_memory_disabled'), isTrue);
+      expect(
+        rows,
+        store
+            .modelMessages(sessionId: phone, characterId: character)
+            .where((row) => row['role'] == 'assistant')
+            .toList(),
+      );
+
+      say('screen::legacy', legacy: true);
+      expect(before(say('legacy-user', role: 'user', legacy: true)), isEmpty);
+      expect(
+        () => store.unboundScreenMessagesBefore(
+          sessionId: phone,
+          characterId: 'unknown-character',
+          beforeSeq: source['first_seq']! as int,
+          saidAtUtc: at,
+        ),
+        throwsA(isA<DshRemoteException>()),
+      );
+    });
+  });
 }

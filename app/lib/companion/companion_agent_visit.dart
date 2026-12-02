@@ -865,6 +865,7 @@ class _CompanionAgentVisit {
                   characterSourceKey,
                   memoryArchiveId: owner.store.archive['id']! as String,
                   memoryControlRevision: owner.store.archive['control_revision']! as int,
+                  memoryHistoryAfterSeq: owner.store.archive['history_after_seq']! as int,
                 );
             if (!hostCurrent()) throw const DshClosedException('Companion Host changed');
             return binding.sessionId;

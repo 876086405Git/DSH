@@ -195,13 +195,14 @@ class _BoundSessions extends CompanionSessions {
   CompanionBinding? ofCharacter(HostRef host, String? sourceKey) => of(host);
   @override
   Future<CompanionBinding> ensureForCharacter(String? sourceKey, {
-    String? memoryArchiveId, int? memoryControlRevision, String? replaceSessionId, String? requireSessionId,
-  }) => ensure(memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision);
+    String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq, String? replaceSessionId, String? requireSessionId,
+  }) => ensure(memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision,
+      memoryHistoryAfterSeq: memoryHistoryAfterSeq);
   @override
   Future<void> forgetCharacter(String? sourceKey) => forget();
 
   @override
-  Future<CompanionBinding> ensure({String? memoryArchiveId, int? memoryControlRevision}) async =>
+  Future<CompanionBinding> ensure({String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq}) async =>
       CompanionBinding(id, memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision);
 }
 
@@ -981,8 +982,11 @@ void main() {
       await _settle(tester);
       expect(find.text(error), findsNothing, reason: 'A was retired; its old clear must not report an engine error in B');
       expect(archiveRequests, hasLength(1));
-      expect(allocation.created, 1, reason: 'the retired clear must not allocate a replacement room');
-      expect(sessions.ofCharacter(HostRef.local, aKey)?.sessionId, first.sessionId);
+      expect(allocation.created, 2, reason: 'A saved its replacement before the held archive');
+      final keptA = sessions.ofCharacter(HostRef.local, aKey);
+      expect(keptA, isNotNull);
+      expect(keptA!.sessionId, isNot(first.sessionId),
+          reason: 'A keeps its own published room; the late archive does not change B');
       expect(sessions.ofCharacter(HostRef.local, bKey), isNull);
       expect(memory.store.lightSessionId, phone);
       expect(memory.store.messages().any((row) => row['id'] == sourceId), isTrue);
