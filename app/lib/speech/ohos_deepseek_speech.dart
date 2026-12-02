@@ -1,7 +1,6 @@
 part of 'deepseek_speech.dart';
 
-// OH alone selects these owners. Existing Android speech classes and their
-// transport methods retain their original implementation.
+// OH alone selects these owners.
 DeepSeekSpeech? _resolveOhosSpeech(
   DeepSeekSpeechRoute? bridge,
   DshCarrier? carrier,
@@ -20,23 +19,6 @@ DeepSeekSpeech? _resolveOhosSpeech(
   return null;
 }
 
-// Failure diagnostics are bounded separately from the successful PCM stream.
-Future<Uint8List> _ohosSpeechErrorBody(Stream<List<int>> body) async {
-  const limit = 4096;
-  final bytes = BytesBuilder(copy: false);
-  final reader = StreamIterator<List<int>>(body);
-  try {
-    while (bytes.length < limit && await reader.moveNext().timeout(const Duration(seconds: 20))) {
-      final chunk = reader.current;
-      final room = limit - bytes.length;
-      bytes.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
-    }
-    return bytes.takeBytes();
-  } finally {
-    await reader.cancel();
-  }
-}
-
 class _OhosBridgeSpeech extends BridgeDeepSeekSpeech {
   _OhosBridgeSpeech(super.connection, super.route);
 
@@ -53,7 +35,7 @@ class _OhosBridgeSpeech extends BridgeDeepSeekSpeech {
       }, abort: _abort, headerTimeout: const Duration(seconds: 60));
       if (_closed) return;
       if (response.statusCode != 200) {
-        final body = await _ohosSpeechErrorBody(response.body);
+        final body = await _speechErrorBody(response.body);
         if (_closed) return;
         throw DeepSeekSpeechError(_bridgeFailure(response.statusCode, body, account: _account), _detail(body));
       }
@@ -96,7 +78,7 @@ class _OhosDirectSpeech extends DirectDeepSeekSpeech {
       final response = await _client.send(request).timeout(const Duration(seconds: 20));
       if (_closed) return;
       if (response.statusCode != 200) {
-        final body = await _ohosSpeechErrorBody(response.stream);
+        final body = await _speechErrorBody(response.stream);
         if (_closed) return;
         throw DeepSeekSpeechError(_failureOf(response.statusCode, account: false), _detail(body));
       }

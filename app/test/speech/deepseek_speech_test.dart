@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -74,6 +75,114 @@ void main() {
         );
       });
     }
+
+    testWidgets('TTS cancels a stalled error body and keeps its HTTP failure', (tester) async {
+      var cancelled = false;
+      final body = StreamController<List<int>>(
+        onCancel: () async {
+          cancelled = true;
+        },
+      );
+      final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, 401));
+      final speech = DirectDeepSeekSpeech('k', client: () => client);
+      Object? error;
+      final done = speech
+          .synthesize('x')
+          .drain<void>()
+          .then<void>(
+            (_) => fail('error response completed without an error'),
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      try {
+        await tester.pump();
+        body.add([1, 2, 3, 4]);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 19));
+        expect(error, isNull);
+        expect(cancelled, isFalse);
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          error,
+          isA<DeepSeekSpeechError>()
+              .having((e) => e.failure, 'failure', DeepSeekSpeechFailure.unauthorized)
+              .having((e) => e.detail, 'detail', isEmpty),
+        );
+        await done;
+        expect(cancelled, isTrue);
+      } finally {
+        speech.close();
+        unawaited(body.close());
+        await tester.pump();
+      }
+    });
+
+    testWidgets('TTS bounds an error body without waiting for its end', (tester) async {
+      var cancelled = false;
+      final body = StreamController<List<int>>(
+        onCancel: () async {
+          cancelled = true;
+        },
+      );
+      final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, 503));
+      final speech = DirectDeepSeekSpeech('k', client: () => client);
+      Object? error;
+      final done = speech
+          .synthesize('x')
+          .drain<void>()
+          .then<void>(
+            (_) => fail('error response completed without an error'),
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      try {
+        await tester.pump();
+        final detail = utf8.encode(
+          jsonEncode({
+            'error': {'message': 'reason 503'},
+          }),
+        );
+        body.add([...detail, ...List.filled(4095 - detail.length, 32)]);
+        await tester.pump();
+        expect(error, isNull);
+        expect(cancelled, isFalse);
+        body.add([32, 32]);
+        await tester.pump();
+        expect(
+          error,
+          isA<DeepSeekSpeechError>()
+              .having((e) => e.failure, 'failure', DeepSeekSpeechFailure.busy)
+              .having((e) => e.detail, 'detail', 'reason 503'),
+        );
+        await done;
+        expect(cancelled, isTrue);
+      } finally {
+        speech.close();
+        unawaited(body.close());
+        await tester.pump();
+      }
+    });
+
+    test('TTS error-body read failure keeps the HTTP status with an empty detail', () async {
+      final client = MockClient.streaming(
+        (_, _) async => http.StreamedResponse(Stream<List<int>>.error(StateError('read failed')), 429),
+      );
+      final speech = DirectDeepSeekSpeech('k', client: () => client);
+      try {
+        await expectLater(
+          speech.synthesize('x').toList(),
+          throwsA(
+            isA<DeepSeekSpeechError>()
+                .having((e) => e.failure, 'failure', DeepSeekSpeechFailure.rateLimited)
+                .having((e) => e.detail, 'detail', isEmpty),
+          ),
+        );
+      } finally {
+        speech.close();
+      }
+    });
 
     test('ASR sends the WAV as multipart file and returns the text', () async {
       late http.Request seen;
