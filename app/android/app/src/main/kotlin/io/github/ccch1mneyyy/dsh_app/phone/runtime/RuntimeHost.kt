@@ -32,6 +32,8 @@ data class RuntimeWait(
     val onBeforeDispatch: ((RuntimeFrame?) -> Unit)? = null,
     /** Local plans stop on explicit protected-window or secret-field evidence already captured. */
     val stopOnSensitive: Boolean = false,
+    /** Earlier captures may stay inside this call; render the returned capture without a screen delta. */
+    val fullResultScreen: Boolean = false,
 ) {
     internal fun shouldStopForSensitive(hidden: Boolean, hasSecretFields: () -> Boolean): Boolean =
         stopOnSensitive && (hidden || hasSecretFields())

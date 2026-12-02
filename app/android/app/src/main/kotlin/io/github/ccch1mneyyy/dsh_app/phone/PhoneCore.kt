@@ -709,6 +709,8 @@ class PhoneCore(
             private fun guarded(wait: RuntimeWait, refused: AtomicReference<RuntimeStop?>): RuntimeWait = wait.copy(
                 remainingMs = { if (interrupted() == null) wait.remainingMs() else 0L },
                 stopOnSensitive = call.name == PhoneToolCatalog.RUN,
+                // Initial reads and earlier steps are private; only this call's final screen is returned.
+                fullResultScreen = true,
                 condition = wait.condition?.let { condition -> { current: RuntimeFrame ->
                     val snap = current.snapshot
                     val blocked = when {
@@ -749,7 +751,9 @@ class PhoneCore(
 
             override fun dispatch(action: PlanAction, frame: RuntimeFrame?, target: ScreenElement?, wait: RuntimeWait): RuntimeDispatch {
                 val refused = AtomicReference<RuntimeStop?>(null)
-                val request = if (legacy) wait else guarded(wait, refused)
+                // Numbered actions bind an owned screen. A key has no such reference requirement.
+                val request = if (legacy) wait.copy(fullResultScreen = call.name == PhoneToolCatalog.KEY)
+                    else guarded(wait, refused)
                 val driver = env.driver(plan.screen, owner)
                 fun invoke(): Out {
                     if (legacy) return if (call.name == PhoneToolCatalog.KEY) key(call.args, owner) else act(call.name, call.args, scope, owner)
