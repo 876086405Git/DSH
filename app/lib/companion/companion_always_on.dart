@@ -95,6 +95,7 @@ class CompanionAlwaysOnOwner {
   final _voices = <String, ({String bubble, int chars, int utterance, bool ambient})>{};
   int _voiceGeneration = 0;
   int _voiceSerial = 0;
+  String? _latestAmbientBubble;
   int _textAfterControl = 0;
 
   bool get active => !_closed && _status.enabled && _status.running && _resident?.active == true;
@@ -478,8 +479,9 @@ class CompanionAlwaysOnOwner {
   Future<void> _speak(String bubble, String words, int generation, {bool keepUp = false, bool ambient = false}) async {
     final settings = ref.read(companionEffectiveVoiceProvider);
     if (settings?.on != true) return;
+    if (ambient && generation == _voiceGeneration) _latestAmbientBubble = bubble;
     final ready = await _speaker.ready(settings!);
-    if (!ready || !active || generation != _voiceGeneration) return;
+    if (!ready || !active || generation != _voiceGeneration || (ambient && _latestAmbientBubble != bubble)) return;
     // A screen line never waits behind her reply; it only replaces another screen line.
     if (ambient && _voices.values.any((line) => !line.ambient)) return;
     // Counted in sentences: a long one split into parts is still one.

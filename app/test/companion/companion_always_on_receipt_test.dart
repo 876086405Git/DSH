@@ -18,17 +18,22 @@ import 'package:dsh_app/companion/companion_state.dart';
 import 'package:dsh_app/companion/companion_voice.dart';
 import 'package:dsh_app/companion/companion_voice_source.dart';
 import 'package:dsh_app/pets/overlay_channel.dart';
+import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_settings.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import '../../../tooling/companion/offline_http.dart';
 
 const _line = '这个报错终于少了一行，我陪你松口气。';
 final _at = DateTime.utc(2026, 12, 1, 15, 59, 59).millisecondsSinceEpoch;
@@ -225,5 +230,219 @@ void main() {
         messenger.setMockMethodCallHandler(channel, null);
       }
     }
+  });
+
+  test('an older screen voice preparation cannot replace a newer accepted line', () async {
+    await HttpOverrides.runZoned(() async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      invalidateDeepSeekSpeech();
+      final root = await Directory.systemTemp.createTemp('screen-voice-order-');
+      var now = _at;
+      final memory = CompanionMemoryOwner(
+        CompanionMemoryStore(sqlite3.openInMemory(), nowMilliseconds: () => now),
+        CompanionLocal.at(root, nowMilliseconds: () => now),
+        nowMilliseconds: () => now,
+      );
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final client = DshClient(DshConnection(Uri.parse('http://127.0.0.1:${server.port}')));
+      final probes = <HttpRequest>[];
+      final firstProbe = Completer<HttpRequest>();
+      final secondProbe = Completer<HttpRequest>();
+      final listening = server.listen((request) {
+        probes.add(request);
+        if (probes.length == 1) firstProbe.complete(request);
+        if (probes.length == 2) secondProbe.complete(request);
+      });
+      final answered = <HttpRequest>{};
+      Future<void> answerProbe(HttpRequest request) async {
+        if (!answered.add(request)) return;
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'credential': 'api-key'}));
+        await request.response.close();
+      }
+
+      const earlier = '这一页的报错少了一行。';
+      const later = '新页面已经显示编译成功了。';
+      const key = 'sk-screen-voice-order-fixture';
+      const wait = Duration(seconds: 3);
+      final displayed = <String>[];
+      final nativeCalls = <MethodCall>[];
+      final acceptedVoice = Completer<MethodCall>();
+      final synthesized = <http.Request>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const overlayChannel = MethodChannel('dsh/pet_overlay');
+      const voiceChannel = MethodChannel('dsh/companion_voice');
+      const phoneChannel = MethodChannel('dsh/phone');
+      const screenEvents = MethodChannel('dsh/companion_screen/state');
+      const widgetChannel = MethodChannel('dsh/companion_widget');
+      const remindersChannel = MethodChannel('dsh/companion_reminders');
+      messenger.setMockMethodCallHandler(overlayChannel, (call) async {
+        if (call.method == 'companionLine') {
+          displayed.add((call.arguments! as Map)['text']! as String);
+          return true;
+        }
+        return null;
+      });
+      messenger.setMockMethodCallHandler(voiceChannel, (call) async {
+        nativeCalls.add(call);
+        if ((call.method == 'play' || call.method == 'speak') && !acceptedVoice.isCompleted) {
+          acceptedVoice.complete(call);
+        }
+        // A successful output stays active: no done/error event before the
+        // older ready returns. Windows may use the real file-error fallback.
+        return true;
+      });
+      messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        if (call.method == 'companionScreenState' && (call.arguments as Map?)?['op'] == 'cost') return null;
+        return {'enabled': false, 'resident_active': true};
+      });
+      messenger.setMockMethodCallHandler(screenEvents, (_) async => null);
+      messenger.setMockMethodCallHandler(widgetChannel, (_) async => true);
+      messenger.setMockMethodCallHandler(remindersChannel, (call) async {
+        if (call.method == 'clock') return {'utcMs': now, 'zoneId': 'Asia/Shanghai', 'offsetSeconds': 28800};
+        if (call.method == 'capabilities') return {'executorId': 'voice-order-phone'};
+        return null;
+      });
+      messenger.setMockMethodCallHandler(CompanionResidency.channel, (_) async => {'enabled': false, 'epoch': 0});
+
+      late ProviderContainer container;
+      var resolverCalls = 0;
+      final readyOrder = <int>[];
+      final readySettled = [Completer<void>(), Completer<void>()];
+      Future<DeepSeekSpeech?> resolve() async {
+        final ordinal = ++resolverCalls;
+        try {
+          // Observe the first two real resolver calls, without replacing
+          // Speaker.ready, its HTTP producer, its result or its exceptions.
+          return await container.read(deepSeekSpeechProvider)();
+        } finally {
+          if (ordinal <= 2) {
+            readyOrder.add(ordinal);
+            readySettled[ordinal - 1].complete();
+          }
+        }
+      }
+
+      final voice = CompanionVoice(voiceChannel);
+      final speaker = CompanionSpeaker(voice, () => MockClient((_) async => _reply()), () async => root, resolve);
+      final background = CompanionLightMemoryTransport(apiKey: () => '');
+      final provider = Provider<({CompanionAgent agent, CompanionAlwaysOnOwner owner})>((ref) {
+        final agent = CompanionAgent(
+          ref: ref,
+          memoryTransport: () => background,
+          host: () => null,
+          apiKey: () => key,
+          client: () => MockClient((_) async => _reply()),
+        );
+        final owner = CompanionAlwaysOnOwner(ref, agent, ref.read(companionResidencyProvider.notifier));
+        ref.onDispose(owner.close);
+        ref.onDispose(agent.dispose);
+        return (agent: agent, owner: owner);
+      });
+      container = ProviderContainer(
+        overrides: [
+          activeHostProvider.overrideWith(_Host.new),
+          activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: client, isLocal: true))),
+          companionFloatStoreProvider.overrideWithValue(() async => _Pack(root)),
+          companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+          companionSpeakerProvider.overrideWithValue(speaker),
+          companionEffectiveVoiceProvider.overrideWithValue(
+            const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.deepseek),
+          ),
+          deepSeekSpeechHttpProvider.overrideWithValue(
+            () => MockClient((request) async {
+              synthesized.add(request);
+              return http.Response.bytes(List<int>.filled(4800, 0), 200);
+            }),
+          ),
+          petOverlayProvider.overrideWith(_ShownOverlay.new),
+          companionInitiativeClockProvider.overrideWithValue(
+            () => CompanionInitiativeClock(wallMs: now, monoMs: now - _at, offsetMinutes: 480),
+          ),
+        ],
+      );
+      final keep = container.listen(provider, (_, _) {});
+      final resident = container.read(provider);
+      try {
+        await container.read(settingsProvider.notifier).reloadCredentials();
+        await container.read(settingsProvider.notifier).setApiKey(key);
+        await container.read(companionModeProvider.notifier).choose(CompanionMode.light);
+        resident.owner.synchronize(const CompanionAlwaysOnStatus(enabled: true, running: true, epoch: 1));
+        expect(await resident.owner.submit(''), isFalse);
+        await resident.owner.screen.refresh();
+        expect(resident.owner.active, isTrue);
+
+        // These public calls start after Observer admission. They preserve
+        // actual display/source writes; this case does not simulate sampling.
+        const source = ModelSelection(provider: 'deepseek', model: 'screen-fixture');
+        expect(
+          await resident.agent.presentScreenQuip(text: earlier, emotion: 'neutral', observedAtMs: now, source: source),
+          isTrue,
+        );
+        final a = await firstProbe.future.timeout(wait);
+        now += 1000;
+        expect(
+          await resident.agent.presentScreenQuip(text: later, emotion: 'neutral', observedAtMs: now, source: source),
+          isTrue,
+        );
+        final b = await secondProbe.future.timeout(wait);
+        expect(displayed, [earlier, later]);
+        expect(readyOrder, isEmpty);
+
+        await answerProbe(b);
+        final output = await acceptedVoice.future.timeout(wait);
+        // The handler returns true; one event turn also lets the real ready
+        // and native acknowledgement continuations finish before we inspect.
+        await Future<void>.delayed(Duration.zero);
+        expect(readyOrder, [2]);
+        expect(readySettled.first.isCompleted, isFalse);
+        expect(output.method, anyOf('play', 'speak'));
+        if (output.method == 'speak') expect((output.arguments! as Map)['text'], later);
+        final stopsBeforeA = nativeCalls.where((call) => call.method == 'stop').length;
+
+        await answerProbe(a);
+        await readySettled.first.future.timeout(wait);
+        // The resolver marker precedes Owner._speak's continuation. Let that
+        // continuation run; a late A must not hush B or start another fetch.
+        await Future<void>.delayed(Duration.zero);
+        expect(readyOrder, [2, 1]);
+        expect(nativeCalls.where((call) => call.method == 'stop'), hasLength(stopsBeforeA));
+        expect(synthesized.map((request) => (jsonDecode(request.body) as Map)['text']), [later]);
+        expect(displayed, [earlier, later]);
+      } finally {
+        resident.owner.synchronize(const CompanionAlwaysOnStatus(epoch: 2));
+        for (final request in probes) {
+          await answerProbe(request).catchError((Object _) {});
+        }
+        for (var i = 0; i < 2 && i < resolverCalls; i++) {
+          await readySettled[i].future;
+        }
+        keep.close();
+        container.dispose();
+        speaker.dispose();
+        voice.dispose();
+        memory.dispose();
+        await client.close();
+        await server.close(force: true);
+        await listening.cancel();
+        await Future<void>.delayed(Duration.zero);
+        await root.delete(recursive: true);
+        invalidateDeepSeekSpeech();
+        FlutterSecureStorage.setMockInitialValues({});
+        for (final channel in [
+          overlayChannel,
+          voiceChannel,
+          phoneChannel,
+          screenEvents,
+          widgetChannel,
+          remindersChannel,
+          CompanionResidency.channel,
+        ]) {
+          messenger.setMockMethodCallHandler(channel, null);
+        }
+      }
+    }, createHttpClient: CompanionOfflineHttpOverrides().createHttpClient);
   });
 }
