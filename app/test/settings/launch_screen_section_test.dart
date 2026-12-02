@@ -4,6 +4,7 @@
 //
 //   flutter test --update-goldens test/settings/launch_screen_section_test.dart
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -13,12 +14,14 @@ import 'package:dsh_app/state/app_icon_state.dart';
 import 'package:dsh_app/state/launch_screen_state.dart';
 import 'package:dsh_app/launch/launch_media.dart';
 import 'package:dsh_app/ui/common/app_sheet.dart';
+import 'package:dsh_app/ui/common/brief_notice.dart';
 import 'package:dsh_app/ui/launch/launch_editor_page.dart';
 import 'package:dsh_app/ui/launch/launch_overlay.dart';
 import 'package:dsh_app/ui/settings/appearance/appearance_page.dart';
 import 'package:dsh_app/ui/settings/appearance/launch_screen_section.dart';
 import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,10 +32,12 @@ class _Import extends LaunchImport {
 
   (CustomLaunch?, LaunchImportProblem?) next;
   int picks = 0;
+  Completer<void>? pending;
 
   @override
   Future<(CustomLaunch?, LaunchImportProblem?)> pick({CustomLaunch? previous}) async {
     picks++;
+    if (pending case final gate?) await gate.future;
     return next;
   }
 }
@@ -283,6 +288,75 @@ void main() {
       final reset = (await CustomLaunch.load())!;
       expect((reset.zoom, reset.alignX, reset.alignY), (1.0, 0.0, 0.0));
     });
+
+    for (final replace in [true, false]) {
+      testWidgets('crop completion after ${replace ? 'media replacement' : 'a same-media appearance change'}', (
+        tester,
+      ) async {
+        final path = (await tester.runAsync(() => _photo(dir)))!;
+        final original = CustomLaunch(kind: LaunchMediaKind.image, path: path, width: 540, height: 960);
+        await pump(tester, stored: original);
+
+        final replacement = CustomLaunch(
+          kind: LaunchMediaKind.image,
+          path: File(path).copySync('${dir.path}/replacement.png').path,
+          width: 540,
+          height: 960,
+        );
+        if (replace) {
+          import.next = (replacement, null);
+          import.pending = Completer<void>();
+          final choose = find.text('更换图片或视频');
+          await tester.ensureVisible(choose);
+          await tester.tap(choose);
+          await tester.pump();
+          expect(import.picks, 1);
+        }
+
+        final frame = find.byKey(const ValueKey('launch-frame'));
+        await tester.ensureVisible(frame);
+        await tester.tap(frame);
+        final view = find.byKey(const ValueKey('launch-editor-view'));
+        for (var i = 0; i < 12 && view.evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        expect(view, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 500));
+        final scope = ProviderScope.containerOf(tester.element(view), listen: false);
+        if (replace) {
+          import.pending!.complete();
+          await tester.pump();
+          // The file can disappear before its delete Future completes and clears the picker.
+          final picker = find.byType(LaunchScreenPicker, skipOffstage: false);
+          for (var i = 0; i < 12 && tester.widget<LaunchScreenPicker>(picker).busy; i++) {
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+            await tester.pump();
+          }
+          expect(tester.widget<LaunchScreenPicker>(picker).busy, isFalse);
+          expect(File(path).existsSync(), isFalse);
+          expect(scope.read(customLaunchProvider).value?.path, replacement.path);
+        } else {
+          await scope.read(customLaunchProvider.notifier).setBackdrop(LaunchBackdrop.black);
+        }
+
+        await tester.drag(view, const Offset(-40, 0));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byKey(const ValueKey('launch-editor-done')));
+        await tester.pumpAndSettle();
+        expect(find.byType(LaunchEditorPage), findsNothing);
+        final stored = (await CustomLaunch.load())!;
+        if (replace) {
+          expect(stored, replacement);
+          await tester.pump(kBriefNoticeMaxDuration);
+          await tester.pumpAndSettle();
+        } else {
+          expect(stored.path, original.path);
+          expect(stored.backdrop, LaunchBackdrop.black);
+          expect(stored.alignX, greaterThan(0.3));
+        }
+      });
+    }
 
     testWidgets('CustomLaunchView applies zoom and alignment in fill mode', (tester) async {
       usePhoneSurface(tester);
