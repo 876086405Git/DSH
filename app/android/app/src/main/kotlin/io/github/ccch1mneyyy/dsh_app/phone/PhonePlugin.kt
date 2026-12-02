@@ -36,6 +36,8 @@ import java.util.concurrent.Executors
  */
 class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler, EventChannel.StreamHandler, PluginRegistry.NewIntentListener {
     private lateinit var methods: MethodChannel
+    private lateinit var operatorChannel: MethodChannel
+    private lateinit var operatorClient: PhoneOperatorBridge.Client
     private lateinit var events: EventChannel
     private lateinit var previewEvents: EventChannel
     private val previewOwner = Any()
@@ -84,6 +86,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
         companion = CompanionPhoneBridge(control, main, io, controlIo) { attached }
         control.background.restoreKeptChannel()
         methods = MethodChannel(binding.binaryMessenger, "dsh/phone").also { it.setMethodCallHandler(this) }
+        attachOperator(binding)
         companionScreen = CompanionScreenBridge(appContext, control, binding.binaryMessenger)
         traceChannel = PhoneTraceChannel(binding.binaryMessenger, main, control.traceIo, control::traceRecords, control.traceSelfCheck::read)
         events = EventChannel(binding.binaryMessenger, "dsh/phone/events").also { it.setStreamHandler(this) }
@@ -114,6 +117,8 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         control.stopSelfChecks(promptOwner)
         attached = false
+        control.operatorBridge.detach(operatorClient)
+        operatorChannel.setMethodCallHandler(null)
         companion.detach()
         companionScreen.close()
         traceChannel.close()
@@ -196,6 +201,59 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun attachOperator(binding: FlutterPlugin.FlutterPluginBinding) {
+        val channel = MethodChannel(binding.binaryMessenger, "dsh/phone/operator")
+        val bridge = control.operatorBridge
+        val client = object : PhoneOperatorBridge.Client {
+            override fun start(arguments: Map<String, Any?>, complete: (Any?) -> Unit) {
+                main.post {
+                    val id = arguments.getValue("invocation") as String
+                    if (!attached || operatorClient !== this || !bridge.canDeliverStart(this, id)) {
+                        complete(null)
+                        return@post
+                    }
+                    try {
+                        channel.invokeMethod("operatorStart", arguments, object : MethodChannel.Result {
+                            override fun success(value: Any?) = complete(value)
+                            override fun notImplemented() = complete(null)
+                            override fun error(code: String, message: String?, details: Any?) = complete(null)
+                        })
+                    } catch (_: RuntimeException) { complete(null) }
+                }
+            }
+            override fun cancel(invocation: String) {
+                main.post { channel.invokeMethod("operatorCancel", mapOf("invocation" to invocation)) }
+            }
+        }
+        operatorClient = client
+        operatorChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            // Register once after Dart has installed its handler. A cold engine must not read a screen.
+            if (call.method == "operatorReady") {
+                val ready = attached && operatorClient === client && call.argument<Boolean>("ready") != false
+                if (ready) bridge.attach(client) else bridge.detach(client)
+                result.success(ready)
+                return@setMethodCallHandler
+            }
+            if (call.method != "operatorStep" && call.method != "operatorAbort") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val id = call.argument<String>("invocation")
+            if (call.method == "operatorAbort") {
+                result.success(id != null && bridge.abort(client, id))
+                return@setMethodCallHandler
+            }
+            val name = call.argument<String>("name")
+            val args = call.argument<Map<String, Any?>>("arguments")
+            if (id == null || name == null || args == null) { result.error("invalid_step", null, null); return@setMethodCallHandler }
+            bridge.step(client, id, name, args) { value ->
+                val output = PhoneOperatorBridge.output(value, name)
+                main.post { result.success(output) }
+            }
         }
     }
 

@@ -41,6 +41,131 @@ class _Run {
 }
 
 void main() {
+  test('a fresh request-time observation updates the consecutive revisit count', () async {
+    for (final newPage in [true, false]) {
+      final a = PhoneOperatorScreen('屏幕 s1 · A\n[1] A');
+      final b = PhoneOperatorScreen('屏幕 s3 · B\n[1] B');
+      var captures = 0, requests = 0, reads = 0;
+      final result = await runPhoneOperator(
+        goal: '确认页面 B',
+        initialScreen: a,
+        maxSteps: 4,
+        timeBudget: const Duration(seconds: 5),
+        cancellation: PhoneOperatorCancellation(),
+        observeForRequest: (_, _) async {
+          if (++captures == 1) return null;
+          return PhoneOperatorStepResult(
+            PhoneOperatorOutcome.done,
+            newPage ? b : PhoneOperatorScreen('屏幕 s3 · A\n[1] A'),
+          );
+        },
+        request: (_, _, _) async* {
+          if (++requests == 1) {
+            yield '{"do":"read"}\n';
+          } else {
+            yield '{"do":"read"}\n{"done":true,"evidence":["[1] B"]}\n';
+          }
+        },
+        execute: (_, current, _) async {
+          reads++;
+          return PhoneOperatorStepResult(
+            PhoneOperatorOutcome.done,
+            PhoneOperatorScreen(current.text.replaceFirst(RegExp(r'屏幕 s\d+'), '屏幕 s${reads + 3}')),
+          );
+        },
+      );
+      expect(captures, 2);
+      expect(requests, newPage ? 2 : 1);
+      expect(reads, newPage ? 2 : 1);
+      expect(result.completed, newPage);
+      if (!newPage) expect(result.reason, contains('连续两屏重复'));
+    }
+  });
+
+  test('a full earlier history leaves all 32 steps of a new invocation available', () async {
+    final calls = <Map>[];
+    var reads = 0;
+    final result = await runPhoneOperator(
+      goal: '继续检查',
+      hint: '继续',
+      initialScreen: _screen(1, '本次初屏'),
+      previousCompletedSteps: List.filled(32, 'tap'),
+      maxSteps: 32,
+      cancellation: PhoneOperatorCancellation(),
+      timeBudget: const Duration(seconds: 5),
+      request: (_, input, _) {
+        calls.add(jsonDecode(input) as Map);
+        return Stream.value('{"do":"read"}\n' * (calls.length == 1 ? 30 : 3));
+      },
+      execute: (_, _, _) async =>
+          PhoneOperatorStepResult(PhoneOperatorOutcome.done, _screen(reads + 2, '当前页面 ${++reads}')),
+    );
+    expect(reads, 32);
+    expect(result.reason, contains('步数预算'));
+    expect(result.confirmedActions, List.filled(32, 'read'));
+    expect(calls.map((c) => (c['steps'] as List).length), [0, 30]);
+    expect(calls.every((c) => (c['previous_completed_steps'] as List).length == 32), true);
+  });
+
+  test('a skipped optional control does not reset a repeated failed attempt', () async {
+    final run = _Run();
+    var observed = _screen(1, '首页');
+    const failed = '{"do":"tap","on":{"text":"目标"},"expect":{"changed":true}}\n';
+    final result = await run.run(
+      (round) => Stream.value('${round == 1 ? '' : '{"do":"tap","on":{"text":"无弹窗"},"optional":true}\n'}$failed'),
+      (step, n) {
+        if (step.json['optional'] == true) return PhoneOperatorStepResult(PhoneOperatorOutcome.skipped, observed);
+        observed = _screen(n + 1, '首页');
+        return PhoneOperatorStepResult(PhoneOperatorOutcome.expectFailed, observed);
+      },
+    );
+    expect(run.requests, hasLength(2));
+    expect(run.actions, hasLength(3));
+    expect(result.reason, contains('expectFailed'));
+  });
+
+  test('skipped controls neither consume nor reset the repeated-screen guard', () async {
+    final run = _Run();
+    var observed = _screen(1, '首页');
+    final result = await run.run(
+      (_) => Stream.value(
+        '{"do":"read"}\n'
+        '{"do":"tap","on":{"text":"无弹窗"},"optional":true}\n'
+        '{"do":"read"}\n'
+        '{"do":"key","key":"home"}\n',
+      ),
+      (step, n) {
+        if (step.json['optional'] == true) return PhoneOperatorStepResult(PhoneOperatorOutcome.skipped, observed);
+        observed = _screen(n + 1, '首页');
+        return PhoneOperatorStepResult(PhoneOperatorOutcome.done, observed);
+      },
+    );
+    expect(result.reason, contains('连续两屏重复'));
+    expect(run.actions.map((step) => step.action), ['read', 'tap', 'read']);
+    expect(run.requests, hasLength(1));
+  });
+
+  test('each round validates selectors against its actual main or background screen', () async {
+    for (final screenId in ['b1', 's1']) {
+      final dispatched = <PhoneOperatorStep>[];
+      final initial = PhoneOperatorScreen('屏幕 b1 · App\n  [1] 首页');
+      final result = await runPhoneOperator(
+        goal: '检查后台屏幕',
+        initialScreen: initial,
+        request: (_, _, _) => Stream.value('{"do":"tap","on":{"screen":"$screenId","id":1}}\n'),
+        execute: (step, _, _) async {
+          dispatched.add(step);
+          return PhoneOperatorStepResult(PhoneOperatorOutcome.unknown, initial);
+        },
+        cancellation: PhoneOperatorCancellation(),
+        maxSteps: 5,
+        timeBudget: const Duration(seconds: 2),
+      );
+      expect(result.completed, isFalse);
+      expect(dispatched.length, screenId == 'b1' ? 1 : 0);
+    }
+  });
+
   test('stream cleanup failure cannot replace the chosen handoff context', () async {
     final run = _Run();
     final chunks = StreamController<String>(

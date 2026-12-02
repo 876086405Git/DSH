@@ -95,27 +95,32 @@ test('does not silently reinterpret an off request as adaptive thinking', option
   assert(!Object.hasOwn(outgoing, 'output_config'));
 });
 
+async function adapterFor(models) {
+  const { Config, apply } = await import(pathToFileURL(resolve(prefix,
+    'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')));
+  let adapter;
+  apply({
+    fiber: { entry: { options: { id: 'llm-pi-ai' } } }, inject() {}, on() {},
+    get: name => name === 'credentials' ? {
+      resolve: async () => ({ value: 'synthetic-not-a-real-key' }), readRecord: async () => undefined,
+    } : undefined,
+    waterfall: (_name, _request, headers) => headers,
+    llm: {
+      registerAdapter(_routes, value) { adapter = value; return { replace() {} }; },
+      registerConfigurableProviders: () => ({ replace() {} }), registerModelDiscovery() {},
+    },
+    logger: { warn() {}, error() {} },
+  }, Config({ providers: { 'custom-synthetic': {
+    apiKeyEnv: 'SYNTHETIC_TEST_API_KEY', api: 'anthropic-messages', baseURL: 'https://api.anthropic.com',
+    models,
+  } } }));
+  assert(adapter);
+  return adapter;
+}
+
 for (const effort of ['low', 'medium', 'high']) {
   test(`native form effort shape reaches adaptive ${effort} through the public adapter`, options, async () => {
-    const { Config, apply } = await import(pathToFileURL(resolve(prefix,
-      'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')));
-    let adapter;
-    apply({
-      fiber: { entry: { options: { id: 'llm-pi-ai' } } }, inject() {}, on() {},
-      get: name => name === 'credentials' ? {
-        resolve: async () => ({ value: 'synthetic-not-a-real-key' }), readRecord: async () => undefined,
-      } : undefined,
-      waterfall: (_name, _request, headers) => headers,
-      llm: {
-        registerAdapter(_routes, value) { adapter = value; return { replace() {} }; },
-        registerConfigurableProviders: () => ({ replace() {} }), registerModelDiscovery() {},
-      },
-      logger: { warn() {}, error() {} },
-    }, Config({ providers: { 'custom-synthetic': {
-      apiKeyEnv: 'SYNTHETIC_TEST_API_KEY', api: 'anthropic-messages', baseURL: 'https://api.anthropic.com',
-      models: [{ id: 'claude-opus-5-5', reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }],
-    } } }));
-    assert(adapter);
+    const adapter = await adapterFor([{ id: 'claude-opus-5-5', reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }]);
     const captures = [], original = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
       const request = new Request(input, init);
@@ -139,3 +144,25 @@ for (const effort of ['low', 'medium', 'high']) {
     } finally { globalThis.fetch = original; }
   });
 }
+
+test('catalog carries the minimum Messages encoding only when thinking is required', options, async () => {
+  const adapter = await adapterFor([
+    { id: 'claude-opus-5-5', maxTokens: 4096, reasoningEfforts: { low: 'low', high: 'high' } },
+    { id: 'synthetic-budget', maxTokens: 1824, reasoningEfforts: { minimal: 'minimal' } },
+    { id: 'offers-off', reasoningEfforts: { off: null, low: 'low' } },
+    { id: 'undeclared' },
+  ]);
+  const provider = 'custom-synthetic';
+  const { buildModelCatalog } = await import(pathToFileURL(resolve(prefix,
+    'node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/catalog.js')));
+  const catalog = await buildModelCatalog({ llm: {
+    listProviders: () => [{ id: provider, name: provider }],
+    listModels: id => adapter.listModels(id),
+    resolveModelInfo: (route, id) => adapter.resolveModel(route, id),
+  } }, { provider, model: 'claude-opus-5-5' });
+  const [adaptive, budget, optional, missing] = catalog.groups[0].models;
+  assert.deepEqual(adaptive.reasoning.minimum, { effort: 'low', maxTokens: 4096, adaptive: true });
+  assert.deepEqual(budget.reasoning.minimum, { effort: 'minimal', maxTokens: 1824, adaptive: false });
+  assert.equal(optional.reasoning.minimum, undefined);
+  assert.equal(missing.reasoning, undefined);
+});

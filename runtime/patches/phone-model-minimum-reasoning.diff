@@ -1,0 +1,220 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
+@@ -1,3 +1,4 @@
++import { mapThinkingLevelToEffort, usesAdaptiveThinking } from "./anthropic-messages.lazy.js";
+ import Anthropic, {} from "@anthropic-ai/sdk";
+ import { ANTHROPIC_FEDERATION_RULE_ID_ENV, ANTHROPIC_IDENTITY_TOKEN_FILE_ENV, ANTHROPIC_ORGANIZATION_ID_ENV, ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, ANTHROPIC_WORKSPACE_ID_ENV, } from "../env-api-keys.js";
+ import { calculateCost } from "../models.js";
+@@ -138,24 +139,6 @@
+ function shouldUseServerSideFallbackBeta(model) {
+     return (model.compat?.allowedFallbackModels?.length ?? 0) > 0;
+ }
+-function usesAdaptiveThinking(model) {
+-    if (model.compat?.forceAdaptiveThinking !== undefined) {
+-        return model.compat.forceAdaptiveThinking === true;
+-    }
+-    // Hand-declared routes lack the built-in catalog's compatibility metadata.
+-    // Infer only the exact model on Anthropic's official endpoint, not gateways.
+-    if (model.id !== "claude-opus-5-5")
+-        return false;
+-    try {
+-        const url = new URL(model.baseUrl);
+-        return url.protocol === "https:" && url.hostname === "api.anthropic.com" &&
+-            url.port === "" && url.pathname === "/" && url.username === "" &&
+-            url.password === "" && url.search === "" && url.hash === "";
+-    }
+-    catch {
+-        return false;
+-    }
+-}
+ function getAnthropicCompat(model) {
+     const isOpenRouter = model.provider === "openrouter" || model.baseUrl.includes("openrouter.ai");
+     return {
+@@ -726,27 +709,6 @@
+     })();
+     return stream;
+ };
+-/**
+- * Map ThinkingLevel to Anthropic effort levels for adaptive thinking.
+- * Note: effort "max" is available on all adaptive-thinking Claude models, while native
+- * "xhigh" is only available on Opus 4.7/4.8, Sonnet 5, and Fable 5.
+- */
+-function mapThinkingLevelToEffort(model, level) {
+-    const mapped = level ? model.thinkingLevelMap?.[level] : undefined;
+-    if (typeof mapped === "string")
+-        return mapped;
+-    switch (level) {
+-        case "minimal":
+-        case "low":
+-            return "low";
+-        case "medium":
+-            return "medium";
+-        case "high":
+-            return "high";
+-        default:
+-            return "high";
+-    }
+-}
+ export const streamSimple = (model, context, options) => {
+     if (!getAnthropicFederation(model, options?.apiKey, options?.headers, options?.env)) {
+         assertRequestAuth(model.provider, options?.apiKey, options?.headers);
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.js
+@@ -1,2 +1,41 @@
+ import { lazyApi } from "./lazy.js";
++export function usesAdaptiveThinking(model) {
++    if (model.compat?.forceAdaptiveThinking !== undefined) {
++        return model.compat.forceAdaptiveThinking === true;
++    }
++    // Hand-declared routes lack the built-in catalog's compatibility metadata.
++    // Infer only the exact model on Anthropic's official endpoint, not gateways.
++    if (model.id !== "claude-opus-5-5")
++        return false;
++    try {
++        const url = new URL(model.baseUrl);
++        return url.protocol === "https:" && url.hostname === "api.anthropic.com" &&
++            url.port === "" && url.pathname === "/" && url.username === "" &&
++            url.password === "" && url.search === "" && url.hash === "";
++    }
++    catch {
++        return false;
++    }
++}
++/**
++ * Map ThinkingLevel to Anthropic effort levels for adaptive thinking.
++ * Note: effort "max" is available on all adaptive-thinking Claude models, while native
++ * "xhigh" is only available on Opus 4.7/4.8, Sonnet 5, and Fable 5.
++ */
++export function mapThinkingLevelToEffort(model, level) {
++    const mapped = level ? model.thinkingLevelMap?.[level] : undefined;
++    if (typeof mapped === "string")
++        return mapped;
++    switch (level) {
++        case "minimal":
++        case "low":
++            return "low";
++        case "medium":
++            return "medium";
++        case "high":
++            return "high";
++        default:
++            return "high";
++    }
++}
+ export const anthropicMessagesApi = () => lazyApi(() => import("./anthropic-messages.js"));
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.d.ts
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.d.ts
+@@ -1,2 +1,4 @@
+ import type { ProviderStreams } from "../types.ts";
++export declare function usesAdaptiveThinking(model: { id: string; baseUrl: string; compat?: { forceAdaptiveThinking?: boolean } }): boolean;
++export declare function mapThinkingLevelToEffort(model: { thinkingLevelMap?: Partial<Record<string, string | null>> }, level: string): string;
+ export declare const anthropicMessagesApi: () => ProviderStreams;
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -8,7 +8,7 @@
+ import { credentialKey, credentialKeyId, credentialKeyScope, credentialRef, isCredentialKeySegment, isCredentialRefName } from "@deepseek-ai/dsh-credentials";
+ import { createModels } from "@earendil-works/pi-ai/models";
+ import { builtinProviders, getAllBuiltinModels, getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+-import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
++import { anthropicMessagesApi, mapThinkingLevelToEffort, usesAdaptiveThinking } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
+ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
+ import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
+@@ -1875,8 +1875,17 @@
+ */
+ function reasoningInfo(model, defaultLevel) {
+ 	if (!model.reasoning) return {};
++	const levels = getSupportedThinkingLevels(model);
++	const lowest = levels[0];
++	const adaptive = lowest !== void 0 && lowest !== "off" && model.api === "anthropic-messages" ? usesAdaptiveThinking(model) : void 0;
++	const minimum = lowest === void 0 || lowest === "off" ? void 0 : {
++		effort: adaptive ? mapThinkingLevelToEffort(model, lowest) : model.thinkingLevelMap?.[lowest] ?? lowest,
++		maxTokens: model.maxTokens,
++		...adaptive === void 0 ? {} : { adaptive }
++	};
+ 	return { reasoning: {
+-		efforts: getSupportedThinkingLevels(model).map((level) => ({
++		...minimum === void 0 ? {} : { minimum },
++		efforts: levels.map((level) => ({
+ 			id: ReasoningEffortId(level),
+ 			name: `${level.charAt(0).toUpperCase()}${level.slice(1)}`
+ 		})),
+--- a/node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts
++++ b/node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts
+@@ -400,6 +400,7 @@
+      * Adapter-configured default materialized into requests when callers omit
+      * an effort. Absence preserves the provider's own default.
+      */
++    readonly minimum?: { readonly effort: string; readonly maxTokens: number; readonly adaptive?: boolean };
+     defaultEffort?: ReasoningEffortId;
+ }
+ /**
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
+@@ -486,6 +486,7 @@
+ 						name: effort.name,
+ 						...effort.description === void 0 ? {} : { description: effort.description }
+ 					})),
++					...resolved.reasoning.minimum === void 0 ? {} : { minimum: resolved.reasoning.minimum },
+ 					...resolved.reasoning.defaultEffort === void 0 ? {} : { defaultEffort: resolved.reasoning.defaultEffort }
+ 				};
+ 				return {
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/catalog.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/catalog.js
+@@ -22,6 +22,7 @@
+                             name: effort.name,
+                             ...(effort.description === undefined ? {} : { description: effort.description }),
+                         })),
++                        ...(resolved.reasoning.minimum === undefined ? {} : { minimum: resolved.reasoning.minimum }),
+                         ...(resolved.reasoning.defaultEffort === undefined
+                             ? {}
+                             : { defaultEffort: resolved.reasoning.defaultEffort }),
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/types.d.ts
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/types.d.ts
+@@ -91,6 +91,7 @@
+ /** Selectable reasoning metadata for one exact model route. */
+ export interface ModelReasoning {
+     readonly efforts: readonly ModelReasoningEffort[];
++    readonly minimum?: { readonly effort: string; readonly maxTokens: number; readonly adaptive?: boolean };
+     readonly defaultEffort?: string;
+ }
+ /** One model displayed inside its provider group. */
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
+@@ -898,6 +898,7 @@
+   'name': z.string().readonly(),
+   'description': z.string().readonly().optional(),
+ })).readonly(),
++  'minimum': z.object({ 'effort': z.string(), 'maxTokens': z.number(), 'adaptive': z.boolean().optional() }).readonly().optional(),
+   'defaultEffort': z.string().readonly().optional(),
+ }).readonly().optional(),
+   'badge': z.object({
+@@ -3391,7 +3392,7 @@
+           },
+           {
+             "name": "ModelReasoning",
+-            "declaration": "export interface ModelReasoning {\n    readonly efforts: readonly ModelReasoningEffort[];\n    readonly defaultEffort?: string;\n}"
++            "declaration": "export interface ModelReasoning {\n    readonly efforts: readonly ModelReasoningEffort[];\n    readonly minimum?: { readonly effort: string; readonly maxTokens: number; readonly adaptive?: boolean };\n    readonly defaultEffort?: string;\n}"
+           },
+           {
+             "name": "ModelReasoningEffort",
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
+@@ -898,6 +898,7 @@
+   'name': z.string().readonly(),
+   'description': z.string().readonly().optional(),
+ })).readonly(),
++  'minimum': z.object({ 'effort': z.string(), 'maxTokens': z.number(), 'adaptive': z.boolean().optional() }).readonly().optional(),
+   'defaultEffort': z.string().readonly().optional(),
+ }).readonly().optional(),
+   'badge': z.object({
+--- a/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js
++++ b/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js
+@@ -21170,6 +21170,7 @@
+ 							"name": zod.z.string().readonly(),
+ 							"description": zod.z.string().readonly().optional()
+ 						})).readonly(),
++						"minimum": zod.z.object({ effort: zod.z.string(), maxTokens: zod.z.number(), adaptive: zod.z.boolean().optional() }).readonly().optional(),
+ 						"defaultEffort": zod.z.string().readonly().optional()
+ 					}).readonly().optional(),
+ 					"badge": zod.z.object({

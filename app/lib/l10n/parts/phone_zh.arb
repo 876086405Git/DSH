@@ -745,6 +745,8 @@
   "phoneCleanupRetry": "重试清理",
   "phoneCleanupRetryFailed": "仍未能确认上一后台屏已清理，屏幕占用继续保留。",
   "phoneSelfCheckTitle": "检查手机操控",
+  "phoneOperatorModelTitle": "操控用的模型",
+  "phoneOperatorModelHint": "手机上的每一步由它来定，思考开到最低。选一个快的模型，操作会更快。",
   "phoneSelfCheckTechnicalDetails": "技术详情",
   "phoneLocalOcrSummary": "本机识别；结果可发给模型，SDK 会收集使用统计。",
   "phoneLocalOcrPrivacyDetails": "隐私详情",

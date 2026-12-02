@@ -6,8 +6,8 @@ const phoneOperatorRules =
     '直接简短输出，每行一个 JSON 对象，不用 Markdown、解释或思考过程。'
     '每行一个计划步骤 {"do":"read"}，可连续多步。do 支持 open(app/url)、tap(on,long)、'
     'type(text,on,submit)、scroll(dir,on)、key(key)、wait(until)、collect(on,max_pages)、read。'
-    '选择器可用 {"screen":"s7","id":12} 或 text/desc/view_id/role，可加 in/index。'
-    '条件用 exists/gone/app/changed/text_equals/any/all；可带 expect/optional/timeout_ms。'
+    '选择器可用 {"screen":"s7","id":12} 或 text/role，可加 index；屏幕省略元素时用当前编号。'
+    '条件用 exists/gone/changed/text_equals/any/all；可带 expect/optional/timeout_ms。'
     '编号只用于刚看到的屏幕；后续步骤用明确的字面选择器。不确定就等新屏，不猜。'
     '发送、提交、支付等动作结果不明时不要重试。'
     '完成时单独一行 {"done":true,"evidence":["当前屏幕能证明目标达成的完整元素行原文"]}。'
@@ -22,12 +22,27 @@ class PhoneOperatorScreen {
   // ScreenFormat/BackgroundTree number visible elements; lists and OCR use their own prefixes.
   static final _element = RegExp(r'^\s*(?:(?:列表\s+|(?:\+ *)?(?:⚠ *)?)\[\d+\]\s+\S|V\d+\s+")');
   static final _captureId = RegExp(r'^(屏幕\s+[sb])\d+\b');
-  static final _newElement = RegExp(r'(^|\s)\+ *(?=(?:⚠ *)?\[\d+\])', multiLine: true);
+  static final _newElement = RegExp(r'^([ \t]*)\+ *(?=(?:⚠ *)?\[\d+\])');
+  // An automatic capture can supply the same UI at a different wall-clock time.
+  // l10n:keep native MainScreenDriver capture metadata
+  static final _shotTime = RegExp(r'^截图时间：[^\n]+（系统截图时间戳，设备时钟）。$');
+  static final _newJoinedElement = RegExp(r' {3}\+(?=⚠?\[\d+\])');
 
   /// Capture ids and the transient "+" mark change even on a revisit.
   late final String identity = text
       .replaceFirstMapped(_captureId, (m) => m[1]!)
-      .replaceAllMapped(_newElement, (m) => m[1]!);
+      .split('\n')
+      .where((line) => !_shotTime.hasMatch(line))
+      .map((line) {
+        if (!_element.hasMatch(line)) return line;
+        final row = line.replaceFirstMapped(_newElement, (m) => m[1]!);
+        // Only ScreenFormat joins controls. Its labels collapse whitespace;
+        // BackgroundTree and OCR labels can contain literal runs of spaces.
+        return text.startsWith('屏幕 s') && !line.trimLeft().startsWith('V')
+            ? row.replaceAll(_newJoinedElement, '   ')
+            : row;
+      })
+      .join('\n');
 
   /// Return the source rows, retaining their actual indentation.
   List<String>? verifyEvidence(List<String> quotes) {
@@ -46,10 +61,19 @@ class PhoneOperatorScreen {
 }
 
 class PhoneOperatorContext {
-  PhoneOperatorContext(this.goal, this.hint, PhoneOperatorScreen initial) : _screens = [initial];
+  PhoneOperatorContext(
+    this.goal,
+    this.hint,
+    PhoneOperatorScreen initial, {
+    this.previousCompletedSteps = const [],
+    this.previousStepsTruncated = false,
+  }) : _screens = [initial];
 
   final String goal;
   final String? hint;
+  final List<String> previousCompletedSteps;
+  final bool previousStepsTruncated;
+  final List<String> confirmedActions = [];
   final List<String> steps = [];
   final List<String> collected = [];
   final List<String> _pendingData = [];
@@ -57,23 +81,37 @@ class PhoneOperatorContext {
 
   PhoneOperatorScreen get current => _screens.last;
 
-  void record(String summary, PhoneOperatorScreen screen, {String? data}) {
-    if (data != null && data.isNotEmpty) {
+  void replaceCurrent(PhoneOperatorScreen screen) => _screens.last = screen;
+
+  void withholdCollections() {
+    collected.clear();
+    _pendingData.clear();
+  }
+
+  void record(String summary, PhoneOperatorScreen screen, {String? data, bool withholdCollected = false}) {
+    if (withholdCollected) {
+      // Earlier collections carry no per-item source to recheck for this invocation.
+      withholdCollections();
+    } else if (data != null && data.isNotEmpty) {
       collected.add(data);
       _pendingData.add(data);
     }
     steps.add(summary.replaceAll(RegExp(r'[\r\n]+'), ' '));
+    if (identical(screen, current)) return;
     if (_screens.length == 2) _screens.removeAt(0);
     _screens.add(screen);
   }
 
   /// Send every collection from the preceding round once, outside the screen history.
-  String takeModelInput() {
+  String takeModelInput({String? openingApp}) {
     final data = List<String>.of(_pendingData);
     _pendingData.clear();
     return jsonEncode({
       'goal': goal,
       if (hint != null && hint!.isNotEmpty) 'hint': hint,
+      if (openingApp != null) 'opening_app': {'package': openingApp, 'screens_before_open': true},
+      if (previousCompletedSteps.isNotEmpty) 'previous_completed_steps': previousCompletedSteps,
+      if (previousStepsTruncated) 'previous_steps_truncated': true,
       'steps': steps,
       'screens': [for (final screen in _screens) screen.text],
       if (data.isNotEmpty) 'collected_data': data,

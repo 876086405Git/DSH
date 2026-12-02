@@ -41,6 +41,7 @@ import 'dnd_mode_page.dart';
 import 'ios_pet_pip_section.dart';
 import 'ios_phone_link_section.dart';
 import 'phone_disclosure_sheet.dart';
+import 'phone_operator_model_picker.dart';
 import 'phone_background_guide.dart';
 import 'phone_unlock_page.dart';
 import 'phone_self_check_panel.dart';
@@ -543,6 +544,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
               ],
               ListPageCard(
                 children: [
+                  if (ref.watch(operatingSystemProvider) == 'android') const PhoneOperatorModelPicker(),
                   ListPageRow(
                     key: const ValueKey('phone-self-check-entry'),
                     icon: AppIcons.readScreen,

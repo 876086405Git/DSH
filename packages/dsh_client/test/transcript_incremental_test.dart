@@ -25,6 +25,8 @@ Object? norm(dynamic v) {
       }
     }
   }
+  // Records covered by the frozen full-build oracle predate the host phone-run field.
+  if (v is oracle.ToolChatItem) out['phoneRunId'] = null;
   return out;
 }
 

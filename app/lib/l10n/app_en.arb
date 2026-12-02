@@ -4459,6 +4459,8 @@
   "phoneCleanupRetry": "Retry cleanup",
   "phoneCleanupRetryFailed": "The previous background screen is still unconfirmed. Its screen access remains reserved.",
   "phoneSelfCheckTitle": "Check phone control",
+  "phoneOperatorModelTitle": "Model for phone steps",
+  "phoneOperatorModelHint": "This model decides each step on the phone, with thinking at its lowest. A fast model makes phone tasks faster.",
   "phoneSelfCheckTechnicalDetails": "Technical details",
   "phoneLocalOcrSummary": "On-device recognition; results may go to your model. The SDK collects usage statistics.",
   "phoneLocalOcrPrivacyDetails": "Privacy details",

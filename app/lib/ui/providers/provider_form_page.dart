@@ -350,7 +350,7 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> with FieldP
             baseUrl: draft.baseUrl,
             models: draft.models,
             headers: draft.headers ?? _editing?.headers ?? const {},
-            apiKeyEnv: deriveProviderKeyRef(id),
+            apiKeyEnv: _editing?.keyRef ?? deriveProviderKeyRef(id),
           );
         }
       });

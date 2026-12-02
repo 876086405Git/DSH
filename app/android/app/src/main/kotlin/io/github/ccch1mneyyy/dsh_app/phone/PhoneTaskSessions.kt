@@ -3,6 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.phone
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillOutcomes
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTrace
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Per-launch session admission. The registry lock protects attribution, pending calls and screen/App
@@ -82,6 +83,8 @@ class PhoneTaskSessions(
         internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long,
         internal val caller: PhoneCaller? = null) {
         @Volatile internal var expired = false
+        // Set only by the operator before dispatch. Publish the original receipt before cleanup observers run.
+        internal var operatorReceipt: AtomicReference<ToolOutput>? = null
         internal var runner: Thread? = null // Protected by this Admission, including interrupt and detach.
     }
 
@@ -403,7 +406,7 @@ class PhoneTaskSessions(
                 executionWorker = lane
                 lane
             }
-            return task.core.call(call, selected, { remainingMs(admission) })
+            return task.core.call(call, selected, { remainingMs(admission) }).also { admission.operatorReceipt?.set(it) }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return stopped()

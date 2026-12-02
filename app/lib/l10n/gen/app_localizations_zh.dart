@@ -14424,6 +14424,12 @@ class L10nZh extends L10n {
   String get phoneSelfCheckTitle => '检查手机操控';
 
   @override
+  String get phoneOperatorModelTitle => '操控用的模型';
+
+  @override
+  String get phoneOperatorModelHint => '手机上的每一步由它来定，思考开到最低。选一个快的模型，操作会更快。';
+
+  @override
   String get phoneSelfCheckTechnicalDetails => '技术详情';
 
   @override

@@ -1,0 +1,240 @@
+part of 'phone_operator_legacy.dart';
+
+const _runOutcomes = {
+  'done': PhoneOperatorOutcome.done,
+  'expect_failed': PhoneOperatorOutcome.expectFailed,
+  'not_found': PhoneOperatorOutcome.notFound,
+  'ambiguous': PhoneOperatorOutcome.ambiguous,
+  'denied': PhoneOperatorOutcome.denied,
+  'sensitive': PhoneOperatorOutcome.sensitive,
+  'stopped': PhoneOperatorOutcome.stopped,
+  'timeout': PhoneOperatorOutcome.timeout,
+};
+
+bool _otherRunPlane(Object? value, String prefix) => switch (value) {
+  Map() =>
+    value['screen'] is String && !(value['screen'] as String).startsWith(prefix) ||
+        value.values.any((child) => _otherRunPlane(child, prefix)),
+  List() => value.any((child) => _otherRunPlane(child, prefix)),
+  _ => false,
+};
+
+/// One NDJSON step gets exactly one native plan. Never retry via a different tool
+/// once this plan may have reached the device.
+Future<PhoneOperatorStepResult> _runOne(
+  PhoneOperatorLegacy native,
+  PhoneOperatorStep step,
+  _Frame before,
+  PhoneOperatorScreen current,
+  PhoneOperatorCancellation task,
+) async {
+  // l10n:keep-begin operator handoff reasons
+  if (_otherRunPlane(step.json, before.id[0])) {
+    return PhoneOperatorStepResult(PhoneOperatorOutcome.unknown, before, detail: '目标编号属于另一屏幕路线');
+  }
+  PhoneOperatorScreen screen = current;
+  String? data;
+  var withholdCollected = false;
+  PhoneOperatorStepResult unknown() => PhoneOperatorStepResult(
+    PhoneOperatorOutcome.unknown,
+    screen,
+    detail: '原生未确认本段结果，勿重试动作',
+    data: data,
+    withholdCollected: withholdCollected,
+  );
+  try {
+    final reply = await native.call('run', {
+      'screen': before.id.startsWith('b') ? 'background' : 'main',
+      'steps': [step.json],
+    });
+    final plan = reply.planResult;
+    final outcome = _runOutcomes[plan?['outcome']];
+    withholdCollected = outcome == PhoneOperatorOutcome.denied || outcome == PhoneOperatorOutcome.sensitive;
+    final raw = plan?['screen'];
+    var after = raw is String ? _Frame.parse(raw) : null;
+    if (after != null && after.id[0] != before.id[0]) after = null;
+    final digest =
+        raw is String &&
+        raw.startsWith('屏幕 ${before.id[0]}') &&
+        _header.hasMatch(raw.split('\n').first) &&
+        const LineSplitter().convert(raw).any(_delta.hasMatch);
+    if (after != null) screen = after;
+    final source = raw is String ? RegExp(r'^屏幕 ([sb])\d+').firstMatch(raw)?.group(1) : null;
+    final handoffText = raw is String && (source == null || source == before.id[0]) ? raw : '';
+    if (plan != null && after == null && !digest) screen = PhoneOperatorScreen('');
+    final rows = plan?['steps'];
+    final row = rows is List && rows.length == 1 && rows.single is Map ? rows.single as Map : null;
+    final matches =
+        row != null &&
+        row['step'] is int &&
+        row['step'] == 1 &&
+        row['do'] == step.action &&
+        row.containsKey('resolved') &&
+        (row['resolved'] == null || row['resolved'] is Map) &&
+        row['skipped'] is bool;
+    final acknowledged = matches && (!row.containsKey('completed') || row['completed'] == true);
+    if (!withholdCollected && acknowledged && step.action == 'collect' && row['output'] is String) {
+      data = row['output'] as String;
+    }
+    final actionConfirmed =
+        outcome == PhoneOperatorOutcome.done &&
+        !reply.isError &&
+        !reply.readRestricted &&
+        acknowledged &&
+        row['skipped'] == false &&
+        plan!.containsKey('screen') &&
+        plan.containsKey('stopped_at') &&
+        plan['stopped_at'] == null &&
+        plan['candidates'] is List;
+    final risk =
+        step.json['submit'] == true ||
+        step.action == 'tap' && (outcome != PhoneOperatorOutcome.done || reply.targetSensitive != false);
+    const effectNotice = '动作已执行，效果未核实，勿重试';
+    if (reply.userInterjected || task.isCancelled) {
+      final unconfirmedPost =
+          !reply.postScreenConfirmed &&
+          step.action != 'read' &&
+          step.action != 'wait' &&
+          row?['skipped'] != true &&
+          (outcome == PhoneOperatorOutcome.done ||
+              outcome == PhoneOperatorOutcome.expectFailed ||
+              outcome == PhoneOperatorOutcome.timeout ||
+              outcome == PhoneOperatorOutcome.stopped);
+      final retainBeforeWrite = unconfirmedPost && (raw == null || after != null);
+      return PhoneOperatorStepResult(
+        PhoneOperatorOutcome.stopped,
+        retainBeforeWrite ? current : screen,
+        detail: [
+          if (reply.userInterjected) reply.text,
+          if (actionConfirmed && risk) effectNotice,
+          if (unconfirmedPost) retainBeforeWrite ? '动作后屏幕未确认；所附为动作前最后确认的屏幕，勿重试动作' : '动作后屏幕未确认，勿重试动作',
+        ].join('\n'),
+        data: data,
+        withholdCollected: withholdCollected,
+        actionConfirmed: actionConfirmed,
+        effectUnverified: actionConfirmed && risk,
+      );
+    }
+    if (plan == null ||
+        !plan.containsKey('screen') ||
+        !plan.containsKey('stopped_at') ||
+        plan['candidates'] is! List ||
+        outcome == null ||
+        rows is! List ||
+        rows.length > 1 ||
+        rows.isNotEmpty && !matches ||
+        reply.isError != (outcome != PhoneOperatorOutcome.done) ||
+        matches && !acknowledged) {
+      return unknown();
+    }
+    if (raw is String && _protectedScreen(raw)) {
+      return PhoneOperatorStepResult(
+        PhoneOperatorOutcome.sensitive,
+        PhoneOperatorScreen(''),
+        detail: handoffText,
+        data: data,
+        withholdCollected: withholdCollected,
+      );
+    }
+    final done = outcome == PhoneOperatorOutcome.done;
+    if (done) {
+      if (!matches || plan['stopped_at'] != null || row['skipped'] == true && step.json['optional'] != true) {
+        return unknown();
+      }
+    } else if (plan['stopped_at'] is! int ||
+        plan['stopped_at'] != 1 ||
+        !matches && (outcome == PhoneOperatorOutcome.notFound || outcome == PhoneOperatorOutcome.expectFailed)) {
+      return unknown();
+    }
+    if (outcome == PhoneOperatorOutcome.ambiguous) {
+      final candidates = plan['candidates'];
+      return PhoneOperatorStepResult(
+        outcome,
+        screen,
+        detail: candidates is List && candidates.isNotEmpty ? '候选：${jsonEncode(candidates)}' : '目标不唯一',
+        data: data,
+      );
+    }
+    if (outcome == PhoneOperatorOutcome.stopped ||
+        outcome == PhoneOperatorOutcome.timeout ||
+        outcome == PhoneOperatorOutcome.sensitive ||
+        outcome == PhoneOperatorOutcome.denied) {
+      final message = plan['message'];
+      return PhoneOperatorStepResult(
+        outcome,
+        screen,
+        detail: [
+          if (step.action != 'type' && message is String) message,
+          if (after == null && handoffText.isNotEmpty) handoffText,
+        ].join('\n'),
+        data: data,
+        withholdCollected: withholdCollected,
+      );
+    }
+    // ScreenDigest has no complete rows for unchanged elements. A separate passive
+    // observation may supply a full screen but cannot change the recorded step outcome.
+    // Without this private native fact, a successful write may contain the pre-dispatch
+    // snapshot retained by PhoneInterpreter when the driver lost its post-action frame.
+    final needsPostRead =
+        done && row!['skipped'] != true && step.action != 'read' && step.action != 'wait' && !reply.postScreenConfirmed;
+    if (digest || (needsPostRead && (raw == null || after != null))) {
+      final read = await native._read(task, current, background: before.id.startsWith('b'));
+      if (read.withholdCollected ||
+          read.outcome == PhoneOperatorOutcome.sensitive ||
+          read.outcome == PhoneOperatorOutcome.denied ||
+          read.outcome == PhoneOperatorOutcome.stopped) {
+        return PhoneOperatorStepResult(
+          read.outcome,
+          read.screen,
+          detail: [
+            if (read.detail.isNotEmpty) read.detail,
+            if (read.outcome == PhoneOperatorOutcome.stopped && actionConfirmed && risk) effectNotice,
+          ].join('\n'),
+          data: read.withholdCollected ? null : data,
+          withholdCollected:
+              read.withholdCollected ||
+              read.outcome == PhoneOperatorOutcome.sensitive ||
+              read.outcome == PhoneOperatorOutcome.denied,
+          actionConfirmed: read.outcome == PhoneOperatorOutcome.stopped && actionConfirmed,
+          effectUnverified: read.outcome == PhoneOperatorOutcome.stopped && actionConfirmed && risk,
+        );
+      }
+      final observed = read.screen;
+      if (read.outcome != PhoneOperatorOutcome.done || observed is! _Frame || observed.id[0] != before.id[0]) {
+        return PhoneOperatorStepResult(
+          PhoneOperatorOutcome.unknown,
+          current,
+          data: data,
+          detail: digest ? '未取得完整后屏，勿重试动作。所附为上次完整读屏；本次公开差异：\n$raw' : '未取得可靠后屏，勿重试动作。所附为上次完整读屏',
+          // Native already ran it: the continuation must still see it as done.
+          actionConfirmed: actionConfirmed,
+          effectUnverified: actionConfirmed && risk,
+        );
+      }
+      after = observed;
+      screen = observed;
+    }
+    if (done && row!['skipped'] == true) {
+      if (raw != null && after == null) return unknown();
+      return PhoneOperatorStepResult(
+        PhoneOperatorOutcome.skipped,
+        after == null || after.text == before.text ? current : after,
+      );
+    }
+    if (after == null) return unknown();
+    // Only the actual tap target classified by the native gate can exempt an acknowledged ordinary tap.
+    if (risk && !(outcome == PhoneOperatorOutcome.notFound && matches && row['resolved'] == null)) {
+      final condition = step.json['expect'];
+      if (outcome != PhoneOperatorOutcome.done ||
+          condition is! Map<String, Object?> ||
+          !_matches(condition, after, before) ||
+          !_newExpectedState(condition, after, before)) {
+        return unknown();
+      }
+    }
+    return PhoneOperatorStepResult(outcome, screen, data: data);
+  } catch (_) {
+    return unknown();
+  }
+  // l10n:keep-end
+}

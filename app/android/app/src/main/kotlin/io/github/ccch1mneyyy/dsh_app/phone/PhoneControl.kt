@@ -256,12 +256,14 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             if (state.stopped) record.activeWorker?.interruptCurrent(record.tasks)
             prompts.stopTask(record.tasks)
         })
+    internal val operatorBridge = PhoneOperatorBridge(SystemClock::elapsedRealtime)
     private val server = McpServer(PhoneToolCatalog.listJson(), { name, args, _ -> sessions.run(sessions.admit(null), name, args) }, SERVER_VERSION,
         diagnostics = { args, caller -> trace.call(null, caller, DiagnosticsTool.NAME, SystemClock.elapsedRealtime()) {
             RuntimeController.get(app).diagnosticsTool.call(args, caller)
         } })
     private val bridge = PhoneBridge(server, { line -> logger(line) }, { call ->
         if (call.name == DiagnosticsTool.NAME) PhoneCallWork({ call.run() })
+        else if (call.name == PhoneToolCatalog.TASK) operatorBridge.admit(call, sessions)
         else if (call.name == PhoneCore.REPLAY) replayWork(call) else {
         val admission = sessions.admit(call.caller)
         val nativeReplyCommit = PhoneReplyCommit()
@@ -274,6 +276,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }, { end ->
         try {
+            operatorBridge.endRun(end.sessionId, end.runId)
             val task = sessions.admitEnd(end.sessionId, end.runId, end.completion)
             PhoneBridge.EndWork(end.ack()) {
                 if (task != null) { background.sealTask(task.tasks.snapshot().id); sessions.settleEnd(task) }
@@ -622,6 +625,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         stopSelfChecks()
         background.sealTask()
         if (stopTransport) bridge.stop()
+        operatorBridge.retire()
         sessions.retire()
         displaySelection.clear()
         PhoneRegistry.overlayGate?.clearStatus { /* Stale displayed status only. */ }

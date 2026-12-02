@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../phone/operator/phone_operator_credentials.dart';
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
 import 'read_list_epoch.dart';
@@ -392,8 +394,8 @@ class ProviderFailure implements Exception {
 
   final String message;
 
-  /// The profile was written but the key was not: the form switches to
-  /// editing this provider so "保存" retries just the key.
+  /// The profile was written. The form can retry the unfinished credential
+  /// write without creating another route.
   final String? savedId;
 
   @override
@@ -539,7 +541,9 @@ final providerListViewProvider = Provider.autoDispose<ReadListView<CachedProvide
 /// while the local engine is active are also kept on the phone for
 /// self-heal; keys for a remote host stay on that host only.
 class ProviderActions {
-  ProviderActions(this._ref);
+  ProviderActions(this._ref, {this._bindingStore = const PhoneOperatorCredentialStore()});
+
+  final PhoneOperatorCredentialStore _bindingStore;
 
   final Ref _ref;
 
@@ -628,25 +632,42 @@ class ProviderActions {
         expectedRevision: before?.revision,
       );
     }
-    if (draft.apiKey.isNotEmpty) {
-      try {
-        await backend.storeKey(keyRef, draft.apiKey);
-      } catch (error) {
-        throw ProviderFailure(appL10n.stateProviderKeySaveFailed(describeProviderError(error)), savedId: id);
-      }
-      if (backend.isLocal) {
+    try {
+      if (draft.apiKey.isNotEmpty) {
         try {
-          await _ref.read(settingsProvider.notifier).saveProviderKey(id, draft.apiKey);
-        } catch (_) {
-          // Only the self-heal copy is missing; the engine has the key.
+          await backend.storeKey(keyRef, draft.apiKey);
+        } catch (error) {
+          throw ProviderFailure(appL10n.stateProviderKeySaveFailed(describeProviderError(error)), savedId: id);
+        }
+        if (backend.isLocal) {
+          final bindsOperator = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+          try {
+            await _ref.read(settingsProvider.notifier).saveProviderKey(id, draft.apiKey);
+            if (bindsOperator) {
+              await _bindingStore.save(
+                id,
+                api: draft.api,
+                baseUrl: draft.baseUrl,
+                keyRef: keyRef,
+                key: draft.apiKey,
+                headers: draft.headers ?? before?.byId(id)?.headers ?? existing?.headers ?? const {},
+              );
+            }
+          } catch (_) {
+            if (bindsOperator) {
+              throw ProviderFailure('${appL10n.commonThisPhone} · ${appL10n.shellSaveTryAgain}', savedId: id);
+            }
+            // On other platforms this local copy is only a best-effort self-heal.
+          }
         }
       }
+    } finally {
+      _ref
+        ..invalidate(customProvidersProvider)
+        // Model edits keep the route set as it was, so the engine announces no
+        // adapter change; the picker re-reads its thinking levels now.
+        ..invalidate(modelCatalogProvider);
     }
-    _ref
-      ..invalidate(customProvidersProvider)
-      // Model edits keep the route set as it was, so the engine announces no
-      // adapter change; the picker re-reads its thinking levels now.
-      ..invalidate(modelCatalogProvider);
     return id;
   }
 
@@ -686,6 +707,9 @@ class ProviderActions {
     if (backend.isLocal) {
       try {
         await _ref.read(settingsProvider.notifier).removeProviderKey(provider.id);
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+          await _bindingStore.delete(provider.id);
+        }
       } catch (_) {}
     }
     _ref

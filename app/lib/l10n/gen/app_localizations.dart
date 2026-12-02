@@ -26868,6 +26868,18 @@ abstract class L10n {
   /// **'检查手机操控'**
   String get phoneSelfCheckTitle;
 
+  /// No description provided for @phoneOperatorModelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'操控用的模型'**
+  String get phoneOperatorModelTitle;
+
+  /// No description provided for @phoneOperatorModelHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'手机上的每一步由它来定，思考开到最低。选一个快的模型，操作会更快。'**
+  String get phoneOperatorModelHint;
+
   /// No description provided for @phoneSelfCheckTechnicalDetails.
   ///
   /// In zh, this message translates to:

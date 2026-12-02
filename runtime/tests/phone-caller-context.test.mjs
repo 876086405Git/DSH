@@ -80,6 +80,48 @@ test('shared MCP client keeps two Agents and each turn separate, arguments canno
   assert.notEqual(next.caller.runId, one.caller.runId);
 });
 
+test('direct task start records the host caller and skipped calls never acquire it', async t => {
+  const f = await fixture(t), a = await f.create(), starts = [], results = [];
+  a.ctx.on('session/event', (subject, event) => {
+    if (subject !== a.session) return;
+    if (event.type === 'tool/call') starts.push(event);
+    if (event.type === 'tool/result') results.push(event);
+  });
+  const call = { id: 'same', name: 'mcp__phone__task', arguments: '{"goal":"fixture","phoneRunId":"forged"}' };
+  const execute = (turn, signal) => f.native.execute({ agent: a, calls: [call], log: { turn, step: 1 }, signal });
+  for (const [turn, id] of [[1, 'same'], [2, 'same'], [2, 'other']]) {
+    call.id = id;
+    const batch = await execute(turn, new AbortController().signal);
+    const peer = JSON.parse(batch.results[0].result.value.content[0].text);
+    assert.equal(starts.at(-1).data.phoneRunId, peer.caller.runId);
+    assert.notEqual(peer.args.phoneRunId, peer.caller.runId);
+    assert.deepEqual(results.at(-1).sourceEventSeqs, [starts.at(-1).seq]);
+  }
+  assert.notEqual(starts[0].data.phoneRunId, starts[1].data.phoneRunId);
+  assert.equal(starts[1].data.phoneRunId, starts[2].data.phoneRunId);
+  assert.notEqual(starts[1].data.callId, starts[2].data.callId);
+  let upload;
+  f.ctx.provide('deepseekLlmApiExtensions', { register: (name, contributor) => {
+    assert.equal(name, 'dsh_session_log');
+    upload = contributor;
+  } });
+  const { SessionLogDeepSeekService } = await load('dsh-session-log-deepseek');
+  await f.ctx.plugin(SessionLogDeepSeekService, { enabled: { get: () => true }, maxBytes: 65536 });
+  const publicCalls = upload.prepare({ sessionId: a.session.id }).value.events.filter(e => e.type === 'tool/call');
+  assert.equal(publicCalls.length, 3);
+  for (const [i, entry] of publicCalls.entries()) {
+    const { phoneRunId, ...expected } = starts[i].data;
+    assert.equal(typeof phoneRunId, 'string');
+    assert.deepEqual(entry.data, expected);
+    assert.equal(a.session.eventAt(starts[i].seq).data.phoneRunId, phoneRunId);
+  }
+  await execute(3, AbortSignal.abort());
+  assert.equal(starts.length, 4);
+  assert.equal('phoneRunId' in starts.at(-1).data, false);
+  await f.run(a, 4);
+  assert.equal('phoneRunId' in starts.at(-1).data, false);
+});
+
 test('a delayed call keeps its admitted turn while a later turn completes', async t => {
   const f = await fixture(t), a = await f.create();
   const entered = Promise.withResolvers(), release = Promise.withResolvers();
@@ -114,11 +156,17 @@ test('PTC inherits the outer caller through the real nested binding, with its ow
     },
     release() {},
   });
+  const starts = [];
+  a.ctx.on('session/event', (subject, event) => {
+    if (subject === a.session && event.type === 'tool/call') starts.push(event.data);
+  });
   const native = await f.run(a, 1);
   const ptc = await f.run(a, 1, {}, true, new PtcExecutor(f.ctx));
   assert.equal(ptc.caller.sessionId, a.session.id);
   assert.equal(ptc.caller.runId, native.caller.runId);
   assert.equal(ptc.caller.callId, `${ptc.id}:ptc:1`);
+  assert.equal(starts.at(-1).name, 'run_code');
+  assert.equal('phoneRunId' in starts.at(-1), false);
 });
 
 test('no host Agent/log, no opt-in, or old server capability preserves legacy wire', async t => {
