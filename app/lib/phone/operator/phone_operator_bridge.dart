@@ -69,12 +69,17 @@ class PhoneOperatorBridge {
     }
     if (!_attached || _tasks.containsKey(id)) throw StateError('operator invocation is not available');
     final initial = _output(args['initialOutput']);
-    var observation = initial.readRestricted ? '' : initial.text;
+    var observation = initial.readRestricted ? '' : initial.screenBody;
+    final notice = initial.screenNotice;
+    final startupNotice = notice == null ? '' : '\n$notice';
     var enteredLoop = false;
     Map<String, Object> stoppedHandoff() {
       // The initial observation may require a full read, but it never dispatches a UI action.
       // l10n:keep-begin agent handoff
-      return {'text': '目标：$goal\n步骤及结果：尚无已确认动作。\n停在：本次快档调用已中止。\n最后确认的读屏资料：\n$observation', 'isError': false};
+      return {
+        'text': '目标：$goal\n步骤及结果：尚无已确认动作。\n停在：本次快档调用已中止。$startupNotice\n最后确认的读屏资料：\n$observation',
+        'isError': false,
+      };
       // l10n:keep-end
     }
 
@@ -239,8 +244,11 @@ class PhoneOperatorBridge {
       // If the loop failed to produce a valid handoff, native retains its confirmed steps and last screen.
       if (enteredLoop) throw StateError('phone operator did not return a result');
       if (task.isCancelled) return stoppedHandoff();
-      // l10n:keep agent startup failure
-      return {'text': '快档启动失败，请用单步工具。\n目标：$goal\n步骤及结果：尚无已确认动作。\n最后确认的读屏资料：\n$observation', 'isError': true};
+      return {
+        // l10n:keep agent startup failure
+        'text': '快档启动失败，请用单步工具。$startupNotice\n目标：$goal\n步骤及结果：尚无已确认动作。\n最后确认的读屏资料：\n$observation',
+        'isError': true,
+      };
     } finally {
       timer.cancel();
       connection.close();

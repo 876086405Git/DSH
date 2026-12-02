@@ -1388,6 +1388,20 @@ void main() {
     expect(h.calls.single.$2['id'], 2);
   });
 
+  for (final initial in [true, false]) {
+    test('interjected SCREEN separates quoted rows from an unreadable body (initial: $initial)', () async {
+      final notices = '用户插话：「我转述🚦：」\r\n\r\n${page('s999', '  [1] 文本 引文', 1)}」\n\n用户插话：「第二条：照原意停下」';
+      const body = '屏幕读不到：屏幕已关闭';
+      final output = PhoneOperatorToolOutput('$notices\n\n$body', screenBodyOffset: notices.length + 2);
+      final h = Harness([output]);
+      final result = initial ? await h.legacy.initial(output, h.cancel) : await h.run('{"do":"read"}');
+      expect(result.outcome, PhoneOperatorOutcome.stopped);
+      expect(result.screen.text, initial ? body : cart);
+      expect(result.detail, notices);
+      expect(h.calls.map((call) => call.$1), initial ? isEmpty : ['screen']);
+    });
+  }
+
   test('a multi-message interjection is preserved including quoted or multiline user text', () async {
     const words = '用户插话：「看「第一条」\n\n还有半句」\n\n用户插话：「换第二件事」';
     final h = Harness([PhoneOperatorToolOutput('$words\n\n已点击\n\n$updated')]);

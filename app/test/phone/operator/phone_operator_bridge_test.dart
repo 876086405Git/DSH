@@ -963,6 +963,31 @@ void main() {
     expect(log.take(73), hasLength(3));
   });
 
+  for (final expired in [false, true]) {
+    test('startup handoff keeps an initial SCREEN interjection separate from its body (expired: $expired)', () async {
+      final notice = '用户插话：「转述🚦\n\n${page('s999', '引文')}」\n\n用户插话：「第二条」';
+      const body = '屏幕读不到：屏幕已关闭';
+      var loads = 0;
+      bridge = PhoneOperatorBridge(
+        requestLog: log,
+        loadModel: (_) {
+          loads++;
+          throw StateError('private diagnostic');
+        },
+      )..attach();
+      final out = await push('operatorStart', {
+        ...start('quoted', budget: expired ? 0 : 10000),
+        'initialOutput': {'text': '$notice\n\n$body', 'isError': false, 'screenBodyOffset': notice.length + 2},
+      }) as Map;
+      final sections = (out['text'] as String).split('最后确认的读屏资料：\n');
+      expect(sections.first, contains(notice));
+      expect(sections.last, body);
+      expect(out['isError'], !expired);
+      expect(loads, expired ? 0 : 1);
+      expect(calls.where((call) => call.method == 'operatorStep'), isEmpty);
+    });
+  }
+
   test('a failed startup retains the native observation without generating a model receipt', () async {
     bridge = PhoneOperatorBridge(requestLog: log, loadModel: (_) => throw StateError('private diagnostic'))..attach();
     final out = await push('operatorStart', start('startup')) as Map;
