@@ -264,6 +264,61 @@ class ScreenDigestAlignmentTest {
         }
     }
 
+    @Test fun sameCountNewlyActionableControlPublishesItsCurrentWarning() =
+        compareWarning(beforeClickable = false, afterClickable = true)
+
+    @Test fun sameCountNoLongerActionableControlPublishesItsUnmarkedLine() =
+        compareWarning(beforeClickable = true, afterClickable = false)
+
+    @Test fun unchangedWarningsKeepTheCompactDigest() {
+        compareWarning(beforeClickable = false, afterClickable = false)
+        compareWarning(beforeClickable = true, afterClickable = true)
+    }
+
+    private fun compareWarning(beforeClickable: Boolean, afterClickable: Boolean) {
+        fun tab(clickable: Boolean) = UiNode(className = "android.widget.TabView", text = "发送", selected = true,
+            clickable = clickable, bounds = Box(0, 20, 400, 60))
+        val beforeNodes = nodes() + tab(beforeClickable)
+        val afterNodes = nodes() + tab(afterClickable)
+        val before = screen(beforeNodes, "s7")
+        val after = screen(afterNodes, "s8")
+        fun observation(nodes: List<UiNode>): ScreenObservation {
+            val windows = listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame,
+                UiNode(bounds = frame, children = nodes)))
+            return ScreenObservation("example.app", windows, frame, false, false, false,
+                ScreenFormat.observationKeys(windows))
+        }
+        val oldObservation = observation(beforeNodes)
+        val newObservation = observation(afterNodes)
+        val canReuse = newObservation.comparableTo(oldObservation) && newObservation.sameContext(oldObservation) &&
+            newObservation.keyboardShown == oldObservation.keyboardShown
+        val changed = newObservation.changedFrom(oldObservation)
+        assertTrue(canReuse)
+        assertFalse(changed)
+        assertEquals(before.elements.size, after.elements.size)
+        assertEquals(before.elements.map { it.id to it.windowId }, after.elements.map { it.id to it.windowId })
+        assertEquals(before.keys, after.keys)
+        assertEquals(before.elements.map { it.observationKey }, after.elements.map { it.observationKey })
+        assertEquals(if (beforeClickable) "发送" else null, before.element(1)!!.sensitiveWord)
+        assertEquals(if (afterClickable) "发送" else null, after.element(1)!!.sensitiveWord)
+        val oldLine = before.text.lines().single { it.contains("[1] 标签 发送 · 已选") }
+        val currentLine = after.text.lines().single { it.contains("[1] 标签 发送 · 已选") }
+        val text = ScreenDigest.text("s7", before, "s8", after,
+            canReuse = canReuse, observationChanged = changed)
+        val diagnostic = "clickable=$beforeClickable->$afterClickable, count=${after.elements.size}, " +
+            "canReuse=$canReuse, changed=$changed\nbefore=$oldLine\nafter=$currentLine\ndigest=$text"
+        if (beforeClickable != afterClickable) {
+            assertNotEquals(oldLine, currentLine)
+            assertTrue(diagnostic, text.lines().contains(currentLine))
+            assertFalse(diagnostic, text.lines().contains(oldLine))
+            assertFalse(diagnostic, text.lines().contains("（与 s7 相同，编号不变）"))
+        } else {
+            assertEquals(oldLine, currentLine)
+            assertTrue(diagnostic, text.lines().contains("（与 s7 相同，编号不变）"))
+            assertFalse(diagnostic, text.lines().contains(currentLine))
+        }
+    }
+
     @Test fun newlyActionableSensitiveTextMustShowItsCurrentWarning() {
         fun tab(clickable: Boolean) = UiNode(className = "android.widget.TabView", text = "发送", selected = true,
             clickable = clickable, bounds = Box(0, 20, 400, 60))
