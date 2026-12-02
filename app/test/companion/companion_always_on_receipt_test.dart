@@ -20,6 +20,7 @@ import 'package:dsh_app/companion/companion_voice_source.dart';
 import 'package:dsh_app/pets/overlay_channel.dart';
 import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_settings.dart';
+import 'package:dsh_app/state/companion_agent_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
@@ -55,7 +56,8 @@ class _Pack extends CompanionPackStore {
       (character: const CompanionCharacter(name: '伙伴'), key: 'receipt-character');
 }
 
-http.Response _reply() {
+/// [openApp]: the line comes before she opens an app on the phone.
+http.Response _reply({String text = _line, bool openApp = false}) {
   final events = [
     {
       'type': 'message_start',
@@ -74,12 +76,28 @@ http.Response _reply() {
     {
       'type': 'content_block_delta',
       'index': 0,
-      'delta': {'type': 'text_delta', 'text': _line},
+      'delta': {'type': 'text_delta', 'text': text},
     },
     {'type': 'content_block_stop', 'index': 0},
+    if (openApp) ...[
+      {
+        'type': 'content_block_start',
+        'index': 1,
+        'content_block': {'type': 'tool_use', 'id': 'open', 'name': 'phone_open', 'input': <String, Object?>{}},
+      },
+      {
+        'type': 'content_block_delta',
+        'index': 1,
+        'delta': {
+          'type': 'input_json_delta',
+          'partial_json': jsonEncode({'app': '计算器'}),
+        },
+      },
+      {'type': 'content_block_stop', 'index': 1},
+    ],
     {
       'type': 'message_delta',
-      'delta': {'stop_reason': 'end_turn'},
+      'delta': {'stop_reason': openApp ? 'tool_use' : 'end_turn'},
       'usage': {'input_tokens': 10, 'output_tokens': 12},
     },
     {'type': 'message_stop'},
@@ -444,5 +462,198 @@ void main() {
         }
       }
     }, createHttpClient: CompanionOfflineHttpOverrides().createHttpClient);
+  });
+
+  test('changing the shared voice during phone work does not silence later screen lines', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final root = await Directory.systemTemp.createTemp('phone-voice-source-');
+    final memory = CompanionMemoryOwner(
+      CompanionMemoryStore(sqlite3.openInMemory(), nowMilliseconds: () => _at),
+      CompanionLocal.at(root, nowMilliseconds: () => _at),
+      nowMilliseconds: () => _at,
+    );
+    const opening = '我先打开计算器。';
+    const screenLine = '这里的计算结果已经出来了。';
+    final fetching = Completer<void>();
+    final audio = Completer<http.Response>();
+    final nextRound = Completer<void>();
+    final finalReply = Completer<http.Response>();
+    final accepted = Completer<MethodCall>();
+    final finished = Completer<void>();
+    final spoken = <String>[];
+    var modelCalls = 0;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const overlayChannel = MethodChannel('dsh/pet_overlay');
+    const voiceChannel = MethodChannel('dsh/companion_voice');
+    const phoneChannel = MethodChannel('dsh/phone');
+    const phoneEvents = MethodChannel('dsh/phone/events');
+    const screenEvents = MethodChannel('dsh/companion_screen/state');
+    const widgetChannel = MethodChannel('dsh/companion_widget');
+    const remindersChannel = MethodChannel('dsh/companion_reminders');
+    messenger.setMockMethodCallHandler(overlayChannel, (call) async => call.method == 'companionLine' ? true : null);
+    messenger.setMockMethodCallHandler(voiceChannel, (call) async {
+      if (call.method == 'speak') {
+        spoken.add((call.arguments! as Map)['text']! as String);
+        if (!accepted.isCompleted) accepted.complete(call);
+      }
+      return true;
+    });
+    messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+      switch (call.method) {
+        case 'companionPhoneTools':
+          return [
+            {
+              'name': 'open',
+              'description': 'Open an app',
+              'inputSchema': {'type': 'object'},
+            },
+          ];
+        case 'companionPhoneBegin':
+          return {'decision': 'allowed-once'};
+        case 'companionPhoneCall':
+          return jsonEncode({
+            'result': {
+              'content': [
+                {'type': 'text', 'text': '已打开计算器'},
+              ],
+            },
+          });
+        case 'companionPhoneEnd':
+          return null;
+        case 'companionScreenState':
+          if ((call.arguments as Map?)?['op'] == 'cost') return null;
+      }
+      return {'enabled': false, 'resident_active': true};
+    });
+    messenger.setMockMethodCallHandler(phoneEvents, (_) async => null);
+    messenger.setMockMethodCallHandler(screenEvents, (_) async => null);
+    messenger.setMockMethodCallHandler(widgetChannel, (_) async => true);
+    messenger.setMockMethodCallHandler(remindersChannel, (call) async {
+      if (call.method == 'clock') return {'utcMs': _at, 'zoneId': 'Asia/Shanghai', 'offsetSeconds': 28800};
+      if (call.method == 'capabilities') return {'executorId': 'receipt-phone'};
+      return null;
+    });
+    messenger.setMockMethodCallHandler(CompanionResidency.channel, (call) async {
+      if (call.method == 'update') return true;
+      if (call.method == 'clear') return null;
+      return {'enabled': true, 'running': true, 'epoch': 1};
+    });
+    final voice = CompanionVoice(voiceChannel);
+    final speaker = CompanionSpeaker(
+      voice,
+      () => MockClient((request) {
+        if (!fetching.isCompleted) fetching.complete();
+        return audio.future;
+      }),
+      () async => root,
+    );
+    final background = CompanionLightMemoryTransport(apiKey: () => '');
+    final container = ProviderContainer(
+      overrides: [
+        activeHostProvider.overrideWith(_Host.new),
+        activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null)),
+        companionFloatStoreProvider.overrideWithValue(() async => _Pack(root)),
+        companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+        companionSpeakerProvider.overrideWithValue(speaker),
+        companionAgentProvider.overrideWith((ref) {
+          final agent = CompanionAgent(
+            ref: ref,
+            memoryTransport: () => background,
+            host: () => null,
+            apiKey: () => 'controlled-phone-key',
+            client: () => MockClient((_) async {
+              if (++modelCalls == 1) return _reply(text: opening, openApp: true);
+              if (!nextRound.isCompleted) nextRound.complete();
+              return finalReply.future;
+            }),
+          );
+          ref.onDispose(agent.dispose);
+          return agent;
+        }),
+        petOverlayProvider.overrideWith(_ShownOverlay.new),
+        companionInitiativeClockProvider.overrideWithValue(
+          () => CompanionInitiativeClock(wallMs: _at, monoMs: 0, offsetMinutes: 480),
+        ),
+      ],
+    );
+    final shared = container.read(speechVoiceSettingsProvider.notifier);
+    final own = container.read(companionVoiceSettingsProvider.notifier);
+    await shared.ready();
+    await own.ready();
+    const external = CompanionVoiceSettings(source: CompanionVoiceSource.openai, openaiBase: 'https://voice.test/v1');
+    await shared.update(external);
+    await own.update(const CompanionVoiceSettings(on: true, follow: true));
+    await container.read(companionModeProvider.notifier).choose(CompanionMode.light);
+    // Keep the production provider's shared-voice listener, not just its Owner.
+    final keep = container.listen(companionAlwaysOnOwnerProvider, (_, _) {});
+    final owner = container.read(companionAlwaysOnOwnerProvider);
+    final agent = container.read(companionAgentProvider);
+    void onFinished() {
+      if (!agent.running && !finished.isCompleted) finished.complete();
+    }
+
+    try {
+      await container.read(companionResidencyProvider.notifier).refresh();
+      await owner.submit(''); // Wait for the real resident to open.
+      expect(await owner.submit('打开计算器'), isTrue);
+      // Her opening is still being fetched, never reached the native voice, as her phone work goes on.
+      await fetching.future.timeout(const Duration(seconds: 5));
+      await nextRound.future.timeout(const Duration(seconds: 5));
+      expect(spoken, isEmpty);
+      expect(agent.phoneSteps, 1);
+      expect(agent.running, isTrue);
+
+      await shared.update(external.copyWith(source: CompanionVoiceSource.system));
+      await container.pump();
+      agent.addListener(onFinished);
+      finalReply.complete(_reply());
+      final said = await accepted.future.timeout(const Duration(seconds: 5));
+      await finished.future.timeout(const Duration(seconds: 5));
+      await messenger.handlePlatformMessage(
+        voiceChannel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('event', {'type': 'done', 'id': (said.arguments! as Map)['id']}),
+        ),
+        (_) {},
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        await agent.presentScreenQuip(
+          text: screenLine,
+          emotion: 'neutral',
+          observedAtMs: _at,
+          source: const ModelSelection(provider: 'deepseek', model: 'screen-fixture'),
+        ),
+        isTrue,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(spoken, [_line, screenLine]);
+    } finally {
+      agent.removeListener(onFinished);
+      owner.close();
+      if (!finalReply.isCompleted) finalReply.complete(http.Response('closed', 503));
+      // The old HTTP fetch stays pending throughout the assertions.
+      if (!audio.isCompleted) audio.complete(http.Response('closed', 503));
+      await Future<void>.delayed(Duration.zero);
+      keep.close();
+      container.dispose();
+      speaker.dispose();
+      voice.dispose();
+      memory.dispose();
+      await root.delete(recursive: true);
+      for (final channel in [
+        overlayChannel,
+        voiceChannel,
+        phoneChannel,
+        phoneEvents,
+        screenEvents,
+        widgetChannel,
+        remindersChannel,
+        CompanionResidency.channel,
+      ]) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    }
   });
 }

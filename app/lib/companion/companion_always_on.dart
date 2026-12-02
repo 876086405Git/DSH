@@ -33,8 +33,8 @@ final companionAlwaysOnOwnerProvider = Provider<CompanionAlwaysOnOwner>((ref) {
   final channel = ref.read(companionResidencyProvider.notifier);
   final owner = CompanionAlwaysOnOwner(ref, agent, channel);
   ref.listen(companionResidencyProvider, (_, value) => owner.synchronize(value));
-  ref.listen(companionEffectiveVoiceProvider, (_, value) {
-    if (value?.on != true) owner._hush();
+  ref.listen(companionEffectiveVoiceProvider, (previous, value) {
+    if (value?.on != true || previous?.source != value?.source) owner._hush();
   });
   ref.listen(petOverlayProvider, (previous, value) {
     // Her phone work hides her floating self; what she says meanwhile goes on.
