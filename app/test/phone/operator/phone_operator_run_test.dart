@@ -347,8 +347,8 @@ void main() {
       }
     }
   });
-  test('a stopped passive post-read keeps the risky execution and unverified effect with refusal clearing', () async {
-    for (final restricted in [false, true]) {
+  test('a stopped or denied passive post-read preserves risky execution without verifying its effect', () async {
+    for (final (cancel, restricted) in [(true, false), (true, true), (false, true)]) {
       final parent = PhoneOperatorCancellation();
       final calls = <String>[];
       final adapter = PhoneOperatorLegacy(
@@ -357,8 +357,12 @@ void main() {
           calls.add(name);
           if (calls.length == 1) return result('collect', detail, data: 'earlier-row');
           if (calls.length == 2) return result('type', null, postScreenConfirmed: false);
-          parent.cancel();
-          return PhoneOperatorToolOutput('读屏已停止', isError: true, readRestricted: restricted);
+          if (cancel) parent.cancel();
+          return PhoneOperatorToolOutput(
+            restricted ? '没有读取这个屏幕的内容。' : '读屏已停止',
+            isError: true,
+            readRestricted: restricted,
+          );
         },
       );
       final r = await runPhoneOperator(
@@ -378,6 +382,7 @@ void main() {
       expect(r.confirmedActions, ['collect', 'type']);
       expect(r.steps.last, contains('type → acknowledged'));
       expect(r.steps.last, contains('效果未核实，勿重试'));
+      if (restricted) expect(r.reason, contains('没有读取这个屏幕的内容。'));
       expect(r.collected, restricted ? isEmpty : ['earlier-row']);
       expect(r.screen.text, restricted ? isEmpty : detail);
       expect(calls, ['run', 'run', 'screen']);
