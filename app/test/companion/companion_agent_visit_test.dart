@@ -3512,6 +3512,47 @@ void main() {
     }
   });
 
+  test('a resident adopts its replacement role after the old window leaves', () async {
+    final visit = await _Visit.open([]);
+    const nextSourceKey = 'workshop:resident-replacement';
+    visit.attachment.updateCharacter(
+      const CompanionCharacter(name: '旧伙伴'),
+      const CompanionMoves(),
+      sourceKey: companionBundledCharacterKey,
+    );
+    final resident = visit.agent.retainAlwaysOn(
+      root: Future.value(visit.root),
+      character: const CompanionCharacter(name: '新伙伴'),
+      moves: const CompanionMoves(),
+      sourceKey: nextSourceKey,
+      ui: _AmbientUi(),
+      mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+    );
+    try {
+      await resident.openMemory();
+      final windowRole = visit.attachment.characterId;
+      expect(
+        windowRole == null ? null : visit.memory.store.companionCharacter(windowRole)?['source_key'],
+        companionBundledCharacterKey,
+      );
+      visit.attachment.detach();
+      expect(
+        await visit.agent.presentScreenQuip(
+          text: '现在一起看到新的这一页。',
+          emotion: 'neutral',
+          observedAtMs: _now,
+          source: const ModelSelection(provider: 'deepseek', model: 'deepseek-chat'),
+        ),
+        isTrue,
+      );
+      final role = visit.memory.store.messages().single['character_id'] as String?;
+      expect(role == null ? null : visit.memory.store.companionCharacter(role)?['source_key'], nextSourceKey);
+    } finally {
+      resident.close();
+      await visit.close();
+    }
+  });
+
   test('resident lease preserves the original turn across window detach and reattachment', () async {
     final entered = Completer<void>();
     final release = Completer<void>();

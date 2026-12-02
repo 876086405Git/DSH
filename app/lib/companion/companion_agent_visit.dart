@@ -294,6 +294,7 @@ class _CompanionAgentVisit {
   _CompanionAgentWindow? window;
   CompanionAgentRoomUi? residentUi;
   CompanionMapHandoff? residentMapHandoff;
+  ({CompanionCharacter character, CompanionMoves moves, String? sourceKey})? residentIdentity;
   CompanionAgentRoomUi? runOrigin;
   CompanionMapHandoff? runMapHandoff;
   CompanionAgentRoomUi get ui => window?.ui ?? residentUi!;
@@ -451,6 +452,11 @@ class _CompanionAgentVisit {
     if (residentUi == null && !replacing) {
       close();
     } else if (!replacing) {
+      // Keep the window's model moves when the resident still has the same role.
+      final resident = residentIdentity!;
+      if (characterSourceKey != resident.sourceKey) {
+        updateCharacter(resident.character, resident.moves, resident.sourceKey);
+      }
       observe(ui.initiativeView);
       changed();
     }
@@ -464,6 +470,7 @@ class _CompanionAgentVisit {
     if (identical(runOrigin, captured)) stop();
     residentMapHandoff?.close();
     residentMapHandoff = null;
+    residentIdentity = null;
     if (window == null) {
       close();
     } else {
@@ -1872,6 +1879,7 @@ class _CompanionAgentVisit {
     residentUi = null;
     residentMapHandoff?.close();
     residentMapHandoff = null;
+    residentIdentity = null;
     if (oldWindow != null) unawaited(companionMarkSeen(DateTime.now()));
     if (identical(agent._visit, this)) agent._visit = null;
   }

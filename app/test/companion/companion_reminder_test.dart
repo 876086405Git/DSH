@@ -1,11 +1,13 @@
 import 'dart:io';
 
+import 'package:dsh_app/companion/companion_float.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_reminder.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/ui/companion/companion_drawer_row.dart';
 import 'package:dsh_app/ui/companion/companion_tasks_page.dart';
 import 'package:dsh_app/ui/shell/system_entry_host.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -187,6 +189,65 @@ void main() {
     expect(replay.task['task_rev'], 1);
     expect(calls.where((call) => call.method == 'resolve'), hasLength(beforeResolve));
     expect(store.tasks(), hasLength(1));
+  });
+
+  test('the drawer keeps its next reminder beyond the recent task window', () async {
+    final now = DateTime.now().toUtc();
+    clock = {'utcMs': now.millisecondsSinceEpoch, 'zoneId': 'UTC', 'offsetSeconds': 0};
+    final due = DateTime.utc(now.year, now.month, now.day + 2, 9);
+    final date = due.toIso8601String().substring(0, 10);
+    final original = await source('drawer-reminder', '$date 09:00 UTC提醒我带钥匙。');
+    store.createReminderFromMessage(
+      messageId: original['id']! as String,
+      expectedSourceRev: original['source_rev']! as int,
+      itemNo: 0,
+      roomMode: 'light',
+      executorId: executor,
+      reminder: CompanionReminderSpec(
+        text: '带钥匙',
+        localDate: date,
+        localTime: '09:00',
+        zoneId: 'UTC',
+        offsetSeconds: 0,
+        epochMs: due.millisecondsSinceEpoch,
+      ),
+    );
+    owner = CompanionMemoryOwner(store, CompanionLocal.at(root));
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      paths,
+      (call) async => switch (call.method) {
+        'getApplicationSupportDirectory' => root.path,
+        _ => throw StateError('Unexpected path method ${call.method}'),
+      },
+    );
+    addTearDown(() => binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null));
+    final container = ProviderContainer(
+      overrides: [
+        companionPackNameProvider.overrideWith((ref) async => '测试伙伴'),
+        companionMemoryOwnerProvider('${root.path}/companion').overrideWith((ref) => owner!),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(companionNextReminderProvider, (_, _) {});
+    addTearDown(subscription.close);
+    expect(await container.read(companionNextReminderProvider.future), due.millisecondsSinceEpoch);
+
+    for (var index = 0; index < 100; index++) {
+      clock = {...clock, 'utcMs': (clock['utcMs']! as int) + 1};
+      final message = await source('drawer-map-$index', '打开地图去青桥广场。');
+      store.createMapOpenFromMessage(
+        messageId: message['id']! as String,
+        expectedSourceRev: message['source_rev']! as int,
+        itemNo: 0,
+        roomMode: 'light',
+        executorId: executor,
+        map: const CompanionMapSpec(address: '青桥广场'),
+      );
+    }
+    owner!.changed();
+    await container.pump();
+    expect(await container.read(companionNextReminderProvider.future), due.millisecondsSinceEpoch);
   });
 
   test('D unresolved amendment and integer cancellation wake the same existing task', () async {

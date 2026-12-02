@@ -122,6 +122,7 @@ class CompanionAgent extends ChangeNotifier {
     if (visit.residentUi != null) throw const DshClosedException('Companion resident already retained');
     visit.residentUi = ui;
     visit.residentMapHandoff = mapHandoff;
+    visit.residentIdentity = (character: character, moves: moves, sourceKey: sourceKey);
     // A preparing window may leave before publishing its character identity.
     if (visit.window == null || visit.characterSourceKey == null) visit.updateCharacter(character, moves, sourceKey);
     return CompanionAgentResident._(visit, ui);

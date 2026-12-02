@@ -1682,6 +1682,117 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    testWidgets('an open room uses DeepSeek speech after the phone API key is saved', (tester) async {
+      invalidateDeepSeekSpeech();
+      const secureChannel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      const channel = MethodChannel('dsh/companion_voice');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(secureChannel, (_) async => null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'ready' || 'speak' => true,
+          _ => null,
+        },
+      );
+      try {
+        final requests = <http.Request>[];
+        final resolutions = <Future<DeepSeekSpeech?>>[];
+        await tester.pumpWidget(
+          _app(
+            const Scaffold(body: Text('首页')),
+            extra: [
+              settingsProvider.overrideWith(() => _Settings('')),
+              deepSeekSpeechHttpProvider.overrideWithValue(
+                () => MockClient((request) async {
+                  requests.add(request);
+                  return http.Response('controlled speech failure', 503);
+                }),
+              ),
+              companionSpeakerProvider.overrideWith((ref) {
+                final resolve = ref.watch(deepSeekSpeechProvider);
+                final speaker = CompanionSpeaker(
+                  ref.watch(companionVoiceProvider),
+                  ref.watch(companionVoiceClientProvider),
+                  ref.watch(companionVoiceFolderProvider),
+                  () {
+                    final work = resolve();
+                    resolutions.add(work);
+                    return work;
+                  },
+                );
+                ref.onDispose(speaker.dispose);
+                return speaker;
+              }),
+            ],
+          ),
+        );
+        final home = tester.element(find.text('首页'));
+        final container = ProviderScope.containerOf(home);
+        final voice = container.read(companionVoiceSettingsProvider.notifier);
+        final saved = await settleMixed(tester, voice.ready());
+        await settleMixed(
+          tester,
+          voice.update(saved.copyWith(on: true, source: CompanionVoiceSource.deepseek, follow: false)),
+        );
+        CompanionStageEvents? stageEvents;
+        unawaited(
+          Navigator.of(home).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CompanionPage(
+                storeOverride: installedStore(),
+                stageBuilder: (_, events) {
+                  stageEvents = events;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+        final stage = await _stageUp(tester, () => stageEvents);
+        // No Host and no phone key: the real initial preparation has ended,
+        // so it cannot pick up the new key from an older, still-pending probe.
+        expect(await settleMixed(tester, resolutions.single), isNull);
+        await tester.pump();
+        stage.onReady();
+        await _until2(tester, () => find.text('你好呀，我是鲸鱼娘。以后就住在这里了，请多指教。').evaluate().length == 1);
+
+        // Exercise the actual setter on this container; this component test
+        // does not replay the resident/model-picker navigation to the form.
+        await settleMixed(tester, container.read(settingsProvider.notifier).setApiKey('sk-test-voice-api-key'));
+        await tester.pump();
+        // The old Page starts no new resolution. Waiting only for started
+        // work lets it reach the same final synthesis assertion.
+        await settleMixed(tester, Future.wait(resolutions.toList()));
+        await tester.pump();
+        stage.onTouch('tail', 'tap');
+        await tester.pump();
+        final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+        final synthesized = requests
+            .where((request) => request.method == 'POST')
+            .map((request) => (jsonDecode(request.body) as Map)['text']);
+        for (var i = 0; i < 400 && !synthesized.contains(line); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        // Actual DirectDeepSeekSpeech dispatch; the 503 does not claim playback.
+        expect(synthesized, contains(line));
+      } finally {
+        try {
+          // Let the controlled speech failures land before the room goes.
+          for (var i = 0; i < 10; i++) {
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+            await tester.pump();
+          }
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 16));
+        } finally {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(secureChannel, null);
+          invalidateDeepSeekSpeech();
+        }
+      }
+    });
+
     testWidgets('a key builds the composer, not her stage; the gate still hears the room is busy', (tester) async {
       SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
       final clock = _Clock();

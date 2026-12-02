@@ -465,6 +465,55 @@ void main() {
       await until(() => folder.listSync().isEmpty);
     });
 
+    test('a cold phone fallback waits for startup without holding a stopped queue', () async {
+      final phoneReady = Completer<bool>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'ready' => phoneReady.future,
+          'speak' || 'play' => true,
+          _ => null,
+        };
+      });
+      final client = MockClient((request) async {
+        final text = (jsonDecode(request.body) as Map)['input'];
+        return text == '接着说。' ? http.Response.bytes(_wav(quiet: 0, loud: 40), 200) : http.Response('', 503);
+      });
+      final speaker = CompanionSpeaker(CompanionVoice(), () => client, () async => folder);
+      addTearDown(() {
+        if (!phoneReady.isCompleted) phoneReady.complete(false);
+        speaker.dispose();
+      });
+      final events = <CompanionVoiceEvent>[];
+      speaker.events.listen(events.add);
+      expect(await speaker.ready(const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.openai)), isTrue);
+
+      speaker.speak('stopped', '停下这句。');
+      await until(() => speaker.lastError == 'HTTP 503');
+      speaker.stop();
+      speaker.speak('next', '接着说。');
+      await until(() => calls.any((c) => c.method == 'play' && (c.arguments as Map)['id'] == 'next'));
+      await native('done', 'next');
+
+      speaker.speak('fallback', '手机读这一句。');
+      await until(() => speaker.lastError == 'HTTP 503');
+      phoneReady.complete(true);
+      await until(
+        () =>
+            calls.any((c) => c.method == 'speak') ||
+            events.any((e) => e.id == 'fallback' && e.type == CompanionVoiceEventType.error),
+      );
+      expect(
+        [
+          for (final call in calls)
+            if (call.method == 'play' || call.method == 'speak')
+              (call.method, (call.arguments as Map)['id'], (call.arguments as Map)['text']),
+        ],
+        [('play', 'next', null), ('speak', 'fallback', '手机读这一句。')],
+      );
+      await native('done', 'fallback');
+    });
+
     test(
       "the phone's voice set without ready (chosen mid-call): the engine starts first; a refused line ends",
       () async {

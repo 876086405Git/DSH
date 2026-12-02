@@ -312,9 +312,6 @@ class CompanionSpeaker {
   Future<CompanionVoiceAudio?> _fetch(CompanionVoiceSettings settings, String text) async {
     if (_ohos) {
       lastError = 'unsupported voice format';
-      // Keep the existing per-line system fallback, including a first line
-      // arriving before ready's warm-up. The pump can still leave on _cut.
-      if (!_phoneReady) await warmPhone();
       return null;
     }
     final client = _client();
@@ -371,6 +368,11 @@ class CompanionSpeaker {
             }
           }
           if (line.generation != _generation) continue;
+          if (!started && !_phoneReady) {
+            // The phone may still be starting when the first external line fails.
+            await Future.any([warmPhone(), cut]);
+            if (line.generation != _generation) continue;
+          }
           if (!started && _phoneReady) {
             _events.add(CompanionVoiceEvent(CompanionVoiceEventType.fallback, line.id));
             if (line.text.length > _systemSpeechLimit) {
