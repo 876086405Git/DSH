@@ -113,7 +113,8 @@ function bodyOf(document) {
 }
 
 // l10n:keep 模型使用说明；脚本使用现有 run 入口。
-const SCRIPT_GUIDANCE = '有脚本的技能用 run 的 skill 形式直接回放，params 按所列参数名传值。';
+const SCRIPT_GUIDANCE = '有脚本的技能用 run 的 skill 形式直接回放，params 按所列参数名传值。' +
+  '名称不同时，可按目录中的应用包名和参数名做字面与结构对照，寻找可能适用的技能。';
 
 function parameterNames(skill) {
   return (skill.scriptParameters ?? []).map(parameter => parameter.name);
