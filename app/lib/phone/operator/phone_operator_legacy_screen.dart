@@ -3,7 +3,7 @@ part of 'phone_operator_legacy.dart';
 // l10n:keep-begin native ScreenFormat fields and model result reasons
 // Only public, policy-filtered ScreenFormat/BackgroundTree rows are available here.
 // ScreenFormat uses one delimiter throughout the header. BackgroundTree still uses spaced dots.
-final _header = RegExp(r'^屏幕 ([sb]\d+)( · |·)(?:.*\2)?(?:横屏|竖屏)\2(?:键盘弹出|键盘收起|键盘状态未知)\2共 (\d+) 项$');
+final _header = RegExp(r'^屏幕 ([sb]\d+)( · |·)(?:.*\2)?(?:横屏|竖屏)\2(?:键盘弹出|键盘收起|键盘状态未知)\2共 (\d+) 项(（歧义原文加引号）)?$');
 final _row = RegExp(r'^(?:(列表) |(\+\s*)?(⚠\s*)?)\[(\d+)\](?: (.*))?$');
 final _joined = RegExp(r' {3}(?=[+⚠]*\[\d+\])');
 final _delta = RegExp(r'^（(?:与 [sb]\d+ 相同，编号不变|只列变化：其余 \d+ 项与 [sb]\d+ 相同，编号不变)）$');
@@ -14,6 +14,9 @@ const _quotedOcr = r'("(?:[^"\\\x00-\x1f]|\\.)*")';
 final _ocrRow = RegExp(r'^\[(\d+)\] 文字区域 ' + _quotedOcr + r'(?: ⚠)?$');
 final _ocrVisualLine = RegExp(r'^V\d+ ' + _quotedOcr + r'(?= |$)');
 final _input = RegExp(r'^输入框(?:\([^)]*\))?(?: |$)');
+final _quotedString = RegExp(r'^"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"');
+final _coordinates = RegExp(r' @-?\d+,-?\d+$');
+final _labelBoundary = RegExp(r' = | · | @-?\d+,-?\d+$');
 const _roles = {
   'button': '按钮',
   'text': '文本',
@@ -46,7 +49,7 @@ class _Element {
   final String? value;
   final bool focused, risky;
 
-  static _Element? parse(String part, bool background) {
+  static _Element? parse(String part, bool background, {bool quoted = false}) {
     final m = _row.firstMatch(part);
     if (m == null) return null;
     final id = int.parse(m[4]!);
@@ -56,14 +59,23 @@ class _Element {
       role = '列表';
     } else if (_input.firstMatch(body) case final match?) {
       role = '输入框';
-      body = body.substring(match.end).trimLeft();
+      body = body.substring(match.end);
+      if (!quoted) body = body.trimLeft();
     } else {
       final first = body.split(' ').first.split('（').first;
       if (_roles.values.contains(first)) {
         role = first;
-        body = body.substring(first.length).trimLeft();
+        body = body.substring(first.length);
+        // The marked producer inserts one ASCII separator. Other leading characters
+        // can belong to an uncleaned idTail fallback, including a BOM in an input name.
+        if (quoted) {
+          if (body.startsWith(' ')) body = body.substring(1);
+        } else {
+          body = body.trimLeft();
+        }
       }
     }
+    if (quoted) return _parseQuoted(id, role, body, m[3] != null);
     final states = <String>[];
     if (background) {
       final suffix = RegExp(r'（([^（）]*)）$').firstMatch(body);
@@ -95,6 +107,49 @@ class _Element {
     }
     if (role.isNotEmpty && body == '(无文字)') body = '';
     return _Element(id, role, body, value, states.contains('已聚焦'), m[3] != null);
+  }
+
+  static _Element? _parseQuoted(int id, String role, String body, bool risky) {
+    try {
+      String label;
+      var tail = body;
+      if (tail.startsWith('"')) {
+        final match = _quotedString.firstMatch(tail);
+        if (match == null) return null;
+        label = jsonDecode(match[0]!) as String;
+        tail = tail.substring(match.end);
+      } else {
+        final end = _labelBoundary.firstMatch(tail)?.start ?? tail.length;
+        label = tail.substring(0, end);
+        if (label.isEmpty) return null;
+        tail = tail.substring(end);
+      }
+      String? value;
+      if (tail.startsWith(' = ')) {
+        if (role != '输入框') return null;
+        tail = tail.substring(3);
+        final match = _quotedString.firstMatch(tail);
+        if (match == null) return null;
+        value = jsonDecode(match[0]!) as String;
+        tail = tail.substring(match.end);
+      }
+      final states = <String>[];
+      if (tail.startsWith(' · ')) {
+        // A state description may itself be "@1,2". Split the state delimiter
+        // before removing the producer's optional final detail coordinates.
+        states.addAll(tail.substring(3).split(' · '));
+        final coordinates = _coordinates.firstMatch(states.last);
+        if (coordinates != null) states[states.length - 1] = states.last.substring(0, coordinates.start);
+        if (states.any((state) => state.isEmpty)) return null;
+      } else if (tail.isNotEmpty) {
+        final coordinates = _coordinates.firstMatch(tail);
+        if (coordinates == null || coordinates.start != 0) return null;
+      }
+      if (role == '输入框' && value == null && states.contains('空')) value = '';
+      return _Element(id, role, label, value, role == '输入框' && states.contains('已聚焦'), risky);
+    } on FormatException {
+      return null;
+    }
   }
 }
 
@@ -183,7 +238,7 @@ class _Frame extends PhoneOperatorScreen {
       if (!_row.hasMatch(trimmed)) continue;
       // BackgroundTree emits one node per line and preserves spaces in its label.
       for (final part in background ? [trimmed] : trimmed.split(_joined)) {
-        final element = _Element.parse(part, background);
+        final element = _Element.parse(part, background, quoted: header[4] != null);
         if (element == null || element.id != rows.length + 1) return null;
         rows.add(element);
         identity.add(part.replaceFirst(RegExp(r'^\+\s*'), ''));

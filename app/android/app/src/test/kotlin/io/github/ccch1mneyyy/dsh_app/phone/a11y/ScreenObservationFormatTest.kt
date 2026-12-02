@@ -78,7 +78,7 @@ class ScreenObservationFormatTest {
         val after = screen(Scroll.BACKWARD, "s2")
         assertEquals(before.elements.first().fingerprint, after.elements.first().fingerprint)
         val text = ScreenDigest.text("s1", before, "s2", after)
-        assertTrue(text, text.contains("列表 [1] 可上滑"))
+        assertTrue(text, text.contains("列表 [1] \"\" · 可上滑"))
         assertFalse(text, text.contains("Item 1"))
     }
 

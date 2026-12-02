@@ -1,14 +1,15 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.SensitiveWords
 
 // The compact screen text the model reads:
 //
-//   屏幕 s7·高德地图·竖屏·键盘收起·共 12 项
+//   屏幕 s7·高德地图·竖屏·键盘收起·共 12 项（歧义原文加引号）
 //   顶部
 //     [1] 按钮 返回
-//     [2] 输入框 "瑞幸咖啡" 已聚焦
-//   列表 [4] 可下滑
+//     [2] 输入框 "" = "瑞幸咖啡" · 已聚焦
+//   列表 [4] "" · 可下滑
 //     [5] 瑞幸咖啡(科技园店) · 4.6分 · 320m · 营业中
 //         [6] 按钮 路线   [7] 按钮 电话
 //   底部
@@ -128,6 +129,13 @@ object ScreenFormat {
     private const val ROW_CAP = 64
     private const val MERGE_LABEL = 16
     private const val NEW_RATIO_LIMIT = 0.6
+    // A terminal header marker distinguishes this grammar from old literal quote characters.
+    // l10n:keep model screen format
+    private const val QUOTED_LABELS = "（歧义原文加引号）"
+    // Raw labels can otherwise imitate a role, including a parenthesized input description.
+    // l10n:keep model screen format
+    private val rolePrefix = Regex("^(?:输入框\\(|(?:输入框|列表|按钮|开关|勾选框|单选|滑块|下拉框|链接|标签|文本|标题|图片)(?: |（|$))")
+    private val coordinateSuffix = Regex(" @-?\\d+,-?\\d+$")
 
     // l10n:keep model screen format
     const val POOR_TREE_NOTE = "提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。"
@@ -156,7 +164,7 @@ object ScreenFormat {
         if (poor && !input.unreadable) notes += POOR_TREE_NOTE
 
         // Page budget: keep the 底部 zone (navigation) and cut the middle with a hint.
-        val headerLen = 40 + (input.appLabel?.length ?: 0) + notes.sumOf { it.length + 1 }
+        val headerLen = 40 + QUOTED_LABELS.length + (input.appLabel?.length ?: 0) + notes.sumOf { it.length + 1 }
         val lengths = lines.map { it.estimate(input.detail) }
         val total = headerLen + lengths.sum()
         var kept: List<Line> = lines
@@ -201,7 +209,7 @@ object ScreenFormat {
         // l10n:keep model screen format
         val app = clean(input.appLabel) ?: input.packageName ?: "未知应用"
         // l10n:keep model screen format
-        header.append("屏幕 ${input.screenId}·$app·$orientation·$keyboard·共 $count 项")
+        header.append("屏幕 ${input.screenId}·$app·$orientation·$keyboard·共 $count 项$QUOTED_LABELS")
         for (note in notes) header.append('\n').append(note)
         // l10n:keep model screen format
         if (count == 0) header.append('\n').append("（没有可读的元素）")
@@ -621,26 +629,32 @@ object ScreenFormat {
         if (item.kind == ElementKind.LIST) {
             // l10n:keep model screen format
             sb.append("列表 [").append(id).append(']')
-            if (item.label.isNotEmpty()) sb.append(' ').append(clip(item.label, LABEL_CAP))
-            if (item.states.isNotEmpty()) sb.append(if (item.label.isNotEmpty()) " · " else " ").append(item.states.joinToString(" · "))
         } else {
             if (isNew) sb.append('+')
             if (item.sensitive != null) sb.append('⚠')
             sb.append('[').append(id).append(']')
             if (item.role.isNotEmpty()) sb.append(' ').append(item.role)
-            val label = clip(item.label, LABEL_CAP)
-            if (label.isNotEmpty()) sb.append(' ').append(label)
-            if (item.kind == ElementKind.INPUT && item.content != null) {
-                sb.append(" \"").append(clip(item.content, LABEL_CAP)).append('"')
-                if (item.states.isNotEmpty()) sb.append(' ').append(item.states.joinToString(" · "))
-            } else if (item.states.isNotEmpty()) {
-                sb.append(if (label.isNotEmpty() || item.role.isNotEmpty()) " · " else " ").append(item.states.joinToString(" · "))
-            }
-            // l10n:keep model screen format
-            if (label.isEmpty() && item.role.isNotEmpty() && item.kind == ElementKind.ITEM && item.states.isEmpty()) sb.append(" (无文字)")
         }
+        // Encode only ambiguous raw labels; keep native label/value and selector identity unchanged.
+        sb.append(' ').append(displayLabel(clip(item.label, LABEL_CAP)))
+        if (item.kind == ElementKind.INPUT && item.content != null) {
+            sb.append(" = ").append(Json.write(clip(item.content, LABEL_CAP)))
+        }
+        if (item.states.isNotEmpty()) sb.append(" · ").append(item.states.joinToString(" · "))
         if (detail) sb.append(" @").append(item.node.bounds.centerX).append(',').append(item.node.bounds.centerY)
         return sb.toString()
+    }
+
+    private fun displayLabel(label: String): String {
+        // l10n:keep model screen format
+        val quote = label.isEmpty() || label == "(无文字)" || rolePrefix.containsMatchIn(label) ||
+            label != label.trim() || label.contains("  ") ||
+            label.contains(" · ") || label.endsWith(" ·") || label.contains(" = ") || label.endsWith(" =") ||
+            coordinateSuffix.containsMatchIn(label) || label.any {
+                it == '"' || it == '\\' || it < ' ' || (it != ' ' && it.isWhitespace())
+            }
+        // Preserve exact idTail fallback spaces without creating a joined-control separator.
+        return if (quote) Json.write(label).replace("  ", " \\u0020") else label
     }
 
     // ---- text helpers -------------------------------------------------------------------------
