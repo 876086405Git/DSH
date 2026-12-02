@@ -15453,6 +15453,13 @@ class L10nEn extends L10n {
       'Task completion records could not be saved or read. Retry; this does not mean background resources were released.';
 
   @override
+  String get phoneInterruptionCorrupt =>
+      'Previous actions may already have taken effect. Rebuilding only replaces this damaged record and does not repeat any action.';
+
+  @override
+  String get phoneInterruptionRebuild => 'Rebuild record';
+
+  @override
   String phoneInterruptionHint(int count) {
     return '$count tasks were interrupted or could not save completion. Actions may already have taken effect. Check first. Acknowledging only confirms you saw this notice; it does not resume actions or prove background resources were released.';
   }

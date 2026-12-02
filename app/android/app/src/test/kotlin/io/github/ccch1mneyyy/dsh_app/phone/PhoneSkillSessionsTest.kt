@@ -103,9 +103,9 @@ class PhoneSkillSessionsTest {
 
     @Test fun legacyJournalRolloverKeepsTheNewNativeOwnerWithoutStartingSkillRuns() {
         Fixture(withJournal = true).use { f ->
-            assertFalse(f.call(null).isError); val previous = f.nativeOwner(null)
+            assertFalse(f.call(null, PhoneToolCatalog.SCREEN).isError); val previous = f.nativeOwner(null)
             f.time.addAndGet(f.legacy.idleMs + 1)
-            assertFalse(f.call(null).isError); val next = f.nativeOwner(null)
+            assertFalse(f.call(null, PhoneToolCatalog.SCREEN).isError); val next = f.nativeOwner(null)
             assertNotEquals(previous.taskId, next.taskId)
             assertNull(f.trace.snapshot(previous)); assertNull(f.trace.snapshot(next))
             assertEquals(2, f.starts.get()); assertTrue(f.scopes.isEmpty()); assertTrue(f.completions.isEmpty())

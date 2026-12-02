@@ -27090,6 +27090,18 @@ abstract class L10n {
   /// **'无法保存或读取任务结束记录。请重试；这不表示后台资源已清理。'**
   String get phoneInterruptionStorageError;
 
+  /// No description provided for @phoneInterruptionCorrupt.
+  ///
+  /// In zh, this message translates to:
+  /// **'旧操作可能已经生效。重建只处理这份损坏的任务记录，不会重放操作。'**
+  String get phoneInterruptionCorrupt;
+
+  /// No description provided for @phoneInterruptionRebuild.
+  ///
+  /// In zh, this message translates to:
+  /// **'重建记录'**
+  String get phoneInterruptionRebuild;
+
   /// No description provided for @phoneInterruptionHint.
   ///
   /// In zh, this message translates to:

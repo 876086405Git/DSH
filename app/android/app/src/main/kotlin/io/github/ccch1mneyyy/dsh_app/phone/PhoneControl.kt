@@ -247,7 +247,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         journal = taskJournal,
         trace = trace,
         backgroundCapacity = { background.parallelism().effectiveLimit },
-        screenRecoveryReady = { isEnabled() && !isLocked() },
+        recoveryReady = { isEnabled() && !isLocked() },
         prepareBackground = { task, owner -> background.prepareForTask(owner) { task.tasks.isCurrent(owner) } },
         startSkillScope = skillRuns::start,
         completeSkillScope = skillRuns::complete,
@@ -1179,7 +1179,10 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     override fun shownControls(): TaskControls? =
         displaySelection.controls { task, owner, reason -> stopOwner(task, owner, reason) }
 
-    override fun onStopAllRequested(reason: String, source: PhoneTasks.StopSource) { shell.cancelAll(); stopSelfChecks(); sessions.stopAll(reason, source) }
+    override fun onStopAllRequested(reason: String, source: PhoneTasks.StopSource) {
+        stopSelfChecks()
+        sessions.stopAll(reason, source)
+    }
 
     override fun onAccessibilityChanged(connected: Boolean) = emitStatus()
 

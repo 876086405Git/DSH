@@ -20,7 +20,7 @@ class PhoneStopSourceTest {
         assertNull(tasks.snapshot().stopSource)
     }
 
-    @Test fun validUserStopUpgradesAScreenHoldAndScreenCannotDowngradeIt() {
+    @Test fun validUserStopUpgradesAScreenHoldAndAmbientStopsCannotDowngradeIt() {
         val tasks = PhoneTasks(clock = { 1_000L })
         tasks.begin()
         tasks.publish(tasks.stopActiveDeferred("screen off", PhoneTasks.StopSource.SCREEN_OFF))
@@ -32,7 +32,7 @@ class PhoneStopSourceTest {
         assertEquals(PhoneTasks.StopSource.USER, tasks.snapshot().stopSource)
         tasks.publish(tasks.stopActiveDeferred("service left", PhoneTasks.StopSource.ENVIRONMENT))
         tasks.publish(tasks.stopActiveDeferred("second receiver", PhoneTasks.StopSource.SCREEN_OFF))
-        assertEquals(PhoneTasks.StopSource.ENVIRONMENT, tasks.snapshot().stopSource)
+        assertEquals(PhoneTasks.StopSource.USER, tasks.snapshot().stopSource)
     }
 
     @Test fun ambientAndUserStopsKeepTheirOwnRefusalCopy() {
