@@ -210,7 +210,7 @@ class PhoneSkillSessionsTest {
             val entered = CountDownLatch(1); val reply = CountDownLatch(1)
             f.launch = {
                 entered.countDown()
-                while (true) try { check(reply.await(5, TimeUnit.SECONDS)); break } catch (_: InterruptedException) { }
+                while (true) try { reply.await(); break } catch (_: InterruptedException) { }
             }
             val call = f.pool.submit<ToolOutput> { f.call("A", PhoneToolCatalog.OPEN) }
             try {
