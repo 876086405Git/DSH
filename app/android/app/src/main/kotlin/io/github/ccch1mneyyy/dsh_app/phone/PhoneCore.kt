@@ -942,11 +942,12 @@ class PhoneCore(
 
             // Collection bodies are published once from steps.output, separately from the action receipt.
             private fun preserveReceipt(out: Out, initial: RuntimeDispatch, completed: RuntimeDispatch,
-                                        input: Boolean): RuntimeDispatch {
+                                        input: Boolean, mainOpenReceipt: Boolean): RuntimeDispatch {
                 if (initial.outcome != PlanOutcome.DONE || completed.outcome == PlanOutcome.DONE) return completed
                 val stopped = completed.outcome == PlanOutcome.TIMEOUT ||
                     completed.outcome == PlanOutcome.STOPPED && out.acknowledgementSources != null
-                if (!stopped && completed.localActions.isEmpty()) return completed
+                if (!stopped && completed.localActions.isEmpty() &&
+                    !(mainOpenReceipt && completed.outcome == PlanOutcome.STOPPED)) return completed
                 if (stopped) rememberReceipt(out, input)
                 return completed.copy(message = joinReceipts(listOfNotNull(initial.message.takeUnless {
                     call.name == PhoneToolCatalog.RUN && initial.output != null
@@ -1184,6 +1185,8 @@ class PhoneCore(
                 }
                 val observed = if (driver == null) RuntimeDriverResult(invoke()) else driver.withRuntimeWait(request, ::invoke)
                 val out = observed.value.also { lastOut = it }
+                // MAIN open returns success only after the system has returned its launch receipt.
+                val mainOpenReceipt = action is PlanAction.Open && plan.screen == PhoneScreen.MAIN && !out.error
                 collectedSources += out.readSources
                 out.inputPackage?.let(inputSources::add)
                 if (action is PlanAction.Type || out.decision == "timeout" || out.decision == "stopped")
@@ -1204,7 +1207,7 @@ class PhoneCore(
                         targetSensitive = out.targetSensitive, inputLabel = out.inputLabel.takeIf { readRefused == null && inputReadable },
                         yieldedForLocalAction = observed.yieldedForLocalAction)
                     val completed = preserveReceipt(out, initial, completeLocalWait(driver, initial, request, attempted, refused,
-                        acknowledgedAction = true), input = action is PlanAction.Type)
+                        acknowledgedAction = true), input = action is PlanAction.Type, mainOpenReceipt = mainOpenReceipt)
                     candidateReadSources = candidateSources.get().takeIf { completed.candidates.isNotEmpty() }
                     if (completed.localActions.isNotEmpty() || completed.outcome != initial.outcome) lastOut = checkNotNull(lastOut).copy(
                         text = joinReceipts(listOf(completed.message ?: out.text,
@@ -1220,20 +1223,22 @@ class PhoneCore(
                 if (retainReceipt) rememberReceipt(out, input = action is PlanAction.Type)
                 val sensitiveResult = sensitive(actual) || out.screen?.secure == true || stop?.outcome == PlanOutcome.SENSITIVE
                 val candidates = if (readRefused == null && !sensitiveResult) observed.candidates else emptyList()
+                val message = if (retainReceipt || mainOpenReceipt && stop?.outcome == PlanOutcome.STOPPED)
+                    joinReceipts(listOfNotNull(out.text, stop?.message).filter { it.isNotEmpty() }.distinct())
+                else stop?.message ?: readRefused?.message ?: out.text
                 val initial = RuntimeDispatch(stop?.outcome ?: when {
                     readRefused != null -> PlanOutcome.DENIED
                     observed.candidates.isNotEmpty() -> PlanOutcome.AMBIGUOUS
                     sensitiveResult -> PlanOutcome.SENSITIVE
                     else -> runtimeOutcome(out)
-                }, actual, if (retainReceipt) joinReceipts(listOfNotNull(out.text, stop?.message).filter { it.isNotEmpty() }.distinct())
-                    else stop?.message ?: readRefused?.message ?: out.text, observed.waitMs, observed.waitedFor,
+                }, actual, message, observed.waitMs, observed.waitedFor,
                     if (action is PlanAction.Collect && readRefused == null && !sensitiveResult && !out.error) out.text else null,
                     candidates,
                     observed.waitEventCount, observed.treeNodeVisits,
                     targetSensitive = out.targetSensitive, inputLabel = out.inputLabel.takeIf { readRefused == null && inputReadable && !sensitiveResult },
                     yieldedForLocalAction = observed.yieldedForLocalAction)
                 val completed = preserveReceipt(out, initial, completeLocalWait(driver, initial, request, attempted, refused,
-                    acknowledgedAction = true), input = action is PlanAction.Type)
+                    acknowledgedAction = true), input = action is PlanAction.Type, mainOpenReceipt = mainOpenReceipt)
                 // Auxiliary waits can produce candidates after the parent action returned.
                 // Bind the final candidates to their private observation, even if publication failed.
                 candidateReadSources = candidateSources.get().takeIf { completed.candidates.isNotEmpty() }
