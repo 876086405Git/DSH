@@ -640,6 +640,37 @@ void main() {
     },
   );
 
+  test('a confirmed tap remains in history when its passive post-read fails', () async {
+    final calls = <String>[];
+    final adapter = PhoneOperatorLegacy(
+      supportsRun: true,
+      call: (name, _) async {
+        calls.add(name);
+        if (name == 'run') return result('tap', start, postScreenConfirmed: false, resolved: {'text': 'Next'});
+        throw StateError('read unavailable');
+      },
+    );
+    late PhoneOperatorStepResult observed;
+    final r = await runPhoneOperator(
+      goal: 'open details',
+      initialScreen: PhoneOperatorScreen(start),
+      cancellation: PhoneOperatorCancellation(),
+      timeBudget: const Duration(seconds: 1),
+      maxSteps: 4,
+      request: (_, _, _) => Stream.value('{"do":"tap","on":{"text":"Next"}}\n{"do":"key","key":"back"}\n'),
+      execute: (step, current, cancellation) async {
+        observed = await adapter.execute(step, current, cancellation);
+        return observed;
+      },
+    );
+    expect(calls, ['run', 'screen']);
+    expect(r.completed, isFalse);
+    expect(observed.outcome, PhoneOperatorOutcome.unknown);
+    expect(observed.detail, contains('勿重试'));
+    expect(observed.actionConfirmed, isTrue);
+    expect(r.confirmedActions, ['tap']);
+  });
+
   test('failed passive read returns its input snapshot and the actual digest as handoff data only', () async {
     final delta = "屏幕 s2 · 商店 · 竖屏 · 键盘收起 · 共 3 项\n  [1] 按钮 Changed\n（只列变化：其余 2 项与 s1 相同，编号不变）";
     final names = <String>[];
