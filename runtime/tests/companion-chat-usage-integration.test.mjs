@@ -36,7 +36,13 @@ integration('actual full-engine ordinary turn closes one physical receipt withou
   const events = f.agent.session.snapshotEvents(f.engine.session.SessionLogOffset(0));
   assert.deepEqual(events.find(event => event.type === 'user/message').data.content,
     [{ type: 'text', text: 'SYNTHETIC_ORIGINAL_HUMAN' }]);
-  assert(!JSON.stringify(events).includes(receipt.receiptId)); assert(!JSON.stringify(events).includes('PHONE_ARCHIVE'));
+  assert(!JSON.stringify(events).includes(receipt.receiptId));
+  const ownership = events.filter(event => event.type === 'plugin:dsh-go/companion-phone-ownership');
+  assert.equal(ownership.length, 1);
+  assert.deepEqual(f.engine.session.pluginRecordOf(ownership[0])?.data, {
+    v: 1, sessionId: f.agent.id, archiveId: 'PHONE_ARCHIVE', controlRevision: 0, historyAfterSeq: 0,
+  });
+  assert(!JSON.stringify(events.filter(event => event !== ownership[0])).includes('PHONE_ARCHIVE'));
   const original = JSON.stringify(result);
   await f.send('without-prepared-sidecar'); assert.equal(f.requests.length, 2);
   assert.equal(JSON.stringify(f.snapshot('phone')), original, 'a later human does not retroactively charge the old root');

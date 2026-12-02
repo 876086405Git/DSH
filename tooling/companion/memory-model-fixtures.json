@@ -188,7 +188,7 @@
     },
     {
       "path": "runtime/tests/companion-chat-usage-integration.test.mjs",
-      "sha256": "05f20ae7ad6fa3e974deb19ec72c5b2c0c2874daf826a845c15ef4064579b764"
+      "sha256": "f25d00e38119e11ccd702cbd712025361c2b62335e09686f801ea441c2aa8e9b"
     },
     {
       "path": "runtime/tests/companion-phone-memory-integration.test.mjs",
@@ -196,7 +196,7 @@
     },
     {
       "path": "runtime/tests/companion-phone-memory-replay.test.mjs",
-      "sha256": "67a5b8785f3fc18a15fcbe02308e80b536da94a51e5f17a0ec88c9ae28b85c81"
+      "sha256": "af8fd7dfdaba99568fceae85f06c26f9afffd1bd8912e9e1e1a5d2419cf83ce4"
     },
     {
       "path": "runtime/tests/fixtures/companion-phone-replay.mjs",
@@ -204,11 +204,11 @@
     },
     {
       "path": "runtime/tests/fixtures/companion-phone-restart.mjs",
-      "sha256": "cb7076d70c72936fac7cdff4d2bd647492403893df10da417484fef0dd373d08"
+      "sha256": "9b34d3241627a883cc5d4b0d24ec1946605fe2b16a2031953d3c172bcf2760b1"
     },
     {
       "path": "runtime/tests/fixtures/companion-recall-engine.mjs",
-      "sha256": "53fcfa6da31001c7cb3a59cc1eb83a9ab35281ebe7121fc28c5636037a0fcc92"
+      "sha256": "79ec83021f9bbdbb162aa315525527a4b6e1ecbf1a5cc98a3e80ff3066aa84b6"
     },
     {
       "path": "tooling/companion/fixtures/phone-context.json",

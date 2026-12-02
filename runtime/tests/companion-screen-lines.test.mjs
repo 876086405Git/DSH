@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
 import { createCompanionScreenLines } from '../bridge/dsh-go-bridge/lib/companion/screen-lines.js';
+import { createCompanionPhoneOwnership } from '../bridge/dsh-go-bridge/lib/companion/phone-ownership.js';
 import { createFixture, loadEngine, textResponse } from './fixtures/companion-recall-engine.mjs';
 
 const options = { skip: !process.env.DSH_PREFIX && 'DSH_PREFIX must name the patched runtime', timeout: 10000 };
@@ -152,7 +153,9 @@ test('a phone-bound clean room keeps screen speech before its first real user pr
   const binding = { sessionId: agent.id, ...phone };
   assert.deepEqual(await post('phone-memory/bind', binding), { status: 200, body: binding });
   assert.equal(preparations, 0); assert.equal(queries, 0);
-  assert.equal(session.seq, before); assert.equal(f.requests.length, 0);
+  assert.equal(session.seq, before + 1); assert.equal(f.requests.length, 0);
+  assert.equal(session.eventAt(before).type, 'plugin:dsh-go/companion-phone-ownership');
+  assert.equal(session.eventAt(before).ignorable, true);
   assert.equal(f.promptContext.captureMemory(agent).allowed, false, 'a bound room never queries Host memory');
   const capability = f.promptContext.info(agent);
   assert.equal(capability.memoryMode, 'phone'); assert.equal(capability.profileRevision, 0);
@@ -191,6 +194,24 @@ test('a room that cannot take phone ownership leaves the bound generation alone'
   assert.throws(() => f.promptContext.bindPhone(spoken, { sessionId: spoken.id, ...phone, controlRevision: 5 }),
     error => error.code === 'companion/memory-context-stale');
   assert.deepEqual(f.promptContext.bindPhone(f.agent, bound), bound, 'the refused room did not retire the bound one');
+});
+
+test('forking a phone-owned Session does not inherit its phone ownership', options, async t => {
+  const f = await fixture(t);
+  const phone = { archiveId: 'forked-phone', controlRevision: 4, historyAfterSeq: 7 };
+  f.promptContext.bindPhone(f.agent, { sessionId: f.agent.id, ...phone });
+  assert.equal((await f.screen.append(line(f.agent.id))).status, 'appended');
+  assert.equal(await f.ctx.sessions.flush(f.agent.session), true);
+  const fork = f.ctx.sessions.fork(f.agent.session, undefined, 'PHONE_OWNERSHIP_FORK');
+  assert.equal(fork.header.isSeeded, true);
+  assert.equal(fork.inheritedEventCount, f.agent.session.seq);
+  const inherited = fork.snapshotEvents().find(event => event.type === 'plugin:dsh-go/companion-phone-ownership');
+  assert.equal(inherited.data.sessionId, f.agent.id, 'the real fork copies the parent record');
+  const ownership = await createCompanionPhoneOwnership(f.ctx);
+  assert.deepEqual(ownership.read(f.agent.session), phone);
+  assert.equal(ownership.read(fork), undefined, 'a copied record is not ownership of the child');
+  assert.throws(() => ownership.bind(fork, phone), error => error.code === 'companion/memory-context-stale');
+  assert.equal(f.requests.length, 0);
 });
 
 for (const selected of [false, true]) {

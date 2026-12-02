@@ -1,6 +1,7 @@
 import { CompanionError, MAX_BODY_BYTES, invalid, ioError } from "./schema.js";
 import { createCompanionStore } from "./store.js";
-import { cleanPhoneSession, contextId, FULL_PRESET, validatePhoneBinding, validatePromptContext } from './prompt-context.js';
+import { contextId, FULL_PRESET, validatePhoneBinding, validatePromptContext } from './prompt-context.js';
+import { modelRestorationEvents } from './phone-ownership.js';
 import { createRecallCoordinator } from "./recall.js";
 import { recallError } from "./recall-schema.js";
 import { createCompanionAuxiliaryRoutes } from './auxiliary.js';
@@ -149,14 +150,15 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
       const llm = (agent.loopCtx ?? agent.ctx)?.get('llm');
       const selected = agent.model?.current();
       const { provider, model, reasoningEffort } = body.model;
-      if (!cleanPhoneSession(session) || typeof llm?.resolveCallConfig !== 'function' ||
+      const events = modelRestorationEvents(session);
+      if (!events || typeof llm?.resolveCallConfig !== 'function' ||
           typeof agent.model?.select !== 'function') {
         throw new CompanionError(409, 'model-restore-unavailable', 'Restore requires a clean companion session');
       }
       if (selected?.provider !== provider || selected?.model !== model || selected?.reasoningEffort !== reasoningEffort) {
         // Preserve an intervening explicit selection, even in a blank session.
         const seq = session.seq;
-        if (Array.from({length: seq}, (_, i) => session.eventAt(i)).some(e => e?.type === 'model/selection')) {
+        if (events.some(e => e?.type === 'model/selection')) {
           throw new CompanionError(409, 'selection-changed', 'The session already has a different model selection');
         }
         const restore = { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) };
@@ -167,7 +169,12 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
       }
       return { sessionId, model: agent.model.current() };
     }
-    if (bindingPhone) return promptContext.bindPhone(found.agent, body);
+    if (bindingPhone) {
+      const bound = promptContext.bindPhone(found.agent, body);
+      await promptContext.flushPhone(found.agent);
+      if (!current()) throw new CompanionError(409, 'session-unavailable', 'Companion session changed; retry after synchronization');
+      return bound;
+    }
     if (!body) return promptContext.info(found.agent);
     const memoryTicket = promptContext.captureMemory(found.agent);
     const recalled = body.query === undefined || !memoryTicket.allowed
@@ -184,7 +191,12 @@ export function createCompanionRoutes({ send, store = createCompanionStore(), si
       if (event?.type === 'user/message' && event.data?.source?.kind === 'user' &&
           event.data.source.principal === undefined) { lastHumanAt = event.time; break; }
     }
-    return promptContext.prepare(found.agent, body, recalled, lastHumanAt, memoryTicket);
+    const prepared = promptContext.prepare(found.agent, body, recalled, lastHumanAt, memoryTicket);
+    if (body.phoneMemory) {
+      await promptContext.flushPhone(found.agent, { bestEffort: true });
+      if (!current()) throw new CompanionError(409, 'session-unavailable', 'Companion session changed; retry after synchronization');
+    }
+    return prepared;
   }
   const routes = new Map([
     [ROOT, { method: "GET", run: () => store.getSnapshot() }],

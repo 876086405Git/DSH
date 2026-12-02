@@ -31,6 +31,7 @@ import { createUsage } from "./usage.js";
 import { createCompanionRoutes } from "./companion/routes.js";
 import { createCompanionScreenLines } from "./companion/screen-lines.js";
 import { createCompanionPromptContext, FULL_PRESET } from './companion/prompt-context.js';
+import { mountCompanionPhoneOwnership } from './companion/phone-ownership.js';
 import { createCompanionStore } from "./companion/store.js";
 import { createRecallCoordinator } from "./companion/recall.js";
 import { createRecallContexts } from "./companion/recall-context.js";
@@ -285,7 +286,9 @@ export function apply(ctx, config) {
   ctx.effect(() => () => native.dispose(), "dsh-go-bridge: native core");
   ctx.provide("dshGo", native.service);
   let companionRecall;
+  const phoneOwnership = mountCompanionPhoneOwnership(ctx);
   const companionPrompt = createCompanionPromptContext({
+    phoneOwnership,
     isCurrent: agent => ctx.get('agents')?.get(agent.id) === agent &&
       ctx.get('agentPresets')?.presetForSession(agent.session) === FULL_PRESET,
     allowMemory: agent => companionRecall?.allowsQueryContext(agent) === true,
