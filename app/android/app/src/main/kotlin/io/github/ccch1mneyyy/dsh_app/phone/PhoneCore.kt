@@ -316,8 +316,11 @@ class PhoneCore(
         }
     }
 
-    internal fun call(prepared: PreparedCall, executionWorker: SerialWorker, remainingMs: () -> Long = { MAX_TOTAL_MS }): ToolOutput =
-        runCall(prepared.name, prepared.args, AtomicReference<PhoneTasks.Owner?>(prepared.owner), prepared, executionWorker, remainingMs)
+    /** Null means no admission cancellation has been recorded. */
+    internal fun call(prepared: PreparedCall, executionWorker: SerialWorker, remainingMs: () -> Long = { MAX_TOTAL_MS },
+                      deadlineReached: () -> Boolean? = { null }): ToolOutput =
+        runCall(prepared.name, prepared.args, AtomicReference<PhoneTasks.Owner?>(prepared.owner), prepared, executionWorker,
+            remainingMs, deadlineReached)
 
     fun call(name: String, args: Map<String, Any?>, admittedOwner: PhoneTasks.Owner? = null): ToolOutput {
         // In flight from here until the result goes back: no turn ends while a call runs (PhoneTasks.finish).
@@ -343,8 +346,11 @@ class PhoneCore(
         return null
     }
 
+    private class DeadlineBeforeDispatch : Exception()
+
     private fun runCall(name: String, args: Args, callOwner: AtomicReference<PhoneTasks.Owner?>, prepared: PreparedCall? = null,
-                        executionWorker: SerialWorker = worker, remainingMs: () -> Long = { MAX_TOTAL_MS }): ToolOutput {
+                        executionWorker: SerialWorker = worker, remainingMs: () -> Long = { MAX_TOTAL_MS },
+                        deadlineReached: () -> Boolean? = { null }): ToolOutput {
         val completion = prepared?.planCompletion ?: planCompletion(name)
         if (prepared?.replay == null) rejection(name)?.let {
             completion?.closeOnce(PhonePlanResult(PlanOutcome.STOPPED, stoppedAt = 1))
@@ -354,12 +360,23 @@ class PhoneCore(
             if (name == PhoneToolCatalog.RUN) RuntimeProgress(1, null, emptyList()) else null)
         val systemReceipt = AtomicReference<Out?>(null)
         val remaining = remainingMs()
-        val outcome = if (remaining <= 0) SerialWorker.Outcome.TimedOut(queued = true) else
-            executionWorker.run(budgetMs(name), remaining, owner = tasks) { scope ->
-                if (remainingMs() <= 0) throw InterruptedException()
-                execute(name, args, scope, callOwner, prepared, progress = progress::set,
-                    systemReceipt = systemReceipt::set, completion = completion)
+        val workerOutcome = if (remaining <= 0) {
+            val deadline = deadlineReached()
+            if (deadline == false || Thread.currentThread().isInterrupted && deadline != true) SerialWorker.Outcome.Interrupted
+            else SerialWorker.Outcome.TimedOut(queued = true)
+        } else executionWorker.run(budgetMs(name), remaining, owner = tasks,
+            callerDeadlineReached = { deadlineReached() == true }) { scope ->
+            if (remainingMs() <= 0) {
+                val deadline = deadlineReached()
+                if (deadline == false || Thread.currentThread().isInterrupted && deadline != true) throw InterruptedException()
+                throw DeadlineBeforeDispatch()
             }
+            execute(name, args, scope, callOwner, prepared, progress = progress::set,
+                systemReceipt = systemReceipt::set, completion = completion)
+        }
+        // Worker interruption causes are already captured; only the local guard needs decoding.
+        val deadlineBeforeDispatch = workerOutcome is SerialWorker.Outcome.Failed && workerOutcome.error is DeadlineBeforeDispatch
+        val outcome = if (deadlineBeforeDispatch) SerialWorker.Outcome.TimedOut(queued = false) else workerOutcome
         val owner = callOwner.get()
         if (owner != null && name in TRACE_ACTIONS && outcome !is SerialWorker.Outcome.Done) {
             skillTrace.markIncomplete(owner, PhoneTaskTrace.Gap.UNCERTAIN_RESULT)
@@ -368,7 +385,10 @@ class PhoneCore(
         val completed = when (outcome) {
             is SerialWorker.Outcome.Done -> outcome.value
             is SerialWorker.Outcome.TimedOut -> {
-                val text = if (outcome.queued) {
+                val text = if (deadlineBeforeDispatch) {
+                    // l10n:keep agent tool result
+                    "这一步尚未开始执行就已超时。"
+                } else if (outcome.queued) {
                     // l10n:keep agent tool result
                     "前面的手机操作还没结束，这一步没有执行。稍后再试。"
                 } else {

@@ -3,6 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.phone
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -11,6 +12,78 @@ import org.junit.Test
 
 /** Exercise the real Callable boundary with a controllable clock, not a copied state machine. */
 class SerialWorkerAdmissionTest {
+    @Test fun aQueuedCallerStopObservedAfterTheBudgetKeepsStopped() =
+        queuedCallerInterruption(deadlineAtInterrupt = false)
+
+    @Test fun aQueuedAdmissionDeadlineKeepsItsUnexecutedTimeout() =
+        queuedCallerInterruption(deadlineAtInterrupt = true)
+
+    private fun queuedCallerInterruption(deadlineAtInterrupt: Boolean) {
+        val time = AtomicLong(1_000)
+        val atWorkerClock = CountDownLatch(1)
+        val workerClockReply = CountDownLatch(1)
+        val atCallerPoll = CountDownLatch(1)
+        val callerPollGate = Any()
+        val callerClocks = AtomicInteger()
+        val workerClocks = AtomicInteger()
+        val bodyCalls = AtomicInteger()
+        val done = CountDownLatch(1)
+        val result = AtomicReference<SerialWorker.Outcome<Int>>()
+        val escaped = AtomicReference<Throwable>()
+        val callerInterrupted = AtomicBoolean()
+        val callerThread = AtomicReference<Thread>()
+        val worker = SerialWorker("queued-cause", {
+            if (Thread.currentThread().name.startsWith("queued-cause-") && workerClocks.getAndIncrement() == 0) {
+                atWorkerClock.countDown()
+                check(workerClockReply.await(5, TimeUnit.SECONDS))
+            }
+            if (Thread.currentThread() === callerThread.get() && callerClocks.getAndIncrement() == 1) {
+                atCallerPoll.countDown()
+                // Monitor acquisition preserves an interrupt received after timed get threw.
+                synchronized(callerPollGate) { }
+            }
+            time.get()
+        }) { false }
+        val caller = Thread {
+            try {
+                result.set(worker.run(10_000, 100, Any(),
+                    callerDeadlineReached = { deadlineAtInterrupt }) { bodyCalls.incrementAndGet() })
+                callerInterrupted.set(Thread.currentThread().isInterrupted)
+            } catch (error: Throwable) { escaped.set(error) }
+            finally { done.countDown() }
+        }
+        callerThread.set(caller)
+        try {
+            synchronized(callerPollGate) {
+                caller.start()
+                assertTrue(atWorkerClock.await(5, TimeUnit.SECONDS))
+                assertTrue(atCallerPoll.await(5, TimeUnit.SECONDS))
+                assertEquals("the timeout poll is held before budget expiry", 1_000L, time.get())
+                if (deadlineAtInterrupt) time.set(1_100)
+                caller.interrupt()
+                time.set(2_000)
+            }
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+            assertNull("caller interruption must be returned, not thrown", escaped.get())
+            if (deadlineAtInterrupt) {
+                val timeout = result.get()
+                assertTrue(timeout is SerialWorker.Outcome.TimedOut && timeout.queued)
+            } else assertSame(SerialWorker.Outcome.Interrupted, result.get())
+            assertTrue("observing the caller interrupt must keep its flag", callerInterrupted.get())
+            assertEquals(0, bodyCalls.get())
+            workerClockReply.countDown()
+            val next = worker.run(10_000, 10_000) { 23 }
+            assertTrue(next is SerialWorker.Outcome.Done && next.value == 23)
+            assertEquals("the cancelled pre-claim body must never run later", 0, bodyCalls.get())
+        } finally {
+            workerClockReply.countDown()
+            caller.interrupt()
+            worker.shutdown()
+            caller.join(5_000)
+            assertFalse(caller.isAlive)
+        }
+    }
+
     @Test fun queuedDeadlineWinningBeforeBodyClaimPreventsLateExecution() {
         val time = AtomicLong(1_000)
         val atClock = CountDownLatch(1)
@@ -136,6 +209,19 @@ class SerialWorkerAdmissionTest {
             finishBody.countDown(); finishObserver.countDown()
             caller.shutdownNow(); worker.shutdown()
         }
+    }
+
+    @Test fun workerInterruptionDoesNotBorrowTheCallersDeadline() {
+        val worker = SerialWorker("worker-stop")
+        val deadlineReads = AtomicInteger()
+        try {
+            val result = worker.run(10_000, 10_000, callerDeadlineReached = {
+                deadlineReads.incrementAndGet()
+                true
+            }) { throw InterruptedException() }
+            assertSame(SerialWorker.Outcome.Interrupted, result)
+            assertEquals("a worker stop has its own cause", 0, deadlineReads.get())
+        } finally { worker.shutdown() }
     }
 
     private fun awaitIgnoringInterrupt(release: CountDownLatch, interrupted: CountDownLatch) {
