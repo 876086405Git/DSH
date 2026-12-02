@@ -43,6 +43,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTrace
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTraceGate
 import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTraceStore
+import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTraceSelfCheck
 import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeController
 import io.github.ccch1mneyyy.dsh_app.runtime.DshService
 import io.github.ccch1mneyyy.dsh_app.shortcuts.EntryActivity
@@ -416,6 +417,28 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }, prepareReceiver = ::registerScreenOffNow,
         changed = { refreshScreenOff(); emitStatus() })
 
+    private val traceCheckPrefs = app.getSharedPreferences("phone_trace_self_check", Context.MODE_PRIVATE)
+    private val traceCheckStore = PhoneTraceStore(
+        read = { traceCheckPrefs.getString("tasks", null) },
+        commit = { traceCheckPrefs.edit().putString("tasks", it).commit() },
+    )
+    private val traceCheckIo = Executors.newSingleThreadExecutor { r -> Thread(r, "dsh-phone-trace-check").apply { isDaemon = true } }
+    internal val traceSelfCheck = PhoneTraceSelfCheck(sessions, core.worker, SystemClock::elapsedRealtime,
+        execute = { traceCheckIo.execute(it) },
+        persist = { record, written -> traceIo.execute { written(traceCheckStore.append(record)) } },
+        // A new reader forces parsing the serialized value; writer cache cannot prove readback.
+        readSaved = { PhoneTraceStore({ traceCheckPrefs.getString("tasks", null) }, { false }).all() },
+        changed = ::refreshScreenOff)
+
+    internal fun startTraceSelfCheck(client: Any, live: () -> Boolean): Map<String, Any?> {
+        val driver = PhoneRegistry.mainDriver ?: return PhoneTraceSelfCheck.refused("unavailable")
+        if (isLocked() || !registerScreenOffNow()) return PhoneTraceSelfCheck.refused("unavailable")
+        return traceSelfCheck.start(client, live, driver) { PhoneRegistry.mainDriver === driver && !isLocked() }
+            .also { refreshScreenOff() }
+    }
+
+    internal fun stopSelfChecks(client: Any? = null) { selfCheck.stop(client); traceSelfCheck.stop(client) }
+
     init {
         PhoneRegistry.notificationGate = notificationGate
         PhoneRegistry.promptGate = prompts
@@ -596,7 +619,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         synchronized(companionRunLock) { companionRunEpoch++ }
         shell.cancelAll()
         skillReplaySelections.retire()
-        selfCheck.stop()
+        stopSelfChecks()
         background.sealTask()
         if (stopTransport) bridge.stop()
         sessions.retire()
@@ -818,7 +841,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     private fun refreshScreenOff() {
         if (Looper.myLooper() != main.looper) { main.post { refreshScreenOff() }; return }
         // Her runs stop with the screen too, switch or not.
-        if ((bridge.listening && (isEnabled() || !companionSessions.isEmpty())) || selfCheck.needsReceiver) registerScreenOffNow()
+        if ((bridge.listening && (isEnabled() || !companionSessions.isEmpty())) || selfCheck.needsReceiver || traceSelfCheck.needsReceiver) registerScreenOffNow()
         else {
             screenReceiver?.let { runCatching { app.unregisterReceiver(it) } }
             screenReceiver = null
@@ -831,7 +854,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != Intent.ACTION_SCREEN_OFF) return
-                selfCheck.stop()
+                stopSelfChecks()
                 preview.refresh()
                 background.requestInterrupt {
                     sessions.stopAll("熄屏", PhoneTasks.StopSource.SCREEN_OFF) // l10n:keep agent stop reason
@@ -1137,7 +1160,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     override fun shownControls(): TaskControls? =
         displaySelection.controls { task, owner, reason -> stopOwner(task, owner, reason) }
 
-    override fun onStopAllRequested(reason: String, source: PhoneTasks.StopSource) { shell.cancelAll(); selfCheck.stop(); sessions.stopAll(reason, source) }
+    override fun onStopAllRequested(reason: String, source: PhoneTasks.StopSource) { shell.cancelAll(); stopSelfChecks(); sessions.stopAll(reason, source) }
 
     override fun onAccessibilityChanged(connected: Boolean) = emitStatus()
 

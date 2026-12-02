@@ -173,16 +173,39 @@ class PhoneTaskSessions(
     /** Local on-device read, without a model task. Null means an existing owner is busy. */
     fun <T> readForSelfCheck(worker: SerialWorker, budgetMs: Long, maxTotalMs: Long, read: () -> T): SerialWorker.Outcome<T>? {
         val lease = tryReserveSelfCheck() ?: return null
+        return readReservedForSelfCheck(lease, worker, budgetMs, maxTotalMs) { read() }
+    }
+
+    internal class SelfCheckReadExpired : RuntimeException()
+
+    /** The same local lease, with a per-read guard and the original physical drain callback. */
+    internal fun <T> readReservedForSelfCheck(lease: SelfCheckLease, worker: SerialWorker,
+        budgetMs: Long, maxTotalMs: Long, onDrained: (Long) -> Unit = {},
+        read: (() -> Unit) -> T): SerialWorker.Outcome<T> {
+        val accepting = java.util.concurrent.atomic.AtomicBoolean(true)
+        val submittedAt = clock()
+        var bodyStartedAt = submittedAt
+        fun checkCurrent() {
+            if (!accepting.get() || !selfCheckCurrent(lease) || Thread.currentThread().isInterrupted)
+                throw InterruptedException()
+            val now = clock()
+            if (now - submittedAt > maxTotalMs || now - bodyStartedAt > budgetMs) throw SelfCheckReadExpired()
+        }
         try {
             val result = worker.run(budgetMs, maxTotalMs, owner = lease) {
+                bodyStartedAt = clock()
                 if (!selfCheckCurrent(lease) || Thread.currentThread().isInterrupted) throw InterruptedException()
-                read()
+                read(::checkCurrent)
             }
             return if (selfCheckCurrent(lease)) result else SerialWorker.Outcome.Interrupted
         } finally {
+            accepting.set(false)
             // Timeout/cancel may return before the original system read. Never release its
             // reservation until that exact body's finally has run, including across retire.
-            worker.afterDrained(lease) { releaseSelfCheck(lease) }
+            worker.afterDrained(lease) {
+                val endedAt = clock()
+                try { releaseSelfCheck(lease) } finally { onDrained(endedAt) }
+            }
         }
     }
 

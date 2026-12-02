@@ -7,13 +7,16 @@ import '../../phone/phone_self_check.dart';
 import '../common/list_page_row.dart';
 import '../shell/page_frame.dart';
 import 'phone_widgets.dart';
+import 'phone_trace_self_check_panel.dart';
 
 class PhoneSelfCheckPage extends StatelessWidget {
   const PhoneSelfCheckPage({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      AppPage.list(title: context.l10n.phoneSelfCheckTitle, children: const [PhoneSelfCheckPanel()]);
+  Widget build(BuildContext context) => AppPage.list(
+    title: context.l10n.phoneSelfCheckTitle,
+    children: const [PhoneSelfCheckPanel(), PhoneTraceSelfCheckPanel()],
+  );
 }
 
 /// Local partial check, independent of the model/engine and ordinary task actions.

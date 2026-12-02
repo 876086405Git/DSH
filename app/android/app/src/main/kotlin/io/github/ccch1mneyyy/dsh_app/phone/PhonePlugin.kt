@@ -14,6 +14,7 @@ import android.os.SystemClock
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillDrafts
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplayApps
+import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTraceSelfCheck
 import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeController
 import io.github.ccch1mneyyy.dsh_app.runtime.PhoneSkillBundleReader
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.OverlayPrefs
@@ -84,7 +85,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
         control.background.restoreKeptChannel()
         methods = MethodChannel(binding.binaryMessenger, "dsh/phone").also { it.setMethodCallHandler(this) }
         companionScreen = CompanionScreenBridge(appContext, control, binding.binaryMessenger)
-        traceChannel = PhoneTraceChannel(binding.binaryMessenger, main, control.traceIo, control::traceRecords)
+        traceChannel = PhoneTraceChannel(binding.binaryMessenger, main, control.traceIo, control::traceRecords, control.traceSelfCheck::read)
         events = EventChannel(binding.binaryMessenger, "dsh/phone/events").also { it.setStreamHandler(this) }
         previewEvents = EventChannel(binding.binaryMessenger, "dsh/phone/preview").also { channel ->
             channel.setStreamHandler(object : EventChannel.StreamHandler {
@@ -111,7 +112,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        control.selfCheck.stop(promptOwner)
+        control.stopSelfChecks(promptOwner)
         attached = false
         companion.detach()
         companionScreen.close()
@@ -148,6 +149,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
 
     override fun onDetachedFromActivity() {
+        control.traceSelfCheck.stop(promptOwner)
         control.preview.removeConsumer(previewOwner)
         activity?.removeOnNewIntentListener(this)
         control.prompts.attachActivity(promptOwner, null)
@@ -238,6 +240,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             }
             "retryTaskInterruptionStorage" -> async(result) { control.retryTaskInterruptionStorage() }
             "startPhoneSelfCheck", "phoneSelfCheckStatus", "cancelPhoneSelfCheck" -> selfCheckCall(call, result)
+            "startPhoneTraceSelfCheck", "cancelPhoneTraceSelfCheck" -> traceSelfCheckCall(call, result)
             "setBackgroundParallelLimit" -> async(result, shortControl = true) {
                 val args = call.arguments as? Map<*, *>
                 control.setBackgroundParallelLimit(if (args != null && args.keys == setOf("limit")) args["limit"] else null)
@@ -264,7 +267,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             "setBackgroundKeep" -> {
                 val selected = call.argument<String>("mode").orEmpty()
                 val enabled = call.argument<Boolean>("enabled") == true
-                control.selfCheck.stop()
+                control.stopSelfChecks()
                 val (ticket, failure) = control.background.changeKeep(selected, enabled)
                 if (ticket == null) result.success(control.background.keepFailure(failure!!))
                 else async(result, shortControl = true) { control.background.saveKeep(ticket) }
@@ -283,7 +286,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             "setEnabled" -> {
                 val enabled = call.argument<Boolean>("enabled") == true
                 if (!enabled) {
-                    control.selfCheck.stop()
+                    control.stopSelfChecks()
                     privilegedActions.select()
                     val cleared = control.background.clearKeep()
                     controlIo.execute { control.background.saveKeep(cleared) }
@@ -302,7 +305,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             "testScreen" -> async(result) { control.testScreen() }
             "setBackgroundMode" -> {
                 val mode = call.argument<String>("mode") ?: "off"
-                control.selfCheck.stop()
+                control.stopSelfChecks()
                 val live = stillWanted(privilegedActions.select())
                 // A mode intent revokes keep before it waits behind any older long operation.
                 control.background.clearKeepForMode(mode)?.let { cleared ->
@@ -401,6 +404,22 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             else -> control.selfCheck.cancel(checkNotNull(args)["runHandle"] as String)
         }
         result.success(value)
+    }
+
+    private fun traceSelfCheckCall(call: MethodCall, result: MethodChannel.Result) {
+        val owner = promptOwner
+        val args = call.arguments as? Map<*, *>
+        val start = call.method == "startPhoneTraceSelfCheck"
+        if (args == null || args["v"] !is Int || args["v"] != 1 ||
+            args.keys != (if (start) setOf("v") else setOf("v", "run_handle")) ||
+            !start && args["run_handle"] !is String) {
+            result.success(PhoneTraceSelfCheck.refused("invalid")); return
+        }
+        val host = activity?.activity
+        val live = { attached && promptOwner === owner && host != null && activity?.activity === host && AppVisibility.isResumed(host) }
+        result.success(if (start) {
+            if (live()) control.startTraceSelfCheck(owner, live) else PhoneTraceSelfCheck.refused("unavailable")
+        } else control.traceSelfCheck.cancel(owner, args["run_handle"] as String))
     }
 
     /** Capture this attachment, never borrow the Client from a newer engine when queued work runs. */

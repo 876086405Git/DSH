@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'phone_trace.dart';
 import 'phone_trace_engine.dart';
+import 'phone_trace_self_check.dart';
 
 /// Android-only diagnostics channel; it never dispatches a phone action.
 class PhoneTraceChannel {
@@ -26,6 +27,15 @@ class PhoneTraceChannel {
     final trace = PhoneTrace.fromMap(map);
     if (trace.entry.traceId != traceId) throw const FormatException('Phone trace identity changed');
     return trace;
+  }
+
+  /// Reads the independently stored three-read diagnostic, never an ordinary model task.
+  Future<PhoneTraceSelfCheckSnapshot?> readSelfCheck(String runHandle) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>('readSelfCheck', {'run_handle': runHandle});
+    if (map == null) return null;
+    final snapshot = PhoneTraceSelfCheckSnapshot.fromMap(map);
+    if (snapshot.runHandle != runHandle) throw const FormatException('Local read trace identity changed');
+    return snapshot;
   }
 
   Future<PhoneTraceSummary?> summary(String traceId, {DshClient? localClient}) async {
