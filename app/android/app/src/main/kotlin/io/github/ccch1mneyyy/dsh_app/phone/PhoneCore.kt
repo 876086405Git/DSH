@@ -2271,7 +2271,9 @@ class PhoneCore(
             else target?.packageName ?: driver.foregroundPackage()
         var appLabel = target?.appLabel
         var app = appLabel ?: pkg
-        fun writeVerdict() = safety.checkWrite(kind, target, pkg, appLabel, typed, submit, point, action as? PhoneAction.TapXY, which, visual)
+        var admittedInputApplied = false
+        fun writeVerdict() = safety.checkWrite(kind, target, pkg, appLabel, typed, submit, point,
+            action as? PhoneAction.TapXY, which, visual, inputApplied = admittedInputApplied)
         val verdict = writeVerdict()
         var ordinaryConfirmed = verdict is SafetyGate.Verdict.Confirm
         var confirmedTargetVerdict = verdict as? SafetyGate.Verdict.Confirm
@@ -2396,10 +2398,49 @@ class PhoneCore(
             if (policyFailure.get() == null) acknowledgementSources.updateAndGet { it + packages }
             return policyFailure.get() == null
         }
+        val dispatchedAction = if (action is PhoneAction.Type && action.submit) action.copy(
+            requiresSearchSubmit = { !ordinaryConfirmed && safety.requiresSearchSubmit(target, pkg) }) else action
         ticket = skillTrace.beginAction(owner, action, target, pkg)
+        var submitDecision: String? = null
+        fun dispatchAllowed() = current(owner) && !env.isLocked() && deadline?.reached?.get() != true &&
+            deadline?.cancelled?.get() != true && policyAllowed() && deadline?.allowed() != false
         val res = traceResult(ticket) {
-            val result = if (deadline?.allowed() == false) dispatchRefusal(deadline, summary)
-                else driver.perform(action, { deadline?.reached?.get() != true && deadline?.cancelled?.get() != true && policyAllowed() && deadline?.allowed() != false }, null, ::actionSourcesAllowed)
+            var result = if (deadline?.allowed() == false) dispatchRefusal(deadline, summary)
+                else driver.perform(dispatchedAction, ::dispatchAllowed, null, ::actionSourcesAllowed)
+            result.pendingSearchSubmit?.let { pending ->
+                // Native locks and channel admission have returned. Keep the same owner, action
+                // trace and deadline while the existing user-wait path asks about this exact input.
+                try {
+                    val actual = pending.target.copy(isSearchField = false)
+                    result = if (action !is PhoneAction.Type || !action.submit || actual.screenId != action.screenId ||
+                        actual.elementId != action.elementId || actual.packageName != pkg || !actual.isEditable) {
+                        ActionResult(false, "原输入目标无法核实，没有继续提交；请核对当前屏幕，不要自动重试。") // l10n:keep agent input receipt
+                    } else if (!dispatchAllowed()) {
+                        ActionResult(false, "本次操作已停止，没有继续提交；已输入的文字请在原输入框核对。", // l10n:keep agent input receipt
+                            deadlineReached = deadline?.reached?.get() == true)
+                    } else {
+                        observedTarget(actual)
+                        admittedInputApplied = pending.inputApplied
+                        val ordinary = writeVerdict()
+                        when (val resolved = safety.resolve(ordinary, scope, owner)) {
+                            is SafetyGate.Result.No -> {
+                                submitDecision = resolved.decision
+                                val prefix = if (pending.inputApplied) "文字已输入，尚未提交。" else "尚未输入或提交。" // l10n:keep agent input receipt
+                                ActionResult(false, prefix + resolved.message)
+                            }
+                            is SafetyGate.Result.Go -> {
+                                ordinaryConfirmed = ordinary is SafetyGate.Verdict.Confirm
+                                if (resolved.decision != "allowed") decision = resolved.decision
+                                if (!dispatchAllowed()) ActionResult(false,
+                                    "本次操作已停止，没有继续提交；请核对原输入框，不要自动重试。", // l10n:keep agent input receipt
+                                    deadlineReached = deadline?.reached?.get() == true)
+                                else pending.perform(::dispatchAllowed)
+                            }
+                        }
+                    }
+                } finally { pending.close() }
+            }
+            result = result.copy(pendingSearchSubmit = null)
             policyFailure.get()?.let {
                 // A later gate (e.g. submit after text entry) can refuse after a prior side effect.
                 result.copy(ok = false, staleSnapshot = false,
@@ -2419,7 +2460,7 @@ class PhoneCore(
             screen = if (matchingFailure != null) matchingFailure.screen else res.screen?.let { returnedScreen(driver, it, owner) },
             app = app,
             summary = summary,
-            decision = if (res.ok) decision else policyFailure.get()?.decision ?:
+            decision = if (res.ok) decision else submitDecision ?: policyFailure.get()?.decision ?:
                 if (deadline?.wasCancelled() == true) "stopped" else if (res.deadlineReached) "timeout"
                 else matchingFailure?.decision?.takeIf { it == "ambiguous" } ?: "failed",
             targetSensitive = target?.takeIf { res.ok }?.let {

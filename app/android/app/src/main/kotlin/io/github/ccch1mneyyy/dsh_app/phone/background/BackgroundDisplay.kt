@@ -9,6 +9,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.CollectResult
 import io.github.ccch1mneyyy.dsh_app.phone.CollectRejection
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
+import io.github.ccch1mneyyy.dsh_app.phone.PendingSearchSubmit
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneDriver
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneRegistry
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
@@ -461,6 +462,7 @@ class BackgroundDisplay internal constructor(
             isEditable = e.isEditable,
             viewId = e.viewId,
             inputLabel = e.inputLabel,
+            isSearchField = e.isSearchField,
         )
     }
 
@@ -653,7 +655,16 @@ class BackgroundDisplay internal constructor(
                 request.putBoolean(Proto.ALLOW_SECRET, PhoneRegistry.unlocks().secretFields)
             }
             response = try {
-                dispatch(allowed) { OwnerScopeProtocol.execute(channel(), ownerToken, request, it) }
+                dispatch(allowed) { beforeSend ->
+                    val admittedRequest = OwnerScopeProtocol.request(request)
+                    val reply = channel().execute(admittedRequest) {
+                        beforeSend()
+                        // Fill the copied envelope after channel waiting, before transport encoding.
+                        if (action is PhoneAction.Type) admittedRequest.putBoolean(Proto.REQUIRE_SEARCH_SUBMIT,
+                            action.requiresSearchSubmit?.invoke() == true)
+                    }
+                    OwnerScopeProtocol.response(ownerToken, reply)
+                }
             } catch (error: Exception) { clearSnapshot(); throw error }
                 ?: return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
             if ((request.containsKey(Proto.DISPATCH_TARGET_AUTHORIZATION) || request.containsKey(Proto.DISPATCH_SELECTOR)) &&
@@ -678,6 +689,32 @@ class BackgroundDisplay internal constructor(
             // Nothing was sent: confirmation returns to normal admission and a new native capture.
             // No ACK, failed input, focus action, or unclassified reply enters this loop.
         }
+        if (action is PhoneAction.Type && response.containsKey(Proto.PENDING_SEARCH_SUBMIT)) {
+            val token = response.get(Proto.PENDING_SEARCH_SUBMIT) as? String
+            val inputApplied = response.get(Proto.SEARCH_SUBMIT_INPUT_APPLIED) as? Boolean
+            val metadata = response.getBundle(Proto.SEARCH_SUBMIT_TARGET)
+            val element = metadata?.let { buildElements(it, markNew = false).singleOrNull() }
+            val peer = resourceIo.peer()
+            if (response.get(Proto.OK) != true || shownApp(response) != target || token.isNullOrEmpty() ||
+                inputApplied == null || element == null || !element.isEditable || peer == null) {
+                if (!token.isNullOrEmpty() && peer != null) discardSearchSubmit(peer, target, token)
+                clearSnapshot()
+                return ActionResult(false, Reasons.of("textTargetChanged", null,
+                    textAccepted = response.get(Proto.ACCEPTED) == true))
+            }
+            val selected = response.getString(Proto.DISPATCH_TARGET_FACTS)?.let(BackgroundDispatchTarget::target)
+            val actual = TargetInfo(action.screenId, action.elementId, element.role, element.label,
+                target.packageName, this.target(action.screenId, action.elementId)?.appLabel, element.isPassword, element.isSecretField, true,
+                viewId = element.viewId, inputLabel = element.inputLabel, isSearchField = false,
+                selectorRecordable = selected?.selectorRecordable, selectorResolved = selected?.selectorResolved,
+                selectorResolvedRecordable = selected?.selectorResolvedRecordable,
+                selectorReadPackages = selected?.selectorReadPackages.orEmpty())
+            return ActionResult(false,
+                if (inputApplied) "文字已输入，搜索焦点已变化，等待确认原输入框的提交。" // l10n:keep agent input receipt
+                else "搜索输入状态已变化，等待确认原输入框的输入和提交。", // l10n:keep agent input receipt
+                pendingSearchSubmit = BackgroundSearchSubmit(peer, target, actual, token, inputApplied,
+                    deadlineElapsedMs, after))
+        }
         BackgroundDispatchObservation.attach(encode = {
             response.getString(Proto.DISPATCH_TARGET_FACTS)?.let(BackgroundDispatchTarget::target)
                 ?.takeIf { it.screenId == action.screenId }
@@ -689,6 +726,77 @@ class BackgroundDisplay internal constructor(
             response.getString(Proto.ERROR) in setOf("targetMatchRefused", "dispatchTargetRecheck")
         return toResult(response, target, "已在后台屏执行", textAction = action is PhoneAction.Type,
             after = after.takeUnless { noInputFrame })
+    }
+
+    private fun discardSearchSubmit(peer: PrivilegedChannel, app: PhoneAppIdentity, token: String) {
+        if (resourceIo.peer() !== peer) return
+        runCatching { peer.tryExecute(OwnerScopeProtocol.request(Bundle().apply {
+            putString(Proto.OP, Proto.OP_TEXT)
+            putString(Proto.OWNER, ownerToken)
+            putTarget(this, app)
+            putString(Proto.PENDING_SEARCH_SUBMIT, token)
+            putBoolean(Proto.SUBMIT, false)
+        })) }
+    }
+
+    /** Only this original peer and input token may complete the interrupted submit. */
+    private inner class BackgroundSearchSubmit(
+        private val peer: PrivilegedChannel,
+        private val app: PhoneAppIdentity,
+        override val target: TargetInfo,
+        private val token: String,
+        override val inputApplied: Boolean,
+        private val deadlineElapsedMs: Long?,
+        private val after: AfterRead,
+    ) : PendingSearchSubmit {
+        private var closed = false
+        private var used = false
+        private var consumed = false
+        private fun request(submit: Boolean) = Bundle().apply {
+            putString(Proto.OP, Proto.OP_TEXT)
+            putString(Proto.OWNER, ownerToken)
+            putTarget(this, app)
+            putOpened(this)
+            putString(Proto.PENDING_SEARCH_SUBMIT, token)
+            putBoolean(Proto.SUBMIT, submit)
+            if (submit) {
+                deadlineElapsedMs?.let { putLong(Proto.ACTION_DEADLINE_ELAPSED_MS, it) }
+                putBoolean(Proto.ALLOW_SECRET, PhoneRegistry.unlocks().secretFields)
+                requestRuntimeWait(this)
+                if (after.requested) putInt(Proto.AFTER_LOCAL_VISUAL, 1)
+            }
+        }
+        override fun close() {
+            val discard = synchronized(this) {
+                if (closed) return
+                closed = true
+                !consumed
+            }
+            // Core has finished the ordinary confirmation, including denial after text entry.
+            BackgroundDispatchObservation.attach(encode = { target },
+                publish = { runtimeWaits.current()?.request?.onDispatchTargetObserved?.invoke(it) })
+            // Discard has no input action. A busy/lost channel leaves a single unusable witness
+            // until the next owner operation or release; it can never replay an admitted result.
+            if (discard) discardSearchSubmit(peer, app, token)
+        }
+        override fun perform(allowed: () -> Boolean): ActionResult = synchronized(this) {
+            if (closed || used) return ActionResult(false, Reasons.of("textTargetChanged"))
+            used = true
+            if (!allowed() || lastScreenId != target.screenId || currentTarget != app ||
+                !resourceIo.existingResource { it === peer })
+                return ActionResult(false, Reasons.of("textTargetChanged", null, textAccepted = inputApplied))
+            val request = request(submit = true)
+            val reply = try {
+                dispatch(allowed) { beforeSend ->
+                    OwnerScopeProtocol.execute(peer, ownerToken, request) {
+                        beforeSend()
+                        consumed = true // An uncertain transport result is never retried or discarded as unsent.
+                    }
+                }
+            } catch (error: Exception) { clearSnapshot(); throw error }
+                ?: return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
+            toResult(reply, app, "已在原输入框提交", textAction = true, after = after) // l10n:keep agent input receipt
+        }
     }
 
     /**
@@ -894,7 +1002,8 @@ class BackgroundDisplay internal constructor(
             val now = response.getString(Proto.FG_PKG)
             // l10n:keep agent target identity
             val detail = if (now == null) "后台屏上现在没有应用界面" else "后台屏上现在是 $now"
-            return ActionResult(false, Reasons.withDetail(message, detail), staleSnapshot = true)
+            return ActionResult(false, Reasons.withDetail(message, detail),
+                staleSnapshot = !(textAction && response.get(Proto.ACCEPTED) == true))
         }
         if (!ok) clearSnapshot()
         // The original request's ACK is independent of whether its postread may still publish.
@@ -1225,6 +1334,7 @@ class BackgroundDisplay internal constructor(
                     isScrollable = f and Proto.FLAG_SCROLLABLE != 0,
                     bounds = bounds?.let { ElementBounds(it[i * 4], it[i * 4 + 1], it[i * 4 + 2], it[i * 4 + 3]) },
                     inputLabel = inputLabels?.getOrNull(i),
+                    isSearchField = f and Proto.FLAG_SEARCH_FIELD != 0,
                     nativeWindowId = native?.get(i)?.windowId,
                     nativeBounds = native?.get(i)?.bounds,
                     nativeChecked = native?.get(i)?.checked,

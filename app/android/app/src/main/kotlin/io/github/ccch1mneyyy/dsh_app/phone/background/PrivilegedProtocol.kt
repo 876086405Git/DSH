@@ -19,7 +19,7 @@ object Proto {
     const val OP_REPLAY_NAVIGATION = "replayNavigation"
     const val NAVIGATION = "navigation"
     // A running service whose revision differs is refused at connect and replaced (see the starters).
-    const val REVISION = "dsh-vdisplay-6"
+    const val REVISION = "dsh-vdisplay-7"
 
     // request keys
     const val OP = "op"
@@ -64,6 +64,12 @@ object Proto {
     const val DISPATCH_TARGET_AMBIGUOUS = "dispatchTargetAmbiguous"
     const val TEXT = "text"
     const val SUBMIT = "submit"
+    /** `text` only: submit consent depended on this same field remaining search. */
+    const val REQUIRE_SEARCH_SUBMIT = "requireSearchSubmit"
+    /** One native text call awaiting ordinary submit consent; returned and consumed only once. */
+    const val PENDING_SEARCH_SUBMIT = "pendingSearchSubmit"
+    const val SEARCH_SUBMIT_INPUT_APPLIED = "searchSubmitInputApplied"
+    const val SEARCH_SUBMIT_TARGET = "searchSubmitTarget"
 
     /** `text` only: the person allowed password / code inputs (absent, as from an older app: no). */
     const val ALLOW_SECRET = "allowSecret"
@@ -233,6 +239,7 @@ object Proto {
     const val FLAG_FOCUSED = 1 shl 7
     /** Positive raw description check, emitted only from a complete single window without secrets. */
     const val FLAG_DISMISS_DESCRIPTION_SAFE = 1 shl 8
+    const val FLAG_SEARCH_FIELD = 1 shl 9
 }
 
 /** Stable reason codes → one short Chinese sentence for the model (after Phase's set). */
@@ -248,6 +255,9 @@ object Reasons {
                 "textTargetChanged" -> "随后输入框或焦点发生变化"
                 // l10n:keep agent input receipt
                 "textReadbackMismatch" -> "回读与预期不一致"
+                // l10n:keep agent input receipt
+                "textSearchChanged" -> "输入框已不再是搜索框，未发起键盘提交"
+                "textSubmitUnconfirmed" -> "已尝试原输入框的键盘提交，但系统未确认" // l10n:keep agent input receipt
                 // l10n:keep agent input receipt
                 "deadlineReached" -> "后续操作前已到截止时间"
                 // l10n:keep agent input receipt
@@ -339,6 +349,8 @@ object Reasons {
         "textFocusMissing" -> "后台屏上没有已聚焦的输入框"
         // l10n:keep privileged protocol
         "textTargetChanged" -> "后台屏输入框或焦点已改变，未继续输入"
+        // l10n:keep privileged protocol
+        "textSearchChanged" -> "后台屏输入框已不再是搜索框，未输入或提交。请重新观察并确认提交"
         // l10n:keep privileged protocol
         "textRequiresManual" -> "此输入框需要用户手动输入"
         // l10n:keep privileged protocol

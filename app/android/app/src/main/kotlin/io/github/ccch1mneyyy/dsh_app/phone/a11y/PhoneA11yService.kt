@@ -27,8 +27,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 /**
  * DSH's accessibility service (same process as the app). While connected it is the MAIN
  * [io.github.ccch1mneyyy.dsh_app.phone.PhoneDriver] and the overlay
- * [io.github.ccch1mneyyy.dsh_app.phone.UserGate]. It reads nothing on its own: the tree is
- * read only when the bridge calls the driver.
+ * [io.github.ccch1mneyyy.dsh_app.phone.UserGate]. The tree is read when the bridge calls
+ * the driver; input callbacks observe the focused window without reading its text.
  */
 class PhoneA11yService : AccessibilityService() {
     internal val clock = EventClock()

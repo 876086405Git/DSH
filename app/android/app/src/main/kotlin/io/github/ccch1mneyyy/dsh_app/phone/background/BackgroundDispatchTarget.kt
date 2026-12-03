@@ -14,7 +14,8 @@ internal object BackgroundDispatchTarget {
     private fun targetFields(value: TargetInfo): Map<String, Any?> = with(value) {
         linkedMapOf<String, Any?>("screen" to screenId, "id" to elementId, "role" to role, "label" to label,
             "package" to packageName, "app" to appLabel, "password" to isPassword,
-            "secret" to isSecretField, "editable" to isEditable, "viewId" to viewId, "inputLabel" to inputLabel).apply {
+            "secret" to isSecretField, "editable" to isEditable, "viewId" to viewId, "inputLabel" to inputLabel,
+            "search" to isSearchField).apply {
             value.selectorRecordable?.let { put("selectorRecordable", it) }
             value.selectorResolved?.let { put("selectorResolved", it.publicLiteral().toJson()) }
             value.selectorResolvedRecordable?.let { put("selectorResolvedRecordable", it) }
@@ -30,6 +31,7 @@ internal object BackgroundDispatchTarget {
             value["package"] as? String, value["app"] as? String,
             value["password"] as? Boolean ?: return null, value["secret"] as? Boolean ?: return null,
             value["editable"] as? Boolean ?: return null, value["viewId"] as? String, value["inputLabel"] as? String,
+            isSearchField = value["search"] as? Boolean ?: false,
             selectorRecordable = value["selectorRecordable"] as? Boolean,
             selectorResolved = runCatching { value["selectorResolved"]?.let(::literal) }.getOrNull(),
             selectorResolvedRecordable = value["selectorResolvedRecordable"] as? Boolean,

@@ -1,6 +1,9 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
+import io.github.ccch1mneyyy.dsh_app.phone.PhonePolicies
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
+import io.github.ccch1mneyyy.dsh_app.phone.SafetyGate
 import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
 import io.github.ccch1mneyyy.dsh_app.phone.TargetInfo
 import io.github.ccch1mneyyy.dsh_app.phone.WriteKind
@@ -91,6 +94,24 @@ class BackgroundDispatchTargetTest {
         assertEquals(actual, previous.target)
         assertEquals("搜索", previous.target.inputLabel)
         assertEquals(confirmation.targetProjection, previous.confirmation?.targetProjection)
+    }
+
+    @Test fun nativeSearchClassificationKeepsItsSubmitPolicyThroughDispatchFacts() {
+        val tasks = PhoneTasks().apply { begin(); approve("example.app") }
+        val gate = SafetyGate({ PhonePolicies() }, tasks, { null })
+        for (nativeSearch in listOf(false, true)) {
+            val input = target("Search", "example:id/search").copy(role = "输入框", isEditable = true,
+                inputLabel = "Search", isSearchField = nativeSearch)
+            val receipt = checkNotNull(BackgroundDispatchTarget.target(BackgroundDispatchTarget.target(input)))
+            val authorization = checkNotNull(BackgroundDispatchTarget.authorization(
+                BackgroundDispatchTarget.authorization(DispatchTargetAuthorization(input, null)))).target
+            for (current in listOf(receipt, authorization)) {
+                val verdict = gate.checkWrite(WriteKind.TYPE, current, current.packageName, null,
+                    typed = "coffee", submit = true)
+                if (nativeSearch) assertSame(SafetyGate.Verdict.Allow, verdict)
+                else assertEquals("submit", (verdict as SafetyGate.Verdict.Confirm).reason)
+            }
+        }
     }
 
     @Test fun aFreshPrivateScopeKeepsItsNonrecordableFactThroughTheActualTargetReceipt() {

@@ -47,6 +47,8 @@ data class Element(
     val bounds: ElementBounds? = null,
     /** Native input name, kept separate from a label that may display entered text. */
     val inputLabel: String? = null,
+    /** Native search field classification carried in the existing element flags. */
+    val isSearchField: Boolean = false,
     /** Native identity used only for dispatch; not the runtime's local window group. */
     val nativeWindowId: Int? = null,
     val nativeBounds: ElementBounds? = null,
