@@ -381,7 +381,11 @@ internal class PhoneSkillStore(
         return current
     }
 
-    private fun writeDrafts(rows: List<PhoneSkillPending>) = atomic(pendingFile, Json.write(rows.map { it.disk() }))
+    private fun writeDrafts(rows: List<PhoneSkillPending>) {
+        // The stored rendering includes the actual source, origin and update state.
+        rows.forEach { unpack(it.body) }
+        atomic(pendingFile, Json.write(rows.map { it.disk() }))
+    }
 
     private fun load(name: String): Record? {
         if (!PhoneSkillDocument.validName(name)) invalidSkill("Invalid skill name.")
@@ -411,6 +415,8 @@ internal class PhoneSkillStore(
 
     private fun commit(next: Record, previous: String?, previousScript: String? = null, statusOnly: Boolean = false,
         stateBeforeCommit: Boolean = false): Record {
+        // Validate before even a restore's derived sidecar or a staged record can change.
+        next.body?.let(::unpack)
         val staged = next.copy(previous = previous, previousScript = previousScript, statusOnly = statusOnly)
         // A restore retry must not choose another version after reporting a mirror failure.
         if (stateBeforeCommit) projectState(staged)

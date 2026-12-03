@@ -47,6 +47,8 @@ internal data class PhoneSkillDocument(
     }
 
     companion object {
+        private const val MAX_MARKDOWN_LENGTH = 32 * 1024
+        private const val MAX_STATE_GROWTH = 4 // suspended is four characters longer than trial.
         val chineseHeadings = linkedMapOf("entry" to "入口", "steps" to "步骤", "pitfalls" to "容易出错的地方",
             "success" to "怎样算办成", "handoff" to "什么时候停下交给你")
         val englishHeadings = linkedMapOf("entry" to "Entry", "steps" to "Steps", "pitfalls" to "Pitfalls",
@@ -58,8 +60,19 @@ internal data class PhoneSkillDocument(
         fun validName(value: String) = value.length <= 64 && slug.matches(value) && !legacyName.matches(value)
 
         private fun lines(markdown: String): List<String> {
-            if (markdown.length > 32 * 1024) invalidSkill("Skill is too long.")
-            return markdown.replace("\r\n", "\n").lines()
+            if (markdown.length > MAX_MARKDOWN_LENGTH + MAX_STATE_GROWTH) invalidSkill("Skill is too long.")
+            val lines = markdown.replace("\r\n", "\n").lines()
+            if (markdown.length > MAX_MARKDOWN_LENGTH) {
+                // Keep the original trial budget when only the generated state value grows.
+                // Quoting and whitespace still count; only a valid header can grant this allowance.
+                val growth = when (header(lines, endOfHeader(lines))["state"]) {
+                    "active" -> 1
+                    "suspended" -> MAX_STATE_GROWTH
+                    else -> 0
+                }
+                if (markdown.length > MAX_MARKDOWN_LENGTH + growth) invalidSkill("Skill is too long.")
+            }
+            return lines
         }
 
         private fun endOfHeader(lines: List<String>): Int {
