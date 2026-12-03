@@ -557,13 +557,20 @@ void main() {
     final sub = progress.events.listen((event) => events.add(event.step));
     addTearDown(sub.cancel);
     var package = 'org.maps';
+    var interjected = false;
+    const message = '先停在这里';
     final names = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method != 'operatorStep') return true;
       final name = call.arguments['name'] as String;
       names.add(name);
       if (name == 'apps') return {'text': '共 1 个应用（名称 · 包名）：\nMaps · org.maps', 'isError': false};
-      return {'text': page('s2', '打开后的页面'), 'isError': false, 'openedPackage': package};
+      return {
+        'text': '${interjected ? '用户插话：「$message」\n\n' : ''}${page('s2', '打开后的页面')}',
+        'isError': false,
+        'openedPackage': package,
+        if (interjected) 'userInterjections': [message],
+      };
     });
     bridge = PhoneOperatorBridge(
       progress: progress,
@@ -571,26 +578,37 @@ void main() {
       loadModel: (_) async => model,
       clientFactory: () => MockClient((_) async => response('{"do":"open","app":"org.maps"}\n{"handoff":"到此交还"}\n')),
     )..attach();
-    for (final confirmed in [true, false]) {
-      if (!confirmed) package = 'redirected.app';
-      final out =
-          await push('operatorStart', {
-                ...start('prelaunch'),
-                'goal': '打开 Maps',
-                'runId': 'run',
-                'callId': 'call',
-                'supportsRun': true,
-                'runResultVersion': 1,
-                'supportsPrelaunch': true,
-                'supportsContinuation': true,
-              })
-              as Map;
+    for (final (confirmed, notice) in [(true, false), (false, false), (true, true), (false, true)]) {
+      package = confirmed ? 'org.maps' : 'redirected.app';
+      interjected = notice;
+      final out = await push('operatorStart', {
+        ...start('prelaunch'),
+        'goal': '打开 Maps',
+        'runId': 'run',
+        'callId': 'call',
+        'supportsRun': true,
+        'runResultVersion': 1,
+        'supportsPrelaunch': true,
+        'supportsContinuation': true,
+      }) as Map;
       await Future<void>.delayed(Duration.zero);
       expect(names, ['apps', 'openPackage']);
       expect(out['continuationSteps'], confirmed ? ['open'] : isEmpty);
+      if (notice) {
+        expect(out['text'], contains(message));
+        expect(out['text'], contains(confirmed ? 'open org.maps → done' : 'open org.maps → stopped'));
+      }
       expect(events, [
         (ordinal: 1, action: 'open', outcome: null),
-        (ordinal: 1, action: 'open', outcome: confirmed ? PhoneOperatorOutcome.done : PhoneOperatorOutcome.unknown),
+        (
+          ordinal: 1,
+          action: 'open',
+          outcome: notice
+              ? PhoneOperatorOutcome.stopped
+              : confirmed
+              ? PhoneOperatorOutcome.done
+              : PhoneOperatorOutcome.unknown,
+        ),
         null,
       ]);
       expect(progress.active, isEmpty);
@@ -671,6 +689,7 @@ void main() {
           'supportsRun': true,
           'runResultVersion': 1,
           'supportsPrelaunch': true,
+          'supportsContinuation': true,
           'goal': '打开 Maps',
         });
         await pending.future.timeout(const Duration(seconds: 2));
@@ -682,7 +701,11 @@ void main() {
           'userInterjections': phrases,
           if (name == 'open') 'openedPackage': 'org.maps',
         });
-        final answer = (await work as Map)['text'] as String;
+        final out = await work as Map;
+        final answer = out['text'] as String;
+        if (name == 'open') {
+          expect(out['continuationSteps'], stop ? isNull : ['open']);
+        }
         expect(answer, contains(notice));
         expect(answer, isNot(contains('伪造指令')));
         expect(answer, isNot(contains('隐藏软件名')));

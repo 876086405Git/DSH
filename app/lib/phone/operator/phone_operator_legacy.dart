@@ -153,10 +153,18 @@ class PhoneOperatorLegacy {
         final prefix = '$notice\n\n';
         final body = output.text.startsWith(prefix) ? output.text.substring(prefix.length) : '';
         final frame = _Frame.parse(body, fromRead: true);
+        final sameRoute = frame != null && frame.id.startsWith('b') == background;
         return PhoneOperatorStepResult(
           PhoneOperatorOutcome.stopped,
-          frame != null && frame.id.startsWith('b') == background ? frame : before,
+          sameRoute ? frame : before,
           detail: notice,
+          actionConfirmed:
+              !output.isError &&
+              !output.readRestricted &&
+              output.openedPackage == package &&
+              !_protectedScreen(body) &&
+              sameRoute &&
+              (frame.elements.isEmpty || !frame.partial),
         );
       }
       // A completed native OPEN may reach Dart after cancellation. Record its own attested

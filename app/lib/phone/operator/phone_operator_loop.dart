@@ -88,7 +88,7 @@ class PhoneOperatorStepResult {
   /// The model must see this post-open frame before choosing another action.
   final bool replanAfterOpen;
 
-  /// The native plan confirmed this action before a stop took precedence.
+  /// The native receipt confirmed this action before a stop took precedence.
   final bool actionConfirmed;
 
   /// A stopped task kept this execution without verifying the risky action's effect.
@@ -226,16 +226,18 @@ Future<PhoneOperatorResult> runPhoneOperator({
               : launch.guard(plan, round, (result) {
                   // OPEN reuses the launch baseline if it could not observe a new screen.
                   final reusedBaseline = identical(result.screen, initialScreen) && !result.withholdCollected;
+                  final confirmed = result.outcome == PhoneOperatorOutcome.done || result.actionConfirmed;
+                  final outcome = confirmed ? PhoneOperatorOutcome.done : result.outcome;
                   context.record(
-                    'open ${launch.app.package} → ${result.outcome.name} ${result.detail}'.trimRight(),
+                    'open ${launch.app.package} → ${outcome.name} ${result.detail}'.trimRight(),
                     reusedBaseline ? context.current : result.screen,
                     withholdCollected: result.withholdCollected,
-                    receipt: 'open → ${result.outcome.name}',
+                    receipt: 'open → ${outcome.name}',
                   );
                   if (result.outcome == PhoneOperatorOutcome.stopped && result.detail.isNotEmpty) {
                     openStopNotice = result.detail;
                   }
-                  if (result.outcome == PhoneOperatorOutcome.done) {
+                  if (confirmed) {
                     context.confirmedActions.add('open');
                     // A canvas OPEN and its required image capture form one post-open observation.
                     previousRepeated = !seen.add(result.screen.identity) && !result.replanAfterOpen;
