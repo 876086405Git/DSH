@@ -11,6 +11,120 @@ class ScreenFormatTest {
             listOf(UiWindow(1, WindowKind.APP, "example.app", null, bounds, UiNode(bounds = bounds, children = nodes.toList())))))
     }
 
+    private fun companionInput(vararg nodes: UiNode, budget: Int = 3000): ScreenInput {
+        val bounds = Box(0, 0, 400, 800)
+        return ScreenInput("s1", "Example", "example.app", 400, 800, false,
+            listOf(UiWindow(1, WindowKind.APP, "example.app", null, bounds,
+                UiNode(bounds = bounds, children = nodes.toList()))), charBudget = budget)
+    }
+
+    private fun companion(input: ScreenInput): FormattedScreen {
+        // On the original formatter, fail on the visible 60-character result,
+        // not on an unavailable entry point. Invocation failures still fail.
+        val method = try { ScreenFormat::class.java.getMethod("formatCompanion", ScreenInput::class.java) }
+            catch (_: NoSuchMethodException) { null }
+        return if (method == null) ScreenFormat.format(input)
+            else method.invoke(ScreenFormat, input) as FormattedScreen
+    }
+
+    @Test fun companionKeepsLongChatAndPostTextWithoutChangingPhoneLabels() {
+        for (length in listOf(180, 199, 200)) {
+            val raw = "甲".repeat(length - 6) + "饼干灯塔再见"
+            val input = companionInput(UiNode(className = "android.widget.TextView", text = raw,
+                bounds = Box(0, 100, 300, 150)))
+            val phone = ScreenFormat.format(input)
+            val screen = companion(input)
+            assertEquals(raw, screen.elements.single().label)
+            assertTrue(screen.text, screen.text.contains(raw))
+            assertEquals(raw, screen.elements.single().fullText)
+            assertEquals("甲".repeat(59) + "…", phone.elements.single().label)
+            assertEquals(phone.text, ScreenFormat.format(input).text)
+        }
+    }
+
+    @Test fun companionCapsAtTwoHundredWithoutSplittingUnicodeOrEscapingTheOriginalTwice() {
+        val emoji = "\uD83D\uDE00"
+        val cases = listOf(
+            "甲".repeat(201) to ("甲".repeat(199) + "…"),
+            ("甲".repeat(198) + emoji) to ("甲".repeat(198) + emoji),
+            ("甲".repeat(198) + emoji + "乙") to ("甲".repeat(198) + "…"),
+            ("甲".repeat(197) + emoji + "乙丙") to ("甲".repeat(197) + emoji + "…"),
+            ("草稿 \"A\" \\ " + "甲".repeat(150)) to ("草稿 \"A\" \\ " + "甲".repeat(150)),
+        )
+        for ((raw, expected) in cases) {
+            val input = companionInput(UiNode(className = "android.widget.Button", text = raw, clickable = true,
+                bounds = Box(0, 100, 300, 150)))
+            val screen = companion(input)
+            val received = Json.parse(String(Json.write(screen.text).toByteArray(Charsets.UTF_8),
+                Charsets.UTF_8)) as String
+            assertEquals(expected, screen.elements.single().label)
+            assertEquals(raw, screen.elements.single().fullText)
+            assertEquals(screen.text, received)
+            assertFalse(received.contains('\uFFFD'))
+            val published = if ('"' in expected || '\\' in expected) Json.write(expected) else expected
+            assertTrue(received, received.contains("[1] 按钮 $published"))
+            assertTrue(ScreenFormat.format(input).elements.single().label.length <= 60)
+        }
+    }
+
+    @Test fun companionReadsLongInputNamesAndValuesThroughTheSameMasking() {
+        val label = "草稿" + "甲".repeat(178)
+        val value = "乙".repeat(190)
+        val input = companionInput(
+            UiNode(className = "android.widget.EditText", desc = label, text = value, editable = true,
+                bounds = Box(0, 100, 300, 150)),
+            UiNode(className = "android.widget.EditText", hint = "密码", text = "never-visible-password",
+                password = true, editable = true, bounds = Box(0, 200, 300, 250)),
+            UiNode(className = "android.widget.EditText", hint = "验证码", text = "123456",
+                editable = true, bounds = Box(0, 300, 300, 350)),
+        )
+        val screen = companion(input)
+        assertEquals(label, screen.elements.first().label)
+        assertEquals(value, screen.elements.first().value)
+        assertTrue(screen.text, screen.text.contains("$label = ${Json.write(value)}"))
+        assertFalse(screen.text.contains("never-visible-password"))
+        assertFalse(screen.text.contains("123456"))
+        val phone = ScreenFormat.format(input)
+        assertEquals(60, phone.elements.first().label.length)
+        assertTrue(phone.text.contains(Json.write("乙".repeat(59) + "…")))
+        assertFalse(phone.text.contains(value))
+    }
+
+    @Test fun companionUsesItsLongEncodedRowsForThePageBudgetWithoutToolAdvice() {
+        val nodes = (0..19).map { index ->
+            UiNode(className = "android.widget.Button", text = "x\\\"".repeat(60) + index, clickable = true,
+                bounds = Box(0, 10 + index * 24, 300, 30 + index * 24))
+        }
+        val input = companionInput(*nodes.toTypedArray(), budget = 600)
+        val before = ScreenFormat.format(input)
+        val screen = companion(input)
+        val after = ScreenFormat.format(input)
+        assertTrue(screen.hidden > 0)
+        assertTrue("Encoded companion text fits its existing page budget: ${screen.text.length}",
+            screen.text.length <= 600)
+        assertTrue(screen.elements.isNotEmpty())
+        assertEquals(nodes.first().text, screen.elements.first().label)
+        assertTrue(screen.text.contains("…另有 ${screen.hidden} 项"))
+        assertFalse(screen.text.contains("collect"))
+        assertFalse(screen.text.contains("scroll"))
+        assertTrue(before.text.contains("用 collect 或 scroll"))
+        assertEquals(before.text, after.text)
+        assertEquals(before.keys, after.keys)
+        assertEquals(before.elements.map { it.fingerprint }, after.elements.map { it.fingerprint })
+        assertTrue(after.elements.all { it.label.length <= 60 })
+    }
+
+    @Test fun companionDropsGeneratedPoorTreeAdviceButKeepsThoseWordsInPageText() {
+        val raw = "这条帖子讨论 collect 和 scroll 的区别。"
+        val input = companionInput(UiNode(text = raw, bounds = Box(0, 100, 300, 150)))
+        val screen = companion(input)
+        assertTrue(screen.poorTree)
+        assertEquals(1, screen.textNodes)
+        assertTrue(screen.text.contains(raw))
+        assertFalse(screen.text.contains(ScreenFormat.POOR_TREE_NOTE))
+        assertTrue(ScreenFormat.format(input).text.contains(ScreenFormat.POOR_TREE_NOTE))
+    }
+
     private fun buttonWindows(viewId: String?): List<UiWindow> {
         val frame = Box(0, 0, 400, 800)
         val button = UiNode(className = "android.widget.Button", text = "继续", clickable = true,

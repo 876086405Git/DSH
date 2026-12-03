@@ -34,7 +34,7 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
             val pkg = cap.packageName!!
             val title = cap.windows.mapNotNull { it.title }.joinToString(" · ")
             val id = "companion-screen"
-            val formatted = ScreenFormat.format(ScreenInput(id, null, pkg, cap.screen.width,
+            val formatted = ScreenFormat.formatCompanion(ScreenInput(id, null, pkg, cap.screen.width,
                 cap.screen.height, cap.keyboardShown, cap.windows))
             val textChanged = previousPackage != pkg || previousText != formatted.text
             var due = false

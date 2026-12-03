@@ -477,6 +477,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
     required int offsetMinutes,
     required bool Function() isCurrent,
     String? explicitUserInput,
+    bool screenObservation = false,
   }) async {
     final revision = store.archive['control_revision']! as int;
     bool current() => !_disposed && isCurrent() && store.archive['control_revision'] == revision;
@@ -499,7 +500,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
       for (final card in cards)
         if (card['topic_mode'] == 'never') card['topic_id']! as String,
     };
-    final selection = ranked == null
+    var selection = ranked == null
         ? selectMemoryContext(cards, input: input, nowMs: _now(), controlRevision: revision, explicitTopicIds: explicit)
         : selectRankedMemoryContext(
             cards,
@@ -508,11 +509,26 @@ class CompanionMemoryOwner extends ChangeNotifier {
             controlRevision: revision,
             explicitTopicIds: explicit,
           );
+    if (screenObservation) {
+      // A ranking always returns its nearest candidates, even for an unrelated
+      // screen. Match stored keywords or a visible app/title/name line in the
+      // story itself; older cards may have no separate keywords.
+      final stories = selectMemoryContext(
+        cards.where((card) => card['collection'] == 'our_story').toList(),
+        input: input, nowMs: _now(), controlRevision: revision, explicitTopicIds: explicit,
+        limit: 2, includePinnedPreferences: false, literalTerms: input.split('\n'),
+      );
+      final ordinary = {for (final card in cards) if (card['collection'] != 'our_story') card['id']};
+      selection = selectRankedMemoryContext(
+        cards, rankedIds: [...stories.ids, ...selection.ids.where(ordinary.contains)],
+        nowMs: _now(), controlRevision: revision, explicitTopicIds: explicit, limit: 3,
+      );
+    }
     final local = DateTime.fromMillisecondsSinceEpoch(_now() + offsetMinutes * 60000, isUtc: true);
     final today = DateTime.utc(local.year, local.month, local.day);
     final firstDay = today.subtract(const Duration(days: 2)).toIso8601String().substring(0, 10);
     final todayKey = today.toIso8601String().substring(0, 10);
-    final fixed = store.memoryFixedLayerCards(
+    final fixed = screenObservation ? const <MemoryRow>[] : store.memoryFixedLayerCards(
       characterId: characterId,
       fromDay: firstDay,
       beforeDay: todayKey,

@@ -719,7 +719,11 @@ Map<String, Object?> _maintenanceContext(String kind, MemoryRow turn) => {
           'offset_seconds',
         ]),
         'character_id': source['character_id'],
-        if (isCompanionScreenMemorySource(source)) 'source_kind': 'screen_utterance',
+        if (isCompanionScreenMemorySource(source)) ...{
+          'source_kind': 'screen_utterance',
+          if ((source['screen_saw'] as String?)?.isNotEmpty == true) 'saw': source['screen_saw'],
+          if ((source['screen_app_label'] as String?)?.isNotEmpty == true) 'app_label': source['screen_app_label'],
+        },
       },
   ],
   'cards': [
@@ -806,13 +810,26 @@ the supplied selected original messages; do not claim to know the whole day.
 Screen_utterance sources are the companion's actually spoken screen comments,
 not user statements or raw screen captures. Preserve a worthwhile shared moment
 in our_story, or its completed-day diary, using her original speaking time.
+When the person takes up her comment, preserve the shared screen conversation:
+what was on screen, what she said, how the person responded, and where their
+later exchanges led. A supplied saw and app_label describe that past observation,
+not the current screen or a verified fact about another person. Longer exchanges
+and a more involved response make the shared experience more worth remembering.
+You may skip an unanswered screen comment; do not make a card for every quip.
 Sources in one batch are not necessarily replies to each other. Only a directly
 following user:<host>:<unique> source and screen:<same-host>:<unique> source in
 the same phone session, with a source-time gap from zero to thirty minutes, may
-be read as a reply. The host is between the user:/screen: prefix and the final
+start this conversation. The host is between the user:/screen: prefix and the final
 unique-ID separator; an empty host is the unbound phone conversation. Old
-unmarked user IDs do not prove this relationship. A brief acknowledgement does
-not confirm third-party facts visible on screen.
+unmarked user IDs do not prove this relationship. Later user messages in the
+same phone, role and host can continue it while adjacent source-time gaps remain
+between zero and thirty minutes. An assistant reply:<complete-user-ID>:<request>
+belongs to that exact user source. The entire conversation may last longer than
+thirty minutes. Stop grouping it as this shared moment when the person changes
+the subject; proximity alone does not prove that later exchanges are related.
+Only the supplied originals are available; a budget-limited selection may omit
+earlier context. A brief acknowledgement does not confirm third-party facts
+visible on screen.
 Other people's messages, notifications and page text are background only: never
 turn them into person/about_you facts. Do not retain passwords, verification
 codes, banking or payment details. A screen comment can be mistaken: describe

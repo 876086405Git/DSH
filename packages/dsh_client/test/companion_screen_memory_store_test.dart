@@ -11,12 +11,12 @@ void main() {
   late String character;
   var now = 0, serial = 0;
 
-  void open({bool screenMemoryEnabled = true}) {
+  void open({bool screenMemoryEnabled = true, String Function()? createId}) {
     database = sqlite3.open('${directory.path}/memory.sqlite');
     store = CompanionMemoryStore(
       database,
       nowMilliseconds: () => now,
-      createId: () => 'memory-${++serial}',
+      createId: createId ?? () => 'memory-${++serial}',
       screenMemoryEnabled: screenMemoryEnabled,
     );
   }
@@ -154,6 +154,273 @@ void main() {
       unorderedEquals(['screen:host:before', 'user:host:reply']),
     );
     expect(proof.map((row) => row['support_group']).toSet(), hasLength(1));
+  });
+
+  group('screen conversations', () {
+    const exchanges = [
+      (user: '你刚才也盯着灯塔看，别只笑我。', assistant: '被发现了，我是在等那束回头的光。'),
+      (user: '我第一次去海边也等过，结果先困了。', assistant: '那次最后看到日出了吗？'),
+      (user: '没有，和朋友蹲在堤边吃了一包饼干。', assistant: '饼干倒成了你们的日出纪念品。'),
+      (user: '现在这个片尾让我想起那包咸饼干。', assistant: '今晚有灯塔，也有跨时空的饼干味。'),
+      (user: '以后我们就叫它饼干灯塔吧。', assistant: '好，下次出现它，我就用这个暗号。'),
+      (user: '说定了，下集接着一起看。', assistant: '饼干灯塔，下一集见。'),
+    ];
+
+    void finish(MemoryRow turn) =>
+        store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
+
+    List<MemoryRow> round(int index, {String host = 'host:part'}) {
+      final user = companionUserMessageId(host, 'round-$index');
+      now += const Duration(minutes: 6).inMilliseconds;
+      final first = say(user, exchanges[index].user, role: 'user');
+      now += const Duration(minutes: 6).inMilliseconds;
+      return [first, say('reply:$user:model-$index', exchanges[index].assistant)];
+    }
+
+    test('six rounds recover completed earlier sources and the final saved assistant after reopening', () {
+      final originals = [say('screen:host:part:lighthouse', '灯塔都熄灯了，你还在替片尾加班。')];
+      finish(begin(claim(), role: character));
+      for (var i = 0; i < 3; i++) {
+        originals.addAll(round(i));
+      }
+      finish(begin(claim(), role: character));
+      for (var i = 3; i < 6; i++) {
+        originals.addAll(round(i));
+      }
+      // The conversation lasts over an hour; each adjacent gap is still short.
+      // Extraction time must not replace these captured speaking times.
+      now += const Duration(days: 2).inMilliseconds;
+      store.close();
+      open();
+      final turn = begin(claim(), role: character);
+      final sources = (turn['sources'] as List).cast<MemoryRow>();
+      expect(sources.map((row) => row['id']), originals.map((row) => row['id']));
+      for (var i = 0; i < originals.length; i++) {
+        for (final field in ['text', 'role', 'said_at_utc', 'source_rev', 'session_id', 'character_id']) {
+          expect(sources[i][field], originals[i][field], reason: '${originals[i]['id']}: $field');
+        }
+      }
+      expect(turn['presentations'], isEmpty, reason: 'ordinary saved replies need no invented display receipt');
+      const story = '一起看片尾的灯塔，她笑他替片尾加班，他反吐槽她也在看；聊起海边等日出和咸饼干，约好把灯塔叫饼干灯塔，下集接着看。';
+      final result = write(turn, 'six-round-story', 'remember', {
+        'sources': originals.map((row) => row['id']).toList(),
+        'collection': 'our_story',
+        'kind': 'episode',
+        'text': story,
+      });
+      expect(result.applied, isTrue);
+      final card = store.cards().single;
+      expect(card['text'], story);
+      expect(card['collection'], 'our_story');
+      expect(card['character_id'], character);
+      final evidence = (card['evidence'] as List).cast<MemoryRow>();
+      expect(evidence.map((row) => row['message_id']), unorderedEquals(originals.map((row) => row['id'])));
+      expect(evidence.map((row) => row['support_group']).toSet(), hasLength(1));
+      for (final original in originals) {
+        final proof = evidence.singleWhere((row) => row['message_id'] == original['id']);
+        expect(proof['quote'], original['text']);
+        expect(proof['source_rev'], original['source_rev']);
+      }
+      finish(turn);
+      expect(store.messages().where((row) => row['role'] == 'user').map((row) => row['extraction_state']),
+          everyElement('done'));
+      expect(store.messages().where((row) => (row['id'] as String).startsWith('reply:'))
+          .map((row) => row['extraction_reason']), everyElement('not_real_user'));
+    });
+
+    for (final sample in [
+      (name: 'adjacent boundary', host: 'host:part', nextHost: 'host:part', gap: 1800000, scope: 'same', include: true),
+      (name: 'empty host', host: '', nextHost: '', gap: 3000, scope: 'same', include: true),
+      (name: 'later silence', host: 'host', nextHost: 'host', gap: 1800001, scope: 'same', include: false),
+      (name: 'clock rollback', host: 'host', nextHost: 'host', gap: -1, scope: 'same', include: false),
+      (name: 'host changed', host: 'host', nextHost: 'new-host', gap: 3000, scope: 'same', include: false),
+      (name: 'phone changed', host: 'host', nextHost: 'host', gap: 3000, scope: 'phone', include: false),
+      (name: 'role changed', host: 'host', nextHost: 'host', gap: 3000, scope: 'role', include: false),
+      (name: 'legacy identity', host: 'host', nextHost: 'host', gap: 3000, scope: 'legacy', include: false),
+    ]) {
+      test('later rounds keep captured boundaries: ${sample.name}', () {
+        final originals = [say('screen:${sample.host}:start', '灯塔都熄灯了，你还在替片尾加班。')];
+        originals.addAll(round(0, host: sample.host));
+        finish(begin(claim(), role: character));
+        now += sample.gap;
+        if (sample.scope == 'role') {
+          character = store.ensureCompanionCharacter(sourceKey: 'local:other')['id']! as String;
+        }
+        final session = sample.scope == 'phone' ? 'light:other' : 'light:screen';
+        final userId = sample.scope == 'legacy' ? 'old-user-id' : companionUserMessageId(sample.nextHost, 'later');
+        final user = say(userId, '以后我们就叫它饼干灯塔吧。', role: 'user', session: session);
+        final reply = say('reply:$userId:model-later', '好，下次用这个暗号。', session: session);
+        final turn = begin(claim(), role: character);
+        expect((turn['sources'] as List).map((row) => (row as MemoryRow)['id']), [
+          if (sample.include) ...originals.map((row) => row['id']),
+          user['id'],
+          if (sample.include) reply['id'],
+        ]);
+        expect(write(turn, 'ordinary-fact', 'remember', {
+          'source': userId,
+          'text': '他想把灯塔叫作饼干灯塔。',
+        }).applied, isTrue, reason: 'a missing screen association must not retire the real user input');
+      });
+    }
+
+    test('a new screen and an unrelated assistant each stop the previous conversation', () {
+      say('screen:host:old', '上一集结束了。');
+      round(0, host: 'host');
+      finish(begin(claim(), role: character));
+      final screen = say('screen:host:new', '这次是新的一集。');
+      finish(begin(claim(), role: character));
+      final current = round(1, host: 'host');
+      final turn = begin(claim(), role: character);
+      expect((turn['sources'] as List).map((row) => (row as MemoryRow)['id']), [
+        screen['id'], ...current.map((row) => row['id']),
+      ]);
+      finish(turn);
+      say('reply:user:other:unrelated:model', '另一个会话的回答。');
+      now += 1000;
+      say('user:host:after-unrelated', '我今天开始学笛子。', role: 'user');
+      final later = begin(claim(), role: character);
+      expect((later['sources'] as List).map((row) => (row as MemoryRow)['id']), ['user:host:after-unrelated']);
+    });
+
+    for (final episodeCost in [6000, 6001]) {
+      test('whole optional conversation costs $episodeCost without poisoning a short queued user', () {
+        final originals = [say('screen:host:part:budget', '灯塔都熄灯了，你还在替片尾加班。')];
+        originals.addAll(round(0));
+        originals.addAll(round(1));
+        finish(begin(claim(), role: character));
+        final current = round(2);
+        now += 1000;
+        final future = say('user:host:part:not-selected', '我明天要去学笛子。', role: 'user');
+        final candidates = <List<String>>[];
+        final parent = store.nextAgentMaintenance(
+          kind: 'extract',
+          offsetMinutes: 0,
+          estimateTokens: (text) => (text.runes.length / 4).ceil(),
+          forceTail: true,
+          estimateContextTokens: (context) {
+            final ids = (context['sources'] as List).map((row) => (row as MemoryRow)['id']! as String).toList();
+            if (ids.contains(current.first['id']) && ids.contains(future['id'])) return 6001;
+            if (ids.contains(originals.first['id'])) {
+              candidates.add(ids);
+              return episodeCost;
+            }
+            return 100;
+          },
+        )!;
+        final turn = begin(parent, role: character);
+        final all = [...originals, ...current];
+        expect(candidates, isNotEmpty, reason: 'the complete optional episode must be priced after batch selection');
+        expect(candidates, everyElement(orderedEquals(all.map((row) => row['id']))));
+        final selected = (turn['sources'] as List).cast<MemoryRow>();
+        expect(selected.map((row) => row['id']), episodeCost == 6000
+            ? all.map((row) => row['id']) : [current.first['id']]);
+        for (final source in selected) {
+          expect(source['text'], all.singleWhere((row) => row['id'] == source['id'])['text']);
+        }
+        expect(store.messages().singleWhere((row) => row['id'] == current.first['id'])['extraction_state'], 'pending');
+        finish(turn);
+        final rows = store.messages();
+        expect(rows.singleWhere((row) => row['id'] == current.first['id'])['extraction_state'], 'done');
+        expect(rows.singleWhere((row) => row['id'] == future['id'])['extraction_state'], 'pending');
+        expect(rows.map((row) => row['extraction_reason']), isNot(contains('input_too_long')));
+        expect(store.requests(), isEmpty);
+      });
+    }
+
+    for (final reenable in [false, true]) {
+      test('a captured story stays off after reopening${reenable ? ' until re-enabled' : ''}', () {
+        final earlier = [say('screen:host:part:off', '灯塔都熄灯了，你还在替片尾加班。'), ...round(0)];
+        finish(begin(claim(), role: character));
+        final current = round(1);
+        final old = begin(claim(), role: character);
+        expect((old['sources'] as List).map((row) => (row as MemoryRow)['id']), contains('screen:host:part:off'));
+        store.setScreenMemoryEnabled(false);
+        expect(store.isAgentTurnCurrent(old['id']! as String), isFalse);
+        expect(write(old, 'late-story', 'remember', {
+          'source': 'screen:host:part:off', 'collection': 'our_story', 'text': '一起看灯塔。',
+        }).applied, isFalse);
+        store.close();
+        open(screenMemoryEnabled: false);
+        if (reenable) store.setScreenMemoryEnabled(true);
+        final later = begin(claim(), role: character);
+        expect((later['sources'] as List).map((row) => (row as MemoryRow)['id']), reenable
+            ? [...earlier, ...current].map((row) => row['id']) : [current.first['id']]);
+        expect(store.messages().first['extraction_state'], 'done',
+            reason: 'turning off does not retire an already completed screen revision');
+        expect(write(later, 'ordinary-memory', 'remember', {
+          'source': current.first['id'], 'text': '他第一次去海边等日出时先困了。',
+        }).applied, isTrue);
+        expect(store.cards().single['collection'], 'about_you');
+      });
+    }
+
+    test('an edited optional reply invalidates the old claim and binds only the new original revision', () {
+      say('screen:host:part:edited', '灯塔都熄灯了，你还在替片尾加班。');
+      round(0);
+      finish(begin(claim(), role: character));
+      final current = round(1);
+      final old = begin(claim(), role: character);
+      final replyId = current.last['id']! as String;
+      store.editMessage(id: replyId, expectedSourceRev: 1, text: '那次最后等到了灯塔亮起来吗？');
+      expect(store.isAgentTurnCurrent(old['id']! as String), isFalse);
+      expect(write(old, 'stale-reply', 'remember', {
+        'source': replyId, 'collection': 'our_story', 'text': '我们聊过日出。',
+      }).applied, isFalse);
+      final currentTurn = begin(claim(), role: character);
+      final source = (currentTurn['sources'] as List).cast<MemoryRow>().singleWhere((row) => row['id'] == replyId);
+      expect(source['source_rev'], 2);
+      expect(source['text'], '那次最后等到了灯塔亮起来吗？');
+      expect(write(currentTurn, 'edited-story', 'remember', {
+        'sources': [current.first['id'], replyId], 'collection': 'our_story', 'text': '我们聊到海边等灯塔亮起来。',
+      }).applied, isTrue);
+      expect((store.cards().single['evidence'] as List).cast<MemoryRow>()
+          .singleWhere((row) => row['message_id'] == replyId)['source_rev'], 2);
+    });
+
+    test('deleting the anchor cannot recover old replies through a later queued user', () {
+      say('screen:host:part:deleted', '灯塔都熄灯了，你还在替片尾加班。');
+      round(0);
+      finish(begin(claim(), role: character));
+      store.deleteMessage(id: 'screen:host:part:deleted', expectedSourceRev: 1);
+      now += 1000;
+      say('user:host:part:new-fact', '我明天要去学笛子。', role: 'user');
+      final turn = begin(claim(), role: character);
+      expect((turn['sources'] as List).map((row) => (row as MemoryRow)['id']), ['user:host:part:new-fact']);
+      expect(write(turn, 'independent', 'remember', {
+        'source': 'user:host:part:new-fact', 'text': '他明天要去学笛子。',
+      }).applied, isTrue);
+    });
+
+    test('a locally retired intermediate user breaks the episode above the archive cutoff', () {
+      store.close();
+      open(createId: () => '00000000-0000-4000-8000-${(++serial).toString().padLeft(12, '0')}');
+      final screen = say('screen:host:part:retired-member', '灯塔都熄灯了，你还在替片尾加班。');
+      final first = round(0);
+      final chat = store.beginAgentTurn(
+        messageId: first.first['id']! as String, expectedSourceRev: 1, shownCardRevisions: const {},
+      );
+      final remembered = write(chat, 'old-fact', 'remember', {'text': '他反过来笑她也盯着灯塔看。'});
+      expect(remembered.applied, isTrue);
+      store.closeAgentTurn(chat['id']! as String);
+      store.saveManual(
+        CompanionMemory(id: remembered.targetId!, text: '他喜欢白天看海。', kind: 'fact'),
+        expectedRowRev: store.cards().single['row_rev']! as int,
+        currentValueChange: true,
+        realityKnown: true,
+      );
+      expect(store.archive['history_after_seq']! as int, lessThan(screen['first_seq']! as int));
+      expect(store.messages().singleWhere((row) => row['id'] == first.first['id'])['extraction_reason'], 'history_cutoff');
+      finish(begin(claim(), role: character));
+      final current = round(1);
+      final turn = begin(claim(), role: character);
+      expect((turn['sources'] as List).map((row) => (row as MemoryRow)['id']), [current.first['id']]);
+      expect(write(turn, 'retired-story', 'remember', {
+        'sources': [screen['id'], first.first['id']], 'collection': 'our_story', 'text': '一起笑着看灯塔。',
+      }).code, 'source_not_in_turn');
+      expect(write(turn, 'new-fact', 'remember', {
+        'source': current.first['id'], 'text': '他第一次去海边等日出时先困了。',
+      }).applied, isTrue);
+    });
   });
 
   for (final sample in [

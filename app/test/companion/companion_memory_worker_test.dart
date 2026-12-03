@@ -520,6 +520,166 @@ void main() {
     expect(phone.store.pendingRawErase(characterId: role), isNull);
   });
 
+  test('screen conversation sends six complete rounds and saves their shared story through the real tool', () async {
+    final phone = _Phone();
+    final role = phone.store.ensureCompanionCharacter(sourceKey: 'local:screen-conversation')['id']! as String;
+    const exchanges = [
+      (user: '你刚才也盯着灯塔看，别只笑我。', assistant: '被发现了，我是在等那束回头的光。'),
+      (user: '我第一次去海边也等过，结果先困了。', assistant: '那次最后看到日出了吗？'),
+      (user: '没有，和朋友蹲在堤边吃了一包饼干。', assistant: '饼干倒成了你们的日出纪念品。'),
+      (user: '现在这个片尾让我想起那包咸饼干。', assistant: '今晚有灯塔，也有跨时空的饼干味。'),
+      (user: '以后我们就叫它饼干灯塔吧。', assistant: '好，下次出现它，我就用这个暗号。'),
+      (user: '说定了，下集接着一起看。', assistant: '饼干灯塔，下一集见。'),
+    ];
+    final originals = <MemoryRow>[];
+    void say(String id, String text, String speaker) {
+      originals.add(phone.store.submitMessage(
+        id: id,
+        sessionId: 'light:screen',
+        role: speaker,
+        text: text,
+        saidAtUtc: phone.now,
+        offsetMinutes: 480,
+        characterId: role,
+      ));
+      phone.now += const Duration(minutes: 6).inMilliseconds;
+    }
+    say('screen:host:part:lighthouse', '灯塔都熄灯了，你还在替片尾加班。', 'assistant');
+    for (var i = 0; i < exchanges.length; i++) {
+      final user = companionUserMessageId('host:part', 'round-$i');
+      say(user, exchanges[i].user, 'user');
+      say('reply:$user:model-$i', exchanges[i].assistant, 'assistant');
+      if (i == 2) {
+        // These first rounds really finished before the remaining originals
+        // arrived. No artificial presentations make their replies selectable.
+        final parent = phone.store.nextAgentMaintenance(
+          kind: 'extract', offsetMinutes: 480, estimateTokens: estimateCompanionMemoryTokens, forceTail: true,
+        )!;
+        final turn = phone.store.beginAgentMaintenance(
+          kind: 'extract', claimId: parent['id']! as String, characterId: role,
+        );
+        phone.store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
+      }
+    }
+    const story = '一起看片尾的灯塔，她笑他替片尾加班，他反吐槽她也在看；聊起海边等日出和咸饼干，约好把灯塔叫饼干灯塔，下集接着看。';
+    final posts = <http.Request>[];
+    final worker = phone.withHttp((request) async {
+      posts.add(request);
+      return posts.length == 1
+          ? _tool('remember', jsonEncode({
+              'sources': originals.map((row) => row['id']).toList(),
+              'collection': 'our_story',
+              'kind': 'episode',
+              'text': story,
+            }))
+          : _reply('记住了今晚一起看的灯塔和后来聊起的饼干暗号。');
+    });
+    expect(await worker.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.committed);
+    expect(posts, hasLength(2));
+    for (final post in posts) {
+      final body = jsonDecode(post.body) as Map;
+      final context = _input(post);
+      final sources = (context['sources'] as List).cast<Map>();
+      expect(context['source_coverage'], 'selected_original_messages');
+      expect(sources.map((row) => row['id']), originals.map((row) => row['id']));
+      expect(context['presentations'], isEmpty);
+      for (var i = 0; i < originals.length; i++) {
+        for (final field in ['text', 'role', 'said_at_utc', 'source_rev', 'session_id', 'character_id']) {
+          expect(sources[i][field], originals[i][field], reason: '${originals[i]['id']}: $field');
+        }
+        expect(sources[i]['source_kind'], i == 0 ? 'screen_utterance' : isNull);
+      }
+      final prompt = (body['system'] as String).replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+      expect(prompt, contains('shared screen conversation'));
+      expect(prompt, contains('later exchanges'));
+      expect(prompt, contains('changes the subject'));
+      expect(prompt, contains('more involved'));
+      expect(prompt, contains('may skip an unanswered screen comment'));
+      expect(prompt, contains('a brief acknowledgement does not confirm third-party facts'));
+    }
+    final card = phone.store.cards().single;
+    expect(card['collection'], 'our_story');
+    expect(card['character_id'], role);
+    expect(card['text'], story);
+    final evidence = (card['evidence'] as List).cast<Map>();
+    expect(evidence.map((row) => row['message_id']), unorderedEquals(originals.map((row) => row['id'])));
+    for (final original in originals) {
+      final proof = evidence.singleWhere((row) => row['message_id'] == original['id']);
+      expect(proof['quote'], original['text']);
+      expect(proof['source_rev'], original['source_rev']);
+    }
+    expect(phone.maintenanceControlAccepted, [true]);
+    expect(phone.store.requests().map((row) => row['state']), everyElement('finished'));
+    expect(phone.store.messages().where((row) => row['role'] == 'user').map((row) => row['extraction_state']),
+        everyElement('done'));
+  });
+
+  test('an unanswered screen comment can finish with no card and no extra opportunity', () async {
+    final phone = _Phone();
+    final role = phone.store.ensureCompanionCharacter(sourceKey: 'local:screen-unanswered')['id']! as String;
+    phone.store.submitMessage(
+      id: 'screen:host:unanswered', sessionId: 'light:screen', role: 'assistant',
+      text: '这片尾的灯塔也想早点下班。', saidAtUtc: phone.now, offsetMinutes: 480, characterId: role,
+    );
+    final posts = <http.Request>[];
+    final worker = phone.withHttp((request) async {
+      posts.add(request);
+      return _reply('没有需要保存的新记忆。');
+    });
+    expect(await worker.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.committed);
+    expect(posts, hasLength(1));
+    final context = _input(posts.single);
+    expect((context['sources'] as List).map((row) => (row as Map)['id']), ['screen:host:unanswered']);
+    final prompt = ((jsonDecode(posts.single.body) as Map)['system'] as String)
+        .replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    expect(prompt, contains('may skip an unanswered screen comment'));
+    expect(phone.store.cards(), isEmpty);
+    expect(phone.store.messages().single['extraction_state'], 'done');
+    expect(await worker.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.idle);
+    expect(posts, hasLength(1));
+  });
+
+  test('screen opt-out sends no episode background while an ordinary user fact still saves', () async {
+    final phone = _Phone();
+    final role = phone.store.ensureCompanionCharacter(sourceKey: 'local:screen-disabled')['id']! as String;
+    void say(String id, String text, String speaker) => phone.store.submitMessage(
+      id: id, sessionId: 'light:screen', role: speaker, text: text,
+      saidAtUtc: phone.now, offsetMinutes: 480, characterId: role,
+    );
+    say('screen:host:disabled', '这片尾的灯塔也想早点下班。', 'assistant');
+    say('user:host:first', '你刚才也看得舍不得走。', 'user');
+    say('reply:user:host:first:model', '对，我还想看它下一次亮起来。', 'assistant');
+    final parent = phone.store.nextAgentMaintenance(
+      kind: 'extract', offsetMinutes: 480, estimateTokens: estimateCompanionMemoryTokens, forceTail: true,
+    )!;
+    final turn = phone.store.beginAgentMaintenance(
+      kind: 'extract', claimId: parent['id']! as String, characterId: role,
+    );
+    phone.store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
+    phone.store.setScreenMemoryEnabled(false);
+    phone.now += 1000;
+    say('user:host:ordinary', '我明天开始学笛子。', 'user');
+    say('reply:user:host:ordinary:model', '那明天就是第一课了。', 'assistant');
+    final posts = <http.Request>[];
+    final worker = phone.withHttp((request) async {
+      posts.add(request);
+      return posts.length == 1
+          ? _tool('remember', jsonEncode({'source': 'user:host:ordinary', 'text': '他明天开始学笛子。'}))
+          : _reply('记住了。');
+    });
+    expect(await worker.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.committed);
+    expect(posts, hasLength(2));
+    for (final post in posts) {
+      final sources = (_input(post)['sources'] as List).cast<Map>();
+      expect(sources.map((row) => row['id']), ['user:host:ordinary']);
+      expect(sources.single.containsKey('saw'), isFalse);
+      expect(post.body, isNot(contains('这片尾的灯塔也想早点下班')));
+      expect(post.body, isNot(contains('你刚才也看得舍不得走')));
+    }
+    expect(phone.store.cards().single['text'], '他明天开始学笛子。');
+    expect(phone.store.cards().single['collection'], 'about_you');
+  });
+
   test(
     'B03 actual followup POST carries original invitation support and persona with a separate usage receipt',
     () async {

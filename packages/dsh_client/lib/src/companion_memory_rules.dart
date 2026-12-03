@@ -524,13 +524,22 @@ MemorySelection selectMemoryContext(
   required int controlRevision,
   Set<String> explicitTopicIds = const {},
   int limit = memoryContextLimit,
+  bool includePinnedPreferences = true,
+  Iterable<String> literalTerms = const [],
 }) {
   if (limit < 1 || limit > memoryContextHardLimit) throw ArgumentError.value(limit, 'limit');
   final query = normalizeMemoryText(input);
   final eligible = cards
       .where((card) => isMemoryContextEligible(card, nowMs: nowMs, explicitTopicIds: explicitTopicIds))
       .toList();
-  final hits = {for (final card in eligible) card['id']! as String: _hits(card, query)};
+  final terms = literalTerms.map(normalizeMemoryText).where(_searchable).toSet();
+  final hits = <String, int>{};
+  for (final card in eligible) {
+    final keywordHits = _hits(card, query);
+    final text = normalizeMemoryText(card['text']! as String);
+    final literalHits = terms.where((term) => _containsTerm(text, term)).take(2).length;
+    hits[card['id']! as String] = keywordHits > literalHits ? keywordHits : literalHits;
+  }
   eligible.sort((a, b) {
     final byHits = hits[b['id']]!.compareTo(hits[a['id']]!);
     if (byHits != 0) return byHits;
@@ -550,10 +559,12 @@ MemorySelection selectMemoryContext(
   }
 
   var preferences = 0;
-  for (final card in eligible) {
-    if (preferences == 2) break;
-    if (card['pinned'] == true && card['topic_mode'] == 'normal' && isMemoryResponsePreference(card) && add(card)) {
-      preferences++;
+  if (includePinnedPreferences) {
+    for (final card in eligible) {
+      if (preferences == 2) break;
+      if (card['pinned'] == true && card['topic_mode'] == 'normal' && isMemoryResponsePreference(card) && add(card)) {
+        preferences++;
+      }
     }
   }
   for (final card in eligible) {
