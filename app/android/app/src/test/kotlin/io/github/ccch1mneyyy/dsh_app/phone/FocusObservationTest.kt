@@ -14,7 +14,8 @@ class FocusObservationTest {
         assertNull(refused.focus)
         policy = policy.copy(denyPackages = emptyList())
         assertNull(gate.filterScreen(refused).focus) // Re-enabling reads does not recreate omitted evidence.
-        assertNull(gate.filterScreen(source.copy(secure = true)).focus)
+        assertNull(gate.filterScreen(source.copy(hidden = true)).focus)
+        assertEquals(source.focus, gate.filterScreen(source.copy(secure = true)).focus)
     }
 
     @Test fun RemovingOnlyTheImageKeepsTheInputActuallyPresentInTheText() {

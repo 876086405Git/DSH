@@ -50,9 +50,9 @@ internal object BackgroundRuntime {
         val captured = read()
         val fresh = captured?.let(frame)
         accept(fresh)
-        if (fresh == null || !wait.shouldStopForSensitive(fresh.snapshot.secure) { fresh.hasSecretFields }) return null
+        if (fresh == null || !wait.shouldStopForSensitive(fresh.snapshot.hidden)) return null
         // The same capture gets a real public id through the driver's existing publication gate.
-        return ActionResult(false, "当前页面含密码、验证码或受保护内容，没有继续操作；请交回用户。", // l10n:keep
+        return ActionResult(false, "当前应用隐藏了无障碍内容，没有继续操作；请交回用户。", // l10n:keep
             publish(checkNotNull(captured)))
     }
 
@@ -90,7 +90,7 @@ internal object BackgroundRuntime {
         val keys = listOf(snapshot.packageName.orEmpty(), portrait.toString(), keyboardUp.toString()) +
             elements.map { it.observationKey }
         return RuntimeFrame(snapshot, formatted, keys,
-            complete && hidden == 0 && !snapshot.secure && snapshot.packageName != null,
+            complete && hidden == 0 && !snapshot.hidden && snapshot.packageName != null,
             facts.any { it.element.isPassword || it.element.isSecretField },
             observationMetadataKeys = buildSet {
                 if (portrait != null) add(Proto.PORTRAIT)

@@ -100,6 +100,8 @@ class LocalDismissCandidatesTest {
 
     @Test fun aSecretOrProtectedCaptureCannotYieldADismissal() {
         assertNull(LocalDismissCandidates.find(frame(button("跳过"), secure = true)))
+        val hidden = frame(button("跳过")).let { it.copy(snapshot = it.snapshot.copy(hidden = true)) }
+        assertNull(LocalDismissCandidates.find(hidden))
         assertNull(LocalDismissCandidates.find(frame(button("跳过"), secret = true)))
         assertNull(LocalDismissCandidates.find(frame(button("跳过", password = true))))
     }

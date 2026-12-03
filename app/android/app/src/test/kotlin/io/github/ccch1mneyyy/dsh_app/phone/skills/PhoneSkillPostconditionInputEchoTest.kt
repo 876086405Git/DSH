@@ -220,6 +220,7 @@ class PhoneSkillPostconditionInputEchoTest {
         val facts = materialize(PhoneSkillClippedSources.observePostconditions(candidates, after))
         assertTrue(facts.isNotEmpty())
         for (unknown in listOf(after.copy(complete = false), after.copy(snapshot = after.snapshot.copy(secure = true)),
+            after.copy(snapshot = after.snapshot.copy(hidden = true)),
             after.copy(hasSecretFields = true))) {
             assertTrue(PhoneSkillClippedSources.observePostconditions(candidates, unknown).isEmpty())
         }

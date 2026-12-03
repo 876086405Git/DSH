@@ -114,6 +114,33 @@ void main() {
     }
   });
 
+  test('an accepted prelaunch with hidden accessibility content clears the old screen without another read', () async {
+    for (final background in [false, true]) {
+      final calls = <String>[];
+      final id = background ? 'b2' : 's2';
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (name, arguments) async {
+          calls.add(name);
+          return PhoneOperatorToolOutput(
+            'opened\n\n屏幕 $id · Maps\n当前应用隐藏了无障碍内容，无法读取或操作。请 handoff。',
+            openedPackage: 'org.dsh.maps',
+          );
+        },
+      );
+      final initial = PhoneOperatorScreen(background ? before.replaceFirst('s1', 'b1') : before);
+      final result = await adapter.openForPlan(
+        'org.dsh.maps',
+        initial,
+        PhoneOperatorCancellation(),
+        background: background,
+      );
+      expect(result.outcome, PhoneOperatorOutcome.sensitive);
+      expect(result.screen.text, isEmpty);
+      expect(calls, ['openPackage']);
+    }
+  });
+
   test('an attested complete background detail frame releases the buffered key without another read', () async {
     // Matches BackgroundCompactCompletenessTest's real detailed renderer rows and coordinates.
     const detail = '屏幕 b2 · 后台屏 · Maps · 竖屏 · 键盘收起 · 共 5 项\n中部\n'

@@ -16,13 +16,13 @@ class BackgroundRuntimeTest {
         dismissDescriptionSafe = true)
 
     private fun frame(facts: List<BackgroundRuntime.Fact>, complete: Boolean = true, hidden: Int = 0,
-                      id: String = "b1", keyboard: Boolean? = false, secure: Boolean = false, singleWindow: Boolean = true) =
-        BackgroundRuntime.frame(ScreenSnapshot(id, "screen $id", "Example", "example.app", secure = secure),
+                      id: String = "b1", keyboard: Boolean? = false, secure: Boolean = false, singleWindow: Boolean = true, contentHidden: Boolean = false) =
+        BackgroundRuntime.frame(ScreenSnapshot(id, "screen $id", "Example", "example.app", secure = secure, hidden = contentHidden),
             facts, complete, hidden, true, keyboard, singleWindow)
 
-    @Test fun theSameFreshSensitiveCaptureRefusesBeforeDispatchAndPublishesARealId() {
-        for (secure in listOf(false, true)) {
-            val fresh = frame(listOf(fact(1, input = true, password = !secure)), id = "b0", secure = secure)
+    @Test fun onlyHiddenContentRefusesBeforeDispatchAndPublishesARealId() {
+        for (hidden in listOf(false, true)) {
+            val fresh = frame(listOf(fact(1, input = true, password = !hidden)), id = "b0", contentHidden = hidden)
             var reads = 0; var publications = 0; var dispatches = 0
             var accepted: RuntimeFrame? = null
             val wait = RuntimeWait({ 1_000 }, onBeforeDispatch = { accepted = it }, stopOnSensitive = true)
@@ -32,12 +32,12 @@ class BackgroundRuntimeTest {
                 it.snapshot.copy(id = "b7")
             })
             val result = refused ?: run { dispatches++; ActionResult(true, "dispatched") }
-            assertFalse(result.ok)
-            assertEquals("b7", result.screen?.id)
+            assertEquals(!hidden, result.ok)
+            assertEquals(if (hidden) "b7" else null, result.screen?.id)
             assertSame(fresh, accepted)
             assertEquals(1, reads)
-            assertEquals(1, publications)
-            assertEquals(0, dispatches)
+            assertEquals(if (hidden) 1 else 0, publications)
+            assertEquals(if (hidden) 0 else 1, dispatches)
         }
     }
 
@@ -52,6 +52,24 @@ class BackgroundRuntimeTest {
         assertEquals(1, reads)
         assertEquals(1, accepted)
         assertEquals(1, dispatches)
+    }
+
+    @Test fun aScreenshotRefusalDoesNotHideTheNativeBaselineOrItsOrdinaryTargets() {
+        for (passwordElsewhere in listOf(false, true)) {
+            val facts = listOf(fact(1, "Continue")) +
+                if (passwordElsewhere) listOf(fact(2, "Password", input = true, password = true)) else emptyList()
+            val fresh = frame(facts, secure = true)
+            var reads = 0
+            assertTrue(fresh.complete)
+            val refused = BackgroundRuntime.beforeDispatch(
+                RuntimeWait({ 1_000 }, onBeforeDispatch = { assertSame(fresh, it) }, stopOnSensitive = true),
+                read = { reads++; fresh }, frame = { it },
+                publish = { error("A readable baseline must not publish a refusal") })
+            assertNull(refused)
+            assertEquals(1, reads)
+            assertEquals(1, (PhoneSelector.resolve(PlanSelector.Literal(text = "Continue"), fresh.formatted)
+                as SelectorResolution.Found).element.id)
+        }
     }
 
     @Test fun theRunSensitiveFlagAloneDoesNotAddAFreshReadWithoutChanged() {
@@ -152,7 +170,7 @@ class BackgroundRuntimeTest {
     @Test fun absenceNeedsACompleteUntruncatedKnownApplicationRead() {
         val gone = PlanCondition.Gone(PlanSelector.Literal(text = "absent"))
         for (current in listOf(frame(emptyList(), complete = false), frame(emptyList(), hidden = 2),
-            frame(emptyList(), secure = true), BackgroundRuntime.frame(
+            frame(emptyList(), contentHidden = true), BackgroundRuntime.frame(
                 ScreenSnapshot("b1", "no app", null, null), emptyList(), true, 0, null, null))) {
             assertFalse(current.complete)
             assertEquals(ConditionCheck.Pending, RuntimeConditions.check(gone, current, null))

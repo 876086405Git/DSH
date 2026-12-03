@@ -92,6 +92,7 @@ class PhoneSkillPostconditionsTest {
         val before = frame("s1", text("Start"))
         val after = frame("s2", text("Observed result"))
         for (blocked in listOf(after.copy(snapshot = after.snapshot.copy(secure = true)),
+            after.copy(snapshot = after.snapshot.copy(hidden = true)),
             after.copy(hasSecretFields = true))) {
             assertTrue(PhoneSkillPostconditions.observe(PlanAction.Tap(PlanSelector.Literal(text = "Start")),
                 null, null, before, blocked).isEmpty())

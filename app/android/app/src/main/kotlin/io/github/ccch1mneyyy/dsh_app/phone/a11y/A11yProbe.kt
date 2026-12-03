@@ -88,7 +88,7 @@ internal class A11yProbe(private val service: PhoneA11yService, private val driv
             when (cmd) {
                 "screen" -> driver.observe(a.b("detail"), a.b("image")).let { s ->
                     image = s.image
-                    "id=${s.id} pkg=${s.packageName} secure=${s.secure} poor=${s.poorTree} image=${s.image?.size ?: 0}B ${s.imageMime ?: ""}\n${s.text}"
+                    "id=${s.id} pkg=${s.packageName} secure=${s.secure} hidden=${s.hidden} poor=${s.poorTree} image=${s.image?.size ?: 0}B ${s.imageMime ?: ""}\n${s.text}"
                 }
                 "target" -> driver.target(a.s("sid")!!, a.i("id")!!).toString()
                 "tap" -> result(driver.perform(PhoneAction.Tap(a.s("sid")!!, a.i("id")!!, a.b("long"))))

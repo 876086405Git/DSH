@@ -1161,7 +1161,7 @@ class PhoneOperatorBridgeTest {
             }
         }
         val protected = ScreenSnapshot("s2", "当前是受保护页面，请交回用户。",
-            "Example", "example.app", secure = true)
+            "Example", "example.app", hidden = true)
         if (dispatchFirst) actionResult = ActionResult(true, "action accepted", protected)
         else driver.observation = protected
         if (denySource) afterPhysicalAction = { policies = PhonePolicies(denyPackages = listOf("example.app")) }

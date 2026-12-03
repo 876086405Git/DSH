@@ -1308,6 +1308,33 @@ void main() {
     expect(h.calls, isEmpty);
   });
 
+  test('hidden accessibility statuses stay protected while screenshot refusal keeps native text', () async {
+    for (final background in [false, true]) {
+      final h = Harness();
+      final id = background ? 'b9' : 's9';
+      final hidden = '屏幕 $id · 商店\n当前应用隐藏了无障碍内容，无法读取或操作。请 handoff。';
+      final result = await h.legacy.initial(PhoneOperatorToolOutput(hidden), h.cancel, background: background);
+      expect(result.outcome, PhoneOperatorOutcome.sensitive);
+      expect(result.screen.text, isEmpty);
+      final ordinary = '屏幕 $id · 商店 · 竖屏 · 键盘收起 · 共 1 项\n顶部\n  [1] 按钮 Next\n'
+          '提示：这个窗口禁止截屏，只有文字，没有截图；不能使用 tap_xy 或 OCR。';
+      final readable = await h.legacy.initial(PhoneOperatorToolOutput(ordinary), h.cancel, background: background);
+      expect(readable.outcome, PhoneOperatorOutcome.done);
+      expect(readable.screen.text, ordinary);
+      expect(h.calls, isEmpty);
+    }
+    const status = '屏幕 b7 · 后台屏 · 应用隐藏了无障碍内容，已交还用户';
+    final h = Harness();
+    final hidden = await h.legacy.initial(const PhoneOperatorToolOutput(status), h.cancel, background: true);
+    expect(hidden.outcome, PhoneOperatorOutcome.sensitive);
+    expect(hidden.screen.text, isEmpty);
+    const label = '$status · 竖屏 · 键盘收起 · 共 1 项\n顶部\n  [1] 按钮 Next';
+    final ordinary = await h.legacy.initial(const PhoneOperatorToolOutput(label), h.cancel, background: true);
+    expect(ordinary.outcome, PhoneOperatorOutcome.done);
+    expect(ordinary.screen.text, label);
+    expect(h.calls, isEmpty);
+  });
+
   test('native errors, explicit native protected screens and cancellation stop follow-on work', () async {
     final h = Harness([const PhoneOperatorToolOutput('这一条手机动作已取消，没有执行；本轮其他手机操作不受影响。', isError: true)]);
     expect((await h.run('{"do":"key","key":"back"}')).outcome, PhoneOperatorOutcome.denied);

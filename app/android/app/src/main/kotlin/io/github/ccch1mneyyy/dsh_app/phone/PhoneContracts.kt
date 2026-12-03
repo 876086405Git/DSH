@@ -43,7 +43,7 @@ data class ScreenSnapshot(
     /** Foreground app label and package, when known. */
     val appLabel: String?,
     val packageName: String?,
-    /** The window refused capture (FLAG_SECURE) or the tree came back empty for a secure window. */
+    /** The system explicitly refused a screenshot (FLAG_SECURE); accessible text remains usable. */
     val secure: Boolean = false,
     /** Fewer than five text nodes: games, canvases, some mini-programs. */
     val poorTree: Boolean = false,
@@ -56,6 +56,8 @@ data class ScreenSnapshot(
     internal val focus: FocusObservation? = null,
     /** Known packages in the image capture scope; independent of text and not pixel attestation. */
     internal val imageReadPackages: Set<String> = emptySet(),
+    /** The app hides its content from accessibility; text and element actions remain unavailable. */
+    val hidden: Boolean = false,
 )
 
 /** What an element looks like to the safety rules, resolved from a snapshot id + element id. */

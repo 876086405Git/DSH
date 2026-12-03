@@ -1306,7 +1306,7 @@ class PhoneCorePromptOwnerTest {
     @Test fun secureCollectedScreenCannotExposeTheSeparatelyReturnedItems() {
         for (driver in listOf(main, background)) {
             driver.collectSnapshot = ScreenSnapshot("${driver.screen.prefix}2", "late collected screen",
-                "Example", "example.app", secure = true, image = byteArrayOf(1), imageMime = "image/png")
+                "Example", "example.app", hidden = true, image = byteArrayOf(1), imageMime = "image/png")
             val result = collectCall("${driver.screen.prefix}1")
             assertTrue(result.isError)
             assertFalse(result.text.contains("late collected item"))

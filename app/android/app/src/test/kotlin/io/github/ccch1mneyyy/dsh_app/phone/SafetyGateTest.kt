@@ -203,7 +203,7 @@ class SafetyGateTest {
         val refused = gate.filterScreen(plain.copy(packageName = SafetyRules.OWN_PACKAGE))
         assertNull(refused.image)
         assertFalse(refused.text.contains("ordinary"))
-        val secure = gate.filterScreen(plain.copy(secure = true))
+        val secure = gate.filterScreen(plain.copy(hidden = true))
         assertNull(secure.image)
         assertFalse(secure.text.contains("ordinary"))
     }

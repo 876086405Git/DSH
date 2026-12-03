@@ -264,7 +264,7 @@ class PhoneCore(
                     val snapshot = result.screen ?: return stop("步骤缺少同次后读。") // l10n:keep replay result
                     val policy = env.policies()
                     safety.checkReadSources(policy, snapshot.readPackages + selection.app.packageName)?.let { return stop(it.message) }
-                    if (snapshot.secure) return stop("当前后读不可公开。") // l10n:keep replay result
+                    if (snapshot.hidden) return stop("当前后读不可公开。") // l10n:keep replay result
                     if (!live() || !selections.completed(selection)) return stop("步骤核对后任务已失效。") // l10n:keep replay result
                 } finally {
                     if (plan.attempted) selections.dispatched(selection)
@@ -719,7 +719,7 @@ class PhoneCore(
     })
 
     private fun runtimeOutcome(out: Out): PlanOutcome = when {
-        out.screen?.secure == true -> PlanOutcome.SENSITIVE
+        out.screen?.hidden == true -> PlanOutcome.SENSITIVE
         !out.error -> PlanOutcome.DONE
         out.decision == "denied" -> PlanOutcome.DENIED
         out.decision in setOf("refused:secret-field", "refused:system-page", "refused:secure") -> PlanOutcome.SENSITIVE
@@ -858,7 +858,7 @@ class PhoneCore(
             val source = snapshot ?: latestShown ?: return null
             val shown = safety.filterScreen(source, policy)
             latestShown = shown
-            if (source.secure || safety.checkReadSources(policy, source.readPackages + listOfNotNull(source.packageName)) != null) {
+            if (source.hidden || safety.checkReadSources(policy, source.readPackages + listOfNotNull(source.packageName)) != null) {
                 synchronized(runtimeFrames) { runtimeFrames.remove(plan.screen) }
                 return null
             }
@@ -869,8 +869,6 @@ class PhoneCore(
             safety.checkReadSources(policy, it.readPackages + listOfNotNull(it.packageName))
         }
         fun outFrame(out: Out): RuntimeFrame? = finalFrame(out.screen, env.policies())
-        fun sensitive(frame: RuntimeFrame?): Boolean = frame != null && call.name == PhoneToolCatalog.RUN &&
-            (frame.snapshot.secure || frame.hasSecretFields)
         fun rememberStep(action: PlanAction, out: Out) {
             out.summary?.let { log.add(action.name, out.app, it, out.decision ?: if (out.error) "error" else "ok") }
             tasks.runIfCurrent(owner) {
@@ -894,9 +892,7 @@ class PhoneCore(
                 val refusal = readRefusal(out.screen, policy)
                 return when {
                     refusal != null -> RuntimeDispatch(PlanOutcome.DENIED, message = refusal.message)
-                    out.error || out.screen?.secure == true -> readFailure(out)
-                    sensitive(observed) -> RuntimeDispatch(PlanOutcome.SENSITIVE, observed,
-                        "当前页面含密码或验证码输入，请交回用户完成后再继续计划。") // l10n:keep
+                    out.error || out.screen?.hidden == true -> readFailure(out)
                     observed != null -> interrupted()?.let { RuntimeDispatch(it.outcome, observed, it.message) }
                         ?: RuntimeDispatch(frame = observed)
                     else -> RuntimeDispatch(PlanOutcome.STOPPED,
@@ -913,7 +909,7 @@ class PhoneCore(
                 condition = wait.condition?.let { condition -> { current: RuntimeFrame ->
                     val snap = current.snapshot
                     val blocked = when {
-                        snap.secure || sensitive(current) -> RuntimeStop(PlanOutcome.SENSITIVE, "当前是受保护页面或含敏感输入，请交回用户。") // l10n:keep
+                        snap.hidden -> RuntimeStop(PlanOutcome.SENSITIVE, "当前应用隐藏了无障碍内容，请交回用户。") // l10n:keep
                         else -> safety.checkReadSources(env.policies(), snap.readPackages + listOfNotNull(snap.packageName))
                             ?.let { RuntimeStop(PlanOutcome.DENIED, it.message) }
                     }
@@ -927,18 +923,18 @@ class PhoneCore(
                 } },
                 onBeforeDispatch = wait.onBeforeDispatch?.let { accept -> { frame: RuntimeFrame? ->
                     val policy = env.policies()
-                    val observed = frame?.takeIf { !it.snapshot.secure && readRefusal(it.snapshot, policy) == null }
+                    val observed = frame?.takeIf { !it.snapshot.hidden && readRefusal(it.snapshot, policy) == null }
                     observed?.snapshot?.let { postconditionSources += it.readPackages + listOfNotNull(it.packageName) }
                     accept(observed)
                 } },
                 onExistingDispatchCapture = wait.onExistingDispatchCapture?.let { accept -> { frame: RuntimeFrame? ->
-                    val observed = frame?.takeIf { current(owner) && !it.snapshot.secure && !sensitive(it) &&
+                    val observed = frame?.takeIf { current(owner) && !it.snapshot.hidden &&
                         readRefusal(it.snapshot, env.policies()) == null }
                     observed?.snapshot?.let { postconditionSources += it.readPackages + listOfNotNull(it.packageName) }
                     accept(observed)
                 } },
                 onDispatchObservation = wait.onDispatchObservation?.let { accept -> { frame: RuntimeFrame? ->
-                    val observed = frame?.takeIf { current(owner) && !it.snapshot.secure && !sensitive(it) &&
+                    val observed = frame?.takeIf { current(owner) && !it.snapshot.hidden &&
                         readRefusal(it.snapshot, env.policies()) == null }
                     observed?.snapshot?.let {
                         dispatchReadSources += it.readPackages
@@ -988,7 +984,7 @@ class PhoneCore(
                 if (keepReceipt(out, stop)) rememberReceipt(out)
                 return RuntimeDispatch(stop?.outcome ?: when {
                     readRefused != null -> PlanOutcome.DENIED
-                    out.screen?.secure == true || actual?.hasSecretFields == true -> PlanOutcome.SENSITIVE
+                    out.screen?.hidden == true -> PlanOutcome.SENSITIVE
                     observed.candidates.isNotEmpty() -> PlanOutcome.AMBIGUOUS
                     else -> runtimeOutcome(out)
                 }, actual, if (keepReceipt(out, stop))
@@ -1012,7 +1008,7 @@ class PhoneCore(
                 }
                 val stop = interrupted() ?: refused.get()
                 if (stop != null) return result.copy(outcome = stop.outcome, frame = actual, message = stop.message)
-                if (shown?.secure == true || sensitive(actual)) return result.copy(outcome = PlanOutcome.SENSITIVE, frame = actual)
+                if (shown?.hidden == true) return result.copy(outcome = PlanOutcome.SENSITIVE, frame = actual)
                 if (shown != null && actual == null) return result.copy(outcome = PlanOutcome.STOPPED, frame = null, message = shown.text)
                 return result.copy(frame = actual)
             }
@@ -1176,10 +1172,10 @@ class PhoneCore(
                                     val fresh = driver?.runtimeBaseline()
                                     accept(fresh)
                                     if (env.isLocked()) locked("open")
-                                    else if (request.stopOnSensitive && sensitive(fresh)) {
+                                    else if (request.stopOnSensitive && fresh?.snapshot?.hidden == true) {
                                         val shown = screen(Args(mapOf("background" to false, "image" to false)), owner).screen
-                                        Out("当前页面含密码、验证码或受保护内容，请交回用户完成后再继续计划。", // l10n:keep
-                                            error = true, screen = shown, decision = "refused:secret-field")
+                                        Out("当前应用隐藏了无障碍内容，请交回用户完成后再继续计划。", // l10n:keep
+                                            error = true, screen = shown, decision = "refused:secure")
                                     } else null
                                 } } else null)
                             if (plan.screen == PhoneScreen.BACKGROUND) {
@@ -1239,7 +1235,7 @@ class PhoneCore(
                 val stop = interrupted() ?: observed.stop ?: refused.get()
                 val retainReceipt = keepReceipt(out, stop) && action !is PlanAction.Collect
                 if (retainReceipt) rememberReceipt(out, input = action is PlanAction.Type)
-                val sensitiveResult = sensitive(actual) || out.screen?.secure == true || stop?.outcome == PlanOutcome.SENSITIVE
+                val sensitiveResult = out.screen?.hidden == true || stop?.outcome == PlanOutcome.SENSITIVE
                 val candidates = if (readRefused == null && !sensitiveResult) observed.candidates else emptyList()
                 val message = if (retainReceipt || mainOpenReceipt && stop?.outcome == PlanOutcome.STOPPED)
                     joinReceipts(listOfNotNull(out.text, stop?.message).filter { it.isNotEmpty() }.distinct())
@@ -1272,12 +1268,12 @@ class PhoneCore(
         }
         val result = PhoneInterpreter(host, ::updateProgress).run(plan, ::remaining, legacy).let { raw ->
             val policy = returnedCollectionPolicy ?: env.policies()
-            val screenReadable = latestShown?.secure != true && readRefusal(latestShown, policy) == null
+            val screenReadable = latestShown?.hidden != true && readRefusal(latestShown, policy) == null
             val candidatesReadable = candidateReadSources?.let { safety.checkReadSources(policy, it) == null } ?: screenReadable
             val inputReadable = screenReadable && safety.checkReadSources(policy, inputSources) == null
             val dispatchReadable = screenReadable && safety.checkReadSources(policy, dispatchReadSources) == null
             val postconditionsReadable = dispatchReadable && safety.checkReadSources(policy, postconditionSources) == null
-            val localReadable = current(owner) && latestShown?.secure != true && readRefusal(latestShown, policy) == null &&
+            val localReadable = current(owner) && latestShown?.hidden != true && readRefusal(latestShown, policy) == null &&
                 safety.checkReadSources(policy, localSources) == null
             finalFrame(null, policy)
             finalSourceRefusal = safety.checkReadSources(policy, collectedSources)
@@ -1868,7 +1864,7 @@ class PhoneCore(
      * committed. This also covers post-action and stale-refresh frames, not just screen(). */
     private fun returnedScreen(driver: PhoneDriver, snapshot: ScreenSnapshot, owner: PhoneTasks.Owner,
                                policy: PhonePolicies = env.policies()): ScreenSnapshot {
-        val readable = !snapshot.secure && safety.checkReadSources(policy,
+        val readable = !snapshot.hidden && safety.checkReadSources(policy,
             snapshot.readPackages + listOfNotNull(snapshot.packageName)) == null
         val frame = if (readable) driver.runtimeFrame(snapshot.id) else null
         return publishReturnedScreen(driver, snapshot, owner, policy, frame)
@@ -1879,7 +1875,7 @@ class PhoneCore(
         val shown = safety.filterScreen(snapshot, policy)
         if (!current(owner)) throw InterruptedException()
         if (shown === snapshot) driver.acceptVisualObservation(shown.id)
-        val readable = !snapshot.secure && safety.checkReadSources(policy,
+        val readable = !snapshot.hidden && safety.checkReadSources(policy,
             snapshot.readPackages + listOfNotNull(snapshot.packageName)) == null
         synchronized(runtimeFrames) {
             if (!readable || frame == null) runtimeFrames.remove(driver.screen)
@@ -1904,8 +1900,10 @@ class PhoneCore(
         val snap = driver.observe(detail = a.bool("detail") == true, image = a.strictBool("image") == true,
             automaticImage = !a.provided("image"))
         if (!current(owner) || !tasks.setAppIfCurrent(owner, snap.appLabel)) return stoppedOut(summary)
-        val shown = returnedScreen(driver, snap, owner)
-        val refused = shown !== snap
+        val policy = env.policies()
+        val shown = returnedScreen(driver, snap, owner, policy)
+        val refused = snap.hidden || safety.checkReadSources(policy,
+            snap.readPackages + listOfNotNull(snap.packageName)) != null
         return Out(
             // l10n:keep agent tool result
             if (refused) "没有读取这个屏幕的内容。" else "",
@@ -1975,7 +1973,7 @@ class PhoneCore(
             return Out(it.message, error = true, app = pkg, summary = summary, decision = "refused:${it.rule}",
                 screen = if (runtime) collectedScreen?.let(::publish) else null, readPolicy = readPolicy)
         }
-        if (collectedScreen?.secure == true) {
+        if (collectedScreen?.hidden == true) {
             val shown = if (runtime) publish(collectedScreen) else safety.filterScreen(collectedScreen, readPolicy)
             return Out(shown.text, error = true, app = pkg, summary = summary,
                 decision = if (runtime) "refused:secure" else "refused:read", screen = shown.takeIf { runtime }, readPolicy = readPolicy)
@@ -2384,7 +2382,7 @@ class PhoneCore(
         try {
             return action().also { result ->
                 val post = result.screen
-                val readable = post != null && !post.secure && safety.checkRead(post.packageName, post.appLabel) == null
+                val readable = post != null && !post.hidden && !post.secure && safety.checkRead(post.packageName, post.appLabel) == null
                 skillTrace.finish(ticket, result.ok, result.staleSnapshot, readable, result.navigationWitness, result.screenChanged)
             }
         } catch (e: Throwable) { skillTrace.fail(ticket); throw e }

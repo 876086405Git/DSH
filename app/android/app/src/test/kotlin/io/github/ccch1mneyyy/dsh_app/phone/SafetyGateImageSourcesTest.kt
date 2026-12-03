@@ -27,13 +27,27 @@ class SafetyGateImageSourcesTest {
         assertNotNull(original.image)
     }
 
+    @Test fun screenshotRefusalKeepsReadableTextAndDropsOnlyTheImage() {
+        val gate = SafetyGate({ PhonePolicies() }, PhoneTasks(), { null })
+        val original = screen().copy(secure = true)
+        val result = gate.filterScreen(original)
+        assertTrue(result.text.startsWith(original.text))
+        assertTrue(result.text.contains("禁止截屏"))
+        assertTrue(result.text.contains("tap_xy"))
+        assertTrue(result.text.contains("OCR"))
+        assertNull(result.image)
+        assertNull(result.imageMime)
+        assertEquals(original.readPackages, result.readPackages)
+        assertEquals(result.text, gate.filterScreen(result).text)
+    }
+
     @Test fun wholeScreenRefusalsStillTakePriorityOverImageOnlyRefusal() {
         val gate = SafetyGate({ PhonePolicies(denyPackages = listOf("example.b")) }, PhoneTasks(), { null })
         for (original in listOf(
             screen().copy(packageName = "example.b"),
             screen().copy(packageName = SafetyRules.OWN_PACKAGE),
             screen().copy(readPackages = setOf("example.b")),
-            screen().copy(secure = true),
+            screen().copy(hidden = true),
         )) {
             val result = gate.filterScreen(original)
             assertFalse(result.text.contains("合法正文"))

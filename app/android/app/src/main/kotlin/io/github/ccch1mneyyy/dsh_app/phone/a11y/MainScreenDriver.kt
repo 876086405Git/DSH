@@ -112,7 +112,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val appLabel: String?,
         val protectedPage: Boolean,
         val ownApp: Boolean,
-        /** The front window hides its content from us (data-sensitive page): reported as secure. */
+        /** The front window hides its content from accessibility (data-sensitive page). */
         val hidden: Boolean,
         /** The window is there but nothing under it was readable (filtered subtree, page still drawing). */
         val unreadable: Boolean,
@@ -343,10 +343,9 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             }
         }
         if (snap.screen.poorTree) text.append("\n").append(formatted?.text ?: LocalOcrBoundary.message(localText))
-        if (secure) clearFocusCandidate()
-        return ScreenSnapshot(snap.id, text.toString(), snap.appLabel, snap.packageName, secure || snap.hidden, snap.screen.poorTree, bytes, mime,
-            readPackages = snap.readPackages, focus = snap.focus.takeUnless { secure },
-            imageReadPackages = imageReadPackages)
+        return ScreenSnapshot(snap.id, text.toString(), snap.appLabel, snap.packageName, secure, snap.screen.poorTree, bytes, mime,
+            readPackages = snap.readPackages, focus = snap.focus,
+            imageReadPackages = imageReadPackages, hidden = snap.hidden)
     }
 
     private fun ocrAllowed(cap: Capture, snap: Snapshot, gen: Long): Boolean =
@@ -1495,7 +1494,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                 io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillNavigationWitness(it.uid, it.version, it.updated, it.signers)
             } else null
             return ActionResult(ok, message + note + visualNote,
-                toSnapshot(snap, if (snap.ocrScreen == null) text + ocrText else text).copy(secure = snap.hidden || screenshotSecure),
+                toSnapshot(snap, if (snap.ocrScreen == null) text + ocrText else text).copy(secure = screenshotSecure),
                 navigationWitness = witness, screenChanged = ScreenVerdict.screenChanged(comparable, changed, appReported))
         } finally { cap.recycle() }
     }
@@ -1614,10 +1613,8 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
     /** Uses the full captured tree, independently of the old target or rendered-page budget. */
     private fun refuseRuntimeSensitive(cap: Capture): ActionResult? {
         val scope = runtimeWaits.current() ?: return null
-        if (!scope.request.shouldStopForSensitive(cap.hiddenWindowTitle != null) {
-                secretFieldBounds(cap.windows).isNotEmpty()
-            }) return null
-        val message = "当前页面受保护或含密码、验证码输入，已停止计划。请交回用户。" // l10n:keep
+        if (!scope.request.shouldStopForSensitive(cap.hiddenWindowTitle != null)) return null
+        val message = "当前应用隐藏了无障碍内容，已停止计划。请交回用户。" // l10n:keep
         scope.recordStop(RuntimeStop(PlanOutcome.SENSITIVE, message))
         return ActionResult(false, message, toSnapshot(publish(cap, false)))
     }
@@ -1841,7 +1838,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
     }
 
     private fun toSnapshot(s: Snapshot, text: String = (s.ocrScreen ?: s.screen).text) =
-        ScreenSnapshot(s.id, text, s.appLabel, s.packageName, secure = s.hidden, poorTree = s.screen.poorTree, readPackages = s.readPackages, focus = s.focus)
+        ScreenSnapshot(s.id, text, s.appLabel, s.packageName, hidden = s.hidden, poorTree = s.screen.poorTree, readPackages = s.readPackages, focus = s.focus)
 
     /** A fresh text snapshot for an action result; null when the screen can't be read now. */
     private fun observeQuiet(): ScreenSnapshot? {

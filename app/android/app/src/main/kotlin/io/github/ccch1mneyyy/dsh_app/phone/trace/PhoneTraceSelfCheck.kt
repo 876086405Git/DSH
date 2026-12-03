@@ -92,7 +92,7 @@ internal class PhoneTraceSelfCheck(
                     val frame = driver.runtimeFrame(screen.id) ?: throw Unavailable()
                     // A failed/partial empty capture is not a successful read. Complete canvases
                     // (including OCR-only content) and readable partial trees remain valid.
-                    if ((!frame.complete || screen.secure) && frame.formatted.elements.isEmpty()) throw Unavailable()
+                    if ((!frame.complete || screen.secure || screen.hidden) && frame.formatted.elements.isEmpty()) throw Unavailable()
                     synchronized(lock) { run.readCount++ }
                     check(guard)
                     ToolOutput(screen.text)

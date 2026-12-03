@@ -33,7 +33,7 @@ data class RuntimeWait(
     val condition: ((RuntimeFrame) -> ConditionCheck)? = null,
     /** Present only for changed in an action condition; never substitute a previously published frame. */
     val onBeforeDispatch: ((RuntimeFrame?) -> Unit)? = null,
-    /** Local plans stop on explicit protected-window or secret-field evidence already captured. */
+    /** Local plans stop when the app explicitly hides its accessibility content. */
     val stopOnSensitive: Boolean = false,
     /** Detection only: return the retained observation to the host before any local action. */
     val onLocalAction: ((RuntimeFrame) -> Boolean)? = null,
@@ -48,8 +48,7 @@ data class RuntimeWait(
     /** Reuse an existing native target capture; never request a read, focus action or wait. */
     internal val onExistingDispatchCapture: ((RuntimeFrame?) -> Unit)? = null,
 ) {
-    internal fun shouldStopForSensitive(hidden: Boolean, hasSecretFields: () -> Boolean): Boolean =
-        stopOnSensitive && (hidden || hasSecretFields())
+    internal fun shouldStopForSensitive(hidden: Boolean): Boolean = stopOnSensitive && hidden
 }
 
 /** An immutable copy retained by the invocation even if its worker is subsequently retired. */

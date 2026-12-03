@@ -15,7 +15,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.runtime.SelectorResolution
 internal object PhoneSkillPostconditions {
     fun observe(action: PlanAction, target: PlanSelector.Literal?, next: PlanSelector?,
                 before: RuntimeFrame?, after: RuntimeFrame?): List<PlanCondition> {
-        if (after == null || after.snapshot.secure || after.hasSecretFields) return emptyList()
+        if (after == null || after.snapshot.secure || after.snapshot.hidden || after.hasSecretFields) return emptyList()
         val facts = linkedSetOf<PlanCondition>()
         fun add(condition: PlanCondition) {
             if (facts.size < PhonePlanParser.MAX_CONDITION_ITEMS &&

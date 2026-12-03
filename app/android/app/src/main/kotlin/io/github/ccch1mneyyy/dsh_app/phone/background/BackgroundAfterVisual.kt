@@ -9,7 +9,7 @@ internal object BackgroundAfterVisual {
 
     // No ACK, identity, nonce, coordinate targets, or pixel bytes may be projected over the original reply.
     val legacyKeys = setOf(Proto.DISPLAY_ID, Proto.FG_PKG, Proto.PORTRAIT, Proto.APP_LABEL,
-        Proto.SECURE, Proto.POOR, Proto.COUNT, Proto.FRAME_NOT_READY, Proto.IMAGE_OMITTED,
+        Proto.SECURE, Proto.POOR, Proto.COUNT, Proto.FRAME_NOT_READY, Proto.IMAGE_OMITTED, Proto.IMAGE_UNAVAILABLE,
         Proto.KEYBOARD_UP, Proto.A_ROLE, Proto.A_LABEL, Proto.A_INPUT_LABEL, Proto.A_VIEW_ID, Proto.A_STATES,
         Proto.A_FLAGS, Proto.A_REGION, Proto.A_INDENT, Proto.A_BOUNDS, Proto.ELEMENT_OVERFLOW,
         Proto.TREE_COMPLETE, Proto.COORDINATE_SCOPE_VERSION, Proto.COORDINATE_SCOPE_KNOWN,

@@ -85,7 +85,7 @@ object PhoneSkillClippedSources {
 
     /** The caller supplies its existing dispatch frame; this never reads or advances the screen. */
     internal fun observe(selector: PlanSelector.Literal, target: ScreenElement, frame: RuntimeFrame?): List<Fact> {
-        if (frame == null || !frame.complete || frame.snapshot.secure || frame.hasSecretFields) return emptyList()
+        if (frame == null || !frame.complete || frame.snapshot.secure || frame.snapshot.hidden || frame.hasSecretFields) return emptyList()
         val found = PhoneSelector.resolve(selector, frame.formatted) as? SelectorResolution.Found ?: return emptyList()
         if (found.element.observationKey != target.observationKey || found.element.coordinate != null) return emptyList()
         val budget = Budget()
@@ -106,7 +106,7 @@ object PhoneSkillClippedSources {
      * Hashing waits for projection of a matching literal; an unused candidate consumes no work.
      * Dispatch attachments are deliberately not reused as evidence for a later observation. */
     internal fun observePostconditions(conditions: List<PlanCondition>, frame: RuntimeFrame?): List<Source> {
-        if (frame == null || !frame.complete || frame.snapshot.secure || frame.hasSecretFields) return emptyList()
+        if (frame == null || !frame.complete || frame.snapshot.secure || frame.snapshot.hidden || frame.hasSecretFields) return emptyList()
         val seenLabels = mutableSetOf<ScreenElement>()
         val seenDescriptions = mutableSetOf<ScreenElement>()
         val sources = mutableListOf<Source>()

@@ -16,7 +16,7 @@ class RuntimeSensitiveStopTest {
     private fun windows(nodes: List<UiNode>) = listOf(UiWindow(1, WindowKind.APP, "example.app", null,
         bounds, UiNode(bounds = bounds, children = nodes)))
 
-    @Test fun aFreshPasswordElsewhereStopsEvenWhenTheOldButtonStillMatchesAndTheFieldIsNotRendered() {
+    @Test fun aPasswordElsewhereDoesNotStopThePlanEvenOutsideTheRenderedPrefix() {
         val button = UiNode(text = "Continue", clickable = true, bounds = Box(20, 20, 380, 70))
         val filler = UiNode(text = "Description ".repeat(30), bounds = Box(20, 100, 380, 150))
         val password = UiNode(editable = true, password = true, hint = "Password", text = "private value",
@@ -30,25 +30,20 @@ class RuntimeSensitiveStopTest {
             fresh, charBudget = 150))
         assertTrue(rendered.hidden > 0)
         assertTrue(rendered.elements.none { it.password || it.secret })
-        assertTrue(run.shouldStopForSensitive(hidden = false) { secretFieldBounds(fresh).isNotEmpty() })
+        assertTrue(secretFieldBounds(fresh).isNotEmpty())
+        assertFalse(run.shouldStopForSensitive(hidden = false))
         assertFalse(rendered.text.contains("private value"))
     }
 
     @Test fun theNewGuardIsDisabledByDefaultWithoutInspectingTheTree() {
         val ordinaryRequest = RuntimeWait({ 1_000 })
         for (hidden in listOf(false, true)) {
-            assertFalse(ordinaryRequest.shouldStopForSensitive(hidden) {
-                fail("A default request must not introduce an extra field inspection")
-                true
-            })
+            assertFalse(ordinaryRequest.shouldStopForSensitive(hidden))
         }
     }
 
     @Test fun anExplicitHiddenWindowStopsWithoutRequiringReadableFields() {
-        assertTrue(run.shouldStopForSensitive(hidden = true) {
-            fail("The hidden-window marker is already sufficient")
-            false
-        })
+        assertTrue(run.shouldStopForSensitive(hidden = true))
     }
 
     @Test fun unknownContentAndOrdinaryTextAreNotInventedSensitiveEvidence() {
@@ -59,12 +54,14 @@ class RuntimeSensitiveStopTest {
         ))
         val unknown = listOf(UiWindow(1, WindowKind.APP, null, null, bounds, null))
         for (captured in listOf(ordinary, unknown, emptyList())) {
-            assertFalse(run.shouldStopForSensitive(hidden = false) { secretFieldBounds(captured).isNotEmpty() })
+            assertTrue(secretFieldBounds(captured).isEmpty())
+            assertFalse(run.shouldStopForSensitive(hidden = false))
         }
     }
 
-    @Test fun anObservedCodeFieldUsesTheExistingWholeTreeClassification() {
+    @Test fun aCodeFieldElsewhereDoesNotStopTheWholePlan() {
         val captured = windows(listOf(UiNode(editable = true, hint = "验证码", bounds = Box(20, 20, 380, 70))))
-        assertTrue(run.shouldStopForSensitive(hidden = false) { secretFieldBounds(captured).isNotEmpty() })
+        assertTrue(secretFieldBounds(captured).isNotEmpty())
+        assertFalse(run.shouldStopForSensitive(hidden = false))
     }
 }

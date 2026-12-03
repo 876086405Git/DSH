@@ -171,6 +171,8 @@ object Proto {
     const val PORTRAIT = "portrait"
     const val KEYBOARD_UP = "keyboardUp"
     const val IMAGE_OMITTED = "imageOmitted"
+    /** Capture produced no usable image; the same observation still has native elements. */
+    const val IMAGE_UNAVAILABLE = "imageUnavailable"
     const val APP_LABEL = "appLabel"
     const val FG_PKG = "foregroundPkg"
     // The app the task opened (request), and where it is when it is not the one on top (reply:

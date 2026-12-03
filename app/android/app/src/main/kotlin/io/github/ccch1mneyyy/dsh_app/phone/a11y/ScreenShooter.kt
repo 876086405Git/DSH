@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // See THIRD_PARTY_NOTICES.md.
 // Local changes: blocking with a timeout; API 30–33 full-display capture with the overlay
-// hidden; element numbers drawn on the image; near-black frames treated as secure; JPEG, long
+// hidden; element numbers drawn on the image; near-black frames omitted; JPEG, long
 // side ≤ 1300 px.
 
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
@@ -103,7 +103,7 @@ internal class ScreenShooter(private val service: AccessibilityService, private 
         val bitmap = raw.bitmap ?: return Shot(null, null, null, false, raw.error ?: "截图失败")
         try {
             // l10n:keep agent screenshot result
-            if (looksBlack(bitmap)) return Shot(null, null, null, true, "截图全黑，可能是禁止截图的页面")
+            if (looksBlack(bitmap)) return Shot(null, null, null, false, "截图全黑，无法判断原因；可继续使用文字")
             val grid = frameWanted?.let { CompanionScreenChange.grid(bitmap) }
             if (grid != null && !frameWanted!!(grid)) return Shot(null, null, null, false, null,
                 raw.takenAtMillis, rawWidth = bitmap.width, rawHeight = bitmap.height,
