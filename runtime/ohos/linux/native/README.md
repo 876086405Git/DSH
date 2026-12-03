@@ -36,6 +36,16 @@ RW 写入检查 seek 和完整 fwrite；失败返回给既有 virtio IOERR，并
 
 残留：无法兜底任意 OOM、NULL 解引用、内存破坏、UB、外部 kill 或 libc 内部自己发生的终止；setjmp 不是内存安全隔离。固定库的直接 exit/abort/assert 动态导入已查无残留，_Exit 只作为不处于 controlled 边界的不可支持 legacy 路径兜底；legacy C 入口已 hidden，Node 只调用 controlled。同步文件 I/O 与 callback 仍可能永不返回；不承诺有界 join。fatal 途中的 VM/RAM/其它分配不释放，不能复用 owner。这里没有全量 VM teardown。
 
+## 鸿蒙宿主 DNS
+
+鸿蒙构建的 slirp 把客体发往虚拟 DNS `10.0.2.3` 的查询转给默认网络报告的第一个可用 IPv4 DNS。使用 Network Kit 的 `OH_NetConn_GetDefaultNet` 和 `OH_NetConn_GetConnectionProperties`，链接系统 `libnet_connection.so`。地址和无可用 IPv4 的结果均缓存一秒，随后重新读取默认网络。发送到客体自定义 DNS 的流量保持原地址。此处只改变宿主选择上游的逻辑；客体中缺少 `/etc/resolv.conf` 的问题仍需单独处理。
+
+使用固定 TinyEMU 归档和真实 SDK 头，可在 Linux 上运行以下测试。测试以受控 Network Kit 返回值切换默认网络，执行实际 slirp 代码并验证缓存到期、无 IPv4 和联网恢复的行为。
+
+```sh
+sh runtime/tests/ohos/tinyemu-dns/run.sh /inputs/tinyemu-2019-12-21.tar.gz /sdk/native/sysroot/usr/include/network/netmanager
+```
+
 ## 构建
 
 固定源码归档 SHA256：`be8351f2121819b3172fcedce5cb1826fa12c87da1b7ed98f269d3e802a05555`。`source-lock.json` 校验所有补丁及 native 输入。Linux 宿主用官方 Node 24.22.1 头；host-test 模式故意导入普通 Node N-API，绝不能把此输出放 HAP。

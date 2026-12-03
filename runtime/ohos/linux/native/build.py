@@ -18,7 +18,7 @@ if not a.host_test:
  sys.path.insert(0,str(HERE.parents[1]/'host'));import napi_isolation
  napi_isolation.verify(a.node_headers,a.rename_header,a.libnode,a.sdk_native/'llvm/bin/llvm-readelf')
  extra=['--target=aarch64-linux-ohos',f'--sysroot={a.sdk_native.resolve()/"sysroot"}']
- link=['-L',a.libnode.resolve().parent,'-lnode','-Wl,-z,defs']
+ link=['-L',a.libnode.resolve().parent,'-lnode','-lnet_connection','-Wl,-z,defs']
 with tarfile.open(a.source_archive) as t:t.extractall(out,filter='data')
 src=out/'tinyemu-2019-12-21'
 skipped=[]
@@ -29,6 +29,7 @@ for patch in sorted((HERE/'patches').glob('*.patch')):
   skipped.append(patch.name);continue
  run(['patch','-d',src,'-p1','-i',patch],patch.stem)
 flags=[*extra,'-O2','-g0','-fPIC','-fvisibility=hidden','-UNDEBUG','-D_FILE_OFFSET_BITS=64','-D_LARGEFILE_SOURCE','-D_GNU_SOURCE','-DCONFIG_VERSION="2019-12-21"','-DCONFIG_SLIRP','-DCONFIG_RISCV_MAX_XLEN=64','-DTEMU_EMBED','-DDSH_FS_EXPORT','-I',HERE,'-I',src]
+if not a.host_test:flags.append('-DDSH_OHOS_NETWORK')
 files=['virtio','pci','fs','cutils','iomem','simplefb','json','machine','temu','fs_disk','riscv_machine','softfp']+['slirp/'+s for s in 'bootp ip_icmp mbuf slirp tcp_output cksum ip_input misc socket tcp_subr udp if ip_output sbuf tcp_input tcp_timer'.split()]+['riscv_cpu32','riscv_cpu64'];objects=[]
 for name in files:
  cpu=name.startswith('riscv_cpu');obj=out/(name.replace('/','_')+'.o');objects.append(obj)
@@ -50,6 +51,7 @@ if not a.host_test:
  napi_isolation.verify(a.node_headers,a.rename_header,a.libnode,a.sdk_native/'llvm/bin/llvm-readelf',binary,'addon')
  elf=subprocess.check_output([str(a.sdk_native/'llvm/bin/llvm-readelf'),'-h','-l','-d',str(binary)],text=True)
  assert 'AArch64' in elf and 'DYN (Shared object file)' in elf and 'INTERP' not in elf
+ assert '[libnet_connection.so]' in elf, 'TinyEMU DNS requires the OHOS Network Kit'
  assert 'NODELETE' in elf and 'RUNPATH' not in elf and 'RPATH' not in elf
  (out/'ELF.txt').write_text(elf)
 

@@ -1,0 +1,55 @@
+--- a/slirp/slirp.c
++++ b/slirp/slirp.c
+@@ -53,2 +53,6 @@
+ static struct in_addr dns_addr;
++#ifdef DSH_OHOS_NETWORK
++static uint64_t dns_cache_until_ms;
++#else
+ static u_int dns_addr_time;
++#endif
+@@ -103,4 +107,45 @@
+ static void winsock_cleanup(void)
+ {
+     WSACleanup();
++}
++
++#elif defined(DSH_OHOS_NETWORK)
++
++#include <network/netmanager/net_connection.h>
++
++int get_dns_addr(struct in_addr *pdns_addr)
++{
++    NetConn_NetHandle network = {0};
++    NetConn_ConnectionProperties *properties;
++    int result = -1;
++
++    if (udp_curtime_ms < dns_cache_until_ms) {
++        if (dns_addr.s_addr == 0)
++            return -1;
++        *pdns_addr = dns_addr;
++        return 0;
++    }
++    dns_cache_until_ms = udp_curtime_ms + 1000;
++    dns_addr.s_addr = 0;
++    if (OH_NetConn_GetDefaultNet(&network) != 0)
++        return -1;
++    /* The SDK struct includes all routes and proxy exclusions. Keep it off the VM thread stack. */
++    properties = calloc(1, sizeof(*properties));
++    if (!properties)
++        return -1;
++    if (OH_NetConn_GetConnectionProperties(&network, properties) == 0) {
++        for (int i = 0; i < properties->dnsListSize && i < NETCONN_MAX_ADDR_SIZE; i++) {
++            struct in_addr address;
++            if (inet_pton(AF_INET, properties->dnsList[i].address, &address) != 1)
++                continue;
++            uint32_t host = ntohl(address.s_addr);
++            if (host == INADDR_ANY || host == INADDR_BROADCAST || IN_MULTICAST(host))
++                continue;
++            *pdns_addr = dns_addr = address;
++            result = 0;
++            break;
++        }
++    }
++    free(properties);
++    return result;
+ }

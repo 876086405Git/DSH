@@ -35,6 +35,7 @@
     "patches/0021-embedded-fasttimo-zero.patch": "885ee34234818adc7865c4c7df3c916205ffdb1254de82345aa70aa96c568b9a",
     "patches/0022-console-input-ready.patch": "7fd05336bcbe005b519bbfe13b0ffbe64e271c743fd1420943fda014b835fb04",
     "patches/0023-embedded-event-wait.patch": "5f72d3a92a14b0d9ab5bea9cbe01221fcb38371e3c057c05a97dd783266a7eab",
-    "patches/0024-embedded-start-close-debt.patch": "57ab029a8d10537a2bc6129496f6ea87c3bc2f89ae6e4b6202c32d9c1d720159"
+    "patches/0024-embedded-start-close-debt.patch": "57ab029a8d10537a2bc6129496f6ea87c3bc2f89ae6e4b6202c32d9c1d720159",
+    "patches/0025-ohos-network-dns.patch": "a66ba42cf779a3f882cb2dee1059992d1f87a2ea78af116ade41843dc4800c83"
   }
 }
