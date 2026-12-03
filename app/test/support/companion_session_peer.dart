@@ -14,7 +14,8 @@ class _Mux extends DshMux {
 }
 
 class CompanionSessionPeer extends DshClient {
-  CompanionSessionPeer(super.connection);
+  CompanionSessionPeer(super.connection, {this.snapshotLimit});
+  final int? snapshotLimit;
   late final _fakeMux = _Mux(carrier);
   final _watches = <StreamController<DshEvent>>[];
   final _bySession = <String, List<StreamController<DshEvent>>>{};
@@ -43,14 +44,17 @@ class CompanionSessionPeer extends DshClient {
     final controller = StreamController<DshEvent>();
     _watches.add(controller);
     _bySession.putIfAbsent(sessionId, () => []).add(controller);
-    controller.onListen = () => controller.add(
-      parseFollowFrame(sessionId, {
+    controller.onListen = () {
+      final log = records[sessionId] ?? [];
+      final start = snapshotLimit != null && log.length > snapshotLimit! ? log.length - snapshotLimit! : 0;
+      controller.add(parseFollowFrame(sessionId, {
         'type': 'snapshot',
-        'cursor': (records[sessionId]?.length ?? 0) - 1,
-        'records': records[sessionId] ?? [],
+        'cursor': log.length - 1,
+        'records': [for (final event in log.skip(start)) {'event': event}],
+        'hasMore': start > 0,
         'assistantStream': {'revision': 0},
-      }),
-    );
+      }));
+    };
     return controller.stream;
   }
 

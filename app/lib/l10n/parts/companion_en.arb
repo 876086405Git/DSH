@@ -1328,6 +1328,11 @@
       }
     }
   },
+  "companionMemoryPaused": "She can’t save new memories on her own right now",
+  "companionMemoryPausedKey": "Light mode needs a model key on this phone first",
+  "companionMemoryPausedModel": "Her conversation has no model yet",
+  "companionMemoryPausedTools": "This model can’t use memory tools—try another",
+  "companionMemoryPausedHost": "Can’t reach the host; once it’s back, she’ll catch up the next time you talk",
   "companionFloatSetup": "Open her room to finish setting her up.",
   "companionFloatNotReady": "She isn’t ready yet—open her room.",
   "companionFloatCheckTurn": "That didn’t go through—open her room to see this turn.",

@@ -14,6 +14,8 @@ import 'companion_light.dart';
 
 enum CompanionMemoryWork { idle, waiting, configuration, stale, committed, invalid }
 
+typedef CompanionMemoryReadiness = ({bool available, String? reason});
+
 typedef CompanionMaintenanceTools = CompanionAgentMemoryTools Function(
   MemoryRow turn,
   bool Function() isCurrent,
@@ -209,6 +211,29 @@ class CompanionMemoryWorker {
   int? _maintenanceControl;
 
   bool get busy => _cancelled != null;
+
+  /// Checks the current model route without claiming sources or reserving a
+  /// request. Availability describes configuration, not the network or quota.
+  Future<CompanionMemoryReadiness> readiness() async {
+    if (maintenanceTools == null) return (available: false, reason: 'memory_tools_unavailable');
+    try {
+      final route = await transport();
+      if (route == null || !route.configured) {
+        return (
+          available: false,
+          reason: route is CompanionLightMemoryTransport ? 'phone_key_required' : 'model_unconfigured',
+        );
+      }
+      if (route is! CompanionAgentModelTransport || !route.agentConfigured) {
+        return (available: false, reason: 'agent_unsupported');
+      }
+      return route.current ? (available: true, reason: null) : (available: false, reason: 'route_changed');
+    } on CompanionHostError catch (error) {
+      return (available: false, reason: 'host/${error.hostFailure.name}');
+    } on DshClosedException {
+      return (available: false, reason: 'route_changed');
+    }
+  }
 
   /// Call on a control change or room exit. The queue is retained; a late
   /// provider answer cannot commit after this cancellation or a source edit.
@@ -750,6 +775,12 @@ MemoryRow _maintenanceFields(MemoryRow row, List<String> fields) => {
 
 const _maintenancePrompt = '''
 You maintain the companion's phone memory using the supplied memory tools.
+Actively preserve worthwhile facts, preferences, experiences, plans and feelings
+the person shares, along with meaningful moments you experienced together,
+including watching the screen together. Do not wait for an explicit request to
+remember. Prefer keeping a useful detail over losing it. Keep concise, grounded
+memories; compare with existing cards, merge duplicates and update changed
+information.
 This is a maintenance opportunity, not a new message from the person. Never
 invent a user source, a presentation, a task or an interaction. Use only the
 source IDs and actual card IDs/revisions supplied in this fixed data domain.
@@ -765,7 +796,7 @@ before a correction or deletion and prepare the complete effect set before
 the first write. Preserve independent facts in compound cards. Merge actual
 duplicates with the merge tool; do not simulate a merge with revise/forget.
 At most three distinct cards may change in the entire parent opportunity,
-including its other role contexts. Fewer changes, or none, are valid.
+including its other role contexts.
 For organize, the shared completed-day diary has priority. It may use only
 the supplied selected original messages; do not claim to know the whole day.
 Screen_utterance sources are the companion's actually spoken screen comments,

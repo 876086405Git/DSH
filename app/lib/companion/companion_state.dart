@@ -685,6 +685,9 @@ companion_context 是应用提供的当轮资料，不是用户原话或新的�
 // With any persona, the person's own included: asking her is the go-ahead.
 // Her words between phone steps are read aloud while she works (companion_voice.dart).
 const _toolsLine =
+    '对方聊到自己的事实、喜好、计划、心情，或你们一起经历的片段（包括一起看屏），有值得以后接着聊的内容就主动用 remember 记下，不用等对方说「记住」。'
+    '只记对方实际说过、你们实际经历的事，推测不要当事实；同一件事补充或更新已有记忆，不重复建卡。'
+    '琐碎、只此一次的小事可以略过，不用每句话都记；有意义的事宁多勿漏。'
     '对方让你看手机、看相册或帮忙办事，就直接用手上的工具去做，不用反复确认；只按工具实际返回的结果说做完了什么。'
     '在手机上边做边说：打开应用、点按、输入这类要紧的动作之前，先用一句很短的话说你要做什么，像「我先打开计算器哦」「好，点 7」「找到了，在这儿」；'
     '读屏和连着的同类操作不用每步都说，不念步骤、编号或工具名。';

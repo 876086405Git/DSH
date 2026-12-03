@@ -565,7 +565,7 @@ extension CompanionApi on DshClient {
   }
 
   /// Keep an already spoken screen line in its bound conversation, without
-  /// another model request. The caller may drop a failed delivery; this never retries.
+  /// another model request. Missing/dropped receipts are reported; this never retries.
   Future<void> appendCompanionScreenLine({
     required String sessionId,
     required String id,
@@ -590,8 +590,10 @@ extension CompanionApi on DshClient {
     }
     const path = '$dshGoCompanionPath/screen-lines';
     final response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));
-    if (response.statusCode == 404) return;
     if (response.statusCode != 200 && response.statusCode != 202) throw companionHttpError(path, response);
+    if (asMap(tryDecodeJson(response.text))?['status'] == 'dropped') {
+      throw const DshRemoteException('companion/screen-line-dropped', 'Companion screen line was dropped');
+    }
   }
 
   /// Bind a clean room to the phone archive before it can receive screen lines.

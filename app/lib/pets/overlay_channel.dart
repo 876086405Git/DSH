@@ -45,6 +45,7 @@ class PetOverlayStatus {
     this.permission = PetOverlayPermission.denied,
     this.snoozed = false,
     this.showing = false,
+    this.interactive,
     this.sdk = 0,
     this.manufacturer = '',
     this.refused = false,
@@ -69,6 +70,7 @@ class PetOverlayStatus {
     permission: PetOverlayPermission.fromName(m['permission']),
     snoozed: m['snoozed'] == true,
     showing: m['showing'] == true,
+    interactive: m['interactive'] is bool ? m['interactive']! as bool : null,
     sdk: (m['sdk'] as num?)?.toInt() ?? 0,
     manufacturer: m['manufacturer'] is String ? m['manufacturer']! as String : '',
     ios: m['platform'] == 'ios',
@@ -97,6 +99,9 @@ class PetOverlayStatus {
 
   /// The pet is on screen right now.
   final bool showing;
+
+  /// Android: the screen is awake and unlocked; null on older native hosts.
+  final bool? interactive;
 
   /// Android API level (Android 13 = 33: sideloaded apps hit 「受限制的设置」).
   final int sdk;
@@ -138,6 +143,7 @@ class PetOverlayStatus {
     permission: permission,
     snoozed: snoozed,
     showing: showing,
+    interactive: interactive,
     sdk: sdk,
     manufacturer: manufacturer,
     refused: refused ?? this.refused,
@@ -165,6 +171,7 @@ class PetOverlayStatus {
       other.permission == permission &&
       other.snoozed == snoozed &&
       other.showing == showing &&
+      other.interactive == interactive &&
       other.sdk == sdk &&
       other.manufacturer == manufacturer &&
       other.refused == refused &&
@@ -187,6 +194,7 @@ class PetOverlayStatus {
     permission,
     snoozed,
     showing,
+    interactive,
     sdk,
     manufacturer,
     refused,

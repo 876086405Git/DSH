@@ -159,10 +159,10 @@ void main() {
     await expectLater(client.prepareCompanionPromptContext(update), throwsA(isA<DshRemoteException>()));
     expect(requests, ['POST', 'POST', 'POST']);
   });
-  test('a screen line is one write with its original id and time; old routes are skipped', () async {
+  test('a screen line is one write with its original id and time', () async {
     const line = 'screen:bound-session:line-id';
     const saidAtUtc = 1796126400000;
-    for (final status in [200, 202, 404]) {
+    for (final status in [200, 202]) {
       handler = (req) async {
         expect(req.uri.path, '$dshGoCompanionPath/screen-lines');
         expect(jsonDecode(await utf8.decoder.bind(req).join()), {
@@ -172,7 +172,7 @@ void main() {
           'saidAtUtc': saidAtUtc,
           'source': {'provider': 'screen-provider', 'model': 'screen-model'},
         });
-        await reply(req, status, status == 404 ? {} : {'ok': true});
+        await reply(req, status, {'ok': true});
       };
       await client.appendCompanionScreenLine(
         sessionId: session,
@@ -182,7 +182,21 @@ void main() {
         source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
       );
     }
-    expect(requests, ['POST', 'POST', 'POST']);
+    expect(requests, ['POST', 'POST']);
+  });
+  test('missing and dropped screen-line receipts remain visible to the caller without retrying', () async {
+    Future<void> append() => client.appendCompanionScreenLine(
+      sessionId: session,
+      id: 'screen:bound-session:line-id',
+      text: '陪你看这一页。',
+      saidAtUtc: 1796126400000,
+      source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+    );
+    handler = (req) => reply(req, 404, {});
+    await expectLater(append(), throwsA(isA<DshException>()));
+    handler = (req) => reply(req, 200, {'ok': true, 'status': 'dropped'});
+    await expectLater(append(), throwsA(isA<DshException>()));
+    expect(requests, ['POST', 'POST'], reason: 'the API reports each result; only a later user send can replay');
   });
   test('phone ownership binds the exact generation without preparing a user request', () async {
     const binding = {'sessionId': session, 'archiveId': 'phone', 'controlRevision': 4, 'historyAfterSeq': 7};

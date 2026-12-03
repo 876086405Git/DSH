@@ -20,6 +20,7 @@ import 'package:dsh_app/companion/companion_voice_source.dart';
 import 'package:dsh_app/pets/overlay_channel.dart';
 import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_settings.dart';
+import 'package:dsh_app/state/android_features.dart' show operatingSystemProvider;
 import 'package:dsh_app/state/companion_agent_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
@@ -111,6 +112,176 @@ http.Response _reply({String text = _line, bool openApp = false}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final (os, preparing) in const [
+    ('android', false),
+    ('android', true),
+    ('ios', false),
+    ('ohos', false),
+    ('linux', false),
+  ]) {
+    test('$os screen-off status stops ${preparing ? 'pending' : 'playing'} resident speech only on Android', () async {
+      SharedPreferences.setMockInitialValues({});
+      final root = await Directory.systemTemp.createTemp('screen-off-speech-');
+      final memory = CompanionMemoryOwner(
+        CompanionMemoryStore(sqlite3.openInMemory(), nowMilliseconds: () => _at),
+        CompanionLocal.at(root, nowMilliseconds: () => _at),
+        nowMilliseconds: () => _at,
+      );
+      final warming = Completer<void>();
+      final ready = Completer<bool>();
+      final accepted = Completer<void>();
+      final voiceCalls = <MethodCall>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const overlayChannel = MethodChannel('dsh/pet_overlay');
+      const voiceChannel = MethodChannel('dsh/companion_voice');
+      const phoneChannel = MethodChannel('dsh/phone');
+      const screenEvents = MethodChannel('dsh/companion_screen/state');
+      const widgetChannel = MethodChannel('dsh/companion_widget');
+      const remindersChannel = MethodChannel('dsh/companion_reminders');
+      const noticesChannel = MethodChannel('dsh/companion');
+      messenger.setMockMethodCallHandler(overlayChannel, (call) async {
+        if (call.method == 'companionLine') return true;
+        if (call.method == 'status') return {'showing': true, 'interactive': true};
+        return null;
+      });
+      messenger.setMockMethodCallHandler(voiceChannel, (call) async {
+        voiceCalls.add(call);
+        if (call.method == 'ready') {
+          if (!warming.isCompleted) warming.complete();
+          return preparing ? ready.future : true;
+        }
+        if (call.method == 'speak' && !accepted.isCompleted) accepted.complete();
+        return true;
+      });
+      messenger.setMockMethodCallHandler(phoneChannel, (_) async => {'enabled': false, 'resident_active': true});
+      messenger.setMockMethodCallHandler(screenEvents, (_) async => null);
+      messenger.setMockMethodCallHandler(widgetChannel, (_) async => true);
+      messenger.setMockMethodCallHandler(remindersChannel, (call) async {
+        if (call.method == 'clock') return {'utcMs': _at, 'zoneId': 'Asia/Shanghai', 'offsetSeconds': 28800};
+        if (call.method == 'capabilities') return {'executorId': 'receipt-phone'};
+        return null;
+      });
+      messenger.setMockMethodCallHandler(noticesChannel, (_) async => {
+        'enabled': false,
+        'granted': false,
+        'unlocked': true,
+        'levels': <String, String>{},
+        'received': 0,
+        'judged': 0,
+        'said': 0,
+        'epoch': 1,
+        'consentEpoch': 1,
+      });
+      messenger.setMockMethodCallHandler(CompanionResidency.channel, (_) async => {
+        'enabled': true,
+        'running': true,
+        'epoch': 1,
+      });
+      final voice = CompanionVoice(voiceChannel);
+      final speaker = CompanionSpeaker(voice, () => MockClient((_) async => _reply()), () async => root);
+      final background = CompanionLightMemoryTransport(apiKey: () => '');
+      final container = ProviderContainer(overrides: [
+        operatingSystemProvider.overrideWithValue(os),
+        activeHostProvider.overrideWith(_Host.new),
+        activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null)),
+        companionFloatStoreProvider.overrideWithValue(() async => _Pack(root)),
+        companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+        companionSpeakerProvider.overrideWithValue(speaker),
+        companionEffectiveVoiceProvider.overrideWithValue(
+          const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.system),
+        ),
+        companionAgentProvider.overrideWith((ref) {
+          final agent = CompanionAgent(
+            ref: ref,
+            memoryTransport: () => background,
+            host: () => null,
+            apiKey: () => '',
+            client: () => MockClient((_) async => _reply()),
+          );
+          ref.onDispose(agent.dispose);
+          return agent;
+        }),
+        companionInitiativeClockProvider.overrideWithValue(
+          () => CompanionInitiativeClock(wallMs: _at, monoMs: 0, offsetMinutes: 480),
+        ),
+      ]);
+      await container.read(companionModeProvider.notifier).choose(CompanionMode.light);
+      final keep = container.listen(companionAlwaysOnOwnerProvider, (_, _) {});
+      final owner = container.read(companionAlwaysOnOwnerProvider);
+      final agent = container.read(companionAgentProvider);
+      Future<void> screen(bool? interactive) async {
+        await messenger.handlePlatformMessage(
+          overlayChannel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            // Android keeps the window attached while the screen is paused.
+            MethodCall('status', {'showing': true, 'interactive': ?interactive}),
+          ),
+          (_) {},
+        );
+        await pumpEventQueue();
+      }
+
+      try {
+        await container.read(companionResidencyProvider.notifier).refresh();
+        await owner.submit('');
+        expect(owner.active, isTrue);
+        expect(
+          await agent.presentScreenQuip(
+            text: _line,
+            emotion: 'neutral',
+            observedAtMs: _at,
+            source: const ModelSelection(provider: 'deepseek', model: 'screen-fixture'),
+          ),
+          isTrue,
+        );
+        await warming.future.timeout(const Duration(seconds: 5));
+        if (!preparing) await accepted.future.timeout(const Duration(seconds: 5));
+        final stops = voiceCalls.where((call) => call.method == 'stop').length;
+        await screen(null); // An older native host has no screen-state field.
+        expect(voiceCalls.where((call) => call.method == 'stop'), hasLength(stops));
+        await screen(false);
+        expect(container.read(petOverlayProvider).showing, isTrue);
+        expect(
+          voiceCalls.where((call) => call.method == 'stop'),
+          hasLength(stops + (os == 'android' && !preparing ? 1 : 0)),
+        );
+        ready.complete(true);
+        await pumpEventQueue();
+        final spoken = voiceCalls.where((call) => call.method == 'speak').toList();
+        expect(spoken, hasLength(preparing ? 0 : 1));
+        await screen(true);
+        expect(
+          voiceCalls.where((call) => call.method == 'speak'),
+          hasLength(spoken.length),
+          reason: 'waking the screen does not replay a stopped line',
+        );
+        expect(memory.store.messages().single['text'], _line);
+      } finally {
+        if (!ready.isCompleted) ready.complete(false);
+        owner.close();
+        await pumpEventQueue();
+        keep.close();
+        container.dispose();
+        speaker.dispose();
+        voice.dispose();
+        memory.dispose();
+        await root.delete(recursive: true);
+        for (final channel in [
+          overlayChannel,
+          voiceChannel,
+          phoneChannel,
+          screenEvents,
+          widgetChannel,
+          remindersChannel,
+          noticesChannel,
+          CompanionResidency.channel,
+        ]) {
+          messenger.setMockMethodCallHandler(channel, null);
+        }
+      }
+    });
+  }
 
   test('a shown screen line is recorded before voice preparation settles', () async {
     SharedPreferences.setMockInitialValues({});

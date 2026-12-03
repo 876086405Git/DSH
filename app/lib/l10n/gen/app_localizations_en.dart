@@ -8148,6 +8148,22 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get companionMemoryPaused => 'She can’t save new memories on her own right now';
+
+  @override
+  String get companionMemoryPausedKey => 'Light mode needs a model key on this phone first';
+
+  @override
+  String get companionMemoryPausedModel => 'Her conversation has no model yet';
+
+  @override
+  String get companionMemoryPausedTools => 'This model can’t use memory tools—try another';
+
+  @override
+  String get companionMemoryPausedHost =>
+      'Can’t reach the host; once it’s back, she’ll catch up the next time you talk';
+
+  @override
   String get companionFloatSetup => 'Open her room to finish setting her up.';
 
   @override

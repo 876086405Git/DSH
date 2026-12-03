@@ -328,7 +328,7 @@ void main() {
   });
 
   for (final committed in [false, true]) {
-    test('turning off after ${committed ? 'a tool commit' : 'dispatch'} consumes only the served mixed scope', () {
+    test('turning off after ${committed ? 'a tool commit' : 'dispatch'} keeps user sources pending', () {
       final servedRole = character;
       say('screen:host:served', '今晚一起看完这集了。');
       say('served-user', '是啊，今晚我们一起看完了这一集。', role: 'user');
@@ -379,11 +379,14 @@ void main() {
       store.finishAgentMaintenance(turnId: turnId, complete: false);
       final rows = {for (final row in store.messages()) row['id']! as String: row};
       expect(rows['screen:host:served']!['extraction_reason'], 'screen_memory_disabled');
-      expect(rows['served-user']!['extraction_state'], 'skipped');
-      expect(rows['served-user']!['extraction_reason'], 'maintenance_incomplete');
+      expect(rows['served-user']!['extraction_state'], 'pending');
+      expect(rows['served-user']!['extraction_reason'], isNull);
       expect(rows['unserved-user']!['extraction_state'], 'pending');
       expect(store.cards().map((row) => row['id']), committed ? [savedCard] : isEmpty);
 
+      final resumed = begin(claim(), role: servedRole);
+      expect((resumed['sources'] as List).map((row) => (row as MemoryRow)['id']), ['served-user']);
+      store.finishAgentMaintenance(turnId: resumed['id']! as String, complete: true);
       final unserved = begin(claim(), role: character);
       expect((unserved['sources'] as List).map((row) => (row as MemoryRow)['id']), ['unserved-user']);
       expect(

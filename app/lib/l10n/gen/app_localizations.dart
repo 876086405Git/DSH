@@ -14298,6 +14298,36 @@ abstract class L10n {
   /// **'把「{name}」从这台手机上移除？她的文件会删掉，记忆和提醒还在。'**
   String companionRosterRemoveConfirm(String name);
 
+  /// No description provided for @companionMemoryPaused.
+  ///
+  /// In zh, this message translates to:
+  /// **'她现在没法自己记下新的事'**
+  String get companionMemoryPaused;
+
+  /// No description provided for @companionMemoryPausedKey.
+  ///
+  /// In zh, this message translates to:
+  /// **'轻量模式要先在手机上填好模型的 key'**
+  String get companionMemoryPausedKey;
+
+  /// No description provided for @companionMemoryPausedModel.
+  ///
+  /// In zh, this message translates to:
+  /// **'她的会话还没选好模型'**
+  String get companionMemoryPausedModel;
+
+  /// No description provided for @companionMemoryPausedTools.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个模型用不了记忆工具，换一个试试'**
+  String get companionMemoryPausedTools;
+
+  /// No description provided for @companionMemoryPausedHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'连不上主机；连上以后，下次聊天时她会接着记'**
+  String get companionMemoryPausedHost;
+
   /// No description provided for @companionFloatSetup.
   ///
   /// In zh, this message translates to:

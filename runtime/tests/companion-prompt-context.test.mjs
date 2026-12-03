@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCompanionPromptContext, validatePromptContext } from '../bridge/dsh-go-bridge/lib/companion/prompt-context.js';
 import { renderCompanionProfile, companionFullRules } from '../bridge/dsh-go-bridge/lib/companion/full-persona.js';
+import { apply as applyFullContext } from '../bridge/dsh-go-bridge/lib/companion/full-context.js';
 
 const START = Date.UTC(2026, 10, 8, 5, 20);
 const profile = { persona: 'Literal {{unknown}}', name: '小鲸', callMe: '阿明', moves: '' };
@@ -27,6 +28,27 @@ function fixture() {
   return { service, raw, agent, setTime: value => { now = value; } };
 }
 const fail = (fn, code) => assert.throws(fn, error => error.code === `companion/${code}`);
+
+test('memory guidance stays active with a custom full-mode persona', () => {
+  for (const current of [undefined, { persona: '你是一只猫娘。' }]) {
+    const sections = new Map();
+    applyFullContext({
+      get: name => name === 'dshGoCompanionContext' ? { profile: () => current } : undefined,
+      systemPrompt: {
+        getSectionOrder: name => name, getContextOrder: name => name,
+        section: value => sections.set(value.name, value), context() {},
+      },
+    });
+    if (current) assert.equal(sections.get('deployment:persona-prefix').text({ agent: {} }), current.persona);
+    const rules = sections.get('deployment:persona-suffix').text;
+    assert.match(rules, /主动用 companion_remember/);
+    assert.match(rules, /不用等对方说「记住」/);
+    assert.match(rules, /事实、喜好、计划、心情/);
+    assert.match(rules, /一起看屏/);
+    assert.match(rules, /不重复建卡/);
+    assert.match(rules, /真实点按/);
+  }
+});
 
 test('profile revisions, retry bytes and session isolation', () => {
   const { service } = fixture();

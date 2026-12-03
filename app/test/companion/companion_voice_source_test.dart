@@ -379,6 +379,18 @@ void main() {
       expect(companionPersona(name: '  '), companionPersonaCore);
       expect(companionPersona(name: '小蓝'), startsWith('你是小蓝，一只'));
     });
+
+    test('tool-enabled chat remembers worthwhile details without waiting to be asked', () {
+      for (final custom in [null, '你是一只猫娘。']) {
+        final prompt = companionLightSystem(persona: companionPersona(custom: custom, tools: true));
+        expect(prompt, contains('主动用 remember'));
+        expect(prompt, contains('不用等对方说「记住」'));
+        expect(prompt, contains('事实、喜好、计划、心情'));
+        expect(prompt, contains('一起看屏'));
+        expect(prompt, contains('不重复建卡'));
+      }
+      expect(companionPersona(), isNot(contains('主动用 remember')));
+    });
   });
 
   group('speaker', () {

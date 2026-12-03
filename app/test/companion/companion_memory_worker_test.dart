@@ -278,8 +278,10 @@ void main() {
       characterId: role,
     );
     var calls = 0;
+    final prompts = <String>[];
     final worker = phone.withHttp((request) async {
       final body = jsonDecode(request.body) as Map;
+      prompts.add((body['system']! as String).replaceAll(RegExp(r'\s+'), ' '));
       final context = _input(request);
       final source = (context['sources'] as List).single as Map;
       expect(source['id'], 'screen:host:shown');
@@ -302,6 +304,12 @@ void main() {
       return _reply('已经记下这段一起看屏的经历。');
     });
     expect(await worker.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.committed);
+    expect(prompts, everyElement(allOf(
+      contains('Actively preserve worthwhile facts, preferences, experiences, plans and feelings'),
+      contains('Do not wait for an explicit request to remember.'),
+      contains('Prefer keeping a useful detail over losing it.'),
+      contains('merge duplicates and update changed information'),
+    )));
     expect(phone.maintenanceControlAccepted, [true]);
     expect(calls, 2);
     final card = phone.store.cards().single;
@@ -722,7 +730,7 @@ void main() {
         expect(sent.last['reserved_input'], 6500, reason: 'the full physical cost is reserved, not the 1000 increment');
         expect(phone.store.messages().single['extraction_state'], 'done');
       } else {
-        expect(phone.store.messages().single['extraction_state'], 'skipped');
+        expect(phone.store.messages().single['extraction_state'], 'pending');
       }
       expect(phone.store.cards().single['text'], '我的咖啡喝无糖。');
       final receipts = phone.store.requests();
@@ -1018,9 +1026,19 @@ void main() {
     expect(phone.store.requests().single['state'], 'finished');
     expect(phone.store.requests().single['sent_at_ms'], phone.now);
     final later = phone.db.select("SELECT state,reason FROM memory_events WHERE message_id='s3'").single;
-    expect(later['state'], 'skipped');
-    expect(later['reason'], 'history_cutoff');
+    expect(later['state'], 'pending');
+    expect(later['reason'], isNull);
     expect(phone.store.messages().singleWhere((row) => row['id'] == 's3')['text'], '今天练了一会儿琴。');
+    late http.Request nextRequest;
+    final next = phone.withHttp((request) async {
+      nextRequest = request;
+      return _reply('整理完成。');
+    });
+    expect(await next.extract(forceTail: true), CompanionMemoryWork.committed);
+    expect((_input(nextRequest)['sources']! as List).cast<Map>().map((source) => source['id']), ['s3']);
+    expect(phone.db.select("SELECT state FROM memory_events WHERE message_id='s3'").single['state'], 'done');
+    expect(phone.store.requests(), hasLength(2));
+    expect(phone.store.messages(forModel: true), isEmpty);
   });
 
   test('A2 a sent malformed tool turn closes without an automatic format retry or mutation', () async {
@@ -1048,24 +1066,17 @@ void main() {
   });
 
   test(
-    'A2 a failed held extract retires only its captured event while a newer source gets a distinct request',
+    'A2 a failed held extract keeps captured and newer sources for the next request',
     () async {
       final phone = _Phone();
       phone.say('u1', '今天咖啡喝无糖。');
       final original = phone.store.messages().single;
       final reached = Completer<void>();
       final answer = Completer<http.Response>();
-      var calls = 0;
-      MemoryRow? newer;
+      final sent = <http.Request>[];
       final worker = phone.withHttp((request) async {
-        calls++;
-        final sources = (_input(request)['sources']! as List).cast<Map>();
-        expect(sources, hasLength(1));
-        final expected = calls == 1 ? original : newer!;
-        expect(sources.single['id'], expected['id']);
-        expect(sources.single['source_rev'], expected['source_rev']);
-        expect(sources.single['event_seq'], expected['event_seq']);
-        if (calls == 1) {
+        sent.add(request);
+        if (sent.length == 1) {
           reached.complete();
           return answer.future;
         }
@@ -1077,40 +1088,40 @@ void main() {
         await first;
       });
       await reached.future;
+      final firstSources = (_input(sent.single)['sources']! as List).cast<Map>();
+      expect(firstSources, hasLength(1));
+      expect(firstSources.single['id'], original['id']);
+      expect(firstSources.single['source_rev'], original['source_rev']);
+      expect(firstSources.single['event_seq'], original['event_seq']);
       phone.say('u2', '我还开始学手风琴。');
-      newer = phone.store.messages().singleWhere((row) => row['id'] == 'u2');
+      final newer = phone.store.messages().singleWhere((row) => row['id'] == 'u2');
       expect(newer['source_rev'], 1);
       expect(newer['event_seq'], greaterThan(original['event_seq']! as int));
       answer.complete(_tool('remember', '{broken'));
       expect(await first, CompanionMemoryWork.waiting);
       final events = phone.db.select('SELECT * FROM memory_events ORDER BY seq');
       expect(events, hasLength(2));
-      expect(
-        events[0],
-        allOf(
-          containsPair('message_id', 'u1'),
-          containsPair('seq', original['event_seq']),
-          containsPair('source_rev', original['source_rev']),
-          containsPair('state', 'skipped'),
-          containsPair('reason', 'maintenance_incomplete'),
-          containsPair('format_failures', 0),
-        ),
-      );
-      expect(
-        events[1],
-        allOf(
-          containsPair('message_id', 'u2'),
-          containsPair('seq', newer['event_seq']),
-          containsPair('source_rev', newer['source_rev']),
-          containsPair('state', 'pending'),
-          containsPair('format_failures', 0),
-        ),
-      );
-      expect(phone.store.archive['cursor_seq'], original['event_seq']);
+      for (final (index, source) in [original, newer].indexed) {
+        expect(
+          events[index],
+          allOf(
+            containsPair('message_id', source['id']),
+            containsPair('seq', source['event_seq']),
+            containsPair('source_rev', source['source_rev']),
+            containsPair('state', 'pending'),
+            containsPair('reason', null),
+            containsPair('format_failures', 0),
+          ),
+        );
+      }
+      expect(phone.store.archive['cursor_seq'], 0);
       expect(phone.store.requests().single['state'], 'finished');
-      expect(calls, 1, reason: 'failure does not automatically replan either source');
+      expect(sent, hasLength(1), reason: 'failure waits for the next maintenance opportunity');
       expect(await worker.extract(forceTail: true), CompanionMemoryWork.committed);
-      expect(calls, 2);
+      expect(sent, hasLength(2));
+      final retried = (_input(sent.last)['sources']! as List).cast<Map>();
+      expect(retried.map((row) => row['id']), [original['id'], newer['id']]);
+      expect(retried.map((row) => row['event_seq']), [original['event_seq'], newer['event_seq']]);
       final receipts = phone.store.requests();
       expect(receipts, hasLength(2));
       expect(receipts.map((row) => row['id']).toSet(), hasLength(2));
@@ -1118,15 +1129,7 @@ void main() {
       expect(receipts.every((row) => row['state'] == 'finished'), isTrue);
       expect(phone.db.select('SELECT id FROM memory_agent_maintenance_claims'), hasLength(2));
       expect(phone.db.select('SELECT closed FROM memory_agent_turns').every((row) => row['closed'] == 1), isTrue);
-      final later = phone.db.select("SELECT * FROM memory_events WHERE message_id='u2'").single;
-      expect(
-        later,
-        allOf(
-          containsPair('seq', newer['event_seq']),
-          containsPair('source_rev', newer['source_rev']),
-          containsPair('state', 'done'),
-        ),
-      );
+      expect(phone.store.messages().map((row) => row['extraction_state']), everyElement('done'));
       expect(phone.store.archive['cursor_seq'], newer['event_seq']);
       expect(phone.store.cards(), isEmpty);
       expect(phone.store.messages().map((row) => row['text']).toList(), ['今天咖啡喝无糖。', '我还开始学手风琴。']);
@@ -1168,20 +1171,24 @@ void main() {
       expect(
         phone.db.select('SELECT state,reason,format_failures FROM memory_events').single,
         allOf(
-          containsPair('state', 'skipped'),
-          containsPair('reason', 'maintenance_incomplete'),
+          containsPair('state', 'pending'),
+          containsPair('reason', null),
           containsPair('format_failures', 0),
         ),
       );
-      expect(phone.store.archive['cursor_seq'], 1);
-      expect(
-        await worker.extract(forceTail: true),
-        CompanionMemoryWork.idle,
-        reason: 'a sent failed scope is not automatically replanned with a new claim',
-      );
+      expect(phone.store.archive['cursor_seq'], 0);
       final noKey = phone.withHttp((_) async => throw StateError('must not send'), key: ' ');
       expect(await noKey.extract(forceTail: true), CompanionMemoryWork.configuration);
       expect(phone.store.requests(), hasLength(1));
+      late http.Request retried;
+      final recovered = phone.withHttp((request) async {
+        retried = request;
+        return _reply('There is nothing durable to save.');
+      });
+      expect(await recovered.extract(forceTail: true), CompanionMemoryWork.committed);
+      expect((_input(retried)['sources']! as List).single, containsPair('id', 'u1'));
+      expect(phone.store.messages().single['extraction_state'], 'done');
+      expect(phone.store.requests(), hasLength(2));
     });
   }
 
@@ -1189,8 +1196,9 @@ void main() {
     test('A2 $terminal keeps its actual usage and cannot complete source processing', () async {
       final phone = _Phone();
       phone.say('u1', '聊两句吧。');
+      late http.Request sent;
       final worker = phone.withHttp((request) async {
-        _input(request);
+        sent = request;
         return _reply(
           'Not a completed maintenance decision.',
           complete: terminal != 'incomplete',
@@ -1201,18 +1209,27 @@ void main() {
         await worker.extract(forceTail: true),
         terminal == 'incomplete' ? CompanionMemoryWork.waiting : CompanionMemoryWork.invalid,
       );
+      _input(sent);
       expect(phone.store.requests().single['terminal'], terminal);
       expect(
         phone.db.select('SELECT state,reason,format_failures FROM memory_events').single,
         allOf(
-          containsPair('state', 'skipped'),
-          containsPair('reason', 'maintenance_incomplete'),
+          containsPair('state', 'pending'),
+          containsPair('reason', null),
           containsPair('format_failures', 0),
         ),
       );
-      expect(phone.store.archive['cursor_seq'], 1);
-      expect(await worker.extract(forceTail: true), CompanionMemoryWork.idle);
-      expect(phone.store.requests(), hasLength(1), reason: 'no automatic second physical request for this source');
+      expect(phone.store.archive['cursor_seq'], 0);
+      expect(phone.store.requests(), hasLength(1), reason: 'no immediate retry inside the failed opportunity');
+      late http.Request retried;
+      final recovered = phone.withHttp((request) async {
+        retried = request;
+        return _reply('There is nothing durable to save.');
+      });
+      expect(await recovered.extract(forceTail: true), CompanionMemoryWork.committed);
+      expect((_input(retried)['sources']! as List).single, containsPair('id', 'u1'));
+      expect(phone.store.messages().single['extraction_state'], 'done');
+      expect(phone.store.requests(), hasLength(2));
       expect(phone.store.cards(), isEmpty);
     });
   }

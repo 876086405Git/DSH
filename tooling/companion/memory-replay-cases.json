@@ -279,9 +279,9 @@
         {
           "id": "two-invalid-stable-batch",
           "suite": "app",
-          "name": "test/companion/companion_memory_worker_test.dart A2 a failed held extract retires only its captured event while a newer source gets a distinct request",
+          "name": "test/companion/companion_memory_worker_test.dart A2 a failed held extract keeps captured and newer sources for the next request",
           "file": "app/test/companion/companion_memory_worker_test.dart",
-          "scope": "真实 held extract 捕获 u1 后提交 u2；一次损坏 tool 参数仅使 u1 的相同 source_rev/event_seq skipped/maintenance_incomplete，u2 pending 后由独立 parent/receipt 完成；不是两次 JSON 格式重试，也不是 Page 新提交取消集成。"
+          "scope": "真实 held extract 捕获 u1 后提交 u2；一次损坏 tool 参数后两条原事件都保持 pending，下一次整理用独立 parent/receipt 一起完成；不在失败机会内自动重试，也不是 Page 新提交取消集成。"
         },
         {
           "id": "wait-does-not-spend-format",
@@ -294,7 +294,7 @@
           "suite": "app",
           "name": "test/companion/companion_memory_worker_test.dart A2 incomplete keeps its actual usage and cannot complete source processing",
           "file": "app/test/companion/companion_memory_worker_test.dart",
-          "scope": "精确 incomplete 展开：已发非完整维护不能标 done；原事件 skipped/maintenance_incomplete、format_failures=0、下一机会无新请求。该展开未单独逐字比较 raw_usage；实际 raw 对象由 complete-empty-worker/sse-to-stored-raw 的真实分支核。"
+          "scope": "精确 incomplete 展开：已发非完整维护不能标 done；原事件 pending、format_failures=0，下一次整理在完整响应后标 done。该展开未单独逐字比较 raw_usage；实际 raw 对象由 complete-empty-worker/sse-to-stored-raw 的真实分支核。"
         },
         {
           "id": "same-complete-reply-once",
@@ -446,7 +446,7 @@
           "suite": "sdk",
           "name": "test/companion_memory_flow_test.dart immediate controls and deletion forget removes controlled working copies, retains disjoint proof and cuts global history through the command",
           "file": "packages/dsh_client/test/companion_memory_flow_test.dart",
-          "scope": "此测试确实先占满辅助额度，控制不发新请求；后编辑复合旧源仍被分界排除。"
+          "scope": "此测试先占满辅助额度，控制不发新请求；被忘目标的复合旧源编辑后仍排除，无关 waiting 保持 pending 并与 after 一起重新抽取；聊天历史仍按全局边界过滤。"
         },
         {
           "id": "forget-raw-delete-independent-proof",
@@ -457,9 +457,9 @@
         {
           "id": "model-history-and-extraction-cutoff",
           "suite": "sdk",
-          "name": "test/companion_memory_flow_test.dart durable source and ordered queue model history and future extraction respect the first-sequence cutoff across rooms",
+          "name": "test/companion_memory_flow_test.dart durable source and ordered queue model history cutoff leaves unrelated pending extraction intact across rooms",
           "file": "packages/dsh_client/test/companion_memory_flow_test.dart",
-          "scope": "此条用 SQL 设边界；真正控制事务由同组另外测试覆盖。"
+          "scope": "此条用 SQL 单独设模型历史边界；未被删除的 pending 原话及其编辑仍可抽取。真正控制事务由同组另外测试覆盖。"
         },
         {
           "id": "controlled-create-never",
@@ -1154,7 +1154,7 @@
           "suite": "app",
           "name": "test/companion/companion_memory_worker_test.dart A2 HTTP 401 configuration failure settles its sent receipt without a format retry",
           "file": "app/test/companion/companion_memory_worker_test.dart",
-          "scope": "精确 HTTP 401 展开：sent_at/finished、原事件 maintenance_incomplete、无格式重试/无自动新请求；随后空 key 请求总数仍为1。不是未派发零成本。"
+          "scope": "精确 HTTP 401 展开：sent_at/finished、原事件 pending、无即时格式重试；随后空 key 请求总数仍为1，配置恢复后新请求消费原来源。不是未派发零成本。"
         },
         {
           "id": "sse-to-stored-raw",
@@ -1862,7 +1862,7 @@
           "suite": "app",
           "name": "test/companion/companion_memory_worker_test.dart A2 extract and organize share the lane and cancellation preserves the original receipt",
           "file": "app/test/companion/companion_memory_worker_test.dart",
-          "scope": "真实 Worker/SQLite/MockClient：held organize 时其它维护 idle；stop 加真实删原话后释放旧 merge，stale 且不回填，已发 receipt 收尾；不是 Page 取消集成。"
+          "scope": "真实 Worker/SQLite/MockClient：held organize 时其它维护 idle；stop 加真实删原话后释放旧 merge，stale 且不回填，已发 receipt 收尾；无关 s3 保持 pending 并由下一次实际 extract 请求完成，聊天历史边界保留；不是 Page 取消集成。"
         },
         {
           "id": "story-excluded-from-merge-evidence",

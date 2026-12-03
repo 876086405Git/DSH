@@ -110,24 +110,139 @@ void main() {
     expect(after[1].messageId, 'a5');
   });
 
-  test('a late host screen timestamp keeps phone lines within the loaded history visible', () {
+  test('dated host screen lines merge by speaking time within the loaded history', () {
     final at = DateTime.utc(2026, 12, 1, 12);
+    final items = [
+      UserChatItem(seq: 20, time: at, text: '后来这句话。', images: const [], files: const []),
+      AssistantChatItem(
+        id: 'a25', seq: 25, time: at.subtract(const Duration(minutes: 2)),
+        text: '较早说出，稍后才追加。', reasoning: '', screenLine: true,
+      ),
+    ];
+    final phone = [
+      (id: 'screen:host:older', at: at.subtract(const Duration(minutes: 3)), text: '还在更早一页。'),
+      (id: 'screen:host:between', at: at.subtract(const Duration(minutes: 1)), text: '已在加载时间范围里。'),
+    ];
+    final log = companionLogFromChat(items, phoneScreenLines: phone, olderToCome: true);
+    expect(log.map((entry) => entry.text), ['较早说出，稍后才追加。', '已在加载时间范围里。', '后来这句话。']);
+    expect(log.first.messageId, 'a25', reason: 'dated screen lines use speaking time; ordinary host items keep journal order');
+    expect(companionLogFromChat(items, phoneScreenLines: phone).map((entry) => entry.text),
+        ['还在更早一页。', '较早说出，稍后才追加。', '已在加载时间范围里。', '后来这句话。']);
+  });
+
+  test('a late canonical host receipt keeps the phone screen line before the newer conversation', () {
+    final at = DateTime.utc(2026, 12, 1, 10);
+    const id = 'screen:host:00000000-0000-4000-8000-000000000001';
+    const text = '刚才这段真有意思。';
+    final phone = [(id: id, at: at, text: text)];
+    final transcript = ChatTranscript();
+    transcript.apply(SessionLogEvent.fromJson({
+      'seq': 10,
+      'time': at.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+      'type': 'user/message',
+      'data': {
+        'id': 'user-newer', 'role': 'user', 'source': {'kind': 'user'},
+        'content': [{'type': 'text', 'text': '你说刚才哪一段？'}],
+      },
+    }));
+    transcript.apply(SessionLogEvent.fromJson({
+      'seq': 12,
+      'time': at.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+      'type': 'assistant/message',
+      'data': {
+        'turn': 1, 'step': 1,
+        'message': {
+          'id': 'reply-newer', 'role': 'assistant',
+          'content': [{'type': 'text', 'text': '就是刚才那段呀。'}],
+          'source': {'kind': 'model', 'provider': 'test', 'model': 'test'},
+        },
+      },
+    }));
+    final before = companionLogFromChat(transcript.items, phoneScreenLines: phone);
+    expect(before.map((entry) => entry.text), [text, '你说刚才哪一段？', '就是刚才那段呀。']);
+    expect(before.first.messageId, isNull);
+
+    // The normal transcript keeps the late durable event at its append seq.
+    final receipt = SessionLogEvent.fromJson({
+      'seq': 13,
+      'time': at.add(const Duration(minutes: 3)).millisecondsSinceEpoch,
+      'type': 'assistant/message',
+      'data': {
+        'turn': 1, 'step': 2, 'saidAtUtc': at.millisecondsSinceEpoch,
+        'message': {
+          'id': id, 'role': 'assistant',
+          'content': [{'type': 'text', 'text': text}],
+          'source': {'kind': 'model', 'provider': 'test', 'model': 'test'},
+        },
+      },
+    }) as AssistantMessageEvent;
+    transcript.apply(receipt);
+    transcript.apply(receipt);
+    expect(transcript.items.whereType<AssistantChatItem>().map((item) => item.id), ['a12', 'a13']);
+    final after = companionLogFromChat(
+      transcript.items, phoneScreenLines: phone, hostScreenLineIds: {receipt.message.id},
+    );
+    // The SDK uses local DateTimes; compare instants with the phone's UTC time.
+    expect(after.map((entry) => (entry.text, entry.at?.millisecondsSinceEpoch, entry.screen)),
+        before.map((entry) => (entry.text, entry.at?.millisecondsSinceEpoch, entry.screen)));
+    expect(after.first.messageId, 'a13');
+    expect(after.where((entry) => entry.text == text), hasLength(1));
+  });
+
+  test('screen replay preserves ordinary journal order, unknown-time lines and turn files', () {
+    final at = DateTime.utc(2026, 12, 1, 10);
+    final group = TurnArtifacts(
+      turn: 1, endSeq: 8,
+      files: const [Artifact(path: '/w/kept.md', origin: ArtifactOrigin.delivered, turn: 1)],
+    );
     final log = companionLogFromChat(
       [
-        UserChatItem(seq: 20, time: at, text: '后来这句话。', images: const [], files: const []),
+        UserChatItem(seq: 1, time: at.add(const Duration(minutes: 2)), text: '先保存的问题。', images: const [], files: const []),
         AssistantChatItem(
-          id: 'a25', seq: 25, time: at.subtract(const Duration(minutes: 2)),
-          text: '较早说出，稍后才追加。', reasoning: '', screenLine: true,
+          id: 'a2', seq: 2, time: at.add(const Duration(minutes: 1)),
+          text: '时钟回拨后的回复。', reasoning: '',
         ),
+        const ToolChatItem(callId: 'read', seq: 3, name: 'bash', arguments: '{"command":"cat kept.md"}', status: ToolStatus.succeeded),
+        const AssistantChatItem(id: 'a4', seq: 4, text: '没有时间的看屏话。', reasoning: '', screenLine: true),
+        AssistantChatItem(id: 'a7', seq: 7, time: at.add(const Duration(minutes: 3)), text: '工具完成。', reasoning: ''),
+        AssistantChatItem(id: 'a10', seq: 10, time: at, text: '更早说的看屏话。', reasoning: '', screenLine: true),
+        UserChatItem(seq: 11, time: at.add(const Duration(minutes: 4)), text: '继续。', images: const [], files: const []),
+      ],
+      artifacts: [group],
+    );
+    expect(log.map((entry) => entry.text), [
+      '更早说的看屏话。', '先保存的问题。', '时钟回拨后的回复。', contains('cat kept.md'),
+      '没有时间的看屏话。', '工具完成。', 'kept.md', '继续。',
+    ]);
+    expect(log.map((entry) => entry.messageId), ['a10', null, 'a2', null, 'a4', 'a7', null, null]);
+    expect(log[4].at, isNull);
+    expect(log[4].screen, isTrue);
+    expect(log[6].files, same(group));
+    expect(log[2].at!.isBefore(log[1].at!), isTrue, reason: 'ordinary clock rollback does not reorder the journal');
+  });
+
+  test('equal-time screen lines keep each source order with host ties before phone ties', () {
+    final at = DateTime.utc(2026, 12, 1, 10);
+    final log = companionLogFromChat(
+      [
+        UserChatItem(seq: 1, time: at, text: '同一时刻的问题。', images: const [], files: const []),
+        const ToolChatItem(callId: 'read', seq: 2, name: 'bash', arguments: '{"command":"cat ties.md"}', status: ToolStatus.succeeded),
+        AssistantChatItem(id: 'a3', seq: 3, time: at.add(const Duration(seconds: 1)), text: '稍后的回复。', reasoning: ''),
+        AssistantChatItem(id: 'a5', seq: 5, time: at, text: '主机第一句。', reasoning: '', screenLine: true),
+        AssistantChatItem(id: 'a6', seq: 6, time: at, text: '主机第二句。', reasoning: '', screenLine: true),
       ],
       phoneScreenLines: [
-        (id: 'screen:host:older', at: at.subtract(const Duration(minutes: 3)), text: '还在更早一页。'),
-        (id: 'screen:host:between', at: at.subtract(const Duration(minutes: 1)), text: '已在加载时间范围里。'),
+        (id: 'screen:host:z', at: at, text: '手机第一句。'),
+        (id: 'screen:host:shared', at: at, text: '主机第二句。'),
+        (id: 'screen:host:a', at: at, text: '主机第一句。'),
       ],
-      olderToCome: true,
+      hostScreenLineIds: const {'screen:host:shared'},
     );
-    expect(log.map((entry) => entry.text), ['已在加载时间范围里。', '后来这句话。', '较早说出，稍后才追加。']);
-    expect(log.last.messageId, 'a25', reason: 'host items retain their original event sequence');
+    expect(log.map((entry) => entry.text), [
+      '同一时刻的问题。', contains('cat ties.md'), '主机第一句。', '主机第二句。',
+      '手机第一句。', '主机第一句。', '稍后的回复。',
+    ]);
+    expect(log.where((entry) => entry.screen).map((entry) => entry.messageId), ['a5', 'a6', null, null]);
   });
 
   test('phone asides wait when older history has no loaded timestamp yet', () {

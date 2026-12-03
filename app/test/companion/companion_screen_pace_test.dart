@@ -173,6 +173,125 @@ void main() {
     expect(companionScreenLinesSaid(const [], now: now), isEmpty);
   });
 
+  testWidgets('inactive screen polling backs off, skips vision checks and resumes after wake or restart', (tester) async {
+    const phone = MethodChannel('dsh/phone');
+    const states = MethodChannel('dsh/companion_screen/state');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var resident = false;
+    var enabled = true;
+    var generation = 0;
+    var sampleStatus = 'inactive';
+    var samples = 0;
+    var visionChecks = 0;
+    messenger.setMockMethodCallHandler(states, (_) async => null);
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      final args = call.arguments as Map?;
+      if (call.method == 'companionScreenState') {
+        if (args?['op'] == 'resident') {
+          resident = args?['active'] == true;
+          generation++;
+        }
+        if (args?['op'] == 'configure' && args?['enabled'] is bool) {
+          enabled = args!['enabled'] as bool;
+          generation++;
+        }
+        return {
+          'enabled': enabled,
+          'resident_active': resident,
+          'generation': generation,
+          'frequency': 'live',
+          'vision_enabled': true,
+          'image_capture_supported': true,
+        };
+      }
+      if (call.method == 'companionScreenSample') {
+        samples++;
+        return {'status': sampleStatus};
+      }
+      return null;
+    });
+    // No widgets, room, Host or model are opened. The real Observer uses fake
+    // timer time; its bare Agent makes each vision refresh report unavailable.
+    final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+    final observer = CompanionScreenObserver(agent: agent);
+    observer.state.addListener(() {
+      if (observer.state.value['vision_status'] == 'unavailable') visionChecks++;
+    });
+    try {
+      observer.start();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 1);
+      expect(visionChecks, 1, reason: 'the first probe has not learned that native is inactive yet');
+      await tester.pump(const Duration(seconds: 10));
+      expect(samples, 1, reason: 'inactive must not keep the normal two-second polling cadence');
+      expect(visionChecks, 1);
+
+      agent.onScreenRouteChanged?.call();
+      await tester.pump();
+      await observer.refresh();
+      expect(observer.state.value['vision_status'], 'unchecked');
+      expect(visionChecks, 1, reason: 'route changes and explicit refresh also respect known inactivity');
+
+      sampleStatus = 'unchanged';
+      await tester.pump(const Duration(seconds: 20));
+      expect(samples, 2, reason: 'the next 30-second text probe detects waking');
+      expect(visionChecks, 1);
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 3, reason: 'a non-inactive reply restores normal polling');
+      expect(visionChecks, 2);
+
+      sampleStatus = 'inactive';
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 4);
+      observer.stop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
+      expect(samples, 4);
+      sampleStatus = 'unchanged';
+      observer.start();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 5, reason: 'a new resident start does not inherit the old inactive delay');
+
+      sampleStatus = 'inactive';
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 6);
+      await observer.configure(enabled: false);
+      await tester.pump(const Duration(seconds: 30));
+      expect(samples, 6);
+      sampleStatus = 'unchanged';
+      await observer.configure(enabled: true);
+      await tester.pump(const Duration(seconds: 2));
+      expect(samples, 7, reason: 'switching watching back on starts with the normal cadence');
+
+      observer.setReducedPower(true);
+      sampleStatus = 'inactive';
+      await tester.pump(const Duration(seconds: 4));
+      expect(samples, 8);
+      await tester.pump(const Duration(seconds: 10));
+      expect(samples, 8, reason: 'reduced power also uses the inactive backoff');
+      sampleStatus = 'unchanged';
+      await tester.pump(const Duration(seconds: 20));
+      expect(samples, 9);
+      await tester.pump(const Duration(seconds: 3));
+      expect(samples, 9);
+      await tester.pump(const Duration(seconds: 1));
+      expect(samples, 10, reason: 'waking restores the existing four-second reduced-power cadence');
+
+      observer.dispose();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      expect(samples, 10, reason: 'disposing leaves no polling timer behind');
+    } finally {
+      observer.dispose();
+      await tester.pump();
+      agent.dispose();
+      messenger.setMockMethodCallHandler(phone, null);
+      messenger.setMockMethodCallHandler(states, null);
+    }
+  });
+
   test('observer leaves a changed native sample until the next glance', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     const phone = MethodChannel('dsh/phone');

@@ -183,7 +183,20 @@ void main() {
       expect(before(say('third-user', role: 'user')), isEmpty);
     });
 
-    test('skips old and future screen lines, then takes the latest eight by time and sequence', () {
+    test('keeps the latest screen segment across an idle gap or a wall clock rollback', () {
+      say('screen::previous-conversation');
+      say('previous-user', role: 'user');
+      say('screen::before-idle', saidAt: at - 1800001);
+      say('screen::before-clock-rollback', saidAt: at + 60000);
+      final source = say('first-host-user', role: 'user');
+      final rows = before(source);
+      expect(ids(rows), ['screen::before-idle', 'screen::before-clock-rollback']);
+      expect(rows.map((row) => row['said_at_utc']), [at - 1800001, at + 60000]);
+      expect(before(say('next-user', role: 'user')), isEmpty,
+          reason: 'the new conversation does not replay the earlier unbound segment');
+    });
+
+    test('takes the latest eight by saved sequence when speaking times disagree', () {
       say('screen::latest-first');
       say('screen::expired', saidAt: at - 1800001);
       say('screen::future', saidAt: at + 1);
@@ -195,18 +208,18 @@ void main() {
       say('screen::tie-second', saidAt: at - 1000);
       final source = say('user', role: 'user');
       expect(ids(before(source)), [
-        'screen::earlier-4',
-        'screen::earlier-3',
         'screen::earlier-2',
-        'screen::earlier-1',
-        'screen::earlier-0',
+        'screen::earlier-3',
+        'screen::earlier-4',
+        'screen::earlier-5',
+        'screen::earlier-6',
+        'screen::earlier-7',
         'screen::tie-first',
         'screen::tie-second',
-        'screen::latest-first',
       ]);
     });
 
-    test('keeps cutoff, inclusive time endpoints, current event fields and role validation', () {
+    test('keeps the history cutoff, current event fields and role validation', () {
       final deleted = say('old-user', role: 'user');
       say('screen::before-cutoff');
       store.deleteMessage(id: deleted['id']! as String, expectedSourceRev: deleted['source_rev']! as int);

@@ -1360,6 +1360,11 @@
       }
     }
   },
+  "companionMemoryPaused": "她现在没法自己记下新的事",
+  "companionMemoryPausedKey": "轻量模式要先在手机上填好模型的 key",
+  "companionMemoryPausedModel": "她的会话还没选好模型",
+  "companionMemoryPausedTools": "这个模型用不了记忆工具，换一个试试",
+  "companionMemoryPausedHost": "连不上主机；连上以后，下次聊天时她会接着记",
   "companionFloatSetup": "去小屋把她安顿好",
   "companionFloatNotReady": "她还没准备好，去小屋看看",
   "companionFloatCheckTurn": "没接上，去小屋看看这一轮",

@@ -176,8 +176,9 @@ List<CompanionLogEntry> companionLogFromLight(
 /// The log of her full-mode session: what the person said, what she said, and
 /// what she used on the host in between. [phoneScreenLines] retain old phone
 /// lines absent from the fetched host events. [hostScreenLineIds] are canonical
-/// message IDs, not the transcript's `a<seq>` display IDs. [artifacts] are the
-/// files her turns left, each after its turn;
+/// message IDs, not the transcript's `a<seq>` display IDs. Dated screen lines
+/// merge by speaking time; other host items keep journal order. [artifacts]
+/// are the files her turns left, each after its turn;
 /// [olderToCome] while earlier turns are still to be fetched.
 List<CompanionLogEntry> companionLogFromChat(
   List<ChatItem> items, {
@@ -204,12 +205,20 @@ List<CompanionLogEntry> companionLogFromChat(
   final start = olderToCome
       ? items.map(_timeOf).nonNulls.fold<DateTime?>(null, (first, at) => first == null || at.isBefore(first) ? at : first)
       : null;
-  final asides = [
+  // Equal times keep each source's order, with host lines before phone lines.
+  final asides = <CompanionLogEntry>[
+    for (final item in items)
+      if (item is AssistantChatItem && item.screenLine && item.time != null)
+        ...(_read[item] ??= [?_entryOf(item, emotions, actions)]),
     for (final line in phoneScreenLines)
       if (!hostScreenLineIds.contains(line.id) &&
-          (!olderToCome || (start != null && !line.at.isBefore(start)))) line,
-  ]
-    ..sort((a, b) => a.at.compareTo(b.at));
+          (!olderToCome || (start != null && !line.at.isBefore(start))))
+        CompanionLogEntry.her(line.text, at: line.at, screen: true),
+  ].indexed.toList()
+    ..sort((a, b) {
+      final time = a.$2.at!.compareTo(b.$2.at!);
+      return time == 0 ? a.$1.compareTo(b.$1) : time;
+    });
   var aside = 0;
   // Files of turns before the earliest one fetched wait for that turn.
   var file = 0;
@@ -223,10 +232,13 @@ List<CompanionLogEntry> companionLogFromChat(
     while (seq != null && file < artifacts.length && artifacts[file].endSeq < seq) {
       out.add(CompanionLogEntry.files(artifacts[file++]));
     }
+    // Its original seq still anchors files even when its words move earlier.
+    if (item is AssistantChatItem && item.screenLine && item.time != null) {
+      continue;
+    }
     final at = _timeOf(item);
-    while (at != null && aside < asides.length && asides[aside].at.isBefore(at)) {
-      final line = asides[aside++];
-      out.add(CompanionLogEntry.her(line.text, at: line.at, screen: true));
+    while (at != null && aside < asides.length && asides[aside].$2.at!.isBefore(at)) {
+      out.add(asides[aside++].$2);
     }
     final kept = _read[item] ??= [?_entryOf(item, emotions, actions)];
     out.addAll(kept);
@@ -236,7 +248,7 @@ List<CompanionLogEntry> companionLogFromChat(
     out.add(CompanionLogEntry.files(group));
   }
   for (final line in asides.skip(aside)) {
-    out.add(CompanionLogEntry.her(line.text, at: line.at, screen: true));
+    out.add(line.$2);
   }
   return out;
 }
