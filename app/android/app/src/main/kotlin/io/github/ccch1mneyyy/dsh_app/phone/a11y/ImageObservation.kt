@@ -54,7 +54,9 @@ internal class VisualFrame private constructor(
     }
 }
 
-internal class ImageObservation(val geometry: ImageGeometry, val capturedUptimeMs: Long, val frame: VisualFrame) {
+internal class ImageObservation(val geometry: ImageGeometry, val capturedUptimeMs: Long, val frame: VisualFrame,
+    /** Known OCR secret fields in this image's pixels, retained even for text-only observations. */
+    val secretBounds: List<Box> = emptyList()) {
     fun isFresh(nowUptimeMs: Long): Boolean = nowUptimeMs - capturedUptimeMs in 0..TTL_MS
 
     /** Time and viewport only. The caller separately checks the existing tree/window context. */

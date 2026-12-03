@@ -4,6 +4,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
 import io.github.ccch1mneyyy.dsh_app.phone.VisualScope
 
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageGeometry
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageObservation
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.VisualFrame
@@ -115,6 +116,7 @@ internal class BackgroundCoordinateImage {
     private var scope: VisualScope.Background? = null
     private var targets: Map<Int, VisualBounds> = emptyMap()
     private var sensitiveTargets: List<BackgroundCoordinateTarget> = emptyList()
+    private var secretBounds: List<VisualBounds> = emptyList()
 
     @Synchronized fun publishScope(screenId: String, known: Boolean, owner: String, target: PhoneAppIdentity?) {
         scopeScreen = screenId
@@ -126,6 +128,10 @@ internal class BackgroundCoordinateImage {
     @Synchronized fun targetAt(screenId: String, x: Int, y: Int): Int? =
         if (accepted && screen == screenId && scopeScreen == screenId && scope != null)
             targets.entries.singleOrNull { it.value.contains(x, y) }?.key else null
+    @Synchronized fun secretAlong(screenId: String, x: Int, y: Int, x2: Int = x, y2: Int = y): Boolean =
+        accepted && screen == screenId && secretBounds.any {
+            Box(it.left, it.top, it.right, it.bottom).intersectsSegment(x, y, x2, y2)
+        }
 
     @Synchronized fun sensitiveTargetAt(screenId: String, x: Int, y: Int): BackgroundCoordinateTarget? =
         if (accepted && screen == screenId && scopeScreen == screenId && scope != null)
@@ -153,9 +159,11 @@ internal class BackgroundCoordinateImage {
     private var receipt: Receipt? = null
     private var accepted = false
     @Synchronized fun candidate(screenId: String, value: Receipt?, eligible: Map<Int, VisualBounds> = emptyMap(),
-                                sensitiveTargets: List<BackgroundCoordinateTarget> = emptyList()) {
+                                sensitiveTargets: List<BackgroundCoordinateTarget> = emptyList(),
+                                secretBounds: List<VisualBounds> = emptyList()) {
         screen = screenId; receipt = value; accepted = false; targets = eligible.toMap()
         this.sensitiveTargets = sensitiveTargets.toList()
+        this.secretBounds = secretBounds.toList()
     }
     @Synchronized fun accept(screenId: String) { if (screen == screenId && receipt != null) accepted = true }
     @Synchronized fun take(screenId: String): Receipt? {
@@ -164,6 +172,6 @@ internal class BackgroundCoordinateImage {
         return result
     }
     @Synchronized fun clear() {
-        screen = null; receipt = null; accepted = false; targets = emptyMap(); sensitiveTargets = emptyList()
+        screen = null; receipt = null; accepted = false; targets = emptyMap(); sensitiveTargets = emptyList(); secretBounds = emptyList()
     }
 }
