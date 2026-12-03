@@ -105,6 +105,36 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
   return { ctx, agent, calls, requests, actions, events, send, handle };
 }
 
+test('a completed phone turn with its actual goal and final answer requests a draft', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: search and open the requested result.';
+  const finalAnswer = 'PRIVATE_PHONE_ANSWER: the requested result is open.';
+  const f = await fixture(t, { skills: [], script: [
+    [tool('mcp__phone__tap')],
+    [{ type: 'text', text: finalAnswer }],
+  ] });
+  await f.send(goal);
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(finishes.length, 1);
+  assert.equal(finishes[0].sessionId, f.agent.session.id);
+  assert.equal(finishes[0].runLifecycle, 1);
+  assert.equal(finishes[0].completion, 'completed');
+  assert.equal(finishes[0].observationComplete, true);
+  assert.equal(finishes[0].draft, true);
+  assert.deepEqual(f.actions, [0]);
+  assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+
+  await until(() => f.calls.some(call => call.op === 'offer'));
+  const main = f.requests.filter(request => request.sessionId !== undefined);
+  const auxiliary = f.requests.filter(request => request.sessionId === undefined);
+  assert.equal(main.length, 2);
+  assert.equal(auxiliary.length, 1);
+  assert.deepEqual(JSON.parse(auxiliary[0].messages[0].content[0].text), { goal, finalAnswer });
+  assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
+  assert(!JSON.stringify(f.calls).includes(goal));
+  assert(!JSON.stringify(f.calls).includes(finalAnswer));
+});
+
 test('parallel skill read is not attributed until its complete result enters an actual later request', async t => {
   const f = await fixture(t, { script: [
     [tool('skill', { name: 'phone-search' }), tool('mcp__phone__tap')],
