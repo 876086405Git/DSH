@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.feel
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -34,8 +35,10 @@ import kotlin.math.roundToInt
  *   plays nothing at all.
  *   Android 11+ whose motor has the phone maker's own tuned clicks (areEffectsSupported says yes,
  *   as many linear motors without the primitives do): each tap is TICK, CLICK or HEAVY_CLICK by
- *   strength, started on time here, and a swell a ramp up to it. Those clicks are what the system's
- *   own touch feedback plays, driven and braked for that motor: crisper than a pulse of ours.
+ *   strength (split so each rhythm keeps its shape: a question's second knock still lifts, an
+ *   error still falls), started on time here, and a swell a ramp up to it. Those clicks are what
+ *   the system's own touch feedback plays, driven and braked for that motor: crisper than a pulse
+ *   of ours.
  *   Amplitude control: a waveform, a short pulse per tap (shorter when sharp) and a ramp per swell.
  *   Otherwise (Android 10+): the predefined effect closest to the pattern.
  *
@@ -44,7 +47,8 @@ import kotlin.math.roundToInt
  *
  * Sounds are short WAVs the Dart side writes to the cache. They play on the media stream, so the
  * volume keys set them while the app is in front (the system stream follows the ringer, which most
- * keep loud for calls), and stay quiet while the ringer is on silent or vibrate.
+ * keep loud for calls), and stay quiet while the ringer is on silent or vibrate, or Do Not Disturb is
+ * on (it may let media through, the UI's sounds are not that).
  */
 class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var methods: MethodChannel
@@ -227,7 +231,7 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 if (length > 0) steps.add(Step(beat.at, waveform(listOf(beat.copy(at = 0, swell = length)))))
             } else {
                 val id = when {
-                    beat.intensity < 0.45f -> VibrationEffect.EFFECT_TICK
+                    beat.intensity < 0.55f -> VibrationEffect.EFFECT_TICK
                     beat.intensity < 0.8f -> VibrationEffect.EFFECT_CLICK
                     else -> VibrationEffect.EFFECT_HEAVY_CLICK
                 }
@@ -255,7 +259,8 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         fun length(id: Int) = lengths[id] ?: 0
 
         /** The two every tap falls back on. */
-        val crisp get() = has(VibrationEffect.Composition.PRIMITIVE_CLICK) && has(VibrationEffect.Composition.PRIMITIVE_TICK)
+        val crisp get() =
+            has(VibrationEffect.Composition.PRIMITIVE_CLICK) && has(VibrationEffect.Composition.PRIMITIVE_TICK)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -381,6 +386,9 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun start(player: SoundPool, name: String, id: Int) {
         val audio = context.getSystemService(AudioManager::class.java)
         if (audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        // Do Not Disturb in any form (priority, alarms, none): the filters after ALL.
+        val zen = context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter ?: 0
+        if (zen > NotificationManager.INTERRUPTION_FILTER_ALL) return
         val stream = player.play(id, 1f, 1f, 1, 0, 1f)
         if (stream != 0) playing[name] = stream
     }
