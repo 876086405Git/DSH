@@ -254,6 +254,8 @@ private class ScreenSettings(private val app: Context) {
     fun takeCaptureWanted(): Boolean = captureWanted.also { captureWanted = false }
 
     fun requestCapture() {
+        // Asked now: a request still waiting for her must not ask again later.
+        captureWanted = false
         CompanionScreenProjectionService.stop(app)
         beginCapture()
         try {
