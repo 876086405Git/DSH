@@ -967,9 +967,10 @@ class PhoneTaskSessionsTest {
             while (!done) try { done = release.await(5, TimeUnit.SECONDS) } catch (_: InterruptedException) { }
         }
         val running = pool.submit<ToolOutput> { invoke("A") }
-        assertTrue(entered.await(5, TimeUnit.SECONDS))
-        val a = task("A")
+        val a: PhoneTaskSessions.Task
         try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            a = task("A")
             end("A")
             assertTrue(sessions.isBusy(a)); assertNull(a.finished)
             assertTrue(sessions.run(admit("A"), PhoneToolCatalog.APPS, emptyMap()).isError)
@@ -1433,10 +1434,11 @@ class PhoneTaskSessionsTest {
             while (!done) try { done = release.await(5, TimeUnit.SECONDS) } catch (_: InterruptedException) { }
         }
         val running = pool.submit<ToolOutput> { invoke("A", tool = PhoneToolCatalog.SCREEN) }
-        assertTrue(entered.await(5, TimeUnit.SECONDS))
-        val a = task("A")
-        changed = { if (a.finished != null) finished.countDown() }
+        val a: PhoneTaskSessions.Task
         try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            a = task("A")
+            changed = { if (a.finished != null) finished.countDown() }
             time.addAndGet(20_000) // Beyond the Core SCREEN budget; no wall-clock sleep
             assertTrue(running.get(5, TimeUnit.SECONDS).isError)
             assertEquals(0, a.pending)
