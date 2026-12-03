@@ -240,6 +240,34 @@ class PhoneAndroidShellTest {
         assertEquals("confirmationUnavailable", PhoneAndroidShell.confirmationError(Decision.UNAVAILABLE))
     }
 
+    @Test fun unansweredApprovalIsDistinctFromUserDenialAndCommandTimeout() {
+        Fixture().use { f ->
+            f.decision = Decision.TIMEOUT
+            val out = f.call()
+            val result = Json.parse(out.text) as Map<*, *>
+            assertTrue(out.isError)
+            assertEquals("confirmationTimeout", result["errorCode"])
+            assertEquals("用户未回应确认卡；命令没有执行。", result["message"])
+            assertEquals(false, result["started"])
+            assertEquals(false, result["timedOut"])
+            assertEquals(false, result["cancelled"])
+            assertEquals(1, f.asks.size)
+            assertEquals(120_000L, f.asks.single().timeoutMs)
+            assertEquals(0, f.dispatches)
+        }
+        Fixture().use { f ->
+            f.result = receipt() + mapOf("errorCode" to "timeout", "timedOut" to true)
+            val out = f.call()
+            val result = Json.parse(out.text) as Map<*, *>
+            assertTrue(out.isError)
+            assertEquals("timeout", result["errorCode"])
+            assertEquals(true, result["started"])
+            assertEquals(true, result["timedOut"])
+            assertFalse(result.containsKey("message"))
+            assertEquals(1, f.dispatches)
+        }
+    }
+
     @Test fun backendAndActualUidMustBeRecognizedBeforeAsking() {
         for ((backend, uid) in listOf("adb" to 2000, "shizuku" to 0, "shizuku" to 2000,
                 "adb" to 0, "adb" to 10000, "shizuku" to -1, "unknown" to 0)) Fixture().use { f ->

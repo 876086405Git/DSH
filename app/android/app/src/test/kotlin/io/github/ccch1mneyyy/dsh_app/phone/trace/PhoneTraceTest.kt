@@ -74,6 +74,23 @@ class PhoneTraceTest {
         assertFalse(Json.write(saved).contains("private reason"))
     }
 
+    @Test fun anUnansweredConfirmationKeepsTheDeniedTraceOutcome() {
+        val delegate = object : UserGate {
+            override fun confirm(request: ConfirmRequest): Decision { advance(request.timeoutMs); return Decision.TIMEOUT }
+            override fun handoff(reason: String, timeoutMs: Long) = HandoffResult.CONTINUE
+            override fun status(text: String?) {}
+        }
+        val gate = PhoneTraceGate(trace, tasks, delegate)
+        trace.call(tasks, caller, "tap", time.get()) {
+            val owner = begin()
+            assertEquals(Decision.TIMEOUT, gate.confirm(ConfirmRequest("step", "Example", "example.app", false, owner = owner)))
+            ToolOutput("unanswered", isError = true)
+        }
+        tasks.endTask()
+        assertEquals(120_000L, calls().single()["user_wait_ms"])
+        assertEquals("denied", calls().single()["outcome"])
+    }
+
     @Test fun separateTaskObjectsCannotShareConfirmationTime() {
         val other = PhoneTasks(clock = time::get, idSource = { 2 }).also { task -> task.addListener { trace.state(task, it) } }
         trace.call(tasks, caller, "screen", time.get()) {

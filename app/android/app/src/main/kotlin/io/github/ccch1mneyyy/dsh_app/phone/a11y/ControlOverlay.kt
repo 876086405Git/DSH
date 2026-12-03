@@ -347,7 +347,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             return PhoneRegistry.notificationGate?.confirm(request) ?: Decision.DENY
         }
         val decision = try {
-            pending.await(request.timeoutMs + 1_500) ?: run { pending.resolve(Decision.DENY); pending.value!! }
+            pending.await(request.timeoutMs + 1_500) ?: run { pending.resolve(Decision.TIMEOUT); pending.value!! }
         } catch (_: InterruptedException) {
             // The core's stop interrupts the worker: answer STOP and keep the flag for the caller.
             pending.resolve(Decision.STOP)
@@ -1367,7 +1367,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         val tick = object : Runnable {
             override fun run() {
                 val left = deadline - SystemClock.uptimeMillis()
-                if (left <= 0) { decide(Decision.DENY); return }
+                if (left <= 0) { decide(Decision.TIMEOUT); return }
                 countdown.text = AppStrings.plural(service, R.plurals.overlay_seconds, ((left + 999) / 1000).toInt(), (left + 999) / 1000)
                 main.postDelayed(this, 1_000)
             }

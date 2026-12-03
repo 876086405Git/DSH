@@ -149,6 +149,48 @@ class PhonePromptTest {
         assertEquals(PromptOutcome.TIMEOUT, t.finalResult().outcome)
     }
 
+    @Test fun nativeConfirmationCanBeAnsweredAfterThirtySecondsOnEverySurface() {
+        for (surface in listOf(PromptSurface.OVERLAY, PromptSurface.NOTIFICATION, PromptSurface.APP)) {
+            val request = ConfirmRequest("step", "Example", "example.app", false)
+            val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
+                request.timeoutMs) { true }!!
+            val p = shown(ticket, surface)
+            now += 30_000
+            assertTrue(ticket.live)
+            assertTrue(p.choose(PromptChoice.ALLOW_ONCE))
+            assertEquals(PromptOutcome.ALLOW_ONCE, ticket.finalResult().outcome)
+        }
+    }
+
+    @Test fun nativeConfirmationTimesOutAtTwoMinutesOnEverySurface() {
+        for (surface in listOf(PromptSurface.OVERLAY, PromptSurface.NOTIFICATION, PromptSurface.APP)) {
+            val request = ConfirmRequest("step", "Example", "example.app", false)
+            val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
+                request.timeoutMs) { true }!!
+            val p = shown(ticket, surface)
+            now += 119_999
+            assertTrue(ticket.live)
+            now++
+            assertFalse(p.choose(PromptChoice.ALLOW_ONCE))
+            assertEquals(PromptOutcome.TIMEOUT, ticket.finalResult().outcome)
+        }
+    }
+
+    @Test fun nativeConfirmationFallbackKeepsTheOriginalTwoMinuteDeadline() {
+        val request = ConfirmRequest("step", "Example", "example.app", false)
+        val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
+            request.timeoutMs) { true }!!
+        val overlay = shown(ticket)
+        now += 90_000
+        overlay.retire()
+        val app = shown(ticket, PromptSurface.APP)
+        assertEquals(30_000L, ticket.remainingMs)
+        assertFalse(overlay.choose(PromptChoice.ALLOW_ONCE))
+        now += 30_000
+        assertFalse(app.choose(PromptChoice.ALLOW_ONCE))
+        assertEquals(PromptOutcome.TIMEOUT, ticket.finalResult().outcome)
+    }
+
     @Test fun aLateTouchIsRejectedAtTheDeadline() {
         val t = begin(); val p = shown(t); now += 30_000
         assertFalse(p.choose(PromptChoice.ALLOW_ONCE))

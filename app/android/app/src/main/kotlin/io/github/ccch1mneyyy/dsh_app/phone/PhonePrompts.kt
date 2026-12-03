@@ -78,7 +78,7 @@ class PhonePrompts(
         // A plan grant must show every package it will approve, including after the session label.
         val text = if (shown.appPackages.isEmpty()) shown.sentence.take(4096) else shown.sentence
         val ticket = arbiter.begin(null, task,
-            PromptContent(PromptKind.NATIVE_CONFIRM, text, shown, sessionId = sessionId), request.timeoutMs.coerceIn(1, 30_000),
+            PromptContent(PromptKind.NATIVE_CONFIRM, text, shown, sessionId = sessionId), request.timeoutMs.coerceIn(1, 120_000),
             { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return Decision.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
@@ -91,6 +91,7 @@ class PhonePrompts(
             PromptOutcome.REJECT -> { onUserIntervened(taskOwner); Decision.DENY }
             PromptOutcome.STOPPED -> { onUserIntervened(taskOwner); Decision.STOP }
             PromptOutcome.UNAVAILABLE -> Decision.UNAVAILABLE
+            PromptOutcome.TIMEOUT -> Decision.TIMEOUT
             else -> Decision.DENY
         }
     }
