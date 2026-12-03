@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../companion/companion_memory.dart';
@@ -107,6 +108,7 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
             minLines: 2,
             maxLines: 6,
             maxLength: maxLength,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
             decoration: InputDecoration(hintText: context.l10n.companionMemoryHint, errorText: tooLong),
           ),
           actions: [
