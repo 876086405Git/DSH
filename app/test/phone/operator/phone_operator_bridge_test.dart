@@ -166,6 +166,48 @@ void main() {
     expect(responseMap['text'], contains('tap'));
   });
 
+  test('an initial public handoff reports zero new actions for continuation', () async {
+    const notice = '用户插话：「保留刚才的操作，先交还给我」';
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async => model,
+      clientFactory: () => fail('an initial handoff must not request a model'),
+    )..attach();
+    for (final fullRead in [false, true]) {
+      for (final (supported, boundary) in [(false, true), (true, false), (true, true)]) {
+        calls.clear();
+        final receipt = {
+          'text': '$notice\n\n${page('s2', '当前页面')}',
+          'isError': false,
+          if (boundary) 'screenBodyOffset': notice.length + 2,
+        };
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'operatorStep') {
+            expect(call.arguments['name'], 'screen');
+            return receipt;
+          }
+          return true;
+        });
+        final result = await push('operatorStart', {
+          ...start('initial-handoff'),
+          'supportsContinuation': supported,
+          'hint': '根据当前屏幕继续',
+          'previousCompletedSteps': ['key'],
+          'initialOutput': fullRead ? {'text': '屏幕读不到：手机已锁屏。请用户解锁后再继续。', 'isError': false} : receipt,
+        }) as Map;
+        expect(result['isError'], false);
+        expect(result['text'], contains(notice));
+        expect(
+          result['continuationSteps'],
+          supported && boundary ? isEmpty : isNull,
+          reason: 'fullRead=$fullRead supported=$supported boundary=$boundary',
+        );
+        expect(calls.where((call) => call.method == 'operatorStep').length, fullRead ? 1 : 0);
+      }
+    }
+  });
+
   test('an unsupported public effect keeps the native action in continuation history', () async {
     final actions = <String>[];
     final command = {
@@ -1273,6 +1315,7 @@ void main() {
   });
 
   test('cancelling an initial full read keeps its latest public screen without retrying', () async {
+    const notice = '用户插话：「先停下」';
     final reading = Completer<void>();
     final receipt = Completer<Map<String, Object?>>();
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -1281,7 +1324,13 @@ void main() {
         reading.complete();
         return receipt.future;
       }
-      if (call.method == 'operatorAbort') receipt.complete({'text': page('s2', '补读详情'), 'isError': false});
+      if (call.method == 'operatorAbort') {
+        receipt.complete({
+          'text': '$notice\n\n${page('s2', '补读详情')}',
+          'isError': false,
+          'screenBodyOffset': notice.length + 2,
+        });
+      }
       return true;
     });
     bridge = PhoneOperatorBridge(
@@ -1291,12 +1340,16 @@ void main() {
     )..attach();
     final active = push('operatorStart', {
       ...start('starting'),
+      'supportsContinuation': true,
+      'previousCompletedSteps': ['key'],
+      'hint': '根据当前屏幕继续',
       'initialOutput': {'text': '屏幕 s1 · 仅变化', 'isError': false},
     });
     await reading.future;
     bridge.dispose();
     final result = await active as Map;
     expect(result['isError'], false);
+    expect(result.containsKey('continuationSteps'), false);
     for (final line in ['查看详情', '中止', '尚无已确认动作', page('s2', '补读详情')]) {
       expect(result['text'], contains(line));
     }
@@ -1324,12 +1377,16 @@ void main() {
       final id = 'filtered-$cancel';
       final active = push('operatorStart', {
         ...start(id),
+        'supportsContinuation': true,
+        'previousCompletedSteps': ['key'],
+        'hint': '根据当前屏幕继续',
         'initialOutput': {'text': '屏幕 s1 · earlier-private-info', 'isError': false},
       });
       await reading.future;
       if (cancel) await push('operatorCancel', {'invocation': id});
       receipt.complete({'text': '没有读取这个屏幕的内容。', 'isError': true, 'readRestricted': true});
       final response = await active as Map;
+      expect(response.containsKey('continuationSteps'), false);
       expect(response['text'], isNot(contains('earlier-private-info')));
       if (!cancel) expect(response['text'], contains('没有读取这个屏幕的内容'));
       bridge.dispose();
