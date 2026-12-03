@@ -362,7 +362,9 @@ internal object PetOverlay {
         val readMs = companionReadMs(words)
         companionBubble = PetBubble(key, "companion", words, companionName, null, null, now() + readMs)
         evaluate()
-        val shown = bubbleId == key && bubbleView?.isAttachedToWindow == true
+        // A new bubble's window is added now but attached only on the next frame: the window
+        // owner's live ticket is the acknowledgement, as for a reply's later words.
+        val shown = bubbleId == key && bubbleView?.let { alive(windowTickets[it]) } == true
         if (shown) react(id, emotion, words.length, speaking)
         main.removeCallbacks(companionExpiry)
         main.postDelayed(companionExpiry, readMs)
