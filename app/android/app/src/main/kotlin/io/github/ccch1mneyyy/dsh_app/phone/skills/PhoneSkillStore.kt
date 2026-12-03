@@ -46,8 +46,11 @@ internal class PhoneSkillStore(
 
     private data class Record(val name: String, val body: String?, val status: PhoneSkillStatus, val updated: Long,
         val versions: List<Version>, val script: Map<String, Any?>? = null, val previous: String? = null,
-        val previousScript: String? = null, val statusOnly: Boolean = false) {
-        fun disk() = mapOf("body" to body, "status" to status.toMap(), "updated" to updated,
+        val previousScript: String? = null, val statusOnly: Boolean = false, val legacyScoring: Boolean = false) {
+        // Old misses have no stored source; keep mirror bytes until accounting or enablement writes a new status.
+        fun currentStatus() = if (legacyScoring) status.copy(scored = emptyList()) else status
+        fun disk() = mapOf("body" to body,
+            "status" to status.toMap().let { if (legacyScoring) it else it + ("scoringVersion" to 1L) }, "updated" to updated,
             "versions" to versions.map { it.disk() }, "script" to script, "previous" to previous,
             "previousScript" to previousScript, "statusOnly" to statusOnly)
     }
@@ -168,7 +171,7 @@ internal class PhoneSkillStore(
         val script = draft.script.takeIf { document.sections == draft.document.sections }
         val status = (if (original == null) PhoneSkillStatus() else old.status).copy(lastAccepted = id, needsRelearn = false)
         val next = Record(document.name, document.render(status.state, draft.source, draft.from), status, now(),
-            archive(old), script)
+            archive(old), script, legacyScoring = original != null && old.legacyScoring)
         val result = saved(commit(next, hash, scriptHash(old?.script)))
         writeDrafts(pending.filter { it.id != id })
         return result
@@ -217,7 +220,7 @@ internal class PhoneSkillStore(
 
     fun setEnabled(name: String, on: Boolean): PhoneSkillSaved {
         val old = existing(name)
-        return changeStatus(old, old.status.enable(on))
+        return changeStatus(old, old.currentStatus().enable(on))
     }
 
     /** Replace only a proven program, after its original use and any natural use were scored. */
@@ -241,7 +244,7 @@ internal class PhoneSkillStore(
         val current = saved(old)
         if (expectedDocument != null && current.document != expectedDocument ||
             expectedReadFingerprint != null && current.readFingerprint != expectedReadFingerprint) changedSkill()
-        val status = old.status.record(outcome).copy(needsRelearn = old.status.needsRelearn || needsRelearn)
+        val status = current.status.record(outcome).copy(needsRelearn = current.status.needsRelearn || needsRelearn)
         val skill = changeStatus(old, status)
         val change = when {
             status.state == old.status.state -> null
@@ -253,9 +256,9 @@ internal class PhoneSkillStore(
 
     private fun changeStatus(old: Record, next: PhoneSkillStatus): PhoneSkillSaved {
         val current = saved(old)
-        if (old.status == next) return current
+        if (current.status == next) return current
         return saved(commit(old.copy(body = current.document.render(next.state, current.source, current.from),
-            status = next, updated = now()), current.fingerprint, statusOnly = true))
+            status = next, updated = now(), legacyScoring = false), current.fingerprint, statusOnly = true))
     }
 
     fun restore(name: String): PhoneSkillSaved {
@@ -335,7 +338,7 @@ internal class PhoneSkillStore(
     private fun saved(record: Record): PhoneSkillSaved {
         val body = record.body ?: changedSkill()
         val (document, source, from) = unpack(body)
-        return PhoneSkillSaved(document, source, from, record.status, record.updated,
+        return PhoneSkillSaved(document, source, from, record.currentStatus(), record.updated,
             record.versions.map { it.at }, skillFingerprint(body), record.script)
     }
 
@@ -401,16 +404,18 @@ internal class PhoneSkillStore(
     private fun decode(name: String, path: Path): Record {
         val row = Json.parseStrict(read(path), maxDepth = RECORD_DEPTH) as Map<*, *>
         val s = row["status"] as Map<*, *>
+        val scored = (s["scored"] as List<*>).map { it as String }
         val status = PhoneSkillStatus(s["state"] as String, s["uses"] as Long,
             (s["recent"] as List<*>).map { it as String }, s["proven"] as Boolean,
-            (s["scored"] as List<*>).map { it as String }, s["lastAccepted"] as String?,
+            scored, s["lastAccepted"] as String?,
             s["suspensionReason"] as String?, s["needsRelearn"] == true)
         val versions = (row["versions"] as List<*>).map {
             val item = it as Map<*, *>
             Version(item["at"] as Long, item["body"] as String, script(item["script"]))
         }
         return Record(name, row["body"] as String?, status, row["updated"] as Long, versions,
-            script(row["script"]), row["previous"] as String?, row["previousScript"] as String?, row["statusOnly"] == true)
+            script(row["script"]), row["previous"] as String?, row["previousScript"] as String?, row["statusOnly"] == true,
+            legacyScoring = s["scoringVersion"] != 1L)
     }
 
     private fun commit(next: Record, previous: String?, previousScript: String? = null, statusOnly: Boolean = false,
