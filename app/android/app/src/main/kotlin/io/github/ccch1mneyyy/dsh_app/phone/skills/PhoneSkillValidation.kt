@@ -17,7 +17,10 @@ internal object PhoneSkillValidation {
     private val tokenValue = Regex("""(?i)(?:\bsk-[a-z0-9_-]{16,}|\bgh[pousr]_[a-z0-9_]{16,}|\bgithub_pat_[a-z0-9_]{16,}|\b(?:bearer|basic)[ \t]+[a-z0-9./_+~=-]{8,})""")
     private val tool = Regex("""(?i)(?<![\w.])(?:mcp__phone__|phone\.)([a-z_][a-z0-9_-]*)""")
     private val secretMarker = Regex("""(?i)\b(?:api[_ -]?key|access[_ -]?token|passwd|pwd|sms[_ -]?code|auth[_ -]?code|verify[_ -]?code)\b""")
-    private val packageToken = Regex("""(?<![\w.])[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)+(?![\w.])""")
+    // Tool mentions must match the whole token, including dotted or hyphenated extensions.
+    private val toolPackageToken = Regex("""(?<![\w.])[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)+(?![\w-]|\.+[\w-])""")
+    // Preserve the existing number protection in package-specific prose and allow sentence periods.
+    private val packageToken = Regex("""(?<![\w.])[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)+(?!\w|\.+\w)""")
 
     fun clean(document: PhoneSkillDocument): PhoneSkillDocument {
         if (!PhoneSkillDocument.validName(document.name))
@@ -30,6 +33,16 @@ internal object PhoneSkillValidation {
         val body = document.render("trial", "learned", null).substringAfter("\n---\n")
         if (body.codePointCount(0, body.length) > 4000) invalid("sections")
         val param = if (document.english) "<parameter>" else PARAM
+        fun checkTools(key: String, value: String) {
+            for (mention in tool.findAll(value)) {
+                if (mention.groupValues[1] !in PhoneToolCatalog.names) {
+                    // A declared package may start with phone.; match its whole token, not a prefix.
+                    val app = toolPackageToken.find(value, mention.range.first)
+                    if (!mention.value.startsWith("phone.", ignoreCase = true) || app == null ||
+                        app.range.first != mention.range.first || app.value !in document.apps) invalid(key)
+                }
+            }
+        }
         fun field(key: String, value: String, multiline: Boolean = false): String {
             val text = value.replace("\r\n", "\n").trim()
             val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC)
@@ -38,10 +51,11 @@ internal object PhoneSkillValidation {
                 multiline && normalized.lineSequence().any { it.trimStart().startsWith("## ") }) invalid(key)
             if (SensitiveWords.secretHit(normalized, null, null) != null || secretMarker.containsMatchIn(normalized))
                 throw PhoneSkillProblem("sensitive", key)
-            for (mention in tool.findAll(normalized)) {
-                if (mention.groupValues[1] !in PhoneToolCatalog.names) invalid(key)
-            }
-            return redact(text, document.apps, param)
+            checkTools(key, normalized)
+            val redacted = redact(text, document.apps, param)
+            // Keep the stored representation valid for the same check on its next edit.
+            if (redacted != text) checkTools(key, Normalizer.normalize(redacted, Normalizer.Form.NFKC))
+            return redacted
         }
         val clean = document.copy(
             display = field("display", document.display),
@@ -58,17 +72,49 @@ internal object PhoneSkillValidation {
      * while removing private values from both the archived description and body. */
     fun redactLegacy(text: String): String = redact(text, emptyList(), PARAM)
 
+    private fun appRanges(value: String, apps: List<String>): List<IntRange> {
+        if (apps.isEmpty()) return emptyList()
+        val ranges = packageToken.findAll(value).filter { it.value in apps }.map { it.range }.toMutableList()
+        if (value.all { it.code < 128 }) return ranges
+        var start = 0
+        fun retain(end: Int) {
+            if (start == end) return
+            val normalized = Normalizer.normalize(value.substring(start, end), Normalizer.Form.NFKC).trimEnd('.')
+            if (normalized in apps && packageToken.matches(normalized)) {
+                // Keep the original UTF-16 range, including any harmless sentence periods.
+                ranges += start until end
+            }
+        }
+        var offset = 0
+        while (offset < value.length) {
+            val point = value.codePointAt(offset)
+            val raw = String(Character.toChars(point))
+            val normalized = if (point < 128) raw else Normalizer.normalize(raw, Normalizer.Form.NFKC)
+            val next = offset + Character.charCount(point)
+            // A currency symbol such as U+20A8 can normalize to letters; its raw amount must still be masked.
+            if (Character.getType(point) == Character.CURRENCY_SYMBOL.toInt() || normalized.isEmpty() ||
+                normalized.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' && it != '_' && it != '.' }) {
+                retain(offset)
+                start = next
+            }
+            offset = next
+        }
+        retain(value.length)
+        return ranges.sortedBy { it.first }
+    }
+
     private fun redact(text: String, apps: List<String>, param: String): String {
         fun mask(value: String): String {
             val withoutCredentials = tokenValue.replace(assignedCredential.replace(value, param), param)
             val withoutValues = email.replace(url.replace(quoted.replace(withoutCredentials, param), param), param)
             return buildString {
                 var start = 0
-                for (match in packageToken.findAll(withoutValues)) {
-                    if (match.value !in apps) continue
-                    append(maskNumbers(withoutValues.substring(start, match.range.first), param))
-                    append(match.value)
-                    start = match.range.last + 1
+                for (range in appRanges(withoutValues, apps)) {
+                    if (range.last < start) continue
+                    val from = maxOf(start, range.first)
+                    append(maskNumbers(withoutValues.substring(start, from), param))
+                    append(withoutValues.substring(from, range.last + 1))
+                    start = range.last + 1
                 }
                 append(maskNumbers(withoutValues.substring(start), param))
             }
