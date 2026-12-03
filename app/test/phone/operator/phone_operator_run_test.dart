@@ -516,7 +516,6 @@ void main() {
           calls.single.$2,
           typed
               ? {
-                  'screen': 'main',
                   'steps': [command],
                 }
               : {'screen': 's1', 'list': 3, 'max_pages': 5, 'until': ?until},
@@ -816,7 +815,7 @@ void main() {
       supportsRun: true,
       call: (name, args) async {
         expect(name, 'run');
-        expect(args['screen'], 'main');
+        expect(args.containsKey('screen'), isFalse);
         final cmd = (args['steps'] as List).single as Map<String, Object?>;
         calls.add(cmd);
         if (calls.length == 1) {

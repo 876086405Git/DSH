@@ -46,7 +46,7 @@ Future<PhoneOperatorStepResult> _runOne(
   );
   try {
     final reply = await native.call('run', {
-      'screen': before.id.startsWith('b') ? 'background' : 'main',
+      if (before.id.startsWith('b')) 'screen': 'background',
       'steps': [step.json],
     });
     sourceReadDenied = reply.readRestricted;
