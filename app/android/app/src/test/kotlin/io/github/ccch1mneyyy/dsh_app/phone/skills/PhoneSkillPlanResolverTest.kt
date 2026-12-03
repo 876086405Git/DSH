@@ -134,6 +134,66 @@ class PhoneSkillPlanResolverTest {
         }
     }
 
+    @Test fun notificationFailureDoesNotUndoAccountingOrRetryTheInvocation() {
+        val store = store()
+        val key = PhoneSkillRuns.Key("original-chat", "original-run")
+        assertNotNull(runs.start(owner, key.session, key.run))
+        Worker(store).use { worker ->
+            val completion = PlanCallCompletion { _, _, _, _, _ -> }
+            val notificationFailure = IllegalStateException("Notification sink failed")
+            var notices = 0
+            PhoneSkillPlanResolver.resolve("phone-query", mapOf("query" to "value"), owner, runs, worker,
+                currentApps = { emptyList() }, onStateChange = { from, result ->
+                    notices++
+                    assertEquals(PhoneSkillOrigin(key.session, owner.taskId), from)
+                    assertEquals("promoted", result.change)
+                    assertEquals("active", store.get("phone-query").status.state)
+                    assertEquals(1L, store.get("phone-query").status.uses)
+                    throw notificationFailure
+                }, onPrepared = { completion.bind(owner, it) })
+            assertTrue(completion.begin())
+            completion.closeOnce(PhonePlanResult(PlanOutcome.DONE))
+            worker.drained()
+            completion.closeOnce(PhonePlanResult(PlanOutcome.STOPPED, stoppedAt = 1))
+            worker.drained()
+            assertEquals(1, notices)
+            assertEquals(1, worker.completions.get())
+            assertEquals(1L, store.get("phone-query").status.uses)
+            assertEquals(listOf("ok"), store.get("phone-query").status.recent)
+            assertSame(notificationFailure, worker.failures.single())
+        }
+    }
+
+    @Test fun uncommittedAndUnchangedReplayStatesDoNotPublishAnOutcome() {
+        for (boundary in listOf("retired", "changed", "void")) {
+            val store = store(boundary)
+            val original = store.get("phone-query")
+            val localRuns = PhoneSkillRuns(PhoneTaskTrace())
+            assertNotNull(localRuns.start(owner, "original-chat", boundary))
+            Worker(store).use { worker ->
+                val completion = PlanCallCompletion { _, _, _, _, _ -> }
+                val notices = mutableListOf<PhoneSkillResult>()
+                PhoneSkillPlanResolver.resolve("phone-query", mapOf("query" to "value"), owner, localRuns, worker,
+                    currentApps = { emptyList() }, onStateChange = { _, result -> notices += result },
+                    onPrepared = { completion.bind(owner, it) })
+                assertTrue(completion.begin())
+                when (boundary) {
+                    "retired" -> worker.current = false
+                    "changed" -> store.save("phone-query", display = "Updated query")
+                }
+                completion.closeOnce(if (boundary == "void") PhonePlanResult(PlanOutcome.STOPPED, stoppedAt = 1)
+                    else PhonePlanResult(PlanOutcome.DONE))
+                worker.drained()
+                assertTrue(boundary, notices.isEmpty())
+                assertTrue(worker.failures.toString(), worker.failures.isEmpty())
+                val current = store.get("phone-query")
+                assertEquals("trial", current.status.state)
+                assertEquals(if (boundary == "void") 1L else 0L, current.status.uses)
+                assertEquals(original.script, current.script)
+            }
+        }
+    }
+
     @Test fun currentAppFactsAreReadForTheParsedScriptOnTheOriginalWorker() {
         val store = store(appVersion = 7, signature = "old")
         Worker(store).use { worker ->

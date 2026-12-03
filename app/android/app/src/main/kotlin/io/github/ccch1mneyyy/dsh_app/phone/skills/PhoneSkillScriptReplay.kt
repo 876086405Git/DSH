@@ -78,8 +78,8 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
                     if (done) emptyList() else script.steps.drop(completed + if (stopped == null) 0 else 1), needsRelearn)
                 settled = true
                 return try {
-                    record(outcome, needsRelearn)
-                    reply
+                    val recorded = record(outcome, needsRelearn)
+                    reply.copy(stateChange = recorded.takeIf { it.change != null })
                 } catch (_: Exception) {
                     // An IO failure may follow a committed count. Never repeat either actions or accounting.
                     reply.copy(accountingUncertain = true)
@@ -99,9 +99,8 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
                 throw failure
             }
 
-            private fun record(outcome: String, needsRelearn: Boolean) {
+            private fun record(outcome: String, needsRelearn: Boolean): PhoneSkillResult =
                 store.record(name, outcome, expectedReadFingerprint = fingerprint, needsRelearn = needsRelearn)
-            }
         }
     }
 
@@ -109,7 +108,8 @@ internal class PhoneSkillScriptReplay(private val store: PhoneSkillStore) {
         /** Internal evidence only. Model rendering must not serialize these templates or per-step results. */
         data class Finished(val result: PhonePlanResult, val completed: List<Map<String, Any?>>,
             val failed: Map<String, Any?>?, val remaining: List<Map<String, Any?>>,
-            val needsRelearn: Boolean, val accountingUncertain: Boolean = false) : Reply
+            val needsRelearn: Boolean, val accountingUncertain: Boolean = false,
+            val stateChange: PhoneSkillResult? = null) : Reply
     }
 
     fun prepare(name: String, params: Map<*, *>, currentApps: List<PhoneSkillScript.App> = emptyList()): Preparation =

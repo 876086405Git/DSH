@@ -222,7 +222,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             }
         }
         return PhoneSkillPlanResolver.resolve(name, params, owner, skillRuns, worker,
-            currentApps = system::currentSkillApps, onPrepared = onPrepared)
+            currentApps = system::currentSkillApps, onStateChange = learnedSkills::publishOutcome, onPrepared = onPrepared)
     }
     private fun learnsSkills() = prefs.getBoolean(K_LEARN_SKILLS, prefs.getBoolean(K_SKILL_PROMPT, true))
     private val learnedSkills = PhoneSkillService(skillRuns, ::learnsSkills, { on ->

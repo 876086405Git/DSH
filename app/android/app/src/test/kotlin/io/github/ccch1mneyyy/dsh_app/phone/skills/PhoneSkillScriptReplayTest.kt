@@ -99,6 +99,7 @@ class PhoneSkillScriptReplayTest {
         val reply = prepared.settle(PhonePlanResult(PlanOutcome.NOT_FOUND, stoppedAt = 2))
         assertTrue(reply.needsRelearn)
         assertTrue(reply.accountingUncertain)
+        assertNull(reply.stateChange)
         assertEquals(0L, s.get(saved.document.name).status.uses)
     }
 
@@ -142,6 +143,8 @@ class PhoneSkillScriptReplayTest {
         val result = runtime.run(prepared.plan)
         val first = prepared.settle(result)
         assertSame(first, prepared.settle(result))
+        assertEquals("promoted", first.stateChange?.change)
+        assertEquals(saved.document.name, first.stateChange?.skill?.document?.name)
         assertSame(result, first.result)
         assertEquals(1, runtime.calls)
         assertEquals(1L, status(saved.document.name).uses)

@@ -93,9 +93,7 @@ internal class PhoneSkillService(
                         return emptyMap()
                     }
                     val result = store.record(followed.name, completed.outcome, followed, completed.followedFingerprint)
-                    result.change?.let { change -> event(mapOf("type" to "skillOutcome", "name" to followed.name,
-                        "display" to followed.display, "state" to result.skill.status.state, "change" to change,
-                        "from" to completed.from.toMap())) }
+                    publishOutcome(completed.from, result)
                     repairTerminal(completed, store, args["draft"] == true)
                     return emptyMap()
                 }
@@ -130,6 +128,12 @@ internal class PhoneSkillService(
             }
             else -> invalidSkill("Unknown skill operation.")
         }
+    }
+
+    fun publishOutcome(from: PhoneSkillOrigin, result: PhoneSkillResult) {
+        result.change?.let { change -> event(mapOf("type" to "skillOutcome", "name" to result.skill.document.name,
+            "display" to result.skill.document.display, "state" to result.skill.status.state, "change" to change,
+            "from" to from.toMap())) }
     }
 
     private fun repairTerminal(completed: PhoneSkillRuns.Drained, store: PhoneSkillStore, draft: Boolean): Boolean {
