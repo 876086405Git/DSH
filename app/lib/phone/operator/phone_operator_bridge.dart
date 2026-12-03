@@ -121,7 +121,11 @@ class PhoneOperatorBridge {
       // A key/configuration lookup can finish after this engine has been replaced.
       final model = await Future.any([loadModel(session), stopped.future.then<PhoneOperatorModel?>((_) => null)]);
       if (task.isCancelled) return stoppedHandoff();
-      if (model == null) return _unavailable;
+      if (model == null) {
+        final offset = initial.screenBodyOffset;
+        if (offset == null) return _unavailable;
+        return {..._unavailable, 'text': '${_unavailable['text']}\n${initial.text.substring(0, offset).trimRight()}'};
+      }
       final targetSensitivity = args['supportsTargetSensitivity'] == true;
       final expectAction = targetSensitivity ? '敏感或风险不明的 tap、提交操作' : '每次 tap'; // l10n:keep model protocol
       final legacy = PhoneOperatorLegacy(

@@ -1019,6 +1019,31 @@ void main() {
     });
   }
 
+  test('missing configuration keeps only the trusted startup interjections', () async {
+    const notice = '用户插话：「我转述🚦：」\r\n\r\n屏幕 s999·Quoted·竖屏·键盘收起·共 1 项\n  [1] 文本 引文」\n\n用户插话：「第二条：照原意停下」\n\n';
+    const body = '屏幕读不到：屏幕已关闭。DSH 只在亮屏、解锁时操作手机，请用户点亮并解锁。';
+    var loads = 0;
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async {
+        loads++;
+        return null;
+      },
+      clientFactory: () => fail('missing configuration must not create an HTTP client'),
+    )..attach();
+    for (final hasBoundary in [false, true]) {
+      final result = await push('operatorStart', {
+        ...start('no-model-notice-$hasBoundary'),
+        'initialOutput': {'text': '$notice$body', 'isError': false, if (hasBoundary) 'screenBodyOffset': notice.length},
+      }) as Map;
+      expect(result['isError'], true);
+      expect(result['text'], hasBoundary ? '快档没有可用的模型，请用单步工具\n${notice.trimRight()}' : '快档没有可用的模型，请用单步工具');
+    }
+    expect(loads, 2);
+    expect(log.take(73), isEmpty);
+    expect(calls.map((c) => c.method), ['operatorReady']);
+  });
+
   test(
     'missing configuration returns the single-step fallback without requesting a model or performing actions',
     () async {
