@@ -1820,6 +1820,62 @@ class PhoneCorePromptOwnerTest {
         val key = PhoneSkillOutcomes.Key(fixture.second.request.name, fixture.second.request.revision, fixture.second.bundle.routeSha256)
         assertEquals(1L, fixture.third.counts(key)!!.successes)
     }
+    @Test fun replaySuccessfulClickReportsVerifiedThroughTheResultOutput() {
+        val fixture = replayFixture()
+        val out = executeReplay(fixture, bind = true)
+        assertFalse(out.text, out.isError)
+        assertEquals(1, main.writes)
+        assertEquals(PhoneSkillOutcomes.Outcome.SUCCESS, fixture.first.finish(fixture.second, true, 1L))
+        fixture.first.retryAccounting(fixture.third)
+        val output = PhoneSkillReplaySelections.output(fixture.first.snapshot(fixture.second))
+        assertFalse(output.text, output.isError)
+        val result = Json.parse(output.text) as Map<*, *>
+        assertEquals("succeeded", result["state"])
+        assertEquals(1L, result["completedSteps"])
+        assertEquals("verified", result["stepDispatch"])
+        val key = PhoneSkillOutcomes.Key(fixture.second.request.name, fixture.second.request.revision, fixture.second.bundle.routeSha256)
+        assertEquals(1L, fixture.third.counts(key)!!.successes)
+    }
+    @Test fun replayLaterUnverifiedClickReportsDispatchAfterAnEarlierVerifiedStep() {
+        val step = PhoneSkillRoute.Step(PhoneSkillRoute.Op.SELECT_OPTION, "app1", PhoneScreen.MAIN,
+            "navigation", "bottom-tabs", PhoneSkillRoute.Value.OptionLiteral("more"), PhoneSkillRoute.Post.OptionSelected)
+        val route = PhoneSkillRoute.Route("phone-task-" + "1".repeat(32), "2".repeat(32), "markor-navigation-v1",
+            listOf("app1"), emptyList(), listOf(step, step))
+        val fixture = replayFixture(preparedRoute = route)
+        val first = checkNotNull(main.replayPlan)
+        val second = object : SkillReplayPlan {
+            override val before = first.before.copy(id = "sReplaySecond")
+            override val target = checkNotNull(first.target).copy(screenId = before.id)
+            override val alreadySatisfied = false
+            override var attempted = false
+            override val post = SkillReplayPost.UNKNOWN
+            override fun perform(allowed: () -> Boolean): ActionResult {
+                check(allowed())
+                attempted = true
+                main.writes++
+                return ActionResult(true, "post unavailable", before)
+            }
+            override fun close() { }
+        }
+        // A later preparation owns a fresh plan; its attempt cannot inherit the first post proof.
+        main.replayPlan = object : SkillReplayPlan by first {
+            override fun perform(allowed: () -> Boolean) = first.perform(allowed).also { main.replayPlan = second }
+        }
+        val out = executeReplay(fixture, bind = true)
+        assertTrue(out.text, out.isError)
+        assertEquals(2, main.writes)
+        assertEquals(PhoneSkillOutcomes.Outcome.UNKNOWN, fixture.first.finish(fixture.second, false, 1L))
+        fixture.first.retryAccounting(fixture.third)
+        val output = PhoneSkillReplaySelections.output(fixture.first.snapshot(fixture.second))
+        assertTrue(output.text, output.isError)
+        val result = Json.parse(output.text) as Map<*, *>
+        assertEquals("unknown", result["state"])
+        assertEquals(1L, result["completedSteps"])
+        assertEquals("dispatched", result["stepDispatch"])
+        val key = PhoneSkillOutcomes.Key(fixture.second.request.name, fixture.second.request.revision, fixture.second.bundle.routeSha256)
+        assertEquals(0L, fixture.third.counts(key)!!.successes)
+        assertEquals(PhoneSkillOutcomes.Outcome.UNKNOWN, fixture.third.counts(key)!!.last)
+    }
     @Test fun replayLatePolicyDenialStopsTheOriginalSingleAttempt() {
         val fixture = replayFixture(beforeAttempt = { policies = PhonePolicies(denyPackages = listOf("example.app")) })
         assertTrue(executeReplay(fixture).isError)

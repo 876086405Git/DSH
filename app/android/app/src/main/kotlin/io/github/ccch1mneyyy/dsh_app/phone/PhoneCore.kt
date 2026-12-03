@@ -267,11 +267,11 @@ class PhoneCore(
                     val policy = env.policies()
                     safety.checkReadSources(policy, snapshot.readPackages + selection.app.packageName)?.let { return stop(it.message) }
                     if (snapshot.hidden) return stop("当前后读不可公开。") // l10n:keep replay result
-                    if (!live() || !selections.completed(selection)) return stop("步骤核对后任务已失效。") // l10n:keep replay result
                 } finally {
                     if (plan.attempted) selections.dispatched(selection)
                     else if (plan.dispatchUncertain) selections.dispatchUncertain(selection)
                 }
+                if (!live() || !selections.completed(selection)) return stop("步骤核对后任务已失效。") // l10n:keep replay result
             }
         }
         if (!live()) return stop("路线完成前原任务已失效。") // l10n:keep replay result
