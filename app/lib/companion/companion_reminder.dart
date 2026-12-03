@@ -262,6 +262,23 @@ class CompanionReminders {
         zone != source['zone_id']) {
       return CompanionReminderSpec(text: text, localTime: time, zoneId: zone, waitReason: 'date_missing');
     }
+    if (previous != null &&
+        date == previous['local_date'] &&
+        time == previous['local_time'] &&
+        zone == previous['zone_id'] &&
+        (selectedOffsetSeconds == null || selectedOffsetSeconds == previous['offset_seconds']) &&
+        previous['epoch_ms'] is int &&
+        previous['offset_seconds'] is int) {
+      // A wording edit keeps the already chosen occurrence of a repeated time.
+      return CompanionReminderSpec(
+        text: text,
+        localDate: date,
+        localTime: time,
+        zoneId: zone,
+        epochMs: previous['epoch_ms']! as int,
+        offsetSeconds: previous['offset_seconds']! as int,
+      );
+    }
     final resolved = await resolve(date!, time!, zone!, selectedOffsetSeconds: selectedOffsetSeconds);
     final moments = resolved['moments']! as List;
     if (resolved['kind'] != 'unique') {

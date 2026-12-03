@@ -250,6 +250,75 @@ void main() {
     expect(await container.read(companionNextReminderProvider.future), due.millisecondsSinceEpoch);
   });
 
+  test('D a wording amendment preserves the selected repeated-time occurrence', () async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
+      calls.add(call);
+      if (call.method != 'resolve') {
+        return switch (call.method) {
+          'clock' => clock,
+          'capabilities' => {'executorId': executor, 'exact': true, 'notifications': true},
+          'wake' => {'wakeCompleted': true},
+          _ => throw StateError('Unexpected platform method ${call.method}'),
+        };
+      }
+      final args = call.arguments! as Map;
+      final selected = args['selectedOffsetSeconds'] as int?;
+      final offsets = selected == null ? [-25200, -28800] : [selected];
+      return {
+        'kind': selected == null ? 'overlap' : 'unique',
+        'moments': [
+          for (final offset in offsets)
+            {
+              'epochMs':
+                  DateTime.parse('${args['localDate']}T${args['localTime']}Z').millisecondsSinceEpoch - offset * 1000,
+              'offsetSeconds': offset,
+            },
+        ],
+      };
+    });
+    const when = '2026-11-01 01:30 America/Los_Angeles';
+    final created = (await submit(await source('overlap-create', '$when提醒我带伞'))).task;
+    expect((created['wait_reason'], created['epoch_ms']), ('time_overlap', null));
+
+    final choice = await source('overlap-select', '$when提醒我带伞，第二次');
+    final selected = (await reminders.submit(
+      store: store,
+      source: choice,
+      part: (
+        itemNo: 0,
+        raw: choice['text']! as String,
+        command: (operation: 'amend', text: null, when: when, target: null),
+      ),
+      roomMode: 'light',
+      previous: created,
+      selectedOffsetSeconds: -28800,
+      isCurrent: () => true,
+    )).task;
+    expect(
+      (selected['epoch_ms'], selected['offset_seconds']),
+      (DateTime.utc(2026, 11, 1, 9, 30).millisecondsSinceEpoch, -28800),
+    );
+
+    // The editor resubmits the same civil time with new wording, but no offset.
+    final edit = await source('overlap-wording', '$when提醒我带钥匙');
+    final changed = (await reminders.submit(
+      store: store,
+      source: edit,
+      part: (
+        itemNo: 0,
+        raw: edit['text']! as String,
+        command: (operation: 'amend', text: '带钥匙', when: when, target: null),
+      ),
+      roomMode: 'light',
+      previous: selected,
+      isCurrent: () => true,
+    )).task;
+    expect(
+      (changed['reminder_text'], changed['epoch_ms'], changed['offset_seconds']),
+      ('带钥匙', selected['epoch_ms'], selected['offset_seconds']),
+    );
+  });
+
   test('D unresolved amendment and integer cancellation wake the same existing task', () async {
     final created = (await submit(await source('create', _raw))).task;
     registered(created);
