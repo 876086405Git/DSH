@@ -1863,6 +1863,27 @@ class PhoneOperatorBridgeTest {
         assertNull(reply.get(3, TimeUnit.SECONDS))
     }
 
+    @Test fun deadlineKeepsThePreviousFullScreenForTheOldChangedDigest() = changedDigestHandoff("只列变化")
+    @Test fun deadlineKeepsThePreviousFullScreenForTheChangeSummary() = changedDigestHandoff("变化摘要")
+
+    private fun changedDigestHandoff(marker: String) {
+        val delta = "屏幕 s2 · Example\n[2] 更新项目\n（$marker：其余 1 项与 s1 相同，编号不变）"
+        drivers.getValue(PhoneScreen.MAIN).collectedScreen = ScreenSnapshot("s2", delta, "Example", "example.app")
+        val (work, reply) = startRun()
+        assertFalse(step(invocation(), "collect", mapOf("screen" to "s1", "list" to 1)).isError)
+        clock.addAndGet(PhoneCore.MAX_TOTAL_MS)
+        val handoff = toolResult(work.expire()).text
+        assertTrue(handoff, handoff.contains("当前全文未确认"))
+        assertTrue(handoff, handoff.contains("屏幕 s1 · Example\n[1] 公开屏幕\n$delta"))
+        assertTrue(handoff, handoff.contains("1. 第一项"))
+        assertTrue(handoff, handoff.contains("2. 第二项"))
+        assertNull(reply.get(3, TimeUnit.SECONDS))
+        assertEquals(1, reads.get())
+        assertEquals(1, collections.get())
+        assertEquals(0, actions.get())
+        assertEquals(0, confirms.get())
+    }
+
     @Test fun deadlineHandsBackConfirmedActionAndTheActualPostActionScreen() {
         val (work, reply) = startRun()
         val id = invocation()

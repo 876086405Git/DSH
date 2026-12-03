@@ -559,6 +559,7 @@ class PhoneLocalDismissTest {
             assertEquals(final.formatted.elements.single { it.label == "New item 7" }.id, next["id"])
             assertTrue(out.text.contains(final.snapshot.text + f.driver.resultNote))
             assertFalse(out.text.contains("只列变化"))
+            assertFalse(out.text.contains("变化摘要"))
         }
     }
 

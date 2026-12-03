@@ -462,7 +462,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             digest()
         }
         private val screenHeader = Regex("""(?:\A|\n\n)(屏幕 (?:[sb]\d+ · |s\d+·))""") // l10n:keep native screen heading
-        private val deltaMarker = Regex("""(?m)^（(?:与 |只列变化：其余 \d+ 项与 )[sb]\d+ 相同，编号不变）$""") // l10n:keep native digest
+        private val deltaMarker = Regex("""(?m)^（(?:与 |(?:只列变化|变化摘要)：其余 \d+ 项与 )[sb]\d+ 相同，编号不变）$""") // l10n:keep native digest
         private val runActions = setOf("read", "open", "tap", "type", "scroll", "key", "wait", "collect")
         private val planReceiptTools = setOf(PhoneToolCatalog.RUN, PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE,
             PhoneToolCatalog.SCROLL, PhoneToolCatalog.KEY)

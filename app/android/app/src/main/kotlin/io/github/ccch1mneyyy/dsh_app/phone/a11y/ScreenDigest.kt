@@ -43,11 +43,11 @@ internal object ScreenDigest {
         // l10n:keep agent screen format
         if (changed.isEmpty()) return "${headAndNotes(current)}\n（与 $previousId 相同，编号不变）"
         if (changed.size * 3 > now.size) return full
-        val keep = changed.map { it + 1 }.toSet()
+        val keep = keepWithAncestors(current, changed.map { it + 1 })
         val out = changedLines(current, keep)
         // l10n:keep agent screen format
-        out.append("（只列变化：其余 ${now.size - changed.size} 项与 $previousId 相同，编号不变）")
-        return out.toString()
+        out.append("（变化摘要：其余 ${now.size - changed.size} 项与 $previousId 相同，编号不变）")
+        return out.toString().takeIf { it.length < full.length } ?: full
     }
 
     private fun appended(previousId: String, previous: FormattedScreen, current: FormattedScreen): String? {
@@ -70,6 +70,14 @@ internal object ScreenDigest {
         }
         if (changed.size * 3 > current.elements.size) return null
 
+        val keep = keepWithAncestors(current, changed.map { it.id })
+        val out = changedLines(current, keep)
+        // l10n:keep agent screen format
+        out.append("（变化摘要：其余 ${current.elements.size - changed.size} 项与 $previousId 相同，编号不变）")
+        return out.toString().takeIf { it.length < current.text.length }
+    }
+
+    private fun keepWithAncestors(current: FormattedScreen, ids: List<Int>): Set<Int> {
         val keep = mutableSetOf<Int>()
         fun include(id: Int?) {
             if (id == null || !keep.add(id)) return
@@ -77,11 +85,8 @@ internal object ScreenDigest {
             include(element.listId)
             include(element.parentId)
         }
-        changed.forEach { include(it.id) }
-        val out = changedLines(current, keep)
-        // l10n:keep agent screen format
-        out.append("（只列变化：其余 ${current.elements.size - changed.size} 项与 $previousId 相同，编号不变）")
-        return out.toString().takeIf { it.length < current.text.length }
+        ids.forEach { include(it) }
+        return keep
     }
 
     private fun changedLines(current: FormattedScreen, keep: Set<Int>): StringBuilder {

@@ -1090,7 +1090,7 @@ void main() {
   test('native digests require a single same-plane passive read and never become completion evidence', () async {
     final delta = "屏幕 s2 · 商店 · 竖屏 · 键盘收起 · 共 3 项\n顶部\n  [1] 按钮 Updated\n（只列变化：其余 2 项与 s1 相同，编号不变）";
     final same = "屏幕 b2 · 商店 · 竖屏 · 键盘收起 · 共 3 项\n（与 b1 相同，编号不变）";
-    for (final d in [delta, same]) {
+    for (final d in [delta, delta.replaceFirst('只列变化', '变化摘要'), same]) {
       final bg = d.startsWith('屏幕 b');
       final calls = <String>[];
       final adapter = PhoneOperatorLegacy(
@@ -1176,22 +1176,24 @@ void main() {
 
   test('failed passive read returns its input snapshot and the actual digest as handoff data only', () async {
     final delta = "屏幕 s2 · 商店 · 竖屏 · 键盘收起 · 共 3 项\n  [1] 按钮 Changed\n（只列变化：其余 2 项与 s1 相同，编号不变）";
-    final names = <String>[];
-    final adapter = PhoneOperatorLegacy(
-      supportsRun: true,
-      call: (name, _) async {
-        names.add(name);
-        if (name == 'run') return result('key', delta);
-        throw StateError('read unavailable');
-      },
-    );
-    final initial = PhoneOperatorScreen(start);
-    final r = await adapter.execute(step({'do': 'key', 'key': 'back'}), initial, PhoneOperatorCancellation());
-    expect(r.outcome, PhoneOperatorOutcome.unknown);
-    expect(identical(r.screen, initial), true);
-    expect(r.detail, contains(delta));
-    expect(r.screen.verifyEvidence(['[1] 按钮 Changed']), isNull);
-    expect(names, ['run', 'screen']);
+    for (final d in [delta, delta.replaceFirst('只列变化', '变化摘要')]) {
+      final names = <String>[];
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (name, _) async {
+          names.add(name);
+          if (name == 'run') return result('key', d);
+          throw StateError('read unavailable');
+        },
+      );
+      final initial = PhoneOperatorScreen(start);
+      final r = await adapter.execute(step({'do': 'key', 'key': 'back'}), initial, PhoneOperatorCancellation());
+      expect(r.outcome, PhoneOperatorOutcome.unknown);
+      expect(identical(r.screen, initial), true);
+      expect(r.detail, contains(d));
+      expect(r.screen.verifyEvidence(['[1] 按钮 Changed']), isNull);
+      expect(names, ['run', 'screen']);
+    }
   });
   test('a typed interjection, refusal or cancellation prevents any extra digest read', () async {
     final delta = "屏幕 s2 · 商店 · 竖屏 · 键盘收起 · 共 3 项\n（与 s1 相同，编号不变）";
