@@ -33,6 +33,9 @@ class CompanionScreenObserver {
   late final void Function() _cancelCallback;
   StreamSubscription<dynamic>? _subscription;
   Timer? _timer;
+
+  /// Publishes the state again when a 先别吵 runs out, for what shows "quiet until".
+  Timer? _muteEnd;
   bool _active = false;
   bool _disposed = false;
   bool _sampling = false;
@@ -101,6 +104,7 @@ class CompanionScreenObserver {
     if (_disposed) return;
     stop();
     _disposed = true;
+    _muteEnd?.cancel();
     unawaited(_subscription?.cancel());
     _subscription = null;
     if (agent.onScreenUserText == _userCallback) agent.onScreenUserText = null;
@@ -154,6 +158,13 @@ class CompanionScreenObserver {
     }
   }
 
+  /// Ends a 先别吵 early; on the recording route the system asks again.
+  Future<void> unmute() async {
+    if (!_disposed) {
+      _acceptState(await _channel.invokeMethod<Object?>('companionScreenState', const {'op': 'unmute'}));
+    }
+  }
+
   Future<void> requestUsageAccess() async {
     if (!_disposed) {
       _acceptState(await _channel.invokeMethod<Object?>('companionScreenState', const {'op': 'request_usage_access'}));
@@ -180,6 +191,13 @@ class CompanionScreenObserver {
         : 'unchecked';
     _pace.frequency = next['frequency'] as String? ?? 'normal';
     state.value = Map<String, Object?>.unmodifiable(next);
+    _muteEnd?.cancel();
+    final quietMs = (next['muted_until_ms'] as num? ?? 0) - DateTime.now().millisecondsSinceEpoch;
+    if (quietMs > 0) {
+      _muteEnd = Timer(Duration(milliseconds: quietMs.ceil()), () {
+        if (!_disposed) state.value = Map<String, Object?>.unmodifiable({...state.value});
+      });
+    }
   }
 
   void _routeChanged() {

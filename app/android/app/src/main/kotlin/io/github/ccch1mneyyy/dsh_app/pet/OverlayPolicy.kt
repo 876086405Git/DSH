@@ -95,8 +95,8 @@ data class PetHost(val ref: String, val label: String, val current: Boolean)
 enum class PetMenuItem {
     ASK, NEW_CHAT, SCREENSHOT, STOP, SWITCH_HOST, SNOOZE, SETTINGS,
 
-    /** Hers in 「一直在」: her room, stop looking at the screen, tuck to the edge, away for an hour. */
-    ROOM, UNWATCH, TUCK, HIDE_HOUR;
+    /** Hers in 「一直在」: her room, stop or start looking at the screen, tuck to the edge, away for an hour. */
+    ROOM, UNWATCH, WATCH, TUCK, HIDE_HOUR;
 
     companion object {
         /**
@@ -107,7 +107,7 @@ enum class PetMenuItem {
         fun companion(push: PetPush?, watching: Boolean, tuck: Boolean): List<PetMenuItem> = buildList {
             add(ASK)
             add(ROOM)
-            if (watching) add(UNWATCH)
+            add(if (watching) UNWATCH else WATCH)
             if (push?.canStop == true) add(STOP)
             if (tuck) add(TUCK)
             add(HIDE_HOUR)
@@ -418,6 +418,9 @@ class OverlayMachine {
         lastCallAt = now
         if (!appForeground) lastActiveAt = now
     }
+
+    /** Her line just left: the dim wait starts now, so she isn't dimmed the moment it ends. */
+    fun lineEnded(now: Long) { lastCallAt = now }
 
     fun snoozed(now: Long) = now < snoozedUntil
 

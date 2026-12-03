@@ -1109,11 +1109,34 @@
   "companionReceiptPriorResult": "The workbook from the earlier agreement was found; the new agreement has not been completed.",
   "companionLegacyConversation": "Earlier conversation (character not recorded)",
   "companionScreen": "Watch the screen with me",
-  "companionScreenHint": "Watches the screen with you and chimes in when something’s fun—screenshots and text are never saved.",
+  "companionScreenHint": "She watches along and chimes in when something catches her eye. Screenshots and screen text aren’t saved.",
+  "companionScreenSwitch": "Let her watch with you",
   "companionScreenNeedsAccess": "Turn on phone control's accessibility service first, or let her record the screen",
   "companionScreenAllowProjection": "Allow screen recording",
-  "companionScreenVision": "Allow screen images",
-  "companionScreenVisionHint": "Needs on-device OCR on to screen images for privacy first. Max 512 px, never saved.",
+  "companionScreenOpenAccessibility": "Turn on accessibility (recommended)",
+  "companionScreenOpenAccessibilityHint": "Reads the screen better and can see pictures",
+  "companionScreenMuted": "Quiet until {time}",
+  "@companionScreenMuted": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "companionScreenUnmute": "Resume now",
+  "companionScreenStatusOff": "Off",
+  "companionScreenStatusWatching": "Watching · {frequency}",
+  "@companionScreenStatusWatching": {
+    "placeholders": {
+      "frequency": {
+        "type": "String"
+      }
+    }
+  },
+  "companionScreenStatusBlind": "Can’t see the screen — tap to allow",
+  "companionScreenStatusAway": "Turn on “Stay with me” first",
+  "companionScreenVision": "Look at pictures too",
+  "companionScreenVisionHint": "Sends the picture, not just the text, to a model that can see images. Checked for private content on the phone first; never saved.",
   "companionScreenVisionTextOnly": "Text-only with this capture mode; images need accessibility capture plus on-device OCR.",
   "companionScreenVisionModel": "Model for screen images",
   "companionScreenMemory": "Remember what you watch together",
@@ -1134,7 +1157,7 @@
   "@companionScreenLive": {
     "description": "Highest screen-watching frequency: she keeps watching and may speak several times a minute."
   },
-  "companionScreenLiveHint": "Keeps watching and can speak up several times a minute",
+  "companionScreenLiveHint": "Keeps watching and can speak several times a minute; costs the most",
   "@companionScreenLiveHint": {
     "description": "Subtitle of the Live frequency option."
   },
@@ -1146,9 +1169,26 @@
   "@companionScreenPerHourNone": {
     "description": "Default choice: no hourly limit on what she says while watching the screen."
   },
+  "companionScreenPerHourCount": "{count}",
+  "@companionScreenPerHourCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "companionScreenUsageAccess": "Let her know which app you're using",
+  "companionScreenUsageAccessHint": "Screen recording needs this to tell which app you’re in",
   "companionScreenCost": "About ¥{amount} today",
   "@companionScreenCost": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "companionScreenCostAtLeast": "At least ¥{amount} today",
+  "@companionScreenCostAtLeast": {
     "placeholders": {
       "amount": {
         "type": "String"
@@ -1287,5 +1327,9 @@
         "type": "String"
       }
     }
-  }
+  },
+  "companionFloatSetup": "Open her room to finish setting her up.",
+  "companionFloatNotReady": "She isn’t ready yet—open her room.",
+  "companionFloatCheckTurn": "That didn’t go through—open her room to see this turn.",
+  "companionFloatFailed": "This turn didn’t finish. Open her room to see where it stopped."
 }

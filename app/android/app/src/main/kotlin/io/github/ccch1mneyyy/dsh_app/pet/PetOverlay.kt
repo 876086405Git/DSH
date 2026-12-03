@@ -107,6 +107,7 @@ internal object PetOverlay {
     private const val POLL_MS = 2_000L
     private const val OPEN_CHECK_MS = 1_500L
     private const val MENU_MS = 8_000L
+    private const val BUBBLE_FADE_MS = 150L
     private const val TARGET_DP = 56f
     private const val TARGET_GAP_DP = 28f
     private const val CHANNEL_OPEN = "dsh-pet-open"
@@ -359,14 +360,16 @@ internal object PetOverlay {
         val words = PetPush.clean(text, 600) ?: return false
         // Put away during this reply: its later words stay tucked with her; a new reply brings her out.
         if (tucking.keeps(key)) return false
-        val readMs = companionReadMs(words)
+        // Words arriving while her last line fades out keep it up.
+        if (companionFading) bubbleView?.let { it.animate().cancel(); it.alpha = 1f }
+        val readMs = companionReadMs(words, screen = id?.startsWith("screen:") == true)
         companionBubble = PetBubble(key, "companion", words, companionName, null, null, now() + readMs)
         evaluate()
         // A new bubble's window is added now but attached only on the next frame: the window
         // owner's live ticket is the acknowledgement, as for a reply's later words.
         val shown = bubbleId == key && bubbleView?.let { alive(windowTickets[it]) } == true
         if (shown) react(id, emotion, words.length, speaking)
-        main.removeCallbacks(companionExpiry)
+        stopCompanionExpiry()
         main.postDelayed(companionExpiry, readMs)
         return shown
     }
@@ -379,13 +382,40 @@ internal object PetOverlay {
         }
     }
 
-    /** Long enough to read her line: 15 s for a quip, about five characters a second more for longer ones, 40 s at most. */
-    private fun companionReadMs(words: String) =
-        (5_000L + 200L * words.codePointCount(0, words.length)).coerceIn(15_000L, 40_000L)
+    /**
+     * Long enough to read her line: about five characters a second over a 5 s glance, 40 s at most;
+     * at least 15 s for a reply, 8 s for a word about the screen, which the next one soon follows.
+     */
+    private fun companionReadMs(words: String, screen: Boolean) =
+        (5_000L + 200L * words.codePointCount(0, words.length)).coerceIn(if (screen) 8_000L else 15_000L, 40_000L)
+
+    /** Her line fades out, then goes; she stays lit a while after, not dimmed the moment it ends. */
+    private var companionFading = false
 
     private val companionExpiry = Runnable {
+        val view = bubbleView
+        val bubble = companionBubble
+        if (view != null && bubble != null && bubbleId == bubble.id && animationsOn()) {
+            companionFading = true
+            // Still hers while it fades: an evaluation meanwhile neither drops nor dims it.
+            companionBubble = bubble.copy(untilMs = now() + BUBBLE_FADE_MS + 1_000L)
+            view.animate().cancel()
+            view.animate().alpha(0f).setDuration(BUBBLE_FADE_MS).setInterpolator(easing).start()
+            main.postDelayed(companionGone, BUBBLE_FADE_MS)
+        } else companionGone.run()
+    }
+
+    private val companionGone = Runnable {
+        companionFading = false
         companionBubble = null
+        machine.lineEnded(now())
         evaluate()
+    }
+
+    private fun stopCompanionExpiry() {
+        main.removeCallbacks(companionExpiry)
+        main.removeCallbacks(companionGone)
+        companionFading = false
     }
 
     fun companionSpeech(id: String?, chars: Int, speaking: Boolean) {
@@ -756,7 +786,7 @@ internal object PetOverlay {
         tucking.putAway(companionBubble?.id)
         companionBubble = null
         companionDisplayedId = null
-        main.removeCallbacks(companionExpiry)
+        stopCompanionExpiry()
         companionView?.speech(0, false)
     }
 
@@ -1791,6 +1821,7 @@ internal object PetOverlay {
         PetMenuItem.SETTINGS -> R.string.pet_settings
         PetMenuItem.ROOM -> R.string.pet_companion_room
         PetMenuItem.UNWATCH -> R.string.pet_companion_unwatch
+        PetMenuItem.WATCH -> R.string.pet_companion_watch
         PetMenuItem.TUCK -> R.string.pet_companion_tuck
         PetMenuItem.HIDE_HOUR -> R.string.pet_companion_hide
     })
@@ -1805,6 +1836,7 @@ internal object PetOverlay {
         PetMenuItem.SETTINGS -> R.string.pet_wheel_settings
         PetMenuItem.ROOM -> R.string.pet_wheel_room
         PetMenuItem.UNWATCH -> R.string.pet_wheel_unwatch
+        PetMenuItem.WATCH -> R.string.pet_wheel_watch
         PetMenuItem.TUCK -> R.string.pet_wheel_tuck
         PetMenuItem.HIDE_HOUR -> R.string.pet_wheel_hide
     })
@@ -1838,9 +1870,13 @@ internal object PetOverlay {
             }
             PetMenuItem.UNWATCH -> {
                 dismissMenu(animated = true)
-                // The same switch as the notification's 「暂停看屏」; her room's settings turn it back on.
+                // The same switch as the notification's 「暂停看屏」; 再陪我看 here turns it back on.
                 CompanionScreenBridge.pause(app)
                 Toast.makeText(app, AppStrings.get(app, R.string.pet_companion_unwatched), Toast.LENGTH_SHORT).show()
+            }
+            PetMenuItem.WATCH -> {
+                dismissMenu(animated = true)
+                CompanionScreenBridge.watch(app)
             }
             PetMenuItem.TUCK -> {
                 dismissMenu(animated = true)
@@ -2006,7 +2042,7 @@ internal object PetOverlay {
         if (companion) {
             // Her line is in her chat now (and what she says next goes there): no bubble beside it.
             companionBubble = null
-            main.removeCallbacks(companionExpiry)
+            stopCompanionExpiry()
         }
         val view = AskBarView(ctx, askListener(ticket), companion = companion, motion = animationsOn())
         view.input.setText(askDraft)

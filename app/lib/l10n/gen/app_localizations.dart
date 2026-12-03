@@ -13773,8 +13773,14 @@ abstract class L10n {
   /// No description provided for @companionScreenHint.
   ///
   /// In zh, this message translates to:
-  /// **'陪你一起看屏幕，瞅见有意思的就搭句话；截图和文字都不会存。'**
+  /// **'她跟着你看屏幕，看到有意思的就搭句话。截图和屏幕原文不保存。'**
   String get companionScreenHint;
+
+  /// No description provided for @companionScreenSwitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'让她陪你看'**
+  String get companionScreenSwitch;
 
   /// No description provided for @companionScreenNeedsAccess.
   ///
@@ -13788,16 +13794,64 @@ abstract class L10n {
   /// **'允许录屏'**
   String get companionScreenAllowProjection;
 
+  /// No description provided for @companionScreenOpenAccessibility.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开无障碍（推荐）'**
+  String get companionScreenOpenAccessibility;
+
+  /// No description provided for @companionScreenOpenAccessibilityHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'读得更准，也能看画面'**
+  String get companionScreenOpenAccessibilityHint;
+
+  /// No description provided for @companionScreenMuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'她先安静到 {time}'**
+  String companionScreenMuted(String time);
+
+  /// No description provided for @companionScreenUnmute.
+  ///
+  /// In zh, this message translates to:
+  /// **'现在恢复'**
+  String get companionScreenUnmute;
+
+  /// No description provided for @companionScreenStatusOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关着'**
+  String get companionScreenStatusOff;
+
+  /// No description provided for @companionScreenStatusWatching.
+  ///
+  /// In zh, this message translates to:
+  /// **'在看 · {frequency}'**
+  String companionScreenStatusWatching(String frequency);
+
+  /// No description provided for @companionScreenStatusBlind.
+  ///
+  /// In zh, this message translates to:
+  /// **'看不到屏幕，点开授权'**
+  String get companionScreenStatusBlind;
+
+  /// No description provided for @companionScreenStatusAway.
+  ///
+  /// In zh, this message translates to:
+  /// **'要先打开「她一直在」'**
+  String get companionScreenStatusAway;
+
   /// No description provided for @companionScreenVision.
   ///
   /// In zh, this message translates to:
-  /// **'允许发送屏幕图片'**
+  /// **'也看画面'**
   String get companionScreenVision;
 
   /// No description provided for @companionScreenVisionHint.
   ///
   /// In zh, this message translates to:
-  /// **'发图前先用本机 OCR 做隐私检查，所以得开着它。图片最长边 512 px，不保存。'**
+  /// **'不只读文字，也把画面发给能看图的模型。发出前先在本机做隐私检查，图片不保存。'**
   String get companionScreenVisionHint;
 
   /// No description provided for @companionScreenVisionTextOnly.
@@ -13905,13 +13959,13 @@ abstract class L10n {
   /// No description provided for @companionScreenLiveHint.
   ///
   /// In zh, this message translates to:
-  /// **'一直跟着看，一分钟里能说上好几句'**
+  /// **'一直跟着看，一分钟能说好几句，花费也最多'**
   String get companionScreenLiveHint;
 
   /// No description provided for @companionScreenPerHour.
   ///
   /// In zh, this message translates to:
-  /// **'每小时最多搭话'**
+  /// **'每小时最多说几句'**
   String get companionScreenPerHour;
 
   /// No description provided for @companionScreenPerHourNone.
@@ -13920,17 +13974,35 @@ abstract class L10n {
   /// **'不限'**
   String get companionScreenPerHourNone;
 
+  /// No description provided for @companionScreenPerHourCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 句'**
+  String companionScreenPerHourCount(int count);
+
   /// No description provided for @companionScreenUsageAccess.
   ///
   /// In zh, this message translates to:
   /// **'让她知道你在用哪个 App'**
   String get companionScreenUsageAccess;
 
+  /// No description provided for @companionScreenUsageAccessHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'录屏方式要靠它知道你在用哪个 App'**
+  String get companionScreenUsageAccessHint;
+
   /// No description provided for @companionScreenCost.
   ///
   /// In zh, this message translates to:
   /// **'今天大概花了 ¥{amount}'**
   String companionScreenCost(String amount);
+
+  /// No description provided for @companionScreenCostAtLeast.
+  ///
+  /// In zh, this message translates to:
+  /// **'今天至少花了 ¥{amount}'**
+  String companionScreenCostAtLeast(String amount);
 
   /// No description provided for @companionNotices.
   ///
@@ -14225,6 +14297,30 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'把「{name}」从这台手机上移除？她的文件会删掉，记忆和提醒还在。'**
   String companionRosterRemoveConfirm(String name);
+
+  /// No description provided for @companionFloatSetup.
+  ///
+  /// In zh, this message translates to:
+  /// **'去小屋把她安顿好'**
+  String get companionFloatSetup;
+
+  /// No description provided for @companionFloatNotReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'她还没准备好，去小屋看看'**
+  String get companionFloatNotReady;
+
+  /// No description provided for @companionFloatCheckTurn.
+  ///
+  /// In zh, this message translates to:
+  /// **'没接上，去小屋看看这一轮'**
+  String get companionFloatCheckTurn;
+
+  /// No description provided for @companionFloatFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'这一轮没说完，去小屋看看到哪了'**
+  String get companionFloatFailed;
 
   /// No description provided for @automaticDiagnosticsRecover.
   ///

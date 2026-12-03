@@ -7842,7 +7842,10 @@ class L10nEn extends L10n {
 
   @override
   String get companionScreenHint =>
-      'Watches the screen with you and chimes in when something’s fun—screenshots and text are never saved.';
+      'She watches along and chimes in when something catches her eye. Screenshots and screen text aren’t saved.';
+
+  @override
+  String get companionScreenSwitch => 'Let her watch with you';
 
   @override
   String get companionScreenNeedsAccess =>
@@ -7852,11 +7855,39 @@ class L10nEn extends L10n {
   String get companionScreenAllowProjection => 'Allow screen recording';
 
   @override
-  String get companionScreenVision => 'Allow screen images';
+  String get companionScreenOpenAccessibility => 'Turn on accessibility (recommended)';
+
+  @override
+  String get companionScreenOpenAccessibilityHint => 'Reads the screen better and can see pictures';
+
+  @override
+  String companionScreenMuted(String time) {
+    return 'Quiet until $time';
+  }
+
+  @override
+  String get companionScreenUnmute => 'Resume now';
+
+  @override
+  String get companionScreenStatusOff => 'Off';
+
+  @override
+  String companionScreenStatusWatching(String frequency) {
+    return 'Watching · $frequency';
+  }
+
+  @override
+  String get companionScreenStatusBlind => 'Can’t see the screen — tap to allow';
+
+  @override
+  String get companionScreenStatusAway => 'Turn on “Stay with me” first';
+
+  @override
+  String get companionScreenVision => 'Look at pictures too';
 
   @override
   String get companionScreenVisionHint =>
-      'Needs on-device OCR on to screen images for privacy first. Max 512 px, never saved.';
+      'Sends the picture, not just the text, to a model that can see images. Checked for private content on the phone first; never saved.';
 
   @override
   String get companionScreenVisionTextOnly =>
@@ -7914,7 +7945,7 @@ class L10nEn extends L10n {
   String get companionScreenLive => 'Live';
 
   @override
-  String get companionScreenLiveHint => 'Keeps watching and can speak up several times a minute';
+  String get companionScreenLiveHint => 'Keeps watching and can speak several times a minute; costs the most';
 
   @override
   String get companionScreenPerHour => 'Most lines an hour';
@@ -7923,11 +7954,24 @@ class L10nEn extends L10n {
   String get companionScreenPerHourNone => 'No limit';
 
   @override
+  String companionScreenPerHourCount(int count) {
+    return '$count';
+  }
+
+  @override
   String get companionScreenUsageAccess => 'Let her know which app you\'re using';
+
+  @override
+  String get companionScreenUsageAccessHint => 'Screen recording needs this to tell which app you’re in';
 
   @override
   String companionScreenCost(String amount) {
     return 'About ¥$amount today';
+  }
+
+  @override
+  String companionScreenCostAtLeast(String amount) {
+    return 'At least ¥$amount today';
   }
 
   @override
@@ -8102,6 +8146,18 @@ class L10nEn extends L10n {
   String companionRosterRemoveConfirm(String name) {
     return 'Remove “$name” from this phone? Her files are deleted; memories and reminders stay.';
   }
+
+  @override
+  String get companionFloatSetup => 'Open her room to finish setting her up.';
+
+  @override
+  String get companionFloatNotReady => 'She isn’t ready yet—open her room.';
+
+  @override
+  String get companionFloatCheckTurn => 'That didn’t go through—open her room to see this turn.';
+
+  @override
+  String get companionFloatFailed => 'This turn didn’t finish. Open her room to see where it stopped.';
 
   @override
   String get automaticDiagnosticsRecover => 'Recover local records';

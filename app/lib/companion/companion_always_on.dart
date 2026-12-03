@@ -203,21 +203,18 @@ class CompanionAlwaysOnOwner {
                 case final text when text.isNotEmpty)
               {'id': row['id'], 'role': row['role'], 'text': text},
         ],
-        if (!active) 'problem': 'Open the companion room to finish setup.',
+        if (!active) 'problem': appL10n.companionFloatSetup,
       };
     }
     if (call.method == 'companionAsk') {
       final args = call.arguments;
       final text = args is Map ? args['text'] : null;
-      if (text is! String || !active) return {'sent': false, 'problem': 'Companion is not ready.'};
+      if (text is! String || !active) return {'sent': false, 'problem': appL10n.companionFloatNotReady};
       // The real source commit, not the eventual model answer, accepts this
       // composer. A failed model retains its original retry/receipt path.
       final generation = _generation;
       final accepted = await submit(text, fromFloat: true);
-      return {
-        'sent': accepted,
-        if (!accepted || generation != _generation) 'problem': 'Open the companion room to inspect this turn.',
-      };
+      return {'sent': accepted, if (!accepted || generation != _generation) 'problem': appL10n.companionFloatCheckTurn};
     }
     return null;
   }
@@ -396,7 +393,7 @@ class CompanionAlwaysOnOwner {
 
   void _failure() => _post(
     id: 'failure:${_status.epoch}:${DateTime.now().microsecondsSinceEpoch}',
-    text: 'This turn did not finish. Open the companion room to inspect its progress.',
+    text: appL10n.companionFloatFailed,
   );
 
   void _retireLease() {

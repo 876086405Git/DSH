@@ -34,6 +34,7 @@ import '../../companion/companion_moves.dart';
 import '../../companion/companion_light.dart';
 import '../../companion/companion_pack.dart';
 import '../../companion/companion_reply.dart';
+import '../../companion/companion_screen_observer.dart' show CompanionScreenObserver;
 import '../../companion/companion_signal_consent.dart';
 import '../../companion/companion_signals.dart';
 import '../../companion/companion_state.dart';
@@ -55,7 +56,7 @@ import '../../state/chat_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/models_state.dart';
-import '../../state/phone_state.dart' show phoneChannelProvider;
+import '../../state/phone_state.dart' show phoneChannelProvider, phoneProvider;
 import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
 import '../../state/voice_model_state.dart';
@@ -3393,7 +3394,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _openScreen() {
     final screen = ref.read(companionAlwaysOnOwnerProvider).screen;
     unawaited(screen.refresh());
-    final memory = _openMemory();
+    // Read only while watching is on; a failure then shows as no memory switch.
+    final memory = _openMemory()..ignore();
     unawaited(
       showAppSheet<void>(
         context,
@@ -3402,13 +3404,16 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           builder: (sheet, state, _) {
             final l10n = sheet.l10n;
             final enabled = state['enabled'] == true;
-            final canSee = state['accessibility'] == true || state['projection_active'] == true;
+            final accessibility = state['accessibility'] == true;
+            final canSee = accessibility || state['projection_active'] == true;
+            final mutedUntil = _screenMutedUntil(state);
             final visionEnabled = state['vision_enabled'] == true;
             final visionSelection = ModelSelection.fromJson(state['vision_selection']);
             final frequency = state['frequency'] as String? ?? 'normal';
             final perHour = state['serious_per_hour'] as int? ?? 0;
-            final cost = (state['today_estimated_cny'] as num?)?.toDouble() ?? 0;
+            final cost = ((state['today_estimated_cny'] as num?)?.toDouble() ?? 0).toStringAsFixed(2);
             final caption = Theme.of(sheet).textTheme.bodySmall;
+            const margin = EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12);
             // A channel failure leaves the mirrored state as it was.
             void send(Future<void> change) => unawaited(change.catchError((Object _) {}));
             return SafeArea(
@@ -3420,49 +3425,122 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                   children: [
                     SheetTitleBar(l10n.companionScreen),
                     SheetGroup(
-                      margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                      margin: margin,
                       children: [
                         SettingsSwitchTile(
                           tinted: false,
-                          title: l10n.companionScreen,
-                          subtitle: enabled && !canSee ? l10n.companionScreenNeedsAccess : l10n.companionScreenHint,
+                          title: l10n.companionScreenSwitch,
+                          subtitle: l10n.companionScreenHint,
                           value: enabled,
-                          onChanged: (on) => send(screen.configure(enabled: on)),
+                          onChanged: (on) {
+                            // She watches only while she's around: turning this on brings her.
+                            final residency = ref.read(companionResidencyProvider);
+                            if (on && residency.available && !residency.enabled) {
+                              unawaited(ref.read(companionResidencyProvider.notifier).setEnabled(true));
+                            }
+                            send(screen.configure(enabled: on));
+                          },
                         ),
-                        if (enabled && !canSee)
+                        if (enabled && mutedUntil != null)
+                          SettingsTile(
+                            tinted: false,
+                            title: l10n.companionScreenMuted(_clockText(mutedUntil)),
+                            chevron: false,
+                            trailing: TextButton(
+                              onPressed: () => send(screen.unmute()),
+                              child: Text(l10n.companionScreenUnmute),
+                            ),
+                          ),
+                        if (enabled && !canSee) ...[
+                          SettingsTile(
+                            tinted: false,
+                            title: l10n.companionScreenOpenAccessibility,
+                            subtitle: l10n.companionScreenOpenAccessibilityHint,
+                            onTap: () => unawaited(ref.read(phoneProvider.notifier).openAccessibilitySettings()),
+                          ),
                           SettingsTile(
                             tinted: false,
                             title: l10n.companionScreenAllowProjection,
                             onTap: () => send(screen.requestProjection()),
                           ),
-                        if (state['usage_access'] == false)
+                        ],
+                        // Only the recording route tells apps apart through usage access.
+                        if (enabled && !accessibility && state['usage_access'] == false)
                           SettingsTile(
                             tinted: false,
                             title: l10n.companionScreenUsageAccess,
+                            subtitle: l10n.companionScreenUsageAccessHint,
                             onTap: () => send(screen.requestUsageAccess()),
                           ),
-                        SettingsSwitchTile(
-                          tinted: false,
-                          title: l10n.companionScreenVision,
-                          subtitle: !visionEnabled
-                              ? l10n.companionScreenVisionHint
-                              : state['image_capture_supported'] != true
-                              ? l10n.companionScreenVisionTextOnly
-                              : switch (state['vision_status']) {
-                                  'available' => l10n.companionScreenVisionAvailable,
-                                  'checking' || 'unchecked' => l10n.companionScreenVisionChecking,
-                                  _ => l10n.companionScreenVisionUnavailable,
-                                },
-                          value: visionEnabled,
-                          onChanged: (on) => send(screen.configure(visionEnabled: on)),
-                        ),
+                      ],
+                    ),
+                    if (enabled)
+                      SheetGroup(
+                        margin: margin,
+                        children: [
+                          SettingsSegmentTile<String>(
+                            tinted: false,
+                            title: l10n.companionScreenFrequency,
+                            subtitle: switch (frequency) {
+                              'quiet' => l10n.companionScreenQuietHint,
+                              'chatty' => l10n.companionScreenChattyHint,
+                              'live' => l10n.companionScreenLiveHint,
+                              _ => l10n.companionScreenNormalHint,
+                            },
+                            segments: [
+                              PillSegment('quiet', l10n.companionScreenQuiet),
+                              PillSegment('normal', l10n.companionScreenNormal),
+                              PillSegment('chatty', l10n.companionScreenChatty),
+                              PillSegment('live', l10n.companionScreenLive),
+                            ],
+                            selected: frequency,
+                            onChanged: (value) => send(screen.configure(frequency: value)),
+                          ),
+                          SettingsSegmentTile<int>(
+                            tinted: false,
+                            title: l10n.companionScreenPerHour,
+                            segments: [
+                              // 0 is no limit, the default.
+                              for (final value in const [0, 10, 30, 60])
+                                PillSegment(
+                                  value,
+                                  value == 0
+                                      ? l10n.companionScreenPerHourNone
+                                      : l10n.companionScreenPerHourCount(value),
+                                ),
+                            ],
+                            selected: perHour,
+                            onChanged: (value) => send(screen.configure(seriousPerHour: value)),
+                          ),
+                        ],
+                      ),
+                    SheetGroup(
+                      margin: margin,
+                      children: [
+                        // Pictures come only through accessibility screenshots, which need Android 14+.
+                        if (enabled && state['image_capture_os'] == true)
+                          SettingsSwitchTile(
+                            tinted: false,
+                            title: l10n.companionScreenVision,
+                            subtitle: !visionEnabled
+                                ? l10n.companionScreenVisionHint
+                                : state['image_capture_supported'] != true
+                                ? l10n.companionScreenVisionTextOnly
+                                : switch (state['vision_status']) {
+                                    'available' => l10n.companionScreenVisionAvailable,
+                                    'checking' || 'unchecked' => l10n.companionScreenVisionChecking,
+                                    _ => l10n.companionScreenVisionUnavailable,
+                                  },
+                            value: visionEnabled,
+                            onChanged: (on) => send(screen.configure(visionEnabled: on)),
+                          ),
                         // Also what she looks at album photos with, screen pictures on or off.
                         SettingsTile(
                           tinted: false,
                           title: l10n.companionScreenVisionModel,
                           subtitle: visionSelection == null
                               ? l10n.companionScreenVisionChoose
-                              : '${visionSelection.provider} / ${visionSelection.model}',
+                              : modelShortName(visionSelection, null),
                           onTap: () {
                             final scope = ref.read(modelSelectionScopeProvider);
                             final host = companionHostKey(ref.read(activeHostProvider));
@@ -3481,60 +3559,25 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                           },
                         ),
                         // What they watched together becomes her shared memories and diary; off keeps only her lines.
-                        FutureBuilder<CompanionMemoryOwner>(
-                          future: memory,
-                          builder: (sheet, snapshot) => switch (snapshot.data) {
-                            final owner? => _ScreenMemorySwitch(owner),
-                            _ => const SizedBox.shrink(),
-                          },
-                        ),
-                      ],
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset + 8, 0, SheetTitleBar.inset + 8, 8),
-                      child: Text(l10n.companionScreenFrequency, style: caption),
-                    ),
-                    SheetGroup(
-                      margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
-                      children: [
-                        for (final (value, title, hint) in [
-                          ('quiet', l10n.companionScreenQuiet, l10n.companionScreenQuietHint),
-                          ('normal', l10n.companionScreenNormal, l10n.companionScreenNormalHint),
-                          ('chatty', l10n.companionScreenChatty, l10n.companionScreenChattyHint),
-                          ('live', l10n.companionScreenLive, l10n.companionScreenLiveHint),
-                        ])
-                          SettingsTile(
-                            tinted: false,
-                            title: title,
-                            subtitle: hint,
-                            chevron: false,
-                            trailing: value == frequency ? const Icon(AppIcons.selected, size: 20) : null,
-                            onTap: value == frequency ? null : () => send(screen.configure(frequency: value)),
+                        if (enabled)
+                          FutureBuilder<CompanionMemoryOwner>(
+                            future: memory,
+                            builder: (sheet, snapshot) => switch (snapshot.data) {
+                              final owner? => _ScreenMemorySwitch(owner),
+                              _ => const SizedBox.shrink(),
+                            },
                           ),
                       ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset + 8, 0, SheetTitleBar.inset + 8, 8),
-                      child: Text(l10n.companionScreenPerHour, style: caption),
-                    ),
-                    SheetGroup(
-                      margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
-                      children: [
-                        // 0 is no limit, the default.
-                        for (final value in const [0, 10, 30, 60])
-                          SettingsTile(
-                            tinted: false,
-                            title: value == 0 ? l10n.companionScreenPerHourNone : '$value',
-                            chevron: false,
-                            trailing: value == perHour ? const Icon(AppIcons.selected, size: 20) : null,
-                            onTap: value == perHour ? null : () => send(screen.configure(seriousPerHour: value)),
-                          ),
-                      ],
-                    ),
-                    if (cost > 0)
+                    if (enabled)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset + 8, 0, SheetTitleBar.inset + 8, 16),
-                        child: Text(l10n.companionScreenCost(cost.toStringAsFixed(2)), style: caption),
+                        child: Text(
+                          state['today_cost_partial'] == true
+                              ? l10n.companionScreenCostAtLeast(cost)
+                              : l10n.companionScreenCost(cost),
+                          style: caption,
+                        ),
                       ),
                   ],
                 ),
@@ -3711,14 +3754,14 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               );
             },
           ),
+          // Shown with her away too: turning it on brings her.
           Consumer(
             builder: (context, ref, _) {
               final status = ref.watch(companionResidencyProvider);
-              if (!status.available || !status.enabled || !status.running) return const SizedBox.shrink();
-              return SettingsTile(
-                icon: AppIcons.preview,
-                tinted: false,
-                title: l10n.companionScreen,
+              if (!status.available) return const SizedBox.shrink();
+              return _ScreenRow(
+                screen: ref.read(companionAlwaysOnOwnerProvider).screen,
+                around: status.enabled && status.running,
                 onTap: () => run(_openScreen),
               );
             },
@@ -4965,6 +5008,71 @@ class _RenderMeasured extends RenderProxyBox {
 /// 看屏时的事也记住. A choice that could not be saved is said here, in the
 /// sheet (a page snackbar would sit under it), and only the latest change
 /// decides what it says. The choice itself already holds for this run.
+/// When a 先别吵 still running ends, from the native mirror.
+DateTime? _screenMutedUntil(Map<String, Object?> state) {
+  final until = (state['muted_until_ms'] as num? ?? 0).toInt();
+  return until > DateTime.now().millisecondsSinceEpoch ? DateTime.fromMillisecondsSinceEpoch(until) : null;
+}
+
+String _clockText(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+
+/// The room's 陪你看屏幕 row: whether she's watching right now, and if not, why.
+class _ScreenRow extends StatefulWidget {
+  const _ScreenRow({required this.screen, required this.around, required this.onTap});
+
+  final CompanionScreenObserver screen;
+
+  /// 她一直在 is on and running; she watches only then.
+  final bool around;
+  final VoidCallback onTap;
+
+  @override
+  State<_ScreenRow> createState() => _ScreenRowState();
+}
+
+class _ScreenRowState extends State<_ScreenRow> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.screen.refresh());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return ValueListenableBuilder<Map<String, Object?>>(
+      valueListenable: widget.screen.state,
+      builder: (context, state, _) {
+        final mutedUntil = _screenMutedUntil(state);
+        final String status;
+        if (state['enabled'] != true) {
+          status = l10n.companionScreenStatusOff;
+        } else if (!widget.around) {
+          status = l10n.companionScreenStatusAway;
+        } else if (mutedUntil != null) {
+          status = l10n.companionScreenMuted(_clockText(mutedUntil));
+        } else if (state['accessibility'] != true && state['projection_active'] != true) {
+          status = l10n.companionScreenStatusBlind;
+        } else {
+          status = l10n.companionScreenStatusWatching(switch (state['frequency']) {
+            'quiet' => l10n.companionScreenQuiet,
+            'chatty' => l10n.companionScreenChatty,
+            'live' => l10n.companionScreenLive,
+            _ => l10n.companionScreenNormal,
+          });
+        }
+        return SettingsTile(
+          icon: AppIcons.preview,
+          tinted: false,
+          title: l10n.companionScreen,
+          subtitle: status,
+          onTap: widget.onTap,
+        );
+      },
+    );
+  }
+}
+
 class _ScreenMemorySwitch extends StatefulWidget {
   const _ScreenMemorySwitch(this.owner);
 

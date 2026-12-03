@@ -8,6 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
+import io.github.ccch1mneyyy.dsh_app.R
+import io.github.ccch1mneyyy.dsh_app.companion.CompanionConversationNotification
+import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.PhoneA11yService
 import java.time.LocalDate
 import java.time.Instant
@@ -56,14 +59,21 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
         if (closed) return mapOf("enabled" to false, "status" to "detached")
         when (args?.get("op") ?: "get") {
             "get" -> {}
-            "resident" -> shared.resident(owner, args?.get("active") == true)
+            "resident" -> {
+                shared.resident(owner, args?.get("active") == true)
+                // Turned on together with 她一直在: the recording consent waited for her to be around.
+                if (shared.active(owner, shared.generation) && shared.takeCaptureWanted() &&
+                    !PhoneA11yService.isConnected()) shared.requestCapture()
+            }
             "configure" -> {
                 val was = shared.enabled
                 if (!shared.configure(args!!)) return snapshot() + mapOf("error" to "invalid_or_unsaved_settings")
-                if (!was && shared.enabled && !PhoneA11yService.isConnected()) requestProjection()
+                // Turning her back on also ends a 先别吵 still running.
+                if (!was && shared.enabled) resume()
             }
             "pause" -> shared.pause()
             "mute" -> shared.mute()
+            "unmute" -> resume()
             "request_projection" -> requestProjection()
             "request_usage_access" -> {
                 app.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
@@ -134,21 +144,19 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
             shared.active(owner, lease.generation) && !control.isLocked()
     }
 
+    private fun resume() {
+        shared.unmute()
+        if (!PhoneA11yService.isConnected()) requestProjection()
+    }
+
     private fun requestProjection() {
-        if (!shared.active(owner, shared.generation)) return
-        // Each explicit enable/retry asks the system for a new session. No
-        // cached consent Intent or automatic restart is reused.
-        CompanionScreenProjectionService.stop(app)
-        shared.beginCapture()
-        try {
-            app.startActivity(Intent(app, CompanionScreenProjectionActivity::class.java)
-                .putExtra("generation", shared.captureGeneration).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) { shared.signal() }
+        if (shared.active(owner, shared.generation)) shared.requestCapture() else shared.wantCapture()
     }
 
     private fun snapshot(): Map<String, Any?> = shared.snapshot() + mapOf(
         "accessibility" to PhoneA11yService.isConnected(),
         "image_capture_supported" to (PhoneA11yService.isConnected() && Build.VERSION.SDK_INT in 34..37),
+        "image_capture_os" to (Build.VERSION.SDK_INT in 34..37),
         "projection_active" to CompanionScreenProjectionService.running,
         "usage_access" to CompanionScreenProjectionService.hasUsageAccess(app))
 
@@ -157,10 +165,29 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
     companion object {
         @Volatile private var state: ScreenSettings? = null
         private fun settings(context: Context): ScreenSettings = state ?: synchronized(this) {
-            state ?: ScreenSettings(context.applicationContext).also { state = it }
+            state ?: ScreenSettings(context.applicationContext).also { settings ->
+                state = settings
+                // The conversation notification's 「先别看屏幕」 follows the switch, wherever it was flipped.
+                var shown = settings.enabled
+                settings.listeners.add {
+                    if (settings.enabled != shown) {
+                        shown = settings.enabled
+                        CompanionConversationNotification.refresh(context.applicationContext)
+                    }
+                }
+            }
         }
         fun isEnabled(context: Context): Boolean = settings(context).enabled
         fun pause(context: Context) = settings(context).pause()
+
+        /** 再陪我看 from her float: on again with any 先别吵 ended; without accessibility the system asks to record. */
+        fun watch(context: Context) {
+            val shared = settings(context)
+            if (!shared.configure(mapOf("enabled" to true))) return
+            shared.unmute()
+            if (PhoneA11yService.isConnected()) return
+            if (shared.active(shared.generation)) shared.requestCapture() else shared.wantCapture()
+        }
         internal fun generation(context: Context): Long = settings(context).captureGeneration
         internal fun captureAllowed(context: Context, generation: Long): Boolean = settings(context).captureActive(generation)
         internal fun changed(context: Context) = settings(context).signal()
@@ -170,7 +197,10 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
 
 class CompanionScreenPauseReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_PAUSE) CompanionScreenBridge.pause(context)
+        if (intent.action != ACTION_PAUSE) return
+        CompanionScreenBridge.pause(context)
+        android.widget.Toast.makeText(context, AppStrings.get(context, R.string.pet_companion_unwatched),
+            android.widget.Toast.LENGTH_SHORT).show()
     }
     companion object { const val ACTION_PAUSE = "io.github.ccch1mneyyy.dsh_app.COMPANION_SCREEN_PAUSE" }
 }
@@ -213,6 +243,24 @@ private class ScreenSettings(private val app: Context) {
         .mapNotNull { it.toLongOrNull() }.toMutableList()
 
     fun signal() { listeners.forEach { it() } }
+
+    /** Each explicit enable/retry asks the system for a new session. No cached consent Intent or
+     * automatic restart is reused. */
+    /** Watching was turned on before she was around: ask for the recording once she is. */
+    @Volatile private var captureWanted = false
+
+    fun wantCapture() { captureWanted = enabled }
+
+    fun takeCaptureWanted(): Boolean = captureWanted.also { captureWanted = false }
+
+    fun requestCapture() {
+        CompanionScreenProjectionService.stop(app)
+        beginCapture()
+        try {
+            app.startActivity(Intent(app, CompanionScreenProjectionActivity::class.java)
+                .putExtra("generation", captureGeneration).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) { signal() }
+    }
 
     fun beginCapture() {
         synchronized(lock) { generation++; captureGeneration++ }
@@ -297,6 +345,17 @@ private class ScreenSettings(private val app: Context) {
         signal()
     }
 
+    fun unmute() {
+        val changed = synchronized(lock) {
+            if (mutedUntil <= System.currentTimeMillis()) false else {
+                mutedUntil = 0; generation++; captureGeneration++
+                prefs.edit().putLong("muted_until_ms", 0).commit()
+                true
+            }
+        }
+        if (changed) signal()
+    }
+
     /** Glances are never limited. A line ("serious") takes a persisted slot only
      * under an hourly limit the person chose. */
     fun reserve(tier: String): Boolean = synchronized(lock) {
@@ -323,13 +382,15 @@ private class ScreenSettings(private val app: Context) {
     fun snapshot(): Map<String, Any?> = synchronized(lock) {
         rollDay()
         val values = costs.keys().asSequence().map { costs.opt(it) }.toList()
-        val estimated = if (values.any { it !is Number }) null else values.sumOf { (it as Number).toDouble() }
+        // A request without a known price leaves the rest counted: the total is then a floor.
+        val estimated = values.filterIsInstance<Number>().sumOf { it.toDouble() }
         mapOf("enabled" to enabled, "generation" to generation, "resident_active" to (residentOwner != null),
             "vision_enabled" to visionEnabled, "vision_selection" to visionSelection, "vision_host" to visionHost,
             "frequency" to frequency, "excluded_packages" to excluded.sorted(), "serious_per_hour" to seriousPerHour,
             "muted_until_ms" to mutedUntil,
             "today_activities" to activities.sorted(),
-            "today_estimated_cny" to estimated)
+            "today_estimated_cny" to estimated,
+            "today_cost_partial" to values.any { it !is Number })
     }
 
     fun cost(id: String, at: Long, amount: Double?) {
