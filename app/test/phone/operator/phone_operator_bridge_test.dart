@@ -913,6 +913,164 @@ void main() {
     expect(requests, 8);
     expect(names, List.filled(8, 'apps'));
   });
+  test('a skipped native step retains the current screen JPEG for the next request', () async {
+    const weak = '提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。';
+    final current = '${page('s2', '当前')}\n$weak';
+    final step = {
+      'do': 'tap',
+      'on': {'screen': 's2', 'id': 99},
+      'optional': true,
+      'expect': {
+        'exists': {'text': '未出现'},
+      },
+    };
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method != 'operatorStep') return true;
+      final args = call.arguments as Map;
+      if (args['name'] == 'screen') {
+        expect(args['arguments'], isEmpty);
+        return {
+          'text': current,
+          'isError': false,
+          'image': Uint8List.fromList([2, 5, 9]),
+          'imageMime': 'image/jpeg',
+        };
+      }
+      expect(args['name'], 'run');
+      expect(args['arguments'], {
+        'screen': 'main',
+        'steps': [step],
+      });
+      return {
+        'text': '完成 1 步',
+        'isError': false,
+        'planResult': {
+          'outcome': 'done',
+          'stopped_at': null,
+          'screen': null,
+          'candidates': [],
+          'steps': [
+            {'step': 1, 'do': 'tap', 'skipped': true, 'resolved': null},
+          ],
+        },
+      };
+    });
+    final contents = <Object?>[];
+    final inputs = <Map>[];
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async => PhoneOperatorModel(
+        endpoint: model.endpoint,
+        protocol: model.protocol,
+        model: 'visual',
+        apiKey: '',
+        supportsImages: true,
+      ),
+      clientFactory: () => MockClient((request) async {
+        final content = jsonDecode(request.body)['messages'].last['content'];
+        contents.add(content);
+        inputs.add(jsonDecode(content is List ? content.first['text'] as String : content as String) as Map);
+        return response(contents.length == 1 ? '${jsonEncode(step)}\n' : '{"handoff":"需要用户协助"}\n');
+      }),
+    )..attach();
+    final result = await push('operatorStart', {
+      ...start('visual-skip'),
+      'supportsRun': true,
+      'runResultVersion': 1,
+      'supportsContinuation': true,
+      'initialOutput': {'text': '${page('s1', '原屏')}\n$weak', 'isError': false},
+    }) as Map;
+    expect(result['text'], contains('→ skipped'));
+    expect(result['continuationSteps'], isEmpty);
+    expect(contents, hasLength(2));
+    expect(inputs.first['screens'], [current]);
+    expect(inputs.last['screens'], inputs.first['screens']);
+    expect(inputs.first['steps'], isEmpty);
+    expect(inputs.last['steps'], ['tap {"screen":"s2","id":99} → skipped']);
+    expect(calls.where((e) => e.method == 'operatorStep').map((e) => e.arguments['name']), ['screen', 'run']);
+    expect(log.take(73).map((r) => r.outcome), List.filled(2, PhoneOperatorRequestOutcome.success));
+    final image = {
+      'type': 'image_url',
+      'image_url': {'url': 'data:image/jpeg;base64,AgUJ'},
+    };
+    expect((contents.first as List).last, image);
+    expect(contents.last, isA<List>().having((value) => value.last, 'current screen image', image));
+  });
+
+  test('a new weak screen without a JPEG clears the previous screen image', () async {
+    const weak = '提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。';
+    String weakPage(int id, String label) => '${page('s$id', label)}\n$weak';
+    var reads = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method != 'operatorStep') return true;
+      final args = call.arguments as Map;
+      if (args['name'] == 'screen') {
+        expect(args['arguments'], isEmpty);
+        reads++;
+        return {
+          'text': reads == 1 ? weakPage(2, '当前') : weakPage(4, '新页面'),
+          'isError': false,
+          if (reads == 1) 'image': Uint8List.fromList([2, 5, 9]),
+          if (reads == 1) 'imageMime': 'image/jpeg',
+        };
+      }
+      expect(args['name'], 'run');
+      expect(args['arguments'], {
+        'screen': 'main',
+        'steps': [
+          {'do': 'read'},
+        ],
+      });
+      return {
+        'text': '完成 1 步\n\n${weakPage(3, '新页面')}',
+        'isError': false,
+        'planResult': {
+          'outcome': 'done',
+          'stopped_at': null,
+          'screen': weakPage(3, '新页面'),
+          'candidates': [],
+          'steps': [
+            {'step': 1, 'do': 'read', 'skipped': false, 'resolved': null},
+          ],
+        },
+      };
+    });
+    final contents = <Object?>[];
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async => PhoneOperatorModel(
+        endpoint: model.endpoint,
+        protocol: model.protocol,
+        model: 'visual',
+        apiKey: '',
+        supportsImages: true,
+      ),
+      clientFactory: () => MockClient((request) async {
+        contents.add(jsonDecode(request.body)['messages'].last['content']);
+        return response(contents.length == 1 ? '{"do":"read"}\n' : '{"handoff":"需要用户协助"}\n');
+      }),
+    )..attach();
+    await push('operatorStart', {
+      ...start('visual-new-screen'),
+      'supportsRun': true,
+      'runResultVersion': 1,
+      'initialOutput': {'text': weakPage(1, '原屏'), 'isError': false},
+    });
+    expect(contents, hasLength(2));
+    expect((contents.first as List).last, {
+      'type': 'image_url',
+      'image_url': {'url': 'data:image/jpeg;base64,AgUJ'},
+    });
+    expect(contents.last, isA<String>());
+    expect(contents.last, isNot(contains('AgUJ')));
+    expect(jsonDecode(contents.last as String)['screens'].last, weakPage(4, '新页面'));
+    expect(reads, 2);
+    expect(calls.where((e) => e.method == 'operatorStep').map((e) => e.arguments['name']), ['screen', 'run', 'screen']);
+    expect(log.take(73).map((r) => r.outcome), List.filled(2, PhoneOperatorRequestOutcome.success));
+  });
+
   for (final background in [false, true]) {
     test(
       'weak tree sends only the new public screen and its JPEG in the next request (background=$background)',

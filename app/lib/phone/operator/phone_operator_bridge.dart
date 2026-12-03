@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, MissingPluginException;
 import 'package:http/http.dart' as http;
 
+import 'phone_operator_context.dart';
 import 'phone_operator_legacy.dart';
 import 'phone_operator_loop.dart';
 import 'phone_operator_model.dart';
@@ -184,7 +185,8 @@ class PhoneOperatorBridge {
         cancel(true);
         return stoppedHandoff();
       }
-      Uint8List? currentJpeg;
+      // Keep the image tied to its exact observation across model requests.
+      ({PhoneOperatorScreen screen, Uint8List? jpeg})? visual;
       enteredLoop = true;
       const stepBudget = 32;
       final resume = args['supportsContinuation'] == true;
@@ -214,7 +216,11 @@ class PhoneOperatorBridge {
                 final unlink = dispatch.onCancel(() => cancel(true));
                 try {
                   final reading = await legacy.observeWeakScreen(screen, dispatch);
-                  currentJpeg = reading?.jpeg;
+                  if (reading != null) {
+                    visual = (screen: reading.observation.screen, jpeg: reading.jpeg);
+                  } else if (!identical(visual?.screen, screen)) {
+                    visual = null;
+                  }
                   return reading?.observation;
                 } finally {
                   unlink();
@@ -222,10 +228,8 @@ class PhoneOperatorBridge {
               }
             : null,
         request: (rules, input, round) {
-          final jpeg = currentJpeg;
-          currentJpeg = null;
           return streamPhoneOperatorModel(
-            jpeg: jpeg,
+            jpeg: visual?.jpeg,
             model: model,
             // l10n:keep model protocol
             rules: legacy.supportsRun
