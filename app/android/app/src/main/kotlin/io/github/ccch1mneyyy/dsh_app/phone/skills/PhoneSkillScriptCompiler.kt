@@ -467,6 +467,7 @@ internal object PhoneSkillScriptCompiler {
             output = null, packageAfter = PhoneTaskTrace.safePackage(step.packageAfter), satisfiedExpect = null, inputLabel = null,
             satisfiedUntil = null, localActions = emptyList(), observedPostconditions = emptyList(), postconditionClippedSources = emptyList(),
             projectionConflicts = immutable(step.projectionConflicts), clippedSources = emptyList(), inputLabelSources = emptyList(),
+            repairRegionAtDispatch = null,
         ) }))
 
     private fun literal(selector: PlanSelector): Map<String, Any?> {

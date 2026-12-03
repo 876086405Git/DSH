@@ -198,6 +198,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         commit = { prefs.edit().putString("skillReplayOutcomesV1", it).commit() },
         process = java.util.UUID.randomUUID().toString().replace("-", ""))
     private val skillRuns = PhoneSkillRuns(skillTrace)
+    override fun skillRepairTarget(owner: PhoneTasks.Owner) = skillRuns.repairTarget(owner)
     override fun recordPlanRun(owner: PhoneTasks.Owner, plan: PhonePlan, result: PhonePlanResult,
                                traceStart: Int?, traceEnd: Int?) {
         skillRuns.recordPlan(owner, plan, result, traceStart, traceEnd)

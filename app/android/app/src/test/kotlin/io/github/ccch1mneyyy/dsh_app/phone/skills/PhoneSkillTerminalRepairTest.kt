@@ -110,7 +110,8 @@ class PhoneSkillTerminalRepairTest {
 
     @Test fun aReplacementKeepsEveryDeclaredLocatorAndObservedPostcondition() {
         val declared = target.copy(desc = "Advance")
-        for (boundary in listOf("text", "desc", "view-id", "role", "region", "target-index", "region-index", "expect", "apps")) {
+        for (boundary in listOf("text", "desc", "view-id", "role", "region", "target-index", "region-index",
+                               "added-outer-index", "added-outer-anchor", "expect", "apps")) {
             val actual = when (boundary) {
                 "text" -> declared.copy(text = "Help")
                 "desc" -> declared.copy(desc = "Other action")
@@ -119,6 +120,9 @@ class PhoneSkillTerminalRepairTest {
                 "region" -> declared.copy(within = region.copy(viewId = "example:id/secondary"))
                 "target-index" -> declared.copy(index = 1)
                 "region-index" -> declared.copy(within = region.copy(index = 1))
+                "added-outer-index" -> declared.copy(within = region.copy(within =
+                    PlanSelector.Literal(text = "Group", viewId = "example:id/group", role = "item", index = 1)))
+                "added-outer-anchor" -> declared.copy(within = region.copy(within = PlanSelector.Literal(role = "item")))
                 else -> declared
             }
             val scope = Scope(originalTarget = declared, apps = if (boundary == "apps") listOf(pkg, "another.app") else listOf(pkg))
@@ -131,7 +135,16 @@ class PhoneSkillTerminalRepairTest {
         }
     }
 
-    private inner class Scope(confirm: Boolean = true, originalTarget: PlanSelector.Literal = target,
+    @Test fun aSuccessfulRecoveryWithoutDispatchRegionEvidenceDoesNotRepair() {
+        val scope = Scope()
+        scope.recovery(List(3) { PlanAction.Tap(target) }, regionEvidence = false)
+        val drained = scope.drain()
+        assertTrue(drained.trace.canLearn)
+        assertTrue(drained.planCoverageComplete)
+        assertNull(drained.repair)
+    }
+
+    private inner class Scope(confirm: Boolean = true, private val originalTarget: PlanSelector.Literal = target,
                               apps: List<String> = listOf(pkg)) {
         private val trace = PhoneTaskTrace()
         val runs = PhoneSkillRuns(trace)
@@ -149,7 +162,8 @@ class PhoneSkillTerminalRepairTest {
             runs.confirmScriptAccounting(use, confirm)
         }
         fun recovery(actions: List<PlanAction>, screen: PhoneScreen = PhoneScreen.MAIN, app: String = pkg,
-                     outcome: PlanOutcome = PlanOutcome.DONE, expect: PlanCondition = PlanCondition.App(app)) {
+                     outcome: PlanOutcome = PlanOutcome.DONE, expect: PlanCondition = PlanCondition.App(app),
+                     regionEvidence: Boolean = true) {
             val start = trace.snapshot(owner)!!.steps.size
             val plan = PhonePlan(actions.map { PlanStep(it, expect) }, screen)
             val results = actions.mapIndexed { index, action ->
@@ -165,7 +179,9 @@ class PhoneSkillTerminalRepairTest {
                     is PlanAction.Tap -> action.on
                     else -> error("Unsupported fixture action")
                 } as PlanSelector.Literal
-                PlanStepResult(index + 1, action.name, resolved, packageAfter = app, satisfiedExpect = expect)
+                PlanStepResult(index + 1, action.name, resolved, packageAfter = app, satisfiedExpect = expect,
+                    repairRegionAtDispatch = (originalTarget.within as? PlanSelector.Literal).takeIf {
+                        regionEvidence && action is PlanAction.Tap })
             }
             runs.recordPlan(owner, plan, PhonePlanResult(outcome,
                 if (outcome == PlanOutcome.DONE) null else actions.size, steps = results), start, start + actions.size)

@@ -297,7 +297,8 @@ internal class PhoneInterpreter(
                     packageAfter = afterFrame?.snapshot?.packageName,
                     satisfiedExpect = publishedCondition(step.expect),
                     satisfiedUntil = publishedCondition((action as? PlanAction.Wait)?.until),
-                    expectMetAtDispatch = expectMetAtDispatch, projectionConflicts = projectionConflicts, clippedSources = clippedSources,
+                    expectMetAtDispatch = expectMetAtDispatch, repairRegionAtDispatch = dispatch.repairRegionAtDispatch,
+                    projectionConflicts = projectionConflicts, clippedSources = clippedSources,
                     inputLabelSources = inputLabelSources,
                     observedPostconditions = postconditions,
                     postconditionClippedSources = PhoneSkillClippedSources.observePostconditions(postconditions, afterFrame))

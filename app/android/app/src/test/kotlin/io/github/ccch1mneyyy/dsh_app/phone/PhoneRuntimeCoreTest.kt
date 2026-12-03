@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -48,6 +49,7 @@ class PhoneRuntimeCoreTest {
         var unknownLaunch = false
         var installedApps = listOf(AppEntry("Sample", PhoneAppIdentity("sample.app", 10123)))
         var skillPlan: (String, Map<String, Any?>) -> Either<String, PhonePlan> = { _, _ -> Either.Left("skill has no script") }
+        var repairTarget: PlanAction.Tap? = null
         var lastOutput: ToolOutput? = null
         val main = Driver(PhoneScreen.MAIN)
         val background = Driver(PhoneScreen.BACKGROUND)
@@ -219,6 +221,7 @@ class PhoneRuntimeCoreTest {
                 check(tasks.isCurrent(owner))
                 return skillPlan(name, params)
             }
+            override fun skillRepairTarget(owner: PhoneTasks.Owner) = repairTarget
             override fun driver(screen: PhoneScreen) = if (screen == PhoneScreen.MAIN) main else background
             override fun driver(screen: PhoneScreen, owner: PhoneTasks.Owner) = ledger.bind(driver(screen), owner)
             override fun gate() = object : UserGate {
@@ -2787,22 +2790,46 @@ class PhoneRuntimeCoreTest {
     }
 
     @Test fun retirementDuringSecondActionReturnsItsCheckpointWithoutOldScreenContent() {
-        Fixture().use { f ->
+        for (stop in listOf(false, true)) Fixture().use { f ->
+            val region = PlanSelector.Literal(viewId = "sample.app:id/actions", role = "list")
+            f.repairTarget = PlanAction.Tap(PlanSelector.Literal(text = "继续", role = "button", within = region))
+            f.main.nodes = listOf(UiNode(ref = 1, className = "android.widget.ListView", viewId = region.viewId,
+                scrollable = true, bounds = bounds, children = listOf(button("继续"))))
             f.main.dispatchCapture = { f.main.runtimeBaseline() }
             val entered = CountDownLatch(1)
             val release = CountDownLatch(1)
+            val caller = AtomicReference<Thread>()
             val pool = Executors.newSingleThreadExecutor()
             try {
-                f.afterAction = { if (f.actions.size == 2) { entered.countDown(); release.await() } }
-                val pending = pool.submit<ToolOutput> { f.core.call(PhoneToolCatalog.RUN,
-                    mapOf("steps" to listOf(tap("继续", "expect" to mapOf("exists" to mapOf("text" to "继续"))),
+                f.afterAction = { if (f.actions.size == 2) {
+                    entered.countDown()
+                    while (release.count != 0L) {
+                        try { release.await() } catch (_: InterruptedException) { /* controlled late driver */ }
+                    }
+                } }
+                val pending = pool.submit<ToolOutput> {
+                    caller.set(Thread.currentThread())
+                    f.core.call(PhoneToolCatalog.RUN,
+                    mapOf("steps" to listOf(tap("继续", "expect" to mapOf("exists" to mapOf("text" to "继续")),
+                        "on" to mapOf("text" to "继续", "role" to "button",
+                            "in" to mapOf("view_id" to region.viewId, "role" to "list"))),
                         tap("继续"), tap("继续")))) }
-                assertTrue(entered.await(5, TimeUnit.SECONDS))
-                f.tasks.stop("user stopped")
-                f.worker.interruptCurrent(f.tasks)
-                release.countDown()
+                val enteredSecond = entered.await(5, TimeUnit.SECONDS)
+                assertTrue(if (pending.isDone) pending.get().text else "Second action did not enter", enteredSecond)
+                if (stop) {
+                    f.tasks.stop("user stopped")
+                    checkNotNull(caller.get()).interrupt()
+                } else release.countDown()
                 val out = pending.get(5, TimeUnit.SECONDS)
+                if (!stop) {
+                    assertFalse(out.isError)
+                    assertEquals(PlanOutcome.DONE, out.nativePlanResult!!.outcome)
+                    assertEquals(region, out.nativePlanResult!!.steps.first().repairRegionAtDispatch)
+                    assertEquals(3, f.actions.size)
+                    continue
+                }
                 assertTrue(out.isError)
+                assertEquals(1L, release.count)
                 val result = out.nativePlanResult!!.toJson()
                 assertEquals("stopped", result["outcome"])
                 assertEquals(2, result["stopped_at"])
@@ -2812,6 +2839,7 @@ class PhoneRuntimeCoreTest {
                 assertNull(result["screen"])
                 assertTrue(steps(result).all { it["resolved"] == null && it["output"] == null })
                 assertTrue(out.nativePlanResult!!.steps.all { it.expectMetAtDispatch == null })
+                assertTrue(out.nativePlanResult!!.steps.all { it.repairRegionAtDispatch == null })
                 assertEquals(2, f.actions.size)
                 val model = Json.parseStrict(out.text) as Map<*, *>
                 assertFalse(model.containsKey("steps"))

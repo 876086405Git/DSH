@@ -73,6 +73,8 @@ data class RuntimeDispatch(
     val inputLabel: String? = null,
     val yieldedForLocalAction: Boolean = false,
     internal val localActions: List<LocalActionResult> = emptyList(),
+    /** Original repair region proved unique and equal to the bound region on this dispatch capture. */
+    internal val repairRegionAtDispatch: PlanSelector.Literal? = null,
     /** Audit decision of a refused auxiliary action; never serialized into a model selector. */
     internal val localDecision: String? = null,
 )
