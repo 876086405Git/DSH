@@ -33,6 +33,8 @@ class PhoneOperatorScreen {
   // l10n:keep native MainScreenDriver capture metadata
   static final _shotTime = RegExp(r'^截图时间：[^\n]+（系统截图时间戳，设备时钟）。$');
   static final _newJoinedElement = RegExp(r' {3}\+(?=⚠?\[\d+\])');
+  // l10n:keep native LocalOcrVisual numbered records
+  static final _numberedOcr = RegExp(r'^\[\d+\] 文字区域 "');
 
   /// Capture ids and the transient "+" mark change even on a revisit.
   late final String identity = text
@@ -44,7 +46,7 @@ class PhoneOperatorScreen {
         final row = line.replaceFirstMapped(_newElement, (m) => m[1]!);
         // Only ScreenFormat joins controls. Its labels collapse whitespace;
         // BackgroundTree and OCR labels can contain literal runs of spaces.
-        return text.startsWith('屏幕 s') && !line.trimLeft().startsWith('V')
+        return text.startsWith('屏幕 s') && !line.trimLeft().startsWith('V') && !_numberedOcr.hasMatch(line)
             ? row.replaceAll(_newJoinedElement, '   ')
             : row;
       })

@@ -101,6 +101,25 @@ void main() {
     expect(ocr.identity, isNot(PhoneOperatorScreen(ocr.text.replaceFirst('+', '')).identity));
   });
 
+  test('identity retains plus signs in numbered OCR text', () {
+    // Complete frames produced by ScreenFormat and LocalOcrVisual.numbered.
+    const withPlus =
+        '屏幕 s41·Example·竖屏·键盘收起·共 1 项（歧义原文加引号）\n'
+        '提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。\n'
+        '中部\n'
+        '  [1] 文本 Anchor\n'
+        '本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：\n'
+        '[2] 文字区域 "C   +[9] D"\n';
+    const withoutPlus =
+        '屏幕 s42·Example·竖屏·键盘收起·共 1 项（歧义原文加引号）\n'
+        '提示：本页文字很少（游戏、自绘界面常见）。能看图的模型可以 screen 加 image；否则请用户协助。\n'
+        '中部\n'
+        '  [1] 文本 Anchor\n'
+        '本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：\n'
+        '[2] 文字区域 "C   [9] D"\n';
+    expect(PhoneOperatorScreen(withPlus).identity, isNot(PhoneOperatorScreen(withoutPlus).identity));
+  });
+
   test('identity normalizes native new markers on joined foreground element rows', () {
     final before = PhoneOperatorScreen('屏幕 s1 · App\n中部\n  [1] 标签 综合   ⚠[2] 标签 距离');
     final after = PhoneOperatorScreen('屏幕 s2 · App\n中部\n  +[1] 标签 综合   +⚠[2] 标签 距离');
