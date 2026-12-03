@@ -415,7 +415,7 @@ class PhoneSkillScriptReplayTest {
         assertTrue(persisted.scored.isEmpty())
     }
 
-    @Test fun twoMissesSuspendFurtherReplayWhileVoidDoesNotAddAFailure() {
+    @Test fun threeMissesSuspendFurtherReplayWhileVoidDoesNotAddAFailure() {
         val s = store()
         val saved = install(s)
         val name = saved.document.name
@@ -430,15 +430,19 @@ class PhoneSkillScriptReplayTest {
         assertEquals("trial", status(name).state)
         runtime.result = PhonePlanResult(PlanOutcome.EXPECT_FAILED, stoppedAt = 2, screen = "Deviation")
         replay.replay(name, values, runtime)
+        assertEquals("trial", status(name).state)
+        assertEquals(listOf("miss", "miss"), status(name).scored)
+        runtime.result = PhonePlanResult(PlanOutcome.AMBIGUOUS, stoppedAt = 2, screen = "Multiple targets")
+        replay.replay(name, values, runtime)
         val suspended = status(name)
         assertEquals("suspended", suspended.state)
         assertEquals("misses", suspended.suspensionReason)
-        assertEquals(listOf("miss", "miss"), suspended.scored)
-        assertEquals(4L, suspended.uses)
+        assertEquals(listOf("miss", "miss", "miss"), suspended.scored)
+        assertEquals(5L, suspended.uses)
         val before = record(name).readText()
         val blocked = replay.replay(name, values, runtime) as PhoneSkillScriptReplay.Preparation.NotStarted
         assertEquals(PhoneSkillScriptReplay.NotStartedReason.SUSPENDED, blocked.reason)
-        assertEquals(4, runtime.calls)
+        assertEquals(5, runtime.calls)
         assertEquals(before, record(name).readText())
     }
 

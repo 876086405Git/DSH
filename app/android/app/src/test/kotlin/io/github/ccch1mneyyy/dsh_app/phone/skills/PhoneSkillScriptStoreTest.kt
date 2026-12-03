@@ -65,6 +65,7 @@ class PhoneSkillScriptStoreTest {
         val accepted = install(s, original.toMap())
         val read = PhoneSkillReadStamp(document.name, accepted.readFingerprint)
         s.record(document.name, "miss", needsRelearn = true)
+        s.record(document.name, "miss")
         val current = s.record(document.name, "miss").skill
         assertEquals("suspended", current.status.state)
         val next = program(2, "New destination")
@@ -197,8 +198,11 @@ class PhoneSkillScriptStoreTest {
         assertTrue(store().get(document.name).status.needsRelearn)
         assertEquals(listOf("miss"), first.status.scored)
         val second = s.record(document.name, "miss").skill
-        assertEquals("suspended", second.status.state)
+        assertEquals("trial", second.status.state)
         assertTrue(second.status.needsRelearn)
+        val third = s.record(document.name, "miss").skill
+        assertEquals("suspended", third.status.state)
+        assertTrue(third.status.needsRelearn)
         s.setEnabled(document.name, true)
         val current = s.get(document.name)
         assertTrue(current.status.needsRelearn)

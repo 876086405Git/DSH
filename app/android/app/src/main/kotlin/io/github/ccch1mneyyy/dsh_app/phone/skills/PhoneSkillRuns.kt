@@ -239,7 +239,7 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
                 covered(index).isNotEmpty()
             }
             val outcome = when {
-                completion == "user-stop" || it.userIntervened -> "miss"
+                completion == "user-stop" || it.userIntervened -> "void"
                 completion == "completed" && !it.confirmationUnresolved && it.gap == null &&
                     it.steps.lastOrNull()?.receipt == PhoneTaskTrace.Receipt.RETURNED_OK -> "ok"
                 else -> "void"

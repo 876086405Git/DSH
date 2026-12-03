@@ -128,19 +128,20 @@ class PhoneSkillStoreTest {
         assertTrue(archive.listFiles()!!.size <= 5)
     }
 
-    @Test fun recentFiveAndLastThreeMissesDriveOnlyActualTransitions() {
+    @Test fun recentFiveAndLastFiveScoredUsesDriveOnlyActualTransitions() {
         val s = store()
         val name = install(s).document.name
         assertEquals("promoted", s.record(name, "ok").change)
-        for (o in listOf("miss", "void", "void", "void", "void", "void")) assertNull(s.record(name, o).change)
+        for (o in listOf("miss", "miss", "void", "void", "void", "void", "void")) assertNull(s.record(name, o).change)
         val last = s.record(name, "miss")
         assertEquals("suspended", last.change)
         assertEquals(listOf("void", "void", "void", "void", "miss"), last.skill.status.recent)
-        assertEquals(8L, last.skill.status.uses)
+        assertEquals(9L, last.skill.status.uses)
         assertTrue(guest().readText().contains("disable-model-invocation: true"))
         assertTrue(guest().readText().contains("user-invocable: false"))
         assertEquals(last.skill.status, s.record(name, "ok").skill.status)
         assertEquals("active", store().setEnabled(name, true).status.state)
+        assertNull(s.record(name, "miss").change)
         assertNull(s.record(name, "miss").change)
         assertEquals("suspended", s.record(name, "miss").change)
         assertFalse(guest().parentFile.resolve(".state.json").readText().contains("session-fixture"))
@@ -161,6 +162,7 @@ class PhoneSkillStoreTest {
         s.setEnabled(name, true)
         s.record(name, "miss")
         s.record(name, "miss")
+        s.record(name, "miss")
         assertEquals("misses", store().list().skills.single().toMap(false)["suspensionReason"])
         s.setEnabled(name, true)
         assertNull(store().get(name).status.suspensionReason)
@@ -172,6 +174,7 @@ class PhoneSkillStoreTest {
         guest().writeText("external bytes")
         assertEquals("suspended", s.setEnabled(name, false).status.state)
         assertEquals("trial", s.setEnabled(name, true).status.state)
+        assertNull(s.record(name, "miss", document).change)
         assertNull(s.record(name, "miss", document).change)
         assertEquals("suspended", s.record(name, "miss", document).change)
         assertEquals("external bytes", guest().readText())

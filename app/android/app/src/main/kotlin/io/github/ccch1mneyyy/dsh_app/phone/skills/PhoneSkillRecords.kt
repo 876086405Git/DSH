@@ -11,9 +11,9 @@ internal data class PhoneSkillStatus(
         if (outcome !in listOf("ok", "miss", "void")) invalidSkill("Invalid outcome.")
         if (state == "suspended") return this
         val history = (recent + outcome).takeLast(5)
-        val window = if (outcome == "void") scored else (scored + outcome).takeLast(3)
+        val window = if (outcome == "void") scored else (scored + outcome).takeLast(5)
         val next = when {
-            outcome == "miss" && window.count { it == "miss" } >= 2 -> "suspended"
+            outcome == "miss" && window.count { it == "miss" } >= 3 -> "suspended"
             outcome == "ok" -> "active"
             else -> state
         }

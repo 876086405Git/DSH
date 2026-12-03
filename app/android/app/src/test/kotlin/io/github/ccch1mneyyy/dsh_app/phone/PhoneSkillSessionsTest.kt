@@ -246,7 +246,7 @@ class PhoneSkillSessionsTest {
             val drained = checkNotNull(f.drain(old))
             assertEquals(PhoneTaskTrace.key(old), drained.trace.owner)
             assertTrue(drained.trace.ended); assertFalse(drained.trace.eligible); assertFalse(drained.trace.canDraft)
-            assertEquals("miss", drained.outcome); assertEquals(1, f.completions.size); assertNull(f.drain(old))
+            assertEquals("void", drained.outcome); assertEquals(1, f.completions.size); assertNull(f.drain(old))
         }
     }
 
@@ -306,7 +306,7 @@ class PhoneSkillSessionsTest {
             f.end("A")
             val drained = checkNotNull(f.drain(owner))
             assertEquals(PhoneTaskTrace.key(owner), drained.trace.owner)
-            assertTrue(drained.trace.ended); assertFalse(drained.trace.eligible); assertEquals("miss", drained.outcome)
+            assertTrue(drained.trace.ended); assertFalse(drained.trace.eligible); assertEquals("void", drained.outcome)
             assertEquals(1, f.completions.size); assertEquals("user-stop", f.completions.single().classification)
             assertTrue(f.completions.single().accepted); assertNull(f.trace.snapshot(owner)); assertNull(f.drain(owner))
         }
