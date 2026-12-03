@@ -166,8 +166,10 @@ internal class BackgroundCoordinateImage {
         this.secretBounds = secretBounds.toList()
     }
     @Synchronized fun accept(screenId: String) { if (screen == screenId && receipt != null) accepted = true }
-    @Synchronized fun take(screenId: String): Receipt? {
+    @Synchronized fun take(screenId: String, valid: (Receipt) -> Boolean = { true }): Receipt? {
         val result = receipt.takeIf { accepted && screen == screenId }
+        // Pure argument validation runs against the same receipt that would be consumed.
+        if (result != null && !valid(result)) return null
         clear()
         return result
     }
