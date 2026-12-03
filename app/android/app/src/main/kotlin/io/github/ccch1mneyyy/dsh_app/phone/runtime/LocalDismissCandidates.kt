@@ -22,9 +22,9 @@ internal object LocalDismissCandidates {
             element.kind == ElementKind.ITEM && element.clickable && element.enabled && !element.editable &&
                 !element.checkable && element.role !in checkRoles && !element.password && !element.secret &&
                 element.label in labels && element.nativeDismissAllowed && !element.nativeSensitive && element.sensitiveWord == null &&
-                SensitiveWords.confirmHit(element.label, element.viewId) == null &&
-                SensitiveWords.confirmHit(element.fullText, null) == null &&
-                SensitiveWords.confirmHit(element.description, null) == null &&
+                !SensitiveWords.autoTapBlocked(element.label, element.viewId) &&
+                !SensitiveWords.autoTapBlocked(element.fullText, null) &&
+                !SensitiveWords.autoTapBlocked(element.description, null) &&
                 SensitiveWords.secretHit(element.label, element.description, element.viewId) == null
         }.singleOrNull()
     }

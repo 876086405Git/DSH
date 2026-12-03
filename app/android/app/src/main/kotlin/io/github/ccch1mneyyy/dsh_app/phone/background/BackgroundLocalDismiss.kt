@@ -8,7 +8,7 @@ internal object BackgroundLocalDismiss {
         op == Proto.OP_TAP && value is Int && value == 1
 
     fun descriptionSafe(description: String?): Boolean =
-        SensitiveWords.confirmHit(description, null) == null &&
+        !SensitiveWords.autoTapBlocked(description, null) &&
             SensitiveWords.secretHit(null, description, null) == null
 
     /** A secret outside the emitted element prefix still prevents automatic dismissal. */
