@@ -342,12 +342,9 @@ class KeepFailed(rel: String) : IllegalStateException("keep: could not move $rel
  */
 internal fun retireRuntime(base: File, retired: File, keep: File, paths: List<String>, sync: () -> Unit = ::syncFilesystems) {
     settleReset(base, retired, keep, sync = sync)
-    if (!base.exists()) {
-        // Nothing to take from; the choice still applies to what an earlier reset kept.
-        pruneKept(keep, paths)
-        prunePhoneSkills(base, paths)
-        return
-    }
+    // A second reset can change an earlier keep before the next installation.
+    // Publish that choice before deleting either kept files or private skills.
+    if (!base.exists()) check(base.mkdirs()) { "could not prepare the runtime reset" }
     val list = File(base, KEEP_LIST)
     list.writeText(paths.joinToString("\n"))
     if (!base.renameTo(retired)) {
