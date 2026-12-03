@@ -288,19 +288,35 @@ internal object PhoneSkillScriptCompiler {
         conditionCount(step["expect"]) + if (step["do"] == "wait") conditionCount(step["until"]) else 0
     }
 
-    /** The parser counts conditions across all steps, including wait.until, not per expect. */
+    /** In a valid plan every string value is consumed by Reader.string. Count only steps/screen,
+     * substituting the original UTF-16 input length; template names and metadata are not plan text. */
+    private fun expandedTextChars(value: Any?, lengths: Map<String, Int>): Long = when (value) {
+        is Map<*, *> -> if (value.keys == setOf("parameter")) {
+            val name = value["parameter"] as? String ?: reject(Reason.INVALID_INPUT)
+            (lengths[name] ?: reject(Reason.INVALID_INPUT)).toLong()
+        } else value.values.sumOf { expandedTextChars(it, lengths) }
+        is List<*> -> value.sumOf { expandedTextChars(it, lengths) }
+        is String -> value.length.toLong()
+        else -> 0L
+    }
+
+    /** Both parser budgets cover the entire plan. Only provenance-marked additions can yield to E. */
     private fun boundConditions(steps: List<Map<String, Any?>>, bases: MutableMap<Int, Map<String, Any?>>,
-                                fallbacks: MutableMap<Int, Map<String, Any?>>): List<Map<String, Any?>> {
+                                fallbacks: MutableMap<Int, Map<String, Any?>>, lengths: Map<String, Int>,
+                                screen: String?): List<Map<String, Any?>> {
         val bounded = steps.toMutableList()
         var count = conditionCount(bounded)
+        var text = expandedTextChars(bounded, lengths) + (screen?.length ?: 0)
         for (number in bases.keys.toList().asReversed()) {
-            if (count <= PhonePlanParser.MAX_CONDITIONS) break
+            if (count <= PhonePlanParser.MAX_CONDITIONS && text <= PhonePlanParser.MAX_TOTAL_TEXT_CHARS) break
             val base = bases.remove(number)!!
             val step = bounded[number - 1]
             count -= conditionCount(step["expect"]) - conditionCount(base)
+            text -= expandedTextChars(step["expect"], lengths) - expandedTextChars(base, lengths)
             bounded[number - 1] = step + ("expect" to base)
             fallbacks.remove(number)
         }
+        if (text > PhonePlanParser.MAX_TOTAL_TEXT_CHARS) reject(Reason.LIMIT)
         return bounded
     }
 
@@ -329,12 +345,20 @@ internal object PhoneSkillScriptCompiler {
     private fun boundConditions(runs: List<PreparedRun>): List<PreparedRun> {
         val bounded = runs.toMutableList()
         var count = bounded.sumOf { conditionCount(checkNotNull(it.record.script).steps) }
+        // A later input can parameterize an earlier call, so all scripts share this name table.
+        val lengths = bounded.flatMap { it.inputs }.associate { it.name to it.exact.length }
+        var text = bounded.sumOf { expandedTextChars(checkNotNull(it.record.script).steps, lengths) } +
+            (bounded.firstOrNull()?.record?.screen?.name?.lowercase()?.length ?: 0)
         for (index in bounded.indices.reversed()) for (number in bounded[index].baseExpectations.keys.toList().asReversed()) {
-            if (count <= PhonePlanParser.MAX_CONDITIONS) break
+            if (count <= PhonePlanParser.MAX_CONDITIONS && text <= PhonePlanParser.MAX_TOTAL_TEXT_CHARS) break
             val before = conditionCount(checkNotNull(bounded[index].record.script).steps)
+            val beforeText = expandedTextChars(checkNotNull(bounded[index].record.script).steps, lengths)
             bounded[index] = withoutObserved(bounded[index], number)
             count -= before - conditionCount(checkNotNull(bounded[index].record.script).steps)
+            text -= beforeText - expandedTextChars(checkNotNull(bounded[index].record.script).steps, lengths)
         }
+        // Subsequent byte-budget rollback can only remove more of these optional conditions.
+        if (text > PhonePlanParser.MAX_TOTAL_TEXT_CHARS) reject(Reason.LIMIT)
         return bounded
     }
 
@@ -607,7 +631,8 @@ internal object PhoneSkillScriptCompiler {
             }
             if (expected == null) projected else projected + ("expect" to expected)
         }
-        val steps = boundConditions(projectedSteps, retainedBases, retainedFallbacks)
+        val steps = boundConditions(projectedSteps, retainedBases, retainedFallbacks,
+            inputs.associate { it.name to it.exact.length }, document["screen"] as? String)
         val used = parameterNames(steps)
         require(used.all { it in byName })
         val script = PhoneSkillScript.parse(document + mapOf("steps" to steps,
@@ -994,8 +1019,9 @@ internal object PhoneSkillScriptCompiler {
             row.step.timeoutMs?.let { step["timeout_ms"] = it }
             step
         }
+        val lengths = bindings.associate { it.parameter.name to it.source.value.length }
         return PhoneSkillScript.parse(mapOf("version" to 1, "revision" to 1, "screen" to screen.name.lowercase(),
-            "steps" to boundConditions(compiled, bases, linkedMapOf()), "parameters" to bindings.map { it.parameter }.distinctBy { it.name }
+            "steps" to boundConditions(compiled, bases, linkedMapOf(), lengths, screen.name.lowercase()), "parameters" to bindings.map { it.parameter }.distinctBy { it.name }
                 .map { mapOf("name" to it.name, "label" to it.label) }, "apps" to apps.map { it.toMap() }))
     }
 
