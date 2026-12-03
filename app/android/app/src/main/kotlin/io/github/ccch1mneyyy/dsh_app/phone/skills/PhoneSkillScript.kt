@@ -57,7 +57,7 @@ internal class PhoneSkillScript private constructor(
         }
         val plan = mutableMapOf("steps" to fill(steps))
         if ("screen" in document) plan["screen"] = document["screen"]
-        return PhonePlanParser.parse(plan)
+        return PhonePlanParser.parseExact(plan)
     }
 
     companion object {

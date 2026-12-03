@@ -160,8 +160,8 @@ class PhoneCore(
         // A MAIN observation has no trustworthy window UID. BG open only queries the
         // selected package on MAIN before moving it; its actual target is checked by T1a.
         val unknownApp: Boolean get() = PhoneScreen.MAIN in screens && !borrowsMainForBackgroundOpen
-        internal fun closePlan(outcome: PlanOutcome = PlanOutcome.STOPPED) {
-            planCompletion?.closeOnce(PhonePlanResult(outcome, stoppedAt = 1))
+        internal fun closePlan(outcome: PlanOutcome = PlanOutcome.STOPPED, warnings: List<String> = runtimePlan?.warnings.orEmpty()) {
+            planCompletion?.closeOnce(PhonePlanResult(outcome, stoppedAt = 1, warnings = warnings))
         }
     }
 
@@ -297,9 +297,10 @@ class PhoneCore(
                     Out("", error = true, summary = name, decision = "timeout",
                         planResult = PhonePlanResult(PlanOutcome.TIMEOUT, stoppedAt = 1, message = message))
                 } else result.value
-                completion?.closeOnce(terminal.planResult ?: PhonePlanResult(runtimeOutcome(terminal), stoppedAt = 1))
+                val visible = withPlanWarnings(terminal, completion)
+                completion?.closeOnce(visible.planResult ?: PhonePlanResult(runtimeOutcome(terminal), stoppedAt = 1))
                 tasks.touch(owner)
-                Either.Left(output(name, owner, terminal))
+                Either.Left(output(name, owner, visible))
             }
             is Either.Right -> result
         }
@@ -385,8 +386,12 @@ class PhoneCore(
                         deadlineReached: () -> Boolean? = { null }, deadlineElapsedMs: Long? = null): ToolOutput {
         val completion = prepared?.planCompletion ?: planCompletion(name)
         if (prepared?.replay == null) rejection(name)?.let {
-            completion?.closeOnce(PhonePlanResult(PlanOutcome.STOPPED, stoppedAt = 1))
-            return it
+            val warnings = completion?.warnings.orEmpty()
+            val stopped = PhonePlanResult(PlanOutcome.STOPPED, stoppedAt = 1,
+                message = it.text.takeIf { warnings.isNotEmpty() }, warnings = warnings)
+            completion?.closeOnce(stopped)
+            return if (warnings.isEmpty()) it else ToolOutput(modelPlanText(stopped, emptyList()), it.isError)
+                .also { reply -> reply.nativePlanResult = stopped }
         }
         val progress = AtomicReference<RuntimeProgress?>(
             if (name == PhoneToolCatalog.RUN) RuntimeProgress(1, null, emptyList()) else null)
@@ -453,13 +458,21 @@ class PhoneCore(
                 steps = value.planResult.steps.map { step -> step.copy(observedPostconditions = emptyList(), postconditionClippedSources = emptyList(),
                     projectionConflicts = emptyList(), clippedSources = emptyList(), inputLabelSources = emptyList(), repairRegionAtDispatch = null,
                     localActions = step.localActions.map { action -> action.copy(resolved = null) }) })) else value
-        }
+        }.let { withPlanWarnings(it, completion) }
         var reply: ToolOutput? = null
         return try { output(name, owner, terminal).also { reply = it } } finally {
             val completed = completion?.closeOnce(reply?.nativePlanResult ?: terminal.planResult ?:
                 PhonePlanResult(runtimeOutcome(terminal), stoppedAt = 1))
             if (completed != null && terminal.planResult != null) reply?.nativePlanResult = completed
         }
+    }
+
+    private fun withPlanWarnings(out: Out, completion: PlanCallCompletion?): Out {
+        val warnings = completion?.warnings.orEmpty()
+        if (warnings.isEmpty()) return out
+        val result = out.planResult ?: PhonePlanResult(runtimeOutcome(out), stoppedAt = 1, message = out.text)
+        return if (result.warnings == warnings && out.planResult != null) out
+            else out.copy(planResult = result.copy(warnings = warnings))
     }
 
     private fun planCompletion(name: String): PlanCallCompletion? = if (name != PhoneToolCatalog.RUN) null else
@@ -533,6 +546,10 @@ class PhoneCore(
             }
             val local = localActionSummary(result.steps.flatMap { it.localActions })
             if (local.isNotEmpty()) { if (isNotEmpty() && last() != '\n') append('\n'); append(local) }
+            if (result.warnings.isNotEmpty()) {
+                if (isNotEmpty() && last() != '\n') append('\n')
+                append(planWarningText(result.warnings))
+            }
         }.trimEnd()
         if (result.outcome == PlanOutcome.DONE) return buildString {
             append("完成 ${result.steps.size} 步")

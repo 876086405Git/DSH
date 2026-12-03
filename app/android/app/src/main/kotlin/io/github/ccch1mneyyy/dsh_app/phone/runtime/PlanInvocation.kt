@@ -59,6 +59,11 @@ internal class PlanCallCompletion(
     private var closed = false
     private var terminal: PhonePlanResult? = null
 
+    /** Known input adjustments survive output retirement; a late bind cannot revise a closed reply. */
+    @Volatile
+    var warnings: List<String> = emptyList()
+        private set
+
     /** A confirmed refusal survives retirement that discards the worker's return value. */
     @Volatile
     var sourceReadDenied: Boolean = false
@@ -74,7 +79,7 @@ internal class PlanCallCompletion(
             attached = true
             val value = Bound(owner, plan, cursor(owner))
             if (closed) Delivery(value, checkNotNull(terminal), value.start)
-            else { bound = value; null }
+            else { bound = value; warnings = plan.warnings; null }
         }
         delivery?.let(::deliver)
     }

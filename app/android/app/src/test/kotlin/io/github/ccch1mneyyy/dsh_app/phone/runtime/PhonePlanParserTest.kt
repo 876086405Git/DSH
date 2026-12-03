@@ -16,7 +16,7 @@ class PhonePlanParserTest {
     private fun tap(on: Any? = literal()) = mapOf("do" to "tap", "on" to on)
     private fun rejected(value: Any?, path: String? = null) {
         try {
-            PhonePlanParser.parse(value)
+            if (value is String) PhonePlanParser.parse(value) else PhonePlanParser.parse(value)
             fail("accepted invalid plan")
         } catch (error: PlanParseException) {
             if (path != null) assertEquals(path, error.path)
@@ -109,7 +109,6 @@ class PhonePlanParserTest {
                 "plan.steps[0].until")
         }
         rejected(plan(mapOf("do" to "wait", "until" to "终点")), "plan.steps[0].until")
-        rejected(plan(read() + ("until" to "终点")), "plan.steps[0]")
     }
 
     @Test fun collectUntilUsesTheExistingStringAndTotalPlanBudgets() {
@@ -145,14 +144,92 @@ class PhonePlanParserTest {
         rejected(plan(read(), screen = "s3"), "plan.screen")
     }
 
-    @Test fun unknownFieldsAreRejectedAtEveryObjectBoundary() {
-        rejected(plan(read()) + ("extra" to true), "plan")
-        rejected(plan(read() + ("text" to "ignored")), "plan.steps[0]")
-        rejected(plan(tap(literal() + ("contains" to "搜索"))), "plan.steps[0].on")
+    @Test fun unknownFieldsAreIgnoredAtEveryObjectBoundaryWithoutChangingInput() {
+        val raw = plan(
+            read() + mapOf("text" to "ignored-payload", "until" to "ignored-payload"),
+            tap(mapOf("screen" to "s1", "id" to 1, "extra" to "ignored-payload")),
+            tap(literal() + mapOf("contains" to "ignored-payload", "in" to mapOf("role" to "list", "extra" to true))),
+            mapOf("do" to "wait", "until" to mapOf("changed" to true, "extra" to 1)),
+            read() + ("expect" to mapOf("all" to listOf(
+                mapOf("exists" to (literal() + ("extra" to true)), "extra" to true),
+                mapOf("any" to listOf(mapOf("app" to "sample.app", "extra" to true)), "extra" to true),
+                mapOf("text_equals" to mapOf("on" to (literal() + ("extra" to true)), "text" to "a", "extra" to 1)),
+            ), "extra" to true)),
+            mapOf("do" to "open", "app" to "sample.app", "background" to true),
+        ) + ("extra" to "ignored-payload")
+        val before = Json.write(raw)
+        val clean = plan(read(), tap(mapOf("screen" to "s1", "id" to 1)),
+            tap(literal() + ("in" to mapOf("role" to "list"))),
+            mapOf("do" to "wait", "until" to mapOf("changed" to true)),
+            read() + ("expect" to mapOf("all" to listOf(mapOf("exists" to literal()),
+                mapOf("any" to listOf(mapOf("app" to "sample.app"))),
+                mapOf("text_equals" to mapOf("on" to literal(), "text" to "a"))))),
+            mapOf("do" to "open", "app" to "sample.app"))
+        val expected = PhonePlanParser.parse(clean)
+        for (parsed in listOf(PhonePlanParser.parse(raw), PhonePlanParser.parse(before))) {
+            assertEquals(expected.steps, parsed.steps)
+            assertEquals(expected.screen, parsed.screen)
+        }
+        assertEquals(before, Json.write(raw))
+    }
+
+    @Test fun warningsGroupByPathWithBoundedNamesAndNoValues() {
+        val arbitraryName = "unknown-name\n" + "x".repeat(5_000)
+        val raw = plan(*Array(14) { read() + mapOf(arbitraryName to "ignored-value", "extra" to "input-body",
+            "timeout_ms" to 0) })
+        val parsed = PhonePlanParser.parse(raw)
+        assertTrue(parsed.steps.all { it.timeoutMs == 1L })
+        assertEquals(13, parsed.warnings.size)
+        val shownName = "unknown-name\n" + "x".repeat(50) + "…"
+        assertEquals("plan.steps[0]：已忽略 2 个未知字段（${Json.write(listOf(shownName, "extra"))}）；timeout_ms 从 0 调整为 1（范围 1..60000）", parsed.warnings.first())
+        assertEquals("另有 2 处路径的 6 项调整，详情已省略。", parsed.warnings.last())
+        val text = Json.write(parsed.warnings)
+        assertTrue(text.length < 3_000)
+        assertTrue(text.contains("unknown-name"))
+        for (privateText in listOf("x".repeat(51), "ignored-value", "input-body")) assertFalse(text.contains(privateText))
+        assertTrue(parsed.warnings.none { '\n' in it })
+        assertEquals(parsed, PhonePlanParser.parse(Json.write(raw)))
+        assertTrue(PhonePlanParser.parse(plan(read())).warnings.isEmpty())
+        assertTrue(PhonePlanParser.parse(plan(read() + ("timeout_ms" to 60_000))).warnings.isEmpty())
+    }
+
+    @Test fun unknownNamesAreJsonEscapedAndBoundedByUnicodeCodePoints() {
+        val exact = "🐈".repeat(64)
+        val longer = "🐈".repeat(65)
+        val raw = read() + linkedMapOf(
+            "quote\"\\\n\t" to "private-value", exact to null, longer to null,
+            "four" to null, "five" to null, "six" to null, "hidden-seven" to null,
+        )
+        val parsed = PhonePlanParser.parse(plan(raw))
+        val names = listOf("quote\"\\\n\t", exact, "🐈".repeat(63) + "…", "four", "five", "six")
+        assertEquals(listOf("plan.steps[0]：已忽略 7 个未知字段（${Json.write(names)}，另有 1 个）"), parsed.warnings)
+        assertEquals(listOf(PlanStep(PlanAction.Read)), parsed.steps)
+        assertFalse(parsed.warnings.single().contains("private-value"))
+        assertFalse(parsed.warnings.single().contains("hidden-seven"))
+        assertFalse(parsed.warnings.single().contains('\n'))
+        assertEquals(parsed, PhonePlanParser.parse(Json.write(plan(raw))))
+    }
+
+    @Test fun exactCallersRetainUnknownFieldAndIntegerBoundaryRefusals() {
+        val clean = plan(read() + ("timeout_ms" to 60_000))
+        assertEquals(PhonePlanParser.parse(clean), PhonePlanParser.parseExact(clean))
+        assertTrue(PhonePlanParser.parseExact(clean).warnings.isEmpty())
+        for (raw in listOf(plan(read() + ("extra" to true)), plan(read() + ("timeout_ms" to 60_001)),
+            plan(read() + ("expect" to mapOf("changed" to true, "extra" to true))))) {
+            assertFalse(PhonePlanParser.parse(raw).warnings.isEmpty())
+            assertThrows(PlanParseException::class.java) { PhonePlanParser.parseExact(raw) }
+        }
+        for (raw in listOf(plan(tap(literal() + ("index" to -1))), plan(tap(mapOf("screen" to "s1", "id" to 0))))) {
+            rejected(raw)
+            assertThrows(PlanParseException::class.java) { PhonePlanParser.parseExact(raw) }
+        }
+    }
+
+    @Test fun knownUnionConflictsAndUnknownActionsStillRejectTheWholePlan() {
         rejected(plan(tap(mapOf("screen" to "s1", "id" to 1, "text" to "搜索"))), "plan.steps[0].on")
+        rejected(plan(tap(mapOf("screen" to "s1", "id" to 1, "index" to 0))), "plan.steps[0].on")
         rejected(plan(mapOf("do" to "wait", "until" to mapOf("unknown" to true))), "plan.steps[0].until")
-        rejected(plan(read() + ("expect" to mapOf("text_equals" to mapOf("on" to literal(), "text" to "a", "extra" to 1)))))
-        rejected(plan(mapOf("do" to "repeat")), "plan.steps[0].do")
+        rejected(plan(read(), mapOf("do" to "repeat")), "plan.steps[1].do")
     }
 
     @Test fun missingNullAndCoercedValuesAreNotAccepted() {
@@ -179,7 +256,6 @@ class PhonePlanParserTest {
         rejected(plan(mapOf("do" to "open", "app" to "com.example", "url" to "https://example.com")))
         rejected(plan(mapOf("do" to "open", "app" to "")))
         rejected(plan(mapOf("do" to "open", "url" to " ")))
-        rejected(plan(mapOf("do" to "open", "app" to "com.example", "background" to true)))
     }
 
     @Test fun conditionNeedsOneOperatorAndNonemptyCombinations() {
@@ -195,13 +271,80 @@ class PhonePlanParserTest {
         assertEquals(30, PhonePlanParser.parse(plan(*Array(30) { read() })).steps.size)
         rejected(plan())
         rejected(plan(*Array(31) { read() }))
-        rejected(plan(read(), read() + ("unknown" to true)))
-        for (bad in listOf(0, -1, 60_001L, Long.MAX_VALUE)) rejected(plan(read() + ("timeout_ms" to bad)))
+        rejected(plan(read(), mapOf("do" to "type")), "plan.steps[1].text")
         assertEquals(60_000L, PhonePlanParser.parse(plan(read() + ("timeout_ms" to 60_000))).steps.single().timeoutMs)
-        for (bad in listOf(0, 31, Int.MAX_VALUE)) rejected(plan(mapOf("do" to "collect", "on" to literal(), "max_pages" to bad)))
-        for (bad in listOf(0, -1, Int.MAX_VALUE.toLong() + 1)) rejected(plan(tap(mapOf("screen" to "s1", "id" to bad))))
-        rejected(plan(tap(literal() + ("index" to -1))))
         for (bad in listOf("s0", "x1", "s-1", "s01", "s", "s1 ")) rejected(plan(tap(mapOf("screen" to bad, "id" to 1))))
+    }
+
+    @Test fun onlyTimeoutAndPageCountsClampBeforeNarrowingAtBothEntryPoints() {
+        for (value in listOf(Long.MIN_VALUE, -1L, 0L, 1L, 30L, 31L, 60_000L, 60_001L,
+            Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong() + 1, Long.MAX_VALUE)) {
+            val raw = plan(read() + ("timeout_ms" to value),
+                mapOf("do" to "collect", "on" to literal(), "max_pages" to value))
+            for (parsed in listOf(PhonePlanParser.parse(raw), PhonePlanParser.parse(Json.write(raw)))) {
+                assertEquals(value.coerceIn(1, 60_000), parsed.steps[0].timeoutMs)
+                assertEquals(value.coerceIn(1, 30).toInt(), (parsed.steps[1].action as PlanAction.Collect).maxPages)
+            }
+        }
+    }
+
+    @Test fun targetIntegersKeepExactBoundsAndRejectOverflowInEverySelectorContext() {
+        for ((field, min) in listOf("id" to 1L, "index" to 0L)) {
+            fun selector(value: Long) = if (field == "id") mapOf("screen" to "s1", field to value)
+                else literal() + (field to value)
+            for (value in listOf(min, Int.MAX_VALUE.toLong())) {
+                val raw = plan(tap(selector(value)))
+                for (parsed in listOf(PhonePlanParser.parse(raw), PhonePlanParser.parse(Json.write(raw)))) {
+                    val selected = (parsed.steps.single().action as PlanAction.Tap).on
+                    assertEquals(value.toInt(), if (selected is PlanSelector.Id) selected.id else (selected as PlanSelector.Literal).index)
+                    assertTrue(parsed.warnings.isEmpty())
+                }
+            }
+            for (value in listOf(Long.MIN_VALUE, min - 1, Int.MAX_VALUE.toLong() + 1, Long.MAX_VALUE)) {
+                val on = selector(value)
+                val cases = listOf(
+                    tap(on) to "on",
+                    mapOf("do" to "collect", "on" to on) to "on",
+                    tap(mapOf("text" to "child", "in" to on)) to "on.in",
+                    mapOf("do" to "wait", "until" to mapOf("exists" to on)) to "until.exists",
+                    (read() + ("expect" to mapOf("all" to listOf(mapOf("gone" to on))))) to "expect.all[0].gone",
+                    (read() + ("expect" to mapOf("text_equals" to mapOf("on" to on, "text" to "")))) to "expect.text_equals.on",
+                )
+                for ((step, path) in cases) {
+                    val raw = plan(step)
+                    rejected(raw, "plan.steps[0].$path.$field")
+                    rejected(Json.write(raw), "plan.steps[0].$path.$field")
+                }
+            }
+        }
+    }
+
+    @Test fun numberedScreensKeepTheirFormatAndRouteBoundsWithoutNormalization() {
+        for (screen in PhoneScreen.entries) {
+            val prefix = screen.prefix
+            val valid = "$prefix" + "9".repeat(63)
+            val parsed = PhonePlanParser.parse(plan(tap(mapOf("screen" to valid, "id" to 1)), screen = screen.name.lowercase()))
+            assertEquals(PlanSelector.Id(valid, 1), (parsed.steps.single().action as PlanAction.Tap).on)
+            for (invalid in listOf("${prefix}0", "${prefix}-1", "${prefix}01", "$prefix" + "9".repeat(64),
+                if (screen == PhoneScreen.MAIN) "b1" else "s1")) {
+                val raw = plan(tap(mapOf("screen" to invalid, "id" to 1)), screen = screen.name.lowercase())
+                rejected(raw, "plan.steps[0].on.screen")
+                rejected(Json.write(raw), "plan.steps[0].on.screen")
+            }
+        }
+    }
+
+    @Test fun clampingDoesNotCoerceTypesOrChangeStructuralLimits() {
+        for (value in listOf(null, "1", true, 1.0, listOf(1), mapOf("value" to 1))) {
+            rejected(plan(read() + ("timeout_ms" to value)), "plan.steps[0].timeout_ms")
+            rejected(plan(mapOf("do" to "collect", "on" to literal(), "max_pages" to value)), "plan.steps[0].max_pages")
+            rejected(plan(tap(mapOf("screen" to "s1", "id" to value))), "plan.steps[0].on.id")
+            rejected(plan(tap(literal() + ("index" to value))), "plan.steps[0].on.index")
+        }
+        for (number in listOf("1.0", "1e0", "9223372036854775808")) {
+            try { PhonePlanParser.parse("""{"steps":[{"do":"read","timeout_ms":$number}]}"""); fail("accepted non-Long integer") }
+            catch (error: PlanParseException) { assertEquals("plan.steps[0].timeout_ms", error.path) }
+        }
     }
 
     @Test fun stringBudgetsApplyToMapAndJsonEntryPoints() {

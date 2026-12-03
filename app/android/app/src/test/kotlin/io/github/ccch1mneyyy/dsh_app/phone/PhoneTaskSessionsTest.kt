@@ -1,5 +1,8 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlan
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRoute
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillDrafts
@@ -26,7 +29,10 @@ class PhoneTaskSessionsTest {
     private val pool = Executors.newCachedThreadPool()
     @Volatile private var confirm: (ConfirmRequest) -> Decision = { Decision.UNAVAILABLE }
     private val actions = AtomicLong()
+    private val reads = AtomicLong()
+    private val recordedPlans = java.util.concurrent.CopyOnWriteArrayList<PhonePlanResult>()
     private val backgroundPreparations = AtomicLong()
+    @Volatile private var backgroundPreparation: () -> String? = { null }
     private var lastOpenedDriver: PhoneDriver? = null
     private var existingReplay: (PhoneTasks.Owner, PhoneAppIdentity) -> PhoneDriver? = { _, _ -> null }
     @Volatile private var open: (PhoneAppIdentity) -> ActionResult = { error("unexpected launch") }
@@ -48,6 +54,8 @@ class PhoneTaskSessionsTest {
     @Volatile private var beforeRecoveryRead: () -> Unit = {}
     private val env = object : PhoneEnv {
         override fun enabled() = enabled
+        override fun recordPlanRun(owner: PhoneTasks.Owner, plan: PhonePlan, result: PhonePlanResult,
+                                   traceStart: Int?, traceEnd: Int?) { recordedPlans += result }
         override fun policies() = PhonePolicies()
         override fun isLocked() = locked
         override fun gate() = object : UserGate {
@@ -59,7 +67,7 @@ class PhoneTaskSessionsTest {
             override val screen = screen
             override fun availability() = Availability(true)
             override fun foregroundPackage() = "example.app"
-            override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot { this@PhoneTaskSessionsTest.observe(); return ScreenSnapshot("${screen.prefix}1", "screen", "Example", "example.app") }
+            override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot { reads.incrementAndGet(); this@PhoneTaskSessionsTest.observe(); return ScreenSnapshot("${screen.prefix}1", "screen", "Example", "example.app") }
             override fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?) = error("unexpected collect")
             override fun target(screenId: String, elementId: Int) = TargetInfo(screenId, elementId, "button", "Button", "example.app", "Example", false, false, false)
             override fun perform(action: PhoneAction): ActionResult { actions.incrementAndGet(); return ActionResult(true, "done") }
@@ -100,7 +108,7 @@ class PhoneTaskSessionsTest {
             ready
         },
         startSkillScope = { _, _, _ -> skillEpoch }, completeSkillScope = { owner, epoch, result -> completeSkill(owner, epoch, result) },
-        prepareBackground = { _, _ -> backgroundPreparations.incrementAndGet(); null },
+        prepareBackground = { _, _ -> backgroundPreparations.incrementAndGet(); backgroundPreparation() },
         createBackgroundWorker = { SerialWorker("session-background", time::get) { false }.also { backgroundWorkers += it } })
     private fun admit(session: String?, run: String = "1") = sessions.admit(session?.let { PhoneCaller(it, run, "call", runLifecycle = 1) })
     private fun invoke(session: String?, run: String = "1", tool: String = PhoneToolCatalog.APPS) =
@@ -1672,6 +1680,165 @@ class PhoneTaskSessionsTest {
 
     private fun openApp(session: String, pkg: String, background: Boolean = true): ToolOutput =
         sessions.run(admit(session), PhoneToolCatalog.OPEN, mapOf("app" to pkg, "background" to background))
+
+    private val recoveryNotice = "计划参数已调整：plan.steps[0]：已忽略 1 个未知字段（[\"extra\"]）"
+    private fun recoveryArgs(action: Map<String, Any?> = mapOf("do" to "key", "key" to "back"),
+                             recover: Boolean = true, screen: String = "main") =
+        mapOf("screen" to screen, "steps" to listOf(action + if (recover) mapOf("extra" to "ignored-value") else emptyMap()))
+
+    private fun assertAdmissionRefusal(output: ToolOutput, prefix: String, recover: Boolean) {
+        assertEquals(if (recover) "$prefix\n$recoveryNotice" else prefix, output.text)
+        assertTrue(output.isError)
+        assertNull(output.nativePlanResult)
+        assertNull(output.nativeReplyCommit)
+        assertNull(output.image)
+        assertFalse(output.sensitiveWriteAcknowledged)
+        assertTrue(output.nativeInterjections.isEmpty())
+        assertEquals(0L, actions.get())
+    }
+
+    @Test fun parsedWarningsSurviveBackgroundPreparationRefusalWithoutInventingAReceipt() {
+        backgroundPreparation = { "fixture background unavailable" }
+        for (recover in listOf(false, true)) {
+            val session = "background-$recover"
+            val output = sessions.run(admit(session), PhoneToolCatalog.RUN,
+                recoveryArgs(recover = recover, screen = "background"))
+            assertAdmissionRefusal(output, "fixture background unavailable", recover)
+            assertEquals(if (recover) listOf(recoveryNotice.substringAfter("计划参数已调整：")) else emptyList<String>(),
+                recordedPlans.last().warnings)
+            assertEquals(PlanOutcome.STOPPED, recordedPlans.last().outcome)
+            assertTrue(task(session).resourcesReleased)
+            assertTrue(task(session).heldApps.isEmpty())
+            assertEquals(0, task(session).pending)
+            assertFalse(task(session).running)
+            end(session)
+        }
+        assertEquals(2L, backgroundPreparations.get())
+        assertEquals(0L, reads.get())
+    }
+
+    @Test fun parsedWarningsSurviveTheDeadlineAfterPreparationWithoutDispatch() {
+        prepareLaunch = { app -> time.addAndGet(PhoneCore.MAX_TOTAL_MS); TestSystemLaunch(SystemTarget.Known(app)) }
+        var original: String? = null
+        for (recover in listOf(false, true)) {
+            val session = "prepared-deadline-$recover"
+            val output = sessions.run(admit(session), PhoneToolCatalog.RUN,
+                recoveryArgs(mapOf("do" to "open", "app" to "example.app"), recover))
+            if (!recover) original = output.text
+            assertAdmissionRefusal(output, checkNotNull(original), recover)
+            assertEquals(PlanOutcome.TIMEOUT, recordedPlans.last().outcome)
+            assertEquals(recover, recordedPlans.last().warnings.isNotEmpty())
+            assertTrue(task(session).heldApps.isEmpty())
+            assertTrue(task(session).resourcesReleased)
+            assertEquals(0, task(session).pending)
+            assertFalse(task(session).running)
+            end(session)
+        }
+        assertEquals(0L, reads.get())
+    }
+
+    @Test fun cancellingARealResourceWaitKeepsOnlyTheParsedWarningAndOriginalRefusal() {
+        assertFalse(screen("holder").isError)
+        val waiting = CountDownLatch(1)
+        changed = { if (sessions.all().any { it.sessionId == "waiting" && it.waitingScreens.isNotEmpty() }) waiting.countDown() }
+        val pending = pool.submit<ToolOutput> { sessions.run(admit("waiting"), PhoneToolCatalog.RUN, recoveryArgs()) }
+        try {
+            assertTrue(waiting.await(5, TimeUnit.SECONDS))
+            assertTrue(sessions.stop(task("waiting"), "cancel waiting"))
+            val output = pending.get(5, TimeUnit.SECONDS)
+            assertAdmissionRefusal(output, PhoneTasks.STOPPED_MESSAGE, recover = true)
+            assertEquals(1L, reads.get()) // Holder's original read only.
+            assertTrue(task("waiting").waitingScreens.isEmpty())
+            assertTrue(task("waiting").resourcesReleased)
+            assertTrue(task("waiting").heldApps.isEmpty())
+            assertFalse(task("holder").resourcesReleased)
+            assertEquals(1, recordedPlans.size)
+            assertEquals(PlanOutcome.STOPPED, recordedPlans.single().outcome)
+            assertEquals(1, recordedPlans.single().warnings.size)
+        } finally { changed = {}; end("holder"); end("waiting") }
+    }
+
+    @Test fun expiryUsesTheAlreadyPreparedWarningWithoutAddingAnActionReceipt() {
+        assertFalse(screen("holder").isError)
+        val admitted = admit("waiting")
+        val waiting = CountDownLatch(1)
+        changed = { if (sessions.all().any { it.sessionId == "waiting" && it.waitingScreens.isNotEmpty() }) waiting.countDown() }
+        val pending = pool.submit<ToolOutput> { sessions.run(admitted, PhoneToolCatalog.RUN, recoveryArgs()) }
+        try {
+            assertTrue(waiting.await(5, TimeUnit.SECONDS))
+            time.addAndGet(PhoneCore.MAX_TOTAL_MS)
+            val expired = sessions.expire(admitted)
+            assertTrue(expired.text, expired.text.endsWith("\n$recoveryNotice"))
+            assertTrue(expired.isError)
+            assertNull(expired.nativePlanResult)
+            assertFalse(expired.sensitiveWriteAcknowledged)
+            val body = pending.get(5, TimeUnit.SECONDS)
+            assertTrue(body.text, body.text.endsWith("\n$recoveryNotice"))
+            assertNull(body.nativePlanResult)
+            assertEquals(0L, actions.get())
+            assertEquals(1L, reads.get())
+            assertTrue(task("waiting").resourcesReleased)
+            assertTrue(task("waiting").waitingScreens.isEmpty())
+            assertFalse(task("holder").resourcesReleased)
+        } finally { changed = {}; end("holder"); end("waiting") }
+    }
+
+    @Test fun aPreparationReturningAfterExpiryCannotAddWarningsToEitherReply() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        prepareLaunch = { app ->
+            entered.countDown()
+            var released = false
+            while (!released) try { check(release.await(5, TimeUnit.SECONDS)); released = true }
+                catch (_: InterruptedException) { }
+            TestSystemLaunch(SystemTarget.Known(app))
+        }
+        val admitted = admit("late")
+        val pending = pool.submit<ToolOutput> { sessions.run(admitted, PhoneToolCatalog.RUN,
+            recoveryArgs(mapOf("do" to "open", "app" to "example.app"))) }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            time.addAndGet(PhoneCore.MAX_TOTAL_MS)
+            val expired = sessions.expire(admitted)
+            assertFalse(expired.text.contains("计划参数已调整"))
+            assertEquals(1, task("late").pending)
+            assertTrue(task("late").running)
+            release.countDown()
+            val body = pending.get(5, TimeUnit.SECONDS)
+            assertAdmissionRefusal(body, expired.text, recover = false)
+            assertTrue(recordedPlans.single().warnings.isEmpty())
+            assertEquals(PlanOutcome.TIMEOUT, recordedPlans.single().outcome)
+            assertEquals(0L, reads.get())
+            assertEquals(0, task("late").pending)
+            assertFalse(task("late").running)
+            assertTrue(task("late").resourcesReleased)
+        } finally { release.countDown(); end("late") }
+    }
+
+    @Test fun normalPreparedPlansKeepTheirExistingNativeResultAndShowWarningsOnce() {
+        val output = sessions.run(admit("normal"), PhoneToolCatalog.RUN, recoveryArgs())
+        assertFalse(output.text, output.isError)
+        val result = checkNotNull(output.nativePlanResult)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(1, result.steps.size)
+        assertTrue(result.steps.single().completed)
+        assertEquals(1, Regex("计划参数已调整：").findAll(output.text).count())
+        assertEquals(result.toJson(), recordedPlans.single().toJson())
+        assertEquals(1L, actions.get())
+        assertEquals(0L, reads.get())
+        end("normal")
+    }
+
+    @Test fun failureBeforePlanPreparationHasNoRecoveryWarningOrNativeResult() {
+        val admitted = admit("unprepared")
+        time.addAndGet(PhoneCore.MAX_TOTAL_MS)
+        val output = sessions.run(admitted, PhoneToolCatalog.RUN, recoveryArgs())
+        assertTrue(output.isError)
+        assertFalse(output.text.contains("计划参数已调整"))
+        assertNull(output.nativePlanResult)
+        assertTrue(recordedPlans.isEmpty())
+        assertEquals(0L, actions.get())
+        assertEquals(0L, reads.get())
+    }
 
     @Test fun admissionTimeCountsBeforePreparationStarts() {
         val lookups = AtomicLong(); lookup = { lookups.incrementAndGet() }

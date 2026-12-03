@@ -11,6 +11,25 @@ class PlanInvocationTest {
     private fun owner() = (PhoneTasks().begin() as PhoneTasks.Begin.Go).owner
     private fun plan() = PhonePlan(listOf(PlanStep(PlanAction.Read)))
 
+    @Test fun warningSnapshotsBelongOnlyToThePlanKnownBeforeCompletion() {
+        val prepared = PhonePlanParser.parse("""{"steps":[{"do":"read","extra":true}]}""")
+        for (lateBind in listOf(false, true)) {
+            val recorded = mutableListOf<PhonePlanResult>()
+            val completion = PlanCallCompletion { _, _, result, _, _ -> recorded += result }
+            if (!lateBind) completion.bind(owner(), prepared)
+            val expected = if (lateBind) emptyList() else prepared.warnings
+            assertEquals(expected, completion.warnings)
+            val terminal = PhonePlanResult(PlanOutcome.TIMEOUT, 1, warnings = completion.warnings)
+            assertSame(terminal, completion.closeOnce(terminal))
+            if (lateBind) completion.bind(owner(), prepared)
+            assertEquals(expected, completion.warnings)
+            assertSame(terminal, recorded.single())
+            assertSame(terminal, completion.closeOnce(PhonePlanResult(PlanOutcome.DONE)))
+            assertEquals(1, recorded.size)
+            assertFalse(completion.begin())
+        }
+    }
+
     @Test fun anInterruptedPreparationReturnsItsLateReadyExactlyOnce() {
         val invocation = PlanInvocation()
         val stopped = PhonePlanResult(PlanOutcome.STOPPED, 1)

@@ -6,7 +6,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
 
 class PlanParseException(val path: String, reason: String) : IllegalArgumentException("$path: $reason")
 
-/** Model input only. No driver calls, schema coercion or execution-time validation. */
+/** Model input only. Normalize non-target integer bounds and ignore extras; never coerce types or execute. */
 object PhonePlanParser {
     const val MAX_STEPS = 30
     const val MAX_TEXT_CHARS = 2_000
@@ -18,6 +18,7 @@ object PhonePlanParser {
     const val MAX_CONDITIONS = 256
     const val MAX_TIMEOUT_MS = 60_000L
     private val screenId = Regex("[sb][1-9][0-9]*")
+    private const val MAX_WARNING_PATHS = 12
 
     fun parse(text: String): PhonePlan {
         // The escaped JSON can be larger than its decoded strings.
@@ -27,12 +28,17 @@ object PhonePlanParser {
         return parse(value)
     }
 
-    fun parse(value: Any?): PhonePlan = Reader().parse(value)
+    fun parse(value: Any?): PhonePlan = Reader(recover = true).parse(value)
 
-    private class Reader {
+    /** Stored callers retain their exact grammar instead of silently changing saved instructions. */
+    internal fun parseExact(value: Any?): PhonePlan = Reader(recover = false).parse(value)
+
+    private class Reader(private val recover: Boolean) {
         private var textChars = 0
         private var conditionCount = 0
         private var screen = PhoneScreen.MAIN
+        private data class Adjustment(val notes: MutableList<String> = mutableListOf(), var count: Int = 0)
+        private val adjustments = linkedMapOf<String, Adjustment>()
 
         fun parse(value: Any?): PhonePlan {
             val plan = obj(value, "plan", setOf("steps", "screen"))
@@ -43,12 +49,17 @@ object PhonePlanParser {
             }
             val steps = array(plan["steps"], "plan.steps", MAX_STEPS)
                 .mapIndexed { index, item -> step(item, "plan.steps[$index]") }
-            return PhonePlan(steps, screen)
+            val warnings = adjustments.entries.take(MAX_WARNING_PATHS)
+                .map { (path, change) -> "$path：${change.notes.joinToString("；")}" }.toMutableList() // l10n:keep
+            val omitted = adjustments.entries.drop(MAX_WARNING_PATHS)
+            if (omitted.isNotEmpty()) warnings +=
+                "另有 ${omitted.size} 处路径的 ${omitted.sumOf { it.value.count }} 项调整，详情已省略。" // l10n:keep
+            return PhonePlan(steps, screen, warnings.toList())
         }
 
         private fun step(value: Any?, path: String): PlanStep {
-            val raw = obj(value, path)
-            val name = string(raw["do"], "$path.do", 16)
+            val input = obj(value, path)
+            val name = string(input["do"], "$path.do", 16)
             val fields = when (name) {
                 "open" -> setOf("app", "url")
                 "tap" -> setOf("on", "long")
@@ -60,7 +71,7 @@ object PhonePlanParser {
                 "read" -> emptySet()
                 else -> fail("$path.do", "unknown action")
             }
-            keys(raw, path, fields + setOf("do", "expect", "optional", "timeout_ms"))
+            val raw = filterFields(input, path, fields + setOf("do", "expect", "optional", "timeout_ms"))
             val action = when (name) {
                 "open" -> {
                     if (raw.containsKey("app") == raw.containsKey("url")) fail(path, "open needs exactly one of app or url")
@@ -90,14 +101,14 @@ object PhonePlanParser {
                 })
                 "wait" -> PlanAction.Wait(condition(raw["until"], "$path.until"))
                 "collect" -> PlanAction.Collect(selector(raw["on"], "$path.on"),
-                    if (raw.containsKey("max_pages")) integer(raw["max_pages"], "$path.max_pages", 1, 30).toInt() else 10,
+                    if (raw.containsKey("max_pages")) integer(raw["max_pages"], "$path.max_pages", 1, 30, clamp = true).toInt() else 10,
                     if (raw.containsKey("until")) string(raw["until"], "$path.until", MAX_TEXT_CHARS, empty = true) else null)
                 else -> PlanAction.Read
             }
             return PlanStep(action,
                 expect = if (raw.containsKey("expect")) condition(raw["expect"], "$path.expect") else null,
                 optional = bool(raw, "optional", path),
-                timeoutMs = if (raw.containsKey("timeout_ms")) integer(raw["timeout_ms"], "$path.timeout_ms", 1, MAX_TIMEOUT_MS) else null)
+                timeoutMs = if (raw.containsKey("timeout_ms")) integer(raw["timeout_ms"], "$path.timeout_ms", 1, MAX_TIMEOUT_MS, clamp = true) else null)
         }
 
         private fun optionalSelector(raw: Map<*, *>, path: String): PlanSelector? =
@@ -105,15 +116,17 @@ object PhonePlanParser {
 
         private fun selector(value: Any?, path: String, depth: Int = 1): PlanSelector {
             if (depth > MAX_DEPTH) fail(path, "selector nested too deeply")
-            val raw = obj(value, path)
-            if (raw.containsKey("screen") || raw.containsKey("id")) {
-                keys(raw, path, setOf("screen", "id"))
+            val input = obj(value, path)
+            val literalFields = setOf("text", "desc", "view_id", "role", "in", "index")
+            if (input.containsKey("screen") || input.containsKey("id")) {
+                if (literalFields.any(input::containsKey)) fail(path, "selector cannot mix numbered and literal attributes")
+                val raw = filterFields(input, path, setOf("screen", "id"))
                 val sid = string(raw["screen"], "$path.screen", 64)
                 if (!screenId.matches(sid)) fail("$path.screen", "invalid screen id")
                 if (sid[0] != screen.prefix) fail("$path.screen", "selector belongs to another screen")
                 return PlanSelector.Id(sid, integer(raw["id"], "$path.id", 1, Int.MAX_VALUE.toLong()).toInt())
             }
-            keys(raw, path, setOf("text", "desc", "view_id", "role", "in", "index"))
+            val raw = filterFields(input, path, literalFields)
             if (listOf("text", "desc", "view_id", "role").none(raw::containsKey)) fail(path, "selector needs a literal attribute")
             return PlanSelector.Literal(
                 text = optionalString(raw, "text", path, MAX_SELECTOR_CHARS),
@@ -162,17 +175,45 @@ object PhonePlanParser {
 
         private fun optionalString(raw: Map<*, *>, key: String, path: String, max: Int): String? =
             if (raw.containsKey(key)) string(raw[key], "$path.$key", max) else null
-    }
 
-    private fun obj(value: Any?, path: String, allowed: Set<String>? = null): Map<*, *> {
-        val raw = value as? Map<*, *> ?: fail(path, "expected object")
-        if (raw.keys.any { it !is String }) fail(path, "object keys must be strings")
-        if (allowed != null) keys(raw, path, allowed)
-        return raw
-    }
+        private fun obj(value: Any?, path: String, allowed: Set<String>? = null): Map<*, *> {
+            val raw = value as? Map<*, *> ?: fail(path, "expected object")
+            if (raw.keys.any { it !is String }) fail(path, "object keys must be strings")
+            return if (allowed == null) raw else filterFields(raw, path, allowed)
+        }
 
-    private fun keys(raw: Map<*, *>, path: String, allowed: Set<String>) {
-        if (raw.keys.any { it !in allowed }) fail(path, "unknown field")
+        private fun filterFields(raw: Map<*, *>, path: String, allowed: Set<String>): Map<*, *> {
+            val unknown = raw.keys.filter { it !in allowed }
+            if (unknown.isEmpty()) return raw
+            if (!recover) fail(path, "unknown field")
+            val names = unknown.take(6).map { value ->
+                val name = value as String
+                if (name.codePointCount(0, name.length) <= 64) name
+                    else name.substring(0, name.offsetByCodePoints(0, 63)) + "…"
+            }
+            val rest = if (unknown.size > names.size) "，另有 ${unknown.size - names.size} 个" else "" // l10n:keep
+            note(path, "已忽略 ${unknown.size} 个未知字段（${Json.write(names)}$rest）", unknown.size) // l10n:keep
+            return raw.filterKeys { it in allowed }
+        }
+
+        private fun integer(value: Any?, path: String, min: Long, max: Long, clamp: Boolean = false): Long {
+            val n = when (value) {
+                is Int -> value.toLong()
+                is Long -> value
+                else -> fail(path, "expected integer")
+            }
+            if ((!recover || !clamp) && n !in min..max) fail(path, "integer outside $min..$max")
+            val clamped = n.coerceIn(min, max)
+            if (clamped != n) note(path.substringBeforeLast('.'),
+                "${path.substringAfterLast('.')} 从 $n 调整为 $clamped（范围 $min..$max）") // l10n:keep
+            return clamped
+        }
+
+        private fun note(path: String, text: String, count: Int = 1) {
+            val change = adjustments.getOrPut(path) { Adjustment() }
+            change.notes += text
+            change.count += count
+        }
     }
 
     private fun array(value: Any?, path: String, max: Int): List<*> {
@@ -183,16 +224,6 @@ object PhonePlanParser {
 
     private fun bool(raw: Map<*, *>, key: String, path: String): Boolean =
         if (raw.containsKey(key)) raw[key] as? Boolean ?: fail("$path.$key", "expected boolean") else false
-
-    private fun integer(value: Any?, path: String, min: Long, max: Long): Long {
-        val n = when (value) {
-            is Int -> value.toLong()
-            is Long -> value
-            else -> fail(path, "expected integer")
-        }
-        if (n !in min..max) fail(path, "integer outside $min..$max")
-        return n
-    }
 
     private fun fail(path: String, reason: String): Nothing = throw PlanParseException(path, reason)
 }

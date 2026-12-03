@@ -21,7 +21,7 @@ internal class PhoneInterpreter(
         fun finish(outcome: PlanOutcome, at: Int?, candidates: List<PlanCandidate> = emptyList(),
                    reason: String? = message): PhonePlanResult {
             checkpoint()
-            return PhonePlanResult(outcome, at, candidates, frame?.snapshot?.text, results.toList(), reason)
+            return PhonePlanResult(outcome, at, candidates, frame?.snapshot?.text, results.toList(), reason, warnings = plan.warnings)
         }
         fun check() = host.check() ?: if (remainingMs() <= 0) RuntimeStop(PlanOutcome.TIMEOUT) else null
 

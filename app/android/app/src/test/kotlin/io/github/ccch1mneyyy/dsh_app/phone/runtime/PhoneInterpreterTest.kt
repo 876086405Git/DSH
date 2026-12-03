@@ -128,6 +128,21 @@ class PhoneInterpreterTest {
     }
     private fun execute(host: Host, vararg steps: PlanStep, budget: Long = 1_000, legacy: Boolean = false) =
         PhoneInterpreter(host).run(PhonePlan(steps.toList()), { budget - host.now }, legacy)
+    @Test fun parserWarningsSurviveSuccessfulAndEarlyTerminalResultsWithoutChangingExecution() {
+        val plan = PhonePlanParser.parse("""{"steps":[{"do":"tap","on":{"text":"next"},"extra":true}]}""")
+        for (outcome in listOf(PlanOutcome.DONE, PlanOutcome.STOPPED, PlanOutcome.TIMEOUT)) {
+            val host = Host(frame()).apply { if (outcome == PlanOutcome.STOPPED) haltAtCheck = 1 }
+            val result = PhoneInterpreter(host).run(plan, { if (outcome == PlanOutcome.TIMEOUT) 0 else 1_000 - host.now })
+            assertEquals(outcome, result.outcome)
+            assertEquals(plan.warnings, result.warnings)
+            assertEquals(plan.warnings, result.toJson()["warnings"])
+            assertEquals(if (outcome == PlanOutcome.DONE) 1 else 0, host.actions.size)
+            assertEquals(if (outcome == PlanOutcome.DONE) 1 else 0, host.observes)
+            if (outcome == PlanOutcome.STOPPED) assertEquals("paused", result.message)
+            assertTrue(result.steps.all { it.completed })
+        }
+        assertFalse(PhonePlanResult(PlanOutcome.DONE).toJson().containsKey("warnings"))
+    }
 
     @Test fun aMissingPostreadRetainsTheEarlierFramesCompletionLimit() {
         for (coverage in listOf("complete", "partial", "hidden")) {
@@ -830,6 +845,25 @@ class PhoneInterpreterTest {
         assertEquals(1, host.actions.size)
         assertEquals(partial.snapshot.text, result.screen)
         assertTrue(result.message.orEmpty().contains("尚不能确认计划完成"))
+    }
+
+    @Test fun recoveredPlansKeepThePartialFrameCompletionAndOrdinalGuards() {
+        for (ordinal in listOf(false, true)) {
+            val partial = frame(complete = false)
+            val host = Host(partial).apply { dispatchFrameNullAt = 1 }
+            val raw = if (ordinal) listOf(mapOf("do" to "tap",
+                "on" to mapOf("text" to "next", "index" to 0), "extra" to true))
+            else listOf(mapOf("do" to "read", "extra" to true), mapOf("do" to "key", "key" to "back"))
+            val plan = PhonePlanParser.parse(mapOf("steps" to raw))
+            val result = PhoneInterpreter(host).run(plan, { 1_000L - host.now })
+            assertEquals(if (ordinal) PlanOutcome.AMBIGUOUS else PlanOutcome.STOPPED, result.outcome)
+            assertEquals(plan.warnings, result.warnings)
+            assertTrue(result.warnings.isNotEmpty())
+            assertEquals(if (ordinal) 0 else 1, host.actions.size)
+            assertEquals(1, host.observes)
+            assertEquals(if (ordinal) 2L else 10L, host.now)
+            assertEquals(partial.snapshot.text, result.screen)
+        }
     }
 
     /** Two application windows exist, but the native capture stopped after the front one. */
