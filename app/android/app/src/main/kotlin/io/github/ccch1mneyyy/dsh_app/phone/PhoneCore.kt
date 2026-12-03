@@ -280,9 +280,11 @@ class PhoneCore(
 
     /** Sessions owns begin/callStarted; initial PM preparation runs before resource admission. */
     internal fun prepareCall(name: String, args: Map<String, Any?>, owner: PhoneTasks.Owner,
-                             remainingMs: () -> Long = { MAX_TOTAL_MS }): Either<ToolOutput, PreparedCall> {
+                             exactOpenPackage: Boolean = false, remainingMs: () -> Long = { MAX_TOTAL_MS }): Either<ToolOutput, PreparedCall> {
         val completion = planCompletion(name)
-        val result = try { ownedPlanPreparation(name, owner) { prepare(name, Args(args.toMap()), owner, completion = completion) } }
+        val result = try { ownedPlanPreparation(name, owner) {
+            prepare(name, Args(args.toMap()), owner, completion = completion, exactOpenPackage = exactOpenPackage)
+        } }
         catch (_: InterruptedException) { Thread.currentThread().interrupt(); Either.Left(stoppedOut(name)) }
         catch (e: Exception) { Either.Left(failedOut(name, e)) }
         return when (result) {
@@ -1373,8 +1375,11 @@ class PhoneCore(
         return Out(text, summary = if (q == null) ui.get("phone_log_apps", "列出应用") else ui.get("phone_log_apps_filtered", "列出应用（筛选）")) // l10n:keep test default
     }
 
-    private fun resolveApp(query: String): Either<String, AppEntry> =
-        when (val r = AppMatch.resolve(env.system().apps(), query)) {
+    private fun resolveApp(query: String, exactPackage: Boolean = false): Either<String, AppEntry> {
+        val apps = env.system().apps()
+        val matched = if (exactPackage) apps.firstOrNull { it.packageName == query }?.let { AppMatch.Result.Found(it) }
+            ?: AppMatch.Result.NotFound else AppMatch.resolve(apps, query)
+        return when (val r = matched) {
             is AppMatch.Result.Found -> Either.Right(r.app)
             is AppMatch.Result.Ambiguous -> Either.Left(
                 // l10n:keep agent tool result
@@ -1383,9 +1388,11 @@ class PhoneCore(
             // l10n:keep agent tool result
             AppMatch.Result.NotFound -> Either.Left("没找到应用「$query」。用 apps 查一下名称或包名。")
         }
+    }
 
     private fun prepare(name: String, a: Args, owner: PhoneTasks.Owner,
-                        selectedApp: AppEntry? = null, completion: PlanCallCompletion? = null): Either<Out, PreparedCall> {
+                        selectedApp: AppEntry? = null, completion: PlanCallCompletion? = null,
+                        exactOpenPackage: Boolean = false): Either<Out, PreparedCall> {
         if (!current(owner)) return Either.Left(stoppedOut(name))
         if (name == PhoneToolCatalog.RUN || name in LITERAL_TOOLS && a.provided(literalParameter(name))) {
             val plan = try { parseRuntimePlan(name, a, owner, completion) } catch (e: PlanParseException) {
@@ -1433,7 +1440,7 @@ class PhoneCore(
                         is Either.Right -> result.value
                     }
                 } else {
-                    val selected = selectedApp ?: when (val result = resolveApp(checkNotNull(appQ))) {
+                    val selected = selectedApp ?: when (val result = resolveApp(checkNotNull(appQ), exactPackage = exactOpenPackage)) {
                         is Either.Left -> return Either.Left(Out(result.value, error = true))
                         is Either.Right -> result.value
                     }

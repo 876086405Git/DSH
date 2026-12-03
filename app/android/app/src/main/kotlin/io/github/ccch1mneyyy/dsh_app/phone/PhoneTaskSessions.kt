@@ -269,17 +269,17 @@ class PhoneTaskSessions(
         selections: PhoneSkillReplaySelections, outcomes: PhoneSkillOutcomes): ToolOutput =
         run(admission, PhoneCore.REPLAY, emptyMap(), selection, selections, outcomes)
 
-    fun run(admission: Admission, name: String, args: Map<String, Any?>): ToolOutput =
-        run(admission, name, args, null, null, null)
+    fun run(admission: Admission, name: String, args: Map<String, Any?>, exactOpenPackage: Boolean = false): ToolOutput =
+        run(admission, name, args, null, null, null, exactOpenPackage)
 
     private fun run(admission: Admission, name: String, args: Map<String, Any?>,
         replay: PhoneSkillReplaySelections.Selection?, selections: PhoneSkillReplaySelections?,
-        outcomes: PhoneSkillOutcomes?): ToolOutput {
+        outcomes: PhoneSkillOutcomes?, exactOpenPackage: Boolean = false): ToolOutput {
         synchronized(admission) { admission.runner = Thread.currentThread() }
         try {
-            return if (trace == null) runAdmitted(admission, name, args, replay, selections, outcomes)
+            return if (trace == null) runAdmitted(admission, name, args, replay, selections, outcomes, exactOpenPackage)
             else trace.call(admission.task?.tasks, admission.caller, name, admission.startedAt) {
-                runAdmitted(admission, name, args, replay, selections, outcomes)
+                runAdmitted(admission, name, args, replay, selections, outcomes, exactOpenPackage)
             }
         } finally {
             synchronized(admission) {
@@ -291,7 +291,7 @@ class PhoneTaskSessions(
 
     private fun runAdmitted(admission: Admission, name: String, args: Map<String, Any?>,
         replay: PhoneSkillReplaySelections.Selection?, selections: PhoneSkillReplaySelections?,
-        outcomes: PhoneSkillOutcomes?): ToolOutput {
+        outcomes: PhoneSkillOutcomes?, exactOpenPackage: Boolean): ToolOutput {
         val task = admission.task ?: return ToolOutput(checkNotNull(admission.refusal), isError = true)
         var owner: PhoneTasks.Owner? = null
         var prepared: PhoneCore.PreparedCall? = null
@@ -385,7 +385,8 @@ class PhoneTaskSessions(
                 return if (remainingMs(admission) <= 0) deadlineOutput() else stopped()
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            val preparation = if (replay == null) task.core.prepareCall(name, args, owner) { remainingMs(admission) }
+            val preparation = if (replay == null)
+                task.core.prepareCall(name, args, owner, exactOpenPackage = exactOpenPackage) { remainingMs(admission) }
                 else task.core.prepareReplayCall(replay, checkNotNull(selections), checkNotNull(outcomes), owner)
             val call = when (val result = preparation) {
                 is Either.Left -> return result.value

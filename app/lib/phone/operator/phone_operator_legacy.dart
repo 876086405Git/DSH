@@ -42,7 +42,7 @@ class PhoneOperatorToolOutput {
   String? get screenNotice => screenBodyOffset == null ? null : text.substring(0, screenBodyOffset).trimRight();
 }
 
-/// The callback executes one existing native tool under the enclosing task's owner.
+/// The callback executes one native operation under the enclosing task's owner.
 class PhoneOperatorLegacy {
   PhoneOperatorLegacy({
     required this.call,
@@ -147,7 +147,7 @@ class PhoneOperatorLegacy {
     if (task.isCancelled) return PhoneOperatorStepResult(PhoneOperatorOutcome.stopped, before);
     // l10n:keep-begin native open result
     try {
-      final output = await call('open', {'app': package, if (background) 'background': true});
+      final output = await call('openPackage', {'app': package, if (background) 'background': true});
       final notice = output.directNotice;
       if (notice.isNotEmpty) {
         final prefix = '$notice\n\n';
