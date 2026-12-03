@@ -39,6 +39,16 @@ class _PhoneSkillsPageState extends ConsumerState<PhoneSkillsPage> {
   late _Tab _tab = widget.drafts ? _Tab.drafts : _Tab.mine;
 
   @override
+  void initState() {
+    super.initState();
+    // A first visit already reads native state; a later visit refreshes the cached listing.
+    if (!ref.exists(phoneSkillsProvider)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(phoneSkillsProvider);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final listing = ref.watch(phoneSkillsProvider);

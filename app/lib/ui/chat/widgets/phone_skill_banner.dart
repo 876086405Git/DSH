@@ -33,7 +33,7 @@ class _PhoneSkillBannerState extends ConsumerState<PhoneSkillBanner> {
   void _listen() {
     _outcomes ??= ref.read(phoneChannelProvider).skillEvents.listen((event) {
       if (event is PhoneSkillOutcomeEvent && event.from.sessionId == widget.sessionId) _note(event);
-    });
+    }, onError: (_) {}); // The listing controller refreshes after a malformed event.
   }
 
   @override

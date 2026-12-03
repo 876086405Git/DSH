@@ -17,7 +17,10 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
     // nothing subscribes to the event channel, which has no handler there either.
     final listing = await _channel.listSkills();
     if (!ref.mounted) return listing;
-    final sub = _channel.skillEvents.listen((_) => unawaited(reload()));
+    final sub = _channel.skillEvents.listen(
+      (_) => unawaited(reload()),
+      onError: (_) => unawaited(reload()),
+    );
     ref.onDispose(sub.cancel);
     return listing;
   }

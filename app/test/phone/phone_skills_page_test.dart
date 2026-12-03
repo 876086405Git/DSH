@@ -89,4 +89,66 @@ void main() {
     expect(find.text('微信发语音'), findsOneWidget);
     expect(find.byType(PhoneSkillDraftCard), findsOneWidget);
   });
+
+  testWidgets('a malformed skill event refreshes the listing and later outcomes still reach the banner', (tester) async {
+    final native = FakePhoneNative();
+    await pumpPhone(
+      tester,
+      const Scaffold(body: PhoneSkillBanner(sessionId: 'session-A')),
+      native: native,
+    );
+    final reads = native.callsOf('skills.list').length;
+    native.drafts['d1'] = _draft();
+    native.pushSkill({'type': 'skillDraft', 'draft': <String, Object?>{}});
+    await settlePhone(tester);
+    expect(tester.takeException(), isNull);
+    expect(native.callsOf('skills.list').length, reads + 1);
+    expect(find.byType(PhoneSkillDraftCard), findsOneWidget);
+
+    native.pushSkill({
+      'type': 'skillOutcome',
+      'name': 'phone-wechat-voice',
+      'display': '微信发语音',
+      'state': 'active',
+      'change': 'promoted',
+      'from': {'sessionId': 'session-A', 'taskId': 7},
+    });
+    await settlePhone(tester);
+    expect(tester.takeException(), isNull);
+    expect(native.callsOf('skills.list').length, reads + 2);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(native.listening, isTrue);
+  });
+
+  testWidgets('entering the skills page again reads drafts missed while the page was closed', (tester) async {
+    final native = FakePhoneNative();
+    await pumpPhone(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            key: const ValueKey('open-skills'),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(builder: (_) => const PhoneSkillsPage(drafts: true)),
+            ),
+            child: const Text('Open skills'),
+          ),
+        ),
+      ),
+      native: native,
+    );
+    await tester.tap(find.byKey(const ValueKey('open-skills')));
+    await tester.pumpAndSettle();
+    expect(find.text('没有要确认的草稿'), findsOneWidget);
+    final reads = native.callsOf('skills.list').length;
+    Navigator.of(tester.element(find.byType(PhoneSkillsPage))).pop();
+    await tester.pumpAndSettle();
+
+    native.drafts['d1'] = _draft(); // No event was delivered while the page was closed.
+    await tester.tap(find.byKey(const ValueKey('open-skills')));
+    await tester.pumpAndSettle();
+    expect(native.callsOf('skills.list').length, reads + 1);
+    expect(find.text('待确认 1'), findsOneWidget);
+    expect(find.byType(PhoneSkillDraftCard), findsOneWidget);
+  });
 }
