@@ -167,4 +167,55 @@ class BackgroundRuntimeRecoveryTest {
             assertEquals(0L, BackgroundRuntime.postReadLimit(scope, 3_000))
         }
     }
+
+    @Test fun aDefaultConditionCanObserveTheFirstReadyFrameAfterThreeSeconds() {
+        val host = Host(frame("Start"), List(15) { Read() } + Read(frame("Continue", "b2"), true, null))
+        val result = run(host, PlanCondition.Exists(PlanSelector.Literal(text = "Continue")))
+        println("R2_BG default_ready outcome=${result.outcome} wait=${host.time} reads=${host.reads} ack=${host.acknowledgements}")
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(4_000L, result.steps.first().waitMs)
+        assertEquals(WaitedFor.EXPECT, result.steps.first().waitedFor)
+        assertEquals(2, host.acknowledgements)
+        assertEquals(17, host.reads)
+        assertEquals(4_250L, host.time)
+    }
+
+    @Test fun aPendingDefaultConditionStopsAtEightSeconds() {
+        val host = Host(frame("Start"), repeat = Read())
+        val result = run(host, PlanCondition.Exists(PlanSelector.Literal(text = "Continue")))
+        println("R2_BG default_pending outcome=${result.outcome} wait=${host.time} reads=${host.reads} ack=${host.acknowledgements}")
+        assertEquals(PlanOutcome.EXPECT_FAILED, result.outcome)
+        assertEquals(8_000L, result.steps.single().waitMs)
+        assertEquals(WaitedFor.TIMEOUT, result.steps.single().waitedFor)
+        assertEquals(1, host.acknowledgements)
+        assertEquals(31, host.reads)
+        assertEquals(8_000L, host.time)
+    }
+
+    @Test fun anExplicitConditionTimeoutCanStillExceedTheDefaultWindow() {
+        val host = Host(frame("Start"), List(35) { Read() } + Read(frame("Continue", "b2"), true, null))
+        val result = run(host, PlanCondition.Exists(PlanSelector.Literal(text = "Continue")), timeout = 10_000, budget = 15_000)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(9_000L, result.steps.first().waitMs)
+        assertEquals(WaitedFor.EXPECT, result.steps.first().waitedFor)
+        assertEquals(2, host.acknowledgements)
+        assertEquals(37, host.reads)
+        assertEquals(9_250L, host.time)
+    }
+
+    @Test fun aMetDefaultConditionReturnsImmediatelyAndAParentDeadlineRemainsBinding() {
+        val ready = Host(frame("Start"))
+        val result = run(ready, PlanCondition.Exists(PlanSelector.Literal(text = "Start")))
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(0L, result.steps.first().waitMs)
+        assertEquals(WaitedFor.EXPECT, result.steps.first().waitedFor)
+        assertEquals(1, ready.reads) // Only the following unconditional action settles.
+        assertEquals(250L, ready.time)
+        val expired = Host(frame("Start"), repeat = Read())
+        assertEquals(PlanOutcome.TIMEOUT, run(expired,
+            PlanCondition.Exists(PlanSelector.Literal(text = "Continue")), budget = 2_500).outcome)
+        assertEquals(2_500L, expired.time)
+        assertEquals(9, expired.reads)
+        assertEquals(1, expired.acknowledgements)
+    }
 }

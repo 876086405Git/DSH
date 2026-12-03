@@ -85,7 +85,7 @@ internal class ScriptedPhoneDriver(
         val expected = scope?.request?.condition?.takeIf { runtimeCondition }
         var condition: ConditionCheck? = null
         val beforeEvents = clock.eventCount
-        val limit = scope?.limit(timeoutMs) ?: timeoutMs
+        val limit = scope?.limit(if (expected != null) RuntimeDriverWait.DEFAULT_CONDITION_MS else timeoutMs) ?: timeoutMs
         val extra = if (scope == null) unfinishedMs else if (scope.request.timeoutMs != null) 0L
             else minOf(unfinishedMs, (scope.request.remainingMs() - limit).coerceAtLeast(0))
         val result = try { RuntimeWaiter(clock).await(
@@ -159,19 +159,21 @@ internal class ScriptedPhoneDriver(
 
     /** Main launch wait: real predicate and first-read baseline, simulated capture and event delivery. */
     override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch {
+        val scope = runtimeWaits.current() ?: RuntimeDriverWait.Scope(wait)
+        val request = scope.request
         val beforeEvents = clock.eventCount
         val beforeNodes = captureNodes
         var baseline: ScreenObservation? = null
         var condition: ConditionCheck? = null
         val waited = RuntimeWaiter(clock).await(
             since = beforeEvents, firstMs = 1_200, quietMs = 300,
-            timeoutMs = minOf(3_000, wait.timeoutMs ?: 3_000, wait.remainingMs()).coerceAtLeast(0),
-            cancelled = { Thread.currentThread().isInterrupted || wait.remainingMs() <= 0 },
+            timeoutMs = scope.limit(if (request.condition != null) RuntimeDriverWait.DEFAULT_CONDITION_MS else 3_000),
+            cancelled = { Thread.currentThread().isInterrupted || request.remainingMs() <= 0 },
             read = { capture().also { if (baseline == null) baseline = it.observation() } },
             ready = { it.windows.isNotEmpty() && ScreenFormat.textCount(it.windows) >= ScreenFormat.POOR_TREE },
             same = { a, b -> a.observation().sameState(b.observation()) },
             changed = { !it.observation().sameState(checkNotNull(baseline)) },
-            expect = wait.condition?.let { expected -> { frame: DeviceFrame ->
+            expect = request.condition?.let { expected -> { frame: DeviceFrame ->
                 val formatted = ScreenFormat.format(ScreenInput("${screen.prefix}0", DeviceFrame.LABEL,
                     DeviceFrame.PACKAGE, 400, 800, frame.keyboard, frame.windows))
                 condition = expected(runtimeFrame(Published("${screen.prefix}0", formatted, frame)))
@@ -179,6 +181,7 @@ internal class ScriptedPhoneDriver(
             } },
             fixedFallback = true,
         )
+        scope.record(waited.waitMs, waited.waitedFor, (condition as? ConditionCheck.Ambiguous)?.candidates.orEmpty())
         return RuntimeDispatch(frame = runtimeFrame(publish(waited.value)), waitMs = waited.waitMs,
             waitedFor = waited.waitedFor, candidates = (condition as? ConditionCheck.Ambiguous)?.candidates.orEmpty(),
             waitEventCount = clock.eventCount - beforeEvents, treeNodeVisits = captureNodes - beforeNodes)

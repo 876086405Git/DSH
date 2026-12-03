@@ -35,6 +35,34 @@ class PhoneSelectorTest {
 
     private fun found(result: SelectorResolution) = result as SelectorResolution.Found
 
+    @Test fun aPartialScreenNeverCountsAnOrdinalFromOnlyTheVisibleMatches() {
+        val partial = format(button("删除", 200, ref = 2), button("删除", 300, ref = 3))
+        val selector = PlanSelector.Literal(text = "删除", index = 1)
+        assertEquals(3, found(PhoneSelector.resolve(selector, partial)).element.ref)
+        val result = PhoneSelector.resolve(selector, partial, complete = false) as SelectorResolution.Ambiguous
+        assertEquals(2, result.candidates.size)
+        assertTrue(result.scope)
+    }
+
+    @Test fun aPartialScreenRejectsAnOrdinalEvenWhenOnlyOneMatchIsVisible() {
+        val partial = format(button("删除", 200, ref = 2))
+        for (index in listOf(0, 1)) {
+            val result = PhoneSelector.resolve(PlanSelector.Literal(text = "删除", index = index),
+                partial, complete = false) as SelectorResolution.Ambiguous
+            assertEquals(listOf(1), result.candidates.map { it.id })
+        }
+        assertEquals(2, found(PhoneSelector.resolve(PlanSelector.Literal(text = "删除"),
+            partial, complete = false)).element.ref)
+    }
+
+    @Test fun partialScopeAndWireOrdinalsStayAmbiguous() {
+        val partial = format(list(row("同名行", 100, 1), row("同名行", 300, 2)))
+        val scoped = PlanSelector.Literal(text = "电话", within = PlanSelector.Literal(text = "同名行", index = 1))
+        assertTrue(PhoneSelector.resolve(scoped, partial, complete = false) is SelectorResolution.Ambiguous)
+        val bound = PlanSelector.Literal(text = "电话", bound = PlanSelector.Literal(text = "电话", index = 0))
+        assertTrue(PhoneSelector.resolve(bound, partial, complete = false) is SelectorResolution.Ambiguous)
+    }
+
     private fun deepRows(tailText: String = "尾项"): FormattedScreen {
         var child = UiNode(text = tailText, clickable = true, ref = 100, bounds = frame)
         for (id in 12 downTo 1) child = UiNode(text = "同名行", clickable = true, ref = id,

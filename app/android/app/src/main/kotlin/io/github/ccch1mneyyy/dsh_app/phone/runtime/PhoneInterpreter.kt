@@ -130,7 +130,8 @@ internal class PhoneInterpreter(
                 }
                 var target: ScreenElement? = null
                 if (!legacy && selector != null) {
-                    when (val found = PhoneSelector.resolve(selector, frame!!.formatted)) {
+                    when (val found = PhoneSelector.resolve(selector, frame!!.formatted,
+                        complete = frame!!.complete && frame!!.formatted.hidden == 0)) {
                         is SelectorResolution.Found -> {
                             target = found.element
                             resolved = found.resolved.takeIf { found.recordable }
@@ -143,7 +144,9 @@ internal class PhoneInterpreter(
                         }
                         is SelectorResolution.Ambiguous -> {
                             record(item.bindMs + host.nowMs() - started)
-                            return finish(PlanOutcome.AMBIGUOUS, number, found.candidates)
+                            return finish(PlanOutcome.AMBIGUOUS, number, found.candidates,
+                                if (!frame!!.complete || frame!!.formatted.hidden != 0)
+                                    "页面观测不完整，不能按序号或多个匹配定位；没有执行这一步。" else null) // l10n:keep
                         }
                     }
                 }
@@ -261,8 +264,8 @@ internal class PhoneInterpreter(
                 record(resolveMs, dispatch, host.nowMs() - dispatchedAt)
                 if (dispatch.outcome != PlanOutcome.DONE) return finish(dispatch.outcome, number, dispatch.candidates)
                 check()?.let { return finish(it.outcome, number, reason = it.message) }
-                if (dispatch.waitedFor == WaitedFor.TIMEOUT) {
-                    return finish(if (condition == null) PlanOutcome.TIMEOUT else PlanOutcome.EXPECT_FAILED, number)
+                if (dispatch.waitedFor == WaitedFor.TIMEOUT && condition != null) {
+                    return finish(PlanOutcome.EXPECT_FAILED, number)
                 }
                 if (condition != null) {
                     when (val verified = frame.takeIf { frameCurrent }?.let {
@@ -311,6 +314,10 @@ internal class PhoneInterpreter(
                 if (legacy) throw error
                 return finish(PlanOutcome.STOPPED, number, reason = failureMessage(error))
             }
+        }
+        if (!legacy && frame?.let { !it.complete || it.formatted.hidden != 0 } == true) {
+            return finish(PlanOutcome.STOPPED, currentStep,
+                reason = "返回页面仍不完整，尚不能确认计划完成；请根据当前屏幕继续观察。") // l10n:keep
         }
         return finish(PlanOutcome.DONE, null)
     }

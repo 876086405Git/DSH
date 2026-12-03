@@ -911,14 +911,15 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun omittedTimeoutKeepsEachPhysicalActionsDefaultWindow() {
+    @Test fun omittedTimeoutSharesTheDefaultConditionBudget() {
         Fixture().use { f ->
             delayedDismissalPrompt(f)
+            f.driver.defaultWaitMs = 8_000L
             val started = f.clock.nowMs()
             val result = f.run(tap() - "timeout_ms")
             assertEquals(PlanOutcome.DONE, result.outcome)
             assertEquals(listOf("Continue", "Skip"), f.tapped)
-            assertEquals(listOf(3000L, 3000L), f.driver.waitLimits)
+            assertEquals(listOf(8_000L, 5_600L), f.driver.waitLimits)
             assertEquals(3600L, f.clock.nowMs() - started)
             val step = result.steps.single()
             assertEquals(3600L, step.waitMs)
@@ -1010,7 +1011,10 @@ class PhoneLocalDismissTest {
             }
             val result = f.run(tap())
             val after = checkNotNull(f.driver.latest)
-            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(PlanOutcome.STOPPED, result.outcome)
+            assertTrue(result.steps.single().completed)
+            assertEquals(after.snapshot.text, result.screen)
+            assertTrue(result.message.orEmpty().contains("尚不能确认计划完成"))
             assertEquals(listOf("Continue", "Skip"), f.tapped)
             assertTrue(after.complete)
             assertTrue(after.formatted.hidden > 0)

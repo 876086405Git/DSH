@@ -282,7 +282,10 @@ class OcrConditionsTest {
         val host = NativeWaitHost(frame("Continue", ocr = true).copy(complete = false))
         val result = PhoneInterpreter(host).run(PhonePlan(listOf(PlanStep(PlanAction.Read,
             expect = PlanCondition.Exists(PlanSelector.Literal(text = "Continue")), timeoutMs = 10))), { 1000 })
-        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(PlanOutcome.STOPPED, result.outcome)
+        assertTrue(result.steps.single().completed)
+        assertEquals(host.publicFrame.snapshot.text, result.screen)
+        assertTrue(result.message.orEmpty().contains("尚不能确认计划完成"))
         assertEquals(1, host.reads)
         assertEquals(0, host.waits)
         assertEquals(0L, result.steps.single().waitMs)
@@ -298,7 +301,10 @@ class OcrConditionsTest {
         val host = NativeWaitHost(frame("Continue", ocr = true).copy(complete = false))
         val result = PhoneInterpreter(host).run(PhonePlan(listOf(
             PlanStep(PlanAction.Wait(condition), timeoutMs = 10))), { 1000 })
-        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(PlanOutcome.STOPPED, result.outcome)
+        assertTrue(result.steps.single().completed)
+        assertEquals(host.publicFrame.snapshot.text, result.screen)
+        assertTrue(result.message.orEmpty().contains("尚不能确认计划完成"))
         assertEquals(1, host.reads)
         assertEquals(0, host.waits)
         assertEquals(WaitedFor.EXPECT, result.steps.single().waitedFor)

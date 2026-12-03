@@ -202,6 +202,50 @@ class RuntimeWaiterTest {
         assertEquals(2, clock.reads)
     }
 
+    @Test fun aPartialResultGetsOneFreshReadInsideTheOriginalWindow() {
+        for (refresh in listOf(false, true)) {
+            val clock = Clock(emptyList(), "partial")
+            val result = RuntimeWaiter(clock).await(since = 0, firstMs = 250, quietMs = 150, timeoutMs = 3_000,
+                cancelled = { false }, read = { clock.read(); if (clock.reads == 3) "complete" else "partial" },
+                ready = { it == "complete" }, same = { a, b -> a == b }, changed = { true },
+                refreshIncomplete = refresh)
+            assertEquals(if (refresh) "complete" else "partial", result.value)
+            assertEquals(if (refresh) 3 else 2, clock.reads)
+            assertEquals(250L, result.waitMs)
+            assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        }
+    }
+
+    @Test fun aPartialRefreshDoesNotStartAnotherWaitOrCrossAnExpiredWindow() {
+        for (timeout in listOf(250L, 3_000L)) {
+            val clock = Clock(emptyList(), "partial")
+            val result = RuntimeWaiter(clock).await(since = 0, firstMs = 250, quietMs = 150, timeoutMs = timeout,
+                cancelled = { false }, read = clock::read, ready = { false },
+                same = { a, b -> a == b }, changed = { true }, refreshIncomplete = true)
+            assertEquals("partial", result.value)
+            assertEquals(if (timeout == 250L) 2 else 3, clock.reads)
+            assertEquals(250L, result.waitMs)
+            assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+        }
+    }
+
+    @Test fun aPartialRefreshUsesOnlyTheRemainingCaptureBudget() {
+        val clock = Clock(emptyList(), "partial")
+        val budgets = mutableListOf<Long>()
+        val result = RuntimeWaiter(clock).await(since = 0, firstMs = 250, quietMs = 150, timeoutMs = 300,
+            cancelled = { false }, read = {
+                val budget = (300 - clock.now).coerceAtMost(2_000)
+                budgets += budget
+                clock.read()
+                if (clock.reads == 3) clock.now += budget
+                "partial"
+            }, ready = { false }, same = { a, b -> a == b }, changed = { true }, refreshIncomplete = true)
+        assertEquals(listOf(300L, 50L, 50L), budgets)
+        assertEquals(3, clock.reads)
+        assertEquals(300L, result.waitMs)
+        assertEquals(WaitedFor.TIMEOUT, result.waitedFor)
+    }
+
     @Test fun collectionKeepsItsLoadingAllowanceEvenWhenItemsChange() {
         val policy = CollectionWaitPolicy(repeatedPage = true)
         val clock = Clock(listOf(Event(20, "loading"), Event(500, "loaded")))

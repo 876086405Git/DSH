@@ -1086,10 +1086,12 @@ class BackgroundDisplay internal constructor(
             read = { readRuntimeResponse(pixels = pixels, allowPending = scope.request.condition != null) },
             condition = scope.request.condition?.let { condition -> { reply -> condition(frame(reply)) } },
             firstMs = action?.firstMs ?: 250L,
+            ready = { frame(it).complete && frame(it).formatted.hidden == 0 },
             same = { a, b -> BackgroundRuntime.same(privateRuntimeFrame(a), frame(b)) },
             changed = { reply -> BackgroundRuntime.changed(action?.before, frame(reply)) },
             yieldForLocalAction = scope.request.onLocalAction?.let { detect -> { reply -> detect(frame(reply)) } },
-            settleWithoutCondition = action != null)
+            settleWithoutCondition = action != null,
+            refreshIncomplete = true)
         } catch (error: InterruptedException) {
             if (!parentReadStopped(scope, caller)) throw error
             scope.recordEvents(0)

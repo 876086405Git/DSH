@@ -12,7 +12,7 @@ sealed interface SelectorResolution {
         internal val recordable: Boolean = true,
     ) : SelectorResolution
     data object NotFound : SelectorResolution
-    /** A non-unique `in` scope cannot establish an exists/gone condition either. */
+    /** An unresolved scope or ordinal cannot establish an exists/gone condition either. */
     data class Ambiguous(val candidates: List<PlanCandidate>, val scope: Boolean = false) : SelectorResolution
 }
 
@@ -27,9 +27,10 @@ object PhoneSelector {
         current: FormattedScreen,
         referenceId: String? = null,
         reference: FormattedScreen = current,
+        complete: Boolean = true,
     ): SelectorResolution {
         val literal = bind(selector, referenceId, reference) ?: return SelectorResolution.NotFound
-        return Elements(current.elements).resolve(literal)
+        return Elements(current.elements, complete).resolve(literal)
     }
 
     /** Freeze ids without requiring surrounding literal targets to exist before execution. */
@@ -52,10 +53,18 @@ object PhoneSelector {
         return bind(selector, PhonePlanParser.MAX_DEPTH)
     }
 
-    private class Elements(val elements: List<ScreenElement>) {
+    private class Elements(val elements: List<ScreenElement>, val complete: Boolean = true) {
         val byId = elements.associateBy { it.id }
 
         fun resolve(selector: PlanSelector.Literal, wireNames: Boolean = false): SelectorResolution {
+            if (!complete && selector.index != null) {
+                val candidates = when (val visible = resolve(selector.copy(index = null), wireNames)) {
+                    is SelectorResolution.Found -> listOf(candidate(visible.element))
+                    is SelectorResolution.Ambiguous -> visible.candidates
+                    SelectorResolution.NotFound -> emptyList()
+                }
+                return SelectorResolution.Ambiguous(candidates, scope = true)
+            }
             val bound = selector.bound
             if (!wireNames && bound != null) {
                 return when (val found = resolve(bound, wireNames = true)) {

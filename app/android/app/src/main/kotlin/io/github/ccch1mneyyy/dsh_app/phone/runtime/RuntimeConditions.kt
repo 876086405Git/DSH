@@ -42,7 +42,8 @@ internal object RuntimeConditions {
         }
     }
 
-    private fun resolve(selector: PlanSelector, frame: RuntimeFrame) = PhoneSelector.resolve(selector, frame.formatted)
+    private fun resolve(selector: PlanSelector, frame: RuntimeFrame) = PhoneSelector.resolve(selector, frame.formatted,
+        complete = frame.complete && frame.formatted.hidden == 0)
 
     fun usesOcr(selector: PlanSelector, frame: RuntimeFrame): Boolean = ocrSelector(selector, listOf(frame))
 

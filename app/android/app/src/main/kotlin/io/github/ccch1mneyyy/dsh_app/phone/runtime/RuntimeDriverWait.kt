@@ -14,6 +14,10 @@ data class RuntimeDriverResult<T>(
 
 /** Invocation-local requirements; a shared driver must not inherit another worker's condition. */
 internal class RuntimeDriverWait {
+    companion object {
+        internal const val DEFAULT_CONDITION_MS = 8_000L
+    }
+
     internal class Scope(val request: RuntimeWait) {
         var waitMs = 0L
             private set

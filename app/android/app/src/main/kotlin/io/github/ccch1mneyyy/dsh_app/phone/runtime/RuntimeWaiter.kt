@@ -27,6 +27,7 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         unfinishedMs: Long = 0,
         fixedFallback: Boolean = false,
         yieldForLocalAction: ((T) -> Boolean)? = null,
+        refreshIncomplete: Boolean = false,
     ): RuntimeWaitResult<T> {
         val start = clock.nowMs()
         val settleDeadline = start + timeoutMs
@@ -39,6 +40,15 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         var confirmed = false
         fun result(reason: WaitedFor, yielded: Boolean = false) =
             RuntimeWaitResult(value, clock.nowMs() - start, reason, yielded)
+        fun timedOut(): RuntimeWaitResult<T> {
+            // One fresh sample may recover a partial tree; never start another wait window.
+            if (refreshIncomplete && expect == null && !ready(value) && clock.nowMs() < deadline) {
+                if (cancelled()) throw InterruptedException()
+                value = read()
+                if (cancelled()) throw InterruptedException()
+            }
+            return result(WaitedFor.TIMEOUT)
+        }
         while (true) {
             if (cancelled()) throw InterruptedException()
             val now = clock.nowMs()
@@ -56,11 +66,11 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
             // Preserve the old empty-tree allowance, but wake on an event instead of retrying
             // four times at fixed intervals. It starts when the old first/quiet wait would end.
             if (expect == null && !usable && !unfinished && now >= legacyAt) {
-                if (unfinishedMs == 0L) return result(WaitedFor.TIMEOUT)
+                if (unfinishedMs == 0L) return timedOut()
                 unfinished = true
                 deadline = now + unfinishedMs
             }
-            if (clock.nowMs() >= deadline) return result(WaitedFor.TIMEOUT)
+            if (clock.nowMs() >= deadline) return timedOut()
             if (expect == null && usable) {
                 if (confirmed && changed(value) && now >= stableAt) return result(WaitedFor.STABLE)
                 // A click event alone does not prove a response. Keep the old wait in this case.

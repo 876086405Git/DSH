@@ -1,6 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.benchmark
 
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.WaitedFor
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -78,7 +79,7 @@ class PhoneReadPlanBenchmarkTest {
         assertEquals(1, row.modelCalls)
     }
 
-    @Test fun nativePlanRetainsTheRealTimeoutForAnUnfinishedAction() {
+    @Test fun nativePlanKeepsAnUnsettledFrameAfterASuccessfulAction() {
         val scenario = PhoneDeviceBenchmarks.scenarios().single { it.id == "slow-navigation" }
         val fixture = PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME)
         try {
@@ -88,9 +89,12 @@ class PhoneReadPlanBenchmarkTest {
                 mapOf("do" to "tap", "on" to mapOf("text" to "Next page")),
             )))
             val result = checkNotNull(output.nativePlanResult)
-            assertTrue(output.isError)
-            assertEquals(PlanOutcome.TIMEOUT, result.outcome)
-            assertEquals(2, result.stoppedAt)
+            assertFalse(output.isError)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertNull(result.stoppedAt)
+            assertEquals(WaitedFor.TIMEOUT, result.steps.last().waitedFor)
+            assertTrue(result.steps.last().completed)
+            assertTrue(output.text, "屏幕还在变化" in output.text)
             assertTrue(output.text, "Loading" in output.text)
             assertFalse(output.text, "Search results" in output.text)
             assertEquals(1, fixture.driver.actions)
