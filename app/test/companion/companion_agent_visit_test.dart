@@ -20,6 +20,7 @@ import 'package:dsh_app/companion/companion_notice_channel.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_public_lookup.dart';
 import 'package:dsh_app/companion/companion_screen_observer.dart';
+import 'package:dsh_app/companion/companion_screen_pace.dart';
 import 'package:dsh_app/companion/companion_signal_consent.dart';
 import 'package:dsh_app/companion/companion_signals.dart';
 import 'package:dsh_app/companion/companion_state.dart';
@@ -1309,6 +1310,95 @@ void main() {
     expect(visit.requests, isEmpty);
     expect(visit.userSource['text'], _raw);
   });
+
+  for (final quip in [true, false]) {
+    test(
+      quip
+          ? 'classified screen quips remove NUL before presentation, recording and repeat checks'
+          : 'screen observations remove NUL before presentation, recording and repeat checks',
+      () async {
+        // A NUL inside, as a whole mark label, and splitting a mark that forms once it goes.
+        const raw = '这句[动[动\u0000作:笑]作:笑]前\u0000后[动作:\u0000]';
+        const said = '这句前后';
+        final visit = await _Visit.open([
+          _message(
+            words: quip
+                ? jsonEncode({
+                    'scene': 'reading',
+                    'mood': 'calm',
+                    'salience': 0.4,
+                    'busy': false,
+                    'quip': raw,
+                    'emotion': 'neutral',
+                  })
+                : raw,
+          ),
+          if (!quip) _message(words: raw),
+        ]);
+        const character = CompanionCharacter(name: '伙伴');
+        const sourceKey = 'builtin:companion/whale-girl';
+        visit.attachment.updateCharacter(character, const CompanionMoves(), sourceKey: sourceKey);
+        final ambient = _AmbientUi();
+        final resident = visit.agent.retainAlwaysOn(
+          root: Future.value(visit.root),
+          character: character,
+          moves: const CompanionMoves(),
+          sourceKey: sourceKey,
+          ui: ambient,
+          mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+        );
+        final context = <String, Object?>{
+          'type': 'screen_observation',
+          'observed_at_ms': _now,
+          'package_name': 'example.reader',
+          'capture_method': 'tree',
+          'text': '一段屏幕文字。',
+        };
+        try {
+          await resident.openMemory();
+          String? repeatedQuip;
+          if (quip) {
+            final classification = await visit.agent.classifyScreen(context: context);
+            expect(classification, isNotNull);
+            final reading = CompanionScreenReading.parse(classification!.reading);
+            expect(reading, isNotNull);
+            repeatedQuip = reading!.quip;
+            expect(
+              await visit.agent.presentScreenQuip(
+                text: reading.quip,
+                emotion: reading.emotion,
+                observedAtMs: _now,
+                source: classification.source,
+              ),
+              isTrue,
+            );
+          } else {
+            expect(
+              await visit.agent.observeScreen(context: context, isCurrentObservation: () async => true),
+              isTrue,
+            );
+          }
+          expect(ambient.presented.map((line) => line.text), [said]);
+          expect(visit.memory.store.messages().map((row) => row['text']), [said]);
+          if (quip) {
+            // Observer checks this predicate before presenting a later quip.
+            expect(visit.agent.screenLineRepeats(repeatedQuip!), isTrue);
+          } else {
+            expect(
+              await visit.agent.observeScreen(context: context, isCurrentObservation: () async => true),
+              isFalse,
+            );
+            expect(ambient.presented, hasLength(1));
+            expect(visit.memory.store.messages(), hasLength(1));
+          }
+          expect(visit.requests, hasLength(quip ? 1 : 2));
+        } finally {
+          resident.close();
+          await visit.close();
+        }
+      },
+    );
+  }
 
   for (final boundary in ['restart', 'submit preparation', 'host route', 'native stale']) {
     test('screen observer retires classified quip on $boundary', () async {

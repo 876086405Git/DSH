@@ -1146,7 +1146,7 @@ class _CompanionAgentVisit {
     String? app,
     String? scene,
   }) {
-    final said = companionWithoutMarks(line);
+    final said = _screenLineWords(line);
     final owner = memory;
     if (owner != null && said.isNotEmpty) {
       final now = clock();
