@@ -241,7 +241,7 @@ class CompanionScreenObserver {
 
   void _userSaid(String words) {
     _cancel();
-    _pace.userSpoke(agent.lastUserInteractionAtMs);
+    _pace.userSpoke(agent.lastUserInteractionElapsedMs);
     final command = words.trim().replaceAll(RegExp(r'[。！!？?]+$'), '');
     final op = command == '别看了'
         ? 'pause'
@@ -304,7 +304,7 @@ class CompanionScreenObserver {
   }
 
   Future<void> _tick() async {
-    _pace.userSpoke(agent.lastUserInteractionAtMs);
+    _pace.userSpoke(agent.lastUserInteractionElapsedMs);
     if (!_enabled) return;
     if (_sampling) {
       await _checkInFlight();
@@ -317,7 +317,7 @@ class CompanionScreenObserver {
       // Capability discovery sends no model request or screen data. Capture
       // pixels only after that explicit route is supported; other routes keep
       // the original text path before any model handoff occurs.
-      final vision = _pace.cheapDue(DateTime.now().millisecondsSinceEpoch) ? await _refreshVision() : null;
+      final vision = _pace.cheapDue(agent.screenElapsedMs) ? await _refreshVision() : null;
       if (!_enabled || generation != _generation || (vision != null && !vision.isCurrent())) return;
       final sample = await _channel.invokeMapMethod<String, Object?>(
         'companionScreenSample',
@@ -325,7 +325,7 @@ class CompanionScreenObserver {
       );
       if (!_enabled || generation != _generation || sample?['status'] != 'observed') return;
       final token = sample!['sample_id'];
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = agent.screenElapsedMs;
       if (token is! String ||
           sample['text'] is! String ||
           sample['package_name'] is! String ||
@@ -359,7 +359,7 @@ class CompanionScreenObserver {
       // This is only a local same-day activity label; no screenshot or source text.
       await _channel.invokeMethod<Object?>('companionScreenState', {'op': 'note', 'scene': reading.scene});
       if (!_enabled || generation != _generation) return;
-      final spokeAt = DateTime.now().millisecondsSinceEpoch;
+      final spokeAt = agent.screenElapsedMs;
       var shown = false;
       if (_pace.seriousDue(spokeAt, reading, userBusy: sample['busy'] != false) &&
           await _permit('serious', token) &&
@@ -396,7 +396,7 @@ class CompanionScreenObserver {
           app: sample['package_name']! as String,
           scene: reading.scene,
         );
-        if (shown) _pace.shown(DateTime.now().millisecondsSinceEpoch, reading, quip: true);
+        if (shown) _pace.shown(agent.screenElapsedMs, reading, quip: true);
       }
     } on Object {
       // Physical receipts stay with the Agent. A failed/absent result is not a

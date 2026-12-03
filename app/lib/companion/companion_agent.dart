@@ -30,6 +30,7 @@ import 'companion_agent_task_tools.dart';
 import 'companion_agent_task_ui.dart';
 import 'companion_agent_tools.dart';
 import 'companion_context.dart';
+import 'companion_elapsed_clock.dart';
 import 'companion_session_tools.dart';
 import 'companion_host_memory_transport.dart';
 import 'companion_light.dart';
@@ -129,12 +130,22 @@ class CompanionAgent extends ChangeNotifier {
   }
 
   DateTime? get lastUserInteractionAt => _visit?.lastUserInteractionAt;
-  int? get lastUserInteractionAtMs => lastUserInteractionAt?.millisecondsSinceEpoch;
+  int? get lastUserInteractionElapsedMs => _visit?.lastUserInteractionElapsedMs;
+  /// Time for the screen's pace, untouched by the person changing the clock.
+  /// A phone without a readable elapsed clock uses the wall clock, so her
+  /// screen lines never stop for good.
+  int get screenElapsedMs {
+    final elapsed = _screenClock.readMilliseconds();
+    return elapsed >= 0 ? elapsed : DateTime.now().millisecondsSinceEpoch;
+  }
+
   void Function(String)? onScreenUserText;
   void Function(String requestId, int atMs, double? estimatedCny)? onScreenCost;
   void Function()? onScreenRouteChanged;
   void Function()? onScreenCancelled;
 
+  // The resident Observer can outlive a Visit; keep one elapsed origin here.
+  final _screenClock = CompanionElapsedClock();
   final http.Client Function() _client;
   final String Function() _apiKey;
   final void Function(CompanionUsage)? _onUsage;
