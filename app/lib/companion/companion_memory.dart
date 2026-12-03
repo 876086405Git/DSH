@@ -242,6 +242,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
       transport: () => _route!(),
       nowMilliseconds: _now,
       estimateTokens: estimateTokens,
+      onLocalMerge: changed,
       maintenanceTools: (turn, current, onCommitted) => CompanionAgentMemoryTools.maintenance(
         memory: this,
         turn: turn,
@@ -293,15 +294,10 @@ class CompanionMemoryOwner extends ChangeNotifier {
 
   Future<CompanionMemoryWork> consolidate(Object room, {int? offsetMinutes}) async {
     if (!identical(_room, room) || !_roomReady) return CompanionMemoryWork.idle;
-    final before = store.archive['memory_revision'];
-    CompanionMemoryWork? result;
-    try {
-      result = await _worker!.consolidate(offsetMinutes: offsetMinutes);
-      return result;
-    } finally {
-      // A confirmed tool write survives a later network or budget stop.
-      _recordMaintenanceWork(room, result, memoryChanged: !_disposed && store.archive['memory_revision'] != before);
-    }
+    // The Agent adapter and local merge callback notify at actual commits.
+    final result = await _worker!.consolidate(offsetMinutes: offsetMinutes);
+    _recordMaintenanceWork(room, result, memoryChanged: false);
+    return result;
   }
 
   void _recordMaintenanceWork(Object room, CompanionMemoryWork? result, {required bool memoryChanged}) {

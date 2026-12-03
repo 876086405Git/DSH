@@ -143,6 +143,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
                 isCompanionScreenMemorySource(preceding.single) &&
                 _sameScreenReplyContext(user, preceding.single) &&
                 preceding.single['extraction_reason'] != 'screen_memory_disabled' &&
+                preceding.single['extraction_reason'] != 'history_cutoff' &&
                 !sources.any((source) => source['id'] == preceding.single['id'])) {
               final candidate = [...sources, Map<String, Object?>.from(preceding.single)]
                 ..sort((a, b) => (a['first_seq'] as int).compareTo(b['first_seq'] as int));
@@ -876,7 +877,8 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     final screenEnabled = screenMemoryEnabled;
     return [
       for (final source in sources)
-        if ((!isCompanionScreenMemorySource(source) ||
+        if (source['extraction_reason'] != 'history_cutoff' &&
+            (!isCompanionScreenMemorySource(source) ||
                 (screenEnabled && source['extraction_reason'] != 'screen_memory_disabled')) &&
             (characterId == null
                 ? (source['role'] == 'user' || isCompanionScreenMemorySource(source)) &&

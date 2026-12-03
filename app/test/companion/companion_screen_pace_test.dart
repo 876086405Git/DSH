@@ -61,35 +61,53 @@ void main() {
     expect(pace.unanswered, 1, reason: 'the same old user timestamp is not a new reply');
   });
 
-  test('each frequency sets its aside gap and salience, and whether busy matters', () {
+  test('asides need an empty high-salience quip or a recent reply, with the existing timing and busy limits', () {
     final pace = CompanionScreenPace();
-    expect(pace.seriousDue(100000, reading(salience: .69), userBusy: false), isFalse);
-    expect(pace.seriousDue(100000, reading(salience: .7), userBusy: false), isTrue);
-    expect(pace.seriousDue(100000, reading(salience: .84), userBusy: true), isFalse);
-    expect(pace.seriousDue(100000, reading(salience: .85), userBusy: true), isTrue);
-    expect(pace.seriousDue(100000, reading(salience: .8, busy: true), userBusy: false), isFalse);
+    expect(pace.seriousDue(100000, reading(), userBusy: false), isFalse,
+      reason: 'a ready quip needs no second model request');
+    expect(pace.seriousDue(100000, reading(quip: '', salience: .84), userBusy: false), isFalse);
+    expect(pace.seriousDue(100000, reading(quip: '', salience: .85), userBusy: true), isTrue);
     expect(pace.waitsForIdle(reading(salience: .8)), isTrue);
     pace.userSpoke(100000);
+    expect(pace.seriousDue(99999, reading(quip: '', salience: 1), userBusy: false), isFalse);
     expect(pace.seriousDue(102999, reading(salience: 1), userBusy: false), isFalse);
-    expect(pace.seriousDue(103000, reading(), userBusy: false), isTrue);
+    expect(pace.seriousDue(103000, reading(salience: .69), userBusy: false), isFalse);
+    expect(pace.seriousDue(103000, reading(salience: .7), userBusy: false), isTrue);
+    expect(pace.seriousDue(103000, reading(salience: .84), userBusy: true), isFalse);
+    expect(pace.seriousDue(103000, reading(salience: .85), userBusy: true), isTrue);
+    expect(pace.seriousDue(103000, reading(salience: .8, busy: true), userBusy: false), isFalse);
     pace.seriousStarted(103000);
     expect(pace.seriousDue(150999, reading(), userBusy: false), isFalse);
     expect(pace.seriousDue(151000, reading(), userBusy: false), isTrue, reason: 'a recent reply applies 0.8');
+    expect(pace.seriousDue(220000, reading(), userBusy: false), isTrue);
+    expect(pace.seriousDue(220001, reading(), userBusy: false), isFalse,
+      reason: 'the existing two-minute recent-user window has expired');
+    expect(pace.seriousDue(220001, reading(quip: ''), userBusy: false), isTrue);
 
-    final live = CompanionScreenPace()..frequency = 'live';
-    expect(live.seriousDue(0, reading(salience: .49), userBusy: false), isFalse);
-    expect(live.seriousDue(0, reading(salience: .5, busy: true), userBusy: true), isTrue, reason: 'live never waits');
-    expect(live.waitsForIdle(reading(salience: .5)), isFalse);
-    live.seriousStarted(0);
-    for (final (frequency, gap) in [('live', 12000), ('chatty', 30000), ('normal', 60000), ('quiet', 180000)]) {
-      live.frequency = frequency;
-      expect(live.seriousDue(gap - 1, reading(salience: 1), userBusy: false), isFalse, reason: frequency);
-      expect(live.seriousDue(gap, reading(salience: 1), userBusy: false), isTrue, reason: frequency);
+    for (final (frequency, gap) in [('normal', 60000), ('quiet', 180000)]) {
+      final spaced = CompanionScreenPace()..frequency = frequency;
+      expect(spaced.seriousDue(0, reading(salience: 1), userBusy: false), isFalse, reason: frequency);
+      expect(spaced.seriousDue(0, reading(quip: '', salience: .84), userBusy: false), isFalse, reason: frequency);
+      expect(spaced.seriousDue(0, reading(quip: '', salience: .85), userBusy: false), isTrue, reason: frequency);
+      spaced.seriousStarted(0);
+      expect(spaced.seriousDue(gap - 1, reading(quip: ''), userBusy: false), isFalse, reason: frequency);
+      expect(spaced.seriousDue(gap, reading(quip: ''), userBusy: false), isTrue, reason: frequency);
     }
-    live.frequency = 'quiet';
-    expect(live.seriousDue(180000, reading(salience: .79), userBusy: false), isFalse);
-    live.frequency = 'chatty';
-    expect(live.seriousDue(180000, reading(salience: .6, busy: true), userBusy: true), isTrue);
+  });
+
+  test('chatty and live never ask for an aside, even after a reply or an empty high-salience quip', () {
+    for (final frequency in ['chatty', 'live']) {
+      for (final int? replyAt in [null, 100000]) {
+        final pace = CompanionScreenPace()
+          ..frequency = frequency
+          ..userSpoke(replyAt);
+        expect(pace.seriousDue(103000, reading(quip: '', salience: 1), userBusy: false), isFalse,
+          reason: '$frequency, reply: $replyAt');
+        expect(pace.seriousDue(103000, reading(salience: 1), userBusy: false), isFalse,
+          reason: '$frequency, reply: $replyAt');
+        expect(pace.waitsForIdle(reading(salience: .5)), isFalse);
+      }
+    }
   });
 
   test('short structured readings and recent similar quips are bounded', () {

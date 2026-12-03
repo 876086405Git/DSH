@@ -1697,7 +1697,12 @@ class CompanionMemoryStore {
 
   bool _containsCardText(String text, MemoryRow card) {
     final original = normalizeMemoryText(card['text'] as String);
-    return _anchorWord(original) && _containsAnchor(normalizeMemoryText(text), original);
+    if (_anchorWord(original) && _containsAnchor(normalizeMemoryText(text), original)) return true;
+    final clause = normalizeMemoryText(original.replaceFirst(RegExp(r'[。.!！?？]+$'), ''));
+    return clause != original &&
+        clause.isNotEmpty &&
+        // A period before a digit is a decimal point (1.5), not a clause boundary.
+        text.split(RegExp(r'(?:[，,。;；\r\n]|\.(?!\d))+')).any((part) => normalizeMemoryText(part) == clause);
   }
 
   Set<String> _removeFactRelations(
@@ -1723,20 +1728,12 @@ class CompanionMemoryStore {
     // those source-removal effects, using the unchanged literal-only plan.
     final literalTargets = deleteChat ? _planFactRelations(roots, domainSnapshot: snapshot).cards : null;
     final groups = {for (final card in snapshot) card['id'] as String: _supportGroups(card)};
-    final ending = RegExp(r'[。.!！?？]+$');
-    final clauseBreak = RegExp(r'[，,。.;；\r\n]+');
     bool containsBody(MemoryRow card, MemoryRow old) {
       // Equal words do not join independent external events or a later fact
       // that the user supplied in their own chat. Notice references are not
       // allowed, so these roots have only their explicit source identity.
       if (card['collection'] == 'recent' || old['collection'] == 'recent') return false;
-      final text = card['text'] as String;
-      if (_containsCardText(text, old)) return true;
-      final original = normalizeMemoryText(old['text'] as String);
-      final clause = normalizeMemoryText(original.replaceFirst(ending, ''));
-      return clause != original &&
-          clause.isNotEmpty &&
-          text.split(clauseBreak).any((part) => normalizeMemoryText(part) == clause);
+      return _containsCardText(card['text'] as String, old);
     }
 
     final origins = <String, List<MemoryRow>>{};

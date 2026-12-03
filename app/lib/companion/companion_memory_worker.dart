@@ -195,6 +195,7 @@ class CompanionMemoryWorker {
     required this.nowMilliseconds,
     required this.estimateTokens,
     this.maintenanceTools,
+    this.onLocalMerge,
   });
 
   final CompanionMemoryStore store;
@@ -204,6 +205,8 @@ class CompanionMemoryWorker {
   // The original followup-only callers need no maintenance adapter. The real
   // phone owner supplies the same memory tools used by the foreground Agent.
   final CompanionMaintenanceTools? maintenanceTools;
+  // Local exact merges commit synchronously without the Agent tool adapter.
+  final void Function()? onLocalMerge;
   Completer<void>? _cancelled;
   Completer<void>? _finished;
   CompanionAgentModelRequest? _request;
@@ -452,6 +455,7 @@ class CompanionMemoryWorker {
   }) async {
     if (busy) return CompanionMemoryWork.idle;
     if (kind == 'organize' && store.mergeAgentExactDuplicates() > 0) {
+      onLocalMerge?.call();
       return CompanionMemoryWork.committed;
     }
     final createTools = maintenanceTools;

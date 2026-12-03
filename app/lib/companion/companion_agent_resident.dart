@@ -170,12 +170,18 @@ extension CompanionAgentAmbient on CompanionAgent {
       sessionId: owner.store.lightSessionId,
       characterId: role,
       limit: CompanionLightHistory.window,
+      screenLimit: 8,
     );
-    final lines = companionLightContext([
-      for (final row in history)
-        row['role'] == 'user' ? CompanionLine.user(row['text']! as String) : CompanionLine.her(row['text']! as String),
-      const CompanionLine.user('请对这次临时屏幕观察作一句简短的陪伴回应。'),
-    ]);
+    final lines = companionLightContext(
+      [
+        for (final row in history)
+          row['role'] == 'user' ? CompanionLine.user(row['text']! as String) : CompanionLine.her(row['text']! as String),
+        const CompanionLine.user('请对这次临时屏幕观察作一句简短的陪伴回应。'),
+      ],
+      // SQLite already bounded both histories; a shared cut would let her
+      // recent screen speech displace the conversation again.
+      window: history.length + 1,
+    );
     final messages = companionRequestMessages(
       [for (final line in lines) (role: line.role, text: line.text)],
       context: snapshot,

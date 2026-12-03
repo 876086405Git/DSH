@@ -37,10 +37,12 @@ class CompanionScreenPace {
     _unanswered = 0;
   }
 
+  bool _repliedRecently(int now) => _userAt != null && now >= _userAt! && now - _userAt! <= 120000;
+
   double _factor(int now) {
     // Quiet only: lines nobody answered slow her a quarter each, to twice at most.
     final backoff = _tempo.backsOff ? (1 + (_unanswered - 1) * .25).clamp(1.0, 2.0).toDouble() : 1.0;
-    final replied = _userAt != null && now >= _userAt! && now - _userAt! <= 120000 ? .8 : 1.0;
+    final replied = _repliedRecently(now) ? .8 : 1.0;
     return backoff * replied;
   }
 
@@ -52,6 +54,8 @@ class CompanionScreenPace {
   }
 
   bool seriousDue(int now, CompanionScreenReading reading, {required bool userBusy}) {
+    if (frequency == 'chatty' || frequency == 'live') return false;
+    if (!_repliedRecently(now) && (reading.quip.isNotEmpty || reading.salience < busySalience)) return false;
     if (reading.salience < _tempo.salience) return false;
     if (_userAt != null && (now < _userAt! || now - _userAt! < 3000)) return false;
     if (waitsForIdle(reading) && (userBusy || reading.busy)) return false;

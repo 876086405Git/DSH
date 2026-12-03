@@ -193,11 +193,11 @@ List<int> _frames(List<MemoryRow> events) =>
 CompanionMemoryOwner _owner(CompanionMemoryStore store) =>
     CompanionMemoryOwner(store, CompanionLocal.at(Directory('/unused-memory-lifecycle')), nowMilliseconds: () => _at);
 
-void _source(CompanionMemoryStore store) => store.submitMessage(
+void _source(CompanionMemoryStore store, {int at = _at}) => store.submitMessage(
   id: 'source',
   sessionId: store.lightSessionId,
   text: '今天咖啡喝无糖。',
-  saidAtUtc: _at,
+  saidAtUtc: at,
   offsetMinutes: 480,
 );
 
@@ -272,6 +272,183 @@ void main() {
     );
     expect(await owner.maintenanceReadiness(), (available: false, reason: 'host/disconnected'));
     expect(store.requests(), isEmpty);
+  });
+
+  test('a cancelled consolidation does not notify for the replacement room write', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    final entered = Completer<void>();
+    final oldRoute = Completer<CompanionMemoryTransport?>();
+    final oldRoom = Object(), currentRoom = Object();
+    owner.enter(
+      oldRoom,
+      transport: () {
+        entered.complete();
+        return oldRoute.future;
+      },
+      estimateTokens: estimateCompanionMemoryTokens,
+    );
+    var changes = 0;
+    owner.addListener(() => changes++);
+    final pending = owner.consolidate(oldRoom, offsetMinutes: 480);
+    try {
+      await entered.future;
+      owner.enter(
+        currentRoom,
+        transport: () => CompanionLightMemoryTransport(apiKey: () => 'fixture'),
+        estimateTokens: estimateCompanionMemoryTokens,
+      );
+      expect(await owner.extract(currentRoom, forceTail: true), CompanionMemoryWork.idle);
+      expect(owner.lastMaintenanceWork, CompanionMemoryWork.idle);
+      store.saveManual(
+        const CompanionMemory(id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', text: '新房间记下的独立事实。'),
+        expectedRowRev: null, currentValueChange: true, realityKnown: true,
+      );
+      owner.changed();
+      expect(changes, 1);
+      final cards = store.cards();
+
+      oldRoute.complete(CompanionLightMemoryTransport(apiKey: () => 'fixture'));
+      expect(await pending, CompanionMemoryWork.stale);
+      expect(changes, 1, reason: 'the departed operation cannot take credit for the new room write');
+      expect(owner.lastMaintenanceWork, CompanionMemoryWork.idle);
+      expect(store.cards(), cards);
+      expect(store.requests(), isEmpty);
+    } finally {
+      if (!oldRoute.isCompleted) oldRoute.complete(null);
+      await pending;
+    }
+  });
+
+  test('a no-tool consolidation reports completion without a memory notification', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    _source(store, at: _at - 86400000);
+    final route = _DelayedRoute();
+    final room = Object();
+    owner.enter(room, transport: () => route.transport, estimateTokens: estimateCompanionMemoryTokens);
+    var changes = 0;
+    owner.addListener(() => changes++);
+    final pending = owner.consolidate(room, offsetMinutes: 480);
+    await route.started.future;
+    await route.finish();
+    expect(await pending, CompanionMemoryWork.committed);
+    expect(route.calls, 1);
+    expect(route.inputs.single['kind'], 'organize');
+    expect((route.inputs.single['sources'] as List).map((row) => (row as Map)['id']), ['source']);
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.committed);
+    expect(store.cards(), isEmpty);
+    expect(changes, 0, reason: 'end_turn is a maintenance result, not a confirmed card write');
+    expect(store.requests().single['state'], 'finished');
+  });
+
+  test('a local exact consolidation notifies for its merge without a model route', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    _source(store);
+    final batch = store.nextBatch(forceTail: true, estimateTokens: estimateCompanionMemoryTokens)!;
+    final source = batch.sources.single;
+    final proposal = parseExtractionProposal(jsonEncode({
+      'schema_version': 2,
+      'batch_id': batch.id,
+      'covered_message_ids': [source['id']],
+      'completion': 'complete',
+      'operations': [
+        for (var i = 0; i < 2; i++)
+          {
+            'op': 'create', 'kind': 'preference', 'text': source['text'], 'keywords': ['咖啡'],
+            'evidence': [{'message_id': source['id'], 'quote': source['text']}],
+          },
+      ],
+    }), batch);
+    expect(store.commitExtraction(batch, proposal), isTrue);
+    expect(store.cards(), hasLength(2));
+    final room = Object();
+    var discoveries = 0;
+    owner.enter(
+      room,
+      transport: () {
+        discoveries++;
+        return null;
+      },
+      estimateTokens: estimateCompanionMemoryTokens,
+    );
+    var changes = 0;
+    owner.addListener(() => changes++);
+    expect(await owner.consolidate(room, offsetMinutes: 480), CompanionMemoryWork.committed);
+    expect(store.cards(), hasLength(1));
+    expect(store.cards().single['text'], source['text']);
+    expect(changes, 1);
+    expect(discoveries, 0);
+    expect(store.requests(), isEmpty);
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.committed);
+  });
+
+  test('a consolidation notifies its tool write even when the next request fails', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    _source(store, at: _at - 86400000);
+    final changes = <List<String>>[];
+    owner.addListener(() => changes.add([for (final row in store.cards()) row['text']! as String]));
+    final bodies = <MemoryRow>[];
+    var changesBeforeFailure = -1;
+    final route = CompanionLightMemoryTransport(
+      apiKey: () => 'fixture',
+      client: () => MockClient((request) async {
+        final body = jsonDecode(request.body) as MemoryRow;
+        bodies.add(body);
+        if (bodies.length > 1) {
+          changesBeforeFailure = changes.length;
+          return http.Response('temporary model failure', 503);
+        }
+        final context = jsonDecode(((body['messages'] as List).first as Map)['content'] as String) as MemoryRow;
+        final source = (context['sources'] as List).single as Map;
+        return http.Response.bytes(_frames([
+          {'type': 'message_start', 'message': {'usage': _usage['start_usage']}},
+          {
+            'type': 'content_block_start', 'index': 0,
+            'content_block': {'type': 'tool_use', 'id': 'remember-source', 'name': 'remember', 'input': <String, Object?>{}},
+          },
+          {
+            'type': 'content_block_delta', 'index': 0,
+            'delta': {
+              'type': 'input_json_delta',
+              'partial_json': jsonEncode({'source': source['id'], 'text': source['text'], 'kind': 'fact'}),
+            },
+          },
+          {'type': 'content_block_stop', 'index': 0},
+          {'type': 'message_delta', 'delta': {'stop_reason': 'tool_use'}, 'usage': _usage['final_usage']},
+          {'type': 'message_stop'},
+        ]), 200, headers: {'content-type': 'text/event-stream; charset=utf-8'});
+      }),
+    );
+    final room = Object();
+    owner.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+    expect(await owner.consolidate(room, offsetMinutes: 480), CompanionMemoryWork.waiting);
+    expect(bodies, hasLength(2));
+    expect(changesBeforeFailure, 1, reason: 'the real tool committed and notified before the failing continuation');
+    expect(store.cards().single['text'], '今天咖啡喝无糖。');
+    expect(changes, [['今天咖啡喝无糖。']], reason: 'one actual write needs no extra completion notification');
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.waiting);
+    expect(store.requests(), hasLength(2));
+    expect(store.requests().every((row) => row['state'] == 'finished'), isTrue);
+    expect(store.requests().map((row) => row['batch_id']).toSet(), hasLength(1));
   });
 
   test('disposal cancels the worker but waits for its late receipt before closing SQLite', () async {

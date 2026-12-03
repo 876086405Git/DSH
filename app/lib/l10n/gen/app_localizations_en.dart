@@ -7887,7 +7887,7 @@ class L10nEn extends L10n {
 
   @override
   String get companionScreenVisionHint =>
-      'Sends the picture, not just the text, to a model that can see images. Checked for private content on the phone first; never saved.';
+      'Sends the picture, not just the text, to a model that can see images, with your last few messages so she can follow along. Checked for private content on the phone first; never saved.';
 
   @override
   String get companionScreenVisionTextOnly =>

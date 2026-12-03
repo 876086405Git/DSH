@@ -118,9 +118,27 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         '像在旁边一起看的朋友，用你自己的口吻，可以吐槽、调侃、关心。实在没什么可说时quip为空。'
         'your_recent_screen_lines是你最近看屏已经说过的话，minutes_ago是几分钟前：$companionScreenRepeatRule$companionScreenStaticRule'
         '不剧透。密码、验证码、银行和支付页这类敏感内容不念出来，也不写进quip。';
-    // Her own screen lines go to either route; the picture route never gets
-    // the private conversation.
-    final lately = companionScreenLinesInput(companionScreenLinesLately(owner, role), now: visit.clock().wallMs);
+    // Both routes keep ordinary conversation even after many screen lines.
+    final now = visit.clock().wallMs;
+    final lately = companionScreenLinesInput(companionScreenLinesLately(owner, role), now: now);
+    final history = owner.store.modelMessages(
+      sessionId: owner.store.lightSessionId,
+      characterId: role,
+      limit: 8,
+      screenLimit: 1,
+    );
+    final input = jsonEncode({
+      'screen_observation': context,
+      'recent_conversation': [
+        for (final row in history)
+          {
+            'role': row['role'],
+            'text': row['text'],
+            'minutes_ago': now > (row['said_at_utc']! as int) ? (now - (row['said_at_utc']! as int)) ~/ 60000 : 0,
+          },
+      ],
+      if (lately.isNotEmpty) 'your_recent_screen_lines': lately,
+    });
     if (image != null) {
       if (vision == null || !vision.available || isCurrentObservation == null) return null;
       return _classifyScreenImage(
@@ -128,19 +146,11 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         vision: vision,
         image: image,
         system: system,
-        input: jsonEncode({'screen_observation': context, if (lately.isNotEmpty) 'your_recent_screen_lines': lately}),
+        input: input,
         current: current,
         isCurrentObservation: isCurrentObservation,
       );
     }
-    final history = owner.store.modelMessages(sessionId: owner.store.lightSessionId, characterId: role, limit: 6);
-    final input = jsonEncode({
-      'screen_observation': context,
-      'recent_conversation': [
-        for (final row in history) {'role': row['role'], 'text': row['text']},
-      ],
-      if (lately.isNotEmpty) 'your_recent_screen_lines': lately,
-    });
     // The same model route as her screen asides: the Host in Full mode, the
     // phone's model in Light. No usable route is the only reason to skip.
     final CompanionMemoryTransport? transport;

@@ -412,38 +412,13 @@ class CompanionScreenObserver {
       // This is only a local same-day activity label; no screenshot or source text.
       await _channel.invokeMethod<Object?>('companionScreenState', {'op': 'note', 'scene': reading.scene});
       if (!_enabled || generation != _generation) return;
-      final spokeAt = agent.screenElapsedMs;
-      var shown = false;
       var linePermitted = false;
-      if (_pace.seriousDue(spokeAt, reading, userBusy: sample['busy'] != false) &&
-          await _permit('serious', token) &&
-          _enabled &&
-          generation == _generation) {
+      if (_pace.quipIsNew(reading.quip) &&
+          // Kept phone history includes asides and survives a restart.
+          !agent.screenLineRepeats(reading.quip)) {
+        if (!await _permit('serious', token) || !await _valid(token, generation)) return;
         linePermitted = true;
-        _pace.seriousStarted(spokeAt);
-        shown = await agent.observeScreen(
-          context: {
-            ...context,
-            'scene': reading.scene,
-            'mood': reading.mood,
-            'salience': reading.salience,
-            'emotion': reading.emotion,
-          },
-          isCurrentObservation: () => _valid(token, generation, requireIdle: _pace.waitsForIdle(reading)),
-        );
-        if (shown) _pace.shown(spokeAt, reading, quip: false);
-      }
-      if (!shown &&
-          _enabled &&
-          generation == _generation &&
-          _pace.quipIsNew(reading.quip) &&
-          // What she said lately, kept on this phone: survives a restart, and
-          // counts her asides as well as her quips.
-          !agent.screenLineRepeats(reading.quip) &&
-          // A fallback quip shares the slot already reserved for this observation.
-          (linePermitted || await _permit('serious', token)) &&
-          await _valid(token, generation)) {
-        shown = await agent.presentScreenQuip(
+        final shown = await agent.presentScreenQuip(
           text: reading.quip,
           emotion: reading.emotion,
           observedAtMs: sample['observed_at_ms']! as int,
@@ -451,7 +426,31 @@ class CompanionScreenObserver {
           app: sample['package_name']! as String,
           scene: reading.scene,
         );
-        if (shown) _pace.shown(agent.screenElapsedMs, reading, quip: true);
+        if (shown) {
+          _pace.shown(agent.screenElapsedMs, reading, quip: true);
+          return;
+        }
+      }
+      final spokeAt = agent.screenElapsedMs;
+      if (_pace.seriousDue(spokeAt, reading, userBusy: sample['busy'] != false) &&
+          // A rejected presentation can reuse this observation's line slot.
+          (linePermitted || await _permit('serious', token)) &&
+          _enabled &&
+          generation == _generation) {
+        _pace.seriousStarted(spokeAt);
+        final shown = await agent.observeScreen(
+          context: {
+            ...context,
+            'scene': reading.scene,
+            'mood': reading.mood,
+            'salience': reading.salience,
+            'emotion': reading.emotion,
+            'quip': reading.quip,
+            if (classification.reading['saw'] case final String saw) 'saw': saw,
+          },
+          isCurrentObservation: () => _valid(token, generation, requireIdle: _pace.waitsForIdle(reading)),
+        );
+        if (shown) _pace.shown(spokeAt, reading, quip: false);
       }
     } on Object {
       // Physical receipts stay with the Agent. A failed/absent result is not a
