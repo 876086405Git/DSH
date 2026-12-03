@@ -132,7 +132,7 @@ async def scenario_run(scenario, args):
             "native_internal_output_chars": report["native"]["native_output_chars"],
             "elapsed_ms": report["native"]["elapsed_ms"],
         }
-    except Exception as error:
+    except (Exception, asyncio.CancelledError) as error:
         report["fixture_error"] = f"{type(error).__name__}: {error}"
         report["main_mcp"] = records
         raise

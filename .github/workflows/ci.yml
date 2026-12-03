@@ -96,7 +96,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
-          for dir in tooling runtime/tests app/tool; do
+          for dir in tooling tooling/phone_task_benchmark runtime/tests app/tool; do
             "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s "$dir" -p 'test_*.py'
           done
       - name: OHOS gate runner contract
