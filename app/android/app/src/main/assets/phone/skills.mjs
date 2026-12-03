@@ -270,7 +270,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
           select(state, userHint(context.agent.session.deriveMessages()));
         } catch {
           warn('CATALOG_UNAVAILABLE');
-          warn('DRAFT_SKIPPED: catalogUnavailable');
+          warn('DRAFT_SKIPPED: catalogUnavailable phase=engine');
           state.enabled = false;
           state.selected.clear();
           // Names are only denial entries. Never substitute guest bytes for private approval.
@@ -334,8 +334,8 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
   ctx.on('tools/pre-execute', async (exec, next) => {
     const state = lookup(exec.agent), run = state?.turn;
     if (state && run && exec.name.startsWith('mcp__phone__')) {
-      if (!state.enabled) warn('DRAFT_SKIPPED: disabled');
-      else if (!exec.phoneCaller) warn('DRAFT_SKIPPED: caller');
+      if (!state.enabled) warn('DRAFT_SKIPPED: disabled phase=engine');
+      else if (!exec.phoneCaller) warn('DRAFT_SKIPPED: caller phase=engine');
     }
     if (state?.enabled && run && exec.phoneCaller && exec.name.startsWith('mcp__phone__')) {
       run.caller = { ...exec.phoneCaller, runLifecycle: 1 };
@@ -370,12 +370,12 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
         : undefined;
       const canDraft = skipped === undefined;
       if (skipped !== undefined) {
-        warn('DRAFT_SKIPPED: ' + skipped);
-        if (run.signalMismatch) warn('DRAFT_SKIPPED: signalMismatch');
+        warn('DRAFT_SKIPPED: ' + skipped + ' phase=engine');
+        if (run.signalMismatch) warn('DRAFT_OBSERVATION: signalMismatch phase=engine');
       }
       proposal = await bridge.call({ op: 'finish', ...run.caller, completion, draft: canDraft,
         observationComplete: run.observationComplete });
-      if (proposal.draftSkipped) warn('DRAFT_SKIPPED: ' + proposal.draftSkipped);
+      if (proposal.draftSkipped) warn('DRAFT_SKIPPED: ' + proposal.draftSkipped + ' phase=finish');
       if (proposal.error) { warn('FINISH_REFUSED'); return; }
       if (!proposal.ticket) return;
       if (!canDraft || typeof proposal.prompt !== 'string') throw new Error('PHONE_SKILLS_INVALID_PROPOSAL');
@@ -411,7 +411,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       proposal = undefined;
       const response = [...textBlocks].sort(([a], [b]) => a - b).map(([, text]) => text).join('');
       const accepted = await bridge.call({ op: 'offer', ticket, response });
-      if (accepted.draftSkipped) warn('DRAFT_SKIPPED: ' + accepted.draftSkipped);
+      if (accepted.draftSkipped) warn('DRAFT_SKIPPED: ' + accepted.draftSkipped + ' phase=offer');
       if (accepted.error) warn('DRAFT_REFUSED');
     } catch {
       warn('DRAFT_FAILED');
@@ -419,7 +419,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       if (proposal?.ticket) {
         try {
           const released = await bridge.call({ op: 'offer', ticket: proposal.ticket, response: null });
-          if (released.draftSkipped) warn('DRAFT_SKIPPED: ' + released.draftSkipped);
+          if (released.draftSkipped) warn('DRAFT_CLEANUP: ' + released.draftSkipped);
         }
         catch { warn('DRAFT_RELEASE_FAILED'); }
       }

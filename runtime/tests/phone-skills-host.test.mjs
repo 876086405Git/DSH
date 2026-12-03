@@ -147,7 +147,7 @@ test('a completed phone turn with its actual goal and final answer requests a dr
   assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
   assert(!JSON.stringify(f.calls).includes(goal));
   assert(!JSON.stringify(f.calls).includes(finalAnswer));
-  assert(!f.warnings.some(line => line.startsWith('phone skills: DRAFT_SKIPPED:')));
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_')), []);
   assert(!JSON.stringify(f.warnings).includes(goal));
   assert(!JSON.stringify(f.warnings).includes(finalAnswer));
 });
@@ -213,7 +213,7 @@ test('no-phone scopes and unavailable native learning do not block ordinary conv
     assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
     assert(!JSON.stringify(f.requests[0].messages).includes('Phone procedures approved by the user'));
     if (options.nativeFailure === 'catalog')
-      assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: catalogUnavailable'));
+      assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: catalogUnavailable phase=engine'));
   }
 });
 
@@ -227,23 +227,32 @@ test('missing catalog or legacy caller metadata explains the absent draft withou
     assert.equal(f.calls.filter(call => call.op === 'finish').length, 0);
     assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
     assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
-    assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: ' + reason));
+    assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: ' + reason + ' phase=engine'));
     if (options.nativeFailure)
-      assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: catalogUnavailable'));
+      assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: catalogUnavailable phase=engine'));
     assert(!JSON.stringify(f.warnings).includes(goal));
     assert(!JSON.stringify(f.warnings).includes('synthetic-private-path-must-not-be-logged'));
   }
 });
 
-test('read witness transport failure does not suppress the original phone action', async t => {
-  const f = await fixture(t, { script: [[tool('mcp__phone__tap')]], nativeFailure: 'read' });
+test('read witness failure identifies both engine and native finish without suppressing the phone action', async t => {
+  const f = await fixture(t, { script: [[tool('mcp__phone__tap')]], nativeFailure: 'read',
+    nativeFinish: { draftSkipped: 'observationIncomplete' } });
   await f.send('/phone-search');
   await until(() => f.calls.some(call => call.op === 'finish'));
-  assert.equal(f.actions.length, 1);
-  assert.equal(f.calls.find(call => call.op === 'finish').observationComplete, false);
+  assert.deepEqual(f.actions, [1]);
+  assert.equal(f.calls.filter(call => call.op === 'read').length, 1);
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(finishes.length, 1);
+  assert.equal(finishes[0].observationComplete, false);
+  assert.equal(finishes[0].draft, false);
+  assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
   assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
-  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
-    ['phone skills: DRAFT_SKIPPED: observationIncomplete']);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: ')), [
+    'phone skills: READ_WITNESS_UNAVAILABLE',
+    'phone skills: DRAFT_SKIPPED: observationIncomplete phase=engine',
+    'phone skills: DRAFT_SKIPPED: observationIncomplete phase=finish',
+  ]);
   assert(!JSON.stringify(f.warnings).includes('synthetic-private-path-must-not-be-logged'));
 });
 
@@ -258,7 +267,7 @@ test('a task that actually changes model route skips drafting instead of using a
   assert.equal(f.calls.find(call => call.op === 'finish').draft, false);
   assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
   assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
-    ['phone skills: DRAFT_SKIPPED: mixed']);
+    ['phone skills: DRAFT_SKIPPED: mixed phase=engine']);
 });
 
 test('a different pre-step observer signal explains the missing route without suppressing phone actions', async t => {
@@ -276,8 +285,10 @@ test('a different pre-step observer signal explains the missing route without su
   assert.equal(finishes[0].draft, false);
   assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
   assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
-  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
-    ['phone skills: DRAFT_SKIPPED: route', 'phone skills: DRAFT_SKIPPED: signalMismatch']);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_')), [
+    'phone skills: DRAFT_SKIPPED: route phase=engine',
+    'phone skills: DRAFT_OBSERVATION: signalMismatch phase=engine',
+  ]);
   assert(!JSON.stringify(f.warnings).includes(goal));
   assert(!JSON.stringify(f.warnings).includes(finalAnswer));
 });
@@ -289,44 +300,72 @@ test('same-named adapter replacement after a task request prevents auxiliary dis
   assert.equal(f.calls.find(call => call.op === 'finish').draft, false);
   assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
   assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
-    ['phone skills: DRAFT_SKIPPED: adapterChanged']);
+    ['phone skills: DRAFT_SKIPPED: adapterChanged phase=engine']);
 });
 
-test('native finish skips retain their empty and error outcomes and log only the fixed reason', async t => {
+test('native finish skips retain their outcomes and identify the finish phase', async t => {
   const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
-  for (const result of [{ draftSkipped: 'canLearn' }, { error: 'changed', draftSkipped: 'epoch' }]) {
+  for (const result of [{ draftSkipped: 'canLearn' }, { draftSkipped: 'learnOff' },
+    { error: 'changed', draftSkipped: 'epoch' }]) {
     const f = await fixture(t, { script: [[tool('mcp__phone__tap')]], nativeFinish: result });
     await f.send(goal);
-    await until(() => f.warnings.includes('phone skills: DRAFT_SKIPPED: ' + result.draftSkipped));
+    await until(() => f.warnings.some(line => line.startsWith('phone skills: DRAFT_SKIPPED: ' + result.draftSkipped)));
     assert.deepEqual(f.actions, [0]);
     assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
     assert.equal(f.calls.find(call => call.op === 'finish').draft, true);
     assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
     assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
-    assert.equal(f.warnings.includes('phone skills: FINISH_REFUSED'), result.error !== undefined);
+    const expected = ['phone skills: DRAFT_SKIPPED: ' + result.draftSkipped + ' phase=finish'];
+    if (result.error) expected.push('phone skills: FINISH_REFUSED');
+    assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: ')), expected);
     assert(!JSON.stringify(f.warnings).includes(goal));
   }
 });
 
-test('native offer skips and explicit release keep the original draft failure logs', async t => {
+test('native offer skips retain their outcomes and identify the offer phase', async t => {
   const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
   const finalAnswer = 'PRIVATE_PHONE_ANSWER: the action is complete.';
-  for (const [result, auxiliary] of [[{ draftSkipped: 'modelSkip' }, 'delta'],
-    [{ draftSkipped: 'learnOff' }, 'delta'], [{ error: 'changed', draftSkipped: 'error:changed' }, 'delta'],
-    [{ draftSkipped: 'released' }, 'tool']]) {
+  for (const result of [{ draftSkipped: 'modelSkip' }, { draftSkipped: 'learnOff' },
+    { error: 'changed', draftSkipped: 'error:changed' }]) {
     const f = await fixture(t, { script: [[tool('mcp__phone__tap')], [{ type: 'text', text: finalAnswer }]],
-      nativeOffer: result, auxiliary });
+      nativeOffer: result });
     await f.send(goal);
-    await until(() => f.warnings.includes('phone skills: DRAFT_SKIPPED: ' + result.draftSkipped));
+    await until(() => f.warnings.some(line => line.startsWith('phone skills: DRAFT_SKIPPED: ' + result.draftSkipped)));
     assert.deepEqual(f.actions, [0]);
     assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
     assert.equal(f.calls.find(call => call.op === 'finish').draft, true);
     const offers = f.calls.filter(call => call.op === 'offer');
     assert.equal(offers.length, 1);
-    assert.equal(offers[0].response, auxiliary === 'tool' ? null : 'SKIP');
+    assert.equal(offers[0].response, 'SKIP');
     assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
-    assert.equal(f.warnings.includes('phone skills: DRAFT_REFUSED'), result.error !== undefined);
-    assert.equal(f.warnings.includes('phone skills: DRAFT_FAILED'), auxiliary === 'tool');
+    const expected = ['phone skills: DRAFT_SKIPPED: ' + result.draftSkipped + ' phase=offer'];
+    if (result.error) expected.push('phone skills: DRAFT_REFUSED');
+    assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: ')), expected);
+    assert(!JSON.stringify(f.warnings).includes(goal));
+    assert(!JSON.stringify(f.warnings).includes(finalAnswer));
+  }
+});
+
+test('cleanup results follow the original draft failure without becoming skip reasons', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
+  const finalAnswer = 'PRIVATE_PHONE_ANSWER: the action is complete.';
+  for (const result of [{ draftSkipped: 'released' }, { error: 'changed', draftSkipped: 'error:changed' }]) {
+    const f = await fixture(t, { script: [[tool('mcp__phone__tap')], [{ type: 'text', text: finalAnswer }]],
+      nativeOffer: result, auxiliary: 'tool' });
+    await f.send(goal);
+    await until(() => f.warnings.some(line => line.includes(result.draftSkipped)));
+    assert.deepEqual(f.actions, [0]);
+    assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
+    assert.equal(f.calls.find(call => call.op === 'finish').draft, true);
+    const offers = f.calls.filter(call => call.op === 'offer');
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0].response, null);
+    assert.equal(f.requests.filter(request => request.sessionId !== undefined).length, 2);
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
+    assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: ')), [
+      'phone skills: DRAFT_FAILED',
+      'phone skills: DRAFT_CLEANUP: ' + result.draftSkipped,
+    ]);
     assert(!JSON.stringify(f.warnings).includes(goal));
     assert(!JSON.stringify(f.warnings).includes(finalAnswer));
   }
