@@ -1583,6 +1583,115 @@ class PhoneOperatorBridgeTest {
 
     @Test fun aTypedRunKeepsItsAcknowledgementWhenTheParentDeadlinePassesAfterDispatch() = deadlineAtPhysicalAction(false, typed = true)
 
+    @Test fun aTimedOutWriteRetainsItsPublicDiagnosticInNativeHandoff() = timedOutWriteHandoff()
+
+    @Test fun aTimedOutWriteRetainsItsDiagnosticWhenCleanupAborts() = timedOutWriteHandoff(abort = true)
+
+    @Test fun aWriteRefusedAtTheDeadlineRetainsOnlyItsUncertainDiagnostic() = timedOutWriteHandoff(before = true)
+
+    @Test fun aTimedOutWriteKeepsTheCurrentInterjectionWhenCleanupAborts() = timedOutWriteHandoff(abort = true, interject = true)
+
+    private fun timedOutWriteHandoff(before: Boolean = false, abort: Boolean = false, interject: Boolean = false) {
+        // Isolate the physical admission cutoff from the worker's polling fallback.
+        workerClock = { 1L }
+        drivers.getValue(PhoneScreen.MAIN).tapInput = true
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, reply) = startRun()
+        val id = invocation()
+        val record = sessions.all().single { it.sessionId == caller.sessionId }
+        val diagnostic = "本步动作已获系统确认。"
+        val notice = "请保留这条新的用户补充"
+        clock.set(deadline - 2)
+        decision = Decision.ALLOW_ONCE
+        actionResult = ActionResult(true, diagnostic)
+        if (before) beforePhysicalAction = { clock.addAndGet(4) }
+        else afterPhysicalAction = {
+            clock.addAndGet(4)
+            if (interject) record.tasks.interject(notice)
+        }
+        var stoppedAfterReceipt = false
+        if (abort) afterSessionChanged = {
+            // Sessions publishes operatorReceipt before this cleanup notification.
+            if (!stoppedAfterReceipt && record.core.log.last()?.tool == "run" && record.core.log.last()?.decision == "timeout") {
+                stoppedAfterReceipt = true
+                assertTrue(bridge.abort(host, id))
+            }
+        }
+        val child = step(id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue")))))
+        if (!abort) finish(ToolOutput("late model completion"))
+        val parent = toolResult(reply.get(3, TimeUnit.SECONDS))
+        assertEquals(abort, stoppedAfterReceipt)
+        assertEquals(if (before) 0 else 1, actions.get())
+        assertEquals(1, confirms.get())
+        assertEquals(2, reads.get())
+        assertTrue(parent.text, parent.isError)
+        assertTrue(child.text, child.isError)
+        assertFalse(parent.text, "→ done" in parent.text || "tap → 已执行" in parent.text)
+        if (before) assertFalse(parent.text, diagnostic in parent.text)
+        if (abort) {
+            assertNull(child.nativePlanResult)
+            assertTrue(parent.text, "在途步骤（结果未确认）：tap" in parent.text)
+            if (interject) {
+                assertEquals(parent.text, 1, Regex(Regex.escape(notice)).findAll(parent.text).count())
+                assertFalse(parent.text, diagnostic in parent.text)
+            } else for (out in listOf(child, parent)) {
+                assertEquals(out.text, 1, Regex(Regex.escape(diagnostic)).findAll(out.text).count())
+                assertTrue(out.text, "计划时间预算已用完；请核对当前屏幕，不要自动重试。" in out.text)
+            }
+        } else {
+            val plan = checkNotNull(child.nativePlanResult)
+            assertEquals(PlanOutcome.TIMEOUT, plan.outcome)
+            assertEquals(!before, diagnostic in child.text)
+            assertFalse(child.sensitiveWriteAcknowledged)
+            assertTrue(parent.text, "tap → timeout" in parent.text)
+            assertTrue(parent.text, checkNotNull(plan.message) in parent.text)
+        }
+        assertTrue(step(id, "run", mapOf("steps" to listOf(mapOf("do" to "key", "key" to "back")))).isError)
+        assertEquals(if (before) 0 else 1, actions.get())
+    }
+
+    @Test fun aDoneRunDoesNotAddItsUnpublishedMessageToNativeHandoff() {
+        val diagnostic = "ordinary-success-diagnostic"
+        actionResult = ActionResult(true, diagnostic)
+        val (_, reply) = startRun()
+        val child = step(invocation(), "run", mapOf("steps" to listOf(mapOf("do" to "key", "key" to "back"))))
+        val plan = checkNotNull(child.nativePlanResult)
+        assertEquals(PlanOutcome.DONE, plan.outcome)
+        assertEquals(diagnostic, plan.message)
+        assertFalse(child.text, diagnostic in child.text)
+        finish(null)
+        val parent = toolResult(reply.get(3, TimeUnit.SECONDS))
+        assertFalse(parent.text, diagnostic in parent.text)
+        assertEquals(1, actions.get())
+    }
+
+    @Test fun aTimedOutTypedWriteHandoffDoesNotRestoreARevokedLabelOrInventConfirmation() {
+        workerClock = { 1L }
+        drivers.getValue(PhoneScreen.MAIN).tapInput = true
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, reply) = startRun()
+        val id = invocation()
+        clock.set(deadline - 2)
+        decision = Decision.ALLOW_ONCE
+        actionResult = ActionResult(false, "private-button-label：本次点击已停止", deadlineReached = true)
+        afterPhysicalAction = {
+            clock.addAndGet(4)
+            policies = PhonePolicies(denyPackages = listOf("example.app"))
+        }
+        val child = step(id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue")))))
+        finish(ToolOutput("late model completion"))
+        val parent = toolResult(reply.get(3, TimeUnit.SECONDS))
+        assertEquals(PlanOutcome.TIMEOUT, child.nativePlanResult?.outcome)
+        assertTrue(child.text, "本步动作已停止" in child.text)
+        for (out in listOf(child, parent)) {
+            assertTrue(out.text, out.isError)
+            assertFalse(out.text, "private-button-label" in out.text || "本步动作已获系统确认" in out.text)
+            assertFalse(out.text, "→ 已执行" in out.text || "→ done" in out.text)
+        }
+        assertEquals(1, actions.get())
+        assertEquals(1, confirms.get())
+    }
+
     private fun deadlineAtPhysicalAction(before: Boolean, typed: Boolean = false) {
         workerClock = { 1L }
         if (typed) drivers.getValue(PhoneScreen.MAIN).tapInput = true
@@ -1761,6 +1870,8 @@ class PhoneOperatorBridgeTest {
     @Test fun deniedDirectCollectionContributesNoRowsAfterAbort() = collectionHandoff(false, stop = true, denied = true)
     @Test fun deniedTypedCollectionContributesNoRowsAtTheDeadline() = collectionHandoff(true, stop = true, denied = true)
 
+    @Test fun aTimedOutCollectionKeepsItsRowsWithoutPromotingItsDiagnostic() = collectionHandoff(true, stop = false, timeout = true)
+
     @Test fun deadlineBeforeTheCollectionReturnsDoesNotGuessItsRows() {
         val (work, reply) = startRun()
         val id = invocation()
@@ -1779,7 +1890,11 @@ class PhoneOperatorBridgeTest {
         assertEquals(1, collections.get())
     }
 
-    private fun collectionHandoff(typed: Boolean, stop: Boolean, denied: Boolean = false) {
+    private fun collectionHandoff(typed: Boolean, stop: Boolean, denied: Boolean = false, timeout: Boolean = false) {
+        if (timeout) {
+            workerClock = { 1L }
+            beforeCollectReturns = { clock.addAndGet(PhoneCore.MAX_TOTAL_MS) }
+        }
         val driver = drivers.getValue(PhoneScreen.MAIN)
         val box = Box(0, 0, 400, 800)
         val list = UiNode(className = "androidx.recyclerview.widget.RecyclerView", scrollable = true, bounds = box,
@@ -1818,7 +1933,7 @@ class PhoneOperatorBridgeTest {
         if (stop && typed) assertNull(ordinary)
         val parent = toolResult(expired ?: ordinary)
         assertTrue(parent.isError)
-        assertEquals(stop || denied, child.isError)
+        assertEquals(stop || denied || timeout, child.isError)
         if (stop) assertNull(child.nativePlanResult)
         for (out in if (stop) listOf(parent, child) else listOf(parent)) {
             val marker = "采集数据（资料）：\n"
@@ -1840,6 +1955,10 @@ class PhoneOperatorBridgeTest {
         if (!stop) {
             val raw = if (typed) child.nativePlanResult!!.steps.single().output!! else child.text
             assertTrue(raw, "2. Receipt two" in raw)
+            if (timeout) {
+                assertEquals(PlanOutcome.TIMEOUT, child.nativePlanResult?.outcome)
+                assertFalse(parent.text, checkNotNull(child.nativePlanResult?.message) in parent.text)
+            }
         }
         assertEquals(1, collections.get())
         assertEquals(0, confirms.get())
