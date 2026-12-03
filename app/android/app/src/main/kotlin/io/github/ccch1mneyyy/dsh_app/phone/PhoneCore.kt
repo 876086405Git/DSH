@@ -2228,8 +2228,10 @@ class PhoneCore(
             is SafetyGate.Result.No -> return Out(r.message, error = true, app = app, summary = summary, decision = r.decision)
             is SafetyGate.Result.Go -> r.decision
         }
+        // A first-app ALLOW_ONCE covers this tap without recording a visual grant.
         if (action is PhoneAction.TapXY && visual != null &&
-            !(verdict is SafetyGate.Verdict.Confirm && verdict.reason == "tap_xy")) {
+            !(verdict is SafetyGate.Verdict.Confirm && (verdict.reason == "tap_xy" ||
+                verdict.reason == "first-in-app" && decision == "confirmed"))) {
             val visualVerdict = safety.checkVisual(action, visual, owner)
             when (val r = safety.resolve(visualVerdict, scope, owner)) {
                 is SafetyGate.Result.No -> return Out(r.message, error = true, app = app, summary = summary, decision = r.decision)
