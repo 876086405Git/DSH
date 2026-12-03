@@ -277,7 +277,7 @@ class PhoneSkillSessionsTest {
     @Test fun legacyIdleRolloverCleansTheOldNativeOwnerWithoutCreatingSkillScopes() {
         Fixture().use { f ->
             assertFalse(f.call(null, PhoneToolCatalog.OPEN).isError); val old = f.nativeOwner(null)
-            f.time.addAndGet(1_000_000); assertTrue(f.legacy.expireIdle())
+            f.time.addAndGet(31 * 60_000L); assertTrue(f.legacy.expireIdle())
             val cleaned = mutableListOf<Long>(); f.cleanup = { cleaned += it }
             assertFalse(f.call(null, PhoneToolCatalog.OPEN).isError); val fresh = f.nativeOwner(null)
             assertNotEquals(old.taskId, fresh.taskId)

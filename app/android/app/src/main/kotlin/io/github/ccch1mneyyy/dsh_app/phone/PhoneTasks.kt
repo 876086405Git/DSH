@@ -15,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 class PhoneTasks(
     private val clock: () -> Long = System::currentTimeMillis,
-    val idleMs: Long = 3 * 60_000L,
+    val idleMs: Long = 30 * 60_000L,
     val stopHoldMs: Long = 30_000L,
     private val idSource: (() -> Long)? = null,
 ) {
