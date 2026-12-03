@@ -33,7 +33,7 @@ internal object PhoneSkillPostconditions {
             val found = PhoneSelector.resolve(next, after.formatted) as? SelectorResolution.Found
             if (found != null && found.element.coordinate == null) {
                 val literal = PhoneSelector.bind(PlanSelector.Id(after.snapshot.id, found.element.id),
-                    after.snapshot.id, after.formatted)
+                    after.snapshot.id, after.formatted)?.publicLiteral()
                 if (literal != null) {
                     val condition = PlanCondition.Exists(literal)
                     if (action is PlanAction.Read || action is PlanAction.Open || appeared(condition)) add(condition)
@@ -45,7 +45,7 @@ internal object PhoneSkillPostconditions {
             if (element.coordinate != null || element.kind == ElementKind.INPUT || element.label.isBlank() ||
                 element.password || element.secret) continue
             val literal = PhoneSelector.bind(PlanSelector.Id(after.snapshot.id, element.id),
-                after.snapshot.id, after.formatted) ?: continue
+                after.snapshot.id, after.formatted)?.publicLiteral() ?: continue
             val condition = PlanCondition.Exists(literal)
             if (appeared(condition)) add(condition)
         }

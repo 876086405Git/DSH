@@ -1097,7 +1097,7 @@ class PhoneCore(
                     }
                     actions[actions.lastIndex] = LocalActionResult(target.label, dispatched.outcome, closed,
                         resolved = if (closed == true) PhoneSelector.bind(PlanSelector.Id(frame.snapshot.id, target.id),
-                            frame.snapshot.id, frame.formatted) else null,
+                            frame.snapshot.id, frame.formatted)?.publicLiteral() else null,
                         packageName = observed.value.targetPackage.takeIf { closed == true },
                         traceIndex = observed.value.traceIndex.takeIf { closed == true })
                     localCheckpoint(actions)

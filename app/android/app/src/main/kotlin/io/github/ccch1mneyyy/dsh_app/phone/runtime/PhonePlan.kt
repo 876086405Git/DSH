@@ -49,7 +49,14 @@ sealed interface PlanSelector {
         val within: PlanSelector? = null,
         /** Zero-based index among matches in the screen's reading order. */
         val index: Int? = null,
-    ) : PlanSelector
+        /** Number-derived background identity; the outer fields remain a public literal. */
+        internal val bound: Literal? = null,
+    ) : PlanSelector {
+        internal fun publicLiteral(): Literal {
+            val parent = (within as? Literal)?.publicLiteral() ?: within
+            return if (bound == null && parent === within) this else copy(within = parent, bound = null)
+        }
+    }
 }
 
 sealed interface PlanCondition {
@@ -60,6 +67,16 @@ sealed interface PlanCondition {
     data class TextEquals(val selector: PlanSelector, val text: String) : PlanCondition
     data class AnyOf(val conditions: List<PlanCondition>) : PlanCondition
     data class AllOf(val conditions: List<PlanCondition>) : PlanCondition
+}
+
+/** Keep runtime-only selector bindings out of published condition equality and recording. */
+internal fun PlanCondition.publicCondition(): PlanCondition = when (this) {
+    is PlanCondition.Exists -> copy(selector = (selector as? PlanSelector.Literal)?.publicLiteral() ?: selector)
+    is PlanCondition.Gone -> copy(selector = (selector as? PlanSelector.Literal)?.publicLiteral() ?: selector)
+    is PlanCondition.TextEquals -> copy(selector = (selector as? PlanSelector.Literal)?.publicLiteral() ?: selector)
+    is PlanCondition.AnyOf -> copy(conditions = conditions.map { it.publicCondition() })
+    is PlanCondition.AllOf -> copy(conditions = conditions.map { it.publicCondition() })
+    else -> this
 }
 
 val PlanAction.name: String

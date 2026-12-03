@@ -132,6 +132,7 @@ internal object PhoneSkillScriptCompiler {
                 val actual = results.getValue(number)
                 if (actual.action != step.action.name) reject(Reason.UNKNOWN_STEP)
                 if (actual.skipped) reject(Reason.SKIPPED_STEP)
+                if (!actual.targetRecordable) reject(Reason.MISSING_RESOLUTION)
                 when (val action = step.action) {
                     is PlanAction.Type -> source(action.text, number, "text", actual.textParameter, observations[number]?.inputLabel)
                     is PlanAction.Open -> if (action.target is OpenTarget.Url) source(action.target.url, number, "url")
@@ -803,6 +804,7 @@ internal object PhoneSkillScriptCompiler {
                 val result = results.getValue(index + 1)
                 if (result.action != step.action.name) reject(Reason.UNKNOWN_STEP)
                 if (result.skipped) reject(Reason.SKIPPED_STEP)
+                if (!result.targetRecordable) reject(Reason.MISSING_RESOLUTION)
                 Entry(runIndex, step, result, run.observations[index + 1] ?: Observation())
             }
         }

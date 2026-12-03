@@ -96,6 +96,8 @@ class ScreenElement(
     internal val unclippedLabel: String? = null,
     internal val unclippedDescription: String? = null,
     internal val clippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
+    /** Original masked background name; other screens do not give fullText selector semantics. */
+    internal val selectorName: String? = null,
 )
 
 class FormattedScreen(

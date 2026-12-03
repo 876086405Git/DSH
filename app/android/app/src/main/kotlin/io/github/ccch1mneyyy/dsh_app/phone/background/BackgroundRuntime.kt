@@ -71,16 +71,18 @@ internal object BackgroundRuntime {
             val observationKey = fields.joinToString("|") { "${it.length}:$it" }
             // Dismissal permission can be absent from a coordinate baseline without a page change.
             val key = (fields + fact.dismissDescriptionSafe.toString()).joinToString("|") { "${it.length}:$it" }
+            // Match renderLine's public name; keep the wire text for safety checks and identity.
             ScreenElement(e.id, 0, e.packageName, e.id - 1,
                 when { e.isEditable -> ElementKind.INPUT; e.isScrollable -> ElementKind.LIST; else -> ElementKind.ITEM },
-                e.role, e.label, e.label, e.bounds?.let { Box(it.left, it.top, it.right, it.bottom) } ?: Box(0, 0, 0, 0),
+                e.role, BackgroundTree.cap(e.label), e.label,
+                e.bounds?.let { Box(it.left, it.top, it.right, it.bottom) } ?: Box(0, 0, 0, 0),
                 fact.clickable, fact.longClickable, e.isEditable, e.isPassword, e.isSecretField,
                 checkable = false, scroll = 0, horizontal = false, viewId = e.viewId, sensitiveWord = null,
                 listId = parent, parentId = null, fingerprint = key, key = key, observationKey = observationKey,
                 description = null, value = null, focused = e.isEditable && fact.focused,
                 nativeSensitive = e.sensitive, enabled = "不可用" !in e.states, // l10n:keep native state matcher
                 nativeDismissAllowed = singleWindow && fact.dismissDescriptionSafe,
-                clippedSources = fact.clippedSources)
+                clippedSources = fact.clippedSources, selectorName = e.label)
         }
         // The wire selects one application window. Zero groups that window locally; it is not a native window id.
         val formatted = FormattedScreen(snapshot.text, elements, elements.count { it.label.isNotEmpty() },

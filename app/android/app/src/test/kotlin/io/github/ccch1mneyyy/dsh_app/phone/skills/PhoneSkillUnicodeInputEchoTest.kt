@@ -313,7 +313,7 @@ class PhoneSkillUnicodeInputEchoTest {
         val element = frame.formatted.elements.last()
         assertEquals(2, element.listId)
         val group = checkNotNull(PhoneSelector.bind(PlanSelector.Id("b1", 2), "b1", frame.formatted))
-        val target = checkNotNull(PhoneSelector.bind(PlanSelector.Id("b1", 3), "b1", frame.formatted)).copy(within = group)
+        val target = checkNotNull(PhoneSelector.bind(PlanSelector.Id("b1", 3), "b1", frame.formatted)).copy(within = group).publicLiteral()
         assertEquals(labels[1], (target.within as PlanSelector.Literal).text)
         val observed = PhoneSkillClippedSources.observe(target, element, frame)
         assertEquals(2, observed.size)

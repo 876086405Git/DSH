@@ -229,7 +229,7 @@ class PhoneSkillPostconditionInputEchoTest {
         ), true, 0, true, false)
         val bgTarget = checkNotNull(PhoneSelector.bind(PlanSelector.Id("b1", 1), "b1", background.formatted))
         val bgCandidates = PhoneSkillPostconditions.observe(PlanAction.Read, null, bgTarget, null, background)
-        assertEquals(listOf(PlanCondition.Exists(bgTarget)), bgCandidates)
+        assertEquals(listOf(PlanCondition.Exists(bgTarget.publicLiteral())), bgCandidates)
         assertTrue(background.formatted.elements.single().clippedSources.isNotEmpty())
         assertTrue(PhoneSkillClippedSources.observePostconditions(bgCandidates, background).isEmpty())
     }
