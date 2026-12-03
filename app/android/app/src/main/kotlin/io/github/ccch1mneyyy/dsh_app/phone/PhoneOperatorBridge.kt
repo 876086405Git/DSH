@@ -193,6 +193,10 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                 step == null -> if (plan.outcome == PlanOutcome.DONE) "unknown" else plan.outcome.wire
                 !step.completed -> "unknown"
                 step.skipped -> "skipped"
+                result.sensitiveWriteAcknowledged && result.isError && !plan.sourceReadDenied &&
+                    plan.outcome == PlanOutcome.SENSITIVE && plan.stoppedAt == 1 && step.step == 1 &&
+                    step.action == call.action && step.action in setOf("open", "key", "tap", "type", "scroll") ->
+                    "已执行，效果未核实，勿重试 · sensitive" // l10n:keep agent tool result
                 plan.outcome == PlanOutcome.DONE && confirmedScreen == null -> "已收到回执，后屏未确认" // l10n:keep
                 else -> plan.outcome.wire
             }
