@@ -204,7 +204,8 @@ internal class ScriptedPhoneDriver(
         val element = old.formatted.element(elementId) ?: return null
         if (!matches(capture(), element)) return null
         return TargetInfo(screenId, elementId, element.role, element.label, element.packageName,
-            DeviceFrame.LABEL, element.password, element.secret, element.editable, element.viewId)
+            DeviceFrame.LABEL, element.password, element.secret, element.editable, element.viewId,
+            inputLabel = element.label.takeIf { screen == PhoneScreen.MAIN && element.editable && it.isNotBlank() })
     }
 
     private fun matches(frame: DeviceFrame, element: ScreenElement): Boolean =
@@ -265,7 +266,8 @@ internal class ScriptedPhoneDriver(
         if (dispatchFrame != null) {
             val observed = runtimeCapture(dispatchFrame)
             runtimeWaits.current()?.request?.onExistingDispatchCapture?.invoke(observed)
-            runtimeWaits.current()?.request?.onDispatchObservation?.invoke(observed)
+            if (screen != PhoneScreen.MAIN || action !is PhoneAction.Type || !action.submit && element?.focused == true)
+                runtimeWaits.current()?.request?.onDispatchObservation?.invoke(observed)
         }
         val since = begin(tool, element, action)
         val captured = if (waitPolicy == BenchmarkWaitPolicy.RUNTIME) {

@@ -102,6 +102,18 @@ object PhoneSkillClippedSources {
         }
     }
 
+    /** An actual input name can be retained even when its action selector contains only an id. */
+    internal fun observeInputLabel(selector: PlanSelector.Literal, target: ScreenElement,
+                                  frame: RuntimeFrame?, inputLabel: String?): List<Fact> {
+        if (inputLabel == null || target.unclippedLabel == null) return emptyList()
+        if (frame == null || !frame.complete || frame.snapshot.secure || frame.snapshot.hidden || frame.hasSecretFields) return emptyList()
+        val element = (PhoneSelector.resolve(selector, frame.formatted) as? SelectorResolution.Found)?.element
+            ?: return emptyList()
+        if (element.observationKey != target.observationKey || element.coordinate != null ||
+            element.secret || element.password || element.label != inputLabel) return emptyList()
+        return captureElement(element, Budget(), description = false)
+    }
+
     /** Only actual after candidates and their scopes, using masked sources in that same frame.
      * Hashing waits for projection of a matching literal; an unused candidate consumes no work.
      * Dispatch attachments are deliberately not reused as evidence for a later observation. */

@@ -132,6 +132,98 @@ class PhoneSkillUnicodeInputEchoTest {
         }
     }
 
+    private fun inputNameFrame(node: UiNode): RuntimeFrame {
+        val bounds = Box(0, 0, 400, 800)
+        val windows = listOf(UiWindow(1, WindowKind.APP, "example.app", null, bounds,
+            UiNode(bounds = bounds, children = listOf(node))))
+        val formatted = ScreenFormat.format(ScreenInput("s1", "Example", "example.app", 400, 800, false, windows))
+        return RuntimeFrame(ScreenSnapshot("s1", formatted.text, "Example", "example.app"), formatted,
+            ScreenFormat.observationKeys(windows), complete = true)
+    }
+
+    // Formatter/compiler boundary only; real learning eligibility is exercised by PhoneSkillCoreTest.
+    private fun typedWithInputName(value: String, name: String): Call {
+        val frame = inputNameFrame(UiNode(className = "android.widget.EditText", desc = name, editable = true,
+            viewId = otherInput.viewId, bounds = Box(0, 20, 300, 80)))
+        val element = frame.formatted.elements.single()
+        val facts = PhoneSkillClippedSources.observeInputLabel(otherInput, element, frame, element.label)
+        return typed(value, otherInput, element.label).let { call -> call.copy(result = call.result.copy(
+            steps = call.result.steps.map { it.copy(inputLabelSources = facts) })) }
+    }
+
+    @Test fun aLaterInputRechecksOnlyTheParameterNameSourceInBothCompilers() {
+        val value = "x".repeat(400)
+        val labeled = typedWithInputName("secondary-937", "Query: $value")
+        val display = checkNotNull(labeled.result.steps.single().inputLabel)
+        val target = status.copy(text = display)
+        val first = prepared(listOf(labeled)).single()
+        assertEquals(display, first.record.script!!.parameters.single().label)
+        assertEquals(1, first.labelFacts.size)
+        assertTrue(first.clippedSources.isEmpty())
+        for (calls in listOf(listOf(labeled, tap(target, mapOf("exists" to target.toJson())), typed(value)),
+            listOf(typed(value), labeled, tap(target, mapOf("exists" to target.toJson()))))) {
+            val records = prepared(calls)
+            assertTrue(records.all { it.record.rejection == null })
+            assertEquals(1, records.sumOf { it.labelFacts.size })
+            assertTrue(records.all { it.clippedSources.isEmpty() &&
+                it.record.result.steps.all { step -> step.inputLabelSources.isEmpty() } })
+            val serialized = Json.write(records.map { mapOf("result" to it.record.result.toJson(),
+                "script" to it.record.script!!.toMap()) })
+            assertFalse(serialized.contains(value))
+            for (fact in records.flatMap { it.labelFacts }) for (source in fact.displays)
+                assertFalse(serialized.contains(source.digest))
+            for (legacy in listOf(false, true)) {
+                val script = ready(calls, legacy)
+                assertTrue(script.parameters.all { it.label == it.name })
+                val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+                val action = plan.steps.single { it.action is PlanAction.Tap }
+                assertEquals(target, (action.action as PlanAction.Tap).on)
+                assertEquals(PlanCondition.Exists(target), action.expect)
+            }
+        }
+    }
+
+    @Test fun inputNameFactsShareTheExistingWorkAndRetentionLimits() {
+        val named = typedWithInputName("primary-937", "Query: " + "z".repeat(18_000))
+        val frame = inputNameFrame(UiNode(className = "android.widget.Button", text = "Public: " + "y".repeat(18_000),
+            viewId = status.viewId, clickable = true, bounds = Box(0, 20, 300, 80)))
+        val element = frame.formatted.elements.single()
+        val target = checkNotNull(PhoneSelector.bind(PlanSelector.Id("s1", element.id), "s1", frame.formatted))
+        val global = tap(target).let { call -> call.copy(result = call.result.copy(steps = call.result.steps.map {
+            it.copy(clippedSources = PhoneSkillClippedSources.observe(target, element, frame))
+        })) }
+        val labelFact = named.result.steps.single().inputLabelSources.single()
+        val globalFact = global.result.steps.single().clippedSources.single()
+        assertFalse(labelFact.limited)
+        assertFalse(globalFact.limited)
+        assertTrue(labelFact.work + globalFact.work > PhoneSkillClippedSources.MAX_WORK)
+        assertNull(PhoneSkillScriptCompiler.prepareRun(named.plan, named.result).record.rejection)
+        assertNull(PhoneSkillScriptCompiler.prepareRun(global.plan, global.result).record.rejection)
+        val expensive = typedWithInputName("primary-937", "Query: " + "z".repeat(40_000))
+        assertTrue(expensive.result.steps.single().inputLabelSources.single().limited)
+        val tooMany = List(16) { typedWithInputName("ordinary-$it", "Public input $it: " + "z".repeat(400)) }
+        assertTrue(tooMany.sumOf { it.result.steps.single().inputLabelSources.single().retainedBytes } > PhoneTaskTrace.MAX_BYTES)
+        for (calls in listOf(listOf(named, global), listOf(expensive), tooMany)) {
+            val plan = PhonePlan(calls.flatMap { it.plan.steps })
+            val result = PhonePlanResult(PlanOutcome.DONE, steps = calls.flatMap { it.result.steps }
+                .mapIndexed { index, step -> step.copy(step = index + 1,
+                    textParameter = step.textParameter?.let { "text_${index + 1}" }) })
+            val rejected = PhoneSkillScriptCompiler.prepareRun(plan, result)
+            assertEquals("steps=${calls.size}", PhoneSkillScriptCompiler.Reason.LIMIT, rejected.record.rejection)
+            assertTrue(rejected.labelFacts.isEmpty() && rejected.clippedSources.isEmpty() && rejected.inputs.isEmpty())
+            assertTrue(rejected.record.result.steps.all { it.inputLabelSources.isEmpty() && it.clippedSources.isEmpty() })
+            val direct = PhoneSkillScriptCompiler.compile(trace(calls), listOf(PhoneSkillScriptCompiler.Run(plan, result,
+                result.steps.associate { it.step to PhoneSkillScriptCompiler.Observation(it.packageAfter,
+                    it.satisfiedExpect, inputLabel = it.inputLabel) })))
+            assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.LIMIT), direct)
+        }
+        val appended = prepared(tooMany)
+        assertTrue(appended.all { it.record.rejection == PhoneSkillScriptCompiler.Reason.LIMIT &&
+            it.labelFacts.isEmpty() && it.clippedSources.isEmpty() && it.inputs.isEmpty() })
+        println("inputNameBudget labelWork=${labelFact.work} globalWork=${globalFact.work} " +
+            "retained=${tooMany.sumOf { it.result.steps.single().inputLabelSources.single().retainedBytes }}")
+    }
+
     @Test fun transformedTextEqualsValuesAreRejectedInsteadOfBecomingParameters() {
         for ((value, echo) in cases) {
             val expect = equals(input, echo)

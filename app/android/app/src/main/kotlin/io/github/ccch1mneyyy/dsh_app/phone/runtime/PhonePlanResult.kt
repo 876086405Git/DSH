@@ -63,6 +63,8 @@ data class PlanStepResult(
     internal val postconditionClippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Source> = emptyList(),
     /** False only when the resolved target cannot keep its identity as a public selector. */
     internal val targetRecordable: Boolean = true,
+    /** Dispatch facts used only for parameter labels, never action or condition literals. */
+    internal val inputLabelSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

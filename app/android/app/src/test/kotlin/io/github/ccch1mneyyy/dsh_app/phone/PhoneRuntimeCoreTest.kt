@@ -4,6 +4,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
 import io.github.ccch1mneyyy.dsh_app.phone.benchmark.ModelStep
 import io.github.ccch1mneyyy.dsh_app.phone.benchmark.ScriptedPhoneModel
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
+import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillScriptCompiler
 import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
@@ -18,8 +19,9 @@ class PhoneRuntimeCoreTest {
     private val bounds = Box(0, 0, 400, 800)
     private fun button(text: String, y: Int = 10, viewId: String? = null) = UiNode(ref = y, className = "android.widget.Button",
         text = text, clickable = true, viewId = viewId, bounds = Box(0, y, 300, y + 40))
-    private fun input(text: String = "old", secret: Boolean = false, focused: Boolean = true) = UiNode(
-        ref = 90, className = "android.widget.EditText", text = text, hint = if (secret) "密码" else "搜索",
+    private fun input(text: String = "old", secret: Boolean = false, focused: Boolean = true,
+        hint: String = if (secret) "密码" else "搜索", desc: String? = null) = UiNode(
+        ref = 90, className = "android.widget.EditText", text = text, hint = hint, desc = desc,
         editable = true, focused = focused, password = secret, viewId = "sample.app:id/query", bounds = Box(0, 100, 300, 140))
 
     private inner class Fixture : AutoCloseable {
@@ -1389,6 +1391,98 @@ class PhoneRuntimeCoreTest {
             f.run(mapOf("do" to "type", "text" to "private input"))
             assertEquals(PlanOutcome.DENIED, f.lastOutput!!.nativePlanResult!!.outcome)
             assertNull(f.lastOutput!!.nativePlanResult!!.steps.single().inputLabel)
+        }
+    }
+
+    @Test fun inputNameDigestsKeepTheExistingCapturesOwnSourcePermission() {
+        val name = "Query: " + "x".repeat(400)
+        for (revoke in listOf(false, true)) Fixture().use { f ->
+            f.main.nodes = listOf(input(focused = false, hint = name))
+            f.main.reportDispatchObservation = false // MAIN submit has only its existing target capture.
+            f.main.dispatchCapture = {
+                f.main.additionalReadPackages = setOf("capture.app")
+                try { f.main.runtimeBaseline() } finally { f.main.additionalReadPackages = emptySet() }
+            }
+            f.afterAction = {
+                f.main.packageName = "next.app"
+                f.main.nodes = listOf(button("Done"))
+                if (revoke) f.policies = f.policies.copy(denyPackages = listOf("capture.app"))
+            }
+            f.run(mapOf("do" to "type", "on" to mapOf("view_id" to "sample.app:id/query"),
+                "text" to "private input", "submit" to true, "expect" to mapOf("app" to "next.app")))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            val step = result.steps.single()
+            assertEquals(ScreenFormat.clip(name, ScreenFormat.LABEL_CAP), step.inputLabel)
+            assertEquals(revoke, step.inputLabelSources.isEmpty())
+            assertTrue(step.clippedSources.isEmpty())
+            assertFalse(Json.write(result.toJson()).contains("inputLabelSources"))
+            assertEquals(1, f.actions.size)
+            assertEquals(3, f.main.reads)
+        }
+    }
+
+    @Test fun theLastNullInputNameCaptureCannotReuseAnEarlierFrameOrBaseline() {
+        for (clear in listOf(false, true)) Fixture().use { f ->
+            f.main.nodes = listOf(input(focused = false, hint = "Query: " + "x".repeat(400)))
+            f.main.reportDispatchObservation = false
+            f.main.dispatchCapture = {
+                val captured = f.main.runtimeBaseline()
+                f.main.waiting.current()?.request?.onExistingDispatchCapture?.invoke(captured)
+                captured.takeUnless { clear }
+            }
+            f.afterAction = { f.main.nodes = listOf(button("Done")) }
+            f.run(mapOf("do" to "type", "on" to mapOf("view_id" to "sample.app:id/query"),
+                "text" to "private input", "submit" to true, "expect" to mapOf("changed" to true)))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(clear, result.steps.single().inputLabelSources.isEmpty())
+            assertEquals(1, f.actions.size)
+        }
+    }
+
+    @Test fun ownerRetirementClearsInputNameDigestsFromCompletedSteps() {
+        for (stop in listOf(false, true)) Fixture().use { f ->
+            f.main.nodes = listOf(input(focused = false, hint = "Query: " + "x".repeat(400)))
+            f.main.reportDispatchObservation = false
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.afterAction = {
+                f.main.nodes = listOf(button(if (f.actions.size == 1) "Next" else "Done"))
+                if (stop && f.actions.size == 2) f.tasks.stop("owner retired")
+            }
+            f.run(mapOf("do" to "type", "on" to mapOf("view_id" to "sample.app:id/query"),
+                "text" to "private input", "submit" to true), tap("Next"))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(if (stop) PlanOutcome.STOPPED else PlanOutcome.DONE, result.outcome)
+            assertTrue(result.steps.first().completed)
+            if (stop) assertTrue(result.steps.all { it.inputLabelSources.isEmpty() })
+            else assertEquals(1, result.steps.first().inputLabelSources.size)
+            assertEquals(2, f.actions.size)
+        }
+    }
+
+    @Test fun inputNamesDoNotDoubleChargeAnExistingDispatchWitness() {
+        Fixture().use { f ->
+            val name = "Public " + "z".repeat(5000)
+            val target = mapOf("view_id" to "sample.app:id/query", "text" to ScreenFormat.clip(name, ScreenFormat.LABEL_CAP))
+            f.main.nodes = listOf(input(desc = name))
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.afterAction = { f.main.nodes = listOf(button("Done")) }
+            val action = mapOf("do" to "type", "on" to target, "text" to "private input",
+                "expect" to mapOf("app" to "sample.app"))
+            f.run(action)
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            val step = result.steps.single()
+            assertEquals(2, step.clippedSources.size)
+            assertTrue(step.inputLabelSources.isEmpty())
+            val work = step.clippedSources.sumOf { it.work }
+            assertTrue(work < PhoneSkillClippedSources.MAX_WORK)
+            assertTrue(work + step.clippedSources.first().work > PhoneSkillClippedSources.MAX_WORK)
+            val prepared = PhoneSkillScriptCompiler.prepareRun(PhonePlanParser.parse(mapOf("steps" to listOf(action))), result)
+            assertNull(prepared.record.rejection)
+            assertEquals(ScreenFormat.clip(name, ScreenFormat.LABEL_CAP), prepared.record.script!!.parameters.single().label)
+            println("inputNameDedup globalWork=$work labelFacts=${step.inputLabelSources.size}")
         }
     }
 

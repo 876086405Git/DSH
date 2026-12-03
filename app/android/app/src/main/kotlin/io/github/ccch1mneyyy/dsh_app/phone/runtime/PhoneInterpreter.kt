@@ -190,6 +190,7 @@ internal class PhoneInterpreter(
                 }
                 var projectionConflicts = emptyList<Int>()
                 var clippedSources = emptyList<PhoneSkillClippedSources.Fact>()
+                var inputLabelFrame: RuntimeFrame? = null
                 val wait = RuntimeWait(remainingMs, step.timeoutMs,
                     condition?.let { expected -> { current: RuntimeFrame ->
                         rememberOcr(current)
@@ -201,6 +202,7 @@ internal class PhoneInterpreter(
                     } else null,
                     onDispatchObservation = if (!legacy || dispatchExpectation != null || projectedTarget != null) { fresh ->
                         if (fresh != null) observedBefore = fresh
+                        if (action is PlanAction.Type) inputLabelFrame = fresh
                         if (dispatchExpectation != null || projectedTarget != null) rememberOcr(fresh)
                         if (projectedTarget != null && target != null)
                             projectionConflicts = PhoneSkillSelectorProjection.observe(projectedTarget, target, fresh)
@@ -220,7 +222,10 @@ internal class PhoneInterpreter(
                             }
                         } }
                     } else null,
-                    onExistingDispatchCapture = if (!legacy) { fresh -> observedBefore = fresh } else null)
+                    onExistingDispatchCapture = if (!legacy) { fresh ->
+                        observedBefore = fresh
+                        if (action is PlanAction.Type) inputLabelFrame = fresh
+                    } else null)
                 val resolveMs = item.bindMs + host.nowMs() - started
                 check()?.let {
                     record(resolveMs)
@@ -281,6 +286,9 @@ internal class PhoneInterpreter(
                         RuntimeConditions.check(it, frame!!, before, selectorFrames, publicOcr) == ConditionCheck.Met
                     }
                 }
+                val inputLabelSources = if (!legacy && action is PlanAction.Type && clippedSources.isEmpty() &&
+                    resolved != null && target != null) PhoneSkillClippedSources.observeInputLabel(resolved, target,
+                        inputLabelFrame, dispatch.inputLabel) else emptyList()
                 val afterFrame = frame.takeIf { frameCurrent }
                 val postconditions = if (legacy) emptyList() else PhoneSkillPostconditions.observe(action, resolved,
                     (prepared.getOrNull(index + 1)?.bound as? Bound.Value<PlanStep>)?.value?.action?.let(::selector),
@@ -290,6 +298,7 @@ internal class PhoneInterpreter(
                     satisfiedExpect = publishedCondition(step.expect),
                     satisfiedUntil = publishedCondition((action as? PlanAction.Wait)?.until),
                     expectMetAtDispatch = expectMetAtDispatch, projectionConflicts = projectionConflicts, clippedSources = clippedSources,
+                    inputLabelSources = inputLabelSources,
                     observedPostconditions = postconditions,
                     postconditionClippedSources = PhoneSkillClippedSources.observePostconditions(postconditions, afterFrame))
                 checkpoint()
