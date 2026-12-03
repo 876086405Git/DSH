@@ -1162,10 +1162,10 @@ class PhoneCore(
                     onDispatchObservation = { fresh ->
                         wait.onDispatchObservation?.invoke(fresh)
                         repairRegionAtDispatch = fresh?.takeIf { it.complete && it.formatted.hidden == 0 }?.let {
-                            val declared = PhoneSelector.resolve(originalRegion, it.formatted) as? SelectorResolution.Found
-                            val bound = PhoneSelector.resolve(boundRegion, it.formatted) as? SelectorResolution.Found
+                            val declared = PhoneSelector.resolve(originalRegion, it.formatted, complete = it.targetComplete) as? SelectorResolution.Found
+                            val bound = PhoneSelector.resolve(boundRegion, it.formatted, complete = it.targetComplete) as? SelectorResolution.Found
                             val actual = PhoneSelector.resolve((action as PlanAction.Tap).on,
-                                it.formatted) as? SelectorResolution.Found
+                                it.formatted, complete = it.targetComplete) as? SelectorResolution.Found
                             originalRegion.takeIf { declared != null && bound != null && actual != null && target != null &&
                                 declared.element.coordinate == null && bound.element.coordinate == null &&
                                 actual.element.coordinate == null && target.coordinate == null &&

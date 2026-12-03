@@ -17,6 +17,8 @@ data class RuntimeFrame(
     val treeNodeVisits: Long? = null,
     /** Metadata fields actually present in observationKeys; learning cannot compare unlike layouts. */
     internal val observationMetadataKeys: Set<String> = emptySet(),
+    /** All eligible target windows were captured; required only when resolving an ordinal. */
+    val targetComplete: Boolean = complete,
 )
 
 sealed interface ConditionCheck {

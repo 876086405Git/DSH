@@ -832,6 +832,66 @@ class PhoneInterpreterTest {
         assertTrue(result.message.orEmpty().contains("尚不能确认计划完成"))
     }
 
+    /** Two application windows exist, but the native capture stopped after the front one. */
+    private fun targetWindowFrame(capturedCount: Int): RuntimeFrame {
+        val windows = (1..2).map { id -> UiWindow(id, WindowKind.APP, "example.app$id", null, bounds,
+            UiNode(bounds = bounds, children = listOf(button("next")))) }
+        val captured = windows.take(capturedCount)
+        val formatted = ScreenFormat.format(ScreenInput("s1", "Example", "example.app1", 400, 800, false, captured))
+        return RuntimeFrame(ScreenSnapshot("s1", formatted.text, "Example", "example.app1"), formatted,
+            ScreenFormat.observationKeys(captured), complete = true, targetComplete = captured.size == windows.size)
+    }
+
+    @Test fun anOrdinalCannotSelectFromOnlyOneOfTwoApplicationWindows() {
+        val current = targetWindowFrame(capturedCount = 1)
+        for (selector in listOf(PlanSelector.Literal(text = "next", index = 0),
+            PlanSelector.Literal(text = "next", index = 1), PlanSelector.Literal(text = "missing", index = 0))) {
+            val host = Host(current)
+            val result = execute(host, PlanStep(PlanAction.Tap(selector), optional = true))
+            assertEquals(PlanOutcome.AMBIGUOUS, result.outcome)
+            assertTrue(result.message.orEmpty().contains("页面观测不完整"))
+            assertTrue(host.actions.isEmpty())
+            assertEquals(1, host.observes)
+            assertEquals(2L, host.now)
+            assertFalse(result.steps.single().skipped)
+            assertEquals(current.snapshot.text, result.screen)
+        }
+    }
+
+    @Test fun targetCoverageDoesNotChangeUnindexedActionsOrFrameCompletion() {
+        val partialTargets = targetWindowFrame(capturedCount = 1)
+        val unique = Host(partialTargets)
+        assertEquals(PlanOutcome.DONE, execute(unique, tap()).outcome)
+        assertEquals(1, unique.actions.size)
+        assertEquals(1, unique.observes)
+        assertEquals(10L, unique.now)
+        val read = Host(partialTargets)
+        assertEquals(PlanOutcome.DONE, execute(read, PlanStep(PlanAction.Read)).outcome)
+        assertTrue(read.actions.isEmpty())
+        assertEquals(1, read.observes)
+        val complete = Host(targetWindowFrame(capturedCount = 2))
+        assertEquals(PlanOutcome.DONE, execute(complete,
+            PlanStep(PlanAction.Tap(PlanSelector.Literal(text = "next", index = 1)))).outcome)
+        assertEquals(1, complete.actions.size)
+        assertEquals(2, complete.targets.single())
+    }
+
+    @Test fun targetCoverageAppliesToConditionOrdinalsWithoutChangingGoneOrChanged() {
+        val current = targetWindowFrame(capturedCount = 1)
+        for (selector in listOf(PlanSelector.Literal(text = "next", index = 0),
+            PlanSelector.Literal(text = "missing", index = 0),
+            PlanSelector.Literal(text = "next", within = PlanSelector.Literal(text = "next", index = 0)))) {
+            for (condition in listOf(PlanCondition.Exists(selector), PlanCondition.Gone(selector),
+                PlanCondition.TextEquals(selector, "next"))) {
+                assertTrue(RuntimeConditions.check(condition, current, null) is ConditionCheck.Ambiguous)
+            }
+        }
+        assertSame(ConditionCheck.Met, RuntimeConditions.check(
+            PlanCondition.Gone(PlanSelector.Literal(text = "missing")), current, null))
+        val before = current.copy(observationKeys = listOf("earlier"))
+        assertSame(ConditionCheck.Met, RuntimeConditions.check(PlanCondition.Changed, current, before))
+    }
+
     @Test fun aPartialFrameCannotSatisfyAnIndexedExpectation() {
         val host = Host(frame()).apply {
             nextFrames += frame("s2", complete = false, nodes = listOf(button("marker")))

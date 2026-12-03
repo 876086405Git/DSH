@@ -14,6 +14,40 @@ class PhoneTargetAdmissionBenchmarkTest {
                 viewId = id, bounds = Box(20, 40, 120, 80)))))))
     private val literal = mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("role" to "button"))))
 
+    @Test fun anOrdinalStopsWhenEitherDispatchCaptureMissesAnApplicationWindow() = targetCoverageAtDispatch(indexed = true)
+
+    @Test fun aUniqueLiteralStillActsWhenAnotherTargetWindowWasNotCaptured() = targetCoverageAtDispatch(indexed = false)
+
+    private fun targetCoverageAtDispatch(indexed: Boolean) {
+        val front = frame("Continue", "front")
+        val back = frame("Other", "back").windows.single().let {
+            UiWindow(2, WindowKind.APP, "another.app", it.title, it.bounds, it.root)
+        }
+        val complete = front.copy(windows = front.windows + back)
+        val capturedFront = complete.copy(windows = front.windows, targetComplete = false)
+        for (changeAfterMs in listOf(6L, 11L)) {
+            val transitions = if (indexed) emptyList() else listOf(DeviceTransition("tap", "front", capturedFront,
+                readyMs = 0, eventsMs = listOf(0), dispatchMs = 0))
+            val scenario = BenchmarkScenario("literal-target-coverage", complete, transitions, emptyList())
+            PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
+                assertFalse(fixture.core.call("screen", mapOf("image" to false)).isError)
+                fixture.clock.schedule(changeAfterMs, accessibility = false) { fixture.driver.afterUser(capturedFront) }
+                val selector = if (indexed) mapOf("role" to "button", "index" to 0) else mapOf("view_id" to "front")
+                val output = fixture.core.call("run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to selector))))
+                assertEquals(output.text, indexed, output.isError)
+                assertEquals(if (indexed) PlanOutcome.AMBIGUOUS else PlanOutcome.DONE, output.nativePlanResult!!.outcome)
+                assertEquals(if (indexed) 0 else 1, fixture.driver.actions)
+                assertEquals(0, fixture.driver.targetRefreshReads)
+                if (indexed) {
+                    assertTrue(output.text, output.text.contains("不完整"))
+                    assertTrue(fixture.driver.dispatchedTargets.isEmpty())
+                    assertEquals(if (changeAfterMs == 6L) 3 else 4, fixture.driver.screenReads)
+                } else assertEquals("front", fixture.driver.dispatchedTargets.single().viewId)
+                fixture.finish(2, output.text.length.toLong())
+            }
+        }
+    }
+
     @Test fun aNewSensitiveTargetUsesItsOwnConfirmationAndCapturesAgainAfterWaiting() {
         val original = frame("Continue", "original")
         val sensitive = frame("删除", "delete")

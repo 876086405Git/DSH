@@ -138,7 +138,7 @@ internal class PhoneInterpreter(
                 var target: ScreenElement? = null
                 if (!legacy && selector != null) {
                     when (val found = PhoneSelector.resolve(selector, frame!!.formatted,
-                        complete = frame!!.complete && frame!!.formatted.hidden == 0)) {
+                        complete = frame!!.complete && frame!!.targetComplete && frame!!.formatted.hidden == 0)) {
                         is SelectorResolution.Found -> {
                             target = found.element
                             resolved = found.resolved.takeIf { found.recordable }
@@ -152,7 +152,7 @@ internal class PhoneInterpreter(
                         is SelectorResolution.Ambiguous -> {
                             record(item.bindMs + host.nowMs() - started)
                             return finish(PlanOutcome.AMBIGUOUS, number, found.candidates,
-                                if (!frame!!.complete || frame!!.formatted.hidden != 0)
+                                if (!frame!!.complete || !frame!!.targetComplete || frame!!.formatted.hidden != 0)
                                     "页面观测不完整，不能按序号或多个匹配定位；没有执行这一步。" else null) // l10n:keep
                         }
                     }
@@ -208,7 +208,8 @@ internal class PhoneInterpreter(
                 }
                 fun rememberDispatchSelection(fresh: RuntimeFrame?) {
                     if (dispatchSelector != null && fresh != null) {
-                        val actual = PhoneSelector.resolve(dispatchSelector, fresh.formatted) as? SelectorResolution.Found
+                        val actual = PhoneSelector.resolve(dispatchSelector, fresh.formatted,
+                            complete = fresh.complete && fresh.targetComplete && fresh.formatted.hidden == 0) as? SelectorResolution.Found
                         if (actual != null) {
                             val previous = target
                             val changedTarget = previous == null || previous.windowId != actual.element.windowId ||

@@ -8,7 +8,7 @@ internal enum class BenchmarkWaitPolicy { BASELINE, RUNTIME }
 
 internal data class DeviceFrame(val windows: List<UiWindow>, val keyboard: Boolean = false,
                                val localText: LocalOcrResult? = null, val secure: Boolean = false,
-                               val hidden: Boolean = false) {
+                               val hidden: Boolean = false, val targetComplete: Boolean = true) {
     fun observation() = ScreenObservation(PACKAGE, windows, DISPLAY, keyboard, false, false,
         ScreenFormat.observationKeys(windows))
 
@@ -117,7 +117,7 @@ internal class ScriptedPhoneDriver(
                        previousKeys: Set<String>? = null): FormattedScreen {
         val formatted = ScreenFormat.format(ScreenInput(id, DeviceFrame.LABEL, DeviceFrame.PACKAGE,
             400, 800, frame.keyboard, frame.windows, detail, previousKeys = previousKeys,
-            captureComplete = frame.windows.isNotEmpty() && frame.windows.all { it.root != null }))
+            captureComplete = frame.targetComplete && frame.windows.isNotEmpty() && frame.windows.all { it.root != null }))
         if (screen != PhoneScreen.BACKGROUND) return formatted
         // BackgroundTree retains spaced header separators and the background marker.
         // Only this header follows that contract; the fixture's body remains ScreenFormat output.
@@ -144,7 +144,7 @@ internal class ScriptedPhoneDriver(
         return RuntimeFrame(snapshot(published), published.formatted,
             listOf("keyboard:${published.frame.keyboard}") + observed.elements,
             published.frame.windows.isNotEmpty() && published.frame.windows.all { it.root != null },
-            hasSecretFields = observed.hasSecretFields)
+            hasSecretFields = observed.hasSecretFields, targetComplete = published.frame.targetComplete)
     }
 
     override fun runtimeFrame(screenId: String): RuntimeFrame? =
@@ -241,7 +241,7 @@ internal class ScriptedPhoneDriver(
     private fun select(frame: DeviceFrame, element: ScreenElement): DispatchTargetMatch.Result<ScreenElement> {
         runtimeWaits.current()?.request?.dispatchSelector?.let { literal ->
             val current = runtimeCapture(frame)
-            val complete = current.complete && current.formatted.hidden == 0
+            val complete = current.complete && current.targetComplete && current.formatted.hidden == 0
             return when (val found = PhoneSelector.resolve(literal, current.formatted, complete = complete)) {
                 is SelectorResolution.Found -> DispatchTargetMatch.Result.Found(found.element)
                 is SelectorResolution.Ambiguous -> DispatchTargetMatch.Result.Ambiguous(found.candidates.size,
@@ -252,7 +252,7 @@ internal class ScriptedPhoneDriver(
         val current = ScreenFormat.index(frame.windows)
         return when (val matched = DispatchTargetMatch.resolve(element.dispatchIdentity, element.bounds, current,
             previousMatchCount = element.dispatchIdentityCount, previousComplete = element.dispatchCaptureComplete,
-            currentComplete = frame.windows.isNotEmpty() && frame.windows.all { it.root != null },
+            currentComplete = frame.targetComplete && frame.windows.isNotEmpty() && frame.windows.all { it.root != null },
             identity = { it.element.dispatchIdentity }, bounds = { it.bounds }, exact = { it.fingerprint == element.fingerprint })) {
             is DispatchTargetMatch.Result.Found -> DispatchTargetMatch.Result.Found(matched.target.element)
             is DispatchTargetMatch.Result.Ambiguous -> matched
