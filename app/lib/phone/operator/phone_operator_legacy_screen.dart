@@ -180,10 +180,13 @@ class _OcrAppendix {
     if (text.length <= cap) return false;
     final prefix = text.substring(0, cap - 1);
     if (coordinateLabels.contains('$prefix…')) return true;
-    // UTF-8 transport can replace a high surrogate clipped away from its low surrogate.
+    // The current producer keeps surrogate pairs whole; older UTF-8 output may
+    // replace a high surrogate clipped away from its low surrogate.
     if (prefix.codeUnitAt(prefix.length - 1) & 0xfc00 != 0xd800) return false;
     final intact = prefix.substring(0, prefix.length - 1);
-    return coordinateLabels.contains('$intact?…') || coordinateLabels.contains('$intact�…');
+    return coordinateLabels.contains('$intact…') ||
+        coordinateLabels.contains('$intact?…') ||
+        coordinateLabels.contains('$intact�…');
   }
 
   bool readLine(String line) {

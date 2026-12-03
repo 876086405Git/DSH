@@ -129,7 +129,10 @@ object BackgroundTree {
 
     fun cap(text: String, max: Int = LINE_CAP): String {
         val clean = text.replace('\n', ' ').replace('\r', ' ').trim()
-        return if (clean.length <= max) clean else clean.take(max - 1) + "…"
+        if (clean.length <= max) return clean
+        var end = max - 1
+        if (end > 0 && Character.isHighSurrogate(clean[end - 1]) && Character.isLowSurrogate(clean[end])) end--
+        return clean.take(end) + "…"
     }
 
     /**

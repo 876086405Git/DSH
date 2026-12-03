@@ -347,6 +347,76 @@ class PhoneSkillUnicodeInputEchoTest {
         }
     }
 
+    @Test fun backgroundUnicodeBoundaryEchoIsRemovedInBothTaskOrdersAndCompilers() {
+        val value = "甲".repeat(58) + "😀乙"
+        val label = BackgroundTree.label(value, "", false, false, false)
+        val elements = (1..5).map { id ->
+            Element(id, "按钮", if (id == 1) label else "Stable row $id", Region.MIDDLE,
+                packageName = "example.app", viewId = if (id == 1) "example:id/result" else "example:id/stable$id",
+                bounds = ElementBounds(0, id * 100, 200, id * 100 + 80))
+        }
+        val produced = BackgroundDispatchObservation.clippedSources(listOf(
+            BackgroundDispatchObservation.LabelSource(label, value, 0, false)), 1)
+        val received = BackgroundDispatchObservation.clippedSources(PhoneSkillClippedSources.encode(produced))
+        val snapshot = ScreenSnapshot("b1", BackgroundTree.render("b1", "Example", true, false,
+            elements, true, false, overflow = 0, treeComplete = true), null, "example.app",
+            readPackages = setOf("example.app"))
+        val frame = BackgroundRuntime.frame(snapshot, elements.map { element ->
+            BackgroundRuntime.Fact(element, true, false, false,
+                clippedSources = if (element.id == 1) received else emptyList())
+        }, true, 0, true, false)
+        val found = PhoneSelector.resolve(PlanSelector.Id("b1", 1), frame.formatted, "b1") as SelectorResolution.Found
+        val target = found.resolved
+        val observed = PhoneSkillClippedSources.observe(target, found.element, frame)
+        fun background(call: Call) = call.copy(plan = call.plan.copy(screen = PhoneScreen.BACKGROUND))
+        val typed = background(typed(value))
+        val tapped = background(tap(target)).let { call -> call.copy(result = call.result.copy(
+            steps = call.result.steps.map { it.copy(clippedSources = observed) })) }
+        val orders = listOf(listOf(typed, tapped), listOf(tapped, typed))
+        val outcomes = orders.flatMap { calls -> listOf(false, true).map { legacy ->
+            runCatching {
+                val script = ready(calls, legacy)
+                script to script.bind(script.parameters.associate { it.name to "replacement" })
+            }
+        } }
+        val retained = orders.map { calls -> Json.write(prepared(calls).map {
+            mapOf("result" to it.record.result.toJson(), "script" to it.record.script?.toMap())
+        }) }
+        val diagnostic = Json.write(mapOf("display_length" to label.length,
+            "source_facts" to received.size, "observed_facts" to observed.size,
+            "results" to outcomes.mapIndexed { index, outcome ->
+                val script = outcome.getOrNull()?.first
+                val plan = outcome.getOrNull()?.second
+                val tap = plan?.steps?.single { it.action is PlanAction.Tap }
+                val serialized = script?.let { Json.write(it.toMap()) }.orEmpty()
+                mapOf("order" to if (index < 2) "typed_then_tap" else "tap_then_typed",
+                    "legacy" to (index % 2 == 1), "ready" to outcome.isSuccess,
+                    "failure" to outcome.exceptionOrNull()?.toString(),
+                    "tap" to (tap?.action as? PlanAction.Tap)?.on?.toJson(),
+                    "retains_value" to serialized.contains(value), "retains_display" to serialized.contains(label))
+            }, "prepared_retains_display" to retained.map { it.contains(label) }))
+        assertTrue(diagnostic, outcomes.all { it.isSuccess })
+        val learned = outcomes.map { it.getOrThrow() }
+        assertEquals(List(4) { PhoneScreen.BACKGROUND }, learned.map { it.second.screen })
+        assertEquals(List(4) { "replacement" }, learned.map {
+            (it.second.steps.single { step -> step.action is PlanAction.Type }.action as PlanAction.Type).text
+        })
+        val taps = learned.map { it.second.steps.single { step -> step.action is PlanAction.Tap } }
+        val cleaned = PlanSelector.Literal(viewId = "example:id/result", role = "button")
+        assertEquals(diagnostic, List(4) { cleaned }, taps.map { (it.action as PlanAction.Tap).on })
+        assertTrue(taps.all { ((it.action as PlanAction.Tap).on as PlanSelector.Literal).text == null })
+        assertEquals(List(4) { PlanCondition.App("example.app") }, taps.map { it.expect })
+        for ((script, _) in learned) {
+            val serialized = Json.write(script.toMap())
+            assertFalse(serialized, serialized.contains(value))
+            assertFalse(serialized, serialized.contains(label))
+        }
+        for (calls in orders) {
+            assertNotRetained(calls, value, label)
+            assertTrue(prepared(calls).all { run -> run.record.result.steps.all { it.clippedSources.isEmpty() } })
+        }
+    }
+
     @Test fun aSharedVisibleCharacterDoesNotBecomeAnInputEchoWithoutACompleteSuffixMatch() {
         val value = "account-" + "x".repeat(350)
         val (bound, element) = displayedEcho("P".repeat(58) + "a completely unrelated account result ".repeat(20))

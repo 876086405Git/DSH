@@ -1,6 +1,9 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.Json
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanParser
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhoneSelector
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanAction
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanSelector
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.SelectorResolution
 import org.junit.Assert.*
@@ -86,6 +89,25 @@ class ScreenFormatEncodingTest {
         assertEquals("发送", element.sensitiveWord)
         assertTrue(screen.text, screen.text.contains("⚠[1] 按钮 \""))
         assertTrue(element.fullText.contains("发送"))
+    }
+
+    @Test fun aClippedUnicodeLabelCanBeCopiedFromUtf8OutputIntoALiteralSelector() {
+        val raw = "甲".repeat(58) + "\uD83D\uDE00" + "乙"
+        val screen = format(button(raw))
+        val received = Json.parse(String(Json.write(screen.text).toByteArray(Charsets.UTF_8),
+            Charsets.UTF_8)) as String
+        val rowPrefix = "[1] 按钮 "
+        val label = received.lines().map { it.trimStart() }.single { it.startsWith(rowPrefix) }.removePrefix(rowPrefix)
+        val request = Json.write(mapOf("steps" to listOf(mapOf(
+            "do" to "tap", "on" to mapOf("text" to label, "role" to "button"),
+        ))))
+        val plan = PhonePlanParser.parse(String(request.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
+        val action = plan.steps.single().action as PlanAction.Tap
+        val resolution = PhoneSelector.resolve(action.on, screen)
+        assertTrue("The label actually received over UTF-8 must resolve to its source element",
+            resolution is SelectorResolution.Found)
+        assertEquals(screen.elements.single().id, (resolution as SelectorResolution.Found).element.id)
+        assertEquals("甲".repeat(58) + "…", label)
     }
 
     @Test fun encodedInputKeepsUnknownEmptyAndSecretValuesDistinct() {

@@ -685,7 +685,13 @@ object ScreenFormat {
         return flat.takeIf(String::isNotEmpty)
     }
 
-    fun clip(value: String, cap: Int) = if (value.length <= cap) value else value.take(cap - 1) + "…"
+    fun clip(value: String, cap: Int): String {
+        if (value.length <= cap) return value
+        var end = cap - 1
+        if (end > 0 &&
+            value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()) end--
+        return value.take(end) + "…"
+    }
 
     fun idTail(viewId: String?): String? = viewId?.substringAfterLast(":id/")?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
 

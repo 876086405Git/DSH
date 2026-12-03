@@ -280,12 +280,21 @@ void main() {
     final short = '$native\n$header\n[2] 文字区域 "Other"';
     final split = '${'A' * 58}🔎suffix';
     final transported = '$native\n$header\n[2] 文字区域 "${'A' * 58}?…"';
-    for (final (before, after, text, outcome) in [
+    final replacement = '$native\n$header\n[2] 文字区域 "${'A' * 58}�…"';
+    final intact = '$native\n$header\n[2] 文字区域 "${'A' * 58}…"';
+    final cases = [
       (clipped, native, full, PhoneOperatorOutcome.unknown),
       (native, clipped, full, PhoneOperatorOutcome.unknown),
       (transported, native, split, PhoneOperatorOutcome.unknown),
+      (native, transported, split, PhoneOperatorOutcome.unknown),
+      (replacement, native, split, PhoneOperatorOutcome.unknown),
+      (native, replacement, split, PhoneOperatorOutcome.unknown),
+      (intact, native, split, PhoneOperatorOutcome.unknown),
+      (native, intact, split, PhoneOperatorOutcome.unknown),
       (short, native, full, PhoneOperatorOutcome.done),
-    ]) {
+    ];
+    final outcomes = <PhoneOperatorOutcome>[];
+    for (final (before, after, text, _) in cases) {
       final command = jsonEncode({
         'do': 'read',
         'expect': {
@@ -293,9 +302,10 @@ void main() {
         },
       });
       final h = Harness([PhoneOperatorToolOutput(after)]);
-      expect((await h.run(command, before)).outcome, outcome);
+      outcomes.add((await h.run(command, before)).outcome);
       expect(h.calls.map((call) => call.$1), ['screen']);
     }
+    expect(outcomes, cases.map((testCase) => testCase.$4));
   });
 
   test('a legacy read does not use a native index to discard earlier visual presence', () async {
