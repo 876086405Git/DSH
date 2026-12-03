@@ -107,14 +107,34 @@ class CompanionMemoryOwner extends ChangeNotifier {
 
   CompanionMemoryBudget get requestBudget => store.requestBudget;
 
-  /// Applies to the next reservation without clearing previous usage.
+  /// After saving, applies to the next reservation without clearing usage.
   Future<void> setRequestBudget(CompanionMemoryBudget budget) async {
+    budget.validate();
+    final preferences = await SharedPreferences.getInstance();
+    final previous = preferences.getString(_memoryBudgetKey);
+    final saved = jsonEncode(budget.toJson());
+    try {
+      if (!await preferences.setString(_memoryBudgetKey, saved)) {
+        throw StateError('memory allowance not saved');
+      }
+    } on Object {
+      // The prefs cache takes the new value before the platform answers; a
+      // reopened owner must read the allowance actually kept. A later save
+      // that landed meanwhile is left alone.
+      if (preferences.getString(_memoryBudgetKey) != saved) rethrow;
+      try {
+        if (previous == null) {
+          await preferences.remove(_memoryBudgetKey);
+        } else {
+          await preferences.setString(_memoryBudgetKey, previous);
+        }
+      } on Object {
+        // Storage still unavailable: the original save error is the one to report.
+      }
+      rethrow;
+    }
     store.setRequestBudget(budget);
     changed();
-    final preferences = await SharedPreferences.getInstance();
-    if (!await preferences.setString(_memoryBudgetKey, jsonEncode(budget.toJson()))) {
-      throw StateError('memory allowance not saved');
-    }
   }
 
   /// Applies at once; throws when the choice could not be kept for the next

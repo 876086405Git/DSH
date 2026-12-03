@@ -58,7 +58,7 @@ class _Pack extends CompanionPackStore {
 }
 
 /// [openApp]: the line comes before she opens an app on the phone.
-http.Response _reply({String text = _line, bool openApp = false}) {
+http.Response _reply({String text = _line, bool openApp = false, String toolId = 'open'}) {
   final events = [
     {
       'type': 'message_start',
@@ -84,7 +84,7 @@ http.Response _reply({String text = _line, bool openApp = false}) {
       {
         'type': 'content_block_start',
         'index': 1,
-        'content_block': {'type': 'tool_use', 'id': 'open', 'name': 'phone_open', 'input': <String, Object?>{}},
+        'content_block': {'type': 'tool_use', 'id': toolId, 'name': 'phone_open', 'input': <String, Object?>{}},
       },
       {
         'type': 'content_block_delta',
@@ -271,6 +271,294 @@ void main() {
           overlayChannel,
           voiceChannel,
           phoneChannel,
+          screenEvents,
+          widgetChannel,
+          remindersChannel,
+          noticesChannel,
+          CompanionResidency.channel,
+        ]) {
+          messenger.setMockMethodCallHandler(channel, null);
+        }
+      }
+    });
+  }
+
+  for (final (os, interactive, preparing) in const <(String, bool?, bool)>[
+    ('android', false, false),
+    ('android', false, true),
+    ('android', null, false),
+    ('ios', false, false),
+  ]) {
+    test('$os interactive=$interactive ${preparing ? 'pending' : 'playing'} new phone speech respects known Android screen lock', () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      final root = await Directory.systemTemp.createTemp('locked-phone-speech-');
+      final memory = CompanionMemoryOwner(
+        CompanionMemoryStore(sqlite3.openInMemory(), nowMilliseconds: () => _at),
+        CompanionLocal.at(root, nowMilliseconds: () => _at),
+        nowMilliseconds: () => _at,
+      );
+      const opening = '我先打开计算器。';
+      const whileLocked = '我再打开一次确认。';
+      const afterUnlock = '计算器已经打开好了。';
+      final muted = os == 'android' && interactive == false;
+      final warming = Completer<void>();
+      final firstReady = Completer<bool>();
+      final openingAccepted = Completer<MethodCall>();
+      final resumedAccepted = Completer<MethodCall>();
+      final secondRequested = Completer<void>();
+      final thirdRequested = Completer<void>();
+      final secondReply = Completer<http.Response>();
+      final finalReply = Completer<http.Response>();
+      final lockedDisplayed = Completer<void>();
+      final finished = Completer<void>();
+      final voiceCalls = <MethodCall>[];
+      final overlayCalls = <MethodCall>[];
+      final phoneCalls = <MethodCall>[];
+      final modelRequests = <Map<String, Object?>>[];
+      bool? nativeInteractive = true;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const overlayChannel = MethodChannel('dsh/pet_overlay');
+      const voiceChannel = MethodChannel('dsh/companion_voice');
+      const phoneChannel = MethodChannel('dsh/phone');
+      const phoneEvents = MethodChannel('dsh/phone/events');
+      const screenEvents = MethodChannel('dsh/companion_screen/state');
+      const widgetChannel = MethodChannel('dsh/companion_widget');
+      const remindersChannel = MethodChannel('dsh/companion_reminders');
+      const noticesChannel = MethodChannel('dsh/companion');
+      messenger.setMockMethodCallHandler(overlayChannel, (call) async {
+        overlayCalls.add(call);
+        if (call.method == 'companionLine') {
+          if ((call.arguments as Map)['text'] == whileLocked && !lockedDisplayed.isCompleted) {
+            lockedDisplayed.complete();
+          }
+          return true;
+        }
+        if (call.method == 'status') return {'showing': true, 'interactive': ?nativeInteractive};
+        return null;
+      });
+      messenger.setMockMethodCallHandler(voiceChannel, (call) async {
+        voiceCalls.add(call);
+        if (call.method == 'ready') {
+          if (!warming.isCompleted) {
+            warming.complete();
+            if (preparing) return firstReady.future;
+          }
+          return true;
+        }
+        if (call.method == 'speak') {
+          final words = (call.arguments as Map)['text'];
+          if (words == opening && !openingAccepted.isCompleted) openingAccepted.complete(call);
+          if (words == afterUnlock && !resumedAccepted.isCompleted) resumedAccepted.complete(call);
+        }
+        return true;
+      });
+      messenger.setMockMethodCallHandler(phoneChannel, (call) async {
+        switch (call.method) {
+          case 'companionPhoneTools':
+            return [
+              {
+                'name': 'open',
+                'description': 'Open an app',
+                'inputSchema': {'type': 'object'},
+              },
+            ];
+          case 'companionPhoneBegin':
+            return {'decision': 'allowed-once'};
+          case 'companionPhoneCall':
+            phoneCalls.add(call);
+            return jsonEncode({
+              'result': {
+                'content': [
+                  {'type': 'text', 'text': 'phone-open-${phoneCalls.length}-ack'},
+                ],
+              },
+            });
+          case 'companionPhoneEnd':
+            return null;
+          case 'companionScreenState':
+            if ((call.arguments as Map?)?['op'] == 'cost') return null;
+        }
+        return {'enabled': false, 'resident_active': true};
+      });
+      messenger.setMockMethodCallHandler(phoneEvents, (_) async => null);
+      messenger.setMockMethodCallHandler(screenEvents, (_) async => null);
+      messenger.setMockMethodCallHandler(widgetChannel, (_) async => true);
+      messenger.setMockMethodCallHandler(remindersChannel, (call) async {
+        if (call.method == 'clock') return {'utcMs': _at, 'zoneId': 'Asia/Shanghai', 'offsetSeconds': 28800};
+        if (call.method == 'capabilities') return {'executorId': 'receipt-phone'};
+        return null;
+      });
+      messenger.setMockMethodCallHandler(noticesChannel, (_) async => {
+        'enabled': false,
+        'granted': false,
+        'unlocked': true,
+        'levels': <String, String>{},
+        'received': 0,
+        'judged': 0,
+        'said': 0,
+        'epoch': 1,
+        'consentEpoch': 1,
+      });
+      messenger.setMockMethodCallHandler(CompanionResidency.channel, (call) async {
+        if (call.method == 'update') return true;
+        if (call.method == 'clear') return null;
+        return {'enabled': true, 'running': true, 'epoch': 1};
+      });
+      final voice = CompanionVoice(voiceChannel);
+      final speaker = CompanionSpeaker(voice, () => MockClient((_) async => _reply()), () async => root);
+      final background = CompanionLightMemoryTransport(apiKey: () => '');
+      final container = ProviderContainer(overrides: [
+        operatingSystemProvider.overrideWithValue(os),
+        activeHostProvider.overrideWith(_Host.new),
+        activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null)),
+        companionFloatStoreProvider.overrideWithValue(() async => _Pack(root)),
+        companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+        companionSpeakerProvider.overrideWithValue(speaker),
+        companionEffectiveVoiceProvider.overrideWithValue(
+          const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.system),
+        ),
+        companionAgentProvider.overrideWith((ref) {
+          final agent = CompanionAgent(
+            ref: ref,
+            memoryTransport: () => background,
+            host: () => null,
+            apiKey: () => 'controlled-phone-key',
+            client: () => MockClient((request) async {
+              modelRequests.add(Map<String, Object?>.from(jsonDecode(request.body) as Map));
+              if (modelRequests.length == 1) return _reply(text: opening, openApp: true, toolId: 'open-first');
+              if (modelRequests.length == 2) {
+                secondRequested.complete();
+                return secondReply.future;
+              }
+              if (!thirdRequested.isCompleted) thirdRequested.complete();
+              return finalReply.future;
+            }),
+          );
+          ref.onDispose(agent.dispose);
+          return agent;
+        }),
+        companionInitiativeClockProvider.overrideWithValue(
+          () => CompanionInitiativeClock(wallMs: _at, monoMs: 0, offsetMinutes: 480),
+        ),
+      ]);
+      await container.read(companionModeProvider.notifier).choose(CompanionMode.light);
+      // Retain the real overlay listener as well as the resident and Agent.
+      final keep = container.listen(companionAlwaysOnOwnerProvider, (_, _) {});
+      final owner = container.read(companionAlwaysOnOwnerProvider);
+      final agent = container.read(companionAgentProvider);
+      Future<void> screen(bool? value) async {
+        nativeInteractive = value;
+        await messenger.handlePlatformMessage(
+          overlayChannel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('status', {'showing': true, 'interactive': ?value}),
+          ),
+          (_) {},
+        );
+        await pumpEventQueue();
+      }
+
+      Future<void> voiceEvent(MethodCall accepted, String type) async {
+        await messenger.handlePlatformMessage(
+          voiceChannel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('event', {'type': type, 'id': (accepted.arguments as Map)['id']}),
+          ),
+          (_) {},
+        );
+        await pumpEventQueue();
+      }
+
+      void onFinished() {
+        if (!agent.running && !finished.isCompleted) finished.complete();
+      }
+
+      List<String> spoken() => [
+        for (final call in voiceCalls.where((call) => call.method == 'speak')) (call.arguments as Map)['text'] as String,
+      ];
+
+      try {
+        await container.read(companionResidencyProvider.notifier).refresh();
+        await owner.submit('');
+        expect(owner.active, isTrue);
+        expect(await owner.submit('打开计算器，再打开一次确认'), isTrue);
+        await warming.future.timeout(const Duration(seconds: 5));
+        await secondRequested.future.timeout(const Duration(seconds: 5));
+        if (!preparing) {
+          await voiceEvent(await openingAccepted.future.timeout(const Duration(seconds: 5)), 'start');
+          expect(
+            overlayCalls.where((call) => call.method == 'companionSpeech' && (call.arguments as Map)['speaking'] == true),
+            isNotEmpty,
+          );
+        }
+        expect(agent.phoneSteps, 1);
+        expect(agent.running, isTrue);
+        expect(jsonEncode(modelRequests[1]['messages']), contains('phone-open-1-ack'));
+        final stops = voiceCalls.where((call) => call.method == 'stop').length;
+
+        await screen(interactive);
+        expect(container.read(petOverlayProvider).showing, isTrue);
+        expect(container.read(petOverlayProvider).interactive, interactive);
+        expect(voiceCalls.where((call) => call.method == 'stop'), hasLength(stops + (muted && !preparing ? 1 : 0)));
+        firstReady.complete(true);
+        await pumpEventQueue();
+        expect(spoken(), [if (!preparing) opening]);
+        final preparations = voiceCalls.where((call) => call.method == 'ready').length;
+
+        secondReply.complete(_reply(text: whileLocked, openApp: true, toolId: 'open-second'));
+        // Both actual tool receipt and native text acknowledgement precede the
+        // negative voice assertions: absence is not inferred from a timeout.
+        await thirdRequested.future.timeout(const Duration(seconds: 5));
+        await lockedDisplayed.future.timeout(const Duration(seconds: 5));
+        await pumpEventQueue();
+        expect(agent.phoneSteps, 2);
+        expect(agent.running, isTrue);
+        expect(phoneCalls, hasLength(2));
+        expect(jsonEncode(modelRequests[2]['messages']), contains('phone-open-2-ack'));
+        expect(
+          memory.store.messages().where((row) => row['role'] == 'assistant').map((row) => row['text']),
+          [opening, whileLocked],
+        );
+        expect(
+          voiceCalls.where((call) => call.method == 'ready'),
+          hasLength(preparations + (muted ? 0 : 1)),
+          reason: 'known noninteractive Android status must block even preparation of a new phone line',
+        );
+        expect(spoken(), [if (!preparing) opening, if (!muted) whileLocked]);
+
+        await screen(true);
+        expect(spoken(), [if (!preparing) opening, if (!muted) whileLocked], reason: 'unlock does not replay skipped words');
+        expect(voiceCalls.where((call) => call.method == 'ready'), hasLength(preparations + (muted ? 0 : 1)));
+        agent.addListener(onFinished);
+        finalReply.complete(_reply(text: afterUnlock));
+        final resumed = await resumedAccepted.future.timeout(const Duration(seconds: 5));
+        await finished.future.timeout(const Duration(seconds: 5));
+        await voiceEvent(resumed, 'done');
+        expect(modelRequests, hasLength(3));
+        expect(spoken(), [if (!preparing) opening, if (!muted) whileLocked, afterUnlock]);
+        expect(
+          memory.store.messages().where((row) => row['role'] == 'assistant').map((row) => row['text']),
+          [opening, whileLocked, afterUnlock],
+        );
+      } finally {
+        agent.removeListener(onFinished);
+        owner.close();
+        if (!firstReady.isCompleted) firstReady.complete(false);
+        if (!secondReply.isCompleted) secondReply.complete(http.Response('closed', 503));
+        if (!finalReply.isCompleted) finalReply.complete(http.Response('closed', 503));
+        await pumpEventQueue();
+        keep.close();
+        container.dispose();
+        speaker.dispose();
+        voice.dispose();
+        memory.dispose();
+        await root.delete(recursive: true);
+        for (final channel in [
+          overlayChannel,
+          voiceChannel,
+          phoneChannel,
+          phoneEvents,
           screenEvents,
           widgetChannel,
           remindersChannel,

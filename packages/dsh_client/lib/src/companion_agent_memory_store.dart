@@ -1047,7 +1047,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         // An independent or reference-only rewrite keeps its own pending source.
         for (final write in ordinary.writes)
           if (literal.contains(write.id)) write.id,
-      });
+      }, includeUnlinkedPending: true);
     }
     _deleteCards(
       ordinary.deleted,
@@ -1447,7 +1447,8 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         ],
     ];
     final cleanupSources = <MemoryRow>[
-      for (final source in sources) {'message_id': source['id'], 'proof_withdrawn': 0},
+      for (final source in sources)
+        {'message_id': source['id'], 'proof_withdrawn': 0, 'direct_source_rev': source['source_rev']},
     ];
     if (retained != null) {
       // Only this already-read card's current proofs are retained. Keep each
@@ -1479,7 +1480,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       }
       cleanupSources.addAll([
         for (final row in _db.select(
-          'SELECT message_id,proof_withdrawn FROM memory_card_cleanup_sources WHERE card_id=?',
+          'SELECT message_id,proof_withdrawn,direct_source_rev FROM memory_card_cleanup_sources WHERE card_id=?',
           [id],
         ))
           if (!erasedSources.contains(row['message_id']))
@@ -1701,8 +1702,13 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       }
       for (final origin in ready.cleanupSources) {
         _db.execute(
-          'INSERT OR IGNORE INTO memory_card_cleanup_sources(card_id,message_id,proof_withdrawn) VALUES(?,?,?)',
-          [ready.id, origin['message_id'], origin['proof_withdrawn']],
+          '''
+          INSERT INTO memory_card_cleanup_sources(card_id,message_id,proof_withdrawn,direct_source_rev) VALUES(?,?,?,?)
+          ON CONFLICT(card_id,message_id) DO UPDATE SET
+            direct_source_rev=COALESCE(MAX(memory_card_cleanup_sources.direct_source_rev,excluded.direct_source_rev),
+              memory_card_cleanup_sources.direct_source_rev,excluded.direct_source_rev)
+        ''',
+          [ready.id, origin['message_id'], origin['proof_withdrawn'], origin['direct_source_rev']],
         );
       }
       for (final reference in ready.references.entries) {
@@ -1711,6 +1717,8 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
           reference.key,
           reference.value,
         ]);
+        // A reference copies cleanup identity, never the parent's direct origin.
+        // The conflict update also leaves this card's own direct version intact.
         _db.execute(
           '''
           INSERT INTO memory_card_cleanup_sources(card_id,message_id,proof_withdrawn)
@@ -1888,10 +1896,12 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       for (final fromId in fromIds) {
         _db.execute(
           '''
-          INSERT INTO memory_card_cleanup_sources(card_id,message_id,proof_withdrawn)
-          SELECT ?,message_id,proof_withdrawn FROM memory_card_cleanup_sources WHERE card_id=?
+          INSERT INTO memory_card_cleanup_sources(card_id,message_id,proof_withdrawn,direct_source_rev)
+          SELECT ?,message_id,proof_withdrawn,direct_source_rev FROM memory_card_cleanup_sources WHERE card_id=?
           ON CONFLICT(card_id,message_id) DO UPDATE SET
-            proof_withdrawn=MAX(memory_card_cleanup_sources.proof_withdrawn,excluded.proof_withdrawn)
+            proof_withdrawn=MAX(memory_card_cleanup_sources.proof_withdrawn,excluded.proof_withdrawn),
+            direct_source_rev=COALESCE(MAX(memory_card_cleanup_sources.direct_source_rev,excluded.direct_source_rev),
+              memory_card_cleanup_sources.direct_source_rev,excluded.direct_source_rev)
         ''',
           [targetId, fromId],
         );

@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 const _at = 1795260000123;
@@ -31,6 +32,83 @@ const _usage = <String, Object?>{
   'terminal': 'complete',
   'complete': true,
 };
+
+const _savedBudget = CompanionMemoryBudget(
+  dailyExtractRequests: 1,
+  dailyInputTokens: 10,
+  dailyOutputTokens: 1,
+  monthlyCny: 1,
+);
+const _higherBudget = CompanionMemoryBudget(
+  dailyExtractRequests: 2,
+  dailyInputTokens: 20,
+  dailyOutputTokens: 2,
+  monthlyCny: 1,
+);
+
+/// A failed platform commit may have updated its cache already. The real
+/// SharedPreferences cache and the real Owner remain above this boundary.
+class _BudgetPreferences extends SharedPreferencesStorePlatform {
+  _BudgetPreferences({bool storedBudget = true})
+    : durable = {if (storedBudget) 'flutter.companion_memory_budget': jsonEncode(_savedBudget.toJson())},
+      cached = {if (storedBudget) 'flutter.companion_memory_budget': jsonEncode(_savedBudget.toJson())};
+
+  final Map<String, Object> durable;
+  final Map<String, Object> cached;
+  final writes = <(String, String, Object?)>[];
+  final started = Completer<void>();
+  final release = Completer<bool>();
+  Future<bool> Function(Object? value)? persist;
+
+  @override
+  Future<Map<String, Object>> getAll() async => Map.of(cached);
+
+  @override
+  Future<bool> clear() => throw UnsupportedError('not used by budget settings');
+
+  @override
+  Future<bool> remove(String key) => _commit('remove', key, null);
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) => _commit(type, key, value);
+
+  Future<bool> _commit(String type, String key, Object? value) async {
+    writes.add((type, key, value));
+    if (value == null) {
+      cached.remove(key);
+    } else {
+      cached[key] = value;
+    }
+    if (!started.isCompleted) started.complete();
+    if (!await (persist?.call(value) ?? release.future)) return false;
+    if (value == null) {
+      durable.remove(key);
+    } else {
+      durable[key] = value;
+    }
+    return true;
+  }
+}
+
+_BudgetPreferences _budgetPreferences({bool storedBudget = true}) {
+  final previous = SharedPreferencesStorePlatform.instance;
+  final preferences = _BudgetPreferences(storedBudget: storedBudget);
+  SharedPreferences.resetStatic();
+  SharedPreferencesStorePlatform.instance = preferences;
+  addTearDown(() {
+    SharedPreferences.resetStatic();
+    SharedPreferencesStorePlatform.instance = previous;
+  });
+  return preferences;
+}
+
+String? _budgetRequest(CompanionMemoryStore store) => store.reserveRequest(
+  category: 'extract',
+  provider: 'deepseek',
+  model: 'deepseek-flash',
+  inputTokens: 10,
+  outputTokens: 1,
+);
 
 class _ClosingStore extends CompanionMemoryStore {
   _ClosingStore() : super(sqlite3.openInMemory(), nowMilliseconds: () => _at);
@@ -309,7 +387,162 @@ void main() {
     client.close();
   });
 
-  test('memory allowance settings apply immediately and survive an owner restart', () async {
+  for (final throwsError in [false, true]) {
+    test('a ${throwsError ? 'thrown' : 'refused'} budget save keeps the live and reopened allowance', () async {
+      final preferences = _budgetPreferences();
+      final root = Directory.systemTemp.createTempSync('companion-budget-failure');
+      var container = ProviderContainer();
+      addTearDown(() {
+        container.dispose();
+        root.deleteSync(recursive: true);
+      });
+      final owner = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      final spent = _budgetRequest(owner.store)!;
+      owner.store.markRequestSent(spent);
+      owner.store.finishRequest(spent, terminal: 'complete');
+      final receipts = owner.store.requests();
+      expect(_budgetRequest(owner.store), isNull);
+      var changes = 0;
+      owner.addListener(() => changes++);
+
+      final saving = owner.setRequestBudget(_higherBudget).then<Object?>((_) => null, onError: (Object error) => error);
+      await preferences.started.future;
+      const diskError = FileSystemException('budget preferences write failed');
+      if (throwsError) {
+        preferences.release.completeError(diskError);
+      } else {
+        preferences.release.complete(false);
+      }
+      final error = await saving;
+      expect(error, throwsError ? same(diskError) : isA<StateError>());
+      expect(_budgetRequest(owner.store), isNull, reason: 'a failed higher allowance cannot authorize another request');
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      expect(owner.store.requests(), receipts);
+      expect(changes, 0, reason: 'a failed setting did not change the live allowance');
+      expect(preferences.writes.first.$2, 'flutter.companion_memory_budget');
+      expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _savedBudget.toJson());
+
+      // Reuse the actual preferences instance, including its process cache.
+      // Neither resetStatic nor a fresh fake backend may hide a failed save.
+      container.dispose();
+      container = ProviderContainer();
+      final reopened = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+      expect(_budgetRequest(reopened.store), isNull, reason: 'reopening must not activate a rejected cached setting');
+      expect(reopened.requestBudget.toJson(), _savedBudget.toJson());
+      expect(reopened.store.requests(), receipts);
+    });
+  }
+
+  test('a higher memory allowance activates only after the durable save completes', () async {
+    final preferences = _budgetPreferences();
+    final root = Directory.systemTemp.createTempSync('companion-budget-delay');
+    var container = ProviderContainer();
+    addTearDown(() {
+      container.dispose();
+      root.deleteSync(recursive: true);
+    });
+    final owner = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+    final spent = _budgetRequest(owner.store)!;
+    owner.store.markRequestSent(spent);
+    owner.store.finishRequest(spent, terminal: 'complete');
+    final receipts = owner.store.requests();
+    var changes = 0;
+    owner.addListener(() => changes++);
+    final saving = owner.setRequestBudget(_higherBudget).then<Object?>((_) => null, onError: (Object error) => error);
+    try {
+      await preferences.started.future;
+      expect(_budgetRequest(owner.store), isNull, reason: 'pending persistence is not permission to spend more');
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      expect(owner.store.requests(), receipts);
+      expect(changes, 0);
+      expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _savedBudget.toJson());
+
+      preferences.release.complete(true);
+      expect(await saving, isNull);
+      expect(owner.requestBudget.toJson(), _higherBudget.toJson());
+      expect(changes, 1);
+      final next = _budgetRequest(owner.store);
+      expect(next, isNotNull);
+      owner.store.markRequestSent(next!);
+      owner.store.finishRequest(next, terminal: 'complete');
+      expect(owner.store.requests().singleWhere((row) => row['id'] == spent), receipts.single);
+      expect(_budgetRequest(owner.store), isNull, reason: 'the successfully saved allowance is still finite');
+      expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _higherBudget.toJson());
+
+      container.dispose();
+      container = ProviderContainer();
+      final reopened = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+      expect(reopened.requestBudget.toJson(), _higherBudget.toJson());
+      expect(reopened.store.requests(), hasLength(2));
+      expect(_budgetRequest(reopened.store), isNull);
+    } finally {
+      if (!preferences.release.isCompleted) preferences.release.complete(false);
+      await saving;
+    }
+  });
+
+  test('a failed first budget setting keeps the default and the original save error', () async {
+    final preferences = _budgetPreferences(storedBudget: false);
+    const originalError = FileSystemException('budget save failed');
+    const recoveryError = FileSystemException('budget cache recovery failed');
+    preferences.persist = (value) => value == null ? Future<bool>.error(recoveryError) : preferences.release.future;
+    final root = Directory.systemTemp.createTempSync('companion-budget-first-failure');
+    var container = ProviderContainer();
+    addTearDown(() {
+      container.dispose();
+      root.deleteSync(recursive: true);
+    });
+    final owner = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+    const defaults = CompanionMemoryBudget();
+    final higher = CompanionMemoryBudget(dailyInputTokens: defaults.dailyInputTokens + 1);
+    final saving = owner.setRequestBudget(higher).then<Object?>((_) => null, onError: (Object error) => error);
+    await preferences.started.future;
+    preferences.release.completeError(originalError);
+    expect(await saving, same(originalError));
+    expect(owner.requestBudget.toJson(), defaults.toJson());
+    expect(preferences.durable, isEmpty);
+    expect((await SharedPreferences.getInstance()).getString('companion_memory_budget'), isNull);
+
+    container.dispose();
+    container = ProviderContainer();
+    final reopened = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+    expect(reopened.requestBudget.toJson(), defaults.toJson());
+  });
+
+  test('an invalid memory allowance is rejected before any preferences write', () async {
+    final preferences = _budgetPreferences();
+    preferences.release.complete(true);
+    final store = _ClosingStore()..setRequestBudget(_savedBudget);
+    final owner = _owner(store);
+    addTearDown(owner.dispose);
+    final spent = _budgetRequest(store)!;
+    store.markRequestSent(spent);
+    store.finishRequest(spent, terminal: 'complete');
+    final receipts = store.requests();
+    var changes = 0;
+    owner.addListener(() => changes++);
+    for (final invalid in [
+      const CompanionMemoryBudget(dailyExtractRequests: -1),
+      const CompanionMemoryBudget(dailyInputTokens: -1),
+      const CompanionMemoryBudget(dailyOutputTokens: -1),
+      const CompanionMemoryBudget(monthlyCny: -1),
+      const CompanionMemoryBudget(dailyExtractRequests: 9007199254740992),
+      const CompanionMemoryBudget(dailyInputTokens: 9007199254740992),
+      const CompanionMemoryBudget(dailyOutputTokens: 9007199254740992),
+      const CompanionMemoryBudget(monthlyCny: 90071993),
+    ]) {
+      await expectLater(owner.setRequestBudget(invalid), throwsArgumentError);
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      expect(_budgetRequest(store), isNull);
+      expect(store.requests(), receipts);
+      expect(preferences.writes, isEmpty);
+      expect(changes, 0);
+    }
+    expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _savedBudget.toJson());
+  });
+
+  test('saved memory allowance settings survive an owner restart', () async {
     SharedPreferences.setMockInitialValues({});
     final root = Directory.systemTemp.createTempSync('companion-budget-reopen');
     final first = ProviderContainer();

@@ -264,6 +264,205 @@ class _Phone {
 }
 
 void main() {
+  // Retained legacy Store API: use the actual app input estimator.
+  test('legacy replacement retires an edited pending original outside its complete batch', () async {
+    final directory = await Directory.systemTemp.createTemp('companion-legacy-replaced-source-');
+    const now = 1800000000000;
+    var nextId = 0;
+    String createId() => '00000000-0000-4000-8000-${(++nextId).toString().padLeft(12, '0')}';
+    CompanionMemoryStore open() => CompanionMemoryStore(
+      sqlite3.open('${directory.path}/memory.sqlite'),
+      nowMilliseconds: () => now,
+      createId: createId,
+    );
+    var store = open();
+    addTearDown(() async {
+      store.close();
+      await directory.delete(recursive: true);
+    });
+
+    MemoryRow say(String id, String text) => store.submitMessage(
+      id: id,
+      sessionId: 'light:legacy-replacement',
+      text: text,
+      saidAtUtc: now,
+      offsetMinutes: 0,
+    );
+    MemoryRow message(String id) => store.messages().singleWhere((row) => row['id'] == id);
+    MemoryRow card(String id) => store.cards(includeInactive: true).singleWhere((row) => row['id'] == id);
+    String begin(MemoryRow source, [Iterable<MemoryRow> shown = const []]) =>
+        store.beginAgentTurn(
+              messageId: source['id']! as String,
+              expectedSourceRev: source['source_rev']! as int,
+              shownCardRevisions: {for (final row in shown) row['id']! as String: row['row_rev']! as int},
+            )['id']!
+            as String;
+    CompanionAgentMemoryResult call(String turn, String id, String tool, MemoryRow input) =>
+        store.applyAgentMemoryTool(turnId: turn, callId: id, toolName: tool, input: input);
+    void commit(MemoryBatch batch, List<MemoryRow> operations) {
+      final proposal = parseExtractionProposal(
+        jsonEncode({
+          'schema_version': 2,
+          'batch_id': batch.id,
+          'covered_message_ids': [for (final source in batch.sources) source['id']],
+          'completion': 'complete',
+          'operations': operations,
+        }),
+        batch,
+      );
+      expect(store.commitExtraction(batch, proposal), isTrue);
+    }
+
+    const oldFact = '我喝咖啡不加糖。';
+    const newFact = '我现在喝咖啡加一块糖。';
+    const independentFact = '我开始学长笛。';
+    final padding = List.filled(300, 'I am reading and keeping ordinary notes. ').join();
+
+    // One completed independent proof keeps the merged card current while the
+    // other source is edited. Complete C through the real legacy claim/parser.
+    final c = say('legacy-c', oldFact);
+    final cTurn = begin(c);
+    final p = call(cTurn, 'remember-c', 'remember', {
+      'text': oldFact,
+      'keywords': ['咖啡'],
+    });
+    expect(p.applied, isTrue);
+    final pId = p.targetId!;
+    store.closeAgentTurn(cTurn);
+    final cBatch = store.nextBatch(forceTail: true, estimateTokens: estimateCompanionMemoryTokens)!;
+    expect(cBatch.sources.map((row) => row['id']), [c['id']]);
+    commit(cBatch, const []);
+    expect(message(c['id']! as String)['extraction_state'], 'done');
+
+    // This real chat turn creates X and merges P into it: two distinct changed
+    // card IDs, within the existing limit of three. The proofs are OR groups.
+    final a = say('legacy-a', '$oldFact\n$padding');
+    final aTurn = begin(a, [card(pId)]);
+    final saved = call(aTurn, 'remember-a', 'remember', {
+      'text': oldFact,
+      'keywords': ['咖啡'],
+    });
+    expect(saved.applied, isTrue);
+    final xId = saved.targetId!;
+    final merged = call(aTurn, 'merge-independent-proof', 'merge', {
+      'card': xId,
+      'from': [pId],
+    });
+    expect(merged.applied, isTrue);
+    expect(merged.changedCardIds.toSet(), {xId, pId});
+    store.closeAgentTurn(aTurn);
+    final joinedProof = (card(xId)['evidence']! as List).cast<MemoryRow>();
+    expect(joinedProof, hasLength(2));
+    expect(joinedProof.map((proof) => proof['message_id']), unorderedEquals([a['id'], c['id']]));
+    expect(joinedProof.map((proof) => proof['support_group']).toSet(), hasLength(2));
+    expect(message(a['id']! as String)['extraction_state'], 'pending');
+
+    final b = say('legacy-b', '$newFact\n$padding');
+    final edited = store.editMessage(
+      id: a['id']! as String,
+      expectedSourceRev: a['source_rev']! as int,
+      text: '${a['text']} ',
+    );
+    final z = say('legacy-z', independentFact);
+    final before = card(xId);
+    expect(edited['source_rev'], (a['source_rev']! as int) + 1);
+    expect(edited['first_seq'], a['first_seq']);
+    expect(edited['event_seq']! as int, greaterThan(b['event_seq']! as int));
+    expect(normalizeMemoryText(edited['text']! as String), normalizeMemoryText(a['text']! as String));
+    expect(message(a['id']! as String)['extraction_state'], 'pending');
+    expect(message(z['id']! as String)['extraction_state'], 'pending');
+    expect(before['eligible'], isTrue);
+    expect(before['status'], 'current');
+    expect(b['first_seq']! as int, greaterThan(before['current_basis_seq']! as int));
+    // Equivalent-edit implementations may retain A's current proof or keep
+    // only C. Do not freeze that internal choice into this legacy regression.
+
+    final batch = store.nextBatch(forceTail: true, estimateTokens: estimateCompanionMemoryTokens)!;
+    expect(batch.sources.map((row) => row['id']), [b['id']]);
+    final supplied = batch.existing.singleWhere((row) => row['id'] == xId);
+    expect(supplied['row_rev'], before['row_rev']);
+    expect(store.isBatchCurrent(batch), isTrue);
+
+    // Measure the same complete payload used by nextBatch with the actual app
+    // estimator. These candidate objects are only for packing measurements;
+    // every commit below uses a batch returned by the real Store.
+    int inputSize(List<MemoryRow> sources, List<MemoryRow> existing) => estimateCompanionMemoryTokens(
+      '$companionMemoryExtractionPrompt\n${jsonEncode(extractionInput(
+        MemoryBatch(
+          id: batch.id,
+          controlRevision: batch.controlRevision,
+          sources: sources,
+          existing: existing,
+        ),
+        processedAtUtc: now,
+      ))}',
+    );
+    expect(inputSize([b], [supplied]), lessThanOrEqualTo(memoryBatchInputTokens));
+    expect(inputSize([edited], const []), lessThanOrEqualTo(memoryBatchInputTokens));
+    expect(inputSize([b, edited], const []), greaterThan(memoryBatchInputTokens));
+
+    commit(batch, [
+      {
+        'op': 'replace',
+        'target_id': xId,
+        'expected_row_rev': supplied['row_rev'],
+        'kind': 'fact',
+        'text': newFact,
+        'keywords': ['咖啡'],
+        'evidence': [
+          {'message_id': b['id'], 'quote': newFact},
+        ],
+      },
+    ]);
+    final replaced = card(xId);
+    expect(replaced['text'], newFact);
+    expect(replaced['current_basis_seq'], b['first_seq']);
+    expect((replaced['evidence']! as List).cast<MemoryRow>().map((proof) => proof['message_id']), [b['id']]);
+
+    // Target business RED on the frozen baseline: A is still pending after its
+    // last old cleanup identity has been removed by the legacy replacement.
+    expect(message(a['id']! as String)['extraction_state'], 'skipped');
+    expect(message(a['id']! as String)['extraction_reason'], 'history_cutoff');
+    expect(message(a['id']! as String)['source_rev'], edited['source_rev']);
+    expect(message(a['id']! as String)['text'], edited['text']);
+    expect(message(b['id']! as String)['extraction_state'], 'done');
+    expect(message(b['id']! as String)['extraction_reason'], isNull);
+    expect(message(c['id']! as String)['extraction_state'], 'done');
+    expect(message(z['id']! as String)['extraction_state'], 'pending');
+
+    store.deleteCard(id: xId, expectedRowRev: replaced['row_rev']! as int);
+    expect(store.cards(), isEmpty);
+    expect(message(b['id']! as String)['extraction_state'], 'done');
+    expect(message(b['id']! as String)['extraction_reason'], isNull);
+    expect(message(z['id']! as String)['extraction_state'], 'pending');
+    store.close();
+    store = open();
+
+    expect(message(a['id']! as String)['extraction_state'], 'skipped');
+    expect(message(a['id']! as String)['extraction_reason'], 'history_cutoff');
+    expect(message(a['id']! as String)['text'], edited['text']);
+    expect(message(b['id']! as String)['extraction_state'], 'done');
+    expect(message(z['id']! as String)['extraction_state'], 'pending');
+    final following = store.nextBatch(forceTail: true, estimateTokens: estimateCompanionMemoryTokens)!;
+    expect(following.sources.map((row) => row['id']), [z['id']]);
+    commit(following, [
+      {
+        'op': 'create',
+        'kind': 'fact',
+        'text': independentFact,
+        'keywords': ['长笛'],
+        'evidence': [
+          {'message_id': z['id'], 'quote': independentFact},
+        ],
+      },
+    ]);
+    expect(store.cards().map((row) => row['text']), [independentFact]);
+    expect(message(z['id']! as String)['extraction_state'], 'done');
+    expect(message(a['id']! as String)['extraction_state'], 'skipped');
+    expect(message(b['id']! as String)['extraction_state'], 'done');
+    expect(store.nextBatch(forceTail: true, estimateTokens: estimateCompanionMemoryTokens), isNull);
+  });
+
   test('screen maintenance sends actual assistant provenance and saves a shared moment without confirmation', () async {
     final phone = _Phone();
     final role = phone.store.ensureCompanionCharacter(sourceKey: 'local:screen-whale')['id']! as String;

@@ -474,6 +474,11 @@ class CompanionAlwaysOnOwner {
     return shown;
   }
 
+  // Older native sides may omit interactive; only a known Android pause
+  // prevents new speech while the existing listener cancels speech in flight.
+  bool get _screenInactive =>
+      ref.read(operatingSystemProvider) == 'android' && ref.read(petOverlayProvider).interactive == false;
+
   /// Reads [words] aloud in her voice when it is on; her mouth moves along in
   /// [bubble] while that shows. [keepUp]: on the phone, a line that would wait
   /// behind two others replaces them, so she never falls behind what she does.
@@ -481,10 +486,16 @@ class CompanionAlwaysOnOwner {
   /// still being read instead of queueing behind it; her replies are not cut.
   Future<void> _speak(String bubble, String words, int generation, {bool keepUp = false, bool ambient = false}) async {
     final settings = ref.read(companionEffectiveVoiceProvider);
-    if (settings?.on != true) return;
+    if (settings?.on != true || _screenInactive) return;
     if (ambient && generation == _voiceGeneration) _latestAmbientBubble = bubble;
     final ready = await _speaker.ready(settings!);
-    if (!ready || !active || generation != _voiceGeneration || (ambient && _latestAmbientBubble != bubble)) return;
+    if (!ready ||
+        !active ||
+        generation != _voiceGeneration ||
+        _screenInactive ||
+        (ambient && _latestAmbientBubble != bubble)) {
+      return;
+    }
     // A screen line never waits behind her reply; it only replaces another screen line.
     if (ambient && _voices.values.any((line) => !line.ambient)) return;
     // Counted in sentences: a long one split into parts is still one.
