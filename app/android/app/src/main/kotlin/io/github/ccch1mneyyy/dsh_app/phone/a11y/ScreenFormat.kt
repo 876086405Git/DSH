@@ -92,6 +92,10 @@ class ScreenElement(
     internal val enabled: Boolean = true,
     /** Positive native description check for automatic dismissal, independent of ordinary confirmation. */
     internal val nativeDismissAllowed: Boolean = true,
+    /** Already masked formatter sources; consumed only for learning from an actual dispatch target. */
+    internal val unclippedLabel: String? = null,
+    internal val unclippedDescription: String? = null,
+    internal val clippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
 )
 
 class FormattedScreen(
@@ -319,25 +323,30 @@ object ScreenFormat {
             return clip(parts.distinct().joinToString(" · "), FULL_CAP)
         }
 
-        fun toElement(id: Int, listId: Int?, parentId: Int?, key: String) = ScreenElement(
-            id = id, windowId = window.id, packageName = window.packageName, ref = node.ref, kind = kind, role = role,
-            label = clip(label, LABEL_CAP), fullText = fullText(), bounds = node.bounds,
-            clickable = node.clickable, longClickable = node.longClickable, editable = kind == ElementKind.INPUT,
-            password = node.password, secret = secret, checkable = node.checkable, scroll = node.scroll,
-            horizontal = horizontal, viewId = node.viewId, sensitiveWord = sensitive, listId = listId, parentId = parentId,
-            fingerprint = fingerprint(), key = key,
-            observationKey = observationKey(),
-            description = clean(node.desc)?.let { clip(it, FULL_CAP) },
-            value = when {
-                kind != ElementKind.INPUT || node.password || secret -> null
-                node.showingHint -> ""
-                else -> content
-            },
-            focused = kind == ElementKind.INPUT && node.focused,
-            nativeDismissAllowed = SensitiveWords.confirmHit(node.desc, null) == null &&
-                SensitiveWords.secretHit(null, node.desc, null) == null,
-            enabled = node.enabled,
-        )
+        fun toElement(id: Int, listId: Int?, parentId: Int?, key: String): ScreenElement {
+            val description = clean(node.desc)
+            return ScreenElement(
+                id = id, windowId = window.id, packageName = window.packageName, ref = node.ref, kind = kind, role = role,
+                label = clip(label, LABEL_CAP), fullText = fullText(), bounds = node.bounds,
+                clickable = node.clickable, longClickable = node.longClickable, editable = kind == ElementKind.INPUT,
+                password = node.password, secret = secret, checkable = node.checkable, scroll = node.scroll,
+                horizontal = horizontal, viewId = node.viewId, sensitiveWord = sensitive, listId = listId, parentId = parentId,
+                fingerprint = fingerprint(), key = key,
+                observationKey = observationKey(),
+                unclippedLabel = label.takeIf { it.length > LABEL_CAP },
+                unclippedDescription = description?.takeIf { it.length > FULL_CAP },
+                description = description?.let { clip(it, FULL_CAP) },
+                value = when {
+                    kind != ElementKind.INPUT || node.password || secret -> null
+                    node.showingHint -> ""
+                    else -> content
+                },
+                focused = kind == ElementKind.INPUT && node.focused,
+                nativeDismissAllowed = SensitiveWords.confirmHit(node.desc, null) == null &&
+                    SensitiveWords.secretHit(null, node.desc, null) == null,
+                enabled = node.enabled,
+            )
+        }
     }
 
     private fun actionable(n: UiNode) = n.clickable || n.longClickable || n.checkable

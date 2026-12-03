@@ -2,7 +2,11 @@ package io.github.ccch1mneyyy.dsh_app.phone.skills
 
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
+import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
+import io.github.ccch1mneyyy.dsh_app.phone.background.*
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
+import java.net.URLEncoder
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -42,7 +46,7 @@ class PhoneSkillUnicodeInputEchoTest {
     private fun trace(calls: List<Call>) = PhoneTaskTrace.Snapshot(PhoneTaskTrace.OwnerKey(1, 1), calls.map {
         val typing = it.plan.steps.single().action is PlanAction.Type
         PhoneTaskTrace.Step(if (typing) PhoneTaskTrace.Action.TYPE else PhoneTaskTrace.Action.TAP,
-            PhoneScreen.MAIN, if (typing) PhoneTaskTrace.Role.INPUT else PhoneTaskTrace.Role.BUTTON,
+            it.plan.screen, if (typing) PhoneTaskTrace.Role.INPUT else PhoneTaskTrace.Role.BUTTON,
             null, PhoneTaskTrace.Receipt.RETURNED_OK, postObservationAvailable = true)
     }, ended = true, eligible = true, gap = null)
 
@@ -192,6 +196,270 @@ class PhoneSkillUnicodeInputEchoTest {
             val plan = script.bind(script.parameters.associate { it.name to "replacement" })
             assertEquals(target, (plan.steps.last().action as PlanAction.Tap).on)
             assertEquals(PlanCondition.Exists(target), plan.steps.last().expect)
+        }
+    }
+
+    private fun displayedEcho(value: String): Pair<PlanSelector.Literal, ScreenElement> {
+        val bounds = Box(0, 0, 400, 800)
+        val node = UiNode(ref = 1, className = "android.widget.Button", text = value, desc = value,
+            viewId = "example:id/result", bounds = Box(0, 20, 300, 80), clickable = true)
+        val formatted = ScreenFormat.format(ScreenInput("s1", "Example", "example.app", 400, 800, false,
+            listOf(UiWindow(1, WindowKind.APP, "example.app", null, bounds,
+                UiNode(bounds = bounds, children = listOf(node))))))
+        val element = formatted.elements.single { it.viewId == "example:id/result" }
+        val target = checkNotNull(PhoneSelector.bind(PlanSelector.Id("s1", element.id), "s1", formatted))
+        return target to element
+    }
+
+    @Test fun clippedDisplayEchoesAreRemovedFromObservedTargetsInBothOrders() {
+        for (value in listOf("hollowcypress ".repeat(26).trim(), "aspen  grove\u200B ".repeat(30).trim())) {
+            val (bound, element) = displayedEcho(value)
+            assertEquals(ScreenFormat.LABEL_CAP, element.label.length)
+            assertEquals(ScreenFormat.FULL_CAP, checkNotNull(element.description).length)
+            assertTrue(element.label.endsWith("…"))
+            val target = bound.copy(desc = element.description)
+            for (calls in listOf(listOf(typed(value), tap(target)), listOf(tap(target), typed(value)))) {
+                for (legacy in listOf(false, true)) {
+                    val script = ready(calls, legacy)
+                    val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+                    val actual = (plan.steps.single { it.action is PlanAction.Tap }.action as PlanAction.Tap).on
+                    assertEquals(PlanSelector.Literal(viewId = "example:id/result", role = "button"), actual)
+                    assertFalse(Json.write(script.toMap()).contains(element.label))
+                    assertFalse(Json.write(script.toMap()).contains(checkNotNull(element.description)))
+                }
+                assertNotRetained(calls, value, element.label)
+                assertNotRetained(calls, value, checkNotNull(element.description))
+            }
+        }
+    }
+
+    private fun clippedSources(element: ScreenElement): List<PhoneSkillClippedSources.Fact> {
+        val budget = PhoneSkillClippedSources.Budget()
+        return listOfNotNull(element.unclippedLabel?.let {
+            PhoneSkillClippedSources.capture(element.label, it, ScreenFormat.LABEL_CAP, budget)
+        }, element.unclippedDescription?.let {
+            PhoneSkillClippedSources.capture(checkNotNull(element.description), it, ScreenFormat.FULL_CAP, budget)
+        })
+    }
+
+    private fun transformedBeforeDisplayClipping(value: String, displayed: String, witnesses: Boolean = false) {
+        val (bound, element) = displayedEcho(displayed)
+        assertEquals(ScreenFormat.LABEL_CAP, element.label.length)
+        assertEquals(ScreenFormat.FULL_CAP, checkNotNull(element.description).length)
+        val target = bound.copy(desc = element.description)
+        val facts = if (witnesses) checkNotNull(PhoneSkillClippedSources.decode(
+            PhoneSkillClippedSources.encode(clippedSources(element)))) else emptyList()
+        fun observedTap(expect: Map<String, Any?> = done) = tap(target, expect).let { call ->
+            call.copy(result = call.result.copy(steps = call.result.steps.map { it.copy(clippedSources = facts) }))
+        }
+        for (calls in listOf(listOf(typed(value), observedTap()), listOf(observedTap(), typed(value)))) {
+            for (legacy in listOf(false, true)) {
+                val script = ready(calls, legacy)
+                val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+                assertEquals(PlanSelector.Literal(viewId = "example:id/result", role = "button"),
+                    (plan.steps.single { it.action is PlanAction.Tap }.action as PlanAction.Tap).on)
+                assertEquals("replacement", (plan.steps.single { it.action is PlanAction.Type }.action as PlanAction.Type).text)
+                assertFalse(Json.write(script.toMap()).contains(element.label))
+                assertFalse(Json.write(script.toMap()).contains(checkNotNull(element.description)))
+            }
+            assertNotRetained(calls, value, element.label)
+            assertTrue(prepared(calls).all { run -> run.record.result.steps.all { it.clippedSources.isEmpty() } })
+        }
+        for (echo in listOf(element.label, checkNotNull(element.description))) {
+            for (legacy in listOf(false, true)) {
+                assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+                    compile(listOf(typed(value), observedTap(equals(otherInput, echo))), legacy))
+            }
+        }
+    }
+
+    @Test fun expandingCaseBeforeDisplayClippingRemainsPrivateInBothCompilers() {
+        val value = "straße-" + "x".repeat(350)
+        transformedBeforeDisplayClipping(value, value.uppercase(java.util.Locale.ROOT))
+    }
+
+    @Test fun percentEncodingBeforeDisplayClippingRemainsPrivateInBothCompilers() {
+        for (value in listOf("夜".repeat(80), "orchard path ".repeat(30).trim())) {
+            val encoded = URLEncoder.encode(value, "UTF-8")
+            for (echo in listOf(encoded, encoded.replace("+", "%20")).distinct())
+                transformedBeforeDisplayClipping(value, echo)
+        }
+    }
+
+    @Test fun aPrefixBeforeDisplayClippingRemainsPrivateInBothCompilers() {
+        val value = "account-" + "x".repeat(350)
+        transformedBeforeDisplayClipping(value, "Saved $value", witnesses = true)
+    }
+
+    @Test fun backgroundPrefixedLabelsAndTheirActualListScopeUseTheOptionalSourcePacket() {
+        val value = "account-" + "x".repeat(350)
+        val sources = listOf("unrelated-" + "z".repeat(40_000), "Results $value", "Saved $value")
+        val labels = sources.map { BackgroundTree.label(it, "", false, false, false) }
+        val collected = BackgroundDispatchObservation.clippedSources(sources.mapIndexed { index, source ->
+            BackgroundDispatchObservation.LabelSource(labels[index], source, if (index == 2) 1 else 0, index == 1)
+        }, 3)
+        assertEquals(2, collected.size)
+        assertFalse(collected.any { it.limited })
+        val packet = PhoneSkillClippedSources.encode(collected)
+        val received = BackgroundDispatchObservation.clippedSources(packet)
+        assertEquals(2, received.size)
+        val frame = BackgroundRuntime.frame(ScreenSnapshot("b1", "", null, "example.app",
+            readPackages = setOf("example.app")), labels.mapIndexed { index, label ->
+            BackgroundRuntime.Fact(Element(index + 1, if (index == 1) "列表" else "按钮", label, Region.MIDDLE,
+                indent = if (index == 2) 1 else 0, packageName = "example.app", isScrollable = index == 1,
+                viewId = "example:id/row$index", bounds = ElementBounds(0, index * 100, 200, index * 100 + 80)),
+                true, false, false, clippedSources = if (index == 2) received else emptyList())
+        }, true, 0, true, false)
+        val element = frame.formatted.elements.last()
+        assertEquals(2, element.listId)
+        val group = checkNotNull(PhoneSelector.bind(PlanSelector.Id("b1", 2), "b1", frame.formatted))
+        val target = checkNotNull(PhoneSelector.bind(PlanSelector.Id("b1", 3), "b1", frame.formatted)).copy(within = group)
+        assertEquals(labels[1], (target.within as PlanSelector.Literal).text)
+        val observed = PhoneSkillClippedSources.observe(target, element, frame)
+        assertEquals(2, observed.size)
+        fun background(call: Call) = call.copy(plan = call.plan.copy(screen = PhoneScreen.BACKGROUND))
+        fun tapped(facts: List<PhoneSkillClippedSources.Fact>, expect: Map<String, Any?> = done) =
+            background(tap(target, expect)).let { call -> call.copy(result = call.result.copy(
+                steps = call.result.steps.map { it.copy(clippedSources = facts) })) }
+        val typed = background(typed(value))
+        val cleaned = target.copy(text = null, within = (target.within as PlanSelector.Literal).copy(text = null))
+        for (calls in listOf(listOf(typed, tapped(observed)), listOf(tapped(observed), typed))) {
+            for (legacy in listOf(false, true)) {
+                val script = ready(calls, legacy)
+                val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+                assertEquals(PhoneScreen.BACKGROUND, plan.screen)
+                assertEquals(cleaned, (plan.steps.single { it.action is PlanAction.Tap }.action as PlanAction.Tap).on)
+                assertFalse(Json.write(script.toMap()).contains(labels[1]))
+                assertFalse(Json.write(script.toMap()).contains(labels[2]))
+            }
+            assertNotRetained(calls, value, labels[2])
+        }
+        for (legacy in listOf(false, true)) {
+            assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+                compile(listOf(typed, tapped(observed, equals(otherInput, labels[2]))), legacy))
+            for (raw in listOf(null, byteArrayOf(1, 2, 3), packet.copyOf(packet.size - 1))) {
+                val unknown = BackgroundDispatchObservation.clippedSources(raw)
+                assertTrue(unknown.isEmpty())
+                val script = ready(listOf(typed, tapped(unknown)), legacy)
+                val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+                assertEquals(target, (plan.steps.last().action as PlanAction.Tap).on)
+            }
+        }
+    }
+
+    @Test fun aSharedVisibleCharacterDoesNotBecomeAnInputEchoWithoutACompleteSuffixMatch() {
+        val value = "account-" + "x".repeat(350)
+        val (bound, element) = displayedEcho("P".repeat(58) + "a completely unrelated account result ".repeat(20))
+        val target = bound.copy(desc = element.description)
+        val observed = tap(target).let { call -> call.copy(result = call.result.copy(steps = call.result.steps.map {
+            it.copy(clippedSources = clippedSources(element))
+        })) }
+        for (legacy in listOf(false, true)) {
+            val script = ready(listOf(typed(value), observed), legacy)
+            val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+            assertEquals(target, (plan.steps.last().action as PlanAction.Tap).on)
+        }
+        transformedBeforeDisplayClipping(value, "P".repeat(58) + value, witnesses = true)
+    }
+
+    @Test fun missingOrMismatchedSourceWitnessesPreserveTheExistingUnknownLiteral() {
+        val value = "account-" + "x".repeat(350)
+        val (bound, element) = displayedEcho("Saved $value")
+        val target = bound.copy(desc = element.description)
+        assertNull(PhoneSkillClippedSources.capture(element.label, "different ".repeat(50),
+            ScreenFormat.LABEL_CAP, PhoneSkillClippedSources.Budget()))
+        assertNull(PhoneSkillClippedSources.decode(byteArrayOf(1, 2, 3)))
+        for (legacy in listOf(false, true)) {
+            val script = ready(listOf(typed(value), tap(target)), legacy)
+            val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+            assertEquals(target, (plan.steps.last().action as PlanAction.Tap).on)
+        }
+    }
+
+    @Test fun completeSourceWitnessesUseTheExistingWorkAndRetentionLimits() {
+        fun observed(value: String): Call {
+            val (bound, element) = displayedEcho(value)
+            return tap(bound.copy(desc = element.description)).let { call ->
+                call.copy(result = call.result.copy(steps = call.result.steps.map {
+                    it.copy(clippedSources = clippedSources(element))
+                }))
+            }
+        }
+        val expensive = observed("z".repeat(40_000))
+        assertTrue(expensive.result.steps.single().clippedSources.any { it.limited })
+        val tooMany = (0..2).map { observed("Source-$it-" + "z".repeat(350)) }
+        assertTrue(tooMany.flatMap { it.result.steps.single().clippedSources }.sumOf { it.retainedBytes } > PhoneTaskTrace.MAX_BYTES)
+        for (legacy in listOf(false, true)) {
+            for (calls in listOf(listOf(typed("ordinary"), expensive), listOf(typed("ordinary")) + tooMany)) {
+                assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.LIMIT), compile(calls, legacy))
+            }
+            ready(listOf(typed("ordinary")) + tooMany.map { call -> call.copy(result = call.result.copy(
+                steps = call.result.steps.map { it.copy(clippedSources = emptyList()) })) }, legacy)
+        }
+    }
+
+    @Test fun clippedDisplayConditionsStillRequireExactInputIdentity() {
+        val value = "hollowcypress ".repeat(26).trim()
+        val (target, element) = displayedEcho(value)
+        for (expect in listOf(equals(input, element.label), equals(input, checkNotNull(element.description)),
+                             mapOf("exists" to target.toJson()))) {
+            val calls = listOf(typed(value), tap(status, expect))
+            for (legacy in listOf(false, true)) {
+                assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+                    compile(calls, legacy))
+            }
+            assertNotRetained(calls, value, element.label)
+        }
+    }
+
+    @Test fun equalClippedDisplaysDoNotMergeDistinctInputsOrUnrelatedLabels() {
+        val prefix = "hollowcypress ".repeat(8)
+        val first = prefix + "first"
+        val second = prefix + "second"
+        assertEquals(displayedEcho(first).second.label, displayedEcho(second).second.label)
+        val unrelated = status.copy(text = "Continue…")
+        val calls = listOf(typed(first, expect = equals(input, first)),
+            typed(second, otherInput, expect = equals(otherInput, second)), tap(unrelated))
+        for (legacy in listOf(false, true)) {
+            val script = ready(calls, legacy)
+            assertEquals(2, script.parameters.size)
+            val names = script.parameters.map { it.name }
+            val plan = script.bind(mapOf(names[0] to "first-new", names[1] to "second-new"))
+            assertEquals("first-new", (plan.steps[0].action as PlanAction.Type).text)
+            assertEquals("second-new", (plan.steps[1].action as PlanAction.Type).text)
+            assertEquals(unrelated, (plan.steps[2].action as PlanAction.Tap).on)
+        }
+    }
+
+    @Test fun longUnrelatedConditionsRemainCompilableWithClippedInputs() {
+        val value = "orchard path ".repeat(30).trim()
+        val unrelated = "z".repeat(1500)
+        val calls = listOf(typed(value), tap(status, equals(otherInput, unrelated)))
+        for (legacy in listOf(false, true)) {
+            val script = ready(calls, legacy)
+            val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+            assertEquals(PlanCondition.TextEquals(otherInput, unrelated), plan.steps.last().expect)
+        }
+    }
+
+    @Test fun clippedAndEncodedEchoesAreFoundInsideLargerLiterals() {
+        val value = "orchard path ".repeat(30).trim()
+        for (cap in listOf(ScreenFormat.LABEL_CAP, ScreenFormat.FULL_CAP)) {
+            val clipped = ScreenFormat.clip(value, cap)
+            val encoded = URLEncoder.encode(clipped, Charsets.UTF_8.name())
+            for (echo in listOf(clipped, encoded, encoded.replace("+", "%20").lowercase())) {
+                val label = "Saved $echo yesterday"
+                for (legacy in listOf(false, true)) {
+                    if (label.length <= 300) {
+                        val script = ready(listOf(typed(value), tap(status.copy(text = label))), legacy)
+                        val plan = script.bind(script.parameters.associate { it.name to "replacement" })
+                        assertEquals(status, (plan.steps.last().action as PlanAction.Tap).on)
+                        assertFalse(Json.write(script.toMap()).contains(echo))
+                    }
+                    assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
+                        compile(listOf(typed(value), tap(status, equals(otherInput, label))), legacy))
+                }
+            }
         }
     }
 }

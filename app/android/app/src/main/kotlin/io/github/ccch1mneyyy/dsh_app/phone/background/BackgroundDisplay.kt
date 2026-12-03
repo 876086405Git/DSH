@@ -1089,11 +1089,14 @@ class BackgroundDisplay internal constructor(
 
     private fun runtimeMetadata(snapshot: ScreenSnapshot, response: Bundle, elements: List<Element>): RuntimeFrame {
         val flags = response.getIntArray(Proto.A_FLAGS)
+        val sourceTarget = response.get(Proto.DISPATCH_CLIPPED_SOURCE_TARGET) as? Int
+        val clippedSources = BackgroundDispatchObservation.clippedSources(response.get(Proto.DISPATCH_CLIPPED_SOURCES))
         val facts = elements.mapIndexed { index, element ->
             val f = flags?.getOrNull(index) ?: 0
             BackgroundRuntime.Fact(element, f and Proto.FLAG_CLICKABLE != 0,
                 f and Proto.FLAG_LONGCLICK != 0, f and Proto.FLAG_FOCUSED != 0,
-                dismissDescriptionSafe = f and Proto.FLAG_DISMISS_DESCRIPTION_SAFE != 0)
+                dismissDescriptionSafe = f and Proto.FLAG_DISMISS_DESCRIPTION_SAFE != 0,
+                clippedSources = if (element.id == sourceTarget) clippedSources else emptyList())
         }
         val count = response.getInt(Proto.COUNT, 0)
         val overflow = (response.get(Proto.ELEMENT_OVERFLOW) as? Int)?.takeIf { it >= 0 }

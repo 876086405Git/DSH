@@ -111,6 +111,8 @@ object Proto {
     const val CAPTURE_DISPATCH_OBSERVATION = "captureDispatchObservation"
     const val DISPATCH_OBSERVATION = "dispatchObservation"
     const val DISPATCH_OBSERVATION_VERSION = "dispatchObservationVersion"
+    const val DISPATCH_CLIPPED_SOURCE_TARGET = "dispatchClippedSourceTarget"
+    const val DISPATCH_CLIPPED_SOURCES = "dispatchClippedSources"
     const val DISPATCH_HAS_SECRETS = "dispatchHasSecrets"
     const val DISPATCH_READ_PACKAGES = "dispatchReadPackages"
     const val AFTER_VISUAL = "afterVisual"

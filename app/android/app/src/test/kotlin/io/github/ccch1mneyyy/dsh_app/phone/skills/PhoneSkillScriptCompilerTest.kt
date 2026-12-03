@@ -193,12 +193,12 @@ class PhoneSkillScriptCompilerTest {
         assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.MISSING_OBSERVATION), compile(stable))
     }
 
-    @Test fun observedExpectThenNextResolvedThenActualPackageSupplyEvidence() {
+    @Test fun observedConditionsNeverBorrowTheNextStepsLaterResolution() {
         val target = PlanSelector.Literal(text = "Search", role = "button")
         val open = one(mapOf("do" to "open", "app" to "Requested app"), foregroundPackage = "actual.foreground")
         val tap = one(mapOf("do" to "tap", "on" to mapOf("screen" to "s1", "id" to 2)), target, done)
         val nextResolved = ready(together(open, tap))
-        assertEquals(mapOf("exists" to mapOf("text" to "Search", "role" to "button")), nextResolved.steps.first()["expect"])
+        assertEquals(mapOf("app" to "actual.foreground"), nextResolved.steps.first()["expect"])
         assertEquals(mapOf("app" to "actual.foreground"), ready(open).steps.single()["expect"])
         val observed = open.copy(observations = mapOf(1 to PhoneSkillScriptCompiler.Observation("actual.foreground", done)))
         assertEquals(mapOf("exists" to mapOf("text" to "Done")), ready(together(observed, tap)).steps.first()["expect"])

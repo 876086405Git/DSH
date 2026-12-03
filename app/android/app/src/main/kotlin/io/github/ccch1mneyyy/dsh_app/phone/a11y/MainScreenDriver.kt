@@ -1586,9 +1586,11 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val wait = runtimeWaits.current()?.request
         val baseline = wait?.onBeforeDispatch
         val passive = if (observeDispatch) wait?.onDispatchObservation else null
-        if (baseline != null || passive != null) {
+        val captured = wait?.onExistingDispatchCapture
+        if (baseline != null || passive != null || captured != null) {
             val frame = runtimeCapture(cap, observed)
             baseline?.invoke(frame)
+            captured?.invoke(frame)
             passive?.invoke(frame)
         }
         return observed

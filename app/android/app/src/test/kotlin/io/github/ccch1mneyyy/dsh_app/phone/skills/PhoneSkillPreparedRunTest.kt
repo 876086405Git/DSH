@@ -66,6 +66,72 @@ class PhoneSkillPreparedRunTest {
             PhoneSkillScriptCompiler.compilePrepared(trace(), records.map { it.record }))
     }
 
+    @Test fun taskWideInputProjectionCanUseAnAlreadyVerifiedChangedFallbackInEitherCallOrder() {
+        val echo = PlanCondition.Exists(PlanSelector.Literal(text = "Results for $privateValue", role = "text"))
+        val required = PlanCondition.App(app)
+        fun search(fallback: Boolean, explicit: PlanCondition = required): PhoneSkillScriptCompiler.PreparedRun {
+            val target = PlanSelector.Literal(viewId = "example:id/search", role = "button")
+            val plan = PhonePlan(listOf(PlanStep(PlanAction.Tap(target), explicit)))
+            val actual = PlanStepResult(1, "tap", target, packageAfter = app, satisfiedExpect = explicit,
+                observedPostconditions = listOf(echo) + if (fallback) listOf(PlanCondition.Changed) else emptyList())
+            return PhoneSkillScriptCompiler.prepareRun(plan, PhonePlanResult(PlanOutcome.DONE, steps = listOf(actual)))
+        }
+        for (inputFirst in listOf(true, false)) {
+            val values = if (inputFirst) arrayOf(typed(), search(true)) else arrayOf(search(true), typed())
+            val records = append(*values)
+            val script = ready(records)
+            val expected = script.bind(mapOf(script.parameters.single().name to "replacement"))
+                .steps[if (inputFirst) 1 else 0].expect
+            assertEquals(PlanCondition.AllOf(listOf(required, PlanCondition.Changed)), expected)
+            assertFalse(retained(records).contains(privateValue))
+            assertFalse(retained(records).contains("Results for"))
+            assertTrue(records.all { value -> value.record.result.steps.all { it.observedPostconditions.isEmpty() } })
+
+            val unsafe = if (inputFirst) arrayOf(typed(), search(false)) else arrayOf(search(false), typed())
+            rejected(append(*unsafe), PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL)
+            val explicitPrivate = if (inputFirst) arrayOf(typed(), search(true, echo)) else arrayOf(search(true, echo), typed())
+            rejected(append(*explicitPrivate), PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL)
+        }
+    }
+
+    @Test fun changedFallbacksKeepRequiredParameterIdentityAndDoNotDisplacePrimaryRetention() {
+        val echo = PlanCondition.Exists(PlanSelector.Literal(text = "Results for $privateValue", role = "text"))
+        val explicit = PlanCondition.TextEquals(input, "first-input")
+        val plan = PhonePlan(listOf(PlanStep(PlanAction.Type("first-input", input), explicit)))
+        val before = PhoneSkillScriptCompiler.prepareRun(plan, PhonePlanResult(PlanOutcome.DONE, steps = listOf(
+            PlanStepResult(1, "type", input, "first", packageAfter = app, satisfiedExpect = explicit,
+                observedPostconditions = listOf(echo, PlanCondition.Changed)))))
+        val records = append(before, typed())
+        val script = ready(records)
+        val bound = script.bind(script.parameters.associate { it.name to "new-${it.name}" })
+        val first = bound.steps.first()
+        assertEquals(PlanCondition.AllOf(listOf(PlanCondition.TextEquals(input,
+            (first.action as PlanAction.Type).text), PlanCondition.Changed)), first.expect)
+        assertFalse(retained(records).contains(privateValue))
+
+        val large = PlanCondition.AllOf(List(10) { PlanCondition.Exists(PlanSelector.Literal(text = "$it-" + "public".repeat(46))) })
+        val many = PhonePlan(List(6) { PlanStep(PlanAction.Read, large) })
+        val learned = PhoneSkillScriptCompiler.prepareRun(many, PhonePlanResult(PlanOutcome.DONE,
+            steps = many.steps.mapIndexed { index, _ -> PlanStepResult(index + 1, "read", packageAfter = app,
+                satisfiedExpect = large, observedPostconditions = listOf(done, PlanCondition.Changed)) }))
+        assertNull(learned.record.rejection)
+        assertEquals(many.steps.size, learned.record.script!!.steps.size)
+        assertTrue(learned.record.result.steps.all { it.observedPostconditions.isEmpty() })
+    }
+
+    @Test fun aChangedFallbackDoesNotScanTheSameLongRequiredPredicateTwice() {
+        val value = "x".repeat(1000)
+        val expected = PlanCondition.TextEquals(PlanSelector.Literal(viewId = "example:id/result"), "y".repeat(2000))
+        val plan = PhonePlan(listOf(PlanStep(PlanAction.Type(value, input), expected)))
+        val prepared = PhoneSkillScriptCompiler.prepareRun(plan, PhonePlanResult(PlanOutcome.DONE,
+            steps = listOf(PlanStepResult(1, "type", input, packageAfter = app, satisfiedExpect = expected,
+                observedPostconditions = listOf(done, PlanCondition.Changed)))))
+        assertNull(prepared.record.rejection)
+        val script = ready(append(prepared))
+        assertEquals(PlanCondition.AllOf(listOf(expected, done)),
+            script.bind(mapOf(script.parameters.single().name to "replacement")).steps.single().expect)
+    }
+
     @Test fun transientInputAndPageBodiesNeverEnterTheDrainRecord() {
         val target = input.copy(text = privateValue, desc = privateValue,
             within = PlanSelector.Literal(text = privateValue, role = "list"))

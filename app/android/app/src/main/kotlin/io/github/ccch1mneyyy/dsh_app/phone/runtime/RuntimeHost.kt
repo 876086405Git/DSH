@@ -15,6 +15,8 @@ data class RuntimeFrame(
     val hasSecretFields: Boolean = false,
     /** Nodes actually visited for this capture, before formatting limits; null if unavailable. */
     val treeNodeVisits: Long? = null,
+    /** Metadata fields actually present in observationKeys; learning cannot compare unlike layouts. */
+    internal val observationMetadataKeys: Set<String> = emptySet(),
 )
 
 sealed interface ConditionCheck {
@@ -43,6 +45,8 @@ data class RuntimeWait(
     val localDismissAction: Boolean = false,
     /** Same-device elapsedRealtime deadline, never restarted after confirmation or transport. */
     val deadlineElapsedMs: Long? = null,
+    /** Reuse an existing native target capture; never request a read, focus action or wait. */
+    internal val onExistingDispatchCapture: ((RuntimeFrame?) -> Unit)? = null,
 ) {
     internal fun shouldStopForSensitive(hidden: Boolean, hasSecretFields: () -> Boolean): Boolean =
         stopOnSensitive && (hidden || hasSecretFields())

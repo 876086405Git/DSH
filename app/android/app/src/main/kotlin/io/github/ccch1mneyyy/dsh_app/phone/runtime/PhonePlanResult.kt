@@ -52,8 +52,15 @@ data class PlanStepResult(
     internal val satisfiedUntil: PlanCondition? = null,
     /** Direct Exists, or Gone on a tap, on the acknowledged dispatch's capture; null means unknown. */
     internal val expectMetAtDispatch: Boolean? = null,
+    /** Per selector level, bit m records an observed ambiguous text/desc/view-id projection m. */
+    internal val projectionConflicts: List<Int> = emptyList(),
+    internal val clippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
     /** Auxiliary actions do not add user-plan steps or change their indices. */
     internal val localActions: List<LocalActionResult> = emptyList(),
+    /** Alternatives verified in this step's final frame; discarded after script projection. */
+    internal val observedPostconditions: List<PlanCondition> = emptyList(),
+    /** Call-local masked sources from those after candidates; never retained in prepared records. */
+    internal val postconditionClippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Source> = emptyList(),
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

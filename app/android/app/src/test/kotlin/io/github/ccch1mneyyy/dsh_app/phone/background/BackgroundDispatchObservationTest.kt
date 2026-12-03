@@ -81,6 +81,32 @@ class BackgroundDispatchObservationTest {
         assertFalse(valid(value + (Proto.A_BOUNDS to intArrayOf(1, 2, 20))))
     }
 
+    @Test fun optionalSourcePacketsDoNotInvalidateExistingDispatchFacts() {
+        for (raw in listOf(null, 1, "old peer", byteArrayOf(1, 2, 3))) {
+            val value = payload() + (Proto.DISPATCH_CLIPPED_SOURCES to raw)
+            assertTrue(valid(value))
+            assertTrue(BackgroundDispatchObservation.clippedSources(raw).isEmpty())
+            assertNotNull(decode(value))
+        }
+    }
+
+    @Test fun sourceFactsFollowTheActualListChainAndKeepFormatterMismatchesUnknown() {
+        val value = "Saved " + "x".repeat(350)
+        val label = BackgroundTree.label(value, "", false, false, false)
+        val rows = listOf(
+            BackgroundDispatchObservation.LabelSource(label, value, 0, true),
+            BackgroundDispatchObservation.LabelSource(label, value, 1, true),
+            BackgroundDispatchObservation.LabelSource(label, value, 0, false))
+        assertEquals(1, BackgroundDispatchObservation.clippedSources(rows, 3).size)
+        assertEquals(2, BackgroundDispatchObservation.clippedSources(rows, 2).size)
+        assertTrue(BackgroundDispatchObservation.clippedSources(rows, 0).isEmpty())
+        assertTrue(BackgroundDispatchObservation.clippedSources(rows, 4).isEmpty())
+        val card = "p".repeat(55) + " 4111111111111111" + "tail".repeat(30)
+        val displayed = BackgroundTree.label(card, "", false, false, false)
+        assertTrue(BackgroundDispatchObservation.clippedSources(listOf(
+            BackgroundDispatchObservation.LabelSource(displayed, card, 0, false)), 1).isEmpty())
+    }
+
     @Test fun partialPositiveMatchesDoNotBecomeCompleteNegativeEvidence() {
         for (value in listOf(payload() + (Proto.TREE_COMPLETE to false),
             payload() + (Proto.ELEMENT_OVERFLOW to 1))) {

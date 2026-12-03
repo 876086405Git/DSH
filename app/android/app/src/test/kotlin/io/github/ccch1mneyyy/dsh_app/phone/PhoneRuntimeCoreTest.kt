@@ -4,6 +4,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
 import io.github.ccch1mneyyy.dsh_app.phone.benchmark.ModelStep
 import io.github.ccch1mneyyy.dsh_app.phone.benchmark.ScriptedPhoneModel
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
+import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillScriptCompiler
 import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -15,8 +16,8 @@ import org.junit.Test
 /** Actual Core, policy and observation ownership; only device services use fixtures. */
 class PhoneRuntimeCoreTest {
     private val bounds = Box(0, 0, 400, 800)
-    private fun button(text: String, y: Int = 10) = UiNode(ref = y, className = "android.widget.Button",
-        text = text, clickable = true, bounds = Box(0, y, 300, y + 40))
+    private fun button(text: String, y: Int = 10, viewId: String? = null) = UiNode(ref = y, className = "android.widget.Button",
+        text = text, clickable = true, viewId = viewId, bounds = Box(0, y, 300, y + 40))
     private fun input(text: String = "old", secret: Boolean = false, focused: Boolean = true) = UiNode(
         ref = 90, className = "android.widget.EditText", text = text, hint = if (secret) "密码" else "搜索",
         editable = true, focused = focused, password = secret, viewId = "sample.app:id/query", bounds = Box(0, 100, 300, 140))
@@ -151,6 +152,7 @@ class PhoneRuntimeCoreTest {
                 val previous = latest
                 // Model the native action's existing capture independently of the diagnostic consumer.
                 val observed = dispatchCapture?.invoke()
+                waiting.current()?.request?.onExistingDispatchCapture?.invoke(observed)
                 if (reportDispatchObservation) waiting.current()?.request?.onDispatchObservation?.invoke(observed)
                 waiting.current()?.request?.onBeforeDispatch?.let { it(runtimeBaseline()) }
                 actions += action
@@ -1232,6 +1234,136 @@ class PhoneRuntimeCoreTest {
             f.run(mapOf("do" to "type", "text" to "private input"))
             assertEquals(PlanOutcome.DENIED, f.lastOutput!!.nativePlanResult!!.outcome)
             assertNull(f.lastOutput!!.nativePlanResult!!.steps.single().inputLabel)
+        }
+    }
+
+    @Test fun learnedPostconditionsAreClearedWhenTheirOriginalCaptureSourceIsRevoked() {
+        for (revoke in listOf(false, true)) Fixture().use { f ->
+            // The fixture's native target capture exists independently of its consumers.
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.afterAction = {
+                f.main.packageName = "next.app"
+                f.main.nodes = listOf(button("Observed result"))
+                if (revoke) f.policies = f.policies.copy(denyPackages = listOf("sample.app"))
+            }
+            f.run(tap("继续"))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals("next.app", result.steps.single().packageAfter)
+            val observed = result.steps.single().observedPostconditions
+            if (revoke) assertTrue(observed.isEmpty()) else {
+                assertTrue(observed.any { it is PlanCondition.Exists &&
+                    (it.selector as? PlanSelector.Literal)?.text == "Observed result" })
+                assertTrue(PlanCondition.Changed in observed)
+            }
+            assertEquals(1, f.actions.size)
+            assertEquals(3, f.main.reads)
+            assertFalse(Json.write(result.toJson()).contains("observedPostconditions"))
+        }
+    }
+
+    @Test fun retiringAnOwnerClearsAlreadyCompletedStepsObservedPostconditions() {
+        for (stop in listOf(false, true)) Fixture().use { f ->
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.afterAction = {
+                f.main.nodes = listOf(button(if (f.actions.size == 1) "Next" else "Observed result"))
+                if (stop && f.actions.size == 2) f.tasks.stop("owner retired")
+            }
+            f.run(tap("继续"), tap("Next"))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(if (stop) PlanOutcome.STOPPED else PlanOutcome.DONE, result.outcome)
+            assertTrue(result.steps.first().completed)
+            if (stop) assertTrue(result.steps.all { it.observedPostconditions.isEmpty() })
+            else assertTrue(result.steps.all { it.observedPostconditions.isNotEmpty() })
+            assertEquals(2, f.actions.size)
+        }
+    }
+
+    @Test fun afterSourceDigestsAreClearedWithTheirOriginalCapturePermission() {
+        for (revoke in listOf(false, true)) Fixture().use { f ->
+            val displayed = "Saved: " + "x".repeat(400)
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.afterAction = {
+                f.main.packageName = "next.app"
+                f.main.nodes = listOf(button(displayed))
+                if (revoke) f.policies = f.policies.copy(denyPackages = listOf("sample.app"))
+            }
+            f.run(tap("继续"))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            val step = result.steps.single()
+            assertEquals(revoke, step.observedPostconditions.isEmpty())
+            assertEquals(revoke, step.postconditionClippedSources.isEmpty())
+            assertTrue(step.clippedSources.isEmpty())
+            assertFalse(Json.write(result.toJson()).contains("postconditionClippedSources"))
+            assertEquals(1, f.actions.size)
+            assertEquals(3, f.main.reads)
+        }
+    }
+
+    @Test fun ownerRetirementClearsAfterSourceDigestsFromCompletedSteps() {
+        for (stop in listOf(false, true)) Fixture().use { f ->
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.afterAction = {
+                f.main.nodes = listOf(button(if (f.actions.size == 1) "Next" else "Done"),
+                    button("Saved: " + "x".repeat(400), 80))
+                if (stop && f.actions.size == 2) f.tasks.stop("owner retired")
+            }
+            f.run(tap("继续"), tap("Next"))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(if (stop) PlanOutcome.STOPPED else PlanOutcome.DONE, result.outcome)
+            assertTrue(result.steps.first().completed)
+            if (stop) assertTrue(result.steps.all { it.postconditionClippedSources.isEmpty() })
+            else assertTrue(result.steps.first().postconditionClippedSources.isNotEmpty())
+            assertEquals(2, f.actions.size)
+        }
+    }
+
+    @Test fun aDismissalCannotReplaceTheOriginalActionsLearningBaseline() {
+        Fixture().use { f ->
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            val visibleResult = button("Observed result", 80)
+            f.afterAction = {
+                f.main.nodes = if (f.actions.size == 1)
+                    listOf(button("Skip", viewId = "sample.app:id/skip"), visibleResult)
+                else listOf(visibleResult)
+            }
+            val step = tap("继续")
+            f.run(step)
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(2, f.actions.size)
+            assertEquals("Skip", result.steps.single().localActions.single().label)
+            assertEquals(true, result.steps.single().localActions.single().closed)
+            // Absent before the original tap, already visible before the auxiliary Skip.
+            val expected = PlanCondition.Exists(PlanSelector.Literal(text = "Observed result", role = "button"))
+            assertEquals(expected, result.steps.single().observedPostconditions.first())
+            val prepared = PhoneSkillScriptCompiler.prepareRun(
+                PhonePlanParser.parse(mapOf("steps" to listOf(step))), result)
+            assertNull(prepared.record.rejection)
+            assertEquals(expected, checkNotNull(prepared.record.script).bind(emptyMap()).steps.single().expect)
+        }
+    }
+
+    @Test fun unsuccessfulAndSkippedStepsNeverPublishObservedPostconditions() {
+        Fixture().use { f ->
+            f.main.dispatchCapture = { f.main.runtimeBaseline() }
+            f.main.actionOk = false
+            f.afterAction = { f.main.nodes = listOf(button("Observed result")) }
+            f.run(tap("继续"))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertTrue(f.lastOutput!!.isError)
+            assertNotEquals(PlanOutcome.DONE, result.outcome)
+            assertTrue(result.steps.single().completed) // An unsuccessful receipt was fully returned.
+            assertTrue(result.steps.single().observedPostconditions.isEmpty())
+            assertEquals(1, f.actions.size)
+        }
+        Fixture().use { f ->
+            f.run(tap("Missing", "optional" to true), mapOf("do" to "read"))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertTrue(result.steps.first().skipped)
+            assertTrue(result.steps.first().observedPostconditions.isEmpty())
+            assertTrue(f.actions.isEmpty())
         }
     }
 

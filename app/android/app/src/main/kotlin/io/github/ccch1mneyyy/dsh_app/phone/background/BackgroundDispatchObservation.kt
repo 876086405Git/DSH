@@ -1,11 +1,44 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenFormat
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
+import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources
 
 /** Optional facts from an ordinary action's existing tree, never an admission gate or a new read. */
 internal object BackgroundDispatchObservation {
+    data class LabelSource(val label: String, val source: String?, val indent: Int, val scrollable: Boolean)
+
+    /** Only the actual target and its list ancestors contribute; no second tree read is needed. */
+    fun clippedSources(elements: List<LabelSource>, targetId: Int): List<PhoneSkillClippedSources.Fact> {
+        val target = elements.getOrNull(targetId - 1) ?: return emptyList()
+        val ancestors = mutableListOf<Int>()
+        for (index in 0 until targetId - 1) {
+            val element = elements[index]
+            while (ancestors.lastOrNull()?.let { elements[it].indent >= element.indent } == true)
+                ancestors.removeAt(ancestors.lastIndex)
+            if (element.scrollable) ancestors += index
+        }
+        while (ancestors.lastOrNull()?.let { elements[it].indent >= target.indent } == true)
+            ancestors.removeAt(ancestors.lastIndex)
+        val budget = PhoneSkillClippedSources.Budget()
+        return buildList {
+            for (index in ancestors + (targetId - 1)) {
+                val element = elements[index]
+                val source = element.source ?: continue
+                val masked = BackgroundTree.redact(source.replace('\n', ' ').replace('\r', ' ').trim())
+                val fact = PhoneSkillClippedSources.capture(element.label, masked, ScreenFormat.LABEL_CAP, budget)
+                    ?: continue
+                if (fact.limited) { clear(); add(fact); break }
+                add(fact)
+            }
+        }
+    }
+
+    fun clippedSources(raw: Any?): List<PhoneSkillClippedSources.Fact> =
+        (raw as? ByteArray)?.let(PhoneSkillClippedSources::decode).orEmpty()
+
     fun requested(op: String?, enabled: Any?, hasElement: Boolean, submit: Boolean): Boolean =
         enabled == true && when (op) {
             Proto.OP_TAP -> true
