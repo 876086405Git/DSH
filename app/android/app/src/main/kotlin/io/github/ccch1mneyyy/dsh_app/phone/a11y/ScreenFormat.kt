@@ -299,10 +299,12 @@ object ScreenFormat {
             SensitiveWords.confirmHit(label, node.viewId) else null
 
         fun fingerprint(): String {
+            // Variable fields are length-prefixed; a missing id is distinct from the literal "null".
+            fun field(value: String?) = value?.let { "${it.length}:$it" } ?: "-1:"
             val identity = when (kind) {
-                ElementKind.LIST -> "${node.className}|${node.viewId}|$label"
-                ElementKind.INPUT -> "$label|${node.viewId}|${node.password}"
-                ElementKind.ITEM -> "$label|${node.viewId}"
+                ElementKind.LIST -> "${field(node.className)}|${field(node.viewId)}|${field(label)}"
+                ElementKind.INPUT -> "${field(label)}|${field(node.viewId)}|${node.password}"
+                ElementKind.ITEM -> "${field(label)}|${field(node.viewId)}"
             }
             return "w${window.id}|${node.bounds}|$role|$identity" + (checkedState?.let { "|c=$it" } ?: "")
         }
