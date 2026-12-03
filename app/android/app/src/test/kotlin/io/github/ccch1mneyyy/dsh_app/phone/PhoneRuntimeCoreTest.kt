@@ -54,6 +54,8 @@ class PhoneRuntimeCoreTest {
             var packageName = "sample.app"
             var available = true
             var reads = 0
+            var baselineCalls = 0
+            var afterBaseline: () -> Unit = {}
             var counter = 0
             var reportReadCounters = true
             var secureRead = false
@@ -106,7 +108,12 @@ class PhoneRuntimeCoreTest {
                 latest = capture("${screen.prefix}${++counter}")
                 return latest!!.snapshot
             }
-            override fun runtimeBaseline() = if (available) capture("${screen.prefix}0") else null
+            override fun runtimeBaseline(): RuntimeFrame? {
+                val frame = if (available) capture("${screen.prefix}0") else null
+                baselineCalls++
+                afterBaseline()
+                return frame
+            }
             override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot {
                 beforeObserve()
                 return if (available) publish() else ScreenSnapshot("${screen.prefix}0", "screen unavailable", null, null)
@@ -1465,6 +1472,89 @@ class PhoneRuntimeCoreTest {
             assertEquals(1, f.launchCount)
             assertEquals(1, f.prompts.size)
             assertEquals(3, f.main.reads)
+        }
+    }
+
+    @Test fun lockingDuringMainOpenBaselinePreventsTheSystemStart() {
+        Fixture().use { f ->
+            f.unknownLaunch = true
+            val policies = f.policies
+            var approvedOwner: PhoneTasks.Owner? = null
+            f.answer = {
+                approvedOwner = checkNotNull(f.tasks.activeOwner())
+                assertFalse(f.locked)
+                Decision.ALLOW_ONCE
+            }
+            f.main.afterBaseline = {
+                assertEquals(1, f.prompts.size)
+                assertEquals(2, f.main.reads)
+                assertEquals(0, f.launchCount)
+                assertTrue(f.tasks.isCurrent(checkNotNull(approvedOwner)))
+                assertFalse(f.tasks.isPaused)
+                assertFalse(f.tasks.isStopped())
+                assertFalse(Thread.currentThread().isInterrupted)
+                assertFalse(f.locked)
+                assertSame(policies, f.policies)
+                f.locked = true
+                f.main.available = false
+            }
+
+            f.run(mapOf("do" to "open", "app" to "sample.app", "expect" to mapOf("changed" to true)),
+                mapOf("do" to "key", "key" to "back"))
+            val output = checkNotNull(f.lastOutput)
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals(PlanOutcome.STOPPED, result.outcome)
+            assertTrue(output.isError)
+            assertEquals(1, result.stoppedAt)
+            assertEquals(1, f.main.baselineCalls)
+            assertEquals(2, f.main.reads)
+            assertEquals(0, f.background.reads)
+            assertEquals(1004L, f.time.get())
+            assertEquals(1, f.prompts.size)
+            assertTrue(f.tasks.isCurrent(checkNotNull(approvedOwner)))
+            assertFalse(f.tasks.isPaused)
+            assertFalse(f.tasks.isStopped())
+            assertSame(policies, f.policies)
+            assertTrue(f.actions.isEmpty())
+            assertEquals("STOPPED after the private baseline must also prevent the system start", 0, f.launchCount)
+            val step = result.steps.single()
+            assertEquals("open", step.action)
+            assertEquals(0L, step.waitMs)
+            assertNull(step.satisfiedExpect)
+            assertTrue(step.observedPostconditions.isEmpty())
+        }
+    }
+
+    @Test fun anUnlockedOpenStillUsesItsBaselineOnTheSelectedScreen() {
+        for (screen in PhoneScreen.entries) Fixture().use { f ->
+            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+            f.unknownLaunch = screen == PhoneScreen.MAIN
+            if (screen == PhoneScreen.BACKGROUND) f.main.packageName = "other.app"
+            driver.afterBaseline = {
+                assertFalse(f.locked)
+                assertEquals(1, f.prompts.size)
+                assertEquals(2, driver.reads)
+                assertEquals(0, f.launchCount)
+                driver.nodes = listOf(button("opened screen"))
+            }
+
+            val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(),
+                "steps" to listOf(mapOf("do" to "open", "app" to "sample.app",
+                    "expect" to mapOf("changed" to true)))))
+            val result = checkNotNull(output.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertFalse(output.isError)
+            assertEquals(1, f.launchCount)
+            assertEquals(1, driver.baselineCalls)
+            assertEquals(3, driver.reads)
+            assertEquals(0, if (screen == PhoneScreen.MAIN) f.background.reads else f.main.reads)
+            assertEquals(1, f.prompts.size)
+            assertEquals(1013L, f.time.get())
+            assertTrue(f.actions.isEmpty())
+            val step = result.steps.single()
+            assertEquals(7L, step.waitMs)
+            assertNotNull(step.satisfiedExpect)
+            assertEquals("sample.app", step.packageAfter)
         }
     }
 

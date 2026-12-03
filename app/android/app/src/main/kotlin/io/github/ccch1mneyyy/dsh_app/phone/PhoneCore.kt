@@ -1174,7 +1174,8 @@ class PhoneCore(
                                 request.onBeforeDispatch?.let { accept -> {
                                     val fresh = driver?.runtimeBaseline()
                                     accept(fresh)
-                                    if (request.stopOnSensitive && sensitive(fresh)) {
+                                    if (env.isLocked()) locked("open")
+                                    else if (request.stopOnSensitive && sensitive(fresh)) {
                                         val shown = screen(Args(mapOf("background" to false, "image" to false)), owner).screen
                                         Out("当前页面含密码、验证码或受保护内容，请交回用户完成后再继续计划。", // l10n:keep
                                             error = true, screen = shown, decision = "refused:secret-field")
