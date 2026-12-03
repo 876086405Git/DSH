@@ -7,13 +7,13 @@ import io.github.ccch1mneyyy.dsh_app.phone.SensitiveWords
 //
 //   屏幕 s7·高德地图·竖屏·键盘收起·共 12 项（歧义原文加引号）
 //   顶部
-//     [1] 按钮 返回
-//     [2] 输入框 "" = "瑞幸咖啡" · 已聚焦
+//    [1] 按钮 返回
+//    [2] 输入框 "" = "瑞幸咖啡" · 已聚焦
 //   列表 [4] "" · 可下滑
-//     [5] 瑞幸咖啡(科技园店) · 4.6分 · 320m · 营业中
-//         [6] 按钮 路线   [7] 按钮 电话
+//    [5] 瑞幸咖啡(科技园店) · 4.6分 · 320m · 营业中
+//      [6] 按钮 路线   [7] 按钮 电话
 //   底部
-//     [11] 标签 综合排序 · 已选   [12] 标签 距离优先
+//    [11] 标签 综合排序 · 已选   [12] 标签 距离优先
 //
 // Rules: one element per "interactive or has text" node, layout nodes folded, a
 // clickable row takes the text of its non-interactive descendants (TalkBack's
@@ -536,6 +536,7 @@ object ScreenFormat {
 
     // ---- lines --------------------------------------------------------------------------------
 
+    // Keep existing layout budgets, but render each two-space indentation unit as one space.
     private sealed class Line(val indent: Int, val reserved: Boolean) {
         abstract fun items(): List<Item>
         open fun elementCount() = items().size
@@ -554,21 +555,21 @@ object ScreenFormat {
             override fun estimate(detail: Boolean) = 30
             override fun render(ids: Map<Item, Int>, detail: Boolean, isNew: (Item) -> Boolean) =
                 // l10n:keep model screen format
-                " ".repeat(indent) + "…另有 $count 项，用 collect 或 scroll"
+                " ".repeat(indent / 2) + "…另有 $count 项，用 collect 或 scroll"
         }
 
         class Row(indent: Int, reserved: Boolean, val row: List<Item>) : Line(indent, reserved) {
             override fun items() = row
             override fun estimate(detail: Boolean) = indent + row.sumOf { body(it, 99, detail, false).length + 3 }
             override fun render(ids: Map<Item, Int>, detail: Boolean, isNew: (Item) -> Boolean) =
-                " ".repeat(indent) + row.joinToString("   ") { body(it, ids[it]!!, detail, isNew(it)) }
+                " ".repeat(indent / 2) + row.joinToString("   ") { body(it, ids[it]!!, detail, isNew(it)) }
         }
 
         class ListHead(indent: Int, reserved: Boolean, val list: Item) : Line(indent, reserved) {
             override fun items() = listOf(list)
             override fun estimate(detail: Boolean) = indent + body(list, 99, detail, false).length + 1
             override fun render(ids: Map<Item, Int>, detail: Boolean, isNew: (Item) -> Boolean) =
-                " ".repeat(indent) + body(list, ids[list]!!, detail, false)
+                " ".repeat(indent / 2) + body(list, ids[list]!!, detail, false)
         }
     }
 
