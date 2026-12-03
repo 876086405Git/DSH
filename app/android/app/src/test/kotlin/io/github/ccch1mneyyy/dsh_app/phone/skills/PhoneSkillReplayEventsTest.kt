@@ -155,7 +155,7 @@ class PhoneSkillReplayEventsTest {
                     assertEquals(states[index], beforeFinish.status.state)
                     assertEquals((index + 1).toLong(), beforeFinish.status.uses)
                     val replayCost = deviceCost()
-                    assertTrue(finish(completed).isEmpty())
+                    assertEquals(mapOf("draftSkipped" to "replayOnly"), finish(completed))
                     assertEquals(replayCost, deviceCost())
                     val reopened = store().get(document.name)
                     assertEquals(beforeFinish.status, reopened.status)

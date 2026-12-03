@@ -75,8 +75,8 @@ internal class PhoneSkillService(
                 emptyMap()
             }
             "finish" -> {
-                if (args["observationComplete"] != true) return emptyMap()
-                val completed = drained ?: return emptyMap()
+                if (args["observationComplete"] != true) return skippedDraft("observationIncomplete")
+                val completed = drained ?: return skippedDraft("noRun")
                 // These actions belong to exact prepared scripts, including uncertain accounting.
                 // Keep their followed identity; clearing it would incorrectly create another draft.
                 // Uncovered app opens alone do not count as natural use or start a new draft,
@@ -84,28 +84,36 @@ internal class PhoneSkillService(
                 // without a replay keep the normal draft path below.
                 if (completed.replayOnly) {
                     repairTerminal(completed, store, args["draft"] == true)
-                    return emptyMap()
+                    return skippedDraft("replayOnly")
                 }
                 val followed = completed.followed
                 if (followed != null) {
                     if (!completed.hasNaturalUse) {
                         repairTerminal(completed, store, args["draft"] == true)
-                        return emptyMap()
+                        return skippedDraft("followed")
                     }
                     val result = store.record(followed.name, completed.outcome, followed, completed.followedFingerprint)
                     publishOutcome(completed.from, result)
                     repairTerminal(completed, store, args["draft"] == true)
-                    return emptyMap()
+                    return skippedDraft("followed")
                 }
-                if (repairTerminal(completed, store, args["draft"] == true)) return emptyMap()
-                if (completed.ambiguous || completed.outcome != "ok" || args["draft"] != true || !learn() ||
-                    !completed.trace.canLearn) return emptyMap()
+                if (repairTerminal(completed, store, args["draft"] == true)) return skippedDraft("repair")
+                val skipped = when {
+                    completed.ambiguous -> "ambiguous"
+                    completed.trace.gap != null -> "gap:${completed.trace.gap.name}"
+                    completed.outcome != "ok" -> "outcome"
+                    args["draft"] != true -> "draftFlag"
+                    !learn() -> "learnOff"
+                    !completed.trace.canLearn -> "canLearn"
+                    else -> null
+                }
+                if (skipped != null) return skippedDraft(skipped)
                 val listing = store.list()
                 val targets = (listing.drafts.map { PhoneSkillDrafter.Target(it.document, it.targetSnapshot()) } +
                     listing.skills.filter { it.status.state != "suspended" }.map {
                         PhoneSkillDrafter.Target(it.document, it.targetSnapshot())
                     }).distinctBy { it.document.name }
-                val request = PhoneSkillDrafter.prepare(template(), english(), completed.trace, targets) ?: return emptyMap()
+                val request = PhoneSkillDrafter.prepare(template(), english(), completed.trace, targets) ?: return skippedDraft("prepare")
                 val script = if (completed.planCoverageComplete) {
                     val packages = (completed.trace.steps.mapNotNull { it.packageName } +
                         completed.plans.flatMap { it.result.steps.mapNotNull { step -> step.packageAfter } }).toSet()
@@ -119,9 +127,9 @@ internal class PhoneSkillService(
             }
             "offer" -> {
                 val offer = runs.take(args.string("ticket"), epoch) ?: changedSkill()
-                val response = args["response"] ?: return emptyMap()
-                if (!learn()) return emptyMap()
-                val proposal = offer.request.parse(response as? String ?: invalidSkill("response")) ?: return emptyMap()
+                val response = args["response"] ?: return skippedDraft("released")
+                if (!learn()) return skippedDraft("learnOff")
+                val proposal = offer.request.parse(response as? String ?: invalidSkill("response")) ?: return skippedDraft("modelSkip")
                 val draft = store.putDraft(proposal.document, offer.from, proposal.target, script = offer.script)
                 event(mapOf("type" to "skillDraft", "draft" to draft.toMap()))
                 emptyMap()
@@ -178,6 +186,8 @@ internal class PhoneSkillService(
     } catch (_: IOException) { "io"
     } catch (_: IllegalArgumentException) { "invalid"
     } catch (_: IllegalStateException) { "invalid" }
+
+    private fun skippedDraft(reason: String) = mapOf("draftSkipped" to reason)
 
     private fun row(skill: PhoneSkillSaved) = skill.toMap(false) + mapOf(
         "fingerprint" to skill.fingerprint, "readFingerprint" to skill.readFingerprint)

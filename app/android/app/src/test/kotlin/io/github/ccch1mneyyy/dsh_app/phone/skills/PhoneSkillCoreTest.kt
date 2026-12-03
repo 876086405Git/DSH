@@ -331,8 +331,8 @@ class PhoneSkillCoreTest {
                     // One type is below the learning threshold, independently of replay coverage.
                     assertFalse(drained.trace.canLearn)
                     val service = PhoneSkillService(runs, { true }, {}, { true }, { "Draft a procedure" }, {})
-                    assertTrue(service.engine(mapOf("op" to "finish", "draft" to true,
-                        "observationComplete" to true), source, epoch, drained).isEmpty())
+                    assertNull(service.engine(mapOf("op" to "finish", "draft" to true,
+                        "observationComplete" to true), source, epoch, drained)["ticket"])
                     val afterFinish = store()
                     assertEquals(1L, afterFinish.get(saved.document.name).status.uses)
                     assertEquals(listOf("ok"), afterFinish.get(saved.document.name).status.recent)
@@ -589,8 +589,9 @@ class PhoneSkillCoreTest {
                     assertTrue(replay.replayOnly)
                     assertFalse(replay.hasNaturalUse)
                     val replayCost = measurements(replayDevice)
-                    assertTrue(onWorker { service.engine(mapOf("op" to "finish", "draft" to true,
-                        "observationComplete" to true), source, epoch, replay) }.isEmpty())
+                    val replayFinish = onWorker { service.engine(mapOf("op" to "finish", "draft" to true,
+                        "observationComplete" to true), source, epoch, replay) }
+                    assertNull(replayFinish["ticket"])
                     assertEquals(replayCost, measurements(replayDevice))
                     assertEquals(trainingCost.take(3), measurements(trainingDevice).take(3))
                     val afterFinish = store()
@@ -782,7 +783,7 @@ class PhoneSkillCoreTest {
             assertEquals(listOf(PlanOutcome.NOT_FOUND, PlanOutcome.DONE), drained.plans.map { it.result.outcome })
             assertNull(f.runs.awaitFinish(f.key, f.epoch))
             val beforeFinish = listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs)
-            assertTrue(f.finish(drained).isEmpty())
+            assertNull(f.finish(drained)["ticket"])
             assertEquals(beforeFinish,
                 listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs))
             assertEquals(2, f.calls.size) // Native plan calls, not model/provider round trips.
@@ -835,7 +836,7 @@ class PhoneSkillCoreTest {
             assertTrue(drained.replayOnly)
             assertFalse(drained.hasNaturalUse)
             val beforeFinish = listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs)
-            assertTrue(f.finish(drained).isEmpty())
+            assertNull(f.finish(drained)["ticket"])
             assertEquals(beforeFinish,
                 listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs))
             val saved = f.reopen().get(f.saved.document.name)
@@ -859,7 +860,7 @@ class PhoneSkillCoreTest {
             assertTrue(drained.planCoverageComplete)
             assertTrue(drained.hasNaturalUse)
             val beforeFinish = listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs)
-            assertTrue(f.finish(drained).isEmpty())
+            assertNull(f.finish(drained)["ticket"])
             assertEquals(beforeFinish,
                 listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs))
             val saved = f.reopen().get(f.saved.document.name)
@@ -935,7 +936,7 @@ class PhoneSkillCoreTest {
                 assertTrue(drained.hasNaturalUse)
                 assertEquals(3, f.device.actions)
                 val beforeFinish = listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs)
-                assertTrue(f.finish(drained).isEmpty())
+                assertNull(f.finish(drained)["ticket"])
                 assertEquals(beforeFinish,
                     listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs))
                 val saved = f.reopen().get(f.saved.document.name)
@@ -965,7 +966,7 @@ class PhoneSkillCoreTest {
             assertTrue(drained.planCoverageComplete)
             assertTrue(drained.hasNaturalUse)
             val beforeFinish = listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs)
-            assertTrue(f.finish(drained).isEmpty())
+            assertNull(f.finish(drained)["ticket"])
             assertEquals(beforeFinish,
                 listOf(f.device.actions.toLong(), f.device.screenReads.toLong(), f.clock.now, f.clock.waitMs))
             val saved = f.reopen().get(f.saved.document.name)
@@ -1127,7 +1128,7 @@ class PhoneSkillCoreTest {
             assertNotNull(PhoneSkillScriptCompiler.compileRepair(drained.trace, repair.original, repair.plans, emptyList()))
             val deviceBefore = listOf(f.device.actions.toLong(), f.device.screenReads.toLong(),
                 f.device.captureNodes, f.clock.waitMs, f.clock.now)
-            assertTrue(f.finish(drained).isEmpty())
+            assertNull(f.finish(drained)["ticket"])
             val repaired = f.reopen().get(f.saved.document.name)
             assertEquals(2, PhoneSkillScript.parse(checkNotNull(repaired.script)).revision)
             assertEquals(1, repaired.history.size)

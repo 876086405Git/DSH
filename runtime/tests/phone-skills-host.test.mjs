@@ -15,7 +15,7 @@ if (!process.env.DSH_PREFIX) throw new Error('Set DSH_PREFIX to the prepared pat
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { LlmAdapter, createUserMessage } = await load('dsh-llm');
+const { LlmAdapter, createUserMessage, isAgentLoopRequest } = await load('dsh-llm');
 const { renderSkillContent } = await load('dsh-skill');
 let sequence = 0;
 const item = (name = 'phone-search', state = 'trial') => ({
@@ -32,8 +32,9 @@ async function until(check) {
 
 async function fixture(t, { script = [], skills = [item()], nativeFailure, restricted = false,
   quarantine = [], beforeRequest, suppress = false, guestRoot, mountLate = false, beforeAux,
-  auxiliary = 'delta', replaceAdapter = false } = {}) {
-  const ctx = new Context(), requests = [], calls = [], actions = [], events = [];
+  auxiliary = 'delta', replaceAdapter = false, omitCaller = false, replacePreStepSignal = false,
+  nativeFinish, nativeOffer } = {}) {
+  const ctx = new Context(), requests = [], calls = [], actions = [], events = [], warnings = [];
   t.after(() => ctx.fiber.dispose());
   for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-llm',
     'dsh-tools', 'dsh-system-prompt', 'dsh-skill'])
@@ -42,6 +43,19 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
   await ctx.plugin(await load('dsh-tool-executor-native'));
   await ctx.plugin(await load('dsh-tool-skill'));
   await ctx.plugin((await load('dsh-agent-loop')).AgentLoop, { agents: [] });
+  t.after(ctx.logger.exporter({ export(message) {
+    if (message.type === 'warn') warnings.push(message.args.map(String).join(' '));
+  } }));
+  if (omitCaller) ctx.on('tools/pre-execute', (exec, next) => {
+    // Only the legacy metadata boundary is simulated; AgentLoop and tool execution stay real.
+    if (exec.name.startsWith('mcp__phone__')) delete exec.phoneCaller;
+    return next();
+  });
+  if (replacePreStepSignal) ctx.on('agent/pre-step', (event, next) => {
+    // Only observer metadata changes; the loop keeps its own signal for requests and tools.
+    event.signal = AbortSignal.any([event.signal]);
+    return next();
+  });
   if (suppress) ctx.systemPrompt.suppressRuntimeContext();
   for (const name of ['mcp__phone__screen', 'mcp__phone__tap']) ctx.tools.register({
     name, description: 'Synthetic phone action', parameters: { type: 'object', properties: {} },
@@ -79,8 +93,8 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
         case 'catalog': return { control: true, learn: true, skills, quarantined: quarantine };
         case 'get': return skills.find(skill => skill.name === params.name);
         case 'read': return {};
-        case 'finish': return params.draft ? { ticket: 'ticket', prompt: 'FIXED_SAFE_ABSTRACT_TRACE' } : {};
-        case 'offer': return {};
+        case 'finish': return nativeFinish ?? (params.draft ? { ticket: 'ticket', prompt: 'FIXED_SAFE_ABSTRACT_TRACE' } : {});
+        case 'offer': return nativeOffer ?? {};
         default: assert.fail('Unexpected native operation');
       }
     },
@@ -88,7 +102,7 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
   };
   const mount = () => ctx.plugin({ name: 'test-phone-skills', inject,
     apply: context => attachPhoneSkills(context, bridge, renderSkillContent,
-      () => guestRoot ? guestPhoneNames(guestRoot) : Promise.resolve([])) });
+      () => guestRoot ? guestPhoneNames(guestRoot) : Promise.resolve([]), isAgentLoopRequest) });
   if (!mountLate) await mount();
   ctx.on('session/event', (_session, event) => events.push(event));
   const handle = await ctx.agents.create({ sessionId: 'phone-skills-' + ++sequence,
@@ -102,7 +116,7 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
     agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }));
     await agent.whenIdle();
   };
-  return { ctx, agent, calls, requests, actions, events, send, handle };
+  return { ctx, agent, calls, requests, actions, events, warnings, send, handle };
 }
 
 test('a completed phone turn with its actual goal and final answer requests a draft', async t => {
@@ -133,6 +147,9 @@ test('a completed phone turn with its actual goal and final answer requests a dr
   assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
   assert(!JSON.stringify(f.calls).includes(goal));
   assert(!JSON.stringify(f.calls).includes(finalAnswer));
+  assert(!f.warnings.some(line => line.startsWith('phone skills: DRAFT_SKIPPED:')));
+  assert(!JSON.stringify(f.warnings).includes(goal));
+  assert(!JSON.stringify(f.warnings).includes(finalAnswer));
 });
 
 test('parallel skill read is not attributed until its complete result enters an actual later request', async t => {
@@ -195,6 +212,26 @@ test('no-phone scopes and unavailable native learning do not block ordinary conv
     assert.equal(f.requests.length, 1);
     assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
     assert(!JSON.stringify(f.requests[0].messages).includes('Phone procedures approved by the user'));
+    if (options.nativeFailure === 'catalog')
+      assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: catalogUnavailable'));
+  }
+});
+
+test('missing catalog or legacy caller metadata explains the absent draft without suppressing phone actions', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
+  for (const [options, reason] of [[{ nativeFailure: 'catalog' }, 'disabled'], [{ omitCaller: true }, 'caller']]) {
+    const f = await fixture(t, { ...options, script: [[tool('mcp__phone__tap')]] });
+    await f.send(goal);
+    assert.deepEqual(f.actions, [0]);
+    assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+    assert.equal(f.calls.filter(call => call.op === 'finish').length, 0);
+    assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+    assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: ' + reason));
+    if (options.nativeFailure)
+      assert(f.warnings.includes('phone skills: DRAFT_SKIPPED: catalogUnavailable'));
+    assert(!JSON.stringify(f.warnings).includes(goal));
+    assert(!JSON.stringify(f.warnings).includes('synthetic-private-path-must-not-be-logged'));
   }
 });
 
@@ -205,6 +242,9 @@ test('read witness transport failure does not suppress the original phone action
   assert.equal(f.actions.length, 1);
   assert.equal(f.calls.find(call => call.op === 'finish').observationComplete, false);
   assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
+    ['phone skills: DRAFT_SKIPPED: observationIncomplete']);
+  assert(!JSON.stringify(f.warnings).includes('synthetic-private-path-must-not-be-logged'));
 });
 
 test('a task that actually changes model route skips drafting instead of using a later selected route', async t => {
@@ -217,6 +257,29 @@ test('a task that actually changes model route skips drafting instead of using a
   await until(() => f.calls.some(call => call.op === 'finish'));
   assert.equal(f.calls.find(call => call.op === 'finish').draft, false);
   assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
+    ['phone skills: DRAFT_SKIPPED: mixed']);
+});
+
+test('a different pre-step observer signal explains the missing route without suppressing phone actions', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
+  const finalAnswer = 'PRIVATE_PHONE_ANSWER: the action is complete.';
+  const f = await fixture(t, { replacePreStepSignal: true,
+    script: [[tool('mcp__phone__tap')], [{ type: 'text', text: finalAnswer }]] });
+  await f.send(goal);
+  assert.deepEqual(f.actions, [0]);
+  assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+  assert.equal(f.requests.filter(request => request.sessionId !== undefined).length, 2);
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(finishes.length, 1);
+  assert.equal(finishes[0].draft, false);
+  assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
+    ['phone skills: DRAFT_SKIPPED: route', 'phone skills: DRAFT_SKIPPED: signalMismatch']);
+  assert(!JSON.stringify(f.warnings).includes(goal));
+  assert(!JSON.stringify(f.warnings).includes(finalAnswer));
 });
 
 test('same-named adapter replacement after a task request prevents auxiliary dispatch', async t => {
@@ -225,6 +288,48 @@ test('same-named adapter replacement after a task request prevents auxiliary dis
   await until(() => f.calls.some(call => call.op === 'finish'));
   assert.equal(f.calls.find(call => call.op === 'finish').draft, false);
   assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_SKIPPED:')),
+    ['phone skills: DRAFT_SKIPPED: adapterChanged']);
+});
+
+test('native finish skips retain their empty and error outcomes and log only the fixed reason', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
+  for (const result of [{ draftSkipped: 'canLearn' }, { error: 'changed', draftSkipped: 'epoch' }]) {
+    const f = await fixture(t, { script: [[tool('mcp__phone__tap')]], nativeFinish: result });
+    await f.send(goal);
+    await until(() => f.warnings.includes('phone skills: DRAFT_SKIPPED: ' + result.draftSkipped));
+    assert.deepEqual(f.actions, [0]);
+    assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
+    assert.equal(f.calls.find(call => call.op === 'finish').draft, true);
+    assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+    assert.equal(f.warnings.includes('phone skills: FINISH_REFUSED'), result.error !== undefined);
+    assert(!JSON.stringify(f.warnings).includes(goal));
+  }
+});
+
+test('native offer skips and explicit release keep the original draft failure logs', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
+  const finalAnswer = 'PRIVATE_PHONE_ANSWER: the action is complete.';
+  for (const [result, auxiliary] of [[{ draftSkipped: 'modelSkip' }, 'delta'],
+    [{ draftSkipped: 'learnOff' }, 'delta'], [{ error: 'changed', draftSkipped: 'error:changed' }, 'delta'],
+    [{ draftSkipped: 'released' }, 'tool']]) {
+    const f = await fixture(t, { script: [[tool('mcp__phone__tap')], [{ type: 'text', text: finalAnswer }]],
+      nativeOffer: result, auxiliary });
+    await f.send(goal);
+    await until(() => f.warnings.includes('phone skills: DRAFT_SKIPPED: ' + result.draftSkipped));
+    assert.deepEqual(f.actions, [0]);
+    assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
+    assert.equal(f.calls.find(call => call.op === 'finish').draft, true);
+    const offers = f.calls.filter(call => call.op === 'offer');
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0].response, auxiliary === 'tool' ? null : 'SKIP');
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
+    assert.equal(f.warnings.includes('phone skills: DRAFT_REFUSED'), result.error !== undefined);
+    assert.equal(f.warnings.includes('phone skills: DRAFT_FAILED'), auxiliary === 'tool');
+    assert(!JSON.stringify(f.warnings).includes(goal));
+    assert(!JSON.stringify(f.warnings).includes(finalAnswer));
+  }
 });
 
 test('first native outage shadows actual filesystem definitions and hot-mounted agents initialize', async t => {

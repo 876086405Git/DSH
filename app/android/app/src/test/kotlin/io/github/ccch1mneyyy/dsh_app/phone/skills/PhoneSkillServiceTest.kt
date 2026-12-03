@@ -49,6 +49,8 @@ class PhoneSkillServiceTest {
         service.engine(mapOf("op" to "read", "runLifecycle" to 1L, "sessionId" to key.session, "runId" to key.run,
             "reads" to listOf(mapOf("name" to skill.document.name, "fingerprint" to skill.readFingerprint))), s, runs.epoch(), null)
     }
+    private fun assertSkipped(reason: String, reply: Map<String, Any?>) =
+        assertEquals(mapOf("draftSkipped" to reason), reply)
 
     @Test fun earlierReadThenMatchingActionPromotesExactlyOnceEvenWithLearningOff() {
         val s = store()
@@ -58,7 +60,7 @@ class PhoneSkillServiceTest {
         val epoch = start()
         action(traceApp)
         val drained = finish(epoch)
-        service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
+        assertSkipped("followed", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained))
         val active = s.get(document.name)
         assertEquals("active", active.status.state)
         assertNotEquals(skill.fingerprint, active.fingerprint)
@@ -77,10 +79,86 @@ class PhoneSkillServiceTest {
         repeat(3) { action(traceApp) }
         val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to false),
             s, epoch, finish(epoch))
-        assertTrue(reply.isEmpty())
+        assertSkipped("observationIncomplete", reply)
         assertEquals(0L, s.get(document.name).status.uses)
         assertTrue(s.list().drafts.isEmpty())
         assertTrue(events.isEmpty())
+    }
+
+    @Test fun aCompleteObservationWithoutANativeRunReportsNoRun() {
+        val s = store()
+        assertSkipped("noRun", service.engine(mapOf("op" to "finish", "draft" to true,
+            "observationComplete" to true), s, runs.epoch(), null))
+        assertTrue(s.list().drafts.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
+    @Test fun aTraceGapIsReportedBeforeItsVoidOutcome() {
+        val s = store()
+        val epoch = start()
+        repeat(3) { action(traceApp) }
+        trace.markIncomplete(owner, PhoneTaskTrace.Gap.UNCERTAIN_RESULT)
+        val drained = finish(epoch)
+        assertEquals("void", drained.outcome)
+        assertEquals(PhoneTaskTrace.Gap.UNCERTAIN_RESULT, drained.trace.gap)
+        assertSkipped("gap:UNCERTAIN_RESULT", service.engine(mapOf("op" to "finish", "draft" to true,
+            "observationComplete" to true), s, epoch, drained))
+        assertTrue(s.list().drafts.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
+    @Test fun draftFlagLearningPreferenceAndActionThresholdHaveDifferentReasons() {
+        val s = store()
+        fun check(reason: String, draft: Boolean = true, learning: Boolean = true, count: Int = 3) {
+            learn = learning
+            val epoch = start()
+            repeat(count) { action(traceApp) }
+            val drained = finish(epoch)
+            assertEquals("ok", drained.outcome)
+            assertEquals(count, drained.trace.steps.size)
+            assertEquals(count >= 3, drained.trace.canLearn)
+            assertSkipped(reason, service.engine(mapOf("op" to "finish", "draft" to draft,
+                "observationComplete" to true), s, epoch, drained))
+            assertTrue(s.list().drafts.isEmpty())
+            assertTrue(events.isEmpty())
+        }
+        check("draftFlag", draft = false)
+        check("learnOff", learning = false)
+        check("canLearn", count = 2)
+    }
+
+    @Test fun aRetiredEpochStillThrowsChangedInsteadOfReturningASkip() {
+        val s = store()
+        val epoch = start()
+        repeat(3) { action(traceApp) }
+        val drained = finish(epoch)
+        runs.retire()
+        val error = assertThrows(PhoneSkillProblem::class.java) {
+            service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
+        }
+        assertEquals("changed", error.code)
+        assertTrue(s.list().drafts.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
+    @Test fun aSkippedOrReleasedOfferConsumesTheTicketWithoutCreatingACard() {
+        val s = store()
+        for ((reason, response) in listOf("modelSkip" to "SKIP", "released" to null, "learnOff" to "SKIP")) {
+            learn = true
+            val epoch = start()
+            repeat(3) { action(traceApp) }
+            val finished = service.engine(mapOf("op" to "finish", "draft" to true,
+                "observationComplete" to true), s, epoch, finish(epoch))
+            val ticket = finished["ticket"] as String
+            learn = reason != "learnOff"
+            val args = mapOf("op" to "offer", "ticket" to ticket, "response" to response)
+            assertSkipped(reason, service.engine(args, s, epoch, null))
+            assertTrue(s.list().drafts.isEmpty())
+            assertTrue(s.list().skills.isEmpty())
+            assertTrue(events.isEmpty())
+            val reused = assertThrows(PhoneSkillProblem::class.java) { service.engine(args, s, epoch, null) }
+            assertEquals("changed", reused.code)
+        }
     }
 
     @Test fun readingAfterAnActionAndOnlyOpeningTheAppDoesNotAttributeItsResult() {
@@ -104,6 +182,8 @@ class PhoneSkillServiceTest {
         assertNull(drained.followed)
         assertEquals("miss", drained.outcome)
         assertFalse(drained.trace.canLearn)
+        assertSkipped("ambiguous", service.engine(mapOf("op" to "finish", "draft" to true,
+            "observationComplete" to true), store(), epoch, drained))
     }
 
     @Test fun finishWaitsForDrainAndRetirementReleasesOrphanedWaiters() {
@@ -152,6 +232,7 @@ class PhoneSkillServiceTest {
         repeat(3) { action(traceApp) }
         val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, finish(epoch))
         val ticket = reply["ticket"] as String
+        assertFalse(reply.containsKey("draftSkipped"))
         assertTrue((reply["prompt"] as String).contains(traceApp))
         val response = document.render("trial", "learned", null).replace("state: trial\ndisable-model-invocation: true\nuser-invocable: false\n", "")
         service.engine(mapOf("op" to "offer", "ticket" to ticket, "response" to response), s, epoch, null)
@@ -194,7 +275,7 @@ class PhoneSkillServiceTest {
         assertEquals(saved.document, drained.followed)
         assertEquals(saved.readFingerprint, drained.followedFingerprint)
         assertTrue(drained.replayOnly)
-        service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
+        assertSkipped("replayOnly", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained))
         assertEquals(1L, s.get(saved.document.name).status.uses)
         assertTrue(s.list().drafts.isEmpty())
     }
@@ -213,7 +294,7 @@ class PhoneSkillServiceTest {
             val drained = finish(epoch)
             assertFalse(drained.replayOnly)
             assertEquals(saved.readFingerprint, drained.followedFingerprint)
-            service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
+            assertSkipped("followed", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained))
             assertEquals(uses + 2, s.get(saved.document.name).status.uses)
             assertTrue(s.list().drafts.isEmpty())
         }
@@ -232,8 +313,8 @@ class PhoneSkillServiceTest {
         assertFalse(drained.replayOnly)
         assertEquals(saved.document, drained.followed)
         assertEquals(saved.readFingerprint, drained.followedFingerprint)
-        assertTrue(service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
-            s, epoch, drained).isEmpty())
+        assertSkipped("followed", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
+            s, epoch, drained))
         assertEquals(1L, s.get(document.name).status.uses)
         assertEquals(listOf("ok"), s.get(document.name).status.recent)
         assertTrue(s.list().drafts.isEmpty())
@@ -252,8 +333,8 @@ class PhoneSkillServiceTest {
         assertFalse(drained.replayOnly)
         assertEquals(saved.document, drained.followed)
         assertEquals(saved.readFingerprint, drained.followedFingerprint)
-        assertTrue(service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
-            s, epoch, drained).isEmpty())
+        assertSkipped("followed", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
+            s, epoch, drained))
         assertEquals(1L, s.get(document.name).status.uses)
         assertEquals(listOf("ok"), s.get(document.name).status.recent)
         assertTrue(s.list().drafts.isEmpty())
@@ -279,8 +360,8 @@ class PhoneSkillServiceTest {
         val drained = runs.awaitFinish(nextKey, nextEpoch)!!
         assertFalse(drained.replayOnly)
         assertEquals(saved.document, drained.followed)
-        assertTrue(service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
-            s, nextEpoch, drained).isEmpty())
+        assertSkipped("followed", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
+            s, nextEpoch, drained))
         assertEquals(2L, s.get(document.name).status.uses)
         assertEquals(listOf("ok", "ok"), s.get(document.name).status.recent)
         assertTrue(s.list().drafts.isEmpty())
@@ -297,7 +378,7 @@ class PhoneSkillServiceTest {
         val drained = finish(epoch)
         assertNull(drained.followed)
         assertTrue(drained.replayOnly)
-        service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
+        assertSkipped("replayOnly", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained))
         assertEquals(1L, s.get(old.document.name).status.uses)
     }
 
@@ -319,7 +400,7 @@ class PhoneSkillServiceTest {
         val drained = finish(epoch)
         assertTrue(drained.replayOnly)
         // The pending mirror still cannot be published; finish must not attempt another store read.
-        service.engine(mapOf("op" to "finish", "observationComplete" to true), s, epoch, drained)
+        assertSkipped("replayOnly", service.engine(mapOf("op" to "finish", "observationComplete" to true), s, epoch, drained))
         assertTrue(obstruction.delete())
         assertTrue(mirror.delete())
         assertEquals(1L, s.get(saved.document.name).status.uses)
@@ -342,7 +423,7 @@ class PhoneSkillServiceTest {
         val drained = finish(epoch)
         assertTrue(drained.trace.canLearn)
         assertTrue(drained.replayOnly)
-        assertTrue(service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained).isEmpty())
+        assertSkipped("replayOnly", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained))
         assertEquals(1L, s.get(document.name).status.uses)
         assertTrue(s.list().drafts.isEmpty())
     }
@@ -381,7 +462,7 @@ class PhoneSkillServiceTest {
         assertEquals(saved.readFingerprint, drained.followedFingerprint)
         val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
             s, epoch, drained)
-        assertTrue(reply.isEmpty())
+        assertSkipped("replayOnly", reply)
         val reopened = store()
         val finished = reopened.get(document.name)
         assertEquals(replayed.status, finished.status)
@@ -404,7 +485,7 @@ class PhoneSkillServiceTest {
             val drained = finish(epoch)
             assertTrue(drained.replayOnly)
             assertEquals(saved.document, drained.followed)
-            assertTrue(service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained).isEmpty())
+            assertSkipped("replayOnly", service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained))
             assertEquals(saved.status.uses + 1, s.get(document.name).status.uses)
             assertTrue(s.list().drafts.isEmpty())
         }

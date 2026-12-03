@@ -291,7 +291,7 @@ class PhoneSkillKnowledgeServiceTest {
             assertTrue(runs.complete(owner, epoch, if (gate == "failed") "failed" else "completed"))
             val drained = runs.awaitFinish(key, epoch)!!
             val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), store, epoch, drained)
-            assertTrue(reply.isEmpty())
+            assertNull(reply["ticket"])
             assertFalse(knowledge.exists())
             learning = true
         }
@@ -379,15 +379,15 @@ class PhoneSkillKnowledgeServiceTest {
         val store = store()
         var epoch = runs.start(owner, key.session, key.run)!!
         execute(List(2) { conjunction })
-        assertTrue(finish(store, epoch).second.isEmpty())
+        assertNull(finish(store, epoch).second["ticket"])
         epoch = runs.start(owner, key.session, key.run)!!
         execute()
         trace.userIntervened(owner)
-        assertTrue(finish(store, epoch).second.isEmpty())
+        assertNull(finish(store, epoch).second["ticket"])
         epoch = runs.start(owner, key.session, key.run)!!
         execute()
         learning = false
-        assertTrue(finish(store, epoch).second.isEmpty())
+        assertNull(finish(store, epoch).second["ticket"])
         learning = true
         epoch = runs.start(owner, key.session, key.run)!!
         assertEquals(PlanOutcome.DONE, execute(frames = List(3) { frame(pkg = null) }).outcome)
