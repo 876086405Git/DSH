@@ -278,6 +278,21 @@ All 15 records have `tap_xy=false` and `userIntervened=false`; case names did no
 these flags. The result establishes a failed whole-task coverage precondition in this run,
 not the impossibility of every learning route or every possible compiler rejection.
 
+Read, Wait and Collect within RUN already have
+[compiler support](https://github.com/ccch1mneyyy/dsh-Go/blob/cf7ba5ca60abaa0b551cb9a7c0d00c50c28afb4d/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/skills/PhoneSkillScriptCompiler.kt).
+Standalone screen, collect or handoff calls still do not form RUN records covering the whole task;
+this table does not establish that those RUN actions are unimplemented.
+
+The four screen-only cases have no physical actions and do not meet current
+[drafting and learning eligibility](https://github.com/ccch1mneyyy/dsh-Go/blob/cf7ba5ca60abaa0b551cb9a7c0d00c50c28afb4d/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/skills/PhoneTaskTrace.kt).
+The three partial-coverage cases still contain real actions outside RUN. Changing the call trace
+requires separate verification of complete effects and learning eligibility; relaxing the compiler
+or dropping actions absent from the plan records does not provide that evidence.
+
+With the original calls, learning eligibility and success criteria unchanged, these records establish
+no additional category that can safely compile merely by relaxing compiler checks. Unexecuted replay
+remains unexecuted; it does not count as zero elapsed time or a successful replay.
+
 ### Per-case phase ledger
 
 Units are ms. The final column is unallocated time. Each executed row's seven entries sum

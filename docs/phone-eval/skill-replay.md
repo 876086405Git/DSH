@@ -303,6 +303,18 @@ open、key/tap或scroll。actions是整份任务记录的动作计数，不是�
 这15题记录中的 `tap_xy` 和 `userIntervened` 均为false，未按题名改写标志。
 这些结果说明本次整任务覆盖条件未满足，不表示已经穷尽所有学习方式或编译拒绝条件。
 
+RUN中的Read、Wait和Collect已有
+[编译支持](https://github.com/ccch1mneyyy/dsh-Go/blob/cf7ba5ca60abaa0b551cb9a7c0d00c50c28afb4d/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/skills/PhoneSkillScriptCompiler.kt)。
+独立screen、collect或handoff调用仍不构成覆盖整题的RUN记录，不能据本表判断这些RUN动作尚未实现。
+
+4个纯读屏场景没有物理动作，不满足现行
+[起草与学习资格](https://github.com/ccch1mneyyy/dsh-Go/blob/cf7ba5ca60abaa0b551cb9a7c0d00c50c28afb4d/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/skills/PhoneTaskTrace.kt)；
+3个片段场景仍含RUN外的真实动作。改写调用轨迹需要另行验证完整效果与学习条件，
+不能仅放宽编译器或丢掉未被计划记录覆盖的动作。
+
+保留原调用轨迹、学习资格和成功判定时，现有记录尚未证明可仅通过放宽编译器而安全新增的类别。
+未执行的replay仍保留为“未执行”，不计作零耗时或成功回放。
+
 ### S27每题六段账
 
 单位为ms；最后一列为未分配。每个已执行行的七项之和等于该遍实际逻辑时长。
