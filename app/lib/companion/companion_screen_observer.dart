@@ -311,6 +311,7 @@ class CompanionScreenObserver {
       return;
     }
     if (agent.running) return;
+    if (!_pace.cheapDue(agent.screenElapsedMs)) return;
     _sampling = true;
     final generation = _generation;
     try {
@@ -361,10 +362,12 @@ class CompanionScreenObserver {
       if (!_enabled || generation != _generation) return;
       final spokeAt = agent.screenElapsedMs;
       var shown = false;
+      var linePermitted = false;
       if (_pace.seriousDue(spokeAt, reading, userBusy: sample['busy'] != false) &&
           await _permit('serious', token) &&
           _enabled &&
           generation == _generation) {
+        linePermitted = true;
         _pace.seriousStarted(spokeAt);
         shown = await agent.observeScreen(
           context: {
@@ -385,8 +388,8 @@ class CompanionScreenObserver {
           // What she said lately, kept on this phone: survives a restart, and
           // counts her asides as well as her quips.
           !agent.screenLineRepeats(reading.quip) &&
-          // Every line she says, a quip too, counts toward an hourly limit the person set.
-          await _permit('serious', token) &&
+          // A fallback quip shares the slot already reserved for this observation.
+          (linePermitted || await _permit('serious', token)) &&
           await _valid(token, generation)) {
         shown = await agent.presentScreenQuip(
           text: reading.quip,

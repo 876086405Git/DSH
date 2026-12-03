@@ -141,6 +141,7 @@ class _Phone {
   late final _ReadCountingStore store;
   late final CompanionMemoryOwner memory;
   CompanionMemoryWorker? worker;
+  final maintenanceControlAccepted = <bool>[];
   bool disposed = false;
 
   void dispose() {
@@ -249,8 +250,10 @@ class _Phone {
         forgottenNotice: '',
         onMaintenanceCommitted: ({required memory, required turnId, required beforeRevision, required revision}) {
           committed(memory: memory, turnId: turnId, beforeRevision: beforeRevision, revision: revision);
+          final accepted = worker!.acceptsControl(revision);
+          maintenanceControlAccepted.add(accepted);
           expect(
-            worker!.acceptsControl(revision),
+            accepted,
             isTrue,
             reason: 'the real own commit advances this live claim before changed',
           );
@@ -299,6 +302,7 @@ void main() {
       return _reply('已经记下这段一起看屏的经历。');
     });
     expect(await worker.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.committed);
+    expect(phone.maintenanceControlAccepted, [true]);
     expect(calls, 2);
     final card = phone.store.cards().single;
     expect(card['collection'], 'our_story');

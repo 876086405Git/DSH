@@ -1,3 +1,5 @@
+import 'companion_reply.dart' show companionWithoutMarks;
+
 /// What each frequency the person picks means, in one place. [glance]: how
 /// often she looks (ms); [aside]: how often she may speak up properly (ms);
 /// [salience]: the least that is worth that aside; [mindsBusy]: she waits
@@ -169,7 +171,7 @@ class CompanionScreenReading {
       salience: salience,
       busy: value['busy']! as bool,
       // Too long for her bubble: only the quip is dropped, the reading stays.
-      quip: quip.runes.length > 30 ? '' : quip,
+      quip: quip.runes.length > 30 ? '' : companionWithoutMarks(quip),
       emotion: emotion.isEmpty ? 'neutral' : emotion,
     );
   }

@@ -1,5 +1,11 @@
+import 'dart:async';
+
+import 'package:dsh_app/companion/companion_agent.dart';
+import 'package:dsh_app/companion/companion_screen_observer.dart';
 import 'package:dsh_app/companion/companion_screen_pace.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 // These exercise the real local policy with explicit display/user events.
 // They do not assert a real overlay acknowledgement, model call, or device capture.
@@ -111,6 +117,31 @@ void main() {
     expect(pace.quipIsNew('等这一局结束再聊'), isTrue);
   });
 
+  test('short quips strip marks before repeat checks without extending the raw limit', () {
+    final value = <String, Object?>{
+      'scene': 'coding',
+      'mood': 'calm',
+      'salience': .9,
+      'busy': false,
+      'quip': '[表情:开心]这一步很稳',
+      'emotion': 'neutral',
+    };
+    final decoded = CompanionScreenReading.parse(value)!;
+    expect(decoded.quip, '这一步很稳');
+    expect(decoded.emotion, 'neutral');
+    final pace = CompanionScreenPace()..shown(1000, reading(), quip: true);
+    expect(pace.quipIsNew(decoded.quip), isFalse);
+
+    final marksOnly = CompanionScreenReading.parse({...value, 'quip': '[动作:点头]'})!;
+    expect(marksOnly.quip, isEmpty);
+    expect(marksOnly.scene, 'coding');
+    expect(pace.quipIsNew(marksOnly.quip), isFalse);
+
+    final rawLong = '[表情:开心]${List.filled(24, '字').join()}';
+    expect(rawLong.runes, hasLength(31));
+    expect(CompanionScreenReading.parse({...value, 'quip': rawLong})!.quip, isEmpty);
+  });
+
   test('a line she said lately, kept on the phone, is not said again', () {
     final earlier = [(text: 'Star 又涨了，好厉害！', at: 0), (text: '这一轮测试还剩 18 个失败。', at: 0)];
     expect(companionScreenLineRepeats('star又涨了 好厉害', earlier), isTrue);
@@ -140,5 +171,97 @@ void main() {
     ]);
     expect(companionScreenLinesSaid(lines, now: now), '「第一句。」（25 分钟前）「第二句。」（0 分钟前）');
     expect(companionScreenLinesSaid(const [], now: now), isEmpty);
+  });
+
+  test('observer leaves a changed native sample until the next glance', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const phone = MethodChannel('dsh/phone');
+    const states = MethodChannel('dsh/companion_screen/state');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final elapsed = Stopwatch()..start();
+    final firstValidated = Completer<void>();
+    var resident = false;
+    var page = 'A';
+    String? consumed;
+    int? aSampleAt;
+    var aPermitted = false;
+    int? bFirstAt;
+    messenger.setMockMethodCallHandler(states, (_) async => null);
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      final args = call.arguments as Map?;
+      if (call.method == 'companionScreenState') {
+        if (args?['op'] == 'resident') resident = args?['active'] == true;
+        if (args?['op'] == 'permit' && args?['tier'] == 'cheap' && args?['sample_id'] == 'sample-A') {
+          aPermitted = true;
+        }
+        return {
+          'enabled': true,
+          'resident_active': resident,
+          'generation': 1,
+          'frequency': 'live',
+          'vision_enabled': false,
+          if (args?['op'] == 'permit') 'allowed': true,
+        };
+      }
+      if (call.method == 'companionScreenSample') {
+        if (args?['validate'] != null) {
+          if (args?['validate'] == 'sample-A' && aPermitted && !firstValidated.isCompleted) {
+            firstValidated.complete();
+          }
+          return {'status': 'valid'};
+        }
+        // The native sampler consumes a change on capture, before Dart decides
+        // whether to classify it. A stable page stays unchanged for 60 seconds.
+        final at = elapsed.elapsedMilliseconds;
+        if (page == consumed) return {'status': 'unchanged'};
+        consumed = page;
+        if (page == 'A') aSampleAt ??= at;
+        if (page == 'B') bFirstAt ??= at;
+        return {
+          'status': 'observed',
+          'sample_id': 'sample-$page',
+          'text': 'Page $page',
+          'package_name': 'test.reader',
+          'observed_at_ms': DateTime.now().millisecondsSinceEpoch,
+          'capture_method': 'tree',
+          'busy': false,
+        };
+      }
+      return null;
+    });
+    // No room is attached: the real classifier returns null. Only Observer's
+    // native sampling admission is under test; no model or database is opened.
+    final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+    final observer = CompanionScreenObserver(agent: agent);
+    try {
+      observer.start();
+      await firstValidated.future.timeout(const Duration(seconds: 5));
+      // The immediate validation/classifier continuations finish this cycle
+      // before B replaces A. This is a plain test, with actual elapsed time.
+      await Future<void>.delayed(Duration.zero);
+      expect(aSampleAt, isNotNull);
+      page = 'B';
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(
+        elapsed.elapsedMilliseconds - aSampleAt!,
+        lessThan(5000),
+        reason: 'a long process pause must not skip the cooldown being tested',
+      );
+      // Both versions reach this endpoint; do not wait for a fixed-only event.
+      // Eight seconds leaves a full 2-second tick beyond the 5-second cadence.
+      await Future<void>.delayed(const Duration(seconds: 5));
+      expect(elapsed.elapsedMilliseconds - aSampleAt!, lessThan(60000));
+      expect(bFirstAt, isNotNull);
+      // A's sample precedes the product's cheap timestamp. Independent whole-
+      // millisecond clock reads allow only this 1 ms of truncation at the edge.
+      expect(bFirstAt! - aSampleAt!, greaterThanOrEqualTo(4999));
+    } finally {
+      observer.dispose();
+      await Future<void>.delayed(Duration.zero);
+      agent.dispose();
+      messenger.setMockMethodCallHandler(phone, null);
+      messenger.setMockMethodCallHandler(states, null);
+      elapsed.stop();
+    }
   });
 }
