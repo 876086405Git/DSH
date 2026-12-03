@@ -10245,7 +10245,10 @@ class L10nZh extends L10n {
   String get feelSounds => '界面音效';
 
   @override
-  String get feelSoundsHint => '发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响';
+  String get feelSoundsHint => '发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；跟随媒体音量，在 App 里按音量键就能调，手机静音或振动时不响';
+
+  @override
+  String get feelSoundsHintIos => '发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；跟随铃声音量，静音模式下不响';
 
   @override
   String get feelLaunchSound => '启动音';
@@ -10257,7 +10260,7 @@ class L10nZh extends L10n {
   String get searchKwFeelHaptics => '震动,振动,触感,触觉,马达,线性马达,haptic';
 
   @override
-  String get searchKwFeelSounds => '声音,音效,提示音,完成提示,静音,sound';
+  String get searchKwFeelSounds => '声音,音效,提示音,完成提示,静音,音量,媒体音量,铃声,sound';
 
   @override
   String get searchKwFeelLaunchSound => '启动音,开机音,启动音效,启动动画,开屏,launch sound';

@@ -10819,7 +10819,11 @@ class L10nEn extends L10n {
 
   @override
   String get feelSoundsHint =>
-      'Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. Quiet while the phone is on silent';
+      'Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. They follow the media volume (the volume keys set it in the app) and stay quiet while the phone is on silent or vibrate';
+
+  @override
+  String get feelSoundsHintIos =>
+      'Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. They follow the ringer volume and stay quiet in silent mode';
 
   @override
   String get feelLaunchSound => 'Launch sound';
@@ -10831,7 +10835,7 @@ class L10nEn extends L10n {
   String get searchKwFeelHaptics => 'vibration,vibrate,haptics,taptic,touch feedback';
 
   @override
-  String get searchKwFeelSounds => 'sound,sounds,sound effects,chime,audio,silent';
+  String get searchKwFeelSounds => 'sound,sounds,sound effects,chime,audio,silent,volume,media volume,ringer';
 
   @override
   String get searchKwFeelLaunchSound => 'launch sound,startup sound,splash,launch screen,chime';

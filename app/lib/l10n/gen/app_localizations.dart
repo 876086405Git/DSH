@@ -18975,8 +18975,14 @@ abstract class L10n {
   /// No description provided for @feelSoundsHint.
   ///
   /// In zh, this message translates to:
-  /// **'发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响'**
+  /// **'发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；跟随媒体音量，在 App 里按音量键就能调，手机静音或振动时不响'**
   String get feelSoundsHint;
+
+  /// No description provided for @feelSoundsHintIos.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；跟随铃声音量，静音模式下不响'**
+  String get feelSoundsHintIos;
 
   /// No description provided for @feelLaunchSound.
   ///
@@ -18999,7 +19005,7 @@ abstract class L10n {
   /// No description provided for @searchKwFeelSounds.
   ///
   /// In zh, this message translates to:
-  /// **'声音,音效,提示音,完成提示,静音,sound'**
+  /// **'声音,音效,提示音,完成提示,静音,音量,媒体音量,铃声,sound'**
   String get searchKwFeelSounds;
 
   /// No description provided for @searchKwFeelLaunchSound.

@@ -6,7 +6,9 @@
 // ios/Runner/FeelChannel.swift), which get every pattern once at startup and
 // play them as the phone's finest effects; without it (HarmonyOS, Android 9
 // and older, tests) each beat is Flutter's own HapticFeedback and there are no
-// sounds. Nothing is felt or heard with the app in the background.
+// sounds. Nothing is felt or heard with the app in the background. Android's
+// sounds play at the media volume (the volume keys set it in the app), iOS's
+// are system sounds at the ringer's; silent or vibrate keeps both quiet.
 
 import 'dart:async';
 import 'dart:io';
