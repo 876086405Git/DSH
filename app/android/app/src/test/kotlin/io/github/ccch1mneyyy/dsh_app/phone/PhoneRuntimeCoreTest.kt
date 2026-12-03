@@ -884,6 +884,41 @@ class PhoneRuntimeCoreTest {
         }
     }
 
+    @Test fun anInterruptedResolvingReadDoesNotCompleteAnAbsentOptionalStep() {
+        val outcomes = mutableListOf<PlanOutcome>()
+        val skipped = mutableListOf<Boolean>()
+        for (screen in PhoneScreen.entries) for (interruption in listOf("none", "pause", "lock")) Fixture().use { f ->
+            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+            var observed = false
+            f.afterRuntimeFrame = {
+                observed = true
+                assertEquals(1, driver.reads)
+                when (interruption) {
+                    "pause" -> f.tasks.setPaused(true)
+                    "lock" -> f.locked = true
+                }
+            }
+            val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to screen.name.lowercase(),
+                "steps" to listOf(tap("absent", "optional" to true))))
+            val result = checkNotNull(output.nativePlanResult)
+            assertTrue(observed)
+            assertNotNull(f.tasks.activeOwner())
+            assertEquals(interruption == "pause", f.tasks.isPaused)
+            assertEquals(interruption == "lock", f.locked)
+            assertEquals(1, driver.reads)
+            assertEquals(0, (if (screen == PhoneScreen.MAIN) f.background else f.main).reads)
+            assertTrue(f.actions.isEmpty())
+            assertTrue(f.prompts.isEmpty())
+            assertEquals(2L, f.time.get() - 1000)
+            assertEquals(0L, result.steps.single().waitMs)
+            outcomes += result.outcome
+            skipped += result.steps.single().skipped
+        }
+        assertEquals(listOf(PlanOutcome.DONE, PlanOutcome.STOPPED, PlanOutcome.STOPPED,
+            PlanOutcome.DONE, PlanOutcome.STOPPED, PlanOutcome.STOPPED), outcomes)
+        assertEquals(listOf(true, false, false, true, false, false), skipped)
+    }
+
     @Test fun aLateBatchAnswerCannotDispatchIntoTheReplacementTask() {
         Fixture().use { f ->
             f.answer = { f.tasks.endTask(); f.tasks.begin(); Decision.ALLOW_APP_FOR_TASK }

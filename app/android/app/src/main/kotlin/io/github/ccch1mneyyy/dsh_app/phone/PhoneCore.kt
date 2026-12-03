@@ -897,7 +897,8 @@ class PhoneCore(
                     out.error || out.screen?.secure == true -> readFailure(out)
                     sensitive(observed) -> RuntimeDispatch(PlanOutcome.SENSITIVE, observed,
                         "当前页面含密码或验证码输入，请交回用户完成后再继续计划。") // l10n:keep
-                    observed != null -> RuntimeDispatch(frame = observed)
+                    observed != null -> interrupted()?.let { RuntimeDispatch(it.outcome, observed, it.message) }
+                        ?: RuntimeDispatch(frame = observed)
                     else -> RuntimeDispatch(PlanOutcome.STOPPED,
                         message = "当前驱动未提供可定位的页面观察，请使用单步工具或交回用户。") // l10n:keep
                 }.copy(waitEventCount = observation.waitEventCount, treeNodeVisits = observation.treeNodeVisits)
