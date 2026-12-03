@@ -78,8 +78,8 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     /** One beat: ms from the start, 0–1 strength, 0–1 sharpness, and a swell's length in ms (0: a tap). */
     private data class Beat(val at: Int, val intensity: Float, val sharpness: Float, val swell: Int)
 
-    /** A haptic as this phone plays it: [effect] from [at] ms after the start. */
-    private class Step(val at: Int, val effect: VibrationEffect)
+    /** A haptic as this phone plays it: [effect] from [at] ms after the start, [length] ms long (a ramp's). */
+    private class Step(val at: Int, val effect: VibrationEffect, val length: Int = 0)
 
     /** How this phone plays a haptic, the finest first (see the class comment). */
     private enum class Motor { COMPOSED, TUNED, AMPLITUDE, BASIC }
@@ -169,7 +169,11 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (step.at <= 0) {
                 vibrateNow(vibrator, step.effect)
             } else {
-                later.postAtTime({ vibrateNow(vibrator, step.effect) }, name, start + step.at)
+                later.postAtTime({
+                    vibrateNow(vibrator, step.effect)
+                    // Started late on a stalled thread, it still plays for [stop] to cut short.
+                    lastHapticUntil = max(lastHapticUntil, SystemClock.uptimeMillis() + step.length + 150)
+                }, name, start + step.at)
             }
         }
         lastHaptic = name
@@ -228,7 +232,7 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 if (!vibrator.hasAmplitudeControl()) continue
                 val end = beats.getOrNull(index + 1)?.at ?: (beat.at + beat.swell)
                 val length = minOf(beat.swell, end - beat.at)
-                if (length > 0) steps.add(Step(beat.at, waveform(listOf(beat.copy(at = 0, swell = length)))))
+                if (length > 0) steps.add(Step(beat.at, waveform(listOf(beat.copy(at = 0, swell = length))), length))
             } else {
                 val id = when {
                     beat.intensity < 0.55f -> VibrationEffect.EFFECT_TICK
@@ -399,9 +403,11 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
      * the one still playing (the launch's runs over two seconds).
      */
     private fun stop(name: String) {
-        if (lastHaptic == name && SystemClock.uptimeMillis() < lastHapticUntil) {
+        if (lastHaptic == name) {
+            // Its beats still to come, however late this is (a stalled main thread may not have
+            // started them yet); the motor only while it may still be playing.
             later.removeCallbacksAndMessages(null)
-            vibrator?.cancel()
+            if (SystemClock.uptimeMillis() < lastHapticUntil) vibrator?.cancel()
             lastHaptic = null
         }
         sounds[name]?.let { wanted.remove(it) }
