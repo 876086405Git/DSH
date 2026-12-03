@@ -12,7 +12,7 @@ class BackgroundCoordinatesTest {
     private val window = BackgroundVisualObservation.Window(7, 0, 0, 48, 48)
     private fun image(at: Long = 100, color: Int = 0xff303030.toInt()) = ImageObservation(
         ImageGeometry(0, 0, 1f, 1f, 48, 48), at, VisualFrame.capture(48, 48) { _, row -> row.fill(color) })
-    private fun observed() = BackgroundCoordinateObservation.create("nonce", scope, window, "canvas-root-context", image(), true, false, false, 100)!!
+    private fun observed() = BackgroundCoordinateObservation.create("nonce", scope, window, "canvas-root-context", image(), true, false, 100)!!
     private fun request(gesture: String = "tap") = mutableMapOf<String, Any?>(
         Proto.OP to Proto.OP_COORDINATE, Proto.OWNER to "owner", Proto.PKG to "example.app",
         Proto.TARGET_IDENTITY_VERSION to 1, Proto.TARGET_UID to 1010123,
@@ -77,13 +77,13 @@ class BackgroundCoordinatesTest {
 
     @Test fun readableCanvasDoesNotNeedEmittedElementsButIncompleteOrPrivateEvidenceCannotAuthorize() {
         assertNotNull(observed()) // Eligibility has no element-count condition: a complete canvas root is valid.
-        assertNull(BackgroundCoordinateObservation.create("n", scope, null, "ctx", image(), true, false, false, 100))
-        assertNull(BackgroundCoordinateObservation.create("n", scope, window, null, image(), true, false, false, 100))
-        assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", null, true, false, false, 100))
-        for ((complete, secret, sensitive) in listOf(Triple(false, false, false), Triple(true, true, false), Triple(true, false, true))) {
-            assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", image(), complete, secret, sensitive, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, null, "ctx", image(), true, false, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, window, null, image(), true, false, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", null, true, false, 100))
+        for ((complete, secret) in listOf(false to false, true to true)) {
+            assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", image(), complete, secret, 100))
         }
-        assertNull(BackgroundCoordinateObservation.create("n", scope, window.copy(right = 49), "ctx", image(), true, false, false, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, window.copy(right = 49), "ctx", image(), true, false, 100))
     }
 
     @Test fun ownerFullUidDisplayWindowContextGeometryAndMonotonicExpiryAllBindTheObservation() {

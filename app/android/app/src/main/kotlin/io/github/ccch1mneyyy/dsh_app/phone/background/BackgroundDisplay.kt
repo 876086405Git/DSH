@@ -18,6 +18,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.TargetInfo
 import io.github.ccch1mneyyy.dsh_app.phone.VisualScope
 import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageGeometry
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageObservation
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrBoundary
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrResult
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrVisual
@@ -340,8 +341,11 @@ class BackgroundDisplay internal constructor(
     override fun visualScope(screenId: String): VisualScope? = coordinateImage.scope(screenId)
     override fun coordinateTarget(action: PhoneAction.TapXY): VisualTarget? {
         if (!coordinateEpochCurrent() || action.gesture != PhoneAction.CoordinateGesture.TAP) return null
-        val index = coordinateImage.targetAt(action.screenId, action.x, action.y) ?: return null
         val scope = coordinateImage.scope(action.screenId) ?: return null
+        coordinateImage.sensitiveTargetAt(action.screenId, action.x, action.y)?.let {
+            return VisualTarget(scope, it.target(action.screenId, scope.packageName))
+        }
+        val index = coordinateImage.targetAt(action.screenId, action.x, action.y) ?: return null
         val target = target(action.screenId, index) ?: return null
         return VisualTarget(scope, target)
     }
@@ -935,11 +939,14 @@ class BackgroundDisplay internal constructor(
         val eligible = if (coordinate == null) emptyMap() else BackgroundCoordinateImage.targets(
             response.get(Proto.COORDINATE_TARGETS_VERSION), response.get(Proto.COORDINATE_TARGET_INDICES),
             response.get(Proto.COORDINATE_TARGET_BOUNDS), elements.size, coordinate.width, coordinate.height)
-        coordinateImage.candidate(id, coordinate, eligible)
+        val sensitive = if (coordinate == null) emptyList() else BackgroundCoordinateTarget.parse(
+            response.get(Proto.COORDINATE_SENSITIVE_INDICES), response.get(Proto.COORDINATE_SENSITIVE_BOUNDS),
+            response.get(Proto.COORDINATE_SENSITIVE_WORDS), coordinate.width, coordinate.height)
+        coordinateImage.candidate(id, coordinate, eligible, sensitiveTargets = sensitive)
         coordinateOcrEpoch = ocrOnlyEpoch
         if (coordinate != null) {
             // l10n:keep agent coordinate protocol
-            text += "\n截图坐标范围：${coordinate.width}×${coordinate.height}像素；30秒内可单次使用；只有明确普通目标可使用独立的本任务视觉许可，未知目标及长按/滑动仍逐次确认。未证明画布没有敏感内容或目标像素未变。"
+            text += "\n截图坐标范围：${coordinate.width}×${coordinate.height}像素；${ImageObservation.TTL_MS / 1_000}秒内可单次使用；点击按目标及当前授权判断是否确认，敏感目标、长按和滑动仍按现有规则确认。"
         } else if (image != null && coordinateSupported) {
             // l10n:keep agent coordinate protocol
             text += "\n本次截图没有可用坐标凭据（窗口、隐私、几何或帧条件未满足）。请用元素操作或交给用户。"

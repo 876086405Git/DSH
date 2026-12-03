@@ -69,10 +69,10 @@ internal class BackgroundCoordinateObservation private constructor(
 
     companion object {
         fun create(nonce: String, scope: Scope?, window: BackgroundVisualObservation.Window?, context: String?,
-                   image: ImageObservation?, complete: Boolean, hasSecrets: Boolean, hasSensitive: Boolean,
+                   image: ImageObservation?, complete: Boolean, hasSecrets: Boolean,
                    now: Long): BackgroundCoordinateObservation? {
             if (scope == null || window == null || context == null || image == null ||
-                !complete || hasSecrets || hasSensitive || !image.isFresh(now)) return null
+                !complete || hasSecrets || !image.isFresh(now)) return null
             if (window.id < 0 || window.left < 0 || window.top < 0 || window.right <= window.left ||
                 window.bottom <= window.top || window.right > image.geometry.width || window.bottom > image.geometry.height) return null
             return BackgroundCoordinateObservation(nonce, scope, window, context, image)
@@ -114,6 +114,7 @@ internal class BackgroundCoordinateImage {
     private var scopeScreen: String? = null
     private var scope: VisualScope.Background? = null
     private var targets: Map<Int, VisualBounds> = emptyMap()
+    private var sensitiveTargets: List<BackgroundCoordinateTarget> = emptyList()
 
     @Synchronized fun publishScope(screenId: String, known: Boolean, owner: String, target: PhoneAppIdentity?) {
         scopeScreen = screenId
@@ -125,6 +126,12 @@ internal class BackgroundCoordinateImage {
     @Synchronized fun targetAt(screenId: String, x: Int, y: Int): Int? =
         if (accepted && screen == screenId && scopeScreen == screenId && scope != null)
             targets.entries.singleOrNull { it.value.contains(x, y) }?.key else null
+
+    @Synchronized fun sensitiveTargetAt(screenId: String, x: Int, y: Int): BackgroundCoordinateTarget? =
+        if (accepted && screen == screenId && scopeScreen == screenId && scope != null)
+            sensitiveTargets.filter { it.bounds.contains(x, y) }
+                .minByOrNull { (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top) }
+        else null
 
     companion object {
         fun targets(version: Any?, indices: Any?, bounds: Any?, count: Int, width: Int, height: Int): Map<Int, VisualBounds> {
@@ -145,8 +152,10 @@ internal class BackgroundCoordinateImage {
     private var screen: String? = null
     private var receipt: Receipt? = null
     private var accepted = false
-    @Synchronized fun candidate(screenId: String, value: Receipt?, eligible: Map<Int, VisualBounds> = emptyMap()) {
+    @Synchronized fun candidate(screenId: String, value: Receipt?, eligible: Map<Int, VisualBounds> = emptyMap(),
+                                sensitiveTargets: List<BackgroundCoordinateTarget> = emptyList()) {
         screen = screenId; receipt = value; accepted = false; targets = eligible.toMap()
+        this.sensitiveTargets = sensitiveTargets.toList()
     }
     @Synchronized fun accept(screenId: String) { if (screen == screenId && receipt != null) accepted = true }
     @Synchronized fun take(screenId: String): Receipt? {
@@ -154,5 +163,7 @@ internal class BackgroundCoordinateImage {
         clear()
         return result
     }
-    @Synchronized fun clear() { screen = null; receipt = null; accepted = false; targets = emptyMap() }
+    @Synchronized fun clear() {
+        screen = null; receipt = null; accepted = false; targets = emptyMap(); sensitiveTargets = emptyList()
+    }
 }

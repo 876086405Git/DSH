@@ -1110,7 +1110,7 @@ class PrivilegedDisplayCore internal constructor(
         if (coordinates && wantImage && response.containsKey("imageBytes")) {
             val candidate = BackgroundCoordinateObservation.create(UUID.randomUUID().toString(), scopeNow,
                 tree?.visualWindow, tree?.coordinateContext(), shot?.local, tree?.complete == true,
-                tree?.hasSecrets != false, tree?.hasSensitive != false, SystemClock.uptimeMillis())
+                tree?.hasSecrets != false, SystemClock.uptimeMillis())
             if (candidate != null) {
                 coordinateObservation = candidate
                 coordinateReceipt(candidate, response)
@@ -1118,7 +1118,7 @@ class PrivilegedDisplayCore internal constructor(
         }
         if (coordinatePost != null) {
             response.putString(Proto.VISUAL_CHANGE, coordinatePost.change(scopeNow, tree?.visualWindow,
-                shot?.local, tree != null && tree.complete && !tree.hasSecrets && !tree.hasSensitive, SystemClock.uptimeMillis()))
+                shot?.local, tree != null && tree.complete && !tree.hasSecrets, SystemClock.uptimeMillis()))
         }
         if (localVisual && tree != null) {
             val vd = display
@@ -1128,7 +1128,7 @@ class PrivilegedDisplayCore internal constructor(
             } else null
             visualObservation = BackgroundVisualObservation.create(scope, shot?.local,
                 tree.complete && tree.elements.count { it.label.isNotEmpty() } >= 5,
-                tree.hasSecrets, tree.hasSensitive, SystemClock.uptimeMillis())
+                tree.hasSecrets, SystemClock.uptimeMillis())
         }
         response.putBoolean(Proto.COORDINATE_SCOPE_KNOWN, tree?.complete == true && tree.visualWindow != null)
         val elements = tree?.elements.orEmpty()
@@ -1151,6 +1151,12 @@ class PrivilegedDisplayCore internal constructor(
                 val b = elements[id - 1].bounds
                 listOf(b.left, b.top, b.right, b.bottom)
             }.toIntArray())
+            // Action facts cover the whole native tree, independent of the printed element prefix.
+            response.putIntArray(Proto.COORDINATE_SENSITIVE_INDICES, tree.sensitiveTargets.map { it.index }.toIntArray())
+            response.putIntArray(Proto.COORDINATE_SENSITIVE_BOUNDS, tree.sensitiveTargets.flatMap {
+                listOf(it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom)
+            }.toIntArray())
+            response.putStringArray(Proto.COORDINATE_SENSITIVE_WORDS, tree.sensitiveTargets.map { it.word }.toTypedArray())
         }
     }
 
@@ -1506,6 +1512,7 @@ class PrivilegedDisplayCore internal constructor(
         val coordinateNodes: ArrayList<VisualNode>? = if (coordinates) ArrayList() else null
         val coordinateElementIds = HashMap<Int, Int>()
         var eligibleNodes: List<Int> = emptyList()
+        val sensitiveTargets = ArrayList<BackgroundCoordinateTarget>()
         fun coordinateContext(): String? {
             val digest = coordinateDigest ?: return null
             // Final classification uses the whole real tree, including output-truncated blockers.
@@ -1610,7 +1617,7 @@ class PrivilegedDisplayCore internal constructor(
                 tree.coordinateNodes?.let { nodes ->
                     val b = tree.visualWindow
                     if (b != null) tree.eligibleNodes = VisualTargets.eligible(nodes,
-                        VisualBounds(b.left, b.top, b.right, b.bottom), tree.complete && !tree.hasSecrets && !tree.hasSensitive)
+                        VisualBounds(b.left, b.top, b.right, b.bottom), tree.complete && !tree.hasSecrets)
                 }
                 return tree
             } catch (e: Throwable) {
@@ -1661,14 +1668,12 @@ class PrivilegedDisplayCore internal constructor(
             val bounds = Rect().also { node.getBoundsInScreen(it) }
             val fields = listOf(node.text, node.contentDescription, node.hintText, node.viewIdResourceName,
                 node.className, node.packageName).map { it?.toString() }
-            if (fields.any { (it?.length ?: 0) > 4096 }) tree.hasSensitive = true
-            else {
-                // Length prefixes distinguish null/empty and field boundaries without retaining text.
-                for (field in fields) {
-                    val bytes = field?.toByteArray(Charsets.UTF_8)
-                    digest.update(ByteBuffer.allocate(4).putInt(bytes?.size ?: -1).array())
-                    if (bytes != null) digest.update(bytes)
-                }
+            // Length prefixes distinguish null/empty and field boundaries without retaining text.
+            // Long fields no longer invalidate an entire image, so they must also enter its digest.
+            for (field in fields) {
+                val bytes = field?.toByteArray(Charsets.UTF_8)
+                digest.update(ByteBuffer.allocate(4).putInt(bytes?.size ?: -1).array())
+                if (bytes != null) digest.update(bytes)
             }
             val metadata = intArrayOf(parentIndex, if (actionClick) 1 else 0, indent, node.childCount, bounds.left, bounds.top, bounds.right, bounds.bottom,
                 node.inputType, if (node.isVisibleToUser) 1 else 0, if (node.isEnabled) 1 else 0,
@@ -1685,7 +1690,13 @@ class PrivilegedDisplayCore internal constructor(
             if (emit && node.isVisibleToUser) {
                 val rect = Rect().also { node.getBoundsInScreen(it) }
                 tree.elements.add(toElement(node, text, rect, indent, tree.captureSources))
-                if (coordinateIndex >= 0) tree.coordinateElementIds[coordinateIndex] = tree.elements.size
+                if (coordinateIndex >= 0) {
+                    tree.coordinateElementIds[coordinateIndex] = tree.elements.size
+                    BackgroundCoordinateTarget.from(tree.elements.size,
+                        VisualBounds(rect.left, rect.top, rect.right, rect.bottom), VisualBounds(0, 0, width, height),
+                        text, node.contentDescription?.toString(), node.hintText?.toString(), node.viewIdResourceName)
+                        ?.let { tree.sensitiveTargets += it }
+                }
                 // Retain the exact node assigned this screen id, not whichever editor has focus.
                 if (tree.elements.size == tree.targetId) tree.target = AccessibilityNodeInfo.obtain(node)
                 if (node.isScrollable) childIndent = indent + 1
@@ -1855,7 +1866,7 @@ class PrivilegedDisplayCore internal constructor(
         val tree = readTree(displayId(), pkg, scanOtherWindows = true, inspectVisual = true, coordinates = true)
         // The scope is the app the observation was taken from; another app on top fails its match below.
         val scope = coordinateScope(shownApp()?.identity) ?: throw Fault("foregroundChanged", foregroundPackage())
-        if (!tree.complete || tree.hasSecrets || tree.hasSensitive ||
+        if (!tree.complete || tree.hasSecrets ||
             !observed.matches(scope, tree.visualWindow, tree.coordinateContext(), geometry, SystemClock.uptimeMillis()))
             throw Fault("targetChanged")
         var before = detailedElements(tree.elements, tree.complete).apply {

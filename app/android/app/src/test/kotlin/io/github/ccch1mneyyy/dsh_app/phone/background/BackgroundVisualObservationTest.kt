@@ -16,7 +16,7 @@ class BackgroundVisualObservationTest {
             VisualFrame.capture(width, 48) { _, row -> row.fill(color) })
     private fun observation(scope: BackgroundVisualObservation.Scope = this.scope,
         frame: ImageObservation = image(), now: Long = frame.capturedUptimeMs) =
-        BackgroundVisualObservation.create(scope, frame, true, false, false, now)!!
+        BackgroundVisualObservation.create(scope, frame, true, false, now)!!
 
     @Test fun equalAndChangedFramesProduceOnlyTheFixedSummary() {
         val before = observation()
@@ -50,18 +50,17 @@ class BackgroundVisualObservationTest {
     }
 
     @Test fun missingOrPrivateFramesCannotCreateRetainedObservation() {
-        assertNull(BackgroundVisualObservation.create(scope, null, true, false, false, 100))
-        assertNull(BackgroundVisualObservation.create(null, image(), true, false, false, 100))
-        assertNull(BackgroundVisualObservation.create(scope, image(), false, false, false, 100))
-        assertNull(BackgroundVisualObservation.create(scope, image(), true, true, false, 100))
-        assertNull(BackgroundVisualObservation.create(scope, image(), true, false, true, 100))
-        assertNull(BackgroundVisualObservation.create(scope, image(), true, false, false, 30_101))
-        assertNull(BackgroundVisualObservation.create(scope, image(), true, false, false, 99))
+        assertNull(BackgroundVisualObservation.create(scope, null, true, false, 100))
+        assertNull(BackgroundVisualObservation.create(null, image(), true, false, 100))
+        assertNull(BackgroundVisualObservation.create(scope, image(), false, false, 100))
+        assertNull(BackgroundVisualObservation.create(scope, image(), true, true, 100))
+        assertNull(BackgroundVisualObservation.create(scope, image(), true, false, 30_101))
+        assertNull(BackgroundVisualObservation.create(scope, image(), true, false, 99))
     }
 
     @Test fun unknownOrEmptyWindowGeometryIsUnavailable() {
         for (window in listOf(scope.window.copy(id = -1), scope.window.copy(right = 0), scope.window.copy(bottom = 0))) {
-            assertNull(BackgroundVisualObservation.create(scope.copy(window = window), image(), true, false, false, 100))
+            assertNull(BackgroundVisualObservation.create(scope.copy(window = window), image(), true, false, 100))
         }
     }
 
