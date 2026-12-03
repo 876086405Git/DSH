@@ -135,7 +135,7 @@ class PhoneTaskObservations(private val tasks: PhoneTasks) {
             if (!owns(action.screenId)) return null
             val target = try { driver.coordinateTarget(action) } finally { syncCurrentScope() }
             current()
-            return target?.takeIf { owns(action.screenId) && driver.visualScope(action.screenId) == it.scope }
+            return target?.takeIf { owns(action.screenId) && (it.scope == null || driver.visualScope(action.screenId) == it.scope) }
         }
         override fun target(screenId: String, elementId: Int): TargetInfo? {
             current()

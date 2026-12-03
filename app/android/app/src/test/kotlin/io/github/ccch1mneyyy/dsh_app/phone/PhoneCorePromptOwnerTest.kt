@@ -1698,12 +1698,16 @@ class PhoneCorePromptOwnerTest {
         assertEquals(0, main.focusInputs)
     }
 
-    @Test fun focusRejectsBroadConsentAndClosesCapturedPlan() {
+    @Test fun focusAcceptsAppRoundConsentAndClosesEachCapturedPlan() {
         committedFocusScreen()
         confirm = { Decision.ALLOW_APP_FOR_TASK }
-        assertTrue(focusCall().isError)
-        assertEquals(0, main.focusInputs)
-        assertEquals(1, main.focusCloses)
+        assertFalse(focusCall().isError)
+        committedFocusScreen()
+        assertFalse(focusCall().isError)
+        assertEquals(1, asked)
+        assertTrue(focusRequests.single().allowRound)
+        assertEquals(2, main.focusInputs)
+        assertEquals(2, main.focusCloses)
         assertFalse(tasks.isStopped())
     }
 

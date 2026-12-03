@@ -16,6 +16,10 @@ internal class ScreenObservation(
     private data class Window(val id: Int, val kind: WindowKind, val packageName: String?, val title: String?, val bounds: Box)
     private val windows = windows.map { Window(it.id, it.kind, it.packageName, it.title, it.bounds) }
 
+    /** Captured windows are top-most first; an unknown upper window cannot borrow a lower app. */
+    fun packageAt(x: Int, y: Int): String? =
+        windows.firstOrNull { it.bounds.contains(x, y) }?.packageName?.takeIf { it.isNotBlank() }
+
     /** Equality of observed state, including an unreadable state; not evidence of action success. */
     fun sameState(previous: ScreenObservation): Boolean =
         packageName == previous.packageName && windows == previous.windows && screen == previous.screen &&

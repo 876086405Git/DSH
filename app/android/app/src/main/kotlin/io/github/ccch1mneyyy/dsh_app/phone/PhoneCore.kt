@@ -2078,11 +2078,13 @@ class PhoneCore(
             (verdict() as? SafetyGate.Verdict.Refuse)?.let {
                 return Out(it.message, error = true, app = app, summary = summary, decision = "refused:${it.rule}")
             }
+            val actionApp = app ?: ui.get("phone_current_app", "当前应用") // l10n:keep test default
             val sentence = if (plan.method == FocusInput.Method.CLIPBOARD)
-                "将覆盖系统剪贴板，并在「${app ?: "当前应用"}」的原焦点选择区粘贴一次。旧剪贴板不备份、不恢复；输入可能触发应用行为，不会请求提交。是否仅允许这一次？" // l10n:keep agent focus result
-            else "将在「${app ?: "当前应用"}」的原焦点选择区插入一次文本，可能结束输入法组合状态；输入可能触发应用行为，不会请求提交。是否仅允许这一次？" // l10n:keep agent focus result
-            val decision = if (safety.waived()) "allowed" else when (val consent = safety.resolve(safety.confirmationOnce(sentence, pkg,
-                target.appLabel, "focus_text"), scope, owner)) {
+                ui.get("phone_confirm_focus_clipboard", "将覆盖系统剪贴板，并在「%1\$s」的原焦点选择区粘贴一次。旧剪贴板不备份、不恢复；输入可能触发应用行为，不会请求提交。是否允许？", actionApp) // l10n:keep test default
+            else ui.get("phone_confirm_focus_insert", "将在「%1\$s」的原焦点选择区插入一次文本，可能结束输入法组合状态；输入可能触发应用行为，不会请求提交。是否允许？", actionApp) // l10n:keep test default
+            val confirmation = safety.confirmation(sentence, pkg, target.appLabel, "focus_text", acceptAppGrant = true)
+            val confirmed = confirmation is SafetyGate.Verdict.Confirm
+            val decision = when (val consent = safety.resolve(confirmation, scope, owner)) {
                 is SafetyGate.Result.No -> return Out(consent.message, error = true, app = app,
                     summary = summary, decision = consent.decision)
                 is SafetyGate.Result.Go -> consent.decision
@@ -2091,7 +2093,10 @@ class PhoneCore(
             fun allowed(): Boolean {
                 if (!current(owner) || tasks.isPaused || env.isLocked()) return false
                 if (failure.get() != null) return false
-                (verdict() as? SafetyGate.Verdict.Refuse)?.let { failure.compareAndSet(null, it) }
+                val latest = verdict()
+                if (latest is SafetyGate.Verdict.Refuse) failure.compareAndSet(null, latest)
+                else if (latest is SafetyGate.Verdict.Confirm && !confirmed) failure.compareAndSet(null,
+                    SafetyGate.Verdict.Refuse("手机操作策略已变化，本次原授权不足。请重新观察并征得用户确认，不要自动重试。", "policy-changed")) // l10n:keep agent safety result
                 return failure.get() == null
             }
             if (!allowed()) {
@@ -2218,7 +2223,9 @@ class PhoneCore(
         if (kind == WriteKind.TYPE && !secret) {
             summary = ui.get("phone_log_type", "输入 %1\$s#%2\$d（%3\$d 字%4\$s）", sid, id!!, typed!!.length, if (submit) ui.get("phone_log_submit", "，提交") else "") // l10n:keep test default
         }
-        val pkg = target?.packageName ?: driver.foregroundPackage()
+        // A coordinate target can explicitly identify an unknown window app.
+        val pkg = if (action is PhoneAction.TapXY && target != null) target.packageName
+            else target?.packageName ?: driver.foregroundPackage()
         val appLabel = target?.appLabel
         val app = appLabel ?: pkg
         fun writeVerdict() = safety.checkWrite(kind, target, pkg, appLabel, typed, submit, point, action as? PhoneAction.TapXY, which, visual)

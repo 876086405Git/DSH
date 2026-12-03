@@ -126,6 +126,8 @@ class IndexedElement(
     val fullText: String,
     /** For a list: its items' texts in on-screen order. */
     val itemTexts: List<String>,
+    /** Same masked native facts before the display budget, without a published target id. */
+    internal val element: ScreenElement,
 )
 
 object ScreenFormat {
@@ -241,6 +243,7 @@ object ScreenFormat {
                     item.fingerprint(), item.node.ref, item.window.id, item.kind, item.role, item.node.bounds,
                     item.fullText(),
                     if (item.kind == ElementKind.LIST) item.subs.map { it.fullText() }.filter { it.isNotBlank() } else emptyList(),
+                    item.toElement(0, null, null, item.key()),
                 )
                 walk(item.subs)
             }
@@ -311,7 +314,10 @@ object ScreenFormat {
             return "w${window.id}|${node.bounds}|$role|$identity" + (checkedState?.let { "|c=$it" } ?: "")
         }
 
-        fun observationKey() = "${fingerprint()}|${content.orEmpty().length}:${content.orEmpty()}|${states.joinToString("|") { "${it.length}:$it" }}"
+        fun observationKey(): String {
+            val description = clean(node.desc).orEmpty()
+            return "${fingerprint()}|${content.orEmpty().length}:${content.orEmpty()}|${description.length}:$description|${states.joinToString("|") { "${it.length}:$it" }}"
+        }
 
         fun key() = "$role|${clip(label, LABEL_CAP)}"
 

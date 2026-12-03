@@ -309,8 +309,11 @@ class SafetyGate(
             firstInApp -> "first-in-app"
             else -> return Verdict.Allow
         }
-        // A task/global waiver also answers coordinate questions; App grants stay scoped.
-        if (waived(p) || (!forceOnce && roundGranted(p, pkg, reason))) return Verdict.Allow
+        // App consent covers ordinary taps, including points without a native target.
+        val approvedCoordinate = kind == WriteKind.TAP_XY &&
+            (coordinate?.gesture ?: PhoneAction.CoordinateGesture.TAP) == PhoneAction.CoordinateGesture.TAP &&
+            !everyWrite && word == null && pkg != null && tasks.isApproved(pkg)
+        if (waived(p) || approvedCoordinate || (!forceOnce && roundGranted(p, pkg, reason))) return Verdict.Allow
         val actionApp = appLabel ?: pkg ?: uiText.get("phone_current_app", "当前应用") // l10n:keep test default
         val action = describe(kind, target, actionApp, if (secret) SafetyRules.MASK else typed, submit, point, coordinate) +
             if (kind == WriteKind.TAP_XY && screen == PhoneScreen.BACKGROUND)
@@ -330,27 +333,29 @@ class SafetyGate(
 
     /** A driver proof never waives sensitive, per-write or non-tap policy. */
     private fun eligibleCoordinate(action: PhoneAction.TapXY, visual: VisualTarget?, policy: PhonePolicies): Boolean {
-        if (action.gesture != PhoneAction.CoordinateGesture.TAP || visual == null) return false
+        val scope = visual?.scope ?: return false
+        if (action.gesture != PhoneAction.CoordinateGesture.TAP) return false
         val target = visual.target
-        return target.screenId == action.screenId && target.packageName == visual.scope.packageName &&
+        return target.screenId == action.screenId && target.packageName == scope.packageName &&
             !SafetyRules.isSecretTarget(target) && SafetyRules.sensitiveWord(target.label, target.viewId) == null &&
-            visual.scope.packageName !in policy.confirmEveryWritePackages
+            scope.packageName !in policy.confirmEveryWritePackages
     }
 
-    /** App grants do not fill this slot; a task/global waiver skips the question. */
+    /** App consent also covers ordinary visual taps; a separate visual grant remains supported. */
     fun checkVisual(action: PhoneAction.TapXY, visual: VisualTarget, owner: PhoneTasks.Owner): Verdict {
         val t = visual.target
         val ordinary = checkWrite(WriteKind.TAP_XY, t, t.packageName, t.appLabel,
-            coordinate = action, point = action.x to action.y, screen = visual.scope.screen, visual = visual)
+            coordinate = action, point = action.x to action.y, screen = visual.scope?.screen ?: PhoneScreen.MAIN, visual = visual)
         if (ordinary is Verdict.Refuse) return ordinary
         if (ordinary is Verdict.Confirm && ordinary.reason == "tap_xy") return ordinary
-        if (waived() || tasks.hasVisualGrant(owner, visual.scope)) return Verdict.Allow
-        val app = labelOf(visual.scope.packageName, t.appLabel)
-        val sentence = if (visual.scope.screen == PhoneScreen.MAIN)
+        val visualScope = visual.scope ?: return Verdict.Allow
+        if (waived() || tasks.isApproved(visualScope.packageName) || tasks.hasVisualGrant(owner, visualScope)) return Verdict.Allow
+        val app = labelOf(visualScope.packageName, t.appLabel)
+        val sentence = if (visualScope.screen == PhoneScreen.MAIN)
             uiText.get("phone_confirm_visual_main", "允许本任务在「%1\$s」当前窗口内，对明确识别的普通目标使用截图点击？未知或敏感目标仍逐次确认。", app) // l10n:keep test default
         else uiText.get("phone_confirm_visual_background", "允许本任务在「%1\$s」当前后台任务范围内，对明确识别的普通目标使用截图点击？未知或敏感目标仍逐次确认；本卡不含原截图。", app) // l10n:keep test default
         return Verdict.Confirm(ConfirmRequest(sentence, t.appLabel ?: t.packageName, t.packageName,
-            firstInApp = false, allowRound = false, visualScope = visual.scope), t.packageName, "first-visual")
+            firstInApp = false, allowRound = false, visualScope = visualScope), t.packageName, "first-visual")
     }
 
     /** Nothing more to ask: 始终免确认, or 本任务免确认 already granted for this task. */
@@ -361,9 +366,13 @@ class SafetyGate(
      * A plain confirmation the core needs outside [checkWrite] (moving an app to the background
      * screen, or an unknown intent handler). 本轮允许 answers the same app and kind for this turn.
      */
-    fun confirmation(sentence: String, pkg: String?, appLabel: String?, reason: String): Verdict {
+    fun confirmation(sentence: String, pkg: String?, appLabel: String?, reason: String,
+                     acceptAppGrant: Boolean = false): Verdict {
         val p = policies()
-        if (waived(p) || roundGranted(p, pkg, reason)) return Verdict.Allow
+        if (waived(p)) return Verdict.Allow
+        if (acceptAppGrant && pkg in p.confirmEveryWritePackages)
+            return confirmationOnce(sentence, pkg, appLabel, reason)
+        if (roundGranted(p, pkg, reason) || acceptAppGrant && pkg != null && tasks.isApproved(pkg)) return Verdict.Allow
         val request = ConfirmRequest(sentence = sentence, appLabel = appLabel ?: pkg, packageName = pkg, firstInApp = false)
         return Verdict.Confirm(request, pkg, reason, grant = PhoneTasks.grantKey(pkg, reason))
     }
