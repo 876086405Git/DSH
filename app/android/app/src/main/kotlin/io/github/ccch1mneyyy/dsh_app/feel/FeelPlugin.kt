@@ -399,9 +399,11 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
      * the one still playing (the launch's runs over two seconds).
      */
     private fun stop(name: String) {
-        if (lastHaptic == name && SystemClock.uptimeMillis() < lastHapticUntil) {
+        if (lastHaptic == name) {
+            // Its beats still to come, however late this is (a stalled main thread may not have
+            // started them yet); the motor only while it may still be playing.
             later.removeCallbacksAndMessages(null)
-            vibrator?.cancel()
+            if (SystemClock.uptimeMillis() < lastHapticUntil) vibrator?.cancel()
             lastHaptic = null
         }
         sounds[name]?.let { wanted.remove(it) }
