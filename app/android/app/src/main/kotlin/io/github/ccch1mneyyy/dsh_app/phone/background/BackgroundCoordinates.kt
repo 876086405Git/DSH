@@ -49,13 +49,17 @@ internal data class BackgroundCoordinateRequest(
 internal class BackgroundCoordinateObservation private constructor(
     val nonce: String, val scope: Scope, val window: BackgroundVisualObservation.Window,
     val context: String, val image: ImageObservation,
+    private val nativeContext: BackgroundCoordinateContext?,
 ) {
     data class Scope(val display: Any, val owner: String, val target: PhoneAppIdentity)
     private fun sameScope(current: Scope?): Boolean = current != null && scope.display === current.display &&
         scope.owner == current.owner && scope.target == current.target
     fun matches(current: Scope, window: BackgroundVisualObservation.Window?, context: String?,
-                geometry: ImageGeometry, now: Long): Boolean =
-        sameScope(current) && this.window == window && this.context == context &&
+                geometry: ImageGeometry, now: Long, action: BackgroundCoordinateRequest? = null,
+                nativeContext: BackgroundCoordinateContext? = null): Boolean =
+        sameScope(current) && this.window == window &&
+            (this.context == context || action?.gesture == "tap" &&
+                this.nativeContext?.ordinaryTapMatches(nativeContext, action.x, action.y) == true) &&
             image.geometry == geometry && image.isFresh(now)
 
     fun change(current: Scope?, window: BackgroundVisualObservation.Window?, after: ImageObservation?,
@@ -71,12 +75,12 @@ internal class BackgroundCoordinateObservation private constructor(
     companion object {
         fun create(nonce: String, scope: Scope?, window: BackgroundVisualObservation.Window?, context: String?,
                    image: ImageObservation?, complete: Boolean, hasSecrets: Boolean,
-                   now: Long): BackgroundCoordinateObservation? {
+                   now: Long, nativeContext: BackgroundCoordinateContext? = null): BackgroundCoordinateObservation? {
             if (scope == null || window == null || context == null || image == null ||
                 !complete || hasSecrets || !image.isFresh(now)) return null
             if (window.id < 0 || window.left < 0 || window.top < 0 || window.right <= window.left ||
                 window.bottom <= window.top || window.right > image.geometry.width || window.bottom > image.geometry.height) return null
-            return BackgroundCoordinateObservation(nonce, scope, window, context, image)
+            return BackgroundCoordinateObservation(nonce, scope, window, context, image, nativeContext)
         }
     }
 }

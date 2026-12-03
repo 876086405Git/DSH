@@ -1137,7 +1137,7 @@ class PrivilegedDisplayCore internal constructor(
         if (coordinates && wantImage && response.containsKey("imageBytes")) {
             val candidate = BackgroundCoordinateObservation.create(UUID.randomUUID().toString(), scopeNow,
                 tree?.visualWindow, tree?.coordinateContext(), shot?.local, tree?.complete == true,
-                tree?.hasSecrets != false, SystemClock.uptimeMillis())
+                tree?.hasSecrets != false, SystemClock.uptimeMillis(), tree?.coordinateSnapshot())
             if (candidate != null) {
                 coordinateObservation = candidate
                 coordinateReceipt(candidate, response)
@@ -1555,6 +1555,8 @@ class PrivilegedDisplayCore internal constructor(
         val coordinateDigest: MessageDigest? = if (coordinates) MessageDigest.getInstance("SHA-256") else null
         val coordinateNodes: ArrayList<VisualNode>? = if (coordinates) ArrayList() else null
         val coordinateElementIds = HashMap<Int, Int>()
+        val coordinateFacts = ArrayList<BackgroundCoordinateContext.Node>()
+        fun coordinateSnapshot() = BackgroundCoordinateContext(coordinateFacts, eligibleNodes)
         var eligibleNodes: List<Int> = emptyList()
         val sensitiveTargets = ArrayList<BackgroundCoordinateTarget>()
         fun coordinateContext(): String? {
@@ -1730,20 +1732,14 @@ class PrivilegedDisplayCore internal constructor(
             val bounds = Rect().also { node.getBoundsInScreen(it) }
             val fields = listOf(node.text, node.contentDescription, node.hintText, node.viewIdResourceName,
                 node.className, node.packageName).map { it?.toString() }
-            // Length prefixes distinguish null/empty and field boundaries without retaining text.
-            // Long fields no longer invalidate an entire image, so they must also enter its digest.
-            for (field in fields) {
-                val bytes = field?.toByteArray(Charsets.UTF_8)
-                digest.update(ByteBuffer.allocate(4).putInt(bytes?.size ?: -1).array())
-                if (bytes != null) digest.update(bytes)
-            }
             val metadata = intArrayOf(parentIndex, if (actionClick) 1 else 0, indent, node.childCount, bounds.left, bounds.top, bounds.right, bounds.bottom,
                 node.inputType, if (node.isVisibleToUser) 1 else 0, if (node.isEnabled) 1 else 0,
                 if (node.isClickable) 1 else 0, if (node.isLongClickable) 1 else 0, if (node.isEditable) 1 else 0,
                 if (node.isScrollable) 1 else 0, if (node.isPassword) 1 else 0, if (node.isShowingHintText) 1 else 0,
                 if (node.isCheckable) 1 else 0, if (node.isChecked) 1 else 0,
                 if (node.isSelected) 1 else 0, if (node.isFocused) 1 else 0)
-            digest.update(ByteBuffer.allocate(metadata.size * 4).apply { metadata.forEach { putInt(it) } }.array())
+            tree.coordinateFacts += BackgroundCoordinateContext.record(digest, fields, metadata,
+                checkNotNull(tree.coordinateNodes)[coordinateIndex])
         }
         var childIndent = indent
         if (emitElements) {
@@ -2018,7 +2014,8 @@ class PrivilegedDisplayCore internal constructor(
         // The scope is the app the observation was taken from; another app on top fails its match below.
         val scope = coordinateScope(shownApp()?.identity) ?: throw Fault("foregroundChanged", foregroundPackage())
         if (!tree.complete || tree.hasSecrets ||
-            !observed.matches(scope, tree.visualWindow, tree.coordinateContext(), geometry, SystemClock.uptimeMillis()))
+            !observed.matches(scope, tree.visualWindow, tree.coordinateContext(), geometry, SystemClock.uptimeMillis(),
+                action, tree.coordinateSnapshot()))
             throw Fault("targetChanged")
         var before = detailedElements(tree.elements, tree.complete).apply {
             putInt(Proto.COORDINATE_BEFORE_VERSION, 1)
