@@ -260,7 +260,17 @@ Future<PhoneOperatorStepResult> _runOne(
         effectUnverified: true,
       );
     }
-    if (after == null) return unknown();
+    if (after == null) {
+      if (!actionConfirmed) return unknown();
+      return PhoneOperatorStepResult(
+        PhoneOperatorOutcome.unknown,
+        screen,
+        detail: risk ? effectNotice : '动作已执行，后屏未确认，勿重试',
+        data: data,
+        actionConfirmed: true,
+        effectUnverified: risk,
+      );
+    }
     // Only the actual tap target classified by the native gate can exempt an acknowledged ordinary tap.
     if (risk && !(outcome == PhoneOperatorOutcome.notFound && matches && row['resolved'] == null)) {
       final condition = step.json['expect'];

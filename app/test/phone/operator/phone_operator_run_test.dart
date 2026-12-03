@@ -46,6 +46,87 @@ PhoneOperatorToolOutput result(
 PhoneOperatorStep step(Map<String, Object?> json) =>
     PhoneOperatorCommand.parse(json, background: null) as PhoneOperatorStep;
 void main() {
+  test('a native acknowledgement survives an unparseable post-action screen', () async {
+    const before = '屏幕 b1 · 后台屏 · Example · 竖屏 · 键盘收起 · 共 1 项\n中部\n  [1] 按钮 Send\n（树扫描完整；已读元素全列出）';
+    const closed = '屏幕 b2 · 后台屏 · 现在没有应用界面。可以用 open 重新打开应用。';
+    for (final command in <Map<String, Object?>>[
+      {'do': 'key', 'key': 'back'},
+      {
+        'do': 'tap',
+        'on': {'text': 'Send'},
+      },
+    ]) {
+      final action = command['do'] as String;
+      final names = <String>[];
+      late PhoneOperatorStepResult observed;
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (name, _) async {
+          names.add(name);
+          return result(action, closed, completed: true, postScreenConfirmed: false);
+        },
+      );
+      final finish = await runPhoneOperator(
+        goal: 'Close the app once',
+        initialScreen: PhoneOperatorScreen(before),
+        cancellation: PhoneOperatorCancellation(),
+        maxSteps: 3,
+        timeBudget: const Duration(seconds: 2),
+        request: (_, _, _) => Stream.value('${jsonEncode(command)}\n{"do":"key","key":"home"}\n'),
+        execute: (step, screen, task) async => observed = await adapter.execute(step, screen, task),
+      );
+      expect(observed.outcome, PhoneOperatorOutcome.unknown);
+      expect(observed.actionConfirmed, isTrue);
+      expect(observed.effectUnverified, action == 'tap');
+      expect(finish.completed, isFalse);
+      expect(finish.confirmedActions, [action]);
+      expect(finish.screen.text, isEmpty);
+      expect(finish.message, contains('动作已执行'));
+      expect(finish.message, contains('勿重试'));
+      expect(finish.steps, hasLength(1));
+      expect(names, ['run']);
+    }
+  });
+
+  test('an unparseable post-screen never supplies a missing action acknowledgement', () async {
+    const closed = '屏幕 s2 · 现在没有应用界面';
+    for (final reply in [
+      result('tap', closed, completed: false),
+      result('key', closed, completed: true),
+      result('tap', closed, completed: true, outcome: 'expect_failed'),
+      result('tap', closed, completed: true, outcome: 'denied'),
+      result('tap', closed, completed: true, skipped: true),
+      PhoneOperatorToolOutput(
+        'source withdrawn',
+        isError: false,
+        readRestricted: true,
+        planResult: result('tap', closed, completed: true).planResult,
+      ),
+    ]) {
+      var calls = 0;
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (_, _) async {
+          calls++;
+          return reply;
+        },
+      );
+      final observed = await adapter.execute(
+        step({
+          'do': 'tap',
+          'on': {'text': 'Send'},
+          'optional': true,
+        }),
+        PhoneOperatorScreen(start),
+        PhoneOperatorCancellation(),
+      );
+      expect(observed.outcome, isNot(PhoneOperatorOutcome.done));
+      expect(observed.actionConfirmed, isFalse);
+      expect(observed.effectUnverified, isFalse);
+      expect(calls, 1);
+    }
+  });
+
   test('a public effect selector failure keeps the acknowledged action and stops the buffered suffix', () async {
     for (final condition in <Map<String, Object?>>[
       {

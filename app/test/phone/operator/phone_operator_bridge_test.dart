@@ -221,6 +221,61 @@ void main() {
     expect(output['text'], isNot(startsWith('已完成：')));
   });
 
+  test('a completed background exit remains in continuation history without a parseable post-screen', () async {
+    var posts = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method != 'operatorStep') return true;
+      return {
+        'text': 'opaque native wrapper',
+        'isError': false,
+        'postScreenConfirmed': false,
+        'planResult': {
+          'outcome': 'done',
+          'stopped_at': null,
+          'screen': '屏幕 b2 · 后台屏 · 现在没有应用界面。可以用 open 重新打开应用。',
+          'candidates': [],
+          'steps': [
+            {'step': 1, 'do': 'key', 'skipped': false, 'resolved': null, 'completed': true},
+          ],
+        },
+      };
+    });
+    bridge = PhoneOperatorBridge(
+      requestLog: log,
+      loadModel: (_) async => model,
+      clientFactory: () => MockClient((_) async {
+        posts++;
+        return response('{"do":"key","key":"back"}\n{"do":"key","key":"home"}\n');
+      }),
+    )..attach();
+    final output = await push('operatorStart', {
+      ...start('background-exit'),
+      'background': true,
+      'supportsRun': true,
+      'runResultVersion': 1,
+      'supportsContinuation': true,
+      'initialOutput': {
+        'text': '屏幕 b1 · 后台屏 · Example · 竖屏 · 键盘收起 · 共 1 项\n中部\n  [1] 文本 Detail\n（树扫描完整；已读元素全列出）',
+        'isError': false,
+      },
+    }) as Map;
+    expect(output['isError'], isFalse);
+    expect(output['continuationSteps'], ['key']);
+    expect(output['text'], contains('动作已执行'));
+    expect(output['text'], isNot(contains('已完成')));
+    final steps = calls.where((call) => call.method == 'operatorStep').toList();
+    expect(steps, hasLength(1));
+    expect(steps.single.arguments['name'], 'run');
+    expect(steps.single.arguments['arguments'], {
+      'screen': 'background',
+      'steps': [
+        {'do': 'key', 'key': 'back'},
+      ],
+    });
+    expect(posts, 1);
+  });
+
   test('completed rounds reuse one client only within their operator invocation', () async {
     var clients = 0, closes = 0, posts = 0, reads = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {
