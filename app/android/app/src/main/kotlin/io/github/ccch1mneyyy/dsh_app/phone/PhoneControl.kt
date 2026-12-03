@@ -567,8 +567,11 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         return try {
             PhoneGuest.writeFiles(rootfs, app.assets.open("phone/skills.mjs").bufferedReader().use { it.readText() })
             tasks.clearStop()
-            val ep = bridge.start(withTcp = prefs.getBoolean(K_TCP_FALLBACK, false))
-            PhoneGuest.writeConfig(rootfs, ep)
+            val withTcp = prefs.getBoolean(K_TCP_FALLBACK, false)
+            synchronized(bridge) {
+                val ep = bridge.start(withTcp = withTcp)
+                PhoneGuest.writeConfig(rootfs, ep)
+            }
             refreshScreenOff()
             emitStatus()
             true
@@ -596,20 +599,24 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
      */
     fun onEngineReady() {
         // Grace period: the client's first connection normally lands before the login line anyway.
-        ticker.schedule({ checkReached() }, 5, TimeUnit.SECONDS)
+        val token = bridge.endpoint?.token ?: return
+        ticker.schedule({ checkReached(token) }, 5, TimeUnit.SECONDS)
     }
 
-    private fun checkReached() {
-        if (!bridge.listening || bridge.authenticatedConnections > 0) return
-        val ep = bridge.endpoint ?: return
-        if (ep.tcpPort != null) {
-            logger("[dsh-app] phone control: DSH did not connect to the phone bridge (unix socket nor loopback)")
-            return
-        }
-        logger("[dsh-app] phone control: DSH did not reach the unix socket; adding the loopback fallback")
+    private fun checkReached(token: String) {
         try {
-            val next = bridge.addTcp() ?: return
-            rootfs?.let { PhoneGuest.writeConfig(it, next) }
+            synchronized(bridge) {
+                if (!bridge.listening || bridge.authenticatedConnections > 0) return
+                val ep = bridge.endpoint ?: return
+                if (ep.token != token) return
+                if (ep.tcpPort != null) {
+                    logger("[dsh-app] phone control: DSH did not connect to the phone bridge (unix socket nor loopback)")
+                    return
+                }
+                logger("[dsh-app] phone control: DSH did not reach the unix socket; adding the loopback fallback")
+                val next = bridge.addTcp() ?: return
+                rootfs?.let { PhoneGuest.writeConfig(it, next) }
+            }
             prefs.edit().putBoolean(K_TCP_FALLBACK, true).apply()
         } catch (e: Exception) {
             logger("[dsh-app] phone control: loopback fallback failed: ${e.message}")
@@ -639,13 +646,15 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         skillReplaySelections.retire()
         stopSelfChecks()
         background.sealTask()
-        if (stopTransport) bridge.stop()
+        if (stopTransport) synchronized(bridge) {
+            bridge.stop()
+            rootfs?.let { PhoneGuest.clearConfig(it) }
+        }
         operatorBridge.retire()
         sessions.retire()
         displaySelection.clear()
         PhoneRegistry.overlayGate?.clearStatus { /* Stale displayed status only. */ }
         core.worker.retire()
-        if (stopTransport) rootfs?.let { PhoneGuest.clearConfig(it) }
         refreshScreenOff()
     }
 
