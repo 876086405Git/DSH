@@ -10484,6 +10484,42 @@ abstract class L10n {
   /// **'主机上的 DSH 引擎，带工具和手机操控'**
   String get companionModeFullHint;
 
+  /// No description provided for @companionModelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'她的模型'**
+  String get companionModelTitle;
+
+  /// No description provided for @companionModelFullHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'她这个会话的模型，看屏吐槽和整理记忆也跟着用'**
+  String get companionModelFullHint;
+
+  /// No description provided for @companionModelFlash.
+  ///
+  /// In zh, this message translates to:
+  /// **'DeepSeek Flash'**
+  String get companionModelFlash;
+
+  /// No description provided for @companionModelFlashHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'快，也省'**
+  String get companionModelFlashHint;
+
+  /// No description provided for @companionModelPro.
+  ///
+  /// In zh, this message translates to:
+  /// **'DeepSeek V4 Pro'**
+  String get companionModelPro;
+
+  /// No description provided for @companionModelProHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'更聪明，慢一些、贵一些'**
+  String get companionModelProHint;
+
   /// No description provided for @companionLightNoKey.
   ///
   /// In zh, this message translates to:

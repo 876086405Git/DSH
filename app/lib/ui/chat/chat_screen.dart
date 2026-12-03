@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agents/header_agents.dart' show HeaderBack;
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
@@ -163,10 +164,13 @@ String? _streamingText(ChatState s) => switch (s.items.lastOrNull) {
 /// 读 [currentSessionProvider];为 null 时是"新对话"空状态,第一次发送时
 /// 才建会话(create → select → send)。
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, this.onOpenDrawer, this.backdrop = true});
+  const ChatScreen({super.key, this.onOpenDrawer, this.back, this.backdrop = true});
 
   /// Opens the sessions drawer (the shell owns the drawer).
   final VoidCallback? onOpenDrawer;
+
+  /// Opened over another page (伙伴小屋): the header's 「‹」 returns to it.
+  final HeaderBack? back;
 
   /// False when the shell already paints the page backdrop.
   final bool backdrop;
@@ -191,6 +195,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     if (current == _routeCurrent) return;
     _routeCurrent = current;
     if (current) {
+      // A chat opened over this one (伙伴小屋's) may have changed the same draft.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_routeCurrent) return;
+        final stored = ref.read(draftStoreProvider).drafts[_draftKey];
+        if ((stored?.text ?? '') != _input.text || (stored?.attachments.length ?? 0) != _drafts.length) {
+          _showDraft(stored);
+        }
+      });
       _scheduleInteraction();
     } else {
       _endInteraction?.call();
@@ -2088,7 +2100,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         sessionStatus: local ? null : sessionStatus,
                         detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
                         onOpenDrawer: widget.onOpenDrawer,
-                        onNewChat: sessionId == null || isChild
+                        back: widget.back,
+                        onNewChat: sessionId == null || isChild || widget.back != null
                             ? null
                             : () {
                                 Feel.tick();

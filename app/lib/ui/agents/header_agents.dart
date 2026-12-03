@@ -31,17 +31,26 @@ final _currentAgentsProvider = Provider.autoDispose<(String, HeaderAgents)?>((re
 /// The left key: [menu] (the drawer), or 「‹ 上级对话」 in a subagent
 /// conversation.
 class HeaderLeadSlot extends ConsumerWidget {
-  const HeaderLeadSlot({super.key, required this.menu});
+  const HeaderLeadSlot({super.key, required this.menu, this.back});
 
   final Widget menu;
 
+  /// The page this chat was opened over (伙伴小屋): its 「‹」 replaces the menu.
+  final HeaderBack? back;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (back case final back?) {
+      return HeaderBackPill(label: back.label, onTap: back.onTap);
+    }
     final parent = ref.watch(_currentAgentsProvider)?.$2.parent;
     if (parent == null) return menu;
     return HeaderBackKey(parent: parent);
   }
 }
+
+/// Where the header's 「‹」 goes when the chat sits over another page.
+typedef HeaderBack = ({String label, VoidCallback onTap});
 
 /// The title pill's first line: a subagent conversation is named by the task
 /// its parent gave it (its creation label, as DSH Web's breadcrumb does).
@@ -95,24 +104,36 @@ class HeaderBackKey extends ConsumerWidget {
 
   final SubagentParent parent;
 
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      HeaderBackPill(label: parent.parentTitle, onTap: () => selectConversation(ref, parent.address.parentSessionId));
+}
+
+/// 「‹ 标题」 in the header's lead slot.
+class HeaderBackPill extends StatelessWidget {
+  const HeaderBackPill({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
   static const height = 44.0;
   static const padding = 12.0;
   static const maxWidth = 132.0;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     return Semantics(
       button: true,
-      label: l10n.botsBackToParent(parent.parentTitle),
+      label: l10n.botsBackToParent(label),
       excludeSemantics: true,
       child: GlassSurface(
         tier: GlassTier.chrome,
         style: DshThemeStyle.of(context).headerGlass(Theme.of(context).colorScheme),
         stadium: true,
         grouped: true,
-        onTap: () => selectConversation(ref, parent.address.parentSessionId),
+        onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: height, minWidth: height, maxWidth: maxWidth),
           child: Padding(
@@ -124,7 +145,7 @@ class HeaderBackKey extends ConsumerWidget {
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
-                    parent.parentTitle,
+                    label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelMedium?.copyWith(fontSize: 13),

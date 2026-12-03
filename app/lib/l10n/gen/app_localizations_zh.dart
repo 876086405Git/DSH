@@ -5646,6 +5646,24 @@ class L10nZh extends L10n {
   String get companionModeFullHint => '主机上的 DSH 引擎，带工具和手机操控';
 
   @override
+  String get companionModelTitle => '她的模型';
+
+  @override
+  String get companionModelFullHint => '她这个会话的模型，看屏吐槽和整理记忆也跟着用';
+
+  @override
+  String get companionModelFlash => 'DeepSeek Flash';
+
+  @override
+  String get companionModelFlashHint => '快，也省';
+
+  @override
+  String get companionModelPro => 'DeepSeek V4 Pro';
+
+  @override
+  String get companionModelProHint => '更聪明，慢一些、贵一些';
+
+  @override
   String get companionLightNoKey => '轻量模式要用 DeepSeek API Key，在设置里填上就能和我聊啦。';
 
   @override

@@ -5999,6 +5999,24 @@ class L10nEn extends L10n {
   String get companionModeFullHint => 'DSH on the host, with tools and phone control';
 
   @override
+  String get companionModelTitle => 'Her model';
+
+  @override
+  String get companionModelFullHint => 'Her conversation\'s model; her screen remarks and memory use it too';
+
+  @override
+  String get companionModelFlash => 'DeepSeek Flash';
+
+  @override
+  String get companionModelFlashHint => 'Fast and cheap';
+
+  @override
+  String get companionModelPro => 'DeepSeek V4 Pro';
+
+  @override
+  String get companionModelProHint => 'Smarter, a bit slower and costlier';
+
+  @override
   String get companionLightNoKey => 'Light mode needs a DeepSeek API key. Add one in Settings and we can talk.';
 
   @override

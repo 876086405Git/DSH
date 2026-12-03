@@ -64,6 +64,7 @@ import '../../state/voice_state.dart';
 import '../../state/workshop_catalog_state.dart' show WorkshopKindFilter, workshopCatalogProvider;
 import '../../usage/usage_stats.dart';
 import '../../state/artifacts.dart' show sessionArtifactsProvider;
+import '../chat/chat_screen.dart';
 import '../chat/artifact_preview.dart' show PreviewHost;
 import '../chat/dsh_ui/dsh_ui_block.dart' show dshUiReplyChip;
 import '../chat/dsh_ui/dsh_ui_reply.dart' show dshUiStateFor;
@@ -1257,8 +1258,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _openAgent(String sessionId) {
     _agentPillTimer?.cancel();
     setState(() => _agentPill = null);
-    ref.read(currentSessionProvider.notifier).select(sessionId);
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    unawaited(_openChat(sessionId));
   }
 
   void _onActivity(String name) {
@@ -2921,10 +2921,27 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   }
 
   void _openFullChat() {
-    final id = _sessionId;
-    if (id == null) return;
-    ref.read(currentSessionProvider.notifier).select(id);
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (_sessionId case final id?) unawaited(_openChat(id));
+  }
+
+  /// The chat opens over the room and 「‹ 伙伴小屋」 comes back to her as she
+  /// was. The app's own selection (and a new chat's folder) is put back after,
+  /// whatever was opened from there, unless the host changed meanwhile.
+  Future<void> _openChat(String id) async {
+    final sessions = ref.read(currentSessionProvider.notifier);
+    final host = ref.read(activeHostProvider);
+    final previous = ref.read(currentSessionProvider);
+    final folder = ref.read(pendingSessionFolderProvider);
+    sessions.select(id);
+    final navigator = Navigator.of(context);
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (context) => ChatScreen(back: (label: context.l10n.companionTitle, onTap: navigator.maybePop)),
+      ),
+    );
+    if (!mounted || ref.read(activeHostProvider) != host) return;
+    sessions.select(previous);
+    ref.read(pendingSessionFolderProvider.notifier).select(folder);
   }
 
   // ── Setup ────────────────────────────────────────────────────────────────
@@ -3125,6 +3142,69 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   }
 
   // ── Menu ─────────────────────────────────────────────────────────────────
+
+  /// 她的模型: in full mode her own conversation's, which her screen remarks
+  /// and memory follow too; in light mode the DeepSeek model the phone uses.
+  void _chooseModel() {
+    if (_light) return _chooseLightModel();
+    final id = _sessionId;
+    if (id == null) return;
+    final scope = ref.read(modelSelectionScopeProvider);
+    unawaited(
+      showModelSheet(
+        context,
+        current: ref.read(chatProvider(id)).model,
+        onSelected: (selection) {
+          // Picked on the host the sheet opened for, or not at all.
+          if (!mounted || !identical(scope, ref.read(modelSelectionScopeProvider))) return;
+          unawaited(ref.read(chatProvider(id).notifier).setModel(selection));
+        },
+      ),
+    );
+  }
+
+  static String _lightModelName(L10n l10n, String model) =>
+      model == companionLightModels.last ? l10n.companionModelPro : l10n.companionModelFlash;
+
+  void _chooseLightModel() {
+    final l10n = context.l10n;
+    final current = ref.read(settingsProvider).companionLightModel;
+    unawaited(
+      showAppSheet<void>(
+        context,
+        builder: (sheet) => SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SheetTitleBar(l10n.companionModelTitle),
+              SheetGroup(
+                margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                children: [
+                  for (final (model, hint) in [
+                    (companionLightModels.first, l10n.companionModelFlashHint),
+                    (companionLightModels.last, l10n.companionModelProHint),
+                  ])
+                    SettingsTile(
+                      tinted: false,
+                      title: _lightModelName(l10n, model),
+                      subtitle: hint,
+                      chevron: false,
+                      trailing: model == current ? const Icon(AppIcons.selected, size: 20) : null,
+                      onTap: () {
+                        Navigator.of(sheet).pop();
+                        unawaited(ref.read(settingsProvider.notifier).setCompanionLightModel(model));
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _chooseMode() {
     final l10n = context.l10n;
@@ -3753,6 +3833,19 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             value: Text(light ? l10n.companionModeLight : l10n.companionModeFull),
             onTap: () => run(_chooseMode),
           ),
+          if (light || _sessionId != null)
+            SettingsTile(
+              icon: AppIcons.model,
+              tinted: false,
+              title: l10n.companionModelTitle,
+              subtitle: light ? null : l10n.companionModelFullHint,
+              value: Text(
+                light
+                    ? _lightModelName(l10n, ref.read(settingsProvider).companionLightModel)
+                    : modelShortName(ref.read(chatProvider(_sessionId!)).model, null),
+              ),
+              onTap: () => run(_chooseModel),
+            ),
           SettingsTile(
             icon: AppIcons.search,
             tinted: false,
