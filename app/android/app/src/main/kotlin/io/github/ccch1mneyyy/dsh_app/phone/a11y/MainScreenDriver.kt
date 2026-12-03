@@ -50,8 +50,12 @@ import io.github.ccch1mneyyy.dsh_app.phone.TargetInfo
 import io.github.ccch1mneyyy.dsh_app.phone.VisualScope
 import io.github.ccch1mneyyy.dsh_app.phone.VisualTarget
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.ConditionCheck
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.DispatchTargetAdmission
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.LocalDismissCandidates
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanSelector
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhoneSelector
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.SelectorResolution
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDispatch
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverResult
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverWait
@@ -764,19 +768,30 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         }
     }
 
-    override fun target(screenId: String, elementId: Int): TargetInfo? = synchronized(lock) {
-        val snap = latest ?: return null
-        if (snap.id != screenId) return null
-        val el = (snap.ocrScreen ?: snap.screen).element(elementId) ?: return null
-        if (!availability().ok) return null
+    override fun target(screenId: String, elementId: Int): TargetInfo? =
+        (resolveTarget(screenId, elementId) as? Either.Right)?.value
+
+    override fun resolveTarget(screenId: String, elementId: Int): Either<ActionResult, TargetInfo> = synchronized(lock) {
+        fun stale() = Either.Left(ActionResult(false, "", staleSnapshot = true))
+        val snap = latest ?: return stale()
+        if (snap.id != screenId) return stale()
+        val el = (snap.ocrScreen ?: snap.screen).element(elementId) ?: return stale()
+        if (!availability().ok) return stale()
         if (el.coordinate != null) {
             if (!visual.imageAccepted(snap.id) || !coordinateEpochCurrent(snap) ||
-                snap.image?.isFresh(SystemClock.uptimeMillis()) != true) return null
-            return info(screenId, el)
+                snap.image?.isFresh(SystemClock.uptimeMillis()) != true) return stale()
+            return Either.Right(info(screenId, el))
         }
         val cap = capture()
-        try { if (locate(cap, el) == null) return null } finally { cap.recycle() }
-        info(screenId, el)
+        try {
+            when (val matched = selectTarget(cap, el)) {
+                is DispatchTargetMatch.Result.Found -> Either.Right(info(screenId, matched.target.element).copy(elementId = elementId))
+                else -> Either.Left(ActionResult(false, DispatchTargetMatch.refusal(matched, el.label.ifEmpty { el.role }),
+                    toSnapshot(publish(cap, false)), targetMatchRefused = true,
+                    targetMatchAmbiguous = matched is DispatchTargetMatch.Result.Ambiguous,
+                    targetMatchCandidates = (matched as? DispatchTargetMatch.Result.Ambiguous)?.candidates.orEmpty()))
+            }
+        } finally { cap.recycle() }
     }
 
     /** [el] as the core and the gate see it. */
@@ -1065,9 +1080,50 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
     // ---- actions ----------------------------------------------------------------------------------
 
     private class Resolved(val snap: Snapshot, val el: ScreenElement, val cap: Capture, val node: AccessibilityNodeInfo, val found: IndexedElement)
+    private class SelectedTarget(val element: ScreenElement, val indexed: IndexedElement, val recordable: Boolean? = null,
+                                 val resolved: PlanSelector.Literal? = null, val resolvedRecordable: Boolean? = null,
+                                 val readPackages: Set<String> = emptySet())
+
+    /** Literal actions use the real selector grammar on this capture; numbered actions retain identity. */
+    private fun selectTarget(cap: Capture, previous: ScreenElement, scrollToList: Boolean = false): DispatchTargetMatch.Result<SelectedTarget> {
+        val indexed = ScreenFormat.index(cap.windows)
+        val literal = runtimeWaits.current()?.request?.dispatchSelector
+        if (literal != null) {
+            val frame = runtimeCapture(cap, observation(cap))
+            val current = frame.formatted
+            val complete = frame.complete && current.hidden == 0
+            return when (val found = PhoneSelector.resolve(literal, current, complete = complete)) {
+                SelectorResolution.NotFound -> DispatchTargetMatch.Result.Missing
+                is SelectorResolution.Ambiguous -> DispatchTargetMatch.Result.Ambiguous(found.candidates.size,
+                    found.candidates, incomplete = !complete)
+                is SelectorResolution.Found -> {
+                    val selected = if (scrollToList && found.element.kind != ElementKind.LIST)
+                        found.element.listId?.let(current::element) ?: found.element else found.element
+                    val hit = indexed.singleOrNull { it.ref == selected.ref && it.windowId == selected.windowId }
+                    if (hit == null) DispatchTargetMatch.Result.Missing
+                    else {
+                        val bound = PhoneSelector.resolve(PlanSelector.Id(frame.snapshot.id, found.element.id),
+                            current, frame.snapshot.id) as SelectorResolution.Found
+                        DispatchTargetMatch.Result.Found(SelectedTarget(selected, hit, found.recordable,
+                            bound.resolved, bound.recordable, frame.snapshot.readPackages + listOfNotNull(frame.snapshot.packageName)))
+                    }
+                }
+            }
+        }
+        return when (val matched = DispatchTargetMatch.resolve(previous.dispatchIdentity, previous.bounds, indexed,
+            previousMatchCount = previous.dispatchIdentityCount,
+            previousComplete = previous.dispatchCaptureComplete, currentComplete = cap.targetComplete && runtimeComplete(cap),
+            identity = { it.element.dispatchIdentity }, bounds = { it.bounds }, exact = { it.fingerprint == previous.fingerprint })) {
+            is DispatchTargetMatch.Result.Found -> DispatchTargetMatch.Result.Found(
+                SelectedTarget(matched.target.element, matched.target))
+            is DispatchTargetMatch.Result.Ambiguous -> matched
+            is DispatchTargetMatch.Result.Replaced -> DispatchTargetMatch.Result.Replaced(matched.label)
+            DispatchTargetMatch.Result.Missing -> DispatchTargetMatch.Result.Missing
+        }
+    }
 
     /** The element of the latest snapshot, re-verified against a fresh capture; or the refusal. */
-    private fun resolve(screenId: String, elementId: Int, typedNavigation: Boolean = false): Any {
+    private fun resolve(screenId: String, elementId: Int, typedNavigation: Boolean = false, scrollToList: Boolean = false): Any {
         val snap = latest
         if (snap == null || snap.id != screenId) {
             val now = observeQuiet()
@@ -1080,17 +1136,43 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val el = snap.screen.element(elementId)
             // l10n:keep agent screen result
             ?: return ActionResult(false, "屏幕 $screenId 里没有编号 $elementId（共 ${snap.screen.elements.size} 项）。")
-        val cap = capture(typed = typedNavigation && el.packageName == MarkorNavigation.PACKAGE)
-        val hit = locate(cap, el)
-        val node = hit?.let { cap.native(it.ref) }
-        val localChanged = runtimeWaits.current()?.request?.localDismissAction == true &&
-            LocalDismissCandidates.find(runtimeCapture(cap, observation(cap)))?.fingerprint != el.fingerprint
-        if (hit == null || node == null || localChanged) {
-            val now = try { publish(cap, false).let { toSnapshot(it) } } finally { cap.recycle() }
-            // l10n:keep agent screen result
-            return ActionResult(false, "目标 [$elementId]「${short(el.label.ifEmpty { el.role })}」变了，没有执行；看新屏幕再选。", now)
+        while (true) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            val request = runtimeWaits.current()?.request
+            if (request?.remainingMs()?.let { it <= 0 } == true)
+                return ActionResult(false, ACTION_DEADLINE, deadlineReached = true)
+            val cap = capture(typed = typedNavigation && el.packageName == MarkorNavigation.PACKAGE)
+            val matched = selectTarget(cap, el, scrollToList)
+            val chosen = (matched as? DispatchTargetMatch.Result.Found)?.target
+            val hit = chosen?.indexed
+            val node = hit?.let { cap.native(it.ref) }
+            val localChanged = request?.localDismissAction == true &&
+                LocalDismissCandidates.find(runtimeCapture(cap, observation(cap)))?.fingerprint != el.fingerprint
+            if (hit == null || node == null || localChanged) {
+                val now = try { publish(cap, false).let { toSnapshot(it) } } finally { cap.recycle() }
+                val failure = matched.takeUnless { it is DispatchTargetMatch.Result.Found } ?: DispatchTargetMatch.Result.Missing
+                return ActionResult(false, DispatchTargetMatch.refusal(failure, el.label.ifEmpty { el.role }), now, targetMatchRefused = true,
+                    targetMatchAmbiguous = failure is DispatchTargetMatch.Result.Ambiguous,
+                    targetMatchCandidates = (failure as? DispatchTargetMatch.Result.Ambiguous)?.candidates.orEmpty())
+            }
+            val actual = info(screenId, chosen.element).copy(selectorRecordable = chosen.recordable,
+                selectorResolved = chosen.resolved, selectorResolvedRecordable = chosen.resolvedRecordable,
+                selectorReadPackages = chosen.readPackages)
+            val admission = try { request?.onDispatchTarget?.invoke(actual) }
+                catch (error: Throwable) { cap.recycle(); throw error }
+            when (admission) {
+                DispatchTargetAdmission.RECHECK -> { cap.recycle(); continue }
+                DispatchTargetAdmission.REFUSE -> {
+                    val now = try { toSnapshot(publish(cap, false)) } finally { cap.recycle() }
+                    return ActionResult(false, "当前目标未获得执行授权，没有执行。", now) // l10n:keep
+                }
+                else -> {
+                    try { request?.onDispatchTargetObserved?.invoke(actual) }
+                    catch (error: Throwable) { cap.recycle(); throw error }
+                    return Resolved(snap, chosen.element, cap, node, hit)
+                }
+            }
         }
-        return Resolved(snap, el, cap, node, hit)
     }
 
     private fun refuseWrite(r: Resolved, nativeSecret: Boolean = false): ActionResult? {
@@ -1098,9 +1180,10 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val lifted = lifted
         return when {
             // l10n:keep agent screen result
-            (r.el.packageName == ownPackage || r.snap.ownApp) && !lifted.ownApp -> ActionResult(false, "这是 DSH 自己的界面，不操作。")
+            (r.el.packageName == ownPackage || r.cap.ownAppInFront) && !lifted.ownApp -> ActionResult(false, "这是 DSH 自己的界面，不操作。")
             // l10n:keep agent screen result
-            r.snap.protectedPage && !lifted.systemPages -> ActionResult(false, "这是系统权限 / 安全相关页面，DSH 不在这里点击或输入。需要的话请用 handoff 交给用户。")
+            ProtectedPages.isProtected(r.cap.packageName, r.cap.windows.mapNotNull { it.title } +
+                ProtectedPages.titleTexts(r.cap.windows.firstOrNull()?.root, r.cap.screen.height)) && !lifted.systemPages -> ActionResult(false, "这是系统权限 / 安全相关页面，DSH 不在这里点击或输入。需要的话请用 handoff 交给用户。")
             // l10n:keep agent screen result
             (r.el.password || r.el.secret || nativeSecret) && !lifted.secretFields -> ActionResult(false, "这是密码 / 验证码一类的输入框，DSH 不替用户点或填。请用 handoff 让用户自己来。")
             else -> null
@@ -1262,12 +1345,12 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                 return after(before, snap, gen, "已提交${dirWord}滑动屏幕。", scrolled = true, beforeDispatch = current, dispatchDeadline = deadline)
             } finally { cap.recycle() }
         }
-        val res = resolve(a.screenId, targetId)
+        val res = resolve(a.screenId, targetId, scrollToList = true)
         val r = res as? Resolved ?: return res as ActionResult
         try {
             refuseRuntimeSensitive(r.cap)?.let { return it }
             // l10n:keep agent screen result
-            if ((r.el.packageName == ownPackage || r.snap.ownApp) && !lifted.ownApp) return ActionResult(false, "这是 DSH 自己的界面，不操作。")
+            if ((r.el.packageName == ownPackage || r.cap.ownAppInFront) && !lifted.ownApp) return ActionResult(false, "这是 DSH 自己的界面，不操作。")
             // Without a matching node action, scroll uses a screen gesture within these bounds.
             val sources = r.cap.windows.mapNotNull { it.packageName }.toSet()
             refuseHalted { allowed() && actionSourcesAllowed(sources) }?.let { return it }
@@ -1280,7 +1363,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             if (!out.accepted) return after(before, r.snap, gen,
                 "系统未确认${dirWord}滚动完成，无法确认是否到底；可能已有部分效果，不要直接重试。", scrolled = true, ok = false, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
             // l10n:keep agent screen result
-            return after(before, r.snap, gen, "已提交${dirWord}滚动${if (r.el.kind == ElementKind.LIST) "列表 [${r.el.id}]" else ""}。", scrolled = true, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
+            return after(before, r.snap, gen, "已提交${dirWord}滚动${if (r.el.kind == ElementKind.LIST) "列表 [${a.elementId ?: targetId}]" else ""}。", scrolled = true, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
         } finally { r.cap.recycle() }
     }
 
@@ -1826,6 +1909,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                 screenWidth = cap.screen.width, screenHeight = cap.screen.height, keyboardShown = cap.keyboardShown,
                 windows = cap.windows, detail = detail, previousKeys = previous, notes = notes.map { it.second },
                 unreadable = cap.unreadableWindowTitle != null,
+                captureComplete = cap.targetComplete && runtimeComplete(cap),
             ),
         )
         var formatted = format(notes)

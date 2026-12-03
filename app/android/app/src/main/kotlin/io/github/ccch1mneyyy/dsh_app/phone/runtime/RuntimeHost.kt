@@ -25,6 +25,15 @@ sealed interface ConditionCheck {
     data class Ambiguous(val candidates: List<PlanCandidate>) : ConditionCheck
 }
 
+/** A new confirmation needs another native capture before any physical input. */
+enum class DispatchTargetAdmission { ALLOW, RECHECK, REFUSE }
+
+/** This invocation's existing confirmation only; not a new policy or a reusable grant. */
+data class DispatchTargetConfirmation(val reason: String, val packageName: String?, val sentence: String,
+                                      val targetProjection: String)
+data class DispatchTargetAuthorization(val target: io.github.ccch1mneyyy.dsh_app.phone.TargetInfo,
+                                       val confirmation: DispatchTargetConfirmation?)
+
 /** Wait durations use driver clocks; write admission retains the original elapsed deadline. */
 data class RuntimeWait(
     val remainingMs: () -> Long,
@@ -47,6 +56,14 @@ data class RuntimeWait(
     val deadlineElapsedMs: Long? = null,
     /** Reuse an existing native target capture; never request a read, focus action or wait. */
     internal val onExistingDispatchCapture: ((RuntimeFrame?) -> Unit)? = null,
+    /** Only an explicitly literal action may select again on its final native capture. */
+    internal val dispatchSelector: PlanSelector.Literal? = null,
+    /** Apply the existing host policy to the actual native target, before input. */
+    internal val onDispatchTarget: ((io.github.ccch1mneyyy.dsh_app.phone.TargetInfo) -> DispatchTargetAdmission)? = null,
+    /** Same-call projection used only to return a newly unapproved native target before input. */
+    internal val dispatchTargetAuthorization: (() -> DispatchTargetAuthorization?)? = null,
+    /** Actual native target metadata from this dispatch, not reconstructed from rendered labels. */
+    internal val onDispatchTargetObserved: ((io.github.ccch1mneyyy.dsh_app.phone.TargetInfo) -> Unit)? = null,
 ) {
     internal fun shouldStopForSensitive(hidden: Boolean): Boolean = stopOnSensitive && hidden
 }

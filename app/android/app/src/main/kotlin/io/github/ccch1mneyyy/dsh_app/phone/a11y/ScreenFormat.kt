@@ -39,6 +39,8 @@ class ScreenInput(
     /** The front window gave us no content at all (probably filtered): not the same as a poor tree. */
     val unreadable: Boolean = false,
     val charBudget: Int = 3000,
+    /** All native content windows and nodes were read; independent of the text budget. */
+    internal val captureComplete: Boolean = false,
 )
 
 enum class ElementKind { ITEM, INPUT, LIST }
@@ -98,6 +100,11 @@ class ScreenElement(
     internal val clippedSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
     /** Original masked background name; other screens do not give fullText selector semantics. */
     internal val selectorName: String? = null,
+    /** Native action identity, independent of clipped labels and entered input contents. */
+    internal val dispatchIdentity: DispatchTargetMatch.Identity? = null,
+    /** Same-capture multiplicity before the page budget hides any native elements. */
+    internal val dispatchIdentityCount: Int = 0,
+    internal val dispatchCaptureComplete: Boolean = false,
 )
 
 class FormattedScreen(
@@ -226,10 +233,12 @@ object ScreenFormat {
             header.append(line.render(ids, input.detail) { item -> markNew && item.kind != ElementKind.LIST && keyOf[item] !in prev })
         }
 
+        val identityCounts = lines.flatMap { it.items() }.groupingBy { it.dispatchIdentity() }.eachCount()
         val elements = ids.entries.sortedBy { it.value }.map { (item, id) ->
             val listItem = item.list
             val parentItem = item.parent
-            item.toElement(id, listItem?.let { ids[it] }, parentItem?.let { ids[it] }, keyOf[item]!!)
+            item.toElement(id, listItem?.let { ids[it] }, parentItem?.let { ids[it] }, keyOf[item]!!,
+                identityCounts.getValue(item.dispatchIdentity()), input.captureComplete)
         }
         return FormattedScreen(header.toString(), elements, textNodes, poor, keyOf.values.toSet(), hidden)
     }
@@ -333,7 +342,10 @@ object ScreenFormat {
             return clip(parts.distinct().joinToString(" · "), FULL_CAP)
         }
 
-        fun toElement(id: Int, listId: Int?, parentId: Int?, key: String): ScreenElement {
+        fun dispatchIdentity() = DispatchTargetMatch.Identity(window.id, kind, role, node.viewId, label, checkedState)
+
+        fun toElement(id: Int, listId: Int?, parentId: Int?, key: String, identityCount: Int = 0,
+                      captureComplete: Boolean = false): ScreenElement {
             val description = clean(node.desc)
             return ScreenElement(
                 id = id, windowId = window.id, packageName = window.packageName, ref = node.ref, kind = kind, role = role,
@@ -355,6 +367,9 @@ object ScreenFormat {
                 nativeDismissAllowed = !SensitiveWords.autoTapBlocked(node.desc, null) &&
                     SensitiveWords.secretHit(null, node.desc, null) == null,
                 enabled = node.enabled,
+                dispatchIdentity = dispatchIdentity(),
+                dispatchIdentityCount = identityCount,
+                dispatchCaptureComplete = captureComplete,
             )
         }
     }

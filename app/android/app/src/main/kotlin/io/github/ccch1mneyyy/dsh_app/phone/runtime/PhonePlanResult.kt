@@ -67,6 +67,8 @@ data class PlanStepResult(
     internal val targetRecordable: Boolean = true,
     /** Dispatch facts used only for parameter labels, never action or condition literals. */
     internal val inputLabelSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
+    /** Only a selector replaced from a dispatch capture; null keeps the original request binding. */
+    internal val resolvedReadPackages: Set<String>? = null,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

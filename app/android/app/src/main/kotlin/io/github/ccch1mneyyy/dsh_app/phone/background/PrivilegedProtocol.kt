@@ -19,7 +19,7 @@ object Proto {
     const val OP_REPLAY_NAVIGATION = "replayNavigation"
     const val NAVIGATION = "navigation"
     // A running service whose revision differs is refused at connect and replaced (see the starters).
-    const val REVISION = "dsh-vdisplay-5"
+    const val REVISION = "dsh-vdisplay-6"
 
     // request keys
     const val OP = "op"
@@ -45,6 +45,23 @@ object Proto {
     const val EXPECT_ROLE = "expectRole"
     const val EXPECT_LABEL = "expectLabel"
     const val EXPECT_VIEW_ID = "expectViewId"
+    /** Optional real native identity, independent of screenshot coordinate receipts. */
+    const val ELEMENT_MATCH_VERSION = "elementMatchVersion"
+    const val EXPECT_WINDOW_ID = "expectWindowId"
+    const val EXPECT_BOUNDS = "expectBounds"
+    const val EXPECT_KIND = "expectKind"
+    const val EXPECT_CHECKED = "expectChecked"
+    const val EXPECT_MATCH_COUNT = "expectMatchCount"
+    const val EXPECT_CAPTURE_COMPLETE = "expectCaptureComplete"
+    const val EXPECT_LABEL_HASH = "expectLabelHash"
+    const val DISPATCH_SELECTOR = "dispatchSelector"
+    const val DISPATCH_TARGET_AUTHORIZATION = "dispatchTargetAuthorization"
+    /** The peer has selected this current target but has not dispatched any input. */
+    const val DISPATCH_TARGET_RECHECK = "dispatchTargetRecheck"
+    const val DISPATCH_TARGET_INDEX = "dispatchTargetIndex"
+    const val DISPATCH_TARGET_FACTS = "dispatchTargetFacts"
+    const val DISPATCH_TARGET_CANDIDATES = "dispatchTargetCandidates"
+    const val DISPATCH_TARGET_AMBIGUOUS = "dispatchTargetAmbiguous"
     const val TEXT = "text"
     const val SUBMIT = "submit"
 
@@ -188,6 +205,8 @@ object Proto {
     // parallel element arrays (index i ↔ element id i+1)
     const val A_ROLE = "role"
     const val A_LABEL = "label"
+    const val A_LABEL_HASH = "labelHash"
+    const val A_MATCH_COUNT = "matchCount"
     const val A_INPUT_LABEL = "inputLabel"
     const val A_VIEW_ID = "viewId"
     const val A_STATES = "states"       // states joined by \u0001
@@ -197,6 +216,10 @@ object Proto {
     const val A_INDENT = "indent"
     /** Optional observation fields. Absence on older peers means unknown; bounds remain detail-only. */
     const val A_BOUNDS = "bounds" // flattened left, top, right, bottom for each emitted element
+    const val A_WINDOW_ID = "nativeWindowId"
+    const val A_NATIVE_BOUNDS = "nativeBounds"
+    /** -1 is not checkable; 0/1 are the actual native unchecked/checked state. */
+    const val A_CHECKED = "nativeChecked"
     const val ELEMENT_OVERFLOW = "elementOverflow" // read primary elements minus emitted prefix
     const val TREE_COMPLETE = "treeComplete" // bounded accessibility/privacy scan only
 
@@ -215,6 +238,8 @@ object Proto {
 /** Stable reason codes → one short Chinese sentence for the model (after Phase's set). */
 object Reasons {
     fun of(code: String?, detail: String?, textAccepted: Boolean = false, actionAttempted: Boolean? = null): String {
+        // Only this native matching failure supplies a complete, already masked sentence.
+        if (code == "targetMatchRefused" && !textAccepted && actionAttempted == false && detail != null) return detail
         if (textAccepted) {
             // l10n:keep agent input receipt
             if (code == "treeCleanupPending") return "输入框已接受文字请求，但树连接清理未确认。请先结束任务或重试清理，不要自动重复输入或提交。"
@@ -296,6 +321,12 @@ object Reasons {
         "frameNotReady" -> "画面尚未就绪；稍后仅重新读屏，不要重放刚才动作"
         // l10n:keep privileged protocol
         "staleSnapshot" -> "后台屏快照已过期，请重新观察后再操作"
+        // l10n:keep native target receipt
+        "targetMatchRefused" -> "目标已改变，这次没有执行；看新屏幕再选。"
+        // l10n:keep native target receipt
+        "dispatchTargetRecheck" -> "当前目标需要重新核对原有授权，这次尚未执行。"
+        // l10n:keep native target receipt
+        "dispatchTargetUnverified" -> "后台通道未返回目标核对结果，无法确认这次动作；请更新并重新连接后观察，不要自动重复动作。"
         // l10n:keep privileged protocol
         "elementMissing" -> "该元素已不在后台屏当前界面上"
         // l10n:keep privileged protocol

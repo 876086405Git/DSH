@@ -60,14 +60,7 @@ class PhoneTaskTrace {
 
     @Synchronized fun beginAction(owner: PhoneTasks.Owner, action: PhoneAction, target: TargetInfo?,
                                   packageName: String? = target?.packageName): Ticket? {
-        if (target != null && (target.label.length > 256 || target.role.length > 256 || (target.viewId?.length ?: 0) > 256)) {
-            markIncomplete(owner, Gap.LIMIT)
-            return null
-        }
-        if (SafetyRules.isSecretTarget(target)) {
-            markIncomplete(owner, Gap.SECRET_TARGET)
-            return null
-        }
+        if (!recordableTarget(owner, target)) return null
         val kind = when (action) {
             is PhoneAction.Tap -> if (action.long) Action.LONG_TAP else Action.TAP
             is PhoneAction.Type -> if (action.submit) Action.TYPE_SUBMIT else Action.TYPE // Never read action.text.
@@ -90,31 +83,63 @@ class PhoneTaskTrace {
         }
         val pkg = safePackage(packageName)
         if (kind == Action.TAP_XY) return append(owner, Step(kind, screen, Role.UNKNOWN, null, packageName = pkg))
-        val role = when (target?.role) {
-            "按钮" -> Role.BUTTON
-            "输入框" -> Role.INPUT
-            "标签" -> Role.TAB
-            "列表" -> Role.LIST
-            "开关" -> Role.SWITCH
-            else -> Role.UNKNOWN
-        }
-        // Even a short contact name is private. Only exact public action words on structural controls qualify.
-        val anchor = if ((role == Role.BUTTON || role == Role.TAB) && target != null) {
-            when (target.label) {
-                "搜索", "Search" -> Anchor.SEARCH
-                "下一步", "Next" -> Anchor.NEXT
-                "返回", "Back" -> Anchor.BACK
-                "取消", "Cancel" -> Anchor.CANCEL
-                "确认", "Confirm" -> Anchor.CONFIRM
-                "保存", "Save" -> Anchor.SAVE
-                "发送", "Send" -> Anchor.SEND
-                "提交", "Submit" -> Anchor.SUBMIT
-                "删除", "Delete" -> Anchor.DELETE
-                else -> null
-            }
-        } else null
+        val role = targetRole(target)
+        val anchor = targetAnchor(target, role)
         return append(owner, Step(kind, screen, role, anchor, packageName = pkg))
     }
+
+    /** Refresh only this pending call's facts when a literal selected a different native target. */
+    @Synchronized fun updateTarget(ticket: Ticket?, owner: PhoneTasks.Owner, target: TargetInfo?,
+                                   packageName: String? = target?.packageName) {
+        val entry = pending(ticket) ?: return
+        if (ticket!!.owner != key(owner) || !recordableTarget(owner, target)) return
+        val old = entry.steps[ticket.index]
+        if (old.action == Action.TAP_XY) return
+        val pkg = safePackage(packageName)
+        if (reservedBytes() - (old.packageName?.length ?: 0) + (pkg?.length ?: 0) > MAX_BYTES) {
+            markIncomplete(owner, Gap.LIMIT)
+            return
+        }
+        val role = targetRole(target)
+        entry.steps[ticket.index] = old.copy(role = role, anchor = targetAnchor(target, role), packageName = pkg)
+    }
+
+    private fun recordableTarget(owner: PhoneTasks.Owner, target: TargetInfo?): Boolean {
+        if (target != null && (target.label.length > 256 || target.role.length > 256 || (target.viewId?.length ?: 0) > 256)) {
+            markIncomplete(owner, Gap.LIMIT)
+            return false
+        }
+        if (SafetyRules.isSecretTarget(target)) {
+            markIncomplete(owner, Gap.SECRET_TARGET)
+            return false
+        }
+        return true
+    }
+
+    private fun targetRole(target: TargetInfo?) = when (target?.role) {
+        "按钮" -> Role.BUTTON
+        "输入框" -> Role.INPUT
+        "标签" -> Role.TAB
+        "列表" -> Role.LIST
+        "开关" -> Role.SWITCH
+        else -> Role.UNKNOWN
+    }
+
+    // Even a short contact name is private. Only exact public action words on structural controls qualify.
+    private fun targetAnchor(target: TargetInfo?, role: Role) = if ((role == Role.BUTTON || role == Role.TAB) && target != null) {
+        when (target.label) {
+            "搜索", "Search" -> Anchor.SEARCH
+            "下一步", "Next" -> Anchor.NEXT
+            "返回", "Back" -> Anchor.BACK
+            "取消", "Cancel" -> Anchor.CANCEL
+            "确认", "Confirm" -> Anchor.CONFIRM
+            "保存", "Save" -> Anchor.SAVE
+            "发送", "Send" -> Anchor.SEND
+            "提交", "Submit" -> Anchor.SUBMIT
+            "删除", "Delete" -> Anchor.DELETE
+            else -> null
+        }
+    } else null
 
     @Synchronized fun beginOpen(owner: PhoneTasks.Owner, screen: PhoneScreen, packageName: String? = null): Ticket? =
         append(owner, Step(Action.OPEN_APP, screen, Role.UNKNOWN, null, packageName = safePackage(packageName)))

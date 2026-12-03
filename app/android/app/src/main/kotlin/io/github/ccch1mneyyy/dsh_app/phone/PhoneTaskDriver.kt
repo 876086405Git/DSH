@@ -141,6 +141,16 @@ class PhoneTaskObservations(private val tasks: PhoneTasks) {
             current()
             return try { if (owns(screenId)) driver.target(screenId, elementId) else null } finally { syncCurrentScope() }
         }
+        override fun resolveTarget(screenId: String, elementId: Int): Either<ActionResult, TargetInfo> {
+            current()
+            return try {
+                if (!owns(screenId)) Either.Left(ActionResult(false, "", staleSnapshot = true))
+                else when (val resolved = driver.resolveTarget(screenId, elementId)) {
+                    is Either.Left -> Either.Left(result(resolved.value))
+                    is Either.Right -> resolved.also { current() }
+                }
+            } finally { syncCurrentScope() }
+        }
         override fun prepareFocusInput(screenId: String): Either<String, FocusInput> {
             current()
             if (!owns(screenId)) return Either.Left("这个屏幕编号不属于本任务的当前观察，请重新 screen。") // l10n:keep agent focus result

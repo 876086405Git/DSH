@@ -76,6 +76,32 @@ class PhoneTaskTraceTest {
         }
     }
 
+    @Test fun aPendingLiteralDispatchRetainsTheActualTargetAndCannotRewriteItsFinishedReceipt() {
+        val trace = PhoneTaskTrace(); val owner = owner(); trace.start(owner)
+        val ticket = trace.beginAction(owner, PhoneAction.Tap("s91", 32), target("删除"))
+        trace.updateTarget(ticket, owner, target("发送"))
+        assertEquals(PhoneTaskTrace.Anchor.SEND, trace.snapshot(owner)!!.steps.single().anchor)
+        trace.finish(ticket, true, false, true)
+        trace.updateTarget(ticket, owner, target("取消"))
+        assertEquals(PhoneTaskTrace.Anchor.SEND, trace.snapshot(owner)!!.steps.single().anchor)
+        assertEquals(PhoneTaskTrace.Receipt.RETURNED_OK, trace.snapshot(owner)!!.steps.single().receipt)
+    }
+
+    @Test fun refreshingATargetKeepsTheOriginalOwnerAndExistingSecretProjection() {
+        val trace = PhoneTaskTrace(); val owner = owner(); trace.start(owner)
+        val ticket = trace.beginAction(owner, PhoneAction.Type("s91", 32, "private-value"), target("Search", "输入框"))
+        val newer = owner(lifecycle = 2); trace.start(newer)
+        trace.updateTarget(ticket, newer, target("发送"))
+        assertEquals(PhoneTaskTrace.Role.INPUT, trace.snapshot(owner)!!.steps.single().role)
+        assertTrue(trace.snapshot(newer)!!.steps.isEmpty())
+        trace.updateTarget(ticket, owner, target("验证码", "输入框"))
+        assertEquals(PhoneTaskTrace.Gap.SECRET_TARGET, trace.snapshot(owner)!!.gap)
+        assertFalse(trace.snapshot(owner).toString().contains("private-value"))
+        trace.finish(ticket, true, false, true)
+        trace.complete(owner, true)
+        assertFalse(trace.snapshot(owner)!!.canLearn)
+    }
+
     @Test fun aLargeInputStillRetainsOnlyTheTypeActionAndParameter() {
         val trace = PhoneTaskTrace(); val owner = owner(); trace.start(owner)
         accepted(trace, owner, PhoneAction.Type("s91", 32, "😀PRIVATE".repeat(10000)), target("内容", "输入框"))

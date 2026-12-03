@@ -59,6 +59,8 @@ internal class Capture(
     val typedEvents: Long? = null,
     /** Node visits, including metadata root reads and invisible nodes; repeated reads count again. */
     val visitedNodes: Int = 0,
+    /** Every on-screen content window was scanned, including windows below an opaque front. */
+    val targetComplete: Boolean = false,
 ) {
     fun native(ref: Int): AccessibilityNodeInfo? = natives.getOrNull(ref)
 
@@ -138,6 +140,7 @@ internal object TreeCapture {
         var hidden: String? = null
         var unreadable: String? = null
         val screenArea = screen.area.coerceAtLeast(1)
+        var contentWindows = 0
         try {
             // Do not let the content loop's MAX_WINDOWS/opaque-front exits erase
             // known display-image sources. Only package metadata is read here.
@@ -145,6 +148,9 @@ internal object TreeCapture {
                 w.getBoundsInScreen(st.rect)
                 val bounds = Box(st.rect.left, st.rect.top, st.rect.right, st.rect.bottom)
                 if (bounds.intersect(screen).isEmpty) continue
+                if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
+                    w.type == AccessibilityWindowInfo.TYPE_SYSTEM && bounds.intersect(screen).area.toDouble() / screenArea >= 0.5)
+                    contentWindows++
                 var pkg: String? = null
                 if (!Thread.currentThread().isInterrupted && SystemClock.uptimeMillis() < st.deadline) {
                     try {
@@ -231,6 +237,8 @@ internal object TreeCapture {
             typedTransitions = st.typedTransitions.takeIf { st.typedFresh },
             typedEvents = st.typedEvents.takeIf { st.typedFresh },
             visitedNodes = st.visitedNodes,
+            targetComplete = all != null && chosen.isNotEmpty() && chosen.size == contentWindows &&
+                !st.truncated && !st.partial && hidden == null && unreadable == null,
         )
     }
 
