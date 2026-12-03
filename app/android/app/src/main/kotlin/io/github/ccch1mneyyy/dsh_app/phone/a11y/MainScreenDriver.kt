@@ -1778,8 +1778,8 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val appLabel = label(pkg)
         val titles = cap.windows.mapNotNull { it.title } + ProtectedPages.titleTexts(cap.windows.firstOrNull()?.root, cap.screen.height)
         val protectedPage = ProtectedPages.isProtected(pkg, titles)
-        // A note already shown on the previous screen of this app is not repeated: the model
-        // still has it, and a warning on every screen reads as nagging.
+        // Advisory notes are not repeated on consecutive screens of the same app.
+        // Capture completeness is current state and must be present on every frame.
         val seen = if (latest?.packageName == pkg) latest?.noteKeys ?: emptySet() else emptySet()
         val notes = mutableListOf<Pair<String, String>>()
         fun note(key: String, text: String) { if (key !in seen) notes += key to text }
@@ -1789,9 +1789,9 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         // l10n:keep agent screen result
         if (protectedPage && !lifted.systemPages) note("protected", "提示：这是系统权限 / 安全相关页面，DSH 只看不操作；需要的话用 handoff 交给用户。")
         // l10n:keep agent screen result
-        if (cap.truncated) note("truncated", "提示：页面元素太多，只读了一部分。")
+        if (cap.truncated) notes += "truncated" to "提示：页面元素太多，只读了一部分。"
         // l10n:keep agent screen result
-        if (cap.partial) note("partial", "提示：部分窗口或元素读不到，当前观测不完整。")
+        if (cap.partial) notes += "partial" to "提示：部分窗口或元素读不到，当前观测不完整。"
         if (cap.hiddenWindowTitle != null) {
             val name = cap.hiddenWindowTitle.takeIf { it.isNotBlank() }?.let { "「$it」" } ?: ""
             // l10n:keep agent screen result
