@@ -38,9 +38,9 @@ export function nativeBridge() {
     child.stdin.on('error', connection.fail);
     child.stdout.setEncoding('utf8').on('data', data => {
       connection.buffer += data;
-      if (connection.buffer.length > 2 * 1024 * 1024) { connection.fail(); return; }
       for (;;) {
         const end = connection.buffer.indexOf('\n');
+        if ((end < 0 ? connection.buffer.length : end + 1) > 2 * 1024 * 1024) { connection.fail(); return; }
         if (end < 0) break;
         let response;
         try { response = JSON.parse(connection.buffer.slice(0, end)); }
