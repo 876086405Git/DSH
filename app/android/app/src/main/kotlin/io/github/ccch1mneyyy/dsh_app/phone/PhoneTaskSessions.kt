@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.name
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.planWarningText
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillOutcomes
@@ -437,7 +438,9 @@ class PhoneTaskSessions(
                 deadlineElapsedMs = deadlineMs(admission))
                 .also { result ->
                     directRetry?.let {
-                        PhoneOperatorBridge.settleWrite(it, result, name, PhoneScreen.BACKGROUND in call.screens, reportPreflight = false)
+                        val action = call.runtimePlan?.steps?.singleOrNull()?.action?.name
+                            ?.takeIf { step -> step == PhoneToolCatalog.TAP || step == PhoneToolCatalog.TYPE } ?: name
+                        PhoneOperatorBridge.settleWrite(it, result, action, PhoneScreen.BACKGROUND in call.screens, reportPreflight = false)
                     }
                     admission.operatorReceipt?.set(result)
                 }

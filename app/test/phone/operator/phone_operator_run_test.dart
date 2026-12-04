@@ -23,6 +23,7 @@ PhoneOperatorToolOutput result(
   bool postScreenConfirmed = true,
   bool writeNotDispatched = false,
   bool? expectMetAtDispatch,
+  String? verificationPackage,
   bool? targetSensitive,
   String raw = 'opaque public wrapper',
   List<Map<String, Object?>>? rows,
@@ -34,6 +35,7 @@ PhoneOperatorToolOutput result(
   postScreenConfirmed: postScreenConfirmed,
   writeNotDispatched: writeNotDispatched,
   expectMetAtDispatch: expectMetAtDispatch,
+  verificationPackage: verificationPackage,
   targetSensitive: targetSensitive,
   planResult: {
     'outcome': outcome,
@@ -181,41 +183,56 @@ void main() {
 
   for (final prefix in ['s', 'b']) {
     test('$prefix passive recovery must establish the original write effect before another write', () async {
-      for (final (write, expected, probe, shown, baseline, mayContinue, otherApp)
-          in <(String, String?, String?, String, bool?, bool, bool)>[
-        ('tap', null, null, 'Clock', null, false, false),
-        ('tap', null, 'Clock', 'Clock', false, false, false),
-        ('tap', 'Sent', null, 'Clock', false, false, false),
-        ('tap', 'Sent', 'Clock', 'Clock', false, false, false),
-        ('tap', 'Sent', null, '按钮 Sent', false, false, false), // An old unquoted row can look like the required label.
-        ('tap', 'Sent', 'Clock', '按钮 Sent', false, false, false),
-        ('tap', 'Sent', 'Sent', 'Sent', null, false, false),
-        ('tap', 'Sent', 'Sent', 'Sent', true, false, false),
-        ('tap', 'Next', 'Next', 'Next', true, false, false),
-        ('key', 'Sent', 'Sent', 'Sent', null, false, false),
-        ('key', 'Sent', 'Sent', 'Sent', false, false, false),
-        ('tap', 'Sent', 'Sent', 'Sent', false, true, false),
+      for (final (write, expected, probe, shown, baseline, mayContinue, identity)
+          in <(String, String?, String?, String, bool?, bool, String)>[
+        ('tap', null, null, 'Clock', null, false, 'same'),
+        ('tap', null, 'Clock', 'Clock', false, false, 'same'),
+        ('tap', 'Sent', null, 'Clock', false, false, 'same'),
+        ('tap', 'Sent', 'Clock', 'Clock', false, false, 'same'),
+        ('tap', 'Sent', null, '按钮 Sent', false, false, 'same'), // An old unquoted row can look like the required label.
+        ('tap', 'Sent', 'Clock', '按钮 Sent', false, false, 'same'),
+        ('tap', 'Sent', 'Sent', 'Sent', null, false, 'same'),
+        ('tap', 'Sent', 'Sent', 'Sent', true, false, 'same'),
+        ('tap', 'Next', 'Next', 'Next', true, false, 'same'),
+        ('key', 'Sent', 'Sent', 'Sent', null, false, 'same'),
+        ('key', 'Sent', 'Sent', 'Sent', false, false, 'same'),
+        ('tap', 'Sent', 'Sent', 'Sent', false, true, 'same'),
         // Another app in front showing the expected text does not establish the original write.
-        ('tap', 'Sent', 'Sent', 'Sent', false, false, true),
+        ('tap', 'Sent', 'Sent', 'Sent', false, false, 'different'),
+        ('tap', 'Sent', 'Sent', 'Sent', false, false, 'same-label'),
+        ('tap', 'Sent', 'Sent', 'Sent', false, true, 'renamed'),
+        ('tap', 'Sent', 'Sent', 'Sent', false, false, 'missing-write'),
+        ('tap', 'Sent', 'Sent', 'Sent', false, false, 'missing-read'),
+        ('tap', 'Sent', 'Sent', 'Sent', false, false, 'unnamed-different'),
       ]) {
         var writes = 0;
         var rounds = 0;
         final tools = <String>[];
         String complete(String screen) => prefix == 'b' ? '$screen\n（树扫描完整；已读元素全列出）' : screen;
-        final before = complete(start.replaceFirst('s1', '${prefix}1'));
+        final initial = start.replaceFirst('s1', '${prefix}1');
+        final before = complete(identity == 'unnamed-different' ? initial.replaceFirst('商店', '后台屏') : initial);
         final shownPage = shown == '按钮 Sent'
             ? page('${prefix}3', '  [1] 按钮 Sent\n  [2] 文本 Clock', 2)
             : page('${prefix}3', '  [1] 文本 $shown', 1);
-        final after = complete(otherApp ? shownPage.replaceFirst(' · 商店 · ', ' · 闹钟 · ') : shownPage);
+        final after = complete(switch (identity) {
+          'different' || 'renamed' => shownPage.replaceFirst('商店', '闹钟'),
+          'unnamed-different' => shownPage.replaceFirst('商店', '后台屏'),
+          _ => shownPage,
+        });
         final adapter = PhoneOperatorLegacy(supportsRun: true, supportsVerificationWait: true,
           call: (name, args) async {
             tools.add(name);
             if (name == 'screen') return PhoneOperatorToolOutput(complete(detail.replaceFirst('s2', '${prefix}2')));
             final action = (args['steps'] as List).single['do'] as String;
             if ((action == 'key' || action == 'tap') && ++writes == 1) {
-              return result(action, null, outcome: 'timeout', completed: false, expectMetAtDispatch: baseline);
+              return result(action, null, outcome: 'timeout', completed: false, expectMetAtDispatch: baseline,
+                  verificationPackage: identity == 'missing-write' ? null : 'app.store');
             }
-            return result(action, after);
+            return result(action, after, verificationPackage: switch (identity) {
+              'missing-read' => null,
+              'different' || 'same-label' || 'unnamed-different' => 'app.clock',
+              _ => 'app.store',
+            });
           },
         );
         final task = await runPhoneOperator(
@@ -263,7 +280,7 @@ void main() {
             if (action == 'tap' || action == 'key') {
               writes++;
               return writes == 1
-                  ? result(action, null, outcome: 'expect_failed', completed: false, expectMetAtDispatch: false)
+                  ? result(action, null, outcome: 'expect_failed', completed: false, expectMetAtDispatch: false, verificationPackage: 'app.draft')
                   : result(action, screen(4, '已保存'));
             }
             expect(tool, 'observeForVerification');
@@ -272,7 +289,7 @@ void main() {
                 ? '${screen(3, clipped)}\n提示：部分窗口或元素读不到'
                 : screen(3, clipped);
             final output = result(action, after, outcome: state == 'clipped' ? 'expect_failed' : 'done',
-                postScreenConfirmed: state != 'no-post');
+                postScreenConfirmed: state != 'no-post', verificationPackage: 'app.draft');
             if (state != 'withdrawn') return output;
             return PhoneOperatorToolOutput('', readRestricted: true, planResult: output.planResult);
           },
@@ -346,6 +363,37 @@ void main() {
           ? '{"do":"tap","on":{"text":"Next"}}\n' : '{"do":"key","key":"back"}\n{"handoff":"done"}\n'));
     expect(actions, ['tap', 'key']);
     expect(requests, 2);
+  });
+
+  test('the next model request sees a completed step whose screen is still changing', () async {
+    for (final action in ['tap', 'key']) {
+      for (final state in ['moving', 'stable', 'explicit']) {
+        final requests = <String>[];
+        final calls = <String>[];
+        final adapter = PhoneOperatorLegacy(supportsRun: true, call: (name, args) async {
+          calls.add(name);
+          final reply = result(action, detail, rows: [
+            {'step': 1, 'do': action, 'skipped': false, 'resolved': null, 'waited_for': state == 'stable' ? 'stable' : 'timeout'},
+          ]);
+          return PhoneOperatorToolOutput('屏幕还在变化。', planResult: reply.planResult,
+              postScreenConfirmed: true, targetSensitive: false);
+        });
+        final command = {
+          'do': action,
+          if (action == 'tap') 'on': {'text': 'Next'} else 'key': 'back',
+          if (state == 'explicit') 'expect': {'exists': {'text': 'Detail'}},
+        };
+        await runPhoneOperator(goal: '继续', initialScreen: PhoneOperatorScreen(start), execute: adapter.execute,
+          cancellation: PhoneOperatorCancellation(), maxSteps: 3, timeBudget: const Duration(seconds: 2),
+          request: (_, input, _) {
+            requests.add(input);
+            return Stream.value(requests.length == 1 ? '${jsonEncode(command)}\n' : '{"handoff":"完成"}\n');
+          });
+        expect(calls, ['run']);
+        expect(requests, hasLength(2));
+        expect('屏幕还在变化。'.allMatches(requests.last).length, state == 'moving' ? 1 : 0);
+      }
+    }
   });
 
   test('a native acknowledgement survives an unparseable post-action screen', () async {
@@ -731,10 +779,10 @@ void main() {
           ),
           execute: adapter.execute,
         );
-        final done = fact != true && markerAppears;
+        final done = fact == false && markerAppears;
         expect(r.completed, done);
         expect(calls, done ? ['tap', 'screen', 'read'] : ['tap', 'screen']);
-        if (fact == true) {
+        if (fact != false) {
           expect(r.confirmedActions, ['tap']);
           expect(r.steps.single, contains('acknowledged'));
           expect(r.message, contains('勿重试'));
@@ -1145,10 +1193,10 @@ void main() {
         calls.add(cmd);
         if (calls.length == 1) {
           first.complete();
-          return result('tap', detail, resolved: {'text': 'Next', 'role': 'button'});
+          return result('tap', detail, resolved: {'text': 'Next', 'role': 'button'}, expectMetAtDispatch: false);
         }
         second.complete();
-        return result('tap', end, resolved: {'view_id': 'some:id/next'});
+        return result('tap', end, resolved: {'view_id': 'some:id/next'}, expectMetAtDispatch: false);
       },
     );
     final future = runPhoneOperator(
@@ -1287,10 +1335,11 @@ void main() {
           'expect': ?cond,
         });
         final r = await adapter.execute(cmd, PhoneOperatorScreen(before), PhoneOperatorCancellation());
-        expect(r.outcome, action == 'tap' ? PhoneOperatorOutcome.done : PhoneOperatorOutcome.unknown);
-        expect(r.actionConfirmed, action == 'type');
-        expect(r.effectUnverified, action == 'type');
-        if (action == 'type') expect(r.detail, contains('动作已执行，效果未核实，勿重试'));
+        final verified = action == 'tap' && (cond == null || cond.containsKey('changed'));
+        expect(r.outcome, verified ? PhoneOperatorOutcome.done : PhoneOperatorOutcome.unknown);
+        expect(r.actionConfirmed, !verified);
+        expect(r.effectUnverified, !verified);
+        if (!verified) expect(r.detail, contains('动作已执行，效果未核实，勿重试'));
         expect(calls, 1);
       }
     }
@@ -1584,7 +1633,8 @@ void main() {
         call: (name, _) async {
           names.add(name);
           return name == 'run'
-              ? result(action, delta, resolved: {'text': 'Send'}, outcome: label == 'expect_failed' ? label : 'done')
+              ? result(action, delta, resolved: {'text': 'Send'}, outcome: label == 'expect_failed' ? label : 'done',
+                  expectMetAtDispatch: action == 'tap' ? false : null)
               : PhoneOperatorToolOutput(label == 'stale' ? start : end);
         },
       );
@@ -1929,7 +1979,7 @@ void main() {
     final original = PhoneOperatorScreen(start);
     final adapter = PhoneOperatorLegacy(
       supportsRun: true,
-      call: (_, _) async => result('tap', detail, resolved: {'view_id': 'sample:id/target'}),
+      call: (_, _) async => result('tap', detail, resolved: {'view_id': 'sample:id/target'}, expectMetAtDispatch: false),
     );
     for (final entry in [
       (condition: {'changed': true}, outcome: PhoneOperatorOutcome.done),

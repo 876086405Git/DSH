@@ -22,6 +22,21 @@ class PhoneSkillDrafterTest {
         doc.render("trial", "learned", null).replace("source: learned\nstate: trial\ndisable-model-invocation: true\nuser-invocable: false\n",
             updates?.let { "updates: $it\n" }.orEmpty())
 
+    @Test fun draftHeaderChecksPrecedeSectionParsingAndStopAtTheFirstDelimiter() {
+        val model = request()
+        val text = "---\nsource: printed in the note\nRead the entry."
+        val skill = document.copy(name = "phone-find-item", display = "Find a friend's note",
+            sections = sections + ("steps" to text))
+        val raw = markdown(skill).replace("display: \"Find a friend's note\"", "display: 'Find a friend''s note'")
+            .replace("\n", "\r\n")
+        assertEquals(skill, model.parse(raw)!!.document)
+
+        val malformed = markdown(updates = "unused").replace("## Entry", "# Entry")
+        assertEquals("Unknown update target.", problem { model.parse(malformed) }.detail)
+        val wrongSource = malformed.replace("updates: unused", "source: written\nupdates: unused")
+        assertEquals("Unexpected model metadata.", problem { model.parse(wrongSource) }.detail)
+    }
+
     @Test fun nativeSummaryContainsPublicActionsPackagesAndOpaqueCatalogReferences() {
         val prompt = request().prompt
         for (privateValue in listOf(document.name, "LOCAL_FINGERPRINT", "123456789", "87654321"))

@@ -5,6 +5,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PrivilegedInputReasonTest {
+
+    @Test fun aNativeScrollPreflightCodeIdentifiesZeroWritesEvenWithoutTheOptionalAttemptBit() {
+        assertTrue(BackgroundRuntime.stoppedBeforeWrite("inputNotDispatched", null, null))
+        assertTrue(BackgroundRuntime.stoppedBeforeWrite("deadlineReached", false, null))
+        assertFalse(BackgroundRuntime.stoppedBeforeWrite("inputNotDispatched", true, null))
+        assertFalse(BackgroundRuntime.stoppedBeforeWrite("inputNotDispatched", null, true))
+        assertFalse(BackgroundRuntime.stoppedBeforeWrite("inputRejected", null, null))
+        assertFalse(BackgroundRuntime.stoppedBeforeWrite("deadlineReached", null, null))
+    }
+    @Test fun positiveReceiptsTakePrecedenceOverPreflightErrors() {
+        for (code in listOf("inputNotDispatched", "staleSnapshot", "foregroundChanged", "targetMatchRefused")) {
+            assertFalse(BackgroundRuntime.stoppedBeforeWrite(code, true, false))
+            assertFalse(BackgroundRuntime.stoppedBeforeWrite(code, false, true))
+            org.junit.Assert.assertEquals(Reasons.of("inputRejected"), Reasons.of(code, "detail", actionAttempted = true))
+            assertTrue(Reasons.of(code, null, textAccepted = true, actionAttempted = false).contains("已接受文字请求"))
+        }
+        assertTrue(BackgroundRuntime.stoppedBeforeWrite("staleSnapshot", null, null))
+        assertFalse(BackgroundRuntime.stoppedBeforeWrite("foregroundChanged", null, null))
+        assertFalse(BackgroundRuntime.stoppedBeforeWrite("targetMatchRefused", null, null))
+    }
+
     @Test fun refusalBeforeDispatchExplicitlyAllowsAnotherAttempt() {
         val reason = Reasons.of("inputNotDispatched")
         assertTrue(reason, reason.contains("没有发出"))

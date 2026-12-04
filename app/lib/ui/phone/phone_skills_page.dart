@@ -336,6 +336,8 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
     final dsh = DshColors.of(context);
     final changed = _draft.diff.where((line) => line.operation != PhoneSkillDiffOperation.unchanged).toList();
     final shown = changed.take(widget.compact ? 4 : 10).toList();
+    // Above the keyboard the chat card keeps only its name and buttons, so the title stays on screen.
+    final typing = widget.compact && View.of(context).viewInsets.bottom > 0;
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: Color.alphaBlend(scheme.primary.withValues(alpha: 0.06), scheme.surfaceContainerLow),
@@ -358,6 +360,8 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
                   child: Text(
                     _update
                         ? l10n.phoneSkillUpdateTitle(_targetDisplay(ref) ?? _draft.display)
+                        : typing
+                        ? _draft.display
                         : l10n.phoneSkillLearnedTitle,
                     style: theme.textTheme.labelMedium?.copyWith(color: scheme.primary),
                     maxLines: 1,
@@ -366,42 +370,44 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PhoneSkillAppIcon(apps: _draft.apps, size: 36),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(_draft.display, style: theme.textTheme.titleSmall),
-                      const SizedBox(height: 2),
-                      Text(
-                        _draft.description,
-                        maxLines: widget.compact ? 2 : 4,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (_update && shown.isNotEmpty) ...[
+            if (!typing) ...[
               const SizedBox(height: 10),
-              for (final line in shown)
-                Text(
-                  '${line.operation == PhoneSkillDiffOperation.added ? '+' : '−'} ${line.text}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: line.operation == PhoneSkillDiffOperation.added ? dsh.success : dsh.danger,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PhoneSkillAppIcon(apps: _draft.apps, size: 36),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_draft.display, style: theme.textTheme.titleSmall),
+                        const SizedBox(height: 2),
+                        Text(
+                          _draft.description,
+                          maxLines: widget.compact ? 2 : 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              if (changed.length > shown.length)
-                Text('…', style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary)),
+                ],
+              ),
+              if (_update && shown.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (final line in shown)
+                  Text(
+                    '${line.operation == PhoneSkillDiffOperation.added ? '+' : '−'} ${line.text}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: line.operation == PhoneSkillDiffOperation.added ? dsh.success : dsh.danger,
+                    ),
+                  ),
+                if (changed.length > shown.length)
+                  Text('…', style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary)),
+              ],
             ],
             const SizedBox(height: 6),
             // Wraps on a narrow screen or large text instead of pushing a button off the card.
@@ -497,12 +503,30 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
 
 /// Drafts the person just discarded, hidden while 「撤销」 is still offered.
 class HiddenSkillDrafts extends Notifier<Set<String>> {
+  ProviderSubscription<AsyncValue<PhoneSkillListing>>? _listings;
+
   @override
-  Set<String> build() => const {};
+  Set<String> build() {
+    _listings = null;
+    return const {};
+  }
 
-  void hide(String id) => state = {...state, id};
+  void hide(String id) {
+    // Start observing only after a card from the native listing has been shown.
+    _listings ??= ref.listen(phoneSkillsProvider, (_, listing) {
+      if (state.isEmpty || listing.isLoading || listing.hasError) return;
+      final retained = {
+        for (final draft in listing.requireValue.drafts)
+          if (state.contains(draft.id)) draft.id,
+      };
+      if (retained.length != state.length) state = retained;
+    }, weak: true);
+    if (!state.contains(id)) state = {...state, id};
+  }
 
-  void show(String id) => state = {...state}..remove(id);
+  void show(String id) {
+    if (state.contains(id)) state = {...state}..remove(id);
+  }
 
   static HiddenSkillDrafts of(WidgetRef ref) => ref.read(hiddenSkillDraftsProvider.notifier);
 }

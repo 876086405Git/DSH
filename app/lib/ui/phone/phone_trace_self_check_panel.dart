@@ -23,6 +23,7 @@ class _PhoneTraceSelfCheckPanelState extends State<PhoneTraceSelfCheckPanel> {
   late final AppLifecycleListener _lifecycle;
   PhoneTraceSelfCheckSnapshot? _snapshot;
   String? _handle;
+  bool _handleForLatestStart = false;
   String? _reason;
   bool _pending = false;
   bool _visible = true;
@@ -69,6 +70,9 @@ class _PhoneTraceSelfCheckPanelState extends State<PhoneTraceSelfCheckPanel> {
     _timer?.cancel();
     setState(() {
       _pending = true;
+      if (_snapshot?.active == false) _handle = null;
+      // An unresolved older handle can still be polled and cancelled after a refused start.
+      _handleForLatestStart = false;
       _snapshot = null;
       _reason = null;
     });
@@ -82,6 +86,7 @@ class _PhoneTraceSelfCheckPanelState extends State<PhoneTraceSelfCheckPanel> {
         _pending = false;
         if (started.runHandle case final handle?) {
           _handle = handle;
+          _handleForLatestStart = true;
         }
         _reason = started.reason;
       });
@@ -118,15 +123,19 @@ class _PhoneTraceSelfCheckPanelState extends State<PhoneTraceSelfCheckPanel> {
     try {
       final snapshot = await _trace.readSelfCheck(handle);
       if (!mounted || generation != _generation || revision != _readRevision) return;
-      setState(() {
-        _snapshot = snapshot;
-        _reason = snapshot?.reason ?? (snapshot == null ? 'invalid' : null);
-      });
+      if (_handleForLatestStart) {
+        setState(() {
+          _snapshot = snapshot;
+          _reason = snapshot?.reason ?? (snapshot == null ? 'invalid' : null);
+        });
+      } else if (snapshot?.active == false) {
+        setState(() => _handle = null);
+      }
       if (snapshot?.active == true && _visible) {
         _timer = Timer(const Duration(milliseconds: 500), () => unawaited(_read()));
       }
     } on Exception catch (error) {
-      if (mounted && generation == _generation && revision == _readRevision) {
+      if (mounted && generation == _generation && revision == _readRevision && _handleForLatestStart) {
         setState(() {
           _snapshot = null;
           _reason = error is FormatException ? 'invalid' : 'unavailable';

@@ -52,7 +52,11 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         while (true) {
             if (cancelled()) throw InterruptedException()
             val now = clock.nowMs()
-            if (expect != null && now <= deadline && expect(value)) return result(WaitedFor.EXPECT)
+            if (expect != null && now <= deadline && expect(value)) {
+                if (cancelled()) throw InterruptedException()
+                if (clock.nowMs() > deadline) return result(WaitedFor.TIMEOUT)
+                return result(WaitedFor.EXPECT)
+            }
             if (cancelled()) throw InterruptedException()
             if (clock.nowMs() < deadline && yieldForLocalAction?.invoke(value) == true) {
                 if (cancelled()) throw InterruptedException()
@@ -72,9 +76,13 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
             }
             if (clock.nowMs() >= deadline) return timedOut()
             if (expect == null && usable) {
-                if (confirmed && changed(value) && now >= stableAt) return result(WaitedFor.STABLE)
-                // A click event alone does not prove a response. Keep the old wait in this case.
-                if (!changed(value) && now >= legacyAt) return result(WaitedFor.STABLE)
+                // A click alone does not prove a response. Unchanged pages keep the old wait.
+                val stable = if (changed(value)) confirmed && now >= stableAt else now >= legacyAt
+                if (stable) {
+                    if (cancelled()) throw InterruptedException()
+                    if (clock.nowMs() >= deadline) return timedOut()
+                    return result(WaitedFor.STABLE)
+                }
             }
             val next = when {
                 expect != null || unfinished && !usable -> deadline

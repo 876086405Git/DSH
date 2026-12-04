@@ -53,11 +53,12 @@ internal object PhoneSkillDrafter {
         fun parse(response: String): Proposal? {
             val raw = response.trim()
             if (raw == "SKIP") return null
-            val meta = PhoneSkillDocument.metadata(raw)
+            val input = PhoneSkillDocument.Markdown(raw)
+            val meta = input.metadata
             if (meta.keys.any { it !in modelFields } || meta["source"]?.let { it != "learned" } == true)
                 invalidSkill("Unexpected model metadata.")
             val target = meta["updates"]?.let { references[it] ?: invalidSkill("Unknown update target.") }
-            val parsed = PhoneSkillDocument.parseMarkdown(raw)
+            val parsed = input.document()
             if (parsed.english != english) invalidSkill("Unexpected section language.")
             if (target != null && parsed.name != "phone-update") invalidSkill("Expected an update name.")
             if (target == null && references.values.any { it.document.name == parsed.name }) invalidSkill("Name already exists.")

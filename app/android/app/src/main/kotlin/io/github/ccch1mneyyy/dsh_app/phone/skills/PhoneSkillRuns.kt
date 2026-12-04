@@ -258,17 +258,15 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
             val natural = run.reads.filter { read ->
                 it.steps.withIndex().any { (index, step) -> relevant(read, index, step) && covered(index).isEmpty() }
             }
-            val scripted = run.reads.filter { read ->
+            val checkReplays = natural.isEmpty() && run.covered.isNotEmpty()
+            val used = if (checkReplays) run.reads.filter { read ->
                 it.steps.withIndex().any { (index, step) -> relevant(read, index, step) && covered(index).any { range ->
                     range.use.read.name == read.document.name && range.use.read.fingerprint == read.fingerprint
                 } }
-            }
-            val used = natural.ifEmpty { scripted }
-            val actionable = it.steps.withIndex().filter { (_, step) ->
-                step.action != PhoneTaskTrace.Action.OPEN_APP && step.receipt == PhoneTaskTrace.Receipt.RETURNED_OK
-            }
-            val replayOnly = natural.isEmpty() && run.covered.isNotEmpty() && actionable.all { (index, _) ->
-                covered(index).isNotEmpty()
+            } else natural
+            val replayOnly = checkReplays && it.steps.withIndex().all { (index, step) ->
+                step.action == PhoneTaskTrace.Action.OPEN_APP || step.receipt != PhoneTaskTrace.Receipt.RETURNED_OK ||
+                    covered(index).isNotEmpty()
             }
             val outcome = when {
                 completion == "user-stop" || it.userIntervened -> "void"

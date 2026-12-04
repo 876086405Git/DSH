@@ -13,6 +13,8 @@ const PROVIDER = 'dsh-go-phone';
 const CONTEXT = 'dsh-go:phone-skills';
 const MAX_INDEX = 40;
 const MAX_RESPONSE = 32 * 1024;
+// A known draft release may drain within one relay connection window during shutdown.
+const RELEASE_GRACE_MS = 3000;
 
 const hostPath = path => globalThis[Symbol.for('dsh.go.direct')]?.toHost(path) ?? path;
 
@@ -111,12 +113,16 @@ function userHint(messages) {
 export function selectSkills(skills, hint) {
   const available = skills.filter(skill => skill.state !== 'suspended');
   if (available.length < 2) return available;
-  const tokens = new Set([...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(hint)]
-    .filter(part => part.isWordLike && part.segment.length > 1).map(part => part.segment));
+  const tokens = new Set();
+  for (const { segment, isWordLike } of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(hint)) {
+    if (isWordLike && segment.length > 1) tokens.add(segment);
+  }
   const score = skill => {
     const words = (skill.name + ' ' + skill.display + ' ' + skill.description + ' ' + skill.whenToUse).toLowerCase();
-    return skill.apps.filter(app => hint.includes(app.toLowerCase())).length * 20 +
-      [...tokens].filter(word => words.includes(word)).length * 2;
+    let points = 0;
+    for (const app of skill.apps) if (hint.includes(app.toLowerCase())) points += 20;
+    for (const word of tokens) if (words.includes(word)) points += 2;
+    return points;
   };
   const scores = new Map();
   for (const skill of available) scores.set(skill, score(skill));
@@ -202,14 +208,13 @@ export function indexText(state) {
 // The renderer is supplied by the installed dsh-skill package, not a second implementation.
 export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = guestPhoneNames,
   isAgentLoopRequest = () => false) {
-  const states = new Map(), sessions = new Map(), runs = new Map(), jobs = new Set();
+  const states = new Map(), sessions = new Map(), runs = new Map();
   let disposed = false, adapterRevision = 0;
   const warn = code => ctx.logger.warn('phone skills: ' + code);
-  const track = promise => {
-    jobs.add(promise);
-    promise.catch(() => warn('INTEGRATION_FAILED')).finally(() => jobs.delete(promise));
-  };
   const lookup = agent => states.get(agent);
+  function catalogByName(state) {
+    return state.catalogByName ??= new Map(state.catalog.map(skill => [skill.name, skill]));
+  }
   ctx.on('llm/adapters-updated', () => { adapterRevision++; });
   const key = caller => JSON.stringify([caller.sessionId, caller.runId]);
   function select(state, hint) {
@@ -225,6 +230,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
     return state.turn;
   }
   function addAgent(agent) {
+    if (disposed) return;
     if (states.has(agent)) return states.get(agent).ready;
     const state = { agent, enabled: false, catalog: [], quarantine: [], selected: new Set(),
       loaded: new Map(), proofs: new Map(), instructions: new Map(), pendingResults: new Map(), invalidate: () => {}, closed: false,
@@ -236,7 +242,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
     state.ready = (async () => {
       try { state.quarantine = await guestNames(); }
       catch { warn('NAMESPACE_UNAVAILABLE'); }
-      if (state.closed) return;
+      if (disposed || state.closed) return;
       // An agent-local registration outranks the preset's filesystem provider.
       state.mount = agent.ctx.plugin({ name: 'phone-skill-provider', inject: ['skills', 'llm'], apply(local) {
         state.llm = local.llm;
@@ -247,7 +253,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
             async list() {
               return [
                 ...state.catalog.map(skill => summary(skill, state)),
-                ...state.quarantine.filter(name => !state.catalog.some(skill => skill.name === name))
+                ...state.quarantine.filter(name => !catalogByName(state).has(name))
                   .map(name => ({ name, description: 'Unreviewed phone procedure.', whenToUse: '',
                   provider: PROVIDER, source: 'user-dsh', rank: -1, locator: name,
                   invocation: { modelInvocable: false, userInvocable: false } })),
@@ -273,6 +279,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
         });
       } });
       await state.mount;
+      if (disposed || state.closed) return;
       state.off = agent.ctx.on('session/event', (session, event) => {
         if (session !== agent.session) return;
         if (event.type === 'tool/result') {
@@ -318,6 +325,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
           const catalog = await bridge.call({ op: 'catalog' });
           if (!Array.isArray(catalog?.skills)) throw new Error('PHONE_SKILLS_UNAVAILABLE');
           state.catalog = catalog.skills;
+          state.catalogByName = undefined;
           state.lookups = new Map();
           state.quarantine = catalog.quarantined ?? [];
           state.enabled = catalog.control !== false;
@@ -361,12 +369,11 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       // Discard any proof whose tool result never reached the session.
       state.pendingResults.clear();
       const reads = new Map(), loaded = new Map(), proofs = new Map(), instructions = new Map();
-      const catalog = new Map(state.catalog.map(skill => [skill.name, skill]));
       const eligible = proof => {
         // A successful get after the catalog can already have observed a new version or suspension.
         const latest = state.lookups.get(proof.name);
         if (latest) return latest.fingerprint === proof.fingerprint;
-        const current = catalog.get(proof.name);
+        const current = catalogByName(state).get(proof.name);
         return current !== undefined && current.state !== 'suspended' &&
           current.readFingerprint === proof.fingerprint;
       };
@@ -434,10 +441,38 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
     }
     return next();
   });
+  async function draftResponse(state, run, proposal, signal) {
+    const prepared = await state.llm.prepareCompanionAuxiliaryCall(
+      { ...run.route, maxTokens: 3000 }, signal,
+      { guard: () => {
+        if (disposed || state.closed || run.adapterRevision !== adapterRevision)
+          throw new Error('PHONE_SKILLS_RETIRED');
+      },
+        observe: () => {} });
+    const textBlocks = new Map();
+    let length = 0, completed = false;
+    for await (const chunk of prepared.stream({ system: proposal.prompt,
+      input: JSON.stringify({ goal: [...run.goals.values()].join('\n'), finalAnswer: run.finalAnswer }) })) {
+      signal.throwIfAborted();
+      if (chunk.type === 'text-delta' || chunk.type === 'block-end' && chunk.block.type === 'text') {
+        const previous = textBlocks.get(chunk.index) ?? '';
+        const text = chunk.type === 'text-delta' ? previous + chunk.text : chunk.block.text;
+        length += text.length - previous.length;
+        if (length > MAX_RESPONSE) throw new Error('PHONE_SKILLS_RESPONSE_LIMIT');
+        textBlocks.set(chunk.index, text);
+      } else if (chunk.type === 'tool-call-delta' ||
+        chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+        throw new Error('PHONE_SKILLS_TOOL_REJECTED');
+      else if (chunk.type === 'finish') {
+        completed = chunk.reason.kind === 'stop';
+      }
+    }
+    if (!completed) throw new Error('PHONE_SKILLS_DRAFT_INCOMPLETE');
+    return [...textBlocks].sort(([a], [b]) => a - b).map(([, text]) => text).join('');
+  }
   async function finish(state, run, completion) {
-    if (run.ending) return;
     run.ending = true;
-    let prepared, proposal;
+    let proposal;
     const signal = run.controller.signal;
     try {
       const skipped = completion !== 'completed' ? 'completion'
@@ -458,37 +493,16 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       if (proposal.draftSkipped) warn('DRAFT_SKIPPED: ' + proposal.draftSkipped + ' phase=finish');
       if (proposal.error) { warn('FINISH_REFUSED'); return; }
       if (!proposal.ticket) return;
+      run.hasDraftTicket = true;
       if (!canDraft || typeof proposal.prompt !== 'string') throw new Error('PHONE_SKILLS_INVALID_PROPOSAL');
-      prepared = await state.llm.prepareCompanionAuxiliaryCall(
-        { ...run.route, maxTokens: 3000 }, signal,
-        { guard: () => {
-          if (disposed || state.closed || run.adapterRevision !== adapterRevision)
-            throw new Error('PHONE_SKILLS_RETIRED');
-        },
-          observe: () => {} });
-      const textBlocks = new Map();
-      let length = 0, completed = false;
-      for await (const chunk of prepared.stream({ system: proposal.prompt,
-        input: JSON.stringify({ goal: [...run.goals.values()].join('\n'), finalAnswer: run.finalAnswer }) })) {
-        signal.throwIfAborted();
-        if (chunk.type === 'text-delta' || chunk.type === 'block-end' && chunk.block.type === 'text') {
-          const previous = textBlocks.get(chunk.index) ?? '';
-          const text = chunk.type === 'text-delta' ? previous + chunk.text : chunk.block.text;
-          length += text.length - previous.length;
-          if (length > MAX_RESPONSE) throw new Error('PHONE_SKILLS_RESPONSE_LIMIT');
-          textBlocks.set(chunk.index, text);
-        } else if (chunk.type === 'tool-call-delta' ||
-          chunk.type === 'block-end' && chunk.block.type === 'tool-call')
-          throw new Error('PHONE_SKILLS_TOOL_REJECTED');
-        else if (chunk.type === 'finish') {
-          completed = chunk.reason.kind === 'stop';
-        }
-      }
-      if (!completed) throw new Error('PHONE_SKILLS_DRAFT_INCOMPLETE');
+      signal.throwIfAborted();
+      // A provider may ignore its signal. Only the finish job owns offer and cleanup.
+      const aborted = Promise.withResolvers();
+      signal.addEventListener('abort', aborted.resolve, { once: true });
+      const response = await Promise.race([draftResponse(state, run, proposal, signal), aborted.promise]);
       signal.throwIfAborted();
       if (state.closed || disposed) throw new Error('PHONE_SKILLS_RETIRED');
       const ticket = proposal.ticket;
-      const response = [...textBlocks].sort(([a], [b]) => a - b).map(([, text]) => text).join('');
       const accepted = await bridge.call({ op: 'offer', ticket, response });
       proposal = undefined;
       if (accepted.draftSkipped) warn('DRAFT_SKIPPED: ' + accepted.draftSkipped + ' phase=offer');
@@ -509,14 +523,38 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
   }
   ctx.on('dsh-go/phone-run-end', ({ sessionId, runId, completion }) => {
     const record = runs.get(key({ sessionId, runId }));
-    if (record) track(finish(record.state, record.run, completion));
+    if (record && !record.run.ending) {
+      record.run.job = finish(record.state, record.run, completion);
+      record.run.job.catch(() => warn('INTEGRATION_FAILED'));
+    }
   });
-  ctx.on('dispose', () => {
+  ctx.effect(() => async () => {
     disposed = true;
-    for (const { state, run } of runs.values()) { state.closed = true; run.controller.abort(); }
-    for (const state of states.values()) { state.release(); state.off(); state.mount?.dispose(); }
+    for (const { state, run } of runs.values()) {
+      state.closed = true;
+      run.controller.abort();
+    }
+    const unmounts = Array.from(states.values(), state => {
+      state.release();
+      state.off();
+      return state.mount?.dispose();
+    });
+    const pendingTickets = () => [...runs.values()].filter(({ run }) => run.hasDraftTicket).map(({ run }) => run.job);
+    let releasing = pendingTickets();
+    if (releasing.length) {
+      let timer;
+      const deadline = new Promise(resolve => { timer = setTimeout(resolve, RELEASE_GRACE_MS); });
+      try {
+        while (releasing.length) {
+          if (await Promise.race([Promise.allSettled(releasing), deadline]) === undefined) break;
+          // Another finish may have returned a ticket while earlier releases were in flight.
+          releasing = pendingTickets();
+        }
+      } finally { clearTimeout(timer); }
+    }
     bridge.close();
-  });
+    await Promise.all(unmounts);
+  }, 'phone skills cleanup');
   return Promise.all(ctx.agents.list().map(addAgent)).then(() => undefined);
 }
 

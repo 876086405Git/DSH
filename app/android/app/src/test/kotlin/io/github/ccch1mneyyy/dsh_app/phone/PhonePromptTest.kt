@@ -207,6 +207,42 @@ class PhonePromptTest {
         assertEquals(PromptSurface.APP, t.finalResult().presented)
     }
 
+    @Test fun dismissedNotificationCannotCloseTheAppPresentationThatReplacedIt() {
+        val ticket = begin(kind = PromptKind.HANDOFF)
+        val notification = shown(ticket, PromptSurface.NOTIFICATION)
+        assertTrue(notification.live)
+        notification.retire()
+        val app = shown(ticket, PromptSurface.APP)
+        assertFalse(notification.dismiss())
+        assertTrue(app.choose(PromptChoice.STOP))
+        assertEquals(PromptResult(PromptOutcome.STOPPED, PromptSurface.APP), ticket.finalResult())
+    }
+
+    @Test fun dismissalRechecksTheDeadlineWhenItFinishes() {
+        var advanceAfterRead = false
+        val clocked = PromptArbiter({ now.also { if (advanceAfterRead) now++ } })
+        val ticket = clocked.begin(null, source, content(PromptKind.REVIEW), 30_000) { true }!!
+        val app = shown(ticket, PromptSurface.APP)
+        now = ticket.deadline - 1
+        advanceAfterRead = true
+        app.dismiss()
+        assertEquals(PromptResult(PromptOutcome.TIMEOUT, PromptSurface.APP), ticket.finalResult())
+    }
+
+    @Test fun onlyAShownPresentationCanDismissOnceBeforeTheDeadline() {
+        val ticket = begin(kind = PromptKind.REVIEW)
+        val app = ticket.attempt(PromptSurface.APP)!!
+        var replies = 0
+        ticket.onFinished { replies++ }
+        assertFalse(app.dismiss())
+        assertTrue(app.markShown())
+        now = ticket.deadline - 1
+        assertTrue(app.dismiss())
+        assertFalse(app.dismiss())
+        assertEquals(1, replies)
+        assertEquals(PromptResult(PromptOutcome.DISMISSED, PromptSurface.APP), ticket.finalResult())
+    }
+
     @Test fun failedPresentationDoesNotClaimToHaveBeenShown() {
         val t = begin(); val overlay = t.attempt(PromptSurface.OVERLAY)!!; overlay.retire()
         t.unavailable()
@@ -214,8 +250,8 @@ class PhonePromptTest {
     }
 
     @Test fun callbacksAndRemovalRunOnceDespiteMultipleRetirements() {
-        val t = begin(); var count = 0; t.onFinished { count++ }
-        t.stop(); t.unavailable(); t.dismiss(); now += 60_000; t.check()
+        val t = begin(); val p = shown(t); var count = 0; t.onFinished { count++ }
+        t.stop(); t.unavailable(); p.dismiss(); now += 60_000; t.check()
         assertEquals(1, count)
         var late = 0; t.onFinished { late++ }; assertEquals(1, late)
     }

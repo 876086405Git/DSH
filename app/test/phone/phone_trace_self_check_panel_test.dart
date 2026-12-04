@@ -62,6 +62,51 @@ void main() {
     await tester.pump();
   });
 
+  for (final firstReadFails in [false, true]) {
+    testWidgets('a refused restart cannot display the old terminal result (first read failed: $firstReadFails)', (
+      tester,
+    ) async {
+      var starts = 0;
+      final readHandles = <String>[];
+      messenger.setMockMethodCallHandler(actionChannel, (call) async {
+        if (call.method != 'startPhoneTraceSelfCheck') return true;
+        if (++starts == 2) return {'v': 1, 'accepted': false, 'reason': 'busy'};
+        return {'v': 1, 'accepted': true, 'run_handle': starts == 1 ? 'local-run' : 'next-run'};
+      });
+      messenger.setMockMethodCallHandler(readChannel, (call) async {
+        final handle = (call.arguments as Map)['run_handle'] as String;
+        readHandles.add(handle);
+        if (firstReadFails && readHandles.length == 1) throw PlatformException(code: 'trace_read_failed');
+        return report()..['run_handle'] = handle;
+      });
+      await mount(tester);
+      final start = find.byKey(const ValueKey('trace-self-check-start'));
+      Future<void> startCheck() async {
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+      }
+
+      await startCheck();
+      final timing = find.textContaining('T = 12 ms');
+      expect(timing, firstReadFails ? findsNothing : findsOneWidget);
+
+      await startCheck();
+      final state = find.byKey(const ValueKey('trace-self-check-state'));
+      expect(tester.widget<Text>(state).data, 'Unconfirmed');
+      expect(find.text('Phone or channel is busy.'), findsOneWidget);
+      expect(timing, findsNothing);
+      expect(find.byKey(const ValueKey('trace-self-check-refresh')), findsNothing);
+      expect(readHandles, firstReadFails ? ['local-run', 'local-run'] : ['local-run']);
+
+      await startCheck();
+      expect(readHandles.last, 'next-run');
+      expect(tester.widget<Text>(state).data, 'Observed pass');
+      expect(timing, findsOneWidget);
+      expect(find.text('Phone or channel is busy.'), findsNothing);
+    });
+  }
+
   testWidgets('disposing before the start receipt cancels that exact late handle', (tester) async {
     final pending = Completer<Map<String, Object?>>();
     final calls = <String>[];

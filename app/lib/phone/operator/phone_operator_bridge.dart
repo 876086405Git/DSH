@@ -289,6 +289,7 @@ class PhoneOperatorBridge {
     }
     final text = raw['text'] as String;
     final offset = raw['screenBodyOffset'];
+    final verificationPackage = raw['verificationPackage'];
     return PhoneOperatorToolOutput(
       text,
       screenBodyOffset: offset is int && offset > 0 && offset <= text.length ? offset : null,
@@ -300,6 +301,7 @@ class PhoneOperatorBridge {
       planResult: raw['planResult'] is Map ? raw['planResult'] as Map : null,
       userInterjected: raw['userInterjected'] == true,
       postScreenConfirmed: raw['postScreenConfirmed'] == true,
+      verificationPackage: verificationPackage is String ? verificationPackage : null,
       readRestricted: raw['readRestricted'] == true,
       sensitiveWriteAcknowledged: raw['sensitiveWriteAcknowledged'] == true,
       writeNotDispatched: raw['writeNotDispatched'] == true,

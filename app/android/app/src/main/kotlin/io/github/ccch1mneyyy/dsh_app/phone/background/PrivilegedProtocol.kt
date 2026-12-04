@@ -272,6 +272,8 @@ object Reasons {
             // l10n:keep agent input receipt
             return "输入框已接受文字请求，但$after。请先重新观察，不要自动重复输入或提交。"
         }
+        if (actionAttempted == true && code in setOf("staleSnapshot", "foregroundChanged", "targetMatchRefused", "inputNotDispatched"))
+            return of("inputRejected")
         if (code == "deadlineReached") {
             // Focus alone can have happened even when SET_TEXT was never accepted.
             // l10n:keep agent action receipt

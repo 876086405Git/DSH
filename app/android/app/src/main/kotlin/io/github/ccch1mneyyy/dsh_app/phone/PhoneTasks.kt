@@ -10,9 +10,14 @@ internal class OperatorWriteRetry(
 ) {
     private var selected: Pair<String?, String>? = null
     private var enteredDriver = false
-    private var refusedBeforeWrite = false
+    private var awaitingDriverReturn = false
+    private var currentStageRefused = false
+    private var earlierWritePossible = false
+    private var currentStageTarget: Pair<String?, String>? = null
+    private val earlierTargets = mutableSetOf<Pair<String?, String>>()
     private var returnedWithoutProof = false
-    @Synchronized fun stoppedBeforeWrite(): Boolean = refusedBeforeWrite
+
+    @Synchronized fun stoppedBeforeWrite(): Boolean = currentStageRefused && !earlierWritePossible
     private val reconfirm = mutableSetOf<Pair<String?, String>>()
 
     @Synchronized fun needsConfirmation(pkg: String?, word: String?): Boolean {
@@ -33,24 +38,38 @@ internal class OperatorWriteRetry(
             else -> word
         }
         selected = kind?.let { pkg to it }
+        if (awaitingDriverReturn) currentStageTarget = selected
         val target = selected ?: return false
-        if (alreadyPending(target, !enteredDriver)) reconfirm.add(target)
+        if (alreadyPending(target, !awaitingDriverReturn)) reconfirm.add(target)
         return target in reconfirm
     }
 
-    /** Entering a driver is a possibility, never a physical-action acknowledgement. */
-    @Synchronized fun enterDriver() { enteredDriver = true }
-    @Synchronized fun noWrite() { refusedBeforeWrite = true }
+    /** Keep the previous stage's possible effects before starting a prepared input's next stage. */
+    @Synchronized fun enterDriver() {
+        if (enteredDriver && !currentStageRefused) {
+            earlierWritePossible = true
+            currentStageTarget?.let(earlierTargets::add)
+        }
+        enteredDriver = true
+        awaitingDriverReturn = true
+        currentStageRefused = false
+        currentStageTarget = selected
+    }
+
+    @Synchronized fun noWrite() { currentStageRefused = true }
+
     @Synchronized fun driverReturned(result: ActionResult) {
-        if (result.staleSnapshot || result.targetMatchRefused || result.stoppedBeforeWrite) refusedBeforeWrite = true
+        awaitingDriverReturn = false
+        if (result.staleSnapshot || result.targetMatchRefused || result.stoppedBeforeWrite) noWrite()
         else returnedWithoutProof = true
     }
 
     @Synchronized fun conclude(verified: Boolean, uncertain: Boolean) {
-        val target = selected ?: return
-        if (!enteredDriver || refusedBeforeWrite) return
-        if (verified) settle(target)
-        else if (uncertain || returnedWithoutProof) reserve(target)
+        if (!enteredDriver) return
+        val targets = earlierTargets.toMutableSet()
+        if (!currentStageRefused) currentStageTarget?.let(targets::add)
+        if (verified) targets.forEach(settle)
+        else if (uncertain || returnedWithoutProof) targets.forEach(reserve)
     }
 
 }

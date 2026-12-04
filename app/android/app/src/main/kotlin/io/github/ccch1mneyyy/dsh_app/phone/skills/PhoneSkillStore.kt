@@ -115,7 +115,11 @@ internal class PhoneSkillStore(
                 !Files.isRegularFile(path.resolve("SKILL.md"), NOFOLLOW_LINKS)) return@mapNotNull null
             mapOf("name" to name, "path" to "skills/" + name + "/SKILL.md")
         }.sortedBy { it.getValue("name") }
-        return PhoneSkillListing(saved, drafts(), legacy, archived)
+        val pending = drafts { name ->
+            val index = managed.binarySearchBy(name) { it.name }
+            managed.getOrNull(index) ?: load(name)
+        }
+        return PhoneSkillListing(saved, pending, legacy, archived)
     }
 
     /** Suppress unconfirmed same-prefix files in the engine provider without adopting their bytes. */
@@ -155,7 +159,13 @@ internal class PhoneSkillStore(
     fun accept(id: String, editedSections: Map<String, String>? = null): PhoneSkillSaved {
         val pending = drafts()
         val draft = pending.firstOrNull { it.id == id }
-            ?: return list().skills.firstOrNull { it.status.lastAccepted == id } ?: changedSkill()
+        if (draft == null) {
+            val accepted = list().skills.firstOrNull { it.status.lastAccepted == id } ?: changedSkill()
+            // The receipt survives edits and restores; this reply describes the current saved sections.
+            if (editedSections != null &&
+                checked(accepted.document.copy(sections = editedSections)).sections != accepted.document.sections) changedSkill()
+            return accepted
+        }
         val document = checked(if (editedSections == null) draft.document else draft.document.copy(sections = editedSections))
         val old = load(document.name)
         val original = old?.body
@@ -178,17 +188,20 @@ internal class PhoneSkillStore(
     }
 
     fun discard(id: String) {
-        val pending = drafts()
-        writeDrafts(pending.filter { it.id != id })
+        val pending = drafts().toMutableList()
+        if (pending.removeAll { it.id == id }) writeDrafts(pending)
     }
 
     fun save(name: String, display: String? = null, description: String? = null, whenToUse: String? = null,
-        sections: Map<String, String>? = null): PhoneSkillSaved {
+        sections: Map<String, String>? = null, sectionEdits: Map<String, String>? = null): PhoneSkillSaved {
+        if (sections != null && sectionEdits != null) invalidSkill("sections")
         val old = existing(name)
         val current = saved(old)
         val document = current.document
+        // Apply only the fields the user edited to the version current on this worker.
+        val updatedSections = sectionEdits?.let { document.sections + it } ?: sections ?: document.sections
         val safe = checked(document.copy(display = display ?: document.display, description = description ?: document.description,
-            whenToUse = whenToUse ?: document.whenToUse, sections = sections ?: document.sections))
+            whenToUse = whenToUse ?: document.whenToUse, sections = updatedSections))
         val body = safe.render(old.status.state, current.source, current.from)
         val hash = guestHash(name)
         if (hash != current.fingerprint) changedSkill()
@@ -200,11 +213,15 @@ internal class PhoneSkillStore(
 
     fun removeScript(name: String): PhoneSkillSaved = changeScript(existing(name), null)
 
-    fun renameScriptParameter(name: String, parameter: String, newName: String): PhoneSkillSaved {
+    fun renameScriptParameter(name: String, parameter: String, newName: String,
+        expectedTarget: Map<*, *>? = null): PhoneSkillSaved {
         val old = existing(name)
-        val source = old.script ?: invalidSkill("This skill has no replay script.")
-        val renamed = try { PhoneSkillScript.parse(source).renameParameter(parameter, newName) }
-        catch (_: IllegalArgumentException) { invalidSkill("Invalid replay script or parameter name.") }
+        val source = old.script ?: if (expectedTarget != null) changedSkill() else invalidSkill("This skill has no replay script.")
+        val renamed = try {
+            val script = PhoneSkillScript.parse(source)
+            if (expectedTarget != null && !script.matchesRenameTarget(parameter, expectedTarget)) changedSkill()
+            script.renameParameter(parameter, newName)
+        } catch (_: IllegalArgumentException) { invalidSkill("Invalid replay script or parameter name.") }
         return changeScript(old, renamed.toMap())
     }
 
@@ -330,9 +347,10 @@ internal class PhoneSkillStore(
     }
 
     private fun unpack(body: String): Triple<PhoneSkillDocument, String, PhoneSkillOrigin?> {
-        val metadata = PhoneSkillDocument.metadata(body)
+        val input = PhoneSkillDocument.Markdown(body)
+        val metadata = input.metadata
         val source = metadata["source"]?.takeIf { it == "learned" || it == "written" } ?: invalidSkill("Invalid source.")
-        return Triple(PhoneSkillDocument.parseMarkdown(body), source, metadata["learned-from"]?.let(PhoneSkillOrigin::parse))
+        return Triple(input.document(), source, metadata["learned-from"]?.let(PhoneSkillOrigin::parse))
     }
 
     private fun saved(record: Record): PhoneSkillSaved {
@@ -365,7 +383,7 @@ internal class PhoneSkillStore(
         return Files.exists(dir, NOFOLLOW_LINKS)
     }
 
-    private fun drafts(): List<PhoneSkillPending> {
+    private fun drafts(lookup: (String) -> Record? = ::load): List<PhoneSkillPending> {
         val path = pendingFile
         if (!Files.exists(path, NOFOLLOW_LINKS)) return emptyList()
         val rows = Json.parseStrict(read(path), maxDepth = RECORD_DEPTH) as List<*>
@@ -376,7 +394,7 @@ internal class PhoneSkillStore(
             if (at <= oldest) return@mapNotNull null
             val (document, source, from) = unpack(row["body"] as String)
             val id = row["id"] as String
-            if (load(document.name)?.status?.lastAccepted == id) return@mapNotNull null
+            if (lookup(document.name)?.status?.lastAccepted == id) return@mapNotNull null
             PhoneSkillPending(id, document, from ?: invalidSkill("Missing task origin."), at, source,
                 row["original"] as String?, row["baseFingerprint"] as String?, script(row["script"]))
         }.take(20)
@@ -386,8 +404,12 @@ internal class PhoneSkillStore(
 
     private fun writeDrafts(rows: List<PhoneSkillPending>) {
         // The stored rendering includes the actual source, origin and update state.
-        rows.forEach { unpack(it.body) }
-        atomic(pendingFile, Json.write(rows.map { it.disk() }))
+        val stored = rows.map { draft ->
+            val rendered = draft.body
+            unpack(rendered)
+            draft.disk(rendered)
+        }
+        atomic(pendingFile, Json.write(stored))
     }
 
     private fun load(name: String): Record? {
@@ -557,7 +579,7 @@ internal class PhoneSkillStore(
                 digest.update(buffer, 0, n)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().toHexString()
     }
 
     private fun children(path: Path): List<Path> = Files.newDirectoryStream(path).use { it.toList() }

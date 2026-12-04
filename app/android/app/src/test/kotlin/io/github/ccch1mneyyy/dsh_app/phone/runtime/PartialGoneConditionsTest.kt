@@ -48,6 +48,11 @@ class PartialGoneConditionsTest {
                       id: String = "s1", complete: Boolean = false): RuntimeFrame {
         val root = captured(screen, id = "root", slots = nodes.map { Slot.Read(it) })
         val windows = listOf(UiWindow(window, WindowKind.APP, "sample.app", null, screen, root))
+        return frame(windows, budget, id, complete)
+    }
+
+    private fun frame(windows: List<UiWindow>, budget: Int = 3000, id: String = "s1",
+                      complete: Boolean = true): RuntimeFrame {
         val formatted = ScreenFormat.format(ScreenInput(id, "Sample", "sample.app", 400, 800,
             false, windows, charBudget = budget))
         return RuntimeFrame(ScreenSnapshot(id, formatted.text, "Sample", "sample.app"), formatted,
@@ -57,12 +62,84 @@ class PartialGoneConditionsTest {
     private fun gone(before: RuntimeFrame, current: RuntimeFrame, selector: PlanSelector = loading) =
         RuntimeConditions.check(PlanCondition.Gone(selector), current, before)
 
+    @Test fun aMissingContentWindowCanContainAnotherScopeWithTheSameName() {
+        fun window(id: Int, name: String, bounds: Box, text: String, child: Box): UiWindow {
+            val root = region(item(text, child), bounds = bounds, id = name, scrollable = true)
+            return UiWindow(id, WindowKind.APP, "sample.app", null, bounds, root)
+        }
+        val front = Box(0, 0, 400, 680)
+        val tail = Box(0, 680, 400, 800)
+        val before = frame(listOf(window(7, "status", front, "Loading", target)))
+        val ready = window(7, "status", front, "Ready", target)
+        val lowTarget = Box(20, 690, 380, 750)
+        val named = (PhoneSelector.resolve(scopedLoading.within!!, before.formatted) as SelectorResolution.Found).element
+        val numbered = checkNotNull(PhoneSelector.bind(loading.copy(within = PlanSelector.Id("s1", named.id)),
+            "s1", before.formatted))
+        for (selector in listOf(scopedLoading, numbered)) {
+            val missing = frame(listOf(ready)).copy(targetComplete = false, mayOmitTargetWindows = true)
+            for (complete in listOf(true, false)) {
+                assertEquals(ConditionCheck.Pending, gone(before, missing.copy(complete = complete), selector))
+            }
+            val duplicate = window(8, "status", tail, "Loading", lowTarget)
+            assertTrue(gone(before, frame(listOf(ready, duplicate)), selector) is ConditionCheck.Ambiguous)
+            val other = window(8, "other", tail, "Loading", lowTarget)
+            assertEquals(ConditionCheck.Met, gone(before, frame(listOf(ready, other)), selector))
+            assertEquals(ConditionCheck.Met, gone(before, frame(listOf(ready), complete = false), selector))
+        }
+    }
+
+    @Test fun missingWindowNeitherEstablishesNorClearsTheOriginalScope() {
+        val known = frame(region(item(), scrollable = true), complete = true)
+        val unread = known.copy(targetComplete = false, mayOmitTargetWindows = true)
+        val current = frame(region(item("Ready"), scrollable = true), unreadTail())
+        val evidence = NativeGoneConditions.Evidence()
+        fun checked() = RuntimeConditions.check(PlanCondition.Gone(scopedLoading), current, before = null,
+            nativeOrigins = evidence.origins)
+
+        assertNull(NativeGoneConditions.capture(scopedLoading, unread))
+        evidence.remember(scopedLoading, unread)
+        assertEquals(ConditionCheck.Pending, checked())
+        evidence.remember(scopedLoading, known)
+        val intervening = frame(complete = true).copy(targetComplete = false, mayOmitTargetWindows = true)
+        evidence.remember(scopedLoading, intervening)
+        assertEquals(ConditionCheck.Met, checked())
+        evidence.remember(scopedLoading, frame(complete = true))
+        assertEquals(ConditionCheck.Pending, checked())
+    }
+
     @Test fun anEnumeratedOriginalRegionCannotProveUnscopedGoneBesideAnIncompleteSibling() {
         val before = frame(region(item()), unreadTail())
         val current = frame(region(), unreadTail())
         assertFalse(current.complete)
         assertEquals(SelectorResolution.NotFound, PhoneSelector.resolve(loading, current.formatted))
         assertEquals(ConditionCheck.Pending, gone(before, current))
+    }
+
+    @Test fun globalGoneRequiresAllTargetWindowsWithOrWithoutAnOrigin() {
+        val before = frame(region(item(), scrollable = true), complete = true)
+        val visible = frame(region(item("Ready"), scrollable = true), complete = true)
+        val covered = visible.copy(targetComplete = false)
+        assertEquals(0, covered.formatted.hidden)
+        for (origin in listOf(before, null)) {
+            assertEquals(ConditionCheck.Met, RuntimeConditions.check(PlanCondition.Gone(loading), visible, origin))
+            assertEquals(ConditionCheck.Pending, RuntimeConditions.check(PlanCondition.Gone(loading), covered, origin))
+        }
+        assertEquals(ConditionCheck.Met, gone(before, covered, scopedLoading))
+        assertEquals(ConditionCheck.Pending, gone(before, frame(complete = true).copy(targetComplete = false), scopedLoading))
+    }
+
+    @Test fun aWindowMissingFromTheCaptureCannotEraseAnObservedNativeScope() {
+        val before = frame(region(item(), scrollable = true), complete = true)
+        val empty = frame(complete = true)
+        val stayed = frame(region(item("Ready"), scrollable = true))
+        val evidence = NativeGoneConditions.Evidence()
+        evidence.remember(scopedLoading, before)
+        fun checked() = RuntimeConditions.check(PlanCondition.Gone(scopedLoading), stayed, before = null,
+            nativeOrigins = evidence.origins)
+        evidence.remember(scopedLoading, empty.copy(targetComplete = false))
+        assertEquals(ConditionCheck.Met, checked())
+        evidence.remember(scopedLoading, empty)
+        assertEquals(ConditionCheck.Pending, checked())
     }
 
     @Test fun aReadReplacementAtTheOriginalRegionCannotProveUnscopedGone() {
@@ -102,6 +179,24 @@ class PartialGoneConditionsTest {
         assertTrue(current.formatted.hidden > 0)
         assertEquals(SelectorResolution.NotFound, PhoneSelector.resolve(loading, current.formatted))
         assertEquals(ConditionCheck.Pending, gone(before, current))
+    }
+
+    @Test fun recoveryKeepsOnlyCompleteGlobalOrAnOwnedClosedLocalScope() {
+        val before = frame(region(item(), scrollable = true), unreadTail())
+        val partial = frame(region(scrollable = true), unreadTail())
+        val missedWindow = partial.copy(complete = true, targetComplete = false)
+        fun app(target: PlanSelector.Literal, current: RuntimeFrame, origin: RuntimeFrame = before): String? {
+            val witness = NativeGoneConditions.capture(target, origin)
+            val origins = mapOf<PlanSelector, List<NativeGoneConditions.Origin>>(target to listOfNotNull(witness))
+            return RuntimeConditions.recoveryPackage(PlanCondition.Gone(target), current, true, origins)
+        }
+        assertNull(app(loading, missedWindow))
+        assertNull(app(loading, partial))
+        assertEquals("sample.app", app(scopedLoading, missedWindow))
+        assertEquals("sample.app", app(scopedLoading, partial))
+        assertNull(app(scopedLoading, frame(unreadTail()).copy(complete = true, targetComplete = false)))
+        assertNull(app(scopedLoading, frame(region(scrollable = true), unreadTail(), window = 8)))
+        assertEquals("sample.app", app(loading, partial.copy(complete = true, targetComplete = true)))
     }
 
     @Test fun outputOmissionOutsideTheEntireReadScopeDoesNotBlockGone() {

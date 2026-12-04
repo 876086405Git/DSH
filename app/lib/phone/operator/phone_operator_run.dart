@@ -19,6 +19,14 @@ bool _otherRunPlane(Object? value, String prefix) => switch (value) {
   _ => false,
 };
 
+// Native DONE for a condition that requires changed already compares against the dispatch capture.
+bool _requiresChange(Map<String, Object?> condition) => switch (condition) {
+  {'changed': true} => true,
+  {'all': List<Map<String, Object?>> children} => children.any(_requiresChange),
+  {'any': List<Map<String, Object?>> children} => children.every(_requiresChange),
+  _ => false,
+};
+
 bool _conflictingWriteFrame(String raw, String prefix) {
   if (_headerStart.hasMatch(raw) && !raw.startsWith('屏幕 $prefix')) return true;
   final lines = const LineSplitter().convert(raw);
@@ -62,6 +70,8 @@ Future<PhoneOperatorStepResult> _runOne(
     });
     sourceReadDenied = reply.readRestricted;
     if (sourceReadDenied) screen = PhoneOperatorScreen('');
+    final package = reply.verificationPackage;
+    final verificationApp = package == null || package.trim().isEmpty ? null : (before.id[0], package);
     final plan = reply.planResult;
     final adjustments = plan?['warnings'];
     if (adjustments is List && adjustments.every((value) => value is String)) {
@@ -123,6 +133,10 @@ Future<PhoneOperatorStepResult> _runOne(
         outcome == PhoneOperatorOutcome.done &&
         reply.postScreenConfirmed &&
         after != null;
+    final settleDetail = actionConfirmed && outcome == PhoneOperatorOutcome.done && reply.postScreenConfirmed &&
+            after != null && row['waited_for'] == 'timeout' && step.json['expect'] == null && step.json['until'] == null
+        ? '屏幕还在变化。'
+        : '';
     final risk =
         step.json['submit'] == true ||
         step.action == 'tap' && (outcome != PhoneOperatorOutcome.done || reply.targetSensitive != false);
@@ -238,6 +252,7 @@ Future<PhoneOperatorStepResult> _runOne(
         read.screen,
         detail: phoneOperatorUnverifiedWrite,
         verifyBeforeWrite: true,
+        verificationApp: verificationApp,
         recoveryExpectation: absentAtDispatch && expected is Map<String, Object?> ? expected : null,
         warnings: warnings,
       );
@@ -324,17 +339,20 @@ Future<PhoneOperatorStepResult> _runOne(
       );
     }
     // An expectation already true before dispatch cannot show that this tap worked.
-    if (actionConfirmed && risk && reply.expectMetAtDispatch == true) {
+    final expected = step.json['expect'];
+    final missingTapBaseline = step.action == 'tap' && expected is Map<String, Object?> &&
+        reply.expectMetAtDispatch == null && !(nativeTapVerified && _requiresChange(expected));
+    if (actionConfirmed && risk && (reply.expectMetAtDispatch == true || missingTapBaseline)) {
       return PhoneOperatorStepResult(
         PhoneOperatorOutcome.unknown,
         screen,
-        detail: '派发前预期已成立；$effectNotice',
+        detail: missingTapBaseline ? effectNotice : '派发前预期已成立；$effectNotice',
         actionConfirmed: true,
         effectUnverified: true,
         warnings: warnings,
       );
     }
-    if (nativeTapVerified) return PhoneOperatorStepResult(outcome, screen, data: data, warnings: warnings);
+    if (nativeTapVerified) return PhoneOperatorStepResult(outcome, screen, detail: settleDetail, data: data, warnings: warnings);
     if (after == null) {
       if (!actionConfirmed) return unknown();
       return PhoneOperatorStepResult(
@@ -379,8 +397,8 @@ Future<PhoneOperatorStepResult> _runOne(
         return unknown();
       }
     }
-    return PhoneOperatorStepResult(outcome, screen, data: data, warnings: warnings,
-        verifiedObservation: verifiedObservation);
+    return PhoneOperatorStepResult(outcome, screen, detail: settleDetail, data: data, warnings: warnings,
+        verifiedObservation: verifiedObservation, verificationApp: verifiedObservation ? verificationApp : null);
   } catch (_) {
     // No native receipt establishes permission to resume this invocation or read its source.
     return unknown();

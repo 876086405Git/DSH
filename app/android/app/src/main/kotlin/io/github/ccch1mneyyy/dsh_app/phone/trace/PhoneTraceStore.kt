@@ -28,6 +28,22 @@ class PhoneTraceStore(private val read: () -> String?, private val commit: (Stri
         }
     }
 
+    /** Older processes contribute disk-only rows. Current rows follow this process's sealing order,
+     * including memory-only records, then its active tasks. Elapsed clocks can reset across boots. */
+    internal fun recordsWithCurrent(trace: PhoneTrace): List<Map<String, Any?>> {
+        val saved = runCatching { all() }.getOrDefault(emptyList())
+        val records = saved.associateByTo(linkedMapOf()) { it["trace_id"] }
+        val persisted = records.keys.toSet()
+        for (row in trace.current()) {
+            val id = row["trace_id"]
+            records.remove(id) // Reinsert even persisted rows at their current position.
+            records[id] = row
+        }
+        return records.values.toList().takeLast(MAX_TASKS).asReversed().map {
+            it + mapOf("persisted" to (it["trace_id"] in persisted), "storage_error" to failed)
+        }
+    }
+
     @Synchronized fun append(task: Map<String, Any?>): Boolean {
         val before = try { all() } catch (_: IllegalStateException) { return false }
         val next = (before.filterNot { it["trace_id"] == task["trace_id"] } + task).takeLast(MAX_TASKS)

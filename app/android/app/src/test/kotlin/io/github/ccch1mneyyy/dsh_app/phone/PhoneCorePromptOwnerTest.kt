@@ -365,6 +365,25 @@ class PhoneCorePromptOwnerTest {
         assertEquals(0, main.reads)
     }
 
+    @Test fun unavailableManualReviewKeepsTheAttemptWithoutStoppingOrRetrying() =
+        unresolvedManualReview(HandoffResult.UNAVAILABLE, "review-unavailable")
+
+    @Test fun dismissedManualReviewPreservesTheAttemptWithoutStoppingOrRetrying() =
+        unresolvedManualReview(HandoffResult.DISMISSED, "review-dismissed")
+
+    private fun unresolvedManualReview(outcome: HandoffResult, decision: String) {
+        reviewRequired = true
+        handoff = { outcome }
+        val result = openApp()
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("launched"))
+        assertEquals(decision, core.log.last()?.decision)
+        assertEquals(1, launches)
+        assertEquals(1, asked)
+        assertEquals(0, main.reads)
+        assertFalse(tasks.isStopped())
+    }
+
     @Test fun interruptedManualReviewPreservesTheAttempt() {
         reviewRequired = true
         handoff = { throw InterruptedException("manual review interrupted") }
@@ -687,6 +706,23 @@ class PhoneCorePromptOwnerTest {
         assertFalse(handoffCall().isError)
         assertEquals(1, asked)
         assertEquals(1, main.reads)
+    }
+
+    @Test fun unavailableHandoffDoesNotClaimAUserStopOrContinueTheStep() =
+        unresolvedHandoff(HandoffResult.UNAVAILABLE, "refused:no-gate")
+
+    @Test fun dismissedHandoffDoesNotGrantContinuationOrStartAStopHold() =
+        unresolvedHandoff(HandoffResult.DISMISSED, "dismissed")
+
+    private fun unresolvedHandoff(outcome: HandoffResult, decision: String) {
+        handoff = { outcome }
+        val result = handoffCall()
+        assertTrue(result.isError)
+        assertEquals(decision, core.log.last()?.decision)
+        assertEquals(1, asked)
+        assertEquals(0, main.reads + main.writes)
+        assertTrue(tasks.isActive)
+        assertFalse(tasks.isStopped())
     }
 
     @Test fun replacedTaskCannotContinueOldHandoffOrReadItsSuccessor() {

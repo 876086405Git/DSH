@@ -41,7 +41,10 @@ internal data class PhoneSkillSaved(
     val body get() = document.render(status.state, source, from)
     // An outcome may promote a skill while another turn is using the same approved instructions.
     val readFingerprint get() = skillContentFingerprint(document.render("trial", "learned", null), script)
-    fun targetSnapshot() = PhoneSkillBase(document.name, body, skillContentFingerprint(body, script))
+    fun targetSnapshot(): PhoneSkillBase {
+        val rendered = body
+        return PhoneSkillBase(document.name, rendered, skillContentFingerprint(rendered, script))
+    }
     fun toMap(detail: Boolean = true): Map<String, Any?> = buildMap {
         put("name", document.name); put("display", document.display); put("description", document.description)
         put("whenToUse", document.whenToUse); put("apps", document.apps); put("source", source)
@@ -61,20 +64,24 @@ internal data class PhoneSkillPending(
 ) {
     val kind get() = if (original == null) "new" else "update"
     val body get() = document.render(original?.let { PhoneSkillDocument.metadata(it)["state"] } ?: "trial", source, from)
-    fun targetSnapshot() = PhoneSkillBase(document.name, body, skillContentFingerprint(body, script), id)
+    fun targetSnapshot(): PhoneSkillBase {
+        val rendered = body
+        return PhoneSkillBase(document.name, rendered, skillContentFingerprint(rendered, script), id)
+    }
     fun toMap(): Map<String, Any?> = buildMap {
         put("id", id); put("name", document.name); put("kind", kind); put("display", document.display)
         put("description", document.description); put("whenToUse", document.whenToUse); put("apps", document.apps)
-        put("sections", document.sections); put("body", body); put("createdAt", createdAt); put("from", from.toMap())
+        val rendered = body
+        put("sections", document.sections); put("body", rendered); put("createdAt", createdAt); put("from", from.toMap())
         put("hasScript", script != null); put("scriptParameters", script?.get("parameters") ?: emptyList<Any>())
         put("script", script)
         if (original != null) {
             put("target", document.name); put("baseFingerprint", baseFingerprint)
-            put("diff", skillLineDiff(original, body))
+            put("diff", skillLineDiff(original, rendered))
         }
     }
 
-    fun disk() = mapOf("id" to id, "body" to body, "createdAt" to createdAt,
+    fun disk(rendered: String) = mapOf("id" to id, "body" to rendered, "createdAt" to createdAt,
         "original" to original, "baseFingerprint" to baseFingerprint, "script" to script)
 }
 

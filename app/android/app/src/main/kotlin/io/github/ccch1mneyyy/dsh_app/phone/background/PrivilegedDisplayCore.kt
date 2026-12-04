@@ -270,6 +270,7 @@ class PrivilegedDisplayCore internal constructor(
             if (e is TargetReply) response.putAll(e.frame)
             response.putBoolean(Proto.OK, false)
             if (e is ActionDeadline.Reached) response.putBoolean(Proto.ACTION_ATTEMPTED, e.actionAttempted)
+            if (e is Fault && e.code == "inputNotDispatched") response.putBoolean(Proto.ACTION_ATTEMPTED, false)
             response.putString(Proto.ERROR, failureCode(e))
             (e as? Fault)?.shown?.let { response.putString(Proto.FG_PKG, it) }
             val detail = if (targetReply) null else if (selfCheckReply) (e as? InputProbe.Failure)?.observation?.encode() else failureDetail(e)

@@ -50,7 +50,30 @@ void main() {
     test('native confirmed ${background ? 'background' : 'main'} tap owns its expectation check', () async {
       for (final (condition, fact, afterRow, verified) in <(Map<String, Object?>?, bool?, String, bool)>[
         (null, null, '  [1] 文本 Saved', true),
-        ({'changed': true}, false, '  [1] 文本 Saved', true),
+        ({'changed': true}, null, '  [1] 文本 Saved', true),
+        for (final combination in ['all', 'any'])
+          (
+            {
+              combination: [
+                {'exists': {'text': 'Saved'}},
+                {'changed': true},
+              ],
+            },
+            null,
+            '  [1] 文本 Saved',
+            combination == 'all',
+          ),
+        for (final fact in [true, false, null])
+          (
+            {
+              'all': [
+                {'exists': {'text': 'Saved'}},
+              ],
+            },
+            fact,
+            '  [1] 文本 Saved',
+            fact == false,
+          ),
         (
           {
             'exists': {'view_id': 'app:id/saved'},

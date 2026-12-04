@@ -16238,6 +16238,9 @@ class L10nZh extends L10n {
   String get pluginsAfterRestart => '重启后生效';
 
   @override
+  String get pluginsPhoneSkillNotCarried => '已导入文件；手机技能不会随分享生效，要在这台手机上重新学';
+
+  @override
   String get pluginsSettingsChanged => '设置刚被改过';
 
   @override

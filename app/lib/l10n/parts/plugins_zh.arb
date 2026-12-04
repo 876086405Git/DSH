@@ -111,6 +111,7 @@
   "pluginsHostInstallBlocked": "这台主机不能从这里安装插件",
   "pluginsInstallFailed": "安装失败",
   "pluginsAfterRestart": "重启后生效",
+  "pluginsPhoneSkillNotCarried": "已导入文件；手机技能不会随分享生效，要在这台手机上重新学",
   "pluginsSettingsChanged": "设置刚被改过",
   "pluginsWriteFailed": "没能写入",
   "pluginsHostUnreachable": "没能连上主机",

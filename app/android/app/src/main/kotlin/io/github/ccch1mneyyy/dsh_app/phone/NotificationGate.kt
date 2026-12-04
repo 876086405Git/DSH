@@ -130,7 +130,7 @@ class NotificationGate(
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != action || !p.live) return
                 val raw = intent.getStringExtra(EXTRA_CHOICE)
-                if (raw == "dismiss") { p.ticket.dismiss(); return }
+                if (raw == "dismiss") { p.dismiss(); return }
                 val choice = PromptChoice.entries.firstOrNull { it.name == raw } ?: return
                 p.choose(choice)
             }

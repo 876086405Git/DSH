@@ -69,6 +69,7 @@ class PhoneOperatorStepResult {
     this.verifyBeforeWrite = false,
     this.recoveryExpectation,
     this.verifiedObservation = false,
+    this.verificationApp,
     this.warnings = const [],
   });
 
@@ -110,6 +111,9 @@ class PhoneOperatorStepResult {
 
   /// Native singleton observation verified its conditions on the returned complete screen.
   final bool verifiedObservation;
+
+  /// Native capture route and package. Never included in the model context.
+  final (String, String)? verificationApp;
 
   /// Stable resolved identity if the executor knows the actual target and expectation.
   final String? expectationKey;
@@ -193,7 +197,8 @@ Future<PhoneOperatorResult> runPhoneOperator({
   }
 
   var verificationPending = false;
-  String? pendingCondition, pendingApp;
+  String? pendingCondition;
+  (String, String)? pendingApp;
   PhoneOperatorOpenRecovery? unverifiedOpen;
   var reusedOpen = false;
   String? previousFailure;
@@ -345,16 +350,20 @@ Future<PhoneOperatorResult> runPhoneOperator({
                 final condition = result.recoveryExpectation;
                 // Element numbers belong to one capture; keep the full screen id here.
                 pendingCondition = condition == null ? null : jsonEncode(_ordered(condition, exactScreen: true));
-                pendingApp = _appOf(before);
+                pendingApp = result.verificationApp;
                 break plan;
               }
               if (verificationPending && result.outcome == PhoneOperatorOutcome.done) {
                 // Another app showing the expected text does not show that this write happened.
                 if (result.verifiedObservation && pendingCondition != null && pendingApp != null &&
-                    _appOf(result.screen) == pendingApp) {
+                    result.verificationApp == pendingApp) {
                   final conditions = [step.json['until'], step.json['expect']];
-                  verificationPending = !conditions.any((condition) =>
-                      condition != null && jsonEncode(_ordered(condition, exactScreen: true)) == pendingCondition);
+                  if (conditions.any((condition) =>
+                      condition != null && jsonEncode(_ordered(condition, exactScreen: true)) == pendingCondition)) {
+                    verificationPending = false;
+                    previousFailure = null;
+                    consecutiveFailures = 0;
+                  }
                 }
                 // The next decision must see this observation. Discard writes buffered before it.
                 break plan;
@@ -468,9 +477,3 @@ Object? _ordered(Object? value, {bool exactScreen = false}) {
           : _ordered(value[key], exactScreen: exactScreen),
   };
 }
-
-// The app part of a screen header: "屏幕 s·微信·竖屏…" or "屏幕 b · 后台屏 · 微信 · 竖屏…".
-final _headerApp = RegExp(r'^屏幕 [sb]\d*( · |·)(.*?)\1(?:横屏|竖屏)');
-
-String? _appOf(PhoneOperatorScreen screen) =>
-    screen.identity.split('\n').map(_headerApp.firstMatch).nonNulls.firstOrNull?[2];

@@ -337,12 +337,18 @@ class _PhoneSkillEditPageState extends ConsumerState<PhoneSkillEditPage> {
     setState(() => _saving = true);
     try {
       if (skill != null) {
+        String? changed(TextEditingController field, String original) {
+          final value = field.text.trim();
+          return value == original.trim() ? null : value;
+        }
+        final original = _from.toMap();
+        final sectionEdits = _sections.toMap()..removeWhere((key, text) => text == original[key]!.trim());
         await notifier.save(
           skill.name,
-          display: _display.text.trim(),
-          description: _description.text.trim(),
-          whenToUse: _when.text.trim(),
-          sections: _sections,
+          display: changed(_display, skill.display),
+          description: changed(_description, skill.description),
+          whenToUse: changed(_when, skill.whenToUse),
+          sectionEdits: sectionEdits.isEmpty ? null : sectionEdits,
         );
         if (mounted) showBriefNotice(context, context.l10n.phoneSkillSaved);
       } else {

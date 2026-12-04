@@ -28,10 +28,14 @@ internal class PhoneSkillService(
         "skills.accept" -> store.accept(args.string("draftId"), args.sections("edited")).toMap()
         "skills.discard" -> { store.discard(args.string("draftId")); emptyMap() }
         "skills.save" -> store.save(args.string("name"), args.optionalString("display"),
-            args.optionalString("description"), args.optionalString("whenToUse"), args.sections("sections")).toMap()
+            args.optionalString("description"), args.optionalString("whenToUse"), args.sections("sections"),
+            args.sections("sectionEdits")).toMap()
         "skills.removeScript" -> store.removeScript(args.string("name")).toMap()
-        "skills.renameScriptParameter" -> store.renameScriptParameter(args.string("name"), args.string("parameter"),
-            args.string("newName")).toMap()
+        "skills.renameScriptParameter" -> {
+            val target = if ("expectedTarget" in args) args["expectedTarget"] as? Map<*, *>
+                ?: invalidSkill("expectedTarget") else null
+            store.renameScriptParameter(args.string("name"), args.string("parameter"), args.string("newName"), target).toMap()
+        }
         "skills.setEnabled" -> store.setEnabled(args.string("name"), args["on"] as? Boolean ?: invalidSkill("on")).toMap()
         "skills.restore" -> store.restore(args.string("name")).toMap()
         "skills.delete" -> { store.delete(args.string("name")); emptyMap() }
@@ -109,11 +113,20 @@ internal class PhoneSkillService(
                 }
                 if (skipped != null) return skippedDraft(skipped)
                 val listing = store.list()
-                val targets = (listing.drafts.map { PhoneSkillDrafter.Target(it.document, it.targetSnapshot()) } +
-                    listing.skills.filter { it.status.state != "suspended" }.map {
-                        PhoneSkillDrafter.Target(it.document, it.targetSnapshot())
-                    }).distinctBy { it.document.name }
-                val request = PhoneSkillDrafter.prepare(template(), english(), completed.trace, targets) ?: return skippedDraft("prepare")
+                val targets = linkedMapOf<String, PhoneSkillDrafter.Target>()
+                for (draft in listing.drafts) {
+                    targets.getOrPut(draft.document.name) {
+                        PhoneSkillDrafter.Target(draft.document, draft.targetSnapshot())
+                    }
+                }
+                for (skill in listing.skills) {
+                    if (skill.status.state == "suspended") continue
+                    targets.getOrPut(skill.document.name) {
+                        PhoneSkillDrafter.Target(skill.document, skill.targetSnapshot())
+                    }
+                }
+                val request = PhoneSkillDrafter.prepare(template(), english(), completed.trace, targets.values.toList())
+                    ?: return skippedDraft("prepare")
                 val script = if (completed.planCoverageComplete) {
                     val packages = (completed.trace.steps.mapNotNull { it.packageName } +
                         completed.plans.flatMap { it.result.steps.mapNotNull { step -> step.packageAfter } }).toSet()
@@ -168,7 +181,7 @@ internal class PhoneSkillService(
         for (record in completed.plans) {
             val receipts = record.result.steps.associateBy { it.step }
             for ((index, step) in checkNotNull(record.script).steps.withIndex()) {
-                val pkg = receipts[index + 1]?.packageAfter ?: continue
+                val pkg = receipts[index + 1]?.takeIf { it.pageFeaturesInPackage }?.packageAfter ?: continue
                 val group = PhoneSkillPageKnowledge.project(record.screen.name.lowercase(), step["expect"]) ?: continue
                 observed.getOrPut(pkg) { mutableListOf() } += group
             }

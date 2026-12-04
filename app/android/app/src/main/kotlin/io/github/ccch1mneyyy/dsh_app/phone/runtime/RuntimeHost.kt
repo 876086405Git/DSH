@@ -21,7 +21,13 @@ data class RuntimeFrame(
     val targetComplete: Boolean = complete,
     /** Withheld OCR only prevents a disappearance claim; it is not public presence evidence. */
     internal val unpublishedOcrTexts: Set<String> = emptySet(),
+    /** Main-display enumeration did not establish that every eligible window was visited. */
+    internal val mayOmitTargetWindows: Boolean = false,
 ) {
+    /** A missed window may contain a second parent for an otherwise closed native region. */
+    internal fun mayOmitScope(selector: PlanSelector) = mayOmitTargetWindows && selector is PlanSelector.Literal &&
+        (selector.within != null || selector.bound?.within != null)
+
     /** A visual refusal drops selectors; only the returned V lines remain public OCR evidence. */
     internal fun withoutOcrTargets(shown: ScreenSnapshot = snapshot): RuntimeFrame {
         val removed = formatted.elements.filter { it.coordinate != null }

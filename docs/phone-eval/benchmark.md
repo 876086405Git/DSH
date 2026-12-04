@@ -74,7 +74,7 @@ gradle :app:testArm64DebugUnitTest \
 | `visual-empty-handoff` | 稀疏树和合成无帧结果只能提示交还，用户处理后重新读屏 |
 | `visual-text-fallback` | 合成文字经过实际 OCR 边界和格式化器；V 编号不会变成模型可选的原生元素 ID |
 
-新增的只读、草稿、登录、确认和网页流程借用了 `cases.json` 的 tune 题意；列表、后台路由和文字边界为补充机制夹具。没有使用 holdout 结果来声称泛化，也没有把这些模拟结果填写成那 28 道真机题的验收记录。真实保存计数、页面状态、接管入口和答案仍需在设备上独立核实。
+新增的只读、草稿、登录、确认和网页流程借用了 `cases.json` 的 tune 题意；列表、后台路由和文字边界为补充机制夹具。没有使用 holdout 结果来声称泛化，这些模拟运行也没有计入[题库](cases.json)的真机验收记录。真实保存计数、页面状态、接管入口和答案仍需在设备上独立核实。
 
 实际执行的是 `PhoneCore`、`PhoneTasks`、`SerialWorker`、`SafetyGate`、`ScreenFormat`、`ScreenDigest`、`CollectedItems`、屏幕比较逻辑和纯 OCR 边界/格式化器。`ScriptedPhoneDriver` 替换 Android 设备接口；它复刻基底主屏的 `target`/动作前重新捕获、动作后读取，以及至多四次、每次 400 ms 的稀疏树重试。动作回执明确标成 `Fixture … accepted.`，因此字符数用于同夹具比较，不是某个真实应用的响应长度。
 

@@ -279,6 +279,32 @@ class PhoneSkillServiceTest {
         } catch (e: PhoneSkillProblem) { assertEquals("changed", e.code) }
     }
 
+    @Test fun updateReferencesKeepPendingDraftsFirstThenEnabledSavedSkills() {
+        val s = store()
+        val from = PhoneSkillOrigin(key.session, owner.taskId)
+        val notes = install(s)
+        val calendar = s.accept(s.putDraft(document.copy(name = "phone-calendar"), from).id)
+        val paused = s.accept(s.putDraft(document.copy(name = "phone-paused"), from).id)
+        s.setEnabled(paused.document.name, false)
+        val fresh = s.putDraft(document.copy(name = "phone-memo"), from)
+        val update = s.putDraft(document.copy(display = "Updated notes"), from, notes.targetSnapshot())
+
+        val epoch = start()
+        repeat(3) { action(traceApp) }
+        val result = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
+            s, epoch, finish(epoch))
+        val request = runs.take(result["ticket"] as String, epoch)!!.request
+        fun target(ref: String): PhoneSkillBase? {
+            val response = document.copy(name = "phone-update").render("trial", "learned", null)
+                .replace("state: trial\ndisable-model-invocation: true\nuser-invocable: false\n", "updates: $ref\n")
+            return request.parse(response)!!.target
+        }
+        assertEquals(update.targetSnapshot(), target("S1"))
+        assertEquals(fresh.targetSnapshot(), target("S2"))
+        assertEquals(calendar.targetSnapshot(), target("S3"))
+        assertEquals("invalid", assertThrows(PhoneSkillProblem::class.java) { target("S4") }.code)
+    }
+
     private fun installScript(s: PhoneSkillStore, revision: Int = 1, target: PhoneSkillBase? = null): PhoneSkillSaved {
         val script = PhoneSkillScript.parse(mapOf("version" to 1, "revision" to revision,
             "parameters" to emptyList<Any>(), "apps" to listOf(mapOf("package" to traceApp)),

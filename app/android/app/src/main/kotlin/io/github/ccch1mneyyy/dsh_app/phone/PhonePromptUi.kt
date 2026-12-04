@@ -132,7 +132,7 @@ internal object PhonePromptUi {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
             dialog.setContentView(card(activity, p))
             dialog.setCanceledOnTouchOutside(false)
-            dialog.setOnCancelListener { if (p.live) p.ticket.dismiss() }
+            dialog.setOnCancelListener { p.dismiss() }
             dialog.window?.apply {
                 setBackgroundDrawableResource(android.R.color.transparent)
                 addFlags(WindowManager.LayoutParams.FLAG_SECURE)

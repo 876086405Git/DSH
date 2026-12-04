@@ -152,6 +152,10 @@ void main() {
       expect(result.completed, confirmed, reason: mode);
       expect(nativeCalls, 1);
       expect(requests, 1);
+      if (mode == 'already-met') {
+        expect(result.confirmedActions, ['tap']);
+        expect(result.reason, contains('效果未核实'));
+      }
       if (confirmed) expect(result.evidence, ['  [2] 文本 Completed']);
       if (mode == 'protected') expect(result.screen.text, isEmpty);
       if (!confirmed) expect(result.evidence, isEmpty);
@@ -443,6 +447,35 @@ void main() {
     expect(run.actions, hasLength(6));
     expect(result.reason, contains('expectFailed'));
   });
+
+  for (final verifiesWrite in [false, true]) {
+    test('only verification of the pending write resets the failure count (matches: $verifiesWrite)', () async {
+      final run = _Run();
+      const missing = '{"do":"read","expect":{"exists":{"text":"Missing"}}}';
+      const expected = {'exists': {'text': 'Saved'}};
+      final screen = PhoneOperatorScreen('屏幕 s2·App·竖屏·键盘收起·共 2 项\n  [1] 文本 Saved\n  [2] 文本 Other');
+      final result = await run.run(
+        (round) => Stream.value(switch (round) {
+          3 => '{"do":"tap","on":{"text":"Save"},"expect":${jsonEncode(expected)}}\n',
+          4 => '{"do":"read","expect":{"exists":{"text":"${verifiesWrite ? 'Saved' : 'Other'}"}}}\n',
+          _ => '$missing\n',
+        }),
+        (step, number) => switch (number) {
+          3 => PhoneOperatorStepResult(
+            PhoneOperatorOutcome.timeout, screen, verifyBeforeWrite: true, recoveryExpectation: expected,
+            verificationApp: ('s', 'app.store'),
+          ),
+          4 => PhoneOperatorStepResult(PhoneOperatorOutcome.done, screen, verifiedObservation: step.verificationOnly,
+            verificationApp: ('s', 'app.store')),
+          _ => PhoneOperatorStepResult(PhoneOperatorOutcome.expectFailed, screen),
+        },
+        maxSteps: 8,
+      );
+      expect(result.reason, contains('expectFailed'));
+      expect(run.requests, hasLength(verifiesWrite ? 7 : 5));
+      expect(run.actions.where((step) => step.action == 'tap'), hasLength(1));
+    });
+  }
 
   for (final blocked in [
     PhoneOperatorOutcome.denied,

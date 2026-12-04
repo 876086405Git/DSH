@@ -348,7 +348,7 @@ data class ConfirmRequest(
  */
 enum class Decision { ALLOW_ONCE, ALLOW_APP_FOR_TASK, ALLOW_VISUAL_FOR_TASK, DENY, STOP, UNAVAILABLE, TIMEOUT }
 
-enum class HandoffResult { CONTINUE, STOP, TIMEOUT }
+enum class HandoffResult { CONTINUE, STOP, TIMEOUT, UNAVAILABLE, DISMISSED }
 
 /**
  * Why a `handoff` came: the hard rule that refused the task's last write, when there was one.

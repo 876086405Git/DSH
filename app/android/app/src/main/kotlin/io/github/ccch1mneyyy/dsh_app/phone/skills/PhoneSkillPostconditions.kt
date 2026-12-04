@@ -40,6 +40,7 @@ internal object PhoneSkillPostconditions {
                 }
             }
         }
+        if (before == null) return facts.toList()
         for (element in after.formatted.elements) {
             if (facts.size == PhonePlanParser.MAX_CONDITION_ITEMS) break
             if (element.coordinate != null || element.kind == ElementKind.INPUT || element.label.isBlank() ||
@@ -50,7 +51,7 @@ internal object PhoneSkillPostconditions {
             if (appeared(condition)) add(condition)
         }
         // Keep a text-free, independently verified alternative if all visible results echo inputs.
-        if (before?.observationMetadataKeys == after.observationMetadataKeys &&
+        if (before.observationMetadataKeys == after.observationMetadataKeys &&
             RuntimeConditions.check(PlanCondition.Changed, after, before, allowPartial = false) == ConditionCheck.Met) {
             if (facts.size == PhonePlanParser.MAX_CONDITION_ITEMS) facts.remove(facts.last())
             facts += PlanCondition.Changed

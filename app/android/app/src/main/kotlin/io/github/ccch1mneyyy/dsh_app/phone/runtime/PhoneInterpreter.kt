@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.runtime
 
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ElementKind
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
+import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillPageKnowledge
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillPostconditions
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillSelectorProjection
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources
@@ -13,19 +14,24 @@ internal class PhoneInterpreter(
     /** The host retains source provenance when receipt text is combined. */
     private val joinReceipts: (List<String>) -> String = { it.joinToString("\n") },
 ) {
-    fun run(plan: PhonePlan, remainingMs: () -> Long, legacy: Boolean = false): PhonePlanResult {
+    fun run(plan: PhonePlan, remainingMs: () -> Long, legacy: Boolean = false, verificationOnly: Boolean = false): PhonePlanResult {
         var frame: RuntimeFrame? = null
         var frameCurrent = false
+        var recoveryPackage: String? = null
         var currentStep = 1
         val results = mutableListOf<PlanStepResult>()
         var message: String? = null
+        var lastWriteReceipt: String? = null
         fun checkpoint() = progress(RuntimeProgress(currentStep, frame?.snapshot?.text, results.toList()))
         fun finish(outcome: PlanOutcome, at: Int?, candidates: List<PlanCandidate> = emptyList(),
                    reason: String? = message, dispatchExpect: Boolean? = null): PhonePlanResult {
             checkpoint()
+            val recovery = dispatchExpect?.takeIf {
+                val expectation = plan.steps.singleOrNull()?.expect
+                (expectation is PlanCondition.Exists || expectation is PlanCondition.Gone) &&
+                outcome in setOf(PlanOutcome.TIMEOUT, PlanOutcome.AMBIGUOUS, PlanOutcome.NOT_FOUND, PlanOutcome.EXPECT_FAILED) }
             return PhonePlanResult(outcome, at, candidates, frame?.snapshot?.text, results.toList(), reason, warnings = plan.warnings,
-                recoveryExpectMetAtDispatch = dispatchExpect?.takeIf { plan.steps.size == 1 &&
-                    outcome in setOf(PlanOutcome.TIMEOUT, PlanOutcome.AMBIGUOUS, PlanOutcome.NOT_FOUND, PlanOutcome.EXPECT_FAILED) })
+                recoveryExpectMetAtDispatch = recovery, recoveryDispatchPackage = recoveryPackage.takeIf { recovery == false })
         }
         fun check() = host.check() ?: if (remainingMs() <= 0) RuntimeStop(PlanOutcome.TIMEOUT) else null
 
@@ -50,18 +56,30 @@ internal class PhoneInterpreter(
         val observedSelectors = prepared.flatMap { item ->
             when (val bound = item.bound) {
                 is Bound.Value -> listOfNotNull(bound.value.expect, (bound.value.action as? PlanAction.Wait)?.until)
-                    .flatMap { it.goneSelectors() } + listOfNotNull((bound.value.expect as? PlanCondition.Exists)?.selector)
+                    .flatMap { it.absenceSelectors(includeOpposites = bound.value.action is PlanAction.Tap) } +
+                    listOfNotNull((bound.value.expect as? PlanCondition.Exists)?.selector)
                 is Bound.Failed -> emptyList()
             }
         }.distinct()
+        val optionalScopes = prepared.mapNotNull { item ->
+            val step = (item.bound as? Bound.Value<PlanStep>)?.value ?: return@mapNotNull null
+            (selector(step.action) as? PlanSelector.Literal)?.takeIf { step.optional && it.within != null }
+        }.distinct()
+        val optionalEvidence = NativeGoneConditions.Evidence()
+        for (scope in optionalScopes) nativeEvidence.origins[scope]?.let { optionalEvidence.origins[scope] = it }
         nativeEvidence.origins.keys.retainAll(observedSelectors.toSet())
-        // Remember only selectors this invocation may test, not old screens or action targets.
+        // Keep origin facts only for this invocation's conditions and declared optional scopes.
         // Native-only samples cannot prove absence after an earlier OCR observation.
         val knownOcrSelectors = mutableSetOf<PlanSelector>()
         fun rememberConditions(current: RuntimeFrame?) {
-            if (current != null) for (selector in observedSelectors) {
+            if (current == null) return
+            for (selector in observedSelectors) {
                 if (selector !in knownOcrSelectors && RuntimeConditions.usesOcr(selector, current)) knownOcrSelectors += selector
                 nativeEvidence.remember(selector, current)
+            }
+            for (scope in optionalScopes) {
+                if (scope !in knownOcrSelectors && RuntimeConditions.usesOcr(scope, current)) knownOcrSelectors += scope
+                optionalEvidence.remember(scope, current, replaceComplete = current.targetComplete)
             }
         }
         for ((index, item) in prepared.withIndex()) {
@@ -144,24 +162,41 @@ internal class PhoneInterpreter(
                         return finish(PlanOutcome.STOPPED, number)
                     }
                 }
+                val targetFrame = frame
+                val targetCoverage = targetFrame != null && targetFrame.complete && targetFrame.targetComplete && targetFrame.formatted.hidden == 0
+                fun missingTarget(): PhonePlanResult? {
+                    if (step.optional && !targetCoverage) {
+                        // A previously observed native scope can prove local absence despite unrelated unread rows.
+                        val scopedGone = selector is PlanSelector.Literal && selector.within != null && targetFrame != null &&
+                            RuntimeConditions.check(PlanCondition.Gone(selector),
+                                if (targetFrame.targetComplete) targetFrame else targetFrame.copy(complete = false), previousFrame,
+                                knownOcrSelectors = knownOcrSelectors, nativeOrigins = optionalEvidence.origins) == ConditionCheck.Met
+                        if (!scopedGone) {
+                            record(item.bindMs + host.nowMs() - started)
+                            return finish(PlanOutcome.AMBIGUOUS, number,
+                                reason = "页面观测不完整，无法确认可选目标缺席，已停止后续步骤。") // l10n:keep
+                        }
+                    }
+                    record(item.bindMs + host.nowMs() - started, skipped = step.optional)
+                    return if (step.optional) null else finish(PlanOutcome.NOT_FOUND, number)
+                }
                 var target: ScreenElement? = null
                 if (!legacy && selector != null) {
                     when (val found = PhoneSelector.resolve(selector, frame!!.formatted,
-                        complete = frame!!.complete && frame!!.targetComplete && frame!!.formatted.hidden == 0)) {
+                        complete = targetCoverage)) {
                         is SelectorResolution.Found -> {
                             target = found.element
                             resolved = found.resolved.takeIf { found.recordable }
                             targetRecordable = found.recordable
                         }
                         SelectorResolution.NotFound -> {
-                            record(item.bindMs + host.nowMs() - started, skipped = step.optional)
-                            if (step.optional) continue
-                            return finish(PlanOutcome.NOT_FOUND, number)
+                            missingTarget()?.let { return it }
+                            continue
                         }
                         is SelectorResolution.Ambiguous -> {
                             record(item.bindMs + host.nowMs() - started)
                             return finish(PlanOutcome.AMBIGUOUS, number, found.candidates,
-                                if (!frame!!.complete || !frame!!.targetComplete || frame!!.formatted.hidden != 0)
+                                if (!targetCoverage)
                                     "页面观测不完整，不能按序号或多个匹配定位；没有执行这一步。" else null) // l10n:keep
                         }
                     }
@@ -169,13 +204,13 @@ internal class PhoneInterpreter(
                 if (!legacy && action is PlanAction.Type && selector == null) {
                     val current = frame!!
                     val focused = current.formatted.elements.filter { it.kind == ElementKind.INPUT && it.focused }
-                    when (focused.size) {
-                        0 -> {
-                            record(item.bindMs + host.nowMs() - started, skipped = step.optional)
-                            if (step.optional) continue
-                            return finish(PlanOutcome.NOT_FOUND, number)
+                    val focusComplete = current.complete && current.targetComplete && current.formatted.hidden == 0
+                    when {
+                        focused.isEmpty() -> {
+                            missingTarget()?.let { return it }
+                            continue
                         }
-                        1 -> {
+                        focused.size == 1 && focusComplete -> {
                             val focus = focused.single()
                             val found = PhoneSelector.resolve(PlanSelector.Id(current.snapshot.id, focus.id),
                                 current.formatted, current.snapshot.id) as SelectorResolution.Found
@@ -187,7 +222,8 @@ internal class PhoneInterpreter(
                         else -> {
                             record(item.bindMs + host.nowMs() - started)
                             return finish(PlanOutcome.AMBIGUOUS, number,
-                                focused.map { PlanCandidate(it.id, it.label, "input", "window=w${it.windowId}") })
+                                focused.map { PlanCandidate(it.id, it.label, "input", "window=w${it.windowId}") },
+                                if (focused.size == 1) "页面观测不完整，无法确定唯一的焦点输入框；没有输入。" else null) // l10n:keep
                         }
                     }
                 }
@@ -195,12 +231,9 @@ internal class PhoneInterpreter(
                 val dispatchFrame = frame.takeIf { frameCurrent }
                 val selectorFrames = listOfNotNull(previousFrame, dispatchFrame)
                 var before = dispatchFrame.takeUnless { needsDispatchBaseline }
-                val dispatchExpectation = when (val expected = step.expect) {
-                    is PlanCondition.Exists -> expected.takeIf {
-                        action is PlanAction.Tap || action is PlanAction.Scroll || action is PlanAction.Type && !action.submit
-                    }
-                    is PlanCondition.Gone -> expected.takeIf { action is PlanAction.Tap }
-                    else -> null
+                val dispatchExpectation = step.expect?.takeIf {
+                    action is PlanAction.Tap || it is PlanCondition.Exists &&
+                        (action is PlanAction.Scroll || action is PlanAction.Type && !action.submit)
                 }
                 var expectMetAtDispatch: Boolean? = null
                 var observedBefore: RuntimeFrame? = null
@@ -264,18 +297,12 @@ internal class PhoneInterpreter(
                         if (projected != null && target != null)
                             clippedSources = PhoneSkillClippedSources.observe(projected, target!!, fresh)
                         expectMetAtDispatch = dispatchExpectation?.let { expected -> fresh?.let { current ->
-                            val opposite = when (expected) {
-                                is PlanCondition.Exists -> PlanCondition.Gone(expected.selector)
-                                is PlanCondition.Gone -> PlanCondition.Exists(expected.selector)
-                                else -> null
-                            }
-                            when {
-                                RuntimeConditions.check(expected, current, before, selectorFrames, knownOcrSelectors, nativeEvidence.origins) == ConditionCheck.Met -> true
-                                opposite != null && RuntimeConditions.check(opposite, current, before,
-                                    selectorFrames, knownOcrSelectors, nativeEvidence.origins) == ConditionCheck.Met -> false
-                                else -> null
+                            RuntimeConditions.atDispatch(expected, current) { probe ->
+                                RuntimeConditions.check(probe, current, current, selectorFrames, knownOcrSelectors, nativeEvidence.origins)
                             }
                         } }
+                        recoveryPackage = if (fresh != null && dispatchExpectation != null && expectMetAtDispatch == false)
+                            RuntimeConditions.recoveryPackage(dispatchExpectation, fresh, met = false, nativeEvidence.origins) else null
                     } else null,
                     onExistingDispatchCapture = if (!legacy) { fresh ->
                         rememberConditions(fresh)
@@ -338,6 +365,8 @@ internal class PhoneInterpreter(
                 frameCurrent = dispatch.frame != null
                 rememberConditions(dispatch.frame)
                 message = dispatch.message
+                if (action !is PlanAction.Read && action !is PlanAction.Wait && action !is PlanAction.Collect)
+                    lastWriteReceipt = message
                 if (!dispatch.targetRecordable) {
                     resolved = null
                     targetRecordable = false
@@ -379,9 +408,17 @@ internal class PhoneInterpreter(
                 val postconditions = if (legacy || !targetRecordable) emptyList() else PhoneSkillPostconditions.observe(action, resolved,
                     (prepared.getOrNull(index + 1)?.bound as? Bound.Value<PlanStep>)?.value?.action?.let(::selector),
                     observedBefore, afterFrame)
+                val satisfiedExpect = publishedCondition(step.expect)
                 results[results.lastIndex] = results.last().copy(
                     packageAfter = afterFrame?.snapshot?.packageName,
-                    satisfiedExpect = publishedCondition(step.expect),
+                    pageFeaturesInPackage = PhoneSkillPageKnowledge.attributable(afterFrame, satisfiedExpect, postconditions),
+                    verifiedRecoveryRows = verificationOnly && afterFrame != null &&
+                        listOfNotNull(step.expect, (action as? PlanAction.Wait)?.until)
+                            .filter { it is PlanCondition.Exists || it is PlanCondition.Gone }
+                            .let { eligible -> eligible.isNotEmpty() && eligible.all {
+                                RuntimeConditions.recoveryPackage(it, afterFrame, met = true, nativeEvidence.origins) != null
+                            } },
+                    satisfiedExpect = satisfiedExpect,
                     satisfiedUntil = publishedCondition((action as? PlanAction.Wait)?.until),
                     expectMetAtDispatch = expectMetAtDispatch, repairRegionAtDispatch = dispatch.repairRegionAtDispatch,
                     projectionConflicts = projectionConflicts, clippedSources = clippedSources,
@@ -400,9 +437,10 @@ internal class PhoneInterpreter(
         }
         if (!legacy && frame?.let { !it.complete || it.formatted.hidden != 0 } == true) {
             val reason = "返回页面仍不完整，尚不能确认计划完成；请根据当前屏幕继续观察。" // l10n:keep
-            val output = results.lastOrNull { !it.skipped }?.output
+            val last = results.lastOrNull { !it.skipped }
+            val earlierWrite = lastWriteReceipt.takeIf { last?.action == "read" || last?.action == "wait" }
             return finish(PlanOutcome.STOPPED, currentStep,
-                reason = joinReceipts(listOfNotNull(message?.takeUnless { it == output }, reason)
+                reason = joinReceipts(listOfNotNull(earlierWrite, message?.takeUnless { it == last?.output }, reason)
                     .filter { it.isNotEmpty() }.distinct()))
         }
         return finish(PlanOutcome.DONE, null)
@@ -476,10 +514,12 @@ internal class PhoneInterpreter(
         else -> false
     }
 
-    private fun PlanCondition.goneSelectors(): List<PlanSelector> = when (this) {
+    private fun PlanCondition.absenceSelectors(includeOpposites: Boolean): List<PlanSelector> = when (this) {
         is PlanCondition.Gone -> listOf(selector)
-        is PlanCondition.AnyOf -> conditions.flatMap { it.goneSelectors() }
-        is PlanCondition.AllOf -> conditions.flatMap { it.goneSelectors() }
+        is PlanCondition.Exists -> if (includeOpposites) listOf(selector) else emptyList()
+        is PlanCondition.TextEquals -> if (includeOpposites) listOf(selector) else emptyList()
+        is PlanCondition.AnyOf -> conditions.flatMap { it.absenceSelectors(includeOpposites) }
+        is PlanCondition.AllOf -> conditions.flatMap { it.absenceSelectors(includeOpposites) }
         else -> emptyList()
     }
 

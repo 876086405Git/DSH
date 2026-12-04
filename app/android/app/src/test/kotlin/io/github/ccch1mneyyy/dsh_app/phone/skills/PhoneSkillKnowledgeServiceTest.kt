@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.skills
 
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 import io.github.ccch1mneyyy.dsh_app.phone.PhonePolicies
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks
@@ -10,6 +11,11 @@ import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
 import io.github.ccch1mneyyy.dsh_app.phone.TargetInfo
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.*
+import io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundReadObservation
+import io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundRuntime
+import io.github.ccch1mneyyy.dsh_app.phone.background.Element
+import io.github.ccch1mneyyy.dsh_app.phone.background.ElementBounds
+import io.github.ccch1mneyyy.dsh_app.phone.background.Region
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.*
 import java.io.File
 import java.nio.file.Files
@@ -63,9 +69,26 @@ class PhoneSkillKnowledgeServiceTest {
             ScreenFormat.observationKeys(windows), true)
     }
 
+    private fun splitFrame(secondPackage: String, secondMarker: String = "Event list"): RuntimeFrame {
+        fun pane(id: Int, pkg: String, top: Int, marker: String): UiWindow {
+            val bounds = Box(0, top, 400, top + 400)
+            val nodes = mutableListOf(
+                UiNode(text = "Today", bounds = Box(20, top + 10, 380, top + 50)),
+                UiNode(text = marker, bounds = Box(20, top + 60, 380, top + 100)))
+            if (id == 1) nodes += UiNode(text = "Next", viewId = next.viewId, clickable = true,
+                bounds = Box(20, top + 110, 380, top + 160))
+            return UiWindow(id, WindowKind.APP, pkg, "Today", bounds, UiNode(bounds = bounds, children = nodes))
+        }
+        val windows = listOf(pane(1, app, 0, "Memo list"), pane(2, secondPackage, 400, secondMarker))
+        val screen = ScreenFormat.format(ScreenInput("s1", "Today", app, 400, 800, false, windows))
+        return RuntimeFrame(ScreenSnapshot("s1", screen.text, "Today", app), screen,
+            ScreenFormat.observationKeys(windows), true)
+    }
+
     /** The real interpreter verifies the returned frames; this host supplies only local fixtures. */
-    private inner class Host(private val frames: List<RuntimeFrame>) : RuntimeHost {
-        private var current = frame()
+    private inner class Host(private val frames: List<RuntimeFrame>, private val observeDispatch: Boolean,
+                             initial: RuntimeFrame) : RuntimeHost {
+        private var current = initial
         private var count = 0
         private var clock = 0L
         override fun nowMs() = clock
@@ -75,12 +98,13 @@ class PhoneSkillKnowledgeServiceTest {
         override fun await(frame: RuntimeFrame, wait: RuntimeWait) = RuntimeDispatch(frame = current)
         override fun dispatch(action: PlanAction, frame: RuntimeFrame?, target: ScreenElement?, wait: RuntimeWait): RuntimeDispatch {
             val call = when (action) {
-                is PlanAction.Type -> PhoneAction.Type("s1", target!!.id, action.text, action.submit)
-                is PlanAction.Tap -> PhoneAction.Tap("s1", target!!.id, action.long)
+                is PlanAction.Type -> PhoneAction.Type(current.snapshot.id, target!!.id, action.text, action.submit)
+                is PlanAction.Tap -> PhoneAction.Tap(current.snapshot.id, target!!.id, action.long)
                 else -> error("Unexpected fixture action")
             }
             trace.finish(trace.beginAction(owner, call, null, current.snapshot.packageName ?: app), true, false, true)
             wait.onBeforeDispatch?.invoke(current)
+            if (observeDispatch) wait.onDispatchObservation?.invoke(current)
             current = frames[count++]
             clock += 3
             return RuntimeDispatch(frame = current)
@@ -89,10 +113,12 @@ class PhoneSkillKnowledgeServiceTest {
 
     private fun execute(conditions: List<PlanCondition> = List(3) { conjunction },
                         frames: List<RuntimeFrame> = conditions.map { frame() },
-                        actions: List<PlanAction> = conditions.map { PlanAction.Tap(next) }, record: Boolean = true): PhonePlanResult {
+                        actions: List<PlanAction> = conditions.map { PlanAction.Tap(next) }, record: Boolean = true,
+                        observeDispatch: Boolean = false, screen: PhoneScreen = PhoneScreen.MAIN,
+                        initial: RuntimeFrame = frame()): PhonePlanResult {
         val start = trace.snapshot(owner)!!.steps.size
-        val plan = PhonePlan(conditions.mapIndexed { index, condition -> PlanStep(actions[index], condition) })
-        val result = PhoneInterpreter(Host(frames)).run(plan, { 10_000L })
+        val plan = PhonePlan(conditions.mapIndexed { index, condition -> PlanStep(actions[index], condition) }, screen)
+        val result = PhoneInterpreter(Host(frames, observeDispatch, initial)).run(plan, { 10_000L })
         if (record) runs.recordPlan(owner, plan, result, start, trace.snapshot(owner)!!.steps.size)
         return result
     }
@@ -103,6 +129,94 @@ class PhoneSkillKnowledgeServiceTest {
     }
     private fun read(store: PhoneSkillStore, pkg: String = app) = service.engine(
         mapOf("op" to "knowledge", "package" to pkg), store, runs.epoch(), null)
+
+    private fun learnFromPanes(secondPackage: String, marker: String): List<*> {
+        val store = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val condition = PlanCondition.AllOf(listOf("Today", marker).map {
+            PlanCondition.Exists(PlanSelector.Literal(text = it))
+        })
+        val after = splitFrame(secondPackage)
+        val result = execute(List(3) { condition }, List(3) { after })
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertTrue(result.steps.all { it.packageAfter == app && it.satisfiedExpect == condition })
+        val (_, reply) = finish(store, epoch)
+        assertNotNull(reply["ticket"])
+        assertNotNull(reply["prompt"])
+        assertFalse(reply.containsKey("knowledgeError"))
+        val reopened = store()
+        if (secondPackage != app) assertEquals(emptyList<Any>(), read(reopened, secondPackage)["groups"])
+        return read(reopened)["groups"] as List<*>
+    }
+
+    private fun backgroundPageGroup(withRead: Boolean): List<*> {
+        val builder = NativeReadObservation.Builder()
+        val nodes = mutableListOf<Int>()
+        val facts = listOf("Next" to next, "First" to first, "Second" to second).mapIndexed { index, (label, selector) ->
+            val top = 20 + index * 60
+            val box = Box(20, top, 380, top + 45)
+            nodes += builder.add(NativeReadObservation.Key(4, app, box, "Button", selector.viewId), -1, true)
+            // Published background rows have no individual package field on the flat wire.
+            val element = Element(index + 1, "按钮", label, Region.MIDDLE, viewId = selector.viewId,
+                bounds = ElementBounds(box.left, box.top, box.right, box.bottom))
+            BackgroundRuntime.Fact(element, clickable = true, longClickable = false, focused = false)
+        }
+        val bytes = if (withRead) BackgroundReadObservation.encodePrefix(builder, nodes, facts.size) else null
+        val page = BackgroundRuntime.frame(ScreenSnapshot("b1", "Background notes", "Notes", app), facts, true, 0,
+            portrait = true, keyboardUp = false, nativeRead = BackgroundReadObservation.decode(bytes, facts.size))
+        val s = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val result = execute(frames = List(3) { page }, screen = PhoneScreen.BACKGROUND, initial = page)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertTrue(result.steps.all { it.satisfiedExpect == conjunction })
+        val reply = finish(s, epoch).second
+        assertNotNull(runs.take(reply["ticket"] as String, epoch)!!.script)
+        return read(store())["groups"] as List<*>
+    }
+
+    @Test fun backgroundGroupsUseTheNativeOwnerOfThePublishedRows() {
+        val group = mapOf("screen" to "background", "selectors" to listOf(first, second).map { mapOf("view_id" to it.viewId) })
+        assertEquals(listOf(group), backgroundPageGroup(withRead = true))
+    }
+
+    @Test fun aBackgroundSnapshotPackageAloneCannotAttributeUnownedRows() {
+        assertTrue(backgroundPageGroup(withRead = false).isEmpty())
+    }
+
+    @Test fun aSecondAppsMarkerDoesNotBecomeForegroundPageKnowledge() {
+        assertTrue(learnFromPanes("example.calendar", "Event list").isEmpty())
+        assertFalse(knowledge.exists())
+    }
+
+    @Test fun aDerivedFeatureFromTheSecondAppCannotBeConjoinedIntoForegroundKnowledge() {
+        val store = store()
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val other = "example.calendar"
+        val before = splitFrame(other, "Upcoming")
+        val title = PlanCondition.Exists(PlanSelector.Literal(text = "Today"))
+        val result = execute(listOf(PlanCondition.App(app), PlanCondition.App(app), title),
+            listOf(before, before, splitFrame(other)), observeDispatch = true)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        val (_, reply) = finish(store, epoch)
+        val offered = runs.take(reply["ticket"] as String, epoch)!!
+        val last = (offered.script!!["steps"] as List<*>).last() as Map<*, *>
+        val group = requireNotNull(PhoneSkillPageKnowledge.project("main", last["expect"]))
+        assertEquals(setOf("Today", "Event list"), group.selectors.map { it["text"] }.toSet())
+        assertEquals(emptyList<Any>(), read(store())["groups"])
+        assertEquals(emptyList<Any>(), read(store(), other)["groups"])
+    }
+
+    @Test fun theForegroundAppCanSupplyBothFeaturesBesideAnotherAppWithTheSameTitle() {
+        val groups = learnFromPanes("example.calendar", "Memo list")
+        val expected = listOf(mapOf("text" to "Memo list"), mapOf("text" to "Today"))
+        assertTrue(groups.any { (it as Map<*, *>)["selectors"] == expected })
+    }
+
+    @Test fun twoWindowsOfTheSameAppCanWitnessOnePageGroup() {
+        val groups = learnFromPanes(app, "Event list")
+        val expected = listOf(mapOf("text" to "Event list"), mapOf("text" to "Today"))
+        assertTrue(groups.any { (it as Map<*, *>)["selectors"] == expected })
+    }
 
     /** The trace records a real fixture call; the verified native close receipt is supplied as data. */
     private fun tracedClose(label: String, long: Boolean = false): LocalActionResult {

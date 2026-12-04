@@ -373,8 +373,15 @@ bool _matches(
       return entry.key == 'exists' ? present : !present;
     case 'text_equals':
       final args = entry.value as Map<String, Object?>;
-      if (openedPackage != null && !frame.openLiteralRowsReliable) throw _unsupported;
-      final element = _conditionTarget(args['on'] as Map<String, Object?>, frame, before);
+      final selector = args['on'] as Map<String, Object?>;
+      if (openedPackage != null) {
+        if (!frame.openLiteralRowsReliable) throw _unsupported;
+        final label = selector['text'];
+        if (frame.id.startsWith('s') && label is String && _openLabelUncertain(selector, frame, label)) {
+          throw _unsupported;
+        }
+      }
+      final element = _conditionTarget(selector, frame, before);
       if (element == null) return false;
       final text = element.role == '输入框' ? element.value : element.label;
       if (text == null || text.endsWith('…')) throw _unsupported;

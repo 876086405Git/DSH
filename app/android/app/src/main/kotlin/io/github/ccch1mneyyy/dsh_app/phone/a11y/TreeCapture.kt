@@ -63,6 +63,8 @@ internal class Capture(
     val imageTransitions: Long? = null,
     /** Every on-screen content window was scanned, including windows below an opaque front. */
     val targetComplete: Boolean = false,
+    /** A content window could be missing entirely, independently of child traversal limits. */
+    val mayOmitTargetWindows: Boolean = !targetComplete,
 ) {
     val imagePackages: Set<String>? = if (imageWindows.any { it.packageName.isNullOrBlank() }) null
         else imageWindows.mapNotNull { it.packageName }.toSet() + windows.mapNotNull { it.packageName }
@@ -207,6 +209,7 @@ internal object TreeCapture {
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT < 33) all.orEmpty().forEach { runCatching { it.recycle() } }
         }
+        val allTargetWindowsRead = all != null && chosen.isNotEmpty() && chosen.size == st.contentWindows
         return Capture(
             windows = chosen,
             natives = st.natives,
@@ -228,8 +231,9 @@ internal object TreeCapture {
             typedEvents = st.typedEvents.takeIf { st.typedFresh },
             visitedNodes = st.visitedNodes,
             imageTransitions = imageTransitions,
-            targetComplete = all != null && chosen.isNotEmpty() && chosen.size == st.contentWindows &&
+            targetComplete = allTargetWindowsRead &&
                 !st.truncated && !st.partial && hidden == null && unreadable == null,
+            mayOmitTargetWindows = !allTargetWindowsRead,
         )
     }
 

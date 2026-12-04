@@ -33,7 +33,7 @@ async function until(check) {
 async function fixture(t, { script = [], skills = [item()], nativeFailure, restricted = false,
   quarantine = [], beforeRequest, suppress = false, guestRoot, mountLate = false, beforeAux,
   auxiliary = 'delta', replaceAdapter = false, omitCaller = false, replacePreStepSignal = false,
-  nativeFinish, nativeOffer, nativeRead, nativeGet } = {}) {
+  nativeFinish, nativeOffer, nativeRead, nativeGet, initialGuestNames, onBridgeClose } = {}) {
   const ctx = new Context(), requests = [], calls = [], actions = [], events = [], warnings = [];
   t.after(() => ctx.fiber.dispose());
   for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-llm',
@@ -85,24 +85,30 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
     }
   }
   const registration = ctx.llm.registerAdapter(['actual-provider', 'other-provider'], new Adapter());
+  let bridgeClosed = false;
   const bridge = {
     async call(params) {
+      if (bridgeClosed) throw new Error('PHONE_SKILLS_UNAVAILABLE');
       calls.push(params);
       if (nativeFailure === params.op) throw new Error('synthetic-private-path-must-not-be-logged');
       switch (params.op) {
         case 'catalog': return { control: true, learn: true, skills: structuredClone(skills), quarantined: quarantine };
         case 'get': return structuredClone(nativeGet ? await nativeGet(params) : skills.find(skill => skill.name === params.name));
         case 'read': return nativeRead ? nativeRead(params) : {};
-        case 'finish': return nativeFinish ?? (params.draft ? { ticket: 'ticket', prompt: 'FIXED_SAFE_ABSTRACT_TRACE' } : {});
+        case 'finish': return typeof nativeFinish === 'function' ? nativeFinish(params) : nativeFinish ?? (params.draft ? { ticket: 'ticket', prompt: 'FIXED_SAFE_ABSTRACT_TRACE' } : {});
         case 'offer': return typeof nativeOffer === 'function' ? nativeOffer(params) : nativeOffer ?? {};
         default: assert.fail('Unexpected native operation');
       }
     },
-    close() {},
+    close() { bridgeClosed = true; onBridgeClose?.(); },
   };
-  const mount = () => ctx.plugin({ name: 'test-phone-skills', inject,
-    apply: context => attachPhoneSkills(context, bridge, renderSkillContent,
-      () => guestRoot ? guestPhoneNames(guestRoot) : Promise.resolve([]), isAgentLoopRequest) });
+  let attachment;
+  const mount = () => {
+    attachment = ctx.plugin({ name: 'test-phone-skills', inject,
+      apply: context => attachPhoneSkills(context, bridge, renderSkillContent,
+        initialGuestNames ?? (() => guestRoot ? guestPhoneNames(guestRoot) : Promise.resolve([])), isAgentLoopRequest) });
+    return attachment;
+  };
   if (!mountLate) await mount();
   ctx.on('session/event', (_session, event) => events.push(event));
   const handle = await ctx.agents.create({ sessionId: 'phone-skills-' + ++sequence,
@@ -116,7 +122,7 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
     agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }));
     await agent.whenIdle();
   };
-  return { ctx, agent, calls, requests, actions, events, warnings, send, handle };
+  return { ctx, agent, calls, requests, actions, events, warnings, send, handle, attachment };
 }
 
 test('a completed phone turn with its actual goal and final answer requests a draft', async t => {
@@ -922,6 +928,90 @@ test('auxiliary complete text blocks are accepted once and tool blocks are rejec
     await until(() => f.calls.some(call => call.op === 'offer'));
     assert.equal(f.calls.find(call => call.op === 'offer').response, auxiliary === 'block' ? 'SKIP' : null);
   }
+});
+
+test('disposing phone skills releases live agents and does not attach a pending one', async t => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const marker = 'phone-lifecycle-observation';
+  let lookups = 0, closes = 0;
+  const f = await fixture(t, {
+    initialGuestNames: async () => {
+      if (++lookups === 2) { entered.resolve(); await release.promise; }
+      return [marker];
+    },
+    onBridgeClose: () => { closes++; },
+  });
+  const listed = async agent => (await f.ctx.skills.list({ scope: agent })).some(skill => skill.name === marker);
+  assert.equal(await listed(f.agent), true);
+  const sessionId = 'phone-skills-pending-' + ++sequence;
+  const creation = f.ctx.agents.create({ sessionId, agentOptions: { provider: 'actual-provider', model: 'actual-model' } });
+  await entered.promise;
+  const second = f.ctx.agents.get(sessionId);
+  try { await f.attachment.dispose(); } finally { release.resolve(); }
+  assert.equal((await creation).agent, second);
+  assert.equal(closes, 1);
+  assert.equal(await listed(f.agent), false);
+  assert.equal(await listed(second), false);
+  assert.equal(lookups, 2);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.requests, []);
+});
+
+test('unloading releases a known draft ticket even when the auxiliary stream ignores abort', async t => {
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers();
+  t.after(() => resume.resolve());
+  const order = [];
+  const f = await fixture(t, { script: [[tool('mcp__phone__tap')]],
+    beforeAux: async () => { entered.resolve(); await resume.promise; },
+    nativeOffer: ({ ticket, response }) => { order.push([ticket, response]); return { draftSkipped: 'released' }; },
+    onBridgeClose: () => order.push('closed'),
+  });
+  await f.send('First phone task');
+  await entered.promise;
+  await f.attachment.dispose();
+  assert.deepEqual(order, [['ticket', null], 'closed']);
+  resume.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, [['ticket', null], 'closed']);
+  assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
+});
+
+test('unloading drains a second ticket received while the first release is in flight', async t => {
+  const firstAux = Promise.withResolvers(), resumeAux = Promise.withResolvers();
+  t.after(() => resumeAux.resolve());
+  const secondFinish = Promise.withResolvers(), returnSecond = Promise.withResolvers();
+  const releaseStarted = [Promise.withResolvers(), Promise.withResolvers()];
+  const allowRelease = [Promise.withResolvers(), Promise.withResolvers()];
+  t.after(() => { returnSecond.resolve(); for (const pending of allowRelease) pending.resolve(); });
+  const order = [];
+  let issued = 0;
+  const f = await fixture(t, { script: [[tool('mcp__phone__tap')], [{ type: 'text', text: 'Done.' }], [tool('mcp__phone__tap')]],
+    beforeAux: async () => { firstAux.resolve(); await resumeAux.promise; },
+    nativeFinish: async () => {
+      const ticket = String(++issued);
+      if (ticket === '2') { secondFinish.resolve(); await returnSecond.promise; }
+      return { ticket, prompt: 'Synthetic trace' };
+    },
+    nativeOffer: async ({ ticket, response }) => {
+      const index = Number(ticket) - 1;
+      releaseStarted[index].resolve();
+      await allowRelease[index].promise;
+      order.push([ticket, response]);
+      return { draftSkipped: 'released' };
+    },
+    onBridgeClose: () => order.push('closed'),
+  });
+  await f.send('First phone task'); await firstAux.promise;
+  await f.send('Second phone task'); await secondFinish.promise;
+  const unloading = f.attachment.dispose();
+  await releaseStarted[0].promise;
+  returnSecond.resolve(); await releaseStarted[1].promise;
+  allowRelease[0].resolve(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, [['1', null]]);
+  allowRelease[1].resolve(); await unloading;
+  assert.deepEqual(order, [['1', null], ['2', null], 'closed']);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
 });
 
 test('disposing an agent cancels an earlier turn draft even after a later turn starts', async t => {

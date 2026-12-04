@@ -46,6 +46,15 @@ Map<String, Object?> _draft(String id, String display, {String session = _localS
   'createdAt': 101,
 };
 
+Map<String, Object?> _outcome(String display, {String session = _remoteSession, String change = 'promoted'}) => {
+  'type': 'skillOutcome',
+  'name': 'phone-sample',
+  'display': display,
+  'state': change == 'suspended' ? 'suspended' : 'active',
+  'change': change,
+  'from': {'sessionId': session, 'taskId': 7},
+};
+
 Map<String, Object?> _listing([List<Map<String, Object?>> drafts = const []]) => {
   'learn': true,
   'skills': <Object?>[],
@@ -323,6 +332,208 @@ void main() {
     }
   });
 
+  for (final (session, visible, change) in [
+    (_remoteSession, true, 'promoted'),
+    (_remoteSession, true, 'suspended'),
+    (_localSession, true, 'promoted'),
+    (_remoteSession, false, 'promoted'),
+  ]) {
+    testWidgets('outcome during the first listing reaches only its active chat ($session, $visible, $change)', (
+      tester,
+    ) async {
+      final native = _Native();
+      final snapshot = native.holdRead();
+      final h = await _pump(tester, native: native);
+      try {
+        expect(native.reads, 1);
+        expect(native.listening, isTrue);
+        if (!visible) {
+          h.visible.value = false;
+          await _flush(tester);
+        }
+        native.pushSkill(_outcome('计时技能', session: session, change: change));
+        await _flush(tester);
+        h.visible.value = true;
+        await _flush(tester);
+        final expected = visible && session == _remoteSession ? findsOneWidget : findsNothing;
+        expect(find.byType(SnackBar), expected);
+        expect(find.textContaining('计时技能'), expected);
+        expect(find.byType(SnackBarAction), change == 'suspended' ? findsOneWidget : findsNothing);
+        expect(native.reads, 1);
+
+        snapshot.complete(_listing());
+        await _flush(tester);
+        expect(native.reads, 2);
+        expect(find.byType(SnackBar), expected);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await h.close(tester);
+      }
+    });
+  }
+
+  testWidgets('an outcome delivered alongside the first result creates exactly one notice', (tester) async {
+    final native = _Native();
+    final first = native.holdRead();
+    final h = await _pump(tester, native: native);
+    try {
+      native.pushSkill(_outcome('名单返回时的提示'));
+      first.complete(_listing());
+      await _flush(tester);
+      expect(native.reads, 2);
+      expect(find.textContaining('名单返回时的提示'), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(find.byType(PhoneSkillBanner))).removeCurrentSnackBar();
+      await tester.pump(const Duration(milliseconds: 300));
+      await _flush(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(native.reads, 2);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('a chat receives outcomes while retrying a first list that has never succeeded', (tester) async {
+    final native = _Native()..listing = _io;
+    final h = await _pump(tester, native: native);
+    try {
+      expect(native.listening, isFalse);
+      final retry = native.holdRead();
+      await tester.pump(const Duration(milliseconds: 200));
+      await _flush(tester);
+      expect(native.reads, 2);
+      native.pushSkill(_outcome('首次读取重试中的提示'));
+      await _flush(tester);
+      expect(find.textContaining('首次读取重试中的提示'), findsOneWidget);
+      expect(native.reads, 2);
+      native.listing = _listing();
+      retry.complete(native.listing);
+      await _flush(tester);
+      expect(native.reads, 3);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('a chat with a successful listing still receives outcomes while the next installation read fails', (
+    tester,
+  ) async {
+    final native = _Native();
+    final h = await _pump(
+      tester,
+      native: native,
+      runtime: _Runtime(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'one')),
+    );
+    try {
+      expect(native.reads, 1);
+      native.listing = _io;
+      h.runtime.report(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'two'));
+      await _flush(tester);
+      expect(native.reads, 2);
+      native.pushSkill(_outcome('读取失败期间的提示'));
+      await _flush(tester);
+      expect(find.textContaining('读取失败期间的提示'), findsOneWidget);
+      expect(native.listening, isTrue);
+      expect(native.reads, 2);
+      for (final ms in [200, 400, 800, 1600, 3200, 6400, 6400, 6400, 6400, 6400]) {
+        await tester.pump(Duration(milliseconds: ms));
+        await _flush(tester);
+      }
+      expect(native.reads, 12);
+      expect(h.container.read(phoneSkillsProvider).isLoading, isFalse);
+      native.pushSkill(_outcome('重试耗尽后的提示'));
+      await _flush(tester);
+      expect(find.textContaining('重试耗尽后的提示'), findsOneWidget);
+      expect(native.reads, 12);
+      h.visible.value = false;
+      await _flush(tester);
+      expect(native.listening, isFalse);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('a retained banner receives outcomes only from its current container', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final native = _Native()..install();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final sinks = <String, MockStreamHandlerEventSink>{};
+    final handshakes = <String>[];
+    final runtime = _Runtime();
+    ProviderContainer scope(String name) {
+      final events = EventChannel('test/skill-outcomes/$name');
+      messenger.setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(
+          onListen: (_, sink) {
+            handshakes.add('listen:$name');
+            sinks[name] = sink;
+          },
+          onCancel: (_) => handshakes.add('cancel:$name'),
+        ),
+      );
+      addTearDown(() => messenger.setMockStreamHandler(events, null));
+      return ProviderContainer(
+        overrides: [
+          phoneChannelProvider.overrideWithValue(PhoneChannel(events: events)),
+          runtimeBridgeProvider.overrideWithValue(runtime),
+        ],
+      );
+    }
+
+    final old = scope('old'), current = scope('current');
+    final selected = ValueNotifier(old);
+    try {
+      old.read(phoneSkillsProvider);
+      current.read(phoneSkillsProvider);
+      await tester.pumpWidget(
+        goldenApp(
+          brightness: Brightness.light,
+          home: Scaffold(
+            body: ValueListenableBuilder<ProviderContainer>(
+              valueListenable: selected,
+              builder: (_, container, child) => UncontrolledProviderScope(container: container, child: child!),
+              child: const PhoneSkillBanner(sessionId: _remoteSession),
+            ),
+          ),
+        ),
+      );
+      await _flush(tester);
+      final banner = tester.element(find.byType(PhoneSkillBanner));
+      expect(handshakes, unorderedEquals(['listen:old', 'listen:current']));
+      expect(native.reads, 2);
+      selected.value = current;
+      await _flush(tester);
+      expect(tester.element(find.byType(PhoneSkillBanner)), same(banner));
+      expect(native.reads, 2);
+
+      Future<bool> visibleFrom(String name) async {
+        sinks[name]!.success(_outcome(name));
+        await _flush(tester);
+        final shown = find.textContaining(name).evaluate().isNotEmpty;
+        if (shown) {
+          ScaffoldMessenger.of(banner).removeCurrentSnackBar();
+          await _flush(tester);
+        }
+        return shown;
+      }
+
+      final oldShown = await visibleFrom('old');
+      final currentShown = await visibleFrom('current');
+      expect((oldShown, currentShown), (false, true));
+      expect(handshakes, unorderedEquals(['listen:old', 'listen:current']));
+      expect(native.reads, 4);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      old.dispose();
+      current.dispose();
+      await _flush(tester);
+      selected.dispose();
+      native.uninstall();
+      await runtime.stream.close();
+    }
+  });
+
   testWidgets('a retired initial read cannot add another skill event subscription', (tester) async {
     final native = _Native();
     final old = native.holdRead();
@@ -374,6 +585,7 @@ void main() {
       final old = native.holdRead();
       final oldDraft = _draft('old', '旧草稿', session: _remoteSession);
       native.pushSkill({'type': 'skillDraft', 'draft': oldDraft});
+      native.pushSkill({'type': 'skillDraft', 'draft': _draft('another-old', 'Earlier draft')});
       await _flush(tester);
       expect(native.reads, reads + 1);
 
@@ -397,6 +609,44 @@ void main() {
       await _flush(tester);
       expect(native.reads, reads + 3);
       expect(tester.takeException(), isNull);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('a burst of skill events catches up once while a manual reload keeps its own reply', (tester) async {
+    final native = _Native();
+    final h = await _pump(tester, native: native);
+    try {
+      final baseline = native.reads;
+      expect(baseline, 1);
+      final first = native.holdRead();
+      final explicit = native.holdRead();
+      final catchUp = native.holdRead();
+      final drafts = [
+        for (final id in ['a', 'b', 'c', 'd']) _draft(id, 'Draft $id'),
+      ];
+      for (final draft in drafts) {
+        native.pushSkill({'type': 'skillDraft', 'draft': draft});
+      }
+      final latest = _listing(drafts.reversed.toList());
+      await _flush(tester);
+      expect(native.reads, baseline + 1);
+
+      final manual = h.container.read(phoneSkillsProvider.notifier).reload();
+      await _flush(tester);
+      expect(native.reads, baseline + 2);
+      first.complete(latest);
+      await _flush(tester);
+      expect(native.reads, baseline + 3);
+      explicit.complete(_io);
+      await manual;
+      final error = h.container.read(phoneSkillsProvider).error as PhoneSkillException;
+      expect(error.code, 'io');
+      catchUp.complete(latest);
+      await _flush(tester);
+      expect(h.container.read(phoneSkillsProvider).requireValue.drafts.map((d) => d.id), ['d', 'c', 'b', 'a']);
+      expect(native.reads, baseline + 3);
     } finally {
       await h.close(tester);
     }

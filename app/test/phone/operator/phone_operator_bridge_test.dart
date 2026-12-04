@@ -212,6 +212,60 @@ void main() {
     }
   });
 
+  for (final route in ['s', 'b']) {
+    test('$route private verification package stays out of model requests and handoff', () async {
+      var rounds = 0;
+      final requests = <String>[];
+      final tools = <String>[];
+      Object? checkedPackage;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'operatorStep') return true;
+        final name = call.arguments['name'] as String;
+        tools.add(name);
+        if (name == 'screen') return {'text': page('${route}2', 'Ready'), 'isError': false};
+        final step = (call.arguments['arguments']['steps'] as List).single as Map;
+        final failed = step['do'] == 'tap';
+        return {
+          'text': 'native result',
+          'isError': failed,
+          'postScreenConfirmed': !failed,
+          if (failed) 'expectMetAtDispatch': false,
+          'verificationPackage': failed ? 'private.store' : checkedPackage,
+          'planResult': {
+            'outcome': failed ? 'timeout' : 'done',
+            'stopped_at': failed ? 1 : null,
+            'screen': failed ? null : page('${route}3', 'Ready'),
+            'steps': [{'step': 1, 'do': step['do'], 'skipped': false, 'resolved': null, 'completed': !failed}],
+            'candidates': [],
+          },
+        };
+      });
+      bridge = PhoneOperatorBridge(requestLog: log, loadModel: (_) async => model,
+        clientFactory: () => MockClient((request) async {
+          requests.add(request.body);
+          return response(switch (++rounds) {
+            1 => '{"do":"tap","on":{"text":"列表"},"expect":{"exists":{"text":"Ready"}}}\n',
+            2 => '{"do":"read","expect":{"exists":{"text":"Ready"}}}\n',
+            _ => '{"do":"key","key":"home"}\n{"handoff":"checked"}\n',
+          });
+        }))..attach();
+      for (final identity in ['private.store', 'private.clock', '', null, 123]) {
+        rounds = 0;
+        tools.clear();
+        checkedPackage = identity;
+        final out = await push('operatorStart', {
+          ...start('identity-$route'), 'background': route == 'b',
+          'initialOutput': {'text': page('${route}1', '列表'), 'isError': false},
+          'supportsRun': true, 'runResultVersion': 1, 'supportsVerificationWait': true,
+        }) as Map;
+        expect(tools, ['run', 'screen', 'observeForVerification', if (identity == 'private.store') 'run']);
+        expect(rounds, 3);
+        expect(jsonEncode(out), isNot(contains('private.')));
+      }
+      expect(requests.join(), isNot(contains('private.')));
+    });
+  }
+
   for (final supportsVerification in [true, false]) {
     for (final action in ['read', 'wait']) {
       test('unverified write uses only observational $action, advertised=$supportsVerification', () async {
@@ -893,6 +947,7 @@ void main() {
               'text': '已完成',
               'isError': false,
               'postScreenConfirmed': true,
+              'expectMetAtDispatch': false,
               'planResult': {
                 'outcome': 'done',
                 'candidates': [],

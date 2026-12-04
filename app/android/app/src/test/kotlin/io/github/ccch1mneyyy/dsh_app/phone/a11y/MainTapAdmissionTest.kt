@@ -60,6 +60,7 @@ class MainTapAdmissionTest {
             val fresh = if (f.captures == 1) f.current.snapshot.copy(id = "s23") else null
             val result = undispatchedMainTap(long, fresh)
             assertFalse(result.ok)
+            assertTrue(result.stoppedBeforeWrite)
             assertEquals(if (captured) 1 else 0, f.captures)
             assertEquals(0, f.writes)
             assertSame(fresh, result.screen)

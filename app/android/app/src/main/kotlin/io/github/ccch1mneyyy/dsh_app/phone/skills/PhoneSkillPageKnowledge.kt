@@ -1,6 +1,11 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skills
 
 import io.github.ccch1mneyyy.dsh_app.phone.Json
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhoneSelector
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanCondition
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.SelectorResolution
 
 /** Independent historical facts: coexisting features and verified close-control text, never actions. */
 internal object PhoneSkillPageKnowledge {
@@ -12,6 +17,41 @@ internal object PhoneSkillPageKnowledge {
     }
     data class Knowledge(val apps: Map<String, List<Group>> = emptyMap(),
         val closedControls: Map<String, List<String>> = emptyMap())
+
+    /** The interpreter already verified the public expectation and observed its alternatives on this frame.
+     * The compiler can conjoin them. Keep their package attribution without retaining labels or element ids. */
+    fun attributable(frame: RuntimeFrame?, required: PlanCondition?, alternatives: List<PlanCondition>): Boolean {
+        if (required !is PlanCondition.AllOf &&
+            !(required is PlanCondition.Exists && alternatives.any { it is PlanCondition.Exists })) return false
+        val pkg = frame?.snapshot?.packageName ?: return false
+        val screen = frame.formatted
+        if (screen.elements.isEmpty()) return false
+        if (screen.nativeWindowPackage == pkg) return true
+        val read = screen.nativeRead
+        fun witnessed(element: ScreenElement): Boolean {
+            if (element.coordinate != null) return false
+            val owner = element.packageName ?: read?.let { observation ->
+                observation.elements[element.id]?.let { observation.nodes[it].key.packageName }
+            }
+            return owner == pkg
+        }
+        // Flat background rows carry their selected window's owner in the same-capture native read.
+        if (read != null && read.elements.size == screen.elements.size &&
+            screen.elements.first().packageName == null && screen.elements.all(::witnessed)) return true
+        fun belongs(condition: PlanCondition): Boolean = when (condition) {
+            is PlanCondition.AllOf -> condition.conditions.all(::belongs)
+            is PlanCondition.Exists -> when (val match = PhoneSelector.resolve(condition.selector, screen,
+                complete = frame.complete && frame.targetComplete && screen.hidden == 0)) {
+                is SelectorResolution.Found -> witnessed(match.element)
+                is SelectorResolution.Ambiguous -> !match.scope && match.candidates.any { candidate ->
+                    screen.element(candidate.id)?.let(::witnessed) == true
+                }
+                SelectorResolution.NotFound -> false
+            }
+            else -> true // project() only keeps positive exists leaves outside any.
+        }
+        return belongs(required) && alternatives.all(::belongs)
+    }
 
     /** Only call for one admitted, finally sanitized step's native satisfied expectation.
      * Dropping input references, scope and index weakens existence; ancestor attributes stay out. */

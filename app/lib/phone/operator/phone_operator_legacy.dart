@@ -26,11 +26,12 @@ class PhoneOperatorToolOutput {
     this.screenBodyOffset,
     this.targetSensitive,
     this.expectMetAtDispatch,
+    this.verificationPackage,
   });
   final String text;
   final bool isError;
   final Uint8List? image;
-  final String? imageMime, openedPackage;
+  final String? imageMime, openedPackage, verificationPackage;
   final Map<Object?, Object?>? planResult;
   final bool userInterjected, postScreenConfirmed, readRestricted;
   final bool sensitiveWriteAcknowledged, writeNotDispatched;

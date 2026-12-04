@@ -218,7 +218,8 @@ class PromptTicket internal constructor(
 
     fun unavailable() = finish(PromptOutcome.UNAVAILABLE, "unavailable")
     fun stop(reason: String = "stale") = revoked.retire(reason)
-    fun dismiss() = finish(PromptOutcome.DISMISSED)
+    internal fun dismiss(p: PromptPresentation): Boolean =
+        owns(p) && p.shown && finish(PromptOutcome.DISMISSED, expected = p)
 
     private fun finish(outcome: PromptOutcome, reason: String? = null, expected: PromptPresentation? = null): Boolean {
         val finished: PromptResult
@@ -291,6 +292,7 @@ class PromptPresentation internal constructor(val ticket: PromptTicket, val surf
     val live: Boolean get() = ticket.owns(this)
     fun markShown() = ticket.shown(this)
     fun choose(choice: PromptChoice) = ticket.choose(this, choice)
+    fun dismiss() = ticket.dismiss(this)
     fun retire() = ticket.retire(this)
 
     /** A read-only notice follows the request, without replacing its answering surface. */

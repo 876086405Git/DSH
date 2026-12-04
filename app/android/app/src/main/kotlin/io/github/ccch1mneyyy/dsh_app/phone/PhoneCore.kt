@@ -476,7 +476,7 @@ class PhoneCore(
         }
         val terminal = (interrupted ?: out).let { value ->
             if (owner != null && !current(owner) && value.planResult != null) value.copy(planResult = value.planResult.copy(
-                recoveryExpectMetAtDispatch = null, steps = value.planResult.steps.map { step -> step.copy(observedPostconditions = emptyList(), postconditionClippedSources = emptyList(),
+                recoveryExpectMetAtDispatch = null, recoveryDispatchPackage = null, steps = value.planResult.steps.map { step -> step.copy(observedPostconditions = emptyList(), postconditionClippedSources = emptyList(),
                     projectionConflicts = emptyList(), clippedSources = emptyList(), inputLabelSources = emptyList(), repairRegionAtDispatch = null,
                     localActions = step.localActions.map { action -> action.copy(resolved = null) }) })) else value
         }.let { withPlanWarnings(it, completion) }
@@ -533,7 +533,7 @@ class PhoneCore(
                 return if (!changed) text else text.filterIndexed { index, _ -> !hidden[index] }.trim().takeIf { it.isNotEmpty() }
             }
             out.copy(text = withoutCollections(out.text).orEmpty(), screen = null, openedPackage = null,
-                planResult = out.planResult?.let { result -> result.copy(screen = null, candidates = emptyList(), recoveryExpectMetAtDispatch = null,
+                planResult = out.planResult?.let { result -> result.copy(screen = null, candidates = emptyList(), recoveryExpectMetAtDispatch = null, recoveryDispatchPackage = null,
                     message = withoutCollections(result.message), steps = result.steps.map { step -> step.copy(
                         resolved = null, output = null, satisfiedExpect = null, inputLabel = null, satisfiedUntil = null, expectMetAtDispatch = null, repairRegionAtDispatch = null, observedPostconditions = emptyList(), postconditionClippedSources = emptyList(), projectionConflicts = emptyList(), clippedSources = emptyList(), inputLabelSources = emptyList(),
                         localActions = step.localActions.map { action -> action.copy(resolved = null) }) }) })
@@ -1279,6 +1279,19 @@ class PhoneCore(
                     // A refreshed recognized target must not turn this input into a coordinate tap.
                     if (initial.isEditable || initial.coordinate != null) return send(args)
                     inputTargetRecordable = false
+                    // RUN binds numbered selectors before the first fresh read. Keep the named frame's evidence.
+                    val step = plan.steps[checkNotNull(latestProgress).currentStep - 1].action as PlanAction.Type
+                    val numbered = step.on as? PlanSelector.Id
+                    val uniqueWhenNamed = legacy || numbered == null || references[numbered.screen]?.let { named ->
+                        completeInputFrame(named) && named.formatted.element(numbered.id)?.dispatchIdentityCount == 1
+                    } == true
+                    if (!uniqueWhenNamed || !completeInputFrame(original) || published.dispatchIdentityCount != 1) {
+                        // A direct multi-step run can share a tracker with an earlier write.
+                        if (plan.steps.size == 1) call.operatorWriteRetry?.noWrite()
+                        val refusal = ActionResult(false, "原屏上的输入目标不唯一或页面不完整，未点击，未输入。", // l10n:keep
+                            screen = original.snapshot, targetMatchRefused = true, targetMatchAmbiguous = true)
+                        return send(args, refusal = refusal to original.snapshot.readPackages)
+                    }
                     val waitBudget = request.timeoutMs ?: if (request.condition != null) RuntimeDriverWait.DEFAULT_CONDITION_MS else null
                     completionWait = request.copy(timeoutMs = waitBudget)
                     var beforeTap: RuntimeFrame? = null
@@ -1289,7 +1302,7 @@ class PhoneCore(
                         }, onExistingDispatchCapture = null,
                         onLocalAction = null, fullResultScreen = true, preparingInput = true)) {
                         act(PhoneToolCatalog.TAP, Args(mapOf("screen" to sid, "id" to id)), scope, owner,
-                            deadline = deadline, selectedDriver = { driver },
+                            deadline = deadline, selectedDriver = { driver }, operatorWriteRetry = call.operatorWriteRetry,
                             dispatchTargetAdmission = { targetAdmission = it }, dispatchTargetAuthorization = { targetAuthorization = it },
                             dispatchTargetObserved = { targetObserved = it })
                     }
@@ -1389,7 +1402,7 @@ class PhoneCore(
                         }
                         is PlanAction.Tap -> { args["long"] = action.long; act(PhoneToolCatalog.TAP, Args(args), scope, owner, deadline = deadline, selectedDriver = { driver }, operatorWriteRetry = call.operatorWriteRetry, dispatchTargetAdmission = { targetAdmission = it }, dispatchTargetAuthorization = { targetAuthorization = it }, dispatchTargetObserved = { targetObserved = it }) }
                         is PlanAction.Type -> { args["text"] = action.text; args["submit"] = action.submit; type(Args(args)) }
-                        is PlanAction.Scroll -> { args["direction"] = action.direction.name.lowercase(); act(PhoneToolCatalog.SCROLL, Args(args), scope, owner, deadline = deadline, selectedDriver = { driver }, dispatchTargetAdmission = { targetAdmission = it }, dispatchTargetAuthorization = { targetAuthorization = it }, dispatchTargetObserved = { targetObserved = it }) }
+                        is PlanAction.Scroll -> { args["direction"] = action.direction.name.lowercase(); act(PhoneToolCatalog.SCROLL, Args(args), scope, owner, deadline = deadline, selectedDriver = { driver }, operatorWriteRetry = call.operatorWriteRetry, dispatchTargetAdmission = { targetAdmission = it }, dispatchTargetAuthorization = { targetAuthorization = it }, dispatchTargetObserved = { targetObserved = it }) }
                         is PlanAction.Key -> { args["key"] = action.key.name.lowercase(); key(Args(args), owner, deadline = deadline, selectedDriver = { driver }) }
                         is PlanAction.Collect -> {
                             args["list"] = checkNotNull(target).id
@@ -1401,6 +1414,9 @@ class PhoneCore(
                     }
                 }
                 val observed = if (driver == null) RuntimeDriverResult(invoke()) else driver.withRuntimeWait(request, ::invoke)
+                // A trailing partial read may still need the write receipt this collection replaces.
+                if (!legacy && action is PlanAction.Collect)
+                    lastOut?.let { rememberReceipt(it, input = it.inputPackage != null) }
                 val out = observed.value.also { lastOut = it }
                 if (out.candidates.isNotEmpty()) candidateSources.set(out.readSources)
                 // MAIN open returns success only after the system has returned its launch receipt.
@@ -1476,7 +1492,7 @@ class PhoneCore(
         val result = PhoneInterpreter(host, ::updateProgress) { parts ->
             lastOut?.takeIf { it.text in parts }?.let { rememberReceipt(it, input = it.inputPackage != null) }
             joinReceipts(parts)
-        }.run(plan, ::remaining, legacy).let { raw ->
+        }.run(plan, ::remaining, legacy, verificationOnly = call.operatorObservationOnly).let { raw ->
             val policy = returnedCollectionPolicy ?: env.policies()
             val screenReadable = latestShown?.hidden != true && readRefusal(latestShown, policy) == null
             val candidatesReadable = candidateReadSources?.let { safety.checkReadSources(policy, it) == null } ?: screenReadable
@@ -1503,6 +1519,7 @@ class PhoneCore(
             lastOut = lastOut?.let { it.copy(text = filteredReceipt(it.text, policy, screenReadable).orEmpty()) }
             val readable = traced.copy(message = filteredReceipt(traced.message, policy, screenReadable),
                 recoveryExpectMetAtDispatch = traced.recoveryExpectMetAtDispatch.takeIf { dispatchReadable },
+                recoveryDispatchPackage = traced.recoveryDispatchPackage.takeIf { dispatchReadable && traced.recoveryExpectMetAtDispatch == false },
                 candidates = if (candidatesReadable) traced.candidates else emptyList(),
                 steps = if (inputLabelsReadable && dispatchReadable && postconditionsReadable) traced.steps else traced.steps.map {
                     it.copy(inputLabel = it.inputLabel.takeIf { inputReadable },
@@ -1517,12 +1534,12 @@ class PhoneCore(
             val it = if (finalSourceRefusal == null) readable else readable.copy(
                 outcome = if (raw.outcome == PlanOutcome.DONE) PlanOutcome.DENIED else raw.outcome,
                 message = finalSourceRefusal!!.message,
-                sourceReadDenied = true, recoveryExpectMetAtDispatch = null,
+                sourceReadDenied = true, recoveryExpectMetAtDispatch = null, recoveryDispatchPackage = null,
                 steps = readable.steps.map { step -> step.copy(output = null, inputLabel = null, expectMetAtDispatch = null, repairRegionAtDispatch = null, observedPostconditions = emptyList(), postconditionClippedSources = emptyList(), projectionConflicts = emptyList(), clippedSources = emptyList(), inputLabelSources = emptyList()) })
             val final = when {
                 !legacy && !current(owner) -> it.copy(outcome = if (it.outcome == PlanOutcome.TIMEOUT) PlanOutcome.TIMEOUT else PlanOutcome.STOPPED,
                     stoppedAt = it.stoppedAt ?: latestProgress?.currentStep, screen = null, candidates = emptyList(),
-                    recoveryExpectMetAtDispatch = null,
+                    recoveryExpectMetAtDispatch = null, recoveryDispatchPackage = null,
                     steps = it.steps.map { step -> step.copy(resolved = null, output = null, satisfiedExpect = null, inputLabel = null, satisfiedUntil = null, expectMetAtDispatch = null, repairRegionAtDispatch = null, observedPostconditions = emptyList(), postconditionClippedSources = emptyList(), projectionConflicts = emptyList(), clippedSources = emptyList(), inputLabelSources = emptyList()) }, message = PhoneTasks.STOPPED_MESSAGE)
                 latestShown != null -> it.copy(screen = latestShown!!.text)
                 else -> it
@@ -1851,6 +1868,11 @@ class PhoneCore(
                     tasks.stopIfCurrent(owner, "用户在启动核对时选择了停止") // l10n:keep agent stop reason
                     return stoppedAfterSystem(r, summary)
                 }
+                HandoffResult.DISMISSED -> return Out(r.message + "\n" +
+                    "人工核对请求已关闭，原操作仍未核对。请等待用户回应，不要重复派发。", // l10n:keep agent tool result
+                    error = true, app = r.appLabel, summary = summary, decision = "review-dismissed")
+                HandoffResult.UNAVAILABLE -> return Out(r.message + "\n" + unavailable,
+                    error = true, app = r.appLabel, summary = summary, decision = "review-unavailable")
                 HandoffResult.TIMEOUT -> return Out(r.message + "\n" + ui.get("phone_system_review_timeout",
                     "等待核对超时，原操作的实际结果仍未知；请先人工核对，不要重复派发。"), // l10n:keep test default
                     error = true, app = r.appLabel, summary = summary, decision = "review-timeout")
@@ -2843,6 +2865,15 @@ class PhoneCore(
                 tasks.stopIfCurrent(owner, "用户在交还时选择了停止")
                 Out(prefix + PhoneTasks.STOPPED_MESSAGE + "。", error = true, summary = ui.get("phone_log_handoff", "交还用户"), decision = "stopped") // l10n:keep test default
             }
+            HandoffResult.DISMISSED -> Out(
+                prefix + "交还请求已关闭，用户没有选择继续。请等待用户回应。", // l10n:keep agent tool result
+                error = true, summary = ui.get("phone_log_handoff", "交还用户"), decision = "dismissed",
+            )
+            HandoffResult.UNAVAILABLE -> Out(
+                // l10n:keep agent tool result
+                prefix + "当前无法显示交还请求。请告知用户需要做什么，等待用户回应。",
+                error = true, summary = ui.get("phone_log_handoff", "交还用户"), decision = "refused:no-gate",
+            )
             HandoffResult.TIMEOUT -> Out(
                 // l10n:keep agent tool result
                 prefix + "等了 10 分钟用户没有回应。停下来，告诉用户回来后可以接着做。",
@@ -2857,17 +2888,18 @@ class PhoneCore(
         summary = summary, decision = "stopped")
 
     companion object {
+        private fun completeInputFrame(frame: RuntimeFrame) = frame.complete && frame.targetComplete && frame.formatted.hidden == 0
+
         /** Reuse the tap's existing capture; an unchanged unrelated focus is never a new input target. */
         private fun preparedInputFocus(original: RuntimeFrame, before: RuntimeFrame?, after: RuntimeFrame,
                                        target: ScreenElement, focus: ScreenElement): Boolean {
-            fun complete(frame: RuntimeFrame) = frame.complete && frame.targetComplete && frame.formatted.hidden == 0
-            if (!complete(original) || before == null || !complete(before) || !complete(after)) return false
+            if (!completeInputFrame(original) || before == null || !completeInputFrame(before) || !completeInputFrame(after)) return false
             fun match(element: ScreenElement, source: RuntimeFrame, frame: RuntimeFrame): DispatchTargetMatch.Result<ScreenElement> {
                 val identity = element.dispatchIdentity ?: return DispatchTargetMatch.Result.Ambiguous(0, incomplete = true)
                 // Only identity peers matter here: a newly opened input may replace another control's position.
                 val peers = frame.formatted.elements.filter { it.packageName == element.packageName && it.dispatchIdentity == identity }
                 return DispatchTargetMatch.resolve(identity, element.bounds, peers,
-                    element.dispatchIdentityCount, complete(source), complete(frame),
+                    element.dispatchIdentityCount, completeInputFrame(source), completeInputFrame(frame),
                     identity = { it.dispatchIdentity }, bounds = { it.bounds }, exact = { it.bounds == element.bounds })
             }
             fun insideTap(frame: RuntimeFrame, editor: ScreenElement): Boolean {

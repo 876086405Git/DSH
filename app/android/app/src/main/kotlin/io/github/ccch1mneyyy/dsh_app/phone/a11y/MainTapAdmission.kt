@@ -31,6 +31,6 @@ internal fun undispatchedMainTap(long: Boolean, refusalScreen: ScreenSnapshot?):
     val action = if (long) "长按" else "点击"
     val next = if (refusalScreen == null) "本次未取得新读屏，请先用 screen 读取当前屏幕后重新选择。"
         else "请按本次读屏重新选择。"
-    return ActionResult(false, "这次${action}没有发出。$next", refusalScreen)
+    return ActionResult(false, "这次${action}没有发出。$next", refusalScreen).beforeWrite()
     // l10n:keep-end
 }

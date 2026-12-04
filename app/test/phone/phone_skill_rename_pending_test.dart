@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dsh_app/state/phone_skills_state.dart';
+import 'package:dsh_app/ui/phone/phone_skill_detail_page.dart';
 import 'package:dsh_app/ui/phone/phone_skill_script_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +14,7 @@ import 'support.dart';
 const _name = 'phone-search';
 const _unavailable = <String, Object?>{'error': 'unavailable', 'detail': 'Readback unavailable.'};
 
-Map<String, Object?> _skill(String query) => {
+Map<String, Object?> _skill(String query, {String label = '搜索词', String field = 'query'}) => {
   'name': _name,
   'display': '搜索',
   'description': '在应用里搜索',
@@ -24,13 +25,14 @@ Map<String, Object?> _skill(String query) => {
   'uses': 0,
   'recent': <String>[],
   'updatedAt': 100,
+  'history': [99],
   'hasScript': true,
   'script': {
     'version': 1,
     'revision': 7,
     'screen': 'main',
     'parameters': [
-      {'name': query, 'label': '搜索词'},
+      {'name': query, 'label': label},
       {'name': 'scope', 'label': '范围'},
     ],
     'apps': [
@@ -39,7 +41,7 @@ Map<String, Object?> _skill(String query) => {
     'steps': [
       {
         'do': 'type',
-        'on': {'view_id': 'example:id/query'},
+        'on': {'view_id': 'example:id/$field'},
         'text': {'parameter': query},
       },
       {
@@ -64,6 +66,7 @@ Map<String, Object?> _listing(Map<String, Object?> skill) => {
 class _RenameNative extends FakePhoneNative {
   Map<String, Object?> current = _skill('query');
   Future<Map<String, Object?>>? renameReply;
+  Future<Map<String, Object?>>? restoreReply;
   Future<Map<String, Object?>>? listReply;
   Future<Map<String, Object?>>? detailReply;
 
@@ -77,6 +80,7 @@ class _RenameNative extends FakePhoneNative {
       return switch (call.method) {
         'skills.list' => await (listReply ?? Future.value(_listing(current))),
         'skills.get' => await (detailReply ?? Future.value(current)),
+        'skills.restore' => await (restoreReply ?? Future.value(_unavailable)),
         'skills.renameScriptParameter' => await (renameReply ?? Future.value(_unavailable)),
         'appInfo' => <String, Object?>{},
         _ => throw MissingPluginException(call.method),
@@ -85,6 +89,31 @@ class _RenameNative extends FakePhoneNative {
   }
 
   List<Object?> get renames => [for (final call in callsOf('skills.renameScriptParameter')) call.arguments];
+}
+
+Map<String, Object?> _request(String parameter, String next) {
+  final scope = parameter == 'scope';
+  return {
+    'name': _name, 'parameter': parameter, 'newName': next,
+    'expectedTarget': {
+      'label': scope ? '范围' : '搜索词',
+      'screen': 'main',
+      'apps': ['example.app'],
+      'steps': [
+        if (scope)
+          {
+            'do': 'type',
+            'on': {'view_id': 'example:id/query'},
+            'text': {'parameter': 'query'},
+          },
+        {
+          'do': 'type',
+          'on': {'view_id': scope ? 'example:id/scope' : 'example:id/query'},
+          'text': {'parameter': parameter},
+        },
+      ],
+    },
+  };
 }
 
 Future<bool> _tryRename(WidgetTester tester, String parameter, String next) async {
@@ -102,6 +131,37 @@ void _release(Completer<Map<String, Object?>> reply) {
 }
 
 void main() {
+  testWidgets('an open rename sheet submits the selected field across a pending restore', (tester) async {
+    final native = _RenameNative();
+    final restore = Completer<Map<String, Object?>>();
+    native.restoreReply = restore.future;
+    native.renameReply = Future.value({'error': 'changed', 'detail': 'Parameter changed.'});
+    await pumpPhone(tester, const PhoneSkillDetailPage(name: _name), native: native);
+    final restoreRow = find.byKey(const ValueKey('phone-skill-restore'));
+    await tester.ensureVisible(restoreRow);
+    await tester.tap(restoreRow);
+    await tester.pumpAndSettle();
+    expect(native.callsOf('skills.restore'), hasLength(1));
+    final scriptRow = find.byKey(const ValueKey('phone-skill-script'));
+    await tester.ensureVisible(scriptRow);
+    await tester.tap(scriptRow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('〔query〕'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'term');
+    native.current = _skill('query', label: '分类', field: 'category');
+    restore.complete(native.current);
+    await settlePhone(tester);
+    expect(containerOf(tester).read(phoneSkillDetailProvider(_name)).value!.script!.parameters.first.label, '分类');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(native.renames, [_request('query', 'term')]);
+    expect(find.textContaining('这次修改没有覆盖它'), findsOneWidget);
+    expect(find.text('〔query〕'), findsOneWidget);
+    expect(find.text('〔term〕'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('rename waits for its native reply, list reload and detail readback before another edit', (tester) async {
     final native = _RenameNative();
     await pumpPhone(tester, const PhoneSkillScriptPage(name: _name), native: native);
@@ -123,7 +183,7 @@ void main() {
       final third = await _tryRename(tester, 'query', 'desired');
       expect([second, third], [false, false]);
       expect(native.renames, [
-        {'name': _name, 'parameter': 'query', 'newName': 'tmp'},
+        _request('query', 'tmp'),
       ]);
       expect(native.callsOf('skills.list'), hasLength(lists));
 
@@ -148,8 +208,8 @@ void main() {
       native.renameReply = Future.value(_unavailable);
       expect(await _tryRename(tester, 'tmp', 'desired'), isTrue);
       expect(native.renames, [
-        {'name': _name, 'parameter': 'query', 'newName': 'tmp'},
-        {'name': _name, 'parameter': 'tmp', 'newName': 'desired'},
+        _request('query', 'tmp'),
+        _request('tmp', 'desired'),
       ]);
       expect(tester.takeException(), isNull);
     } finally {
@@ -183,8 +243,8 @@ void main() {
       expect(find.text('〔tmp〕'), findsOneWidget);
       expect(await _tryRename(tester, 'tmp', 'desired'), isTrue);
       expect(native.renames, [
-        {'name': _name, 'parameter': 'query', 'newName': 'tmp'},
-        {'name': _name, 'parameter': 'tmp', 'newName': 'desired'},
+        _request('query', 'tmp'),
+        _request('tmp', 'desired'),
       ]);
       expect(tester.takeException(), isNull);
     } finally {
@@ -211,8 +271,8 @@ void main() {
       native.renameReply = Future.value(_unavailable);
       expect(await _tryRename(tester, 'scope', 'range'), isTrue);
       expect(native.renames, [
-        {'name': _name, 'parameter': 'query', 'newName': 'tmp'},
-        {'name': _name, 'parameter': 'scope', 'newName': 'range'},
+        _request('query', 'tmp'),
+        _request('scope', 'range'),
       ]);
       expect(tester.takeException(), isNull);
     } finally {

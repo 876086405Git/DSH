@@ -120,6 +120,8 @@ class FormattedScreen(
     internal val readOnlyOcrTexts: List<String> = emptyList(),
     /** Private native-region facts from this same tree, never from OCR or public row numbers. */
     internal val nativeRead: NativeReadObservation? = null,
+    /** Set by the native formatter only when all contributing windows have this package. */
+    internal val nativeWindowPackage: String? = null,
     /** Masked terms from the visible rows of a companion tree sample. */
     internal val companionElementTexts: List<String> = emptyList(),
 ) {
@@ -179,7 +181,9 @@ object ScreenFormat {
         val textNodes = input.windows.sumOf { w -> w.root?.let { count(it, w, -1) } ?: 0 }
         val lines = mutableListOf<Line>()
         val windows = input.windows.filter { it.root != null }
+        var nativeWindowPackage = input.packageName
         for ((index, window) in windows.withIndex()) {
+            if (window.packageName != nativeWindowPackage) nativeWindowPackage = null
             val items = flatten(window.root!!, window, null).sortedWith(compareBy({ it.node.bounds.top }, { it.node.bounds.left }))
             if (index < windows.size - 1) {
                 if (items.isEmpty()) continue
@@ -285,7 +289,8 @@ object ScreenFormat {
             }
         }
         return FormattedScreen(header.toString(), elements, textNodes, poor, keyOf.values.toSet(), hidden,
-            nativeRead = nativeRead.build().takeUnless { input.unreadable }, companionElementTexts = companionTexts)
+            nativeRead = nativeRead.build().takeUnless { input.unreadable }, nativeWindowPackage = nativeWindowPackage,
+            companionElementTexts = companionTexts)
     }
 
     /** All elements of [windows] (no budget, no ids), for matching a fingerprint or reading a list. */

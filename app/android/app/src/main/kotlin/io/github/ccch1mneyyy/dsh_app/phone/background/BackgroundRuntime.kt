@@ -19,6 +19,11 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources
 
 /** Adapts the existing flat wire elements; missing description/value/window metadata stays unknown. */
 internal object BackgroundRuntime {
+    /** Older peers omit the attempt bit on an expired target or rejected scroll geometry. */
+    fun stoppedBeforeWrite(code: String?, attempted: Any?, accepted: Any?): Boolean =
+        accepted != true && (attempted == false || attempted == null &&
+            (code == "inputNotDispatched" || code == "staleSnapshot"))
+
     data class Fact(val element: Element, val clickable: Boolean, val longClickable: Boolean, val focused: Boolean,
                     val dismissDescriptionSafe: Boolean = false,
                     val clippedSources: List<PhoneSkillClippedSources.Fact> = emptyList())
