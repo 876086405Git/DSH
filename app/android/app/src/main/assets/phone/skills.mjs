@@ -188,7 +188,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
   function addAgent(agent) {
     if (states.has(agent)) return states.get(agent).ready;
     const state = { agent, enabled: false, catalog: [], quarantine: [], selected: new Set(),
-      loaded: new Map(), proofs: new Map(), invalidate: () => {}, closed: false,
+      loaded: new Map(), proofs: new Map(), pendingResults: new Map(), invalidate: () => {}, closed: false,
       release: () => {}, off: () => {} };
     states.set(agent, state);
     sessions.set(agent.session.id, state);
@@ -227,7 +227,14 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       } });
       await state.mount;
       state.off = agent.ctx.on('session/event', (session, event) => {
-        if (session !== agent.session || event.type !== 'assistant/message') return;
+        if (session !== agent.session) return;
+        if (event.type === 'tool/result') {
+          const message = event.data.message, proof = state.pendingResults.get(message.toolCallId);
+          state.pendingResults.delete(message.toolCallId);
+          if (proof && !message.isError && plainText(message) === proof.rendered) state.proofs.set(message.id, proof);
+          return;
+        }
+        if (event.type !== 'assistant/message') return;
         const run = turn(state, event.data.turn);
         const source = event.data.message.source;
         const pending = run.pending;
@@ -303,6 +310,8 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       run.adapterRevision ??= adapterRevision;
       if (run.route && (run.route.provider !== route.provider || run.route.model !== route.model)) run.mixed = true;
       run.route = route;
+      // Discard any proof whose tool result never reached the session.
+      state.pendingResults.clear();
       const reads = new Map(), loaded = new Map(), proofs = new Map();
       const catalog = new Map(state.catalog.map(skill => [skill.name, skill]));
       const eligible = proof => {
@@ -317,9 +326,9 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
           run.goalCandidates.get(message.id) === plainText(message))
           run.goals.set(message.id, plainText(message));
         if (message.role === 'tool') {
-          const proof = state.proofs.get(message.toolCallId);
+          const proof = state.proofs.get(message.id);
           if (proof) {
-            proofs.set(message.toolCallId, proof);
+            proofs.set(message.id, proof);
             if (!message.isError && eligible(proof) && plainText(message) === proof.rendered)
               reads.set(proof.name, proof);
           }
@@ -343,11 +352,11 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
   });
   ctx.on('tools/result', (exec, result) => {
     const state = lookup(exec.agent);
-    if (!state || exec.name !== 'skill' || exec.parent !== undefined || result.isError) return;
+    if (!state || exec.name !== 'skill' || exec.parent !== undefined || !exec.phoneCaller || result.isError) return;
     const proof = state.loaded.get(result.value?.name);
     if (proof && result.value.provider === PROVIDER && result.value.content === proof.content &&
       result.content.length === 1 && result.content[0].type === 'text' && result.content[0].text === proof.rendered)
-      state.proofs.set(exec.callId, proof);
+      state.pendingResults.set(exec.callId, proof);
   });
   ctx.on('tools/pre-execute', async (exec, next) => {
     const state = lookup(exec.agent), run = state?.turn;

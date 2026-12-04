@@ -351,6 +351,35 @@ for (const source of ['tool', 'slash']) {
   });
 }
 
+test('separate tool results remain attributable when two turns reuse a tool call id', async t => {
+  const books = item('phone-books'), music = { ...item('phone-music'),
+    apps: ['example.music'], readFingerprint: 'c'.repeat(64),
+    body: books.body.replaceAll('phone-books', 'phone-music').replace('Search and verify.', 'Play the song.') };
+  const firstRead = tool('skill', { name: books.name });
+  const secondRead = { ...tool('skill', { name: music.name }), id: firstRead.id };
+  const f = await fixture(t, { skills: [books, music], nativeFinish: {}, script: [
+    [firstRead], [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+    [secondRead], [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+  ] });
+  await f.send('Use the books procedure.');
+  await until(() => f.calls.filter(call => call.op === 'finish').length === 1);
+  await f.send('Use the music procedure.');
+  await until(() => f.calls.filter(call => call.op === 'finish').length === 2);
+  const results = f.requests[4].messages.filter(message => message.role === 'tool' &&
+    message.toolCallId === firstRead.id);
+  assert.equal(results.length, 2);
+  assert.notEqual(results[0].id, results[1].id);
+  assert(results[0].content[0].text.includes('Search and verify.'));
+  assert(results[1].content[0].text.includes('Play the song.'));
+  const ref = skill => ({ name: skill.name, fingerprint: skill.readFingerprint });
+  assert.deepEqual(f.calls.filter(call => call.op === 'read').map(call => call.reads),
+    [[ref(books)], [ref(books), ref(music)]]);
+  assert.equal(f.calls.filter(call => call.op === 'get').length, 2);
+  assert.deepEqual(f.actions, [1, 2]);
+  assert.equal(f.requests.length, 6);
+  assert.deepEqual(f.warnings, []);
+});
+
 test('native refusal of a retained witness preserves the later action and disables drafting', async t => {
   let reads = 0;
   const f = await fixture(t, { script: [
