@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart' as clocks;
 import 'package:dsh_app/companion/companion_agent.dart';
 import 'package:dsh_app/companion/companion_agent_task_ui.dart';
 import 'package:dsh_app/companion/companion_host_tasks.dart';
@@ -48,6 +49,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'companion_notice_triage_test.dart' show FakeCompanionNotices;
 import '../support/companion_session_peer.dart';
@@ -766,7 +768,7 @@ class _ScreenSamplePort {
   final releaseNote = Completer<void>();
   final String frequency;
   final int seriousPerHour;
-  final String text;
+  String text;
   final List<String>? elementTexts;
   final String? appLabel;
   final String? windowTitle;
@@ -776,6 +778,8 @@ class _ScreenSamplePort {
   String sampleStatus = 'observed';
   int? lastObservedAt;
   String? silentReason;
+  Map<String, Object?> visionSettings = const {};
+  Map<String, Object?>? image;
   int seriousUsed;
   int seriousPermitCalls = 0;
   int finishCalls = 0;
@@ -801,6 +805,7 @@ class _ScreenSamplePort {
     'vision_enabled': false,
     'last_observed_at_ms': lastObservedAt,
     'last_silent_reason': silentReason,
+    ...visionSettings,
   };
 
   void install() {
@@ -871,6 +876,7 @@ class _ScreenSamplePort {
           'window_title': windowTitle,
           'observed_at_ms': lastObservedAt,
           'capture_method': 'tree',
+          if (args?['image'] == true) 'image': ?image,
           'busy': userBusy,
         };
       }
@@ -1519,6 +1525,80 @@ void main() {
     }
     expect(ambient.presented, isEmpty, reason: 'the ninth recent line is still a duplicate at presentation');
     expect(store.messages(), before, reason: 'a suppressed duplicate creates no new saved speech');
+  });
+
+
+  group('screen wall time', () {
+    final east = tz.Location('ACST', const [], const [], const [
+      tz.TimeZone(Duration(hours: 9, minutes: 30), isDst: false, abbreviation: 'ACST'),
+    ]);
+    final fallback = tz.TZDateTime.from(DateTime.utc(2031, 4, 5, 6, 45), east);
+    final native = DateTime.utc(2027, 11, 6, 23, 30);
+    for (final sample in [
+      (mono: -1, offset: 570, local: '2031-04-05T16:15+09:30'),
+      (mono: 17, offset: 345, local: '2027-11-07T05:15+05:45'),
+      (mono: 17, offset: -240, local: '2027-11-06T19:30-04:00'),
+    ]) {
+      for (final classify in [true, false]) {
+        test('uses the speech instant for ${classify ? 'a glance' : 'an aside'} ${sample.local}', () async {
+          await clocks.withClock(clocks.Clock.fixed(fallback), () async {
+            final at = (sample.mono < 0 ? fallback : native).millisecondsSinceEpoch;
+            final visit = await _Visit.open([
+              _message(words: classify ? jsonEncode({'scene': 'reading', 'quip': '这页的纸船折好了。'}) : '海边的画重新挂好了。'),
+            ], clock: () => CompanionInitiativeClock(
+              wallMs: sample.mono < 0 ? 0 : native.millisecondsSinceEpoch,
+              monoMs: sample.mono, offsetMinutes: sample.mono < 0 ? 0 : sample.offset,
+            ));
+            final resident = _screenStoryResident(visit, _AmbientUi());
+            await resident.openMemory();
+            final store = visit.memory.store;
+            const recent = '那只纸鹤刚飞过屋檐。';
+            const old = '钟楼上的风铃响了。';
+            for (final (id, words, minutes) in [('recent', recent, 7), ('old', old, 31)]) {
+              store.submitMessage(id: 'screen::$id', sessionId: store.lightSessionId, characterId: resident.characterId,
+                role: 'assistant', text: words, saidAtUtc: at - minutes * 60000, offsetMinutes: sample.offset);
+            }
+            const observation = {'type': 'screen_observation', 'observed_at_ms': 42,
+              'package_name': 'test.reader', 'capture_method': 'tree', 'text': '画面上有纸船。'};
+            if (classify) {
+              final thought = await visit.agent.classifyScreen(context: observation);
+              expect(thought, isNotNull);
+              expect(await visit.agent.presentScreenQuip(text: '这页的纸船折好了。', emotion: 'calm',
+                observedAtMs: 42, source: thought!.source), isTrue);
+            } else {
+              expect(await visit.agent.observeScreen(context: observation, isCurrentObservation: () async => true), isTrue);
+            }
+            final body = visit.requests.single;
+            final system = body['system']! as String;
+            final said = store.messages().last;
+            final String requestTime;
+            final bool recentWasSevenMinutesAgo;
+            if (classify) {
+              final clockLine = jsonDecode(system.split('\n').last) as Map;
+              requestTime = (clockLine['local_time'] as String).split(' 星期').first;
+              final message = (body['messages']! as List).single as Map;
+              final input = jsonDecode(message['content']! as String) as Map;
+              final lines = (input['your_recent_screen_lines']! as List).cast<Map>();
+              recentWasSevenMinutesAgo = lines.any((line) => line['text'] == recent && line['minutes_ago'] == 7);
+            } else {
+              requestTime = _context(body)['localTime'] as String;
+              recentWasSevenMinutesAgo = system.contains('"text":"$recent","minutes_ago":7');
+            }
+            expect({
+              'saved': (said['said_at_utc'], said['offset_minutes']),
+              'repeats': [visit.agent.screenLineRepeats(recent), visit.agent.screenLineRepeats(old)],
+              'request time': requestTime,
+              'request age': recentWasSevenMinutesAgo,
+            }, {
+              'saved': (at, sample.offset),
+              'repeats': [true, false],
+              'request time': sample.local,
+              'request age': true,
+            });
+          });
+        });
+      }
+    }
   });
 
   test('screen repeat checks use thirty minutes of saved speech before any count or scope cut', () async {
@@ -2687,6 +2767,45 @@ void main() {
       expect(visit.agent.onScreenCancelled, isNull);
     });
   }
+
+  test('a paid empty text classification waits only for that same tree input', () async {
+    var elapsed = 1000;
+    final visit = await _Visit.open([for (var i = 0; i < 4; i++) _message(words: '')],
+        screenElapsedMilliseconds: () => elapsed);
+    final ambient = _AmbientUi();
+    final resident = _screenStoryResident(visit, ambient);
+    final native = _ScreenSamplePort(frequency: 'normal');
+    native.releaseNote.complete();
+    native.install();
+    final observer = CompanionScreenObserver(agent: visit.agent);
+    try {
+      await resident.openMemory();
+      await visit.container.read(companionPersonaProvider.notifier).ready;
+      observer.start();
+      await _until(() => native.reportedReasons.isNotEmpty);
+      elapsed += 19999;
+      await _until(() => native.samples >= 2);
+      native.text = '换到了另一集。';
+      await _until(() => visit.requests.any((body) => jsonEncode(body).contains(native.text)) &&
+          native.reportedReasons.length == visit.requests.length);
+      expect(visit.requests, hasLength(2),
+          reason: 'a fresh token for the same text stays free; the next sample with changed text is eligible');
+      elapsed += 20000;
+      await _until(() => native.reportedReasons.length >= 3);
+      final receipts = visit.memory.store.requests();
+      expect(receipts, hasLength(3));
+      expect(receipts.every((row) => row['sent_at_ms'] != null && row['terminal'] == 'complete' &&
+          row['raw_usage'] != null), isTrue);
+      expect(native.finishCalls, 0);
+      expect(ambient.presented, isEmpty);
+    } finally {
+      observer.dispose();
+      await pumpEventQueue();
+      native.close();
+      resident.close();
+      await visit.close();
+    }
+  });
 
   for (final failure in ['no model', 'hourly quota', 'model error', 'invalid reply', 'aside error']) {
     test('screen snapshot explains $failure after the actual observation', () async {
@@ -7781,8 +7900,10 @@ void main() {
         muxOptions: const MuxOptions(autoReconnect: false),
       );
       addTearDown(client.close);
+      final elapsed = Stopwatch()..start();
       final visit = await _Visit.open(
         [_message(words: '第一句观察。'), _message(words: '第二句观察。')],
+        screenElapsedMilliseconds: () => elapsed.elapsedMilliseconds,
         connection: HostConnection(client: client, isLocal: true),
         catalog: catalog,
       );
@@ -8424,6 +8545,30 @@ void main() {
           expect(unsent['terminal'], 'not_sent');
           expect(unsent['sent_at_ms'], isNull);
           expect(unsent['uncertain_at_ms'], isNull);
+
+          // A selected image model can be ready even when the native tree
+          // has no picture. A new picture should still reach that model.
+          elapsed.stop();
+          final native = _ScreenSamplePort()..visionSettings = {...nativeState, 'frequency': 'normal'};
+          native.releaseNote.complete();
+          native.install();
+          try {
+            visionBehavior = 'ok';
+            final pictures = visionRequests.length, texts = visit.requests.length;
+            visit.replies.addAll([_message(words: ''), _message(words: '')]);
+            observer.start();
+            await _until(() => native.reportedReasons.contains('request_failed'));
+            await _until(() => native.samples >= 2);
+            native.image = {'mime_type': 'image/jpeg', 'width': 1, 'height': 1, 'bytes': base64Decode(imageData)};
+            await _until(() => native.finishCalls > 0);
+            expect(visionRequests, hasLength(pictures + 1));
+            expect(visit.requests, hasLength(texts + 1),
+                reason: 'identical text was already classified while waiting for a picture');
+          } finally {
+            observer.dispose();
+            await pumpEventQueue();
+            native.close();
+          }
         } finally {
           beforeVisionResponse = null;
           observer.dispose();

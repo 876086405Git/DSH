@@ -1166,6 +1166,14 @@ class _CompanionAgentVisit {
     ], now: now);
   }
 
+  // A shown screen line and its local date do not require elapsed time.
+  ({int wallMs, int offsetMinutes}) get screenClock {
+    final stamp = clock();
+    if (stamp.monoMs >= 0) return (wallMs: stamp.wallMs, offsetMinutes: stamp.offsetMinutes);
+    final now = clocks.clock.now();
+    return (wallMs: now.millisecondsSinceEpoch, offsetMinutes: now.timeZoneOffset.inMinutes);
+  }
+
   /// Where a screen line of hers goes: the conversation kept on this phone
   /// and, in full mode, the host one. Read before she says it, as starting
   /// over may move either meanwhile.
@@ -1197,7 +1205,7 @@ class _CompanionAgentVisit {
     final owner = memory;
     final id = companionScreenLineId(place.host);
     if (owner != null && said.isNotEmpty) {
-      final now = clock();
+      final now = screenClock;
       final saved = owner.store.submitMessage(
         id: id,
         sessionId: place.phone ?? owner.store.lightSessionId,

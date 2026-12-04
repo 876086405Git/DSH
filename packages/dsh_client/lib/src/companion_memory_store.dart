@@ -385,6 +385,7 @@ class CompanionMemoryStore {
         _transaction(() {
           _db.execute('ALTER TABLE memory_messages ADD COLUMN screen_saw TEXT');
           _db.execute('ALTER TABLE memory_messages ADD COLUMN screen_app_label TEXT');
+          if (version == 19) _preserveV19Exclusions();
           _db.execute('PRAGMA user_version = 20');
         });
       }
@@ -415,6 +416,9 @@ class CompanionMemoryStore {
         });
       }
       _transaction(() {
+        // Existing v21 files also need the lookup for sent, unfinished requests.
+        _db.execute('''CREATE INDEX IF NOT EXISTS memory_organize_inflight_clock ON memory_requests(sent_at_ms)
+          WHERE category='organize' AND terminal IS NULL''');
         // Retire old turns while keeping unfinished sources pending. Original
         // request receipts and committed cards survive the next extraction.
         _retireAgentMaintenanceOnOpen();
@@ -965,10 +969,10 @@ class CompanionMemoryStore {
       }
       final excluded = [
         for (final fact in (jsonDecode(rows.single['excluded_facts'] as String) as List).cast<MemoryRow>())
-          if (_excludedFactSpans(text, fact['text'] as String).isNotEmpty || _screenDetailContainsFact(previous, fact)) fact,
+          ?_editedSourceExclusion(previous, text, fact),
       ];
       final fullyExcluded = excluded.isNotEmpty &&
-          _remainingSourceQuotes(text, excluded.map((fact) => fact['text'] as String)).isEmpty;
+          _remainingSourceQuotes(text, excluded, expectedSourceRev + 1).isEmpty;
       // Keep the pending origin of an empty edit, without reopening a source
       // that was already retired when the user made the edit.
       _db.execute("UPDATE memory_events SET state='superseded', reason=? WHERE seq=?", [
@@ -1803,11 +1807,20 @@ class CompanionMemoryStore {
             _excludedFactSpans(source['text'] as String, card['text'] as String).isNotEmpty).toSet();
         final matched = scoped.where((card) => spoken.contains(card) || _screenDetailContainsFact(source, card));
         if (matched.isEmpty) continue;
-        final excluded = {
+        final previousExclusions = {
           for (final fact in (jsonDecode(source['excluded_facts'] as String) as List).cast<MemoryRow>())
             fact['text'] as String: fact,
+        };
+        final excluded = {
+          ...previousExclusions,
           for (final card in matched)
-            card['text'] as String: {'text': card['text'], 'after_seq': afterSeq},
+            card['text'] as String: {
+              if (previousExclusions[card['text']]?['v19_rev'] == source['source_rev']) ...{
+                'v19_rev': source['source_rev'],
+                'v19_spans': previousExclusions[card['text']]!['v19_spans'],
+              },
+              'text': card['text'], 'after_seq': afterSeq,
+            },
         };
         _db.execute('UPDATE memory_events SET excluded_facts=? WHERE seq=?', [
           jsonEncode(excluded.values.toList()), source['event_seq'],
@@ -1820,7 +1833,7 @@ class CompanionMemoryStore {
                 WHERE card_id=? AND message_id=? AND direct_source_rev=? LIMIT 1
               ''', [card['id'], source['id'], source['source_rev']]).isNotEmpty));
         if (source['state'] == 'pending' &&
-            !unmappedRoot && _remainingSourceQuotes(source['text'] as String, excluded.keys).isNotEmpty) {
+            !unmappedRoot && _remainingSourceQuotes(source['text'] as String, excluded.values, source['source_rev'] as int).isNotEmpty) {
           sources.remove(source['id']);
           _db.execute('UPDATE memory_events SET batch_id=NULL WHERE seq=?', [source['event_seq']]);
         }
@@ -1895,15 +1908,7 @@ class CompanionMemoryStore {
   Iterable<({int start, int end})> _excludedFactSpans(String text, String fact) sync* {
     final word = normalizeMemoryText(fact);
     final folded = text.replaceAllMapped(RegExp(r'[A-Z]'), (match) => match.group(0)!.toLowerCase());
-    if (_anchorWord(word)) {
-      final literal = word.split(' ').map(RegExp.escape).join(r'\s+');
-      for (final match in RegExp('(?=($literal))').allMatches(folded)) {
-        final start = match.start, end = start + match.group(1)!.length;
-        if (_atAnchorBoundary(folded, word, start, end, terminalPunctuation: true)) {
-          yield (start: start, end: end);
-        }
-      }
-    }
+    if (_anchorWord(word)) yield* _literalFactSpans(folded, word, 0, folded.length);
 
     final body = normalizeMemoryText(word.replaceFirst(RegExp(r'[。.!！?？]+$'), ''));
     if (body == word || body.isEmpty || RegExp(r'[。;；]|\.(?!\d)').hasMatch(body)) return;
@@ -1938,10 +1943,140 @@ class CompanionMemoryStore {
     }
   }
 
+  Iterable<({int start, int end})> _literalFactSpans(String folded, String word, int from, int to) sync* {
+    final literal = word.split(' ').map(RegExp.escape).join(r'\s+');
+    for (final match in RegExp('(?=($literal))').allMatches(folded.substring(from, to))) {
+      final start = from + match.start, end = start + match.group(1)!.length;
+      if (_atAnchorBoundary(folded, word, start, end, terminalPunctuation: true)) yield (start: start, end: end);
+    }
+  }
+
+  // v19 accepted a literal or a variant authorized by its original clause.
+  // Only keep ranges which the current matcher would otherwise expose.
+  List<({int start, int end})> _extraV19Spans(String text, String fact) {
+    final word = normalizeMemoryText(fact);
+    final body = normalizeMemoryText(word.replaceFirst(RegExp(r'[。.!！?？]+$'), ''));
+    final folded = text.replaceAllMapped(RegExp('[A-Z]'), (m) => m[0]!.toLowerCase());
+    final candidates = <({int start, int end})>{
+      if (!_anchorWord(word)) ..._literalFactSpans(folded, word, 0, folded.length),
+      if (body.isNotEmpty && body != word)
+        for (final clause in RegExp(r'(?:[^，,。.;；\r\n]|\.(?=\d))+').allMatches(text))
+          if (_containsCardText(clause[0]!, {'text': fact}))
+            ..._literalFactSpans(folded, body, clause.start, clause.end),
+    };
+    if (candidates.isEmpty) return [];
+    final current = _excludedFactSpans(text, fact).toList()..sort((a, b) => a.start.compareTo(b.start));
+    final old = candidates.toList()..sort((a, b) => a.start.compareTo(b.start));
+    final extra = <({int start, int end})>[];
+    var next = 0, covered = 0;
+    for (final span in old) {
+      while (next < current.length && current[next].start <= span.start) {
+        covered = math.max(covered, current[next++].end);
+      }
+      if (span.end > covered) extra.add(span);
+    }
+    return extra;
+  }
+
+  void _preserveV19Exclusions() {
+    for (final source in _db.select('''
+      SELECT m.text,m.source_rev,e.seq,e.excluded_facts FROM memory_events e JOIN memory_messages m ON m.event_seq=e.seq
+      WHERE e.excluded_facts!='[]'
+    ''')) {
+      final facts = (jsonDecode(source['excluded_facts'] as String) as List).cast<MemoryRow>();
+      var changed = false;
+      for (final fact in facts) {
+        final spans = _extraV19Spans(source['text'] as String, fact['text'] as String);
+        if (spans.isEmpty) continue;
+        fact['v19_rev'] = source['source_rev'];
+        fact['v19_spans'] = [for (final span in spans) [span.start, span.end]];
+        changed = true;
+      }
+      if (changed) _db.execute('UPDATE memory_events SET excluded_facts=? WHERE seq=?', [jsonEncode(facts), source['seq']]);
+    }
+  }
+
+  MemoryRow? _editedSourceExclusion(MemoryRow previous, String text, MemoryRow fact) {
+    final words = fact['text'] as String;
+    final oldRanges = _v19Spans(fact, previous['source_rev'] as int);
+    if (oldRanges.isNotEmpty) {
+      final raw = previous['text'] as String;
+      final old = normalizeMemoryText(raw), edited = normalizeMemoryText(text);
+      // The same normalized occurrence can have different UTF-16 offsets
+      // after a whitespace-only edit. Keep the new raw offsets on the event.
+      ({int start, int end}) normalizedSpan(String source, int start, int end) {
+        final stop = normalizeMemoryText(source.substring(0, end)).length;
+        return (start: stop - normalizeMemoryText(source.substring(start, end)).length, end: stop);
+      }
+      final candidates = {
+        for (final span in _extraV19Spans(text, words)) normalizedSpan(text, span.start, span.end): span,
+      };
+      final kept = <List<int>>[];
+      var prefix = 0, suffix = 0;
+      final length = math.min(old.length, edited.length);
+      while (prefix < length && old.codeUnitAt(prefix) == edited.codeUnitAt(prefix)) {
+        prefix++;
+      }
+      while (suffix < length - prefix &&
+          old.codeUnitAt(old.length - suffix - 1) == edited.codeUnitAt(edited.length - suffix - 1)) {
+        suffix++;
+      }
+      for (final range in oldRanges) {
+        final span = normalizedSpan(raw, range.first as int, range.last as int);
+        final start = span.start, end = span.end;
+        int? at;
+        if (end <= prefix) {
+          at = start;
+        } else if (start >= old.length - suffix) {
+          at = edited.length - old.length + start;
+        } else {
+          // Both sides changed. Locate a still-intact title, or the full old
+          // source, before carrying any old mask into the replacement.
+          int? locate(int from, int to) {
+            final context = old.substring(from, to);
+            final index = edited.indexOf(context);
+            return index >= 0 && edited.indexOf(context, index + 1) < 0 ? index + start - from : null;
+          }
+          at = locate(0, old.length);
+          if (at == null) {
+            final opens = <int>[];
+            for (final bracket in RegExp('[《》]').allMatches(old)) {
+              if (bracket[0] == '《') {
+                opens.add(bracket.start);
+              } else if (opens.isNotEmpty) {
+                final opening = opens.removeLast();
+                if (opening < start && bracket.start >= end) {
+                  at = locate(opening, bracket.end);
+                  if (at != null) break;
+                }
+              }
+            }
+          }
+        }
+        final restored = at == null ? null : candidates[(start: at, end: at + end - start)];
+        if (restored != null) kept.add([restored.start, restored.end]);
+      }
+      if (kept.isNotEmpty) return {...fact, 'v19_rev': (previous['source_rev'] as int) + 1, 'v19_spans': kept};
+    }
+    if (fact.containsKey('v19_spans')) fact = Map.of(fact)..remove('v19_rev')..remove('v19_spans');
+    return _excludedFactSpans(text, words).isNotEmpty || _screenDetailContainsFact(previous, fact) ? fact : null;
+  }
+
+  // An older writer can copy the whole entry into a new source revision.
+  // Its inherited offsets still describe the earlier original.
+  List<List<Object?>> _v19Spans(MemoryRow fact, int sourceRev) =>
+      fact['v19_rev'] == sourceRev ? (fact['v19_spans'] as List).cast<List<Object?>>() : const [];
+
   // The retained pieces are contiguous original quotes; their display join is not itself proof.
-  List<String> _remainingSourceQuotes(String text, Iterable<String> excluded) {
+  List<String> _remainingSourceQuotes(String text, Iterable<MemoryRow> excluded, int sourceRev) {
     if (excluded.isEmpty) return [text];
-    final spans = [for (final fact in excluded) ..._excludedFactSpans(text, fact)]
+    final spans = [
+      for (final fact in excluded) ...[
+        ..._excludedFactSpans(text, fact['text'] as String),
+        for (final range in _v19Spans(fact, sourceRev))
+          (start: range.first as int, end: range.last as int),
+      ],
+    ]
       ..sort((a, b) => a.start.compareTo(b.start));
     final quotes = <String>[];
     void keep(int start, int end) {
@@ -1963,7 +2098,7 @@ class CompanionMemoryStore {
     final raw = _db.select('SELECT text FROM memory_messages WHERE id=? AND source_rev=?', [
       source['id'], source['source_rev'],
     ]).single['text'] as String;
-    final quotes = _remainingSourceQuotes(raw, excluded.map((fact) => fact['text'] as String));
+    final quotes = _remainingSourceQuotes(raw, excluded, source['source_rev'] as int);
     final view = {...source, 'text': quotes.join('\n'), 'quote_parts': quotes};
     for (final key in ['screen_saw', 'screen_app_label']) {
       final detail = source[key];
@@ -3027,6 +3162,9 @@ class CompanionMemoryStore {
         SELECT 'request:'||id,COALESCE(sent_at_ms,uncertain_at_ms) FROM memory_requests
         WHERE category='organize' AND terminal IS NOT NULL AND state!='released'
           AND COALESCE(sent_at_ms,uncertain_at_ms)>?1
+        UNION ALL
+        SELECT 'request:'||id,sent_at_ms FROM memory_requests
+        WHERE category='organize' AND terminal IS NULL AND sent_at_ms>?1
       ) f LEFT JOIN memory_organize_clock c USING(receipt,recorded_ms)
     ''', [at])) {
       final receipt = row['receipt'] as String;
@@ -3079,7 +3217,7 @@ class CompanionMemoryStore {
       final expired = category == 'organize' ? _expiredFutureOrganizeReceipts(at) : const <String>{};
       final sameKind = daily.where((row) {
         if (row['category'] != category) return false;
-        if (expired.isNotEmpty && expired.contains('request:${row['id']}')) return false;
+        if (row['terminal'] != null && expired.contains('request:${row['id']}')) return false;
         // Only a Store-validated live organize parent may make another
         // physical HTTP call in the same logical daily opportunity. Its
         // tokens and cost remain in every aggregate below.

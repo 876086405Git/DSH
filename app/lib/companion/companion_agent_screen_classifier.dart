@@ -85,6 +85,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     CompanionScreenImage? image,
     Future<bool> Function()? isCurrentObservation,
     void Function(String reason)? onFailure,
+    void Function()? onEmptyText,
   }) async {
     final visit = _visit;
     final ui = switch (visit?.residentUi) {
@@ -124,7 +125,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     await visit.ref.read(companionPersonaProvider.notifier).ready;
     if (!current()) return null;
     final persona = visit.ref.read(companionPersonaProvider);
-    final stamp = visit.clock();
+    final stamp = visit.screenClock;
     final selected = await owner.selectForAgent(
       _screenMemoryQuery(context),
       characterId: role, offsetMinutes: stamp.offsetMinutes, isCurrent: current, screenObservation: true,
@@ -242,6 +243,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     final request = _asideRequest = CompanionAgentModelRequest(id);
     owner.retainReceipt(request.settled.future);
     var modelAttempted = false;
+    var completeReceipt = false;
     try {
       // The image receipt has settled before reserving this text request. A
       // native change during route lookup must still prevent its dispatch.
@@ -269,6 +271,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           owner.store.recordUsage(id, usage);
           owner.store.finishRequest(id, terminal: usage['terminal']! as String);
           request.finalized = true;
+          completeReceipt = usage['terminal'] == 'complete';
           owner.changed();
           if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
         },
@@ -282,7 +285,13 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         return null;
       }
       final decoded = _screenJson(message.text, ModelSelection(provider: route.provider, model: route.model));
-      if (decoded == null) failed('request_failed');
+      if (decoded == null) {
+        if (image == null && request.sent && completeReceipt && message.stopReason == 'end_turn' &&
+            message.text.trim().isEmpty) {
+          onEmptyText?.call();
+        }
+        failed('request_failed');
+      }
       return decoded;
     } on Object catch (error) {
       final reason = _screenFailureReason(error);

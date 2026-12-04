@@ -50,8 +50,9 @@ class CompanionScreenPace {
     return backoff * replied;
   }
 
-  bool cheapDue(int now) =>
-      _cheapAt == null || now >= _cheapAt! && now - _cheapAt! >= (_tempo.glance * _factor(now)).ceil();
+  bool cheapDue(int now) => _cheapAt == null || glanceDueSince(now, _cheapAt!);
+
+  bool glanceDueSince(int now, int since) => now >= since && now - since >= (_tempo.glance * _factor(now)).ceil();
 
   /// A displayed or deliberately skipped reading starts the next glance wait.
   void cheapStarted(int now) {
@@ -120,19 +121,38 @@ class CompanionScreenPace {
     r'圈速|单圈|本圈|[这那上下]一?圈|一圈)(?:[^，。！？；,.!?;\n]|(?<=[0-9])[.,](?=[0-9]))*[，,]$',
   );
 
-  // Fold fullwidth digits and their numeric separators only for comparison.
+  // A standalone label can also identify the immediately preceding time.
+  static final _lapResultLabel = RegExp(
+    r'[\p{Zs}\t]*[，,][\p{Zs}\t]*(?:这是)?本圈的?成绩[\p{Zs}\t]*(?:$|[。.!！])',
+    unicode: true,
+  );
+
+  // Normalize the digits before checking adjacent signs and separators.
   // A Chinese comma still separates observations, including adjacent counts.
-  static final _fullwidthNumberChar = RegExp(r'[０-９]|[＋－](?=[.．]?[0-9０-９])|[．：](?=[0-9０-９])');
+  static final _arabicIndicDigit = RegExp(r'[\u0660-\u0669\u06f0-\u06f9]');
+  static final _numberChar = RegExp(
+    r'[０-９]|[＋－](?=[.．٫]?[0-9０-９])|[．：٫](?=[0-9０-９])|(?<=[0-9０-９])٬(?=[0-9０-９])',
+  );
 
   static String _withoutClockTimes(String text) {
-    final narrow = text.replaceAllMapped(
-      _fullwidthNumberChar,
-      (match) => String.fromCharCode(match[0]!.codeUnitAt(0) - 0xfee0),
+    final digits = text.replaceAllMapped(_arabicIndicDigit, (match) {
+      final code = match[0]!.codeUnitAt(0);
+      return (code - (code >= 0x06f0 ? 0x06f0 : 0x0660)).toString();
+    });
+    final narrow = digits.replaceAllMapped(
+      _numberChar,
+      (match) => switch (match[0]!) {
+        '٫' => '.',
+        '٬' => ',',
+        final fullwidth => String.fromCharCode(fullwidth.codeUnitAt(0) - 0xfee0),
+      },
     );
     return narrow.replaceAllMapped(_clockTime, (match) {
-      if (match[3]?.trim() == '时间是' &&
-          _durationContext.hasMatch(narrow.substring(0, match.start + match[1]!.length))) {
-        return match[0]!;
+      if (match[3]?.trim() == '时间是') {
+        final before = narrow.substring(0, match.start + match[1]!.length);
+        if (_durationContext.hasMatch(before) || _lapResultLabel.matchAsPrefix(narrow, match.end) != null) {
+          return match[0]!;
+        }
       }
       return '${match[1]}${match[2] ?? match[3]}时刻';
     });

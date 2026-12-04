@@ -347,6 +347,122 @@ void main() {
     expect(store.messages().single['text'], raw);
   });
 
+  group('pending withdrawals recorded by v19', () {
+    const title = '《前句。 I like tea。 后句》';
+    const original = '$title 开场。 I like tea。 I swim.';
+    const redacted = '《前句。\n。 后句》 开场。\n。 I swim.';
+
+    void withdraw({bool upgrade = true, String text = original}) {
+      final target = seed('I like tea.');
+      say('mixed', text);
+      store.deleteCard(id: target['id']! as String, expectedRowRev: target['row_rev']! as int);
+      // The outside clause records this exact exclusion under either matcher.
+      // A real v19 event stores only the fact and its cutoff, without positions.
+      if (upgrade) restoreOldMemorySchema(database, 19);
+      reopen();
+    }
+
+    String projected() => store.nextBatch(forceTail: true, estimateTokens: (text) => text.length)!
+        .sources.single['text']! as String;
+
+    test('the same source retains both old masks after upgrade and reopen', () {
+      withdraw();
+      reopen();
+      expect(projected(), redacted);
+      expect(store.messages().single['text'], original);
+    });
+
+    test('editing adjacent words carries the old mask without masking an added independent title', () {
+      withdraw();
+      const added = '《上集。 I like tea。 下集》';
+      store.editMessage(id: 'mixed', expectedSourceRev: 1, text: '今天。$original $added');
+      reopen();
+      expect(projected(), '今天。$redacted $added');
+    });
+
+    test('removing the old title releases its mask even if the outside exclusion survives', () {
+      withdraw();
+      store.editMessage(id: 'mixed', expectedSourceRev: 1, text: '开场。 I like tea。 I swim.');
+      reopen();
+      store.editMessage(id: 'mixed', expectedSourceRev: 2, text: '$title 开场。 I like tea。 I cycle.');
+      reopen();
+      expect(projected(), '$title 开场。\n。 I cycle.');
+    });
+
+    test('rewriting the title in one edit cannot transfer its mask to a different book', () {
+      withdraw();
+      const replacement = '《新版。 I like tea。 另一幕》';
+      store.editMessage(id: 'mixed', expectedSourceRev: 1, text: '$replacement 开场。 I like tea。 I swim.');
+      reopen();
+      expect(projected(), '$replacement 开场。\n。 I swim.');
+    });
+
+    test('editing the adjacent sentence inside the same title keeps the unchanged occurrence', () {
+      withdraw();
+      store.editMessage(id: 'mixed', expectedSourceRev: 1, text: original.replaceFirst('前句', '另一开头'));
+      reopen();
+      expect(projected(), redacted.replaceFirst('前句', '另一开头'));
+    });
+
+    for (final spelling in ['i like tea', 'I  like tea']) {
+      test('an equivalent edit to "$spelling" retains the same withdrawn occurrence', () {
+        withdraw();
+        store.editMessage(id: 'mixed', expectedSourceRev: 1, text: original.replaceFirst('I like tea', spelling));
+        reopen();
+        expect(projected(), redacted);
+      });
+    }
+
+    test('an intact equivalent title retains its mask after an unrelated outside edit', () {
+      withdraw();
+      const edited = '新开场 《前句。 i  LIKE tea。 后句》 开场。 I like tea。 I swim.';
+      store.editMessage(id: 'mixed', expectedSourceRev: 1, text: edited);
+      reopen();
+      expect(projected(), '新开场 $redacted');
+    });
+
+    for (final editAgain in [false, true]) {
+      test('an intervening v20 writer cannot move old positions onto a new revision (edit=$editAgain)', () {
+        withdraw();
+        final inherited = database.select(
+          "SELECT excluded_facts FROM memory_events WHERE message_id='mixed' AND source_rev=1",
+        ).single['excluded_facts'];
+        final changed = store.editMessage(id: 'mixed', expectedSourceRev: 1,
+            text: editAgain ? 'I like tea。 X' : '0123456789ABCDE. I like tea。 I swim.');
+        // Older v20 writers kept the entire fact map while an outside clause
+        // matched, including any unknown fields from an earlier revision.
+        database.execute('UPDATE memory_events SET excluded_facts=? WHERE seq=?', [inherited, changed['event_seq']]);
+        reopen();
+        if (editAgain) {
+          store.editMessage(id: 'mixed', expectedSourceRev: 2, text: 'I like tea。 Y');
+          reopen();
+        }
+        expect(projected(), editAgain ? '。 Y' : '0123456789ABCDE.\n。 I swim.');
+      });
+    }
+
+    test('a later independent original may repeat a removed fact', () {
+      withdraw();
+      store.editMessage(id: 'mixed', expectedSourceRev: 1, text: 'I swim.');
+      say('later', 'I like tea.');
+      reopen();
+      final batch = store.nextBatch(forceTail: true, estimateTokens: (text) => text.length)!;
+      expect({for (final source in batch.sources) source['id']: source['text']},
+          {'mixed': 'I swim.', 'later': 'I like tea.'});
+    });
+
+    test('new withdrawals keep independent titles in the same mixed source', () {
+      withdraw(upgrade: false);
+      expect(projected(), '$title 开场。\n。 I swim.');
+    });
+
+    test('an old withdrawal keeps unrelated title clauses and longer wording visible', () {
+      const untouched = '《提问？ I like tea！ 结束》 I like tea with milk。';
+      withdraw(text: '$original $untouched');
+      expect(projected(), '$redacted $untouched');
+    });
+  });
+
   test('a changed final mark keeps commas literal inside a complete forgotten sentence', () {
     final target = seed('I live in Paris, France.');
     const raw = 'Before? I live in Paris, France! I live in Paris, France twice a year.';
@@ -6854,6 +6970,36 @@ void main() {
     expect(store.requests().singleWhere((row) => row['id'] == first), receipt);
   });
 
+  for (final completionHours in [1, 25]) {
+    test('a sent organization request observes a rollback before completing after ${completionHours}h', () {
+      const hour = Duration.millisecondsPerHour;
+      final corrected = DateTime.utc(2026, 12, 1).millisecondsSinceEpoch;
+      String? reserve() => store.reserveRequest(
+        category: 'organize', provider: 'deepseek', model: 'deepseek-flash', inputTokens: 100, outputTokens: 20,
+      );
+      now = corrected + 60 * hour;
+      final original = reserve()!;
+      store.markRequestSent(original);
+      now = corrected;
+      expect(reserve(), isNull);
+      if (completionHours > 24) {
+        now = corrected + 24 * hour;
+        expect(reserve(), isNull, reason: 'an observed rollback does not release a request still in flight');
+      }
+      now = corrected + completionHours * hour;
+      store.finishRequest(original, terminal: 'complete');
+      if (completionHours < 24) {
+        expect(reserve(), isNull);
+        now = corrected + 24 * hour - 1;
+        reopen();
+        expect(reserve(), isNull);
+        now++;
+      }
+      reopen();
+      expect(reserve(), isNotNull, reason: 'the cooldown started when the dispatched request first saw the rollback');
+    });
+  }
+
   test('a genuinely unsent maintenance claim closes without consuming a daily permit or reopening its turn', () {
     now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
     say('unsent-day-source', '今天读完了一章书。');
@@ -7439,6 +7585,47 @@ void main() {
     expect(store.followups().every((row) => row['state'] == 'pending' && row['presented_at_ms'] == null), isTrue);
     expect(database.select('SELECT * FROM memory_initiative_spends'), isEmpty);
   });
+
+  for (final rollback in [Duration.zero, const Duration(hours: 1)]) {
+    test('an earlier utterance cannot answer a later question after a clock change of $rollback', () {
+      final role = character('local:dialogue');
+      final earlier = sayAs('user::opening', '这场比赛刚开局。', role);
+      now -= rollback.inMilliseconds;
+      final question = sayAs('reply:user::opening:question', '接下来看哪一队？', role, role: 'assistant');
+      store.recordCompanionPresentation(
+        characterId: role,
+        presentationId: 'display-question',
+        kind: 'assistant',
+        presentedAtMs: now,
+        assistantSourceId: question['id']! as String,
+      );
+      now += 1000;
+      final answer = sayAs('user::answer', '接下来看客队。', role);
+      reopen();
+      final claim = store.nextAgentMaintenance(
+        kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
+      )!;
+      final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String, characterId: role);
+      CompanionAgentMemoryResult classify(MemoryRow source) => call(
+        turn['id']! as String, source['id']! as String, 'relationship',
+        {'kind': 'answered_question', 'source': source['id'], 'presentation': 'display-question'},
+      );
+
+      expect(classify(earlier).code, 'presentation_not_current');
+      expect(database.select('SELECT kind FROM memory_affinity_presentations').single['kind'], 'assistant');
+      expect(classify(answer).applied, isTrue);
+      expect(
+        () => store.recordCompanionInteraction(
+          characterId: role, eventId: 'early', kind: 'answered_question',
+          atMs: earlier['said_at_utc']! as int, offsetMinutes: 0,
+          sourceId: earlier['id']! as String, presentationId: 'display-question',
+        ),
+        throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', 'companion/conflict')),
+      );
+      final events = database.select("SELECT source_id FROM memory_affinity_events WHERE kind='answered_question'");
+      expect(events.map((row) => row['source_id']), [answer['id']]);
+    });
+  }
 
   test('semantic relationship facts require an actual shown ticket and never reopen a settled day', () {
     now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;

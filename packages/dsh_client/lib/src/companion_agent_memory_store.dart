@@ -2142,7 +2142,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       ticket = matches.single;
       if ((kind == 'answered_followup' && ticket['kind'] != 'followup') ||
           (kind != 'answered_followup' && !const ['assistant', 'question'].contains(ticket['kind'])) ||
-          (source != null && (ticket['presented_at_ms'] as int) > (source['said_at_utc'] as int))) {
+          (source != null && !_presentationPrecedesAnswer(ticket, source['id']! as String, source['said_at_utc']! as int))) {
         throw const _AgentMemoryRejected('presentation_not_current');
       }
     }

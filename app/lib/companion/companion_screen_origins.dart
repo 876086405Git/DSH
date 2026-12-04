@@ -51,7 +51,7 @@ class CompanionScreenOrigins {
   String _key(_Room room) => '$_prefix${jsonEncode([room.archive, room.role, room.session])}';
 
   _RoomOrigins _read(_Room room) => _rooms.putIfAbsent(room,
-      () => _preferences == null ? _RoomOrigins() : _readSaved(_preferences!, room));
+      () => _dirty[room] ?? (_preferences == null ? _RoomOrigins() : _readSaved(_preferences!, room)));
 
   _RoomOrigins _readSaved(SharedPreferences preferences, _Room room) {
     try {
@@ -168,7 +168,7 @@ class CompanionScreenOrigins {
       } else {
         final before = data.sources.length;
         data.sources.removeWhere((id, _) => !retained.contains(id));
-        if (data.sources.length != before) _save(room, data);
+        if (data.sources.length != before || _failed.contains(room)) _save(room, data);
       }
     }
   }

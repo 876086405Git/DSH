@@ -9,7 +9,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 class _Preferences extends InMemorySharedPreferencesStore {
   _Preferences(this.refuse, Map<String, Object> saved) : super.withData(saved);
-  final bool refuse;
+  bool refuse;
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) =>
@@ -73,6 +73,55 @@ void main() {
         [isEmpty, [first], [second], [first], [second]]);
     await cold.settled;
   });
+
+  for (final reuseEmptyRoom in [true, false]) {
+    test('a pruned screen source stays removed after reopening (reuse empty room: $reuseEmptyRoom)', () async {
+      final original = SharedPreferencesStorePlatform.instance;
+      final backing = _Preferences(false, {});
+      void install(SharedPreferencesStorePlatform backend) {
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = backend;
+      }
+      install(backing);
+      addTearDown(() => install(original));
+      final store = CompanionMemoryStore(sqlite3.openInMemory(), nowMilliseconds: () => 1000);
+      addTearDown(store.close);
+      final role = store.ensureCompanionCharacter(sourceKey: 'fixture')['id'] as String;
+      final archive = store.archive['id'] as String;
+      final origins = CompanionScreenOrigins();
+      await origins.ready;
+      void add(String id, [String? host]) {
+        store.submitMessage(id: id, sessionId: store.lightSessionId, role: 'assistant',
+            text: '一起看过。', saidAtUtc: 1000, offsetMinutes: 0, characterId: role);
+        if (host != null) origins.record(archive: archive, role: role, session: session, host: host, source: id);
+      }
+      add(first, a);
+      if (!reuseEmptyRoom) add(second, b);
+      await origins.settled;
+      store.deleteMessage(id: first, expectedSourceRev: 1);
+      backing.refuse = !reuseEmptyRoom;
+      origins.prune(store);
+      if (reuseEmptyRoom) {
+        add(second, b);
+      } else {
+        await origins.settled;
+        expect((await backing.getAll()).values.join(), contains(first));
+        backing.refuse = false;
+        origins.prune(store);
+      }
+      add(legacy);
+      await origins.settled;
+      final saved = await backing.getAll();
+      install(_Preferences(false, saved));
+      final cold = CompanionScreenOrigins();
+      await cold.ready;
+      final selected = cold.select(archive: archive, role: role, session: session, host: b,
+          possibleHosts: {b}, rows: store.messages()).map((row) => row['id']).toList();
+      await cold.settled;
+      expect(selected, [second, if (reuseEmptyRoom) legacy]);
+      expect(saved.values.join(), isNot(contains(first)));
+    });
+  }
 
   test('a bound session starting with a colon still ends the genuinely unbound segment', () async {
     SharedPreferences.setMockInitialValues({});
