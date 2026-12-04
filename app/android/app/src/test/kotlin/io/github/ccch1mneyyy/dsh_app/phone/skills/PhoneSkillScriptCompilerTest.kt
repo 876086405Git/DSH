@@ -91,7 +91,7 @@ class PhoneSkillScriptCompilerTest {
         val before = run.toString()
         val script = ready(run)
         assertEquals(3, script.steps.size)
-        assertEquals(listOf(PhoneSkillScript.Parameter("搜索", "搜索")), script.parameters)
+        assertEquals(listOf(PhoneSkillScript.Parameter("搜索", "")), script.parameters)
         assertEquals(mapOf("parameter" to "搜索"), script.steps.last()["text"])
         assertEquals(mapOf("exists" to mapOf("text" to "综合", "role" to "tab")), script.steps.last()["expect"])
         val target = script.steps[1]["on"] as Map<*, *>
@@ -273,7 +273,7 @@ class PhoneSkillScriptCompilerTest {
         val value = "private-query-417"
         val first = one(mapOf("do" to "type", "text" to value), input, PlanCondition.TextEquals(input, value), "Query")
         val script = ready(together(first, first))
-        assertEquals(listOf(PhoneSkillScript.Parameter("Query", "Query")), script.parameters)
+        assertEquals(listOf(PhoneSkillScript.Parameter("Query", "")), script.parameters)
         val plan = script.bind(mapOf("Query" to "replacement"))
         assertEquals(listOf("replacement", "replacement"), plan.steps.map { (it.action as PlanAction.Type).text })
         assertEquals(listOf("replacement", "replacement"), plan.steps.map { (it.expect as PlanCondition.TextEquals).text })
@@ -390,7 +390,7 @@ class PhoneSkillScriptCompilerTest {
     @Test fun aUrlIsAnInvocationParameterEvenWithoutATypedValue() {
         val url = "https://example.test/search?q=private-query-417"
         val script = ready(one(mapOf("do" to "open", "url" to url), foregroundPackage = "com.example.shop"))
-        assertEquals(listOf(PhoneSkillScript.Parameter("url", "url")), script.parameters)
+        assertEquals(listOf(PhoneSkillScript.Parameter("url", "")), script.parameters)
         assertFalse(Json.write(script.toMap()).contains("private-query-417"))
         val replacement = "https://example.test/search?q=another"
         val bound = script.bind(mapOf("url" to replacement)).steps.single().action as PlanAction.Open

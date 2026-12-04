@@ -49,8 +49,8 @@ internal object PhoneSkillScriptCompiler {
     }
     private class CannotCompile(val reason: Reason) : RuntimeException()
     private data class Entry(val run: Int, val step: PlanStep, val result: PlanStepResult, val observation: Observation)
-    private data class Source(val index: Int, val value: String, val label: String, val field: String,
-        val selector: Boolean = false, val name: Pair<Int, String>? = null)
+    private data class Source(val index: Int, val value: String, val label: String?, val field: String,
+        val selector: Boolean = false, val name: Pair<Int, String>? = null, val nameHint: String? = null)
     private data class Binding(val source: Source, val parameter: PhoneSkillScript.Parameter)
 
     /** A verified native close, sanitized against all task inputs before retention.
@@ -262,7 +262,7 @@ internal object PhoneSkillScriptCompiler {
             val inputs = prepared.flatMap { it.inputs }
             val scan = PrivacyScan(inputs, prepared.flatMap { it.clippedSources }, labelFacts = prepared.flatMap { it.labelFacts })
             val labels = prepared.flatMap { checkNotNull(it.record.script).parameters }.groupBy { it.name }
-                .mapValues { (name, values) -> values.firstOrNull { it.label != name }?.label ?: name }
+                .mapValues { (_, values) -> values.firstOrNull { it.label.isNotEmpty() }?.label.orEmpty() }
             val cleaned = prepared.map { value ->
                 val projected = sanitize(checkNotNull(value.record.script).toMap(), inputs, scan, labels,
                     changeFallbacks = value.changeFallbacks, baseExpectations = value.baseExpectations,
@@ -517,7 +517,7 @@ internal object PhoneSkillScriptCompiler {
     private fun scriptDocument(screen: PhoneScreen, steps: List<Map<String, Any?>>, names: List<String>,
                                labels: Map<String, String> = emptyMap()): Map<String, Any?> =
         mapOf("version" to 1, "revision" to 1, "screen" to screen.name.lowercase(), "steps" to steps,
-            "parameters" to names.distinct().map { mapOf("name" to it, "label" to (labels[it] ?: it)) }, "apps" to emptyList<Any>())
+            "parameters" to names.distinct().map { mapOf("name" to it, "label" to labels[it].orEmpty()) }, "apps" to emptyList<Any>())
 
     private fun sanitize(document: Map<String, Any?>, inputs: List<InputFingerprint>, scan: PrivacyScan,
                          labels: Map<String, String> = (document["parameters"] as List<*>).associate {
@@ -638,7 +638,7 @@ internal object PhoneSkillScriptCompiler {
         val script = PhoneSkillScript.parse(document + mapOf("steps" to steps,
             "parameters" to inputs.map { it.name }.distinct().filter { it in used }.map { name ->
                 val label = labels[name]?.takeIf { it.length <= 300 && it.isNotBlank() && it.none(Char::isISOControl) }
-                    ?.takeUnless { it != name && scan.containsPrivateLabel(it) } ?: name
+                    ?.takeUnless(scan::containsPrivateLabel).orEmpty()
                 mapOf("name" to name, "label" to label)
             }))
         return Projection(script, retainedFallbacks, retainedBases)
@@ -671,7 +671,7 @@ internal object PhoneSkillScriptCompiler {
             val parameter = objectMap(raw)
             val old = parameter["name"] as String
             val name = names.getValue(old)
-            mapOf("name" to name, "label" to parameter["label"].let { if (it == old) name else it })
+            mapOf("name" to name, "label" to parameter["label"])
         }
         return objectMap(renameReferences(value, names)) + ("parameters" to parameters)
     }
@@ -852,11 +852,10 @@ internal object PhoneSkillScriptCompiler {
         val sources = buildList {
             for ((index, row) in rows.withIndex()) {
                 when (val action = row.step.action) {
-                    is PlanAction.Type -> add(Source(index, action.text, row.observation.inputLabel ?: row.result.inputLabel
-                        ?: row.result.textParameter ?: "input_${index + 1}",
-                        "text", name = row.result.textParameter?.let { row.run to it }))
+                    is PlanAction.Type -> add(Source(index, action.text, row.observation.inputLabel ?: row.result.inputLabel,
+                        "text", name = row.result.textParameter?.let { row.run to it }, nameHint = row.result.textParameter))
                     is PlanAction.Open -> if (action.target is OpenTarget.Url) {
-                        add(Source(index, action.target.url, "url", "url"))
+                        add(Source(index, action.target.url, null, "url", nameHint = "url"))
                     }
                     else -> Unit
                 }
@@ -906,13 +905,13 @@ internal object PhoneSkillScriptCompiler {
                 require(previous.source.value == source.value)
                 Binding(source, previous.parameter)
             } else {
-                val label = source.label.takeUnless(::containsPrivateLabel)
-                    ?.takeIf(String::isNotBlank) ?: "input_${source.index + 1}"
-                val base = label.filter { it.isLetterOrDigit() || it == '_' }.ifEmpty { "input_${source.index + 1}" }
+                val label = (source.label ?: source.nameHint)?.takeUnless(::containsPrivateLabel)?.takeIf(String::isNotBlank)
+                val base = (label ?: "input_${source.index + 1}").filter { it.isLetterOrDigit() || it == '_' }
+                    .ifEmpty { "input_${source.index + 1}" }
                 var name = base
                 var suffix = 2
                 while (!names.add(name)) name = "${base}_${suffix++}"
-                Binding(source, PhoneSkillScript.Parameter(name, label)).also { binding ->
+                Binding(source, PhoneSkillScript.Parameter(name, if (source.label == null) "" else label.orEmpty())).also { binding ->
                     source.name?.let { named[it] = binding }
                 }
             }

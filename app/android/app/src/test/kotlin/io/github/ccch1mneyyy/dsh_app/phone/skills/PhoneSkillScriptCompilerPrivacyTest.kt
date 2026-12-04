@@ -81,7 +81,7 @@ class PhoneSkillScriptCompilerPrivacyTest {
     @Test fun caseVariantParameterLabelUsesAGenericName() {
         val echoed = "ALICE@EXAMPLE.TEST"
         val script = ready(typed("alice@example.test", label = "Account $echoed"))
-        assertEquals(listOf(PhoneSkillScript.Parameter("input_1", "input_1")), script.parameters)
+        assertEquals(listOf(PhoneSkillScript.Parameter("input_1", "")), script.parameters)
         assertFalse(Json.write(script.toMap()).contains(echoed))
     }
 

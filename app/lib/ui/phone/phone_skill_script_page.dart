@@ -76,8 +76,10 @@ class PhoneSkillScriptPage extends ConsumerWidget {
               for (final parameter in script.parameters)
                 ListPageRow(
                   title: '〔${parameter.name}〕',
-                  // Without an observed field label the compiler stores the slot name; claim no field then.
-                  subtitle: parameter.label == parameter.name ? null : l10n.phoneSkillScriptParamFrom(parameter.label),
+                  // New unknown labels are empty; keep the legacy name-equality display rule.
+                  subtitle: parameter.label.isEmpty || parameter.label == parameter.name
+                      ? null
+                      : l10n.phoneSkillScriptParamFrom(parameter.label),
                   trailing: Icon(AppIcons.edit, size: 18, color: DshColors.of(context).textTertiary),
                   chevron: false,
                   onTap: () => unawaited(_rename(context, ref, parameter.name)),

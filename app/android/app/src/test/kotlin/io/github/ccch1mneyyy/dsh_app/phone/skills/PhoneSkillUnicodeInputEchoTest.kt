@@ -126,7 +126,7 @@ class PhoneSkillUnicodeInputEchoTest {
                 listOf(typed(value), labeled), listOf(labeled, typed(value)))
             for (calls in sequences) {
                 val script = ready(calls)
-                assertTrue(script.parameters.all { it.label == it.name })
+                assertTrue(script.parameters.all { it.label.isEmpty() })
                 assertNotRetained(calls, value, echo)
             }
         }
@@ -174,7 +174,7 @@ class PhoneSkillUnicodeInputEchoTest {
                 assertFalse(serialized.contains(source.digest))
             for (legacy in listOf(false, true)) {
                 val script = ready(calls, legacy)
-                assertTrue(script.parameters.all { it.label == it.name })
+                assertTrue(script.parameters.all { it.label.isEmpty() })
                 val plan = script.bind(script.parameters.associate { it.name to "replacement" })
                 val action = plan.steps.single { it.action is PlanAction.Tap }
                 assertEquals(target, (action.action as PlanAction.Tap).on)
@@ -273,7 +273,7 @@ class PhoneSkillUnicodeInputEchoTest {
         for ((value, echo) in cases) {
             val script = ready(listOf(typed(value, label = "Result $echo")), legacy = true)
             assertFalse(Json.write(script.toMap()).contains(echo))
-            assertTrue(script.parameters.single().label.startsWith("input_"))
+            assertTrue(script.parameters.single().label.isEmpty())
             assertEquals(PhoneSkillScriptCompiler.Result.Rejected(PhoneSkillScriptCompiler.Reason.PRIVATE_LITERAL),
                 compile(listOf(typed(value, expect = equals(input, echo))), legacy = true))
         }
