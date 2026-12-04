@@ -486,7 +486,7 @@ internal object PhoneSkillScriptCompiler {
     private fun receiptOnly(plan: PhonePlan, result: PhonePlanResult) = result.copy(
         candidates = emptyList(), screen = null, message = null,
         steps = immutable(result.steps.take(PhoneTaskTrace.MAX_STEPS).map { step -> step.copy(
-            action = step.action.takeIf { it in ACTIONS } ?: "unknown", resolved = null,
+            action = step.action.takeIf { it in ACTIONS } ?: "unknown", resolved = null, resolvedReadPackages = null,
             textParameter = if (plan.steps.getOrNull(step.step - 1)?.action is PlanAction.Type) "input_${step.step}" else null,
             output = null, packageAfter = PhoneTaskTrace.safePackage(step.packageAfter), satisfiedExpect = null, inputLabel = null,
             satisfiedUntil = null, localActions = emptyList(), observedPostconditions = emptyList(), postconditionClippedSources = emptyList(),
