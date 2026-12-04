@@ -174,6 +174,52 @@ void main() {
     expect(store.messages().single['extraction_state'], 'done');
   });
 
+  for (final (fact, detail, remainder) in [
+    ('ma', 'ma\u0301', null),
+    ('ma', 'ma\u0323\u0301', null),
+    ('ma', 'a\u0301ma', null),
+    ('ma', 'a\u0323\u0301ma', null),
+    ('ma\u0301', 'ma\u0301s', null),
+    ('ma\u0301', 'ma\u0301\u0323', null),
+    ('ma', 'má', null),
+    ('má', 'ma\u0301', null),
+    ('ma', '${'。' * 17}ma\u0301', null),
+    ('ma', 'MA', '读到\n。读完了。'),
+    ('ma', '\u0301ma', '读到 \u0301\n。读完了。'),
+    ('ma', 'a\u0301，ma', '读到 a\u0301，\n。读完了。'),
+    ('ma', 'ma\u0301，ma', '读到 ma\u0301，\n。读完了。'),
+    ('ma\u0301', 'ma\u0301', '读到\n。读完了。'),
+    ('ma', '山ma', '读到 山\n。读完了。'),
+    ('ma', '🏔️ma', '读到 🏔️\n。读完了。'),
+    ('1', '1.5', null),
+  ]) {
+    test('forgotten Latin words with combining marks after reopen: $fact in $detail', () {
+      final original = say('user:host:word', fact, role: 'user');
+      final turn = store.beginAgentTurn(
+        messageId: original['id']! as String, expectedSourceRev: 1, shownCardRevisions: const {},
+      );
+      final card = write(turn, 'save-word', 'remember', {'collection': 'our_story', 'text': fact});
+      expect(card.applied, isTrue);
+      store.closeAgentTurn(turn['id']! as String);
+      final spoken = '读到 $detail。读完了。';
+      final screen = store.submitMessage(
+        id: 'screen:host:word', sessionId: 'light:screen', role: 'assistant', text: spoken,
+        characterId: character, saidAtUtc: ++now, offsetMinutes: 0, screenSaw: detail, screenAppLabel: detail,
+      );
+      store.deleteCard(id: card.targetId!, expectedRowRev: 1);
+      store.close();
+      open();
+      final sources = (begin(claim(), role: character)['sources']! as List).cast<MemoryRow>();
+      final projected = sources.single;
+      expect(projected['id'], screen['id']);
+      expect(projected['text'], remainder ?? spoken);
+      for (final key in ['screen_saw', 'screen_app_label']) {
+        expect(projected[key], remainder == null ? detail : null);
+      }
+      expect(store.messages().singleWhere((row) => row['id'] == screen['id'])['text'], spoken);
+    });
+  }
+
   const timing = '这段用时1.5秒。';
   for (final (fact, detail, retained) in [
     ('I like tea.', '“I like tea!”', false),

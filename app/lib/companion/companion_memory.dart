@@ -17,6 +17,7 @@ import 'companion_host_tasks.dart';
 import 'companion_memory_embeddings.dart';
 import 'companion_memory_worker.dart';
 import 'companion_public_lookup.dart';
+import 'companion_state.dart' show companionScreenOriginsProvider;
 import 'companion_widget.dart';
 
 const _screenMemoryKey = 'companion_screen_memory';
@@ -53,12 +54,14 @@ final companionMemoryOwnerProvider = FutureProvider.family<CompanionMemoryOwner,
         : CompanionMemoryBudget.fromJson(jsonDecode(savedBudget) as Map<String, Object?>);
   });
   if (!ref.mounted) throw const DshClosedException('Memory owner closed');
+  final origins = ref.read(companionScreenOriginsProvider)..attach(preferences);
   final memory = CompanionMemoryOwner(
     CompanionMemoryStore(
       sqlite3.open('${root.path}/memory.sqlite'),
       nowMilliseconds: () => DateTime.now().millisecondsSinceEpoch,
       screenMemoryEnabled: preferences.getBool(_screenMemoryKey) ?? true,
       requestBudget: requestBudget,
+      legacyScreenHost: origins.recordedHost,
     ),
     CompanionLocal.at(root),
   );

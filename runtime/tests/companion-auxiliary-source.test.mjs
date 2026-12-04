@@ -18,7 +18,10 @@ sourceTest('locked runtime and actual adapter serialize exactly one text-only mo
   assert.deepEqual(f.events.map(e => e.type), ['dispatch', 'http', 'usage', 'stop', 'usage', 'complete']);
   assert.equal(f.events[0].boundary, 'fetch-invoked'); assert(Number.isSafeInteger(f.events[0].atMs));
   assert.equal(f.events.find(e => e.event === 'message_delta').raw.extra.original, true);
-  assert.equal(chunks.find(e => e.type === 'usage').usage.inputTokens, 11);
+  assert.deepEqual(f.events.filter(e => e.type === 'usage').map(e => [e.event, e.raw.input_tokens]),
+    [['message_start', 3], ['message_delta', 11]]);
+  const lastUsage = chunks.findLast(e => e.type === 'usage').usage;
+  assert.deepEqual([lastUsage.inputTokens, lastUsage.outputTokens, lastUsage.totalTokens], [11, 7, 31]);
   assert.equal(chunks.at(-1).reason.kind, 'stop');
   assert.throws(() => call.stream({ system: 'again', input: 'again' }), { code: 'INVALID_PREPARED_CALL' });
   const g = await sourceFixture(root, { image: true });
@@ -263,14 +266,21 @@ sourceTest('locked pi-ai prepareCall and streamWithSnapshot preserve the current
   assert.equal(pi.calls.length, 1); assert.equal(pi.calls[0].model.id, pi.model.id);
   assert.equal(pi.calls[0].options.maxRetries, 0); assert.equal(pi.calls[0].options.maxTokens, 111);
   assert.equal(pi.calls[0].options.sessionId, undefined); assert.equal(pi.calls[0].context.tools, undefined);
-  assert.deepEqual(pi.calls[0].context.messages, [{ role: 'user', content: 'PI_AI_ONLY_SOURCE', timestamp: 0 }]);
-  assert.equal(pi.calls[0].context.systemPrompt, 'Fixed extraction');
+  assert.equal(pi.requests.length, 1, 'ordinary Pi text also traverses the real upstream serializer and SDK');
+  assert.deepEqual(pi.requests[0].body.messages, [
+    { role: 'system', content: 'Fixed extraction' },
+    { role: 'user', content: 'PI_AI_ONLY_SOURCE' },
+  ]);
+  // The provider receives the transcript after Models normalizes the request-level prompt.
+  assert.deepEqual(pi.calls[0].context.messages, [
+    { role: 'system', content: 'Fixed extraction', timestamp: 0 },
+    { role: 'user', content: 'PI_AI_ONLY_SOURCE', timestamp: 0 },
+  ]);
+  assert.equal(pi.calls[0].context.systemPrompt, undefined);
   assert.deepEqual(chunks.find(c => c.type === 'usage').usage, { inputTokens: 4, outputTokens: 2, totalTokens: 6,
     reported: { inputTokens: 4, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } });
   assert.equal(chunks.at(-1).reason.kind, 'stop'); assert.deepEqual(pi.events.map(e => e.type), ['handoff']);
   assert.equal(call.capability.physicalDispatch, 'unknown'); assert.equal(call.capability.rawUsage, 'unavailable');
-  assert.equal(pi.requests.length, 1, 'ordinary Pi text also traverses the real upstream serializer and SDK');
-  assert.equal(pi.requests[0].body.messages.find(message => message.role === 'user').content, 'PI_AI_ONLY_SOURCE');
   assert.equal(pi.requests[0].body.tools, undefined);
   assert.equal(f.requests.length, 0, 'the direct default adapter is not called');
 
@@ -281,7 +291,11 @@ sourceTest('locked pi-ai prepareCall and streamWithSnapshot preserve the current
   assert.equal(responses.requests.length, 1);
   assert.equal(responses.requests[0].init.redirect, 'error');
   assert.equal(responses.requests[0].body.model, responses.config.model);
-  assert.deepEqual(responses.requests[0].body.input.find(message => message.role === 'user').content, [
+  const input = responses.requests[0].body.input;
+  assert.deepEqual(input.map(message => message.role), ['system', 'user']);
+  assert.equal(input[0].content, 'Fixed screen classification');
+  assert.equal(responses.requests[0].body.instructions, undefined);
+  assert.deepEqual(input[1].content, [
     { type: 'input_text', text: 'RESPONSES_SCREEN' },
     { type: 'input_image', detail: 'auto', image_url: `data:${image.mediaType};base64,${image.data}` },
   ]);
@@ -334,7 +348,10 @@ sourceTest('the supplied abort signal remains cancellable after the sealed auxil
   pi.abort.abort(); assert.equal(pi.abort.signal.aborted, true);
   assert.equal(pi.requests.length, 1); assert.equal(pi.requests[0].init.redirect, 'error');
   assert.equal(pi.requests[0].body.model, pi.config.model);
-  const content = pi.requests[0].body.messages.find(message => message.role === 'user').content;
+  const body = pi.requests[0].body;
+  assert.deepEqual(body.system.map(block => block.text), ['Fixed screen classification']);
+  assert.deepEqual(body.messages.map(message => message.role), ['user']);
+  const content = body.messages[0].content;
   assert.equal(content.length, 2);
   assert.deepEqual(content[0], { type: 'text', text: 'ANTHROPIC_SCREEN' });
   assert.equal(content[1].type, 'image');

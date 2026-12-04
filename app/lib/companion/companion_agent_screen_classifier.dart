@@ -298,9 +298,10 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     } on Object catch (error) {
       final reason = _screenFailureReason(error);
       if (modelAttempted && reason != null && live()) {
-        // A Host can finish an empty turn without returning a message. A missing
-        // response body shares its error code but has no provider stop receipt.
-        if (image == null && request.sent && hostTurnEnded && error is CompanionHostError &&
+        // The Host can prove a completed empty response even when its adapter
+        // cannot attest dispatch. Older Hosts may instead supply an observed turn end.
+        if (image == null && (request.emptyResponseCompleted || (request.sent && hostTurnEnded)) &&
+            error is CompanionHostError &&
             error.detail == 'EMPTY_RESPONSE') {
           onEmptyText?.call();
         }

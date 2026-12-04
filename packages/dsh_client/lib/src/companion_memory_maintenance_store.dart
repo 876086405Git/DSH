@@ -20,12 +20,21 @@ bool _sameScreenReplyContext(MemoryRow user, MemoryRow screen) {
 }
 
 extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
-  // Older installs have no physical host receipt. Keep their existing behavior,
-  // but do not join any two proven distinct hosts through an untagged source.
-  bool _screenSourcesShareHost(Iterable<String> ids) => _db.select('''
-    SELECT DISTINCT host_key FROM memory_message_hosts
-    WHERE message_id IN (SELECT value FROM json_each(?)) LIMIT 2
-  ''', [jsonEncode(ids.toList())]).length < 2;
+  bool _screenSourcesShareHost(MemoryRow screen, Iterable<String> ids) {
+    final id = screen['id'] as String;
+    final hosts = _db.select('''
+      SELECT host_key, MAX(message_id=?) AS has_screen FROM memory_message_hosts
+      WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY host_key LIMIT 2
+    ''', [id, jsonEncode(ids.toList())]);
+    if (hosts.length != 1) return hosts.isEmpty;
+    if (hosts.single['has_screen'] == 1) return true;
+    // v20 captured exact screen sources in phone preferences. Only this
+    // screen's own record can distinguish two hosts with the same room name.
+    final session = _screenSourceHost(id, 'screen:');
+    if (session == null || session.isEmpty) return true;
+    final old = _legacyScreenHost?.call(archive['id'] as String, screen['character_id'] as String?, session, id);
+    return old == null || old == hosts.single['host_key'];
+  }
 
   /// A recent adjacent user reply is an observable response signal, not a
   /// semantic claim that every older screen line was answered. Use the same
@@ -43,7 +52,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     ''', [row['session_id'], row['character_id'], row['first_seq']]);
     return next.isNotEmpty && next.single['role'] == 'user' &&
         _sameScreenReplyContext(Map<String, Object?>.from(next.single), Map<String, Object?>.from(row)) &&
-        _screenSourcesShareHost([id, next.single['id'] as String]);
+        _screenSourcesShareHost(row, [id, next.single['id'] as String]);
   }
 
   /// A parent is an actual queue/day opportunity, not a fabricated user row.
@@ -505,7 +514,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       sources.add(reply);
       cursor = reply;
     }
-    return _screenSourcesShareHost(sources.map((row) => row['id'] as String)) ? sources : const [];
+    return _screenSourcesShareHost(sources.first, sources.map((row) => row['id'] as String)) ? sources : const [];
   }
 
   int _agentContextTokens(

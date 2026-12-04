@@ -143,3 +143,90 @@ integration('full engine permits a selected pi-ai route and returns unknown phys
   assert.equal(finish.usage.start_usage, null); assert.equal(finish.usage.final_usage, null);
   assert.equal(finish.usage.runtime_normalized_usage[0].outputTokens, 2);
 });
+
+integration('full engine distinguishes a completed empty SIWC Agent response from an uncertain stream', async t => {
+  const prefix = process.env.DSH_TEST_PREFIX;
+  let registerSiwcProvider;
+  try {
+    process.env.DSH_TEST_PREFIX = process.env.DSH_PREFIX;
+    ({ registerSiwcProvider } = await import('../../app/assets/engine/auth/siwc/provider.mjs'));
+  } finally {
+    if (prefix === undefined) delete process.env.DSH_TEST_PREFIX;
+    else process.env.DSH_TEST_PREFIX = prefix;
+  }
+  const provider = 'openai-siwc', model = 'siwc-test';
+  const frame = (type, response) => `data: ${JSON.stringify({ type, response })}\n\n`;
+  const empty = frame('response.completed', { status: 'completed', output: [] });
+  const calls = [];
+  let reply;
+  const upstream = createServer(async (req, res) => {
+    if (req.url === '/v1/models') {
+      res.end(JSON.stringify({ models: [{ slug: model, visibility: 'list', input_modalities: ['text'] }] }));
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    calls.push(JSON.parse(Buffer.concat(chunks).toString()));
+    await reply(res);
+  });
+  upstream.listen(0, '127.0.0.1'); await once(upstream, 'listening');
+  t.after(async () => { upstream.closeAllConnections(); await new Promise(done => upstream.close(done)); });
+  const sendUpstream = globalThis.fetch;
+  const f = await fixture(t, { configureLlm({ ctx }) {
+    registerSiwcProvider({ llm: ctx.llm, oauth: { status: () => ({ signedIn: true }),
+      token: async () => 'test-token', replayScope: () => 'test-account' },
+      fetch: (url, init) => sendUpstream(`http://127.0.0.1:${upstream.address().port}${new URL(url).pathname}`, init) });
+  } });
+  f.agent.model.select({ provider, model });
+  const { input, ...base } = f.body;
+  const agent = { ...base, provider, model, kind: 'agent', messages: [{ role: 'user', content: input }], tools: [] };
+  const events = data => res => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(data); };
+  for (const [name, respond, code, terminal, proved] of [
+    ['empty', events(empty), 'EMPTY_RESPONSE', 'provider_error', true],
+    ['empty-output-no-status', events(frame('response.completed', { output: [] })), 'EMPTY_RESPONSE', 'provider_error', true],
+    ['missing-body', res => { res.writeHead(204); res.end(); }, 'MALFORMED_RESPONSE', 'provider_error', false],
+    ['early-eof', events(frame('response.created', { id: 'resp_1' })), 'STREAM_CLOSED', 'incomplete', false],
+    ['unknown-output', events(frame('response.completed', { status: 'completed' })), 'EMPTY_RESPONSE', 'provider_error', false],
+    ['unstreamed-output', events(frame('response.completed', { status: 'completed', output: [
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'terminal only' }] },
+    ] })), 'EMPTY_RESPONSE', 'provider_error', false],
+    ['upstream-error', events(frame('response.failed', { error: { code: 'EMPTY_RESPONSE' } })), 'EMPTY_RESPONSE', 'provider_error', false],
+  ]) {
+    await t.test(name, async () => {
+      reply = respond;
+      const before = calls.length;
+      const response = await f.http('POST', { ...agent, requestId: name });
+      const finish = response.body.at(-1);
+      assert.equal(calls.length, before + 1);
+      assert.equal(calls.at(-1).model, model);
+      assert.equal(finish.terminal, terminal);
+      assert.deepEqual(finish.error, { code });
+      assert.equal(finish.complete, false);
+      assert.equal(finish.dispatched, null);
+      assert.equal(finish.stopReason, null);
+      assert.equal(finish.usage.start_usage, null);
+      assert.equal(finish.usage.final_usage, null);
+      assert.deepEqual(finish.usage.runtime_normalized_usage, []);
+      assert.equal(Object.hasOwn(finish.usage, 'emptyResponseCompleted'), false);
+      assert.equal(finish.emptyResponseCompleted, proved ? true : undefined);
+    });
+  }
+  reply = events(empty);
+  const extraction = await f.http('POST', { ...f.body, provider, model, requestId: 'non-agent' });
+  assert.deepEqual(extraction.body.at(-1).error, { code: 'EMPTY_RESPONSE' });
+  assert.equal(extraction.body.at(-1).emptyResponseCompleted, undefined);
+  await f.send(f.agent, 'ordinary empty response');
+  const transcript = f.agent.session.snapshotEvents(f.engine.session.SessionLogOffset(0));
+  const error = { code: 'EMPTY_RESPONSE', message: 'OpenAI completed without any output.' };
+  assert.deepEqual(transcript.find(e => e.type === 'turn/end').data.reason, { kind: 'error', error });
+  assert.deepEqual(transcript.find(e => e.type === 'assistant/attempt').data.stream.map(e => e.chunk),
+    [{ type: 'finish', reason: { kind: 'error', failure: error } }]);
+  reply = res => { f.agent.model.select(f.route); events(empty)(res); };
+  const changed = await f.http('POST', { ...agent, requestId: 'cancelled-selection' });
+  assert.equal(changed.body.at(-1).terminal, 'cancelled');
+  assert.equal(changed.body.at(-1).emptyResponseCompleted, undefined);
+  f.agent.model.select({ provider, model });
+  reply = res => { f.agent.dshGoDeleting = true; events(empty)(res); };
+  const stale = await f.http('POST', { ...agent, requestId: 'owner-retired' });
+  assert.equal(stale.body.at(-1).emptyResponseCompleted, undefined);
+});

@@ -116,6 +116,13 @@ class CompanionScreenOrigins {
     _save(room, data);
   }
 
+  /// A single original row can have evidence even in a room shared by several hosts.
+  /// A room binding by itself does not identify the host of a reply.
+  String? recordedHost(String archive, String? role, String session, String source) {
+    final host = _read((archive: archive, role: role, session: session)).sources[source];
+    return host == null || host.isEmpty ? null : host;
+  }
+
   bool _unbound(String id) => id.startsWith('screen::') && id.length > 8 && id.lastIndexOf(':') == 7;
 
   List<MemoryRow> select({required String archive, required String? role, required String session,

@@ -30,7 +30,9 @@ sourceTest('ordinary marked request uses actual AsyncLocal ownership, preserves 
   assert.equal(f.requests[0].body.extension_synthetic, 123);
   assert.deepEqual(f.requests[0].body.tools, [{ name: tools[0].name, description: tools[0].description, input_schema: tools[0].parameters }]);
   assert.equal(f.requests[0].init.headers['x-deepseek-harness-session-id'], 'chat-session');
-  assert.equal(chunks.at(-1).reason.kind, 'stop'); assert.equal(chunks.find(c => c.type === 'usage').usage.inputTokens, 11);
+  assert.equal(receipt.usage.start_usage.input_tokens, 3);
+  assert.equal(chunks.at(-1).reason.kind, 'stop');
+  assert.equal(chunks.findLast(c => c.type === 'usage').usage.inputTokens, 11);
   assert.equal(result.state, 'settled'); assert.equal(result.complete, true);
   assert.equal(result.physicalRequests, 1); assert.equal(result.observedAdapterCalls, 1); assert.equal(result.activeCalls, 0);
   assert.deepEqual(receipt.requestIds, ['phone-request']); assert.equal(receipt.observation, 'fetch-invoked');
@@ -48,7 +50,8 @@ sourceTest('actual translator final-only output stays missing input even when no
   const f = await fixture(t, { response: { startUsage: { input_tokens: 90, cache_read_input_tokens: 3 }, finalUsage: { output_tokens: 5 } } });
   f.prepare(); f.claim(); const chunks = await f.run();
   const receipt = finish(f).receipts[0];
-  assert.equal(chunks.find(c => c.type === 'usage').usage.inputTokens, 90);
+  const lastUsage = chunks.findLast(c => c.type === 'usage').usage;
+  assert.deepEqual([lastUsage.inputTokens, lastUsage.outputTokens], [90, 5]);
   assert.equal(receipt.usage.start_usage.input_tokens, 90);
   assert.deepEqual(receipt.usage.final_usage, { output_tokens: 5 });
   assert.equal(receipt.usage.input_uncached, null); assert.equal(receipt.usage.input_cache_read, null);
@@ -60,7 +63,9 @@ sourceTest('final usage followed by EOF remains known while the response is inco
   f.prepare(); f.claim(); const chunks = await f.run();
   const result = finish(f), receipt = result.receipts[0];
   assert.equal(chunks.at(-1).reason.failure.code, 'STREAM_CLOSED');
-  assert.equal(chunks.some(c => c.type === 'usage'), false);
+  const updates = chunks.filter(c => c.type === 'usage');
+  assert.equal(updates.at(-1).usage.outputTokens, 7);
+  assert.equal(updates.some(c => c.usage.totalTokens != null), false);
   assert.equal(result.complete, true, 'physical coverage can be closed while the provider response is incomplete');
   assert.equal(receipt.complete, false); assert.equal(receipt.terminal, 'incomplete');
   assert.equal(receipt.usage.final_usage.original, 'final'); assert.equal(receipt.usage.output_tokens, 7);
@@ -136,12 +141,14 @@ sourceTest('the selected real PiAiAdapter retains normalized data separately and
   assert.equal(chunks.at(-1).reason.kind, 'stop'); assert.equal(f.requests.length, 0);
   assert.equal(pi.calls.length, 1); assert.equal(pi.calls[0].options.maxRetries, 0);
   assert.equal(pi.calls[0].options.sessionId, 'chat-session');
+  assert.equal(pi.requests.length, 1, 'the real provider sends this ordinary chat once');
   const result = finish(f), receipt = result.receipts[0];
   assert.equal(result.state, 'settled'); assert.equal(result.complete, false); assert.equal(result.physicalRequests, null);
   assert.deepEqual(result.gaps, ['physical-count-unknown']); assert.equal(receipt.dispatched, null);
   assert.equal(receipt.observation, 'adapter-invoked'); assert.equal(receipt.usage.final_usage, null);
   assert.equal(receipt.usage.input_uncached, null); assert.equal(receipt.usage.output_tokens, null);
-  assert.deepEqual(receipt.usage.runtime_normalized_usage, [{ inputTokens: 4, outputTokens: 2, totalTokens: 6 }]);
+  assert.deepEqual(receipt.usage.runtime_normalized_usage, [{ inputTokens: 4, outputTokens: 2, totalTokens: 6,
+    reported: { inputTokens: 4, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } }]);
   assert.equal(receipt.usage.runtime_normalized_usage_semantics, 'runtime-normalized-events');
 });
 

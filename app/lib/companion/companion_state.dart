@@ -95,8 +95,10 @@ String _bindingKey(HostRef host, String? sourceKey) =>
         ? _hostKey(host)
         : '${_characterPrefix(host)}${jsonEncode(sourceKey)}';
 
+final companionScreenOriginsProvider = Provider((ref) => CompanionScreenOrigins());
+
 class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
-  final screenOrigins = CompanionScreenOrigins();
+  late final screenOrigins = ref.read(companionScreenOriginsProvider);
   Future<void>? _loaded;
 
   // The bundled role uses a plain Host key. Other roles have a quoted Host

@@ -121,11 +121,13 @@ class CompanionMemoryStore {
   CompanionMemoryStore(Database database, {
     required int Function() nowMilliseconds,
     String Function()? createId,
+    String? Function(String archive, String? character, String session, String id)? legacyScreenHost,
     bool screenMemoryEnabled = true,
     CompanionMemoryBudget requestBudget = const CompanionMemoryBudget(),
   })
     : _db = database,
       _now = nowMilliseconds,
+      _legacyScreenHost = legacyScreenHost,
       _screenMemoryEnabled = screenMemoryEnabled,
       _createId = createId ?? uuidV4 {
     try {
@@ -448,6 +450,7 @@ class CompanionMemoryStore {
   }
 
   final Database _db;
+  final String? Function(String archive, String? character, String session, String id)? _legacyScreenHost;
   final int Function() _now;
   final String Function() _createId;
   bool _screenMemoryEnabled;
@@ -1917,12 +1920,26 @@ class CompanionMemoryStore {
         as String,
   ) as List).cast<MemoryRow>();
 
+  // A combining mark belongs to the Latin letter before it. A run attached
+  // to punctuation, or an isolated mark before a new word, is still a boundary.
+  static final _insideMarkedLatinWord = RegExp(
+    r'(?<=\p{Script=Latin}\p{M}*)(?=\p{M})|(?<=\p{Script=Latin}\p{M}+)(?=\p{Script=Latin})',
+    unicode: true,
+  );
+
   // Exclusions need original offsets, including overlapping literals. Raw chat
   // deletion and card dependencies keep their narrower _containsCardText rule.
   Iterable<({int start, int end})> _excludedFactSpans(String text, String fact) sync* {
     final word = normalizeMemoryText(fact);
     final folded = text.replaceAllMapped(RegExp(r'[A-Z]'), (match) => match.group(0)!.toLowerCase());
-    if (_anchorWord(word)) yield* _literalFactSpans(folded, word, 0, folded.length);
+    if (_anchorWord(word)) {
+      for (final span in _literalFactSpans(folded, word, 0, folded.length)) {
+        if (_insideMarkedLatinWord.matchAsPrefix(folded, span.start) == null &&
+            _insideMarkedLatinWord.matchAsPrefix(folded, span.end) == null) {
+          yield span;
+        }
+      }
+    }
 
     final body = normalizeMemoryText(word.replaceFirst(RegExp(r'[。.!！?？]+$'), ''));
     if (body == word || body.isEmpty || RegExp(r'[。;；]|\.(?!\d)').hasMatch(body)) return;

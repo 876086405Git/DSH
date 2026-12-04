@@ -244,8 +244,15 @@ async function* decodeResponse(response, request, model) {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   }
-  let failure
-  const decoded = processResponsesStream(responsesEvents(response, request.signal), output, events, model)
+  let failure, emptyResponseCompleted = false
+  const decoded = processResponsesStream(responsesEvents(response, request.signal), output, events, model, {
+    onProviderStreamEvent(event) {
+      if (event.type === 'response.completed') {
+        // A terminal frame may list output items that the stream decoder never saw.
+        emptyResponseCompleted = Array.isArray(event.response.output) && event.response.output.length === 0
+      }
+    },
+  })
     .catch((error) => { failure = error })
     .finally(() => events.end(output))
   const tools = []
@@ -277,7 +284,11 @@ async function* decodeResponse(response, request, model) {
   await decoded
   request.signal.throwIfAborted()
   if (failure) throw failure
-  if (!output.content.length) throw new LlmError('OpenAI completed without any output.', EMPTY_RESPONSE_CODE)
+  if (!output.content.length) {
+    const error = new LlmError('OpenAI completed without any output.', EMPTY_RESPONSE_CODE)
+    if (emptyResponseCompleted) error[Symbol.for('dsh-go.emptyResponseCompleted')] = true
+    throw error
+  }
   // An item-level done event is not enough to dispatch a local tool.
   for (const tool of tools) {
     request.signal.throwIfAborted()

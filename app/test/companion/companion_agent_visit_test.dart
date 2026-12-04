@@ -2774,39 +2774,52 @@ void main() {
     });
   }
 
-  for (final code in ['completed empty', 'no response body', 'interrupted stream']) {
-    test('a Full-mode screen classification uses the Host outcome before pacing ($code)', () async {
+  for (final (openAi, code) in [
+    for (final openAi in [false, true])
+      for (final code in ['completed empty', 'no response body', 'interrupted stream']) (openAi, code),
+  ]) {
+    test('a Full-mode screen classification uses the Host outcome before pacing (${openAi ? 'OpenAI ' : ''}$code)', () async {
       final peer = await NotesPeer.open();
       addTearDown(peer.close);
       final texts = <String>[];
+      final provider = openAi ? 'openai-siwc' : HostModelRoute.provider;
+      final model = openAi ? 'siwc-test' : companionLightModel;
       peer.respond = (request, body) async {
         if (request.uri.path != hostAgentPath || request.uri.queryParameters['kind'] == 'screen') {
           await NotesPeer.json(request, {}, status: 404);
           return;
         }
         if (request.method == 'GET') {
-          await NotesPeer.json(request, peer.hostModel.capability);
+          await NotesPeer.json(request, {
+            ...peer.hostModel.capability, 'provider': provider, 'model': model,
+            if (openAi) 'capability': {'physicalDispatch': 'unknown', 'rawUsage': 'unavailable',
+              'maxPhysicalRequests': null, 'noTools': true},
+          });
           return;
         }
         final id = body!['requestId'];
         texts.add(jsonEncode(body['messages']));
         final noBody = code == 'no response body';
         final terminal = code == 'interrupted stream' ? 'incomplete' : 'provider_error';
+        final raw = !openAi && !noBody;
+        final status = openAi ? null : noBody ? 204 : 200;
         final usage = {
-          'provider': HostModelRoute.provider, 'model': companionLightModel,
-          'start_usage': noBody ? null : {'input_tokens': 7}, 'final_usage': noBody ? null : {'input_tokens': 7, 'output_tokens': 5},
-          'start_event': noBody ? null : 'message_start', 'final_event': noBody ? null : 'message_delta',
-          'usage_semantics': noBody ? 'unknown' : 'cumulative', 'input_uncached': noBody ? null : 7,
-          'input_cache_read': null, 'input_cache_write': null, 'output_tokens': noBody ? null : 5,
-          'stop_reason': noBody ? null : 'end_turn', 'terminal': terminal, 'complete': false, 'http_status': noBody ? 204 : 200,
+          'provider': provider, 'model': model,
+          'start_usage': raw ? {'input_tokens': 7} : null, 'final_usage': raw ? {'input_tokens': 7, 'output_tokens': 5} : null,
+          'start_event': raw ? 'message_start' : null, 'final_event': raw ? 'message_delta' : null,
+          'usage_semantics': raw ? 'cumulative' : 'unknown', 'input_uncached': raw ? 7 : null,
+          'input_cache_read': null, 'input_cache_write': null, 'output_tokens': raw ? 5 : null,
+          'stop_reason': raw ? 'end_turn' : null, 'terminal': terminal, 'complete': false, 'http_status': status,
+          if (openAi) ...{'runtime_normalized_usage': [], 'runtime_normalized_usage_semantics': 'runtime-normalized-events',
+            'host_adapter_handoff_at_ms': _now, 'runtime_finish_kind': null},
         };
         final frames = [
-          {'type': 'accepted', 'instanceId': HostModelRoute.instanceId, 'provider': HostModelRoute.provider,
-            'model': companionLightModel},
-          {'type': 'dispatch', 'atMs': _now, 'boundary': 'fetch-invoked'},
-          {'type': 'finish', 'dispatched': true, 'dispatchAtMs': _now, 'terminal': terminal,
-            'complete': false, 'stopReason': usage['stop_reason'], 'httpStatus': noBody ? 204 : 200,
-            'usage': usage, 'error': {'code': code == 'interrupted stream' ? 'STREAM_CLOSED' : 'EMPTY_RESPONSE'}},
+          {'type': 'accepted', 'instanceId': HostModelRoute.instanceId, 'provider': provider, 'model': model},
+          if (!openAi) {'type': 'dispatch', 'atMs': _now, 'boundary': 'fetch-invoked'},
+          {'type': 'finish', 'dispatched': openAi ? null : true, 'dispatchAtMs': openAi ? null : _now, 'terminal': terminal,
+            'complete': false, 'stopReason': usage['stop_reason'], 'httpStatus': status,
+            if (openAi && code == 'completed empty') 'emptyResponseCompleted': true,
+            'usage': usage, 'error': {'code': code == 'interrupted stream' ? 'STREAM_CLOSED' : openAi && noBody ? 'MALFORMED_RESPONSE' : 'EMPTY_RESPONSE'}},
         ];
         request.response.headers.contentType = ContentType.parse('application/x-ndjson');
         for (final frame in frames) {
@@ -2846,9 +2859,20 @@ void main() {
         }
         final rows = visit.memory.store.requests();
         expect(rows, hasLength(texts.length));
-        expect(rows.every((row) => row['sent_at_ms'] != null &&
-            row['terminal'] == (code == 'interrupted stream' ? 'incomplete' : 'provider_error')), isTrue);
+        for (final row in rows) {
+          final terminal = code == 'interrupted stream' ? 'incomplete' : 'provider_error';
+          expect((row['raw_usage'] as Map)['terminal'], terminal);
+          if (openAi) {
+            expect(row['sent_at_ms'], isNull);
+            expect(row['uncertain_at_ms'], isNotNull);
+            expect(row['terminal'], 'dispatch_unknown');
+          } else {
+            expect(row['sent_at_ms'], isNotNull);
+            expect(row['terminal'], terminal);
+          }
+        }
         expect(ambient.presented, isEmpty);
+        expect(native.finishCalls, 0);
       } finally {
         observer.dispose();
         await pumpEventQueue();
