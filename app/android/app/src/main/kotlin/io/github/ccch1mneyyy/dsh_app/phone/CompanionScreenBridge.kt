@@ -86,7 +86,17 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
                     (tier == "cheap" || tier == "serious") && shared.reserve(tier!!)
                 return snapshot() + mapOf("allowed" to allowed)
             }
-            "note" -> (args?.get("scene") as? String)?.let(shared::note)
+            "note" -> {
+                (args?.get("scene") as? String)?.let(shared::note)
+                if (args?.containsKey("reason") == true) {
+                    val epoch = args["generation"]
+                    val reason = args["reason"]
+                    if ((epoch is Int || epoch is Long) &&
+                        (reason == null || reason is String && reason in ScreenSettings.SILENT_REASONS)) {
+                        shared.silence(reason as String?, (epoch as Number).toLong())
+                    }
+                }
+            }
             "cost" -> {
                 val id = args?.get("request_id") as? String
                 val at = (args?.get("at_ms") as? Number)?.toLong()
@@ -128,10 +138,17 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
         val result = if (service != null) service.companionScreenSample(control, shared.excluded, ::live, image)
             else CompanionScreenProjectionService.sample(app, control, shared.excluded, ::live)
         if (!live()) return status("inactive")
-        if (result["status"] != "observed") return result
+        if (result["status"] != "observed") {
+            if (result["status"] in setOf("projection_required", "usage_access_required")) {
+                main.post { if (!closed) shared.silence("permission_required", generation) }
+            }
+            return result
+        }
         val pkg = result["package_name"] as? String ?: return status("unknown_application")
         val lease = Lease(UUID.randomUUID().toString(), generation, System.currentTimeMillis(), pkg, service)
         latest = lease
+        val observedAt = (result["observed_at_ms"] as Number).toLong()
+        main.post { if (!closed) shared.observed(observedAt, generation) }
         // UsageEvents/OCR do not establish all pixel sources without a11y.
         // Projection keeps its original text-only capability after opt-in.
         return result + mapOf("sample_id" to lease.id) + if (image && service == null)
@@ -238,6 +255,8 @@ private class ScreenSettings(private val app: Context) {
     private var serious = readTimes("serious")
     private var costDay = prefs.getString("cost_day", "")!!
     private var costs = runCatching { JSONObject(prefs.getString("costs", "{}")!!) }.getOrElse { JSONObject() }
+    private var lastObservedAt: Long? = null
+    private var lastSilentReason: String? = null
 
     private fun readTimes(key: String): MutableList<Long> = prefs.getString(key, "")!!.split(',')
         .mapNotNull { it.toLongOrNull() }.toMutableList()
@@ -360,15 +379,38 @@ private class ScreenSettings(private val app: Context) {
 
     /** Glances are never limited. A line ("serious") takes a persisted slot only
      * under an hourly limit the person chose. */
-    fun reserve(tier: String): Boolean = synchronized(lock) {
-        if (tier == "cheap" || seriousPerHour == 0) return true
-        val now = System.currentTimeMillis()
-        val entries = serious.filter { it > now - 3600000 }.toMutableList()
-        if (entries.size >= seriousPerHour) return false
-        entries.add(now)
-        if (!prefs.edit().putString("serious", entries.joinToString(",")).commit()) return false
-        serious = entries
-        true
+    fun reserve(tier: String): Boolean {
+        val allowed = synchronized(lock) {
+            if (tier == "cheap" || seriousPerHour == 0) return@synchronized true
+            val now = System.currentTimeMillis()
+            val entries = serious.filter { it > now - 3600000 }.toMutableList()
+            if (entries.size >= seriousPerHour) {
+                lastSilentReason = "quota"
+                return@synchronized false
+            }
+            entries.add(now)
+            if (!prefs.edit().putString("serious", entries.joinToString(",")).commit()) return@synchronized false
+            serious = entries
+            true
+        }
+        if (!allowed) signal()
+        return allowed
+    }
+
+    fun observed(at: Long, epoch: Long) {
+        synchronized(lock) {
+            if (generation != epoch) return
+            lastObservedAt = at
+        }
+        signal()
+    }
+
+    fun silence(reason: String?, epoch: Long) {
+        synchronized(lock) {
+            if (generation != epoch || lastSilentReason == reason) return
+            lastSilentReason = reason
+        }
+        signal()
     }
 
     fun note(scene: String) {
@@ -390,6 +432,8 @@ private class ScreenSettings(private val app: Context) {
             "vision_enabled" to visionEnabled, "vision_selection" to visionSelection, "vision_host" to visionHost,
             "frequency" to frequency, "excluded_packages" to excluded.sorted(), "serious_per_hour" to seriousPerHour,
             "muted_until_ms" to mutedUntil,
+            "last_observed_at_ms" to lastObservedAt,
+            "last_silent_reason" to lastSilentReason,
             "today_activities" to activities.sorted(),
             "today_estimated_cny" to estimated,
             "today_cost_partial" to values.any { it !is Number })
@@ -439,5 +483,6 @@ private class ScreenSettings(private val app: Context) {
         private val OLD_DEFAULT_EXCLUDED = setOf("com.tencent.mm", "com.tencent.mobileqq", "com.whatsapp",
             "org.telegram.messenger", "org.thoughtcrime.securesms")
         val SCENES = setOf("gaming", "coding", "video", "reading", "chatting", "idle", "other")
+        val SILENT_REASONS = setOf("no_model", "quota", "request_failed", "permission_required")
     }
 }

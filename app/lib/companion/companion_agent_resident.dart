@@ -3,17 +3,6 @@ part of 'companion_agent.dart';
 /// The id prefix of her screen lines, shared by the phone and host copies.
 const companionScreenLinePrefix = 'screen:';
 
-// Repeat checks, presentation, storage and her history use the same screen
-// line: marks and NUL go, again until nothing changes, so a mark that only
-// forms once an inner one is gone goes too, and a second pass changes nothing.
-String _screenLineWords(String text) {
-  for (var words = text;;) {
-    final next = companionWithoutMarks(words).replaceAll('\u0000', '');
-    if (next == words) return next;
-    words = next;
-  }
-}
-
 /// The conversations a screen line of hers belongs to (see `screenLinePlace`).
 typedef CompanionScreenLinePlace = ({String? phone, String? host});
 
@@ -26,17 +15,24 @@ String companionScreenLineId(String? hostSession) =>
 /// What she said about the screen lately, oldest first: her lines kept in the
 /// conversation on this phone, quips and asides alike, so neither a restart,
 /// nor the other kind of line, nor a long chat since makes one new again.
-List<CompanionScreenLine> companionScreenLinesLately(CompanionMemoryOwner owner, String? role, {int limit = 8}) {
+List<CompanionScreenLine> companionScreenLinesLately(
+  CompanionMemoryOwner owner,
+  String? role, {
+  required int now,
+  int? limit = 8,
+}) {
   if (role == null) return const [];
-  return [
+  final lines = [
     for (final row in owner.store.modelMessages(
       sessionId: owner.store.lightSessionId,
       characterId: role,
-      limit: limit,
       idPrefix: companionScreenLinePrefix,
+      sinceUtcMs: now - companionScreenRepeatWindow,
     ))
-      (text: _screenLineWords(row['text']! as String), at: row['said_at_utc']! as int),
+      if (row['role'] == 'assistant')
+        (text: companionScreenLineWords(row['text']! as String), at: row['said_at_utc']! as int),
   ];
+  return limit != null && lines.length > limit ? lines.sublist(lines.length - limit) : lines;
 }
 
 /// Told to her with what she said lately, in both of her screen requests.
@@ -59,12 +55,29 @@ abstract interface class CompanionAgentNotificationUi {
 }
 
 extension CompanionAgentAmbient on CompanionAgent {
+  /// The phone history that a local screen repeat belongs to.
+  ({CompanionMemoryOwner owner, String? characterId, String sessionId, int controlRevision})? get screenHistoryScope {
+    final visit = _visit;
+    final owner = visit?.memory;
+    if (visit == null || !visit.active || owner == null) return null;
+    final archive = owner.store.archive;
+    return (
+      owner: owner,
+      characterId: visit.characterId,
+      sessionId: archive['light_session_id']! as String,
+      controlRevision: archive['control_revision']! as int,
+    );
+  }
+
   /// Whether [text] says again what she said about the screen lately.
   bool screenLineRepeats(String text) {
     final visit = _visit;
     final owner = visit?.memory;
     if (visit == null || owner == null) return false;
-    return companionScreenLineRepeats(_screenLineWords(text), companionScreenLinesLately(owner, visit.characterId));
+    return companionScreenLineRepeats(
+      companionScreenLineWords(text),
+      companionScreenLinesLately(owner, visit.characterId, now: visit.clock().wallMs, limit: null),
+    );
   }
 
   /// Said aloud when her voice is on, then kept in her conversation.
@@ -75,8 +88,9 @@ extension CompanionAgentAmbient on CompanionAgent {
     required ModelSelection source,
     String? app,
     String? scene,
+    void Function(String)? onShown,
   }) async {
-    text = _screenLineWords(text);
+    text = companionScreenLineWords(text);
     final visit = _visit;
     final ui = switch (visit?.residentUi) {
       final CompanionAgentAmbientUi ambient => ambient,
@@ -89,6 +103,7 @@ extension CompanionAgentAmbient on CompanionAgent {
     final role = visit.characterId;
     final place = visit.screenLinePlace;
     final shown = await ui.presentLine(id: 'screen-quip:$observedAtMs', text: text, emotion: emotion, speak: true);
+    if (shown) onShown?.call(text);
     // Her voice may have taken a while: a line said as one character is never kept as another's.
     if (shown && visitCurrent() && visit.characterId == role) {
       visit.rememberScreenLine(text, place: place, source: source, app: app, scene: scene);
@@ -102,6 +117,9 @@ extension CompanionAgentAmbient on CompanionAgent {
   Future<bool> observeScreen({
     required Map<String, Object?> context,
     required Future<bool> Function() isCurrentObservation,
+    bool Function(String)? lineRepeats,
+    void Function(String)? onShown,
+    void Function(String reason)? onFailure,
   }) async {
     final visit = _visit;
     final ui = switch (visit?.residentUi) {
@@ -147,8 +165,9 @@ extension CompanionAgentAmbient on CompanionAgent {
     await visit.ref.read(companionPersonaProvider.notifier).ready;
     if (!baseCurrent()) return false;
     final persona = visit.ref.read(companionPersonaProvider);
-    final lately = companionScreenLinesLately(owner, role);
-    final saidLately = companionScreenLinesSaid(lately, now: visit.clock().wallMs);
+    final now = visit.clock().wallMs;
+    final lately = companionScreenLinesLately(owner, role, now: now);
+    final saidLately = companionScreenLinesSaid(lately, now: now);
     final system =
         '${companionPersonaPart(custom: persona.custom, name: visit.ref.read(companionNameProvider) ?? visit.character.name, callMe: persona.callMe, whale: companionIsWhale(visit.characterSourceKey, visit.character.name))}\n\n'
         '$companionPersonaRules\n${visit.moves.rules() ?? ''}\n\n'
@@ -196,14 +215,23 @@ extension CompanionAgentAmbient on CompanionAgent {
     final CompanionMemoryTransport? route;
     try {
       route = await _modelTransport(isCurrent: baseCurrent);
-    } on Object {
+    } on Object catch (error) {
+      final reason = _screenFailureReason(error);
+      if (baseCurrent() && reason != null) onFailure?.call(reason);
       return false;
     }
-    if (route is! CompanionAgentModelTransport || !route.agentConfigured) return false;
+    if (route is! CompanionAgentModelTransport) {
+      if (baseCurrent()) onFailure?.call('no_model');
+      return false;
+    }
     // Closures below keep this promoted type; the try-assigned local does not.
     final agentRoute = route;
     bool current() => baseCurrent() && agentRoute.current;
     if (!current()) return false;
+    if (!agentRoute.agentConfigured) {
+      onFailure?.call('no_model');
+      return false;
+    }
     final id = owner.store.reserveRequest(
       category: 'chat',
       provider: route.provider,
@@ -227,52 +255,64 @@ extension CompanionAgentAmbient on CompanionAgent {
           if (requested || !current()) return null;
           requested = true;
           if (!await isCurrentObservation() || !current()) return null;
-          final message = await agentRoute.readAgent(
-            request: request,
-            system: system,
-            messages: messages,
-            tools: const [],
-            isCurrent: current,
-            onText: (text) => request.text += text,
-            onDispatchUncertain: () {
-              owner.store.markRequestUncertain(id);
-              request.uncertain = true;
-              recordScreenObservationCost(owner.store, id);
-            },
-            onSent: () {
-              // Keep a late Host dispatch on its original physical receipt.
-              owner.store.markRequestSent(id);
-              request.sent = true;
-              recordScreenObservationCost(owner.store, id);
-            },
-            onUsage: (usage) {
-              owner.store.recordUsage(id, usage);
-              owner.store.finishRequest(id, terminal: usage['terminal']! as String);
-              request.finalized = true;
-              owner.changed();
-              if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
-            },
-            onUsageSettled: (usage, {required partial}) {
-              if (!_disposed) _onUsageSettled?.call(usage, partial: partial);
-            },
-          );
+          final CompanionAgentMessage? message;
+          try {
+            message = await agentRoute.readAgent(
+              request: request,
+              system: system,
+              messages: messages,
+              tools: const [],
+              isCurrent: current,
+              onText: (text) => request.text += text,
+              onDispatchUncertain: () {
+                owner.store.markRequestUncertain(id);
+                request.uncertain = true;
+                recordScreenObservationCost(owner.store, id);
+              },
+              onSent: () {
+                // Keep a late Host dispatch on its original physical receipt.
+                owner.store.markRequestSent(id);
+                request.sent = true;
+                recordScreenObservationCost(owner.store, id);
+              },
+              onUsage: (usage) {
+                owner.store.recordUsage(id, usage);
+                owner.store.finishRequest(id, terminal: usage['terminal']! as String);
+                request.finalized = true;
+                owner.changed();
+                if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
+              },
+              onUsageSettled: (usage, {required partial}) {
+                if (!_disposed) _onUsageSettled?.call(usage, partial: partial);
+              },
+            );
+          } on Object catch (error) {
+            final reason = _screenFailureReason(error);
+            if (current() && reason != null) onFailure?.call(reason);
+            rethrow;
+          }
+          if (current() && (message == null || message.calls.isNotEmpty || companionScreenLineWords(message.text).isEmpty)) {
+            onFailure?.call('request_failed');
+          }
           if (message != null && route is CompanionHostMemoryTransport && current()) {
             request.text = message.text;
           }
           return message == null ? null : (message: message, requestId: id);
         },
       );
-      final said = _screenLineWords(request.text);
+      final said = companionScreenLineWords(request.text);
       if (!current() || message == null || message.calls.isNotEmpty || said.isEmpty) return false;
-      if (companionScreenLineRepeats(said, lately)) return false;
+      if (lineRepeats?.call(said) ?? screenLineRepeats(said)) return false;
       if (!await isCurrentObservation() || !current()) return false;
       final place = visit.screenLinePlace;
+      final reply = parseCompanionReply(request.text, emotions: visit.moves.emotionLabels);
       final shown = await ui.presentLine(
         id: 'screen-aside:$id',
         text: said,
-        emotion: context['emotion'] as String? ?? 'neutral',
+        emotion: reply.marks.where((mark) => mark.kind == CompanionMarkKind.emotion).lastOrNull?.name ?? 'calm',
         speak: true,
       );
+      if (shown) onShown?.call(said);
       if (shown && visitCurrent() && visit.characterId == role) {
         visit.rememberScreenLine(
           said,

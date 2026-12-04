@@ -20,7 +20,7 @@
     },
     {
       "path": "app/test/companion/companion_invite_test.dart",
-      "sha256": "3ac107e3ce7ba1afbca535be7f24adf6ed5a72ae9f493d96b7c7d2f69f220579"
+      "sha256": "687eede93eb7d3b3ca10c28b128b324cc97fada111ed0e8b511156f8ec5a2b97"
     },
     {
       "path": "app/test/companion/companion_light_test.dart",

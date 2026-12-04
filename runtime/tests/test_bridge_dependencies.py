@@ -7,7 +7,7 @@ the runtime job, which prepares the real bridge dependency before running it.
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import subprocess
 import sys
@@ -27,6 +27,18 @@ def load(name, path):
 
 dependencies = load('bridge_dependencies', ROOT / 'runtime/lib/bridge_dependencies.py')
 composition = load('bridge_ohos_composition', ROOT / 'runtime/ohos/package/compose-runtime.py')
+companion_source = load('companion_task_source', ROOT / 'runtime/tests/fixtures/prepare-companion-task-source.py')
+
+
+# Real filesystem operations; only comparison uses the other platform's Path rules.
+class _PosixOrderedPath(type(Path())):
+    def __lt__(self, other):
+        return PurePosixPath(self.as_posix()) < PurePosixPath(other.as_posix())
+
+
+class _WindowsOrderedPath(type(Path())):
+    def __lt__(self, other):
+        return PureWindowsPath(self.as_posix()) < PureWindowsPath(other.as_posix())
 
 
 class BridgeDependencyTests(unittest.TestCase):
@@ -116,6 +128,48 @@ class BridgeDependencyTests(unittest.TestCase):
         (prefix / 'node_modules/pdfjs-dist/cmaps/78-EUC-H.bcmap').unlink()
         with self.assertRaisesRegex(ValueError, 'incomplete'):
             dependencies.pdf_files(prefix)
+
+
+class CompanionSourceDependencyPins(unittest.TestCase):
+    # Linux's existing pin order is Z.js, a/child.js, a.js, package.json.
+    # Sorting whole path strings would put a.js before a/child.js instead.
+    PIN = '7d92a82dae1cf1e0e6d5e4af7835e8e6bbc78e5029d7cff62fa4054a94fd37be'
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='companion-source-pin-test-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        for name, data in {
+            'Z.js': b'upper\n',
+            'a/child.js': b'nested\n',
+            'a.js': b'sibling\n',
+            'package.json': b'{"name":"fixture","version":"1.0.0"}\n',
+            'node_modules/ignored.js': b'ignored\n',
+            'a/node_modules/ignored.js': b'also ignored\n',
+        }.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+
+    def test_dependency_pin_is_the_same_under_windows_and_posix_path_order(self):
+        for path_type in (Path, _PosixOrderedPath, _WindowsOrderedPath):
+            with self.subTest(order=path_type.__name__):
+                self.assertEqual(companion_source.tree_sha(path_type(self.root)), self.PIN)
+
+    def test_dependency_pin_tracks_names_and_bytes_but_excludes_nested_modules(self):
+        self.assertEqual(companion_source.tree_sha(self.root), self.PIN)
+        for name in ('node_modules/ignored.js', 'a/node_modules/ignored.js'):
+            (self.root / name).write_bytes(b'changed ignored bytes\n')
+        self.assertEqual(companion_source.tree_sha(self.root), self.PIN)
+        included = self.root / 'Z.js'
+        included.write_bytes(b'changed included bytes\n')
+        self.assertNotEqual(companion_source.tree_sha(self.root), self.PIN)
+        included.write_bytes(b'upper\n')
+        renamed = self.root / 'renamed.js'
+        included.rename(renamed)
+        self.assertNotEqual(companion_source.tree_sha(self.root), self.PIN)
+        renamed.rename(included)
+        self.assertEqual(companion_source.tree_sha(self.root), self.PIN)
 
 
 if __name__ == '__main__':

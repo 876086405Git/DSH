@@ -392,6 +392,7 @@ class _CompanionAgentVisit {
 
   DateTime? lastUserInteractionAt;
   int? lastUserInteractionElapsedMs;
+  int? lastUserReplyElapsedMs;
 
   CompanionPendingRawErase? get pendingRawErase =>
       active ? memory?.pendingRawErase(this, characterId: characterId) : null;
@@ -791,6 +792,7 @@ class _CompanionAgentVisit {
               offsetSeconds: sourceClock?.offsetSeconds,
               characterId: characterId,
             );
+      if (!reuse) lastUserReplyElapsedMs = agent.screenElapsedMs;
       recordInteraction('chat', source: source);
       onCommitted?.call(source);
       // A resident can keep this Visit overnight. New committed words replace
@@ -1155,7 +1157,7 @@ class _CompanionAgentVisit {
     String? app,
     String? scene,
   }) {
-    final said = _screenLineWords(line);
+    final said = companionScreenLineWords(line);
     final owner = memory;
     if (owner != null && said.isNotEmpty) {
       final now = clock();

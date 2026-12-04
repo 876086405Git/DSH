@@ -948,12 +948,8 @@ void main() {
           }
           chats.add(body);
           if (chats.length == 1) {
-            expect(jsonEncode(body['messages']), contains(_cardId!));
             return _toolUse('call-plan', state == 'cancelled' ? 'cancel' : 'postpone', {'card': _cardId!});
           }
-          final results = (((body['messages']! as List).last as Map)['content']! as List).cast<Map>();
-          expect(results.single['tool_use_id'], 'call-plan');
-          expect(jsonDecode(results.single['content']! as String), containsPair('applied', true));
           return _generated('好，那就不问啦。');
         };
       await room.open(seed: _seedFollowup);
@@ -965,6 +961,12 @@ void main() {
       await tester.tap(find.byIcon(AppIcons.send).last);
       await room.settle();
       expect(chats, hasLength(2));
+      // The transport converts callback failures into network errors, so check
+      // both captured requests after it has returned to the test.
+      expect(jsonEncode(chats.first['messages']), contains(_cardId!));
+      final results = (((chats.last['messages']! as List).last as Map)['content']! as List).cast<Map>();
+      expect(results.single['tool_use_id'], 'call-plan');
+      expect(jsonDecode(results.single['content']! as String), containsPair('applied', true));
       expect(room.memory.store.cards().single['plan_state'], state);
       await room.wait(const Duration(minutes: 2));
       expect(find.text(_followup), findsNothing);

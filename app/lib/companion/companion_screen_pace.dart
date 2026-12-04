@@ -1,4 +1,4 @@
-import 'companion_reply.dart' show companionWithoutMarks;
+import 'companion_reply.dart' show companionEmotionName, companionWithoutMarks;
 
 /// What each frequency the person picks means, in one place. [glance]: how
 /// often she looks (ms); [aside]: how often she may speak up properly (ms);
@@ -13,6 +13,8 @@ const companionScreenTempos = <String, CompanionScreenTempo>{
   'live': (glance: 5000, aside: 12000, salience: .5, mindsBusy: false, backsOff: false),
 };
 
+const companionScreenRepeatWindow = 30 * 60 * 1000;
+
 /// Local timing policy for optional screen companionship. It never sends a
 /// request, displays a line, or writes a memory. The person's hourly limit,
 /// if they set one, is reserved by the native observer before each line.
@@ -22,7 +24,7 @@ class CompanionScreenPace {
   int? _seriousAt;
   int? _userAt;
   int _unanswered = 0;
-  final List<String> _recentQuips = [];
+  final List<CompanionScreenLine> _recentQuips = [];
 
   /// Salience at which she speaks up even while the person is busy.
   static const busySalience = .85;
@@ -69,14 +71,22 @@ class CompanionScreenPace {
     _seriousAt = now;
   }
 
-  bool quipIsNew(String text) => _normalize(text).isNotEmpty && !_repeats(text, _recentQuips);
+  bool quipIsNew(String text, {int? now, bool Function()? earlierRepeats}) {
+    if (now != null) _recentQuips.removeWhere((line) => now - line.at > companionScreenRepeatWindow);
+    return _normalize(text).isNotEmpty &&
+        !(_repeats(text, _recentQuips.map((line) => line.text)) ?? earlierRepeats?.call() ?? false);
+  }
+
+  /// A different history retires only its cached words, keeping the real pace.
+  void clearQuips() => _recentQuips.clear();
 
   /// Only an actual visible presentation creates an unanswered opportunity.
-  void shown(int now, CompanionScreenReading reading, {required bool quip}) {
+  void shown(int now, CompanionScreenReading reading, {required bool quip, String? text}) {
     _unanswered++;
-    if (quip) {
-      _recentQuips.add(reading.quip);
-      if (_recentQuips.length > 12) _recentQuips.removeAt(0);
+    _recentQuips.removeWhere((line) => now - line.at > companionScreenRepeatWindow);
+    final words = text ?? (quip ? reading.quip : null);
+    if (words != null) {
+      _recentQuips.add((text: words, at: now));
     }
   }
 
@@ -84,11 +94,28 @@ class CompanionScreenPace {
       text.toLowerCase().replaceAll(RegExp(r'[\s，。！？、；：,.!?;:“”「」『』（）()【】\[\]—…]+'), '');
 
   static final _number = RegExp(r'[-−]?[0-9]+(?:[.,:][0-9]+)*');
+  // Colon numbers need a time-of-day cue; generic prefixes alone can also
+  // introduce scores, but may lead into one (已经凌晨1:10).
+  // Point-form hours keep their existing bounded wording and sentence ending.
+  // Only 时钟显示 also counts mid-clause; 剩余时间是1:10 is a countdown.
+  static final _clockTime = RegExp(
+    r'(^|[，。！？；,.!?;\n]|(?=\s*时钟显示))(?:'
+    r'(\s*(?:(?:现在|已经|都|到了)\s*)*(?:现在|已经|都|到了|凌晨|早上|上午|中午|下午|傍晚|晚上|夜里|深夜)\s*)'
+    r'(?:[01]?[0-9]|2[0-3]|[零〇一二两三四五六七八九]|十[一二三四五六七八九]?|二十[一二三]?)点'
+    r'(?:[0-5]?[0-9]分|[0-5][0-9]|(?:[零〇]|[零〇]?[一二两三四五六七八九]|十[一二三四五六七八九]?'
+    r'|[二三四五]十[一二三四五六七八九]?)分|钟|半|一刻|三刻)?'
+    r'|(\s*(?:(?:现在|已经|都|到了)\s*)*(?:凌晨|早上|上午|中午|下午|傍晚|晚上|夜里|深夜|时间(?:已经|是)|时钟显示)\s*)'
+    r'(?:[01]?[0-9]|2[0-3])[:：][0-5][0-9](?:[:：][0-5][0-9])?)'
+    r'(?=\s*(?:$|[，。！？；!?;”」』）)\]]|[.,](?![0-9])|了|还|该|就|才|也|呢))',
+  );
+
+  static String _withoutClockTimes(String text) =>
+      text.replaceAllMapped(_clockTime, (match) => '${match[1]}${match[2] ?? match[3]}时刻');
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
-  static String _words(String text) => _normalize(text.replaceAll(_number, '#'));
+  static String _words(String text) => _normalize(_withoutClockTimes(text).replaceAll(_number, '#'));
 
-  static String _numbers(String text) => _number.allMatches(text).map((match) => match[0]).join(' ');
+  static String _numbers(String text) => _number.allMatches(_withoutClockTimes(text)).map((match) => match[0]).join(' ');
 
   static bool _alike(String left, String right) {
     if (left == right) return true;
@@ -105,25 +132,38 @@ class CompanionScreenPace {
 
   /// Whether [line] is nearly the same words as [earlier] (oldest first). The
   /// newest such line decides: its numbers again say nothing new, a changed one
-  /// is news (18 failing, then 1, then 18 again; 1.8% then 18%).
-  static bool _repeats(String line, Iterable<String> earlier) {
-    if (_normalize(line).isEmpty) return false;
+  /// is news (18 failing, then 1, then 18 again; 1.8% then 18%). A clock ticking
+  /// forward is still the same observation, not that kind of progress. Null
+  /// means no related line here, so the caller may consult earlier history.
+  static bool? _repeats(String line, Iterable<String> earlier) {
+    if (_normalize(line).isEmpty) return null;
     final words = _words(line);
     for (final old in earlier.toList().reversed) {
       if (_alike(_words(old), words)) return _numbers(old) == _numbers(line);
     }
-    return false;
+    return null;
+  }
+}
+
+// Repeat checks, presentation, storage and her history use the same screen
+// line: marks and NUL go, again until nothing changes, so a mark that only
+// forms once an inner one is gone goes too, and a second pass changes nothing.
+String companionScreenLineWords(String text) {
+  for (var words = text;;) {
+    final next = companionWithoutMarks(words).replaceAll('\u0000', '');
+    if (next == words) return next;
+    words = next;
   }
 }
 
 /// A line she said about the screen, kept in the conversation on this phone,
-/// and when she said it (UTC ms).
+/// and when she said it (ms on the caller's clock).
 typedef CompanionScreenLine = ({String text, int at});
 
 /// Whether [line] says again, in nearly the same words, what she said lately.
 /// The same thing in other words is the model's call: it is shown [earlier].
 bool companionScreenLineRepeats(String line, Iterable<CompanionScreenLine> earlier) =>
-    CompanionScreenPace._repeats(line, earlier.map((old) => old.text));
+    CompanionScreenPace._repeats(line, earlier.map((old) => old.text)) ?? false;
 
 /// [lines] for her model: what she said and how many minutes ago.
 List<Map<String, Object?>> companionScreenLinesInput(List<CompanionScreenLine> lines, {required int now}) => [
@@ -151,32 +191,31 @@ class CompanionScreenReading {
   final String quip;
   final String emotion;
 
+  static const _fields = {'scene', 'mood', 'salience', 'busy', 'quip', 'emotion'};
+
+  /// A wrong field keeps the rest; an object with none of them is no reading.
   static CompanionScreenReading? parse(Map<String, Object?>? value) {
-    if (value == null ||
-        value['scene'] is! String ||
-        value['mood'] is! String ||
-        value['salience'] is! num ||
-        value['busy'] is! bool ||
-        value['quip'] is! String ||
-        value['emotion'] is! String) {
-      return null;
-    }
-    final salience = (value['salience']! as num).toDouble();
-    final quip = (value['quip']! as String).trim();
-    final mood = (value['mood']! as String).trim();
-    final emotion = (value['emotion']! as String).trim();
-    if (!salience.isFinite || salience < 0 || salience > 1 || mood.runes.length > 40 || emotion.runes.length > 24) {
-      return null;
-    }
+    if (value == null || !value.keys.any(_fields.contains)) return null;
+    String text(String key, [String fallback = '']) => switch (value[key]) {
+      final String word => word.trim(),
+      _ => fallback,
+    };
+    final scene = text('scene').toLowerCase();
+    final salience = switch (value['salience']) {
+      final num number => number.toDouble(),
+      final String number => double.tryParse(number.trim()) ?? 0.0,
+      _ => 0.0,
+    };
+    final quip = text('quip');
     const scenes = {'gaming', 'coding', 'video', 'reading', 'chatting', 'idle', 'other'};
     return CompanionScreenReading(
-      scene: scenes.contains(value['scene']) ? value['scene']! as String : 'other',
-      mood: mood,
-      salience: salience,
-      busy: value['busy']! as bool,
+      scene: scenes.contains(scene) ? scene : 'other',
+      mood: String.fromCharCodes(text('mood', 'calm').runes.take(40)),
+      salience: salience.isFinite ? salience.clamp(0.0, 1.0).toDouble() : 0.0,
+      busy: value['busy'] == true || text('busy').toLowerCase() == 'true',
       // Too long for her bubble: only the quip is dropped, the reading stays.
       quip: quip.runes.length > 30 ? '' : companionWithoutMarks(quip),
-      emotion: emotion.isEmpty ? 'neutral' : emotion,
+      emotion: companionEmotionName(text('emotion')) ?? 'calm',
     );
   }
 }
