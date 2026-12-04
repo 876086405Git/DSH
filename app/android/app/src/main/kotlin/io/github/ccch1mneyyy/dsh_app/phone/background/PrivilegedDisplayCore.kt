@@ -11,7 +11,6 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ActivityOptions
-import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.UiAutomation
 import android.content.ComponentName
@@ -99,7 +98,6 @@ class PrivilegedDisplayCore internal constructor(
     }
     private val displays by lazy { privileged.getSystemService(DisplayManager::class.java) }
     private val activities by lazy { privileged.getSystemService(ActivityManager::class.java) }
-    private val keyguard by lazy { privileged.getSystemService(KeyguardManager::class.java) }
     private val taskDisplayIdField by lazy {
         runCatching { ActivityManager.RunningTaskInfo::class.java.getField("displayId") }.getOrNull()
     }
@@ -355,7 +353,7 @@ class PrivilegedDisplayCore internal constructor(
         }
         if (strictOwner && displayApiReleased) throw Fault("releasePending")
         if (strictOwner && (readerAllocationUncertain || display == null && (displayCreationAttempted || reader != null || pendingReader != null))) throw Fault("releaseUnconfirmed")
-        if (keyguard?.isKeyguardLocked == true) throw Fault("locked")
+        if (isKeyguardLocked()) throw Fault("locked")
         val pkg = request.getString(Proto.PKG).orEmpty()
         if (!PACKAGE.matches(pkg)) throw Fault("invalidArguments")
         val opening = op == Proto.OP_CREATE || op == Proto.OP_LAUNCH
@@ -496,7 +494,7 @@ class PrivilegedDisplayCore internal constructor(
         if (owner != parsed.owner || !strictOwner || selfCheckOwner) throw Fault("identityChanged")
         sequence.enter(parsed)?.let { throw Fault(it) }
         if (Build.VERSION.SDK_INT < 34) throw Fault("targetUnavailable")
-        if (keyguard?.isKeyguardLocked == true) throw Fault("locked")
+        if (isKeyguardLocked()) throw Fault("locked")
         when (parsed.step) {
             SelfCheckTargetRequest.Step.CREATE -> {
                 targetMain?.sample(SelfCheckMainSamples.Slot.BEFORE_CREATE)?.let { writeMainSample(it, response) }
@@ -675,7 +673,7 @@ class PrivilegedDisplayCore internal constructor(
         val actual = display?.display ?: throw Fault("displayMissing")
         if (!actual.isValid || actual.displayId <= Display.DEFAULT_DISPLAY || targetSequence == null)
             throw Fault("targetChanged")
-        if (keyguard?.isKeyguardLocked == true) throw Fault("locked")
+        if (isKeyguardLocked()) throw Fault("locked")
         val rows = rootTasksMethod.invoke(taskManager, actual.displayId) as? List<*> ?: throw Fault("targetUnavailable")
         if (rows.any { !rootTaskInfoType.isInstance(it) }) throw Fault("targetUnavailable")
         if (rows.isEmpty()) throw Fault("targetUnavailable")
@@ -756,7 +754,7 @@ class PrivilegedDisplayCore internal constructor(
         displayCreationAttempted = false
         displayApiReleased = false
         visualObservation = null
-        if (keyguard?.isKeyguardLocked == true) throw Fault("locked")
+        if (isKeyguardLocked()) throw Fault("locked")
         createDisplay(Bundle().apply {
             putInt(Proto.SHORT_SIDE, 360)
             putInt(Proto.ASPECT_W, 9)
@@ -1462,7 +1460,7 @@ class PrivilegedDisplayCore internal constructor(
             if (!enabled) stopPreview()
             else {
                 preview.configure(true)
-                if (keyguard?.isKeyguardLocked == true) preview.protect()
+                if (isKeyguardLocked()) preview.protect()
                 else preview.begin(SystemClock.uptimeMillis())?.let { ticket ->
                     val worker = previewWorker.acquire()
                     if (worker == null) {
@@ -1525,7 +1523,7 @@ class PrivilegedDisplayCore internal constructor(
             if (!lock.tryLock()) return
             try {
                 if (!preview.current(ticket)) return
-                if (keyguard?.isKeyguardLocked == true) { preview.protect(); return }
+                if (isKeyguardLocked()) { preview.protect(); return }
                 val image = reader?.acquireLatestImage()
                 if (image != null) try {
                     val plane = image.planes.singleOrNull() ?: throw Fault("screenshotFailed")
@@ -2136,7 +2134,7 @@ class PrivilegedDisplayCore internal constructor(
 
     private fun navigationIdentity(expected: PhoneAppIdentity, app: BackgroundNavigationProtocol.Installation): Map<String, String> {
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
-        if (keyguard?.isKeyguardLocked == true) throw Fault("locked")
+        if (isKeyguardLocked()) throw Fault("locked")
         requireShown(expected.packageName, expected.uid)
         // A recorded route replays only on the exact install it was recorded on.
         val installed = io.github.ccch1mneyyy.dsh_app.phone.a11y.MarkorNavigation.installed(privileged)
@@ -2559,14 +2557,28 @@ class PrivilegedDisplayCore internal constructor(
         if (waitForFinish && !accepted) throw Fault("inputRejected")
     }
 
-    private fun setImePolicyHide(displayId: Int) {
+    private val windowManagerType by lazy { Class.forName("android.view.IWindowManager") }
+    private val windowManager by lazy {
         val sm = Class.forName("android.os.ServiceManager")
-        val binder = sm.getMethod("getService", String::class.java).invoke(null, "window") as IBinder
-        val wm = Class.forName("android.view.IWindowManager\$Stub")
+        val binder = sm.getMethod("getService", String::class.java).invoke(null, "window") as? IBinder
+            ?: throw Fault("deviceUnavailable")
+        Class.forName("android.view.IWindowManager\$Stub")
             .getMethod("asInterface", IBinder::class.java).invoke(null, binder)
+    }
+    private val keyguardLockedQuery by lazy { windowManagerType.getMethod("isKeyguardLocked") }
+
+    // On Android 17, KeyguardManager can initialize animator scale from app shared memory,
+    // which app_process has not installed. Read the same system lock state without that setup.
+    private fun isKeyguardLocked(): Boolean = try {
+        keyguardLockedQuery.invoke(windowManager) as Boolean
+    } catch (e: InvocationTargetException) {
+        throw e.targetException
+    }
+
+    private fun setImePolicyHide(displayId: Int) {
         // DISPLAY_IME_POLICY_HIDE == 2
-        wm.javaClass.getMethod("setDisplayImePolicy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-            .invoke(wm, displayId, 2)
+        windowManagerType.getMethod("setDisplayImePolicy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .invoke(windowManager, displayId, 2)
     }
 
     /**

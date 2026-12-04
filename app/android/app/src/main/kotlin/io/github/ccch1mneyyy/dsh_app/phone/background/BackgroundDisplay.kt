@@ -58,8 +58,7 @@ class BackgroundDisplay internal constructor(
     internal fun previewAvailable(peer: PrivilegedChannel): Boolean = resourceIo.previewAvailable(peer)
     internal fun previewClosed(): Boolean = resourceIo.previewClosed()
     internal fun tryPreview(request: Bundle): Bundle? = resourceIo.tryPreview { peer ->
-        if (request.get(Proto.OP) == Proto.OP_PROBE) peer.tryExecute(request)
-        else peer.tryExecute(OwnerScopeProtocol.request(request))?.let { OwnerScopeProtocol.response(ownerToken, it) }
+        peer.tryExecute(OwnerScopeProtocol.request(request))?.let { OwnerScopeProtocol.response(ownerToken, it) }
     }
 
     override val screen: PhoneScreen = PhoneScreen.BACKGROUND
