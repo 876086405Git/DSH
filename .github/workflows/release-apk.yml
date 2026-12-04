@@ -54,6 +54,20 @@ jobs:
           [ -n "$name" ] || { echo 'No version name' >&2; exit 1; }
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
+      # The licensed pack is 4.5 MB, past the 48 KB secret limit, so it lives
+      # on the runner (DSH_COMPANION_PACK points elsewhere if needed). Fail here
+      # with the path rather than halfway through the build.
+      - name: Find the companion pack
+        run: |
+          set -euo pipefail
+          pack="${DSH_COMPANION_PACK:-$HOME/keys/dsh-go/companion-pack-whale-girl.zip}"
+          if [ ! -f "$pack" ]; then
+            echo "No companion pack at $pack on this runner." >&2
+            echo "Release builds embed it; --no-companion is not what a release ships." >&2
+            exit 1
+          fi
+          echo "Companion pack: $pack"
+
       # The keystore lives only for this job. RUNNER_TEMP is per-job and the
       # runner wipes it; the cleanup step removes the file earlier anyway.
       - name: Materialize the signing key
