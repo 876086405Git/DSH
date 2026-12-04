@@ -323,7 +323,13 @@ class SafetyGate(
         val forceOnce = kind == WriteKind.TAP_XY && !eligibleVisual
         val everyWrite = pkg != null && pkg in p.confirmEveryWritePackages
         val firstInApp = !forceOnce && !everyWrite && (pkg == null || !tasks.isApproved(pkg))
-        val word = if (kind == WriteKind.TAP || kind == WriteKind.LONG_TAP || kind == WriteKind.TAP_XY) SafetyRules.sensitiveWord(target?.label, target?.viewId) else null
+        val word = when {
+            // eligibleCoordinate already checked the label and view id of this exact target.
+            eligibleVisual && visual?.target === target -> null
+            kind == WriteKind.TAP || kind == WriteKind.LONG_TAP || kind == WriteKind.TAP_XY ->
+                SafetyRules.sensitiveWord(target?.label, target?.viewId)
+            else -> null
+        }
         val retryKey = word ?: "submit".takeIf { kind == WriteKind.TYPE && submit && !SafetyRules.isSearchTarget(target) }
         val retryOnce = retryConsent?.invoke(pkg, retryKey) == true
         val reason = when {

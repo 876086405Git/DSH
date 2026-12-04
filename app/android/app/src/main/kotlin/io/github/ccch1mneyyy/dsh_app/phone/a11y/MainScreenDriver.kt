@@ -1084,7 +1084,9 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                         stop = OWN_APP_NO_PAGING
                         break
                     }
-                    if (ProtectedPages.ownNotificationIn(cap.windows, ownPackage, list.bounds)) {
+                    val overlapsOwnRow = ProtectedPages.ownNotificationIn(cap.windows, ownPackage, list.bounds)
+                    if (overlapsOwnRow && (!actuator.hasNativeScroll(el.scroll, el.horizontal, direction) ||
+                            !nativeNotificationListAllowsScroll(cap, node, list.bounds))) {
                         stop = OWN_NOTIFICATION
                         break
                     }
@@ -1094,8 +1096,8 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                         break
                     }
                     val before = clock.count
-                    val out = actuator.scroll(node, el.scroll, el.horizontal, list.bounds, cap.screen, direction, dispatchDeadline) {
-                        if (!notificationScrollAllowed(list.bounds) || cancelled(gen) || !allowed()) false
+                    val out = actuator.scroll(node, el.scroll, el.horizontal, list.bounds, cap.screen, direction, dispatchDeadline) { native ->
+                        if (!notificationScrollAllowed(list.bounds, native, overlapsOwnRow) || cancelled(gen) || !allowed()) false
                         else if (!canRead(source) || !scrollSourcesAllowed(scrollSources)) {
                             sourceDenied = true
                             false
@@ -1348,12 +1350,41 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         } finally { if (!kept) cap.recycle() }
     }
 
-    private fun notificationScrollAllowed(area: Box): Boolean {
+    private fun clearScrollWindowCache(): Boolean =
+        Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
+
+    private fun nativeNotificationListAllowsScroll(cap: Capture, native: AccessibilityNodeInfo?, area: Box): Boolean {
+        if (native == null || !cap.targetComplete || cap.partial || cap.truncated) return false
+        val ref = cap.natives.indexOf(native)
+        if (ref < 0 || cap.natives.lastIndexOf(native) != ref) return false
+        if (!ProtectedPages.nativeNotificationListAllowsScroll(cap.windows, ownPackage, ref, area)) return false
+        // A small heads-up can be absent from the content tree. Only a window in front of this list can cover it.
+        if (!clearScrollWindowCache()) return false
+        return try {
+            val windows = service.windows
+            val receiver = windows.singleOrNull { it.id == native.windowId && it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
+                ?: return false
+            val areaOnScreen = Rect()
+            cap.natives[ref].getBoundsInScreen(areaOnScreen)
+            if (areaOnScreen.isEmpty) return false
+            val bounds = Rect()
+            windows.none { window ->
+                window.id != receiver.id && window.type == AccessibilityWindowInfo.TYPE_SYSTEM && window.layer >= receiver.layer &&
+                    run {
+                        window.getBoundsInScreen(bounds)
+                        Rect.intersects(bounds, areaOnScreen) && cap.windows.none { it.id == window.id && it.packageName != null && it.root != null }
+                    }
+            }
+        } catch (_: Throwable) { false }
+    }
+
+    private fun notificationScrollAllowed(area: Box, native: AccessibilityNodeInfo? = null,
+                                          verifyList: Boolean = false): Boolean {
         // A shade or heads-up can appear after the capture. Where the window cache can be cleared,
         // check the fresh window list (cheap) and read the tree only when a system window covers
         // the scroll area; elsewhere the cached list may be stale, so always read the tree.
         val target = Rect(area.left, area.top, area.right, area.bottom)
-        val liveWindows = Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
+        val liveWindows = clearScrollWindowCache()
         val systemOver = try {
             val bounds = Rect()
             service.windows.any { window ->
@@ -1361,10 +1392,13 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                     run { window.getBoundsInScreen(bounds); Rect.intersects(bounds, target) }
             }
         } catch (_: Throwable) { true }
-        if (liveWindows && !systemOver) return true
-        val fresh = capture()
+        if (liveWindows && !systemOver) return !verifyList
+        var treeCacheCleared = false
+        val fresh = capture(onCacheStatus = { treeCacheCleared = it })
         try {
-            if (ProtectedPages.ownNotificationIn(fresh.windows, ownPackage, area)) return false
+            if (verifyList || ProtectedPages.ownNotificationIn(fresh.windows, ownPackage, area)) {
+                return liveWindows && treeCacheCleared && nativeNotificationListAllowsScroll(fresh, native, area)
+            }
             // Notifications live in System UI. An incomplete read there may have missed one, also
             // when its root could not be read at all; an app's own truncated tree cannot hide one.
             return fresh.targetComplete ||
@@ -1579,14 +1613,16 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             refuseRuntimeSensitive(r.cap)?.let { return it }
             // l10n:keep agent screen result
             if ((r.el.packageName == ownPackage || r.cap.ownAppInFront) && !lifted.ownApp) return ActionResult(false, "这是 DSH 自己的界面，不操作。")
-            if (ProtectedPages.ownNotificationIn(r.cap.windows, ownPackage, r.el.bounds)) return ActionResult(false, OWN_NOTIFICATION)
+            val overlapsOwnRow = ProtectedPages.ownNotificationIn(r.cap.windows, ownPackage, r.el.bounds)
+            if (overlapsOwnRow && (!actuator.hasNativeScroll(r.el.scroll, r.el.horizontal, a.direction) ||
+                    !nativeNotificationListAllowsScroll(r.cap, r.node, r.el.bounds))) return ActionResult(false, OWN_NOTIFICATION)
             // Without a matching node action, scroll uses a screen gesture within these bounds.
             val sources = r.cap.windows.mapNotNull { it.packageName }.toSet()
             refuseHalted { allowed() && actionSourcesAllowed(sources) }?.let { return it }
             val dispatchObservation = beforeRuntimeDispatch(r.cap, observeDispatch = true)
             val before = clock.count
-            val out = actuator.scroll(r.node, r.el.scroll, r.el.horizontal, r.el.bounds, r.cap.screen, a.direction, deadline) {
-                notificationScrollAllowed(r.el.bounds) && !cancelled(gen) && allowed() && actionSourcesAllowed(sources)
+            val out = actuator.scroll(r.node, r.el.scroll, r.el.horizontal, r.el.bounds, r.cap.screen, a.direction, deadline) { native ->
+                notificationScrollAllowed(r.el.bounds, native, overlapsOwnRow) && !cancelled(gen) && allowed() && actionSourcesAllowed(sources)
             }
             // l10n:keep agent screen result
             if (!out.accepted) return after(before, r.snap, gen,
@@ -2161,12 +2197,13 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         published() && it == visual.transitions() && cap.typedEvents == clock.count
     } == true
 
-    private fun capture(timeoutMs: Long = CAPTURE_MS, typed: Boolean = false): Capture {
+    private fun capture(timeoutMs: Long = CAPTURE_MS, typed: Boolean = false, onCacheStatus: ((Boolean) -> Unit)? = null): Capture {
         val imageTransitions = visual.transitions()
         val transitions = imageTransitions.takeIf { typed }
         val events = if (typed) clock.count else null
         // Cache invalidation is a qualification input, not an assertion of an atomic WMS snapshot.
         val fresh = Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
+        onCacheStatus?.invoke(fresh)
         try {
             return TreeCapture.capture(service, screenBox(), ownPackage, timeoutMs, transitions.takeIf { fresh }, events.takeIf { fresh }, imageTransitions).also { cap ->
                 runtimeWaits.current()?.recordNodes(cap.visitedNodes.toLong())

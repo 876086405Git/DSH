@@ -148,13 +148,16 @@ internal class Actuator(private val service: AccessibilityService, private val o
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    fun hasNativeScroll(scrollBits: Int, horizontal: Boolean, direction: PhoneAction.Direction): Boolean =
+        scrollAction(scrollBits, horizontal, direction) != null
+
     /** Node scroll action for [direction] if the node offers one, else a swipe inside [bounds]. */
     fun scroll(node: AccessibilityNodeInfo?, scrollBits: Int, horizontal: Boolean, bounds: Box, screen: Box,
-               direction: PhoneAction.Direction, deadline: ActionDeadline? = null, allowed: () -> Boolean): Outcome {
+               direction: PhoneAction.Direction, deadline: ActionDeadline? = null, allowed: (AccessibilityNodeInfo?) -> Boolean): Outcome {
         if (node != null) {
             val action = scrollAction(scrollBits, horizontal, direction)
             if (action != null) {
-                if (!allowed() || deadline?.permits() == false) return Outcome(false, null)
+                if (!allowed(node) || deadline?.permits() == false) return Outcome(false, null)
                 val ok = node.performAction(action)
                 return Outcome(ok, if (ok) Via.NODE else null, attempted = true)
             }
@@ -168,7 +171,7 @@ internal class Actuator(private val service: AccessibilityService, private val o
         val dx = area.width * 3 / 10
         var attempted = false
         val start: (() -> Boolean) -> Boolean = { send ->
-            allowed() && deadline?.permits() != false && run { attempted = true; send() }
+            allowed(null) && deadline?.permits() != false && run { attempted = true; send() }
         }
         val ok = when (direction) {
             // DOWN = show what is below: the finger moves up.

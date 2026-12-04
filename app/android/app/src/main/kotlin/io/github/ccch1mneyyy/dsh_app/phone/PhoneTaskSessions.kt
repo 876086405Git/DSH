@@ -393,8 +393,14 @@ class PhoneTaskSessions(
                 }
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            if (task.tasks.isPaused && !task.tasks.awaitResume(minOf(PhoneCore.PAUSE_WAIT_MS, remainingMs(admission)))) {
-                return if (remainingMs(admission) <= 0) deadlineOutput() else stopped()
+            if (task.tasks.isPaused) {
+                val resumed = task.tasks.awaitResumeForCall(minOf(PhoneCore.PAUSE_WAIT_MS, remainingMs(admission)))
+                synchronized(lock) {
+                    val expiredAt = admission.expiredAt
+                    if ((expiredAt ?: clock()) >= deadlineMs(admission)) return deadlineOutput()
+                    val admitted = expiredAt == null && live(admission) && !blocked(task) && !task.closing
+                    task.tasks.pauseWaitRefusal(owner, resumed, admitted)?.let { return refusalOutput(it.first) }
+                }
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
             val preparation = if (replay == null)

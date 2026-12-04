@@ -9,22 +9,46 @@ import java.util.Locale
 object ProtectedPages {
     internal const val SYSTEM_UI = "com.android.systemui"
 
+    private const val NOTIFICATION_ROW = "com.android.systemui:id/expandableNotificationRow"
+
     /** A marker or native package protects only its notification, never the whole shade. */
-    internal fun ownNotificationBounds(windows: List<UiWindow>, ownPackage: String): List<Box> {
+    internal fun ownNotificationBounds(windows: List<UiWindow>, ownPackage: String): List<Box> =
+        ownNotificationBounds(windows, ownPackage, null)
+
+    private fun ownNotificationBounds(windows: List<UiWindow>, ownPackage: String, movingList: UiNode?): List<Box> {
         val bounds = linkedSetOf<Box>()
-        fun visit(node: UiNode, row: Box?) {
-            val currentRow = if (node.viewId == "com.android.systemui:id/expandableNotificationRow") node.bounds else row
+        fun visit(node: UiNode, row: Box?, insideList: Boolean) {
+            // Scrolling the platform list moves this whole row without acting on it.
+            if (insideList && node.viewId == NOTIFICATION_ROW) return
+            val currentRow = if (node.viewId == NOTIFICATION_ROW) node.bounds else row
             if (node.packageName == ownPackage || node.notificationMarker) {
                 bounds += currentRow ?: node.bounds
             }
-            node.children.forEach { visit(it, currentRow) }
+            node.children.forEach { visit(it, currentRow, insideList || node === movingList) }
         }
-        windows.filter { it.packageName == SYSTEM_UI }.forEach { it.root?.let { root -> visit(root, null) } }
+        windows.filter { it.packageName == SYSTEM_UI }.forEach { it.root?.let { root -> visit(root, null, false) } }
         return bounds.toList()
     }
 
     internal fun ownNotificationIn(windows: List<UiWindow>, ownPackage: String, area: Box) =
         ownNotificationBounds(windows, ownPackage).any { !it.intersect(area).isEmpty }
+
+    /** A verified native scroll can move rows only through their enclosing SystemUI list. */
+    internal fun nativeNotificationListAllowsScroll(windows: List<UiWindow>, ownPackage: String, ref: Int, area: Box): Boolean {
+        fun findList(node: UiNode): UiNode? {
+            if (node.viewId == NOTIFICATION_ROW || node.packageName == ownPackage || node.notificationMarker) return null
+            if (node.ref == ref) return node.takeIf { it.scrollable && it.packageName == SYSTEM_UI }
+            return node.children.firstNotNullOfOrNull(::findList)
+        }
+        val list = windows.asSequence().filter { it.kind == WindowKind.SYSTEM && it.packageName == SYSTEM_UI }
+            .firstNotNullOfOrNull { it.root?.let(::findList) } ?: return false
+        fun containsRow(node: UiNode): Boolean =
+            node.viewId == NOTIFICATION_ROW || node.children.any(::containsRow)
+        if (!list.children.any(::containsRow)) return false
+        return ownNotificationBounds(windows, ownPackage, list).none {
+            !it.intersect(area).isEmpty || !it.intersect(list.bounds).isEmpty
+        }
+    }
 
     internal fun ownNotificationAt(windows: List<UiWindow>, ownPackage: String, x: Int, y: Int,
                                    x2: Int = x, y2: Int = y): Boolean =

@@ -266,12 +266,13 @@ List<Map<String, Object?>> scenarioPlan(String scenario, Map<String, dynamic> co
           },
         ];
       }
-      final stopReason = scenario == 'background-collect-one' ? '翻了 1 页，停下原因：pageLimit' : '停下原因：没有读到更多条目，可能已经到底';
+      final header = scenario == 'background-collect-one'
+          ? RegExp(r'^收集到 \d+ 条（(?:读取|翻了) 1 页，停下原因：pageLimit）：(?:\r?\n|$)')
+          : RegExp(r'^收集到 \d+ 条（(?:读取|翻了) \d+ 页，停下原因：没有读到更多条目，可能已经到底）：(?:\r?\n|$)');
       if (!screen.first &&
           screen.completed('collect') == 1 &&
           screen.collected.length == 1 &&
-          screen.collected.single.startsWith('收集到 ') &&
-          screen.collected.single.contains(stopReason)) {
+          header.hasMatch(screen.collected.single)) {
         // The collection's actual stop reason is in collected_data. Completion evidence
         // quotes a current row; the real operator also returns the collected data itself.
         return screen.finish(screen.one('文本 List page'));

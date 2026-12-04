@@ -97,6 +97,35 @@ void main() {
     scenarioPlan('collect-repeat-stop', repeat).single['done'] == true,
     'Actual collection output can establish its stop reason',
   );
+  final backgroundList = _context(
+    'background-collect-one',
+    list.replaceFirst('屏幕 s2', '屏幕 b2'),
+    steps: ['collect {"role":"list"} → done'],
+  );
+  for (final verb in ['读取', '翻了']) {
+    backgroundList['collected_data'] = [
+      '收集到 1 条（$verb 1 页，停下原因：pageLimit）：\n1. Page 2 item 5',
+    ];
+    _check(
+      scenarioPlan('background-collect-one', backgroundList).single['done'] ==
+          true,
+      'Accept a one-page receipt in either supported format',
+    );
+  }
+  for (final wrong in [
+    '收集到 1 条（读取 2 页，停下原因：pageLimit）：',
+    '收集到 1 条（读取 1 页，停下原因：pageLimitOther）：',
+    '收集到 1 条（读取 2 页，停下原因：listEnd）：\n1. 收集到 1 条（读取 1 页，停下原因：pageLimit）：',
+  ]) {
+    backgroundList['collected_data'] = [wrong];
+    _check(
+      scenarioPlan(
+        'background-collect-one',
+        backgroundList,
+      ).single.containsKey('handoff'),
+      'Only the native one-page header can establish pageLimit',
+    );
+  }
   final until = scenarioPlan('collect-until', _context('collect-until', list));
   _check(until.single.containsKey('handoff'), 'Do not replace until with a guessed page cap');
 

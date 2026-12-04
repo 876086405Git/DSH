@@ -1365,7 +1365,7 @@ void main() {
   test(
     'a successful collect preserves its native stop reason and rows as data, separate from screen evidence',
     () async {
-      const header = '收集到 2 条（翻了 3 页，停下原因：没有读到更多条目，可能已经到底）：';
+      const header = '收集到 2 条（读取 3 页，停下原因：没有读到更多条目，可能已经到底）：';
       const receipt = '$header\n1. 第一页条目\n2. 第二页条目';
       final h = Harness([PhoneOperatorToolOutput('$receipt\n\n$updated')]);
       final inputs = <Map<String, Object?>>[];

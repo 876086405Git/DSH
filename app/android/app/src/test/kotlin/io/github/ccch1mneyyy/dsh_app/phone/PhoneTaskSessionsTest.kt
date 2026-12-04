@@ -119,6 +119,35 @@ class PhoneTaskSessionsTest {
 
     private fun journalCount(): Int = journalBytes?.let { ((Json.parse(it) as Map<*, *>)["records"] as List<*>).size } ?: 0
 
+    @Test fun interruptingTheCallerDuringAnAppQueryDoesNotReportAUserStopOrRetryTheQuery() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicLong()
+        lookup = {
+            calls.incrementAndGet()
+            entered.countDown()
+            release.await()
+        }
+        val result = java.util.concurrent.FutureTask { legacyCore.call(PhoneToolCatalog.APPS, emptyMap()) }
+        val caller = Thread(result)
+        try {
+            caller.start()
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val owner = checkNotNull(legacy.activeOwner())
+            caller.interrupt()
+            val out = result.get(5, TimeUnit.SECONDS)
+            assertTrue(out.isError)
+            assertEquals("本次手机调用被中断。请先核对回执和当前状态，不要自动重试。", out.text)
+            assertEquals(1L, calls.get())
+            assertTrue(legacy.isCurrent(owner))
+            assertFalse(legacy.isStopped())
+        } finally {
+            release.countDown()
+            caller.interrupt()
+            caller.join(5_000)
+        }
+    }
+
     @Test fun callerCapabilitySurvivesRetirementAndOnlyANewLaunchResetsIt() {
         sessions.beginCallerLaunch()
         assertEquals(mapOf("launch" to 1L, "modernSeen" to false), sessions.callerCapability())
@@ -210,6 +239,54 @@ class PhoneTaskSessionsTest {
         assertEquals(0, journalCount())
         assertFalse(invoke(null).isError)
         assertNotEquals(oldOwner.taskId, legacy.snapshot().id)
+    }
+
+    @Test fun pauseWaitExpiresWithoutStoppingTheSameRunOrDroppingItsAppApproval() {
+        checkPausedAppsCall(interrupt = false)
+    }
+
+    @Test fun interruptedPauseWaitDoesNotReportThatTheUserStoppedOrResumeTheTask() {
+        checkPausedAppsCall(interrupt = true)
+    }
+
+    private fun checkPausedAppsCall(interrupt: Boolean) {
+        // Start the legacy task without any prior worker, lease or queued admission.
+        val tasks = legacy
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        assertTrue(tasks.confirmIfCurrent(owner, "example.app"))
+        assertTrue(tasks.setPausedIfCurrent(owner, true))
+        var appLists = 0
+        lookup = { appLists++ }
+        val result = java.util.concurrent.FutureTask { invoke(null) }
+        val caller = Thread(result)
+        try {
+            caller.start()
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            // This sole APPS call has no journal or running predecessor. Its first timed wait
+            // is the pause, before preparation or the screen worker can run.
+            var waiting = caller.state == Thread.State.TIMED_WAITING
+            while (!waiting && !result.isDone && System.nanoTime() < until) {
+                caller.join(10)
+                waiting = caller.state == Thread.State.TIMED_WAITING
+            }
+            assertTrue("the paused call did not enter its wait", waiting)
+            if (interrupt) caller.interrupt() else time.addAndGet(PhoneCore.PAUSE_WAIT_MS)
+            val out = result.get(5, TimeUnit.SECONDS)
+            assertTrue(out.isError)
+            if (interrupt) assertEquals("原任务或本次调用已失效，本次操作没有继续执行。", out.text)
+            else assertEquals(PhoneTasks.PAUSE_TIMEOUT_MESSAGE, out.text)
+            assertEquals(0, appLists)
+            assertTrue(tasks.isCurrent(owner))
+            assertTrue(tasks.isPaused)
+            assertFalse(tasks.isStopped())
+            assertTrue(tasks.isApproved("example.app"))
+            assertTrue(tasks.setPausedIfCurrent(owner, false))
+            assertFalse(invoke(null).isError)
+            assertEquals(1, appLists)
+        } finally {
+            caller.interrupt()
+            caller.join(5_000)
+        }
     }
 
     @Test fun stopAllStillStopsAPausedTaskEvenBeyondItsIdleTimeout() {

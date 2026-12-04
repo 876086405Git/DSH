@@ -454,7 +454,8 @@ class PhoneCore(
                 }
                 Out(text, error = true, summary = name, decision = "timeout")
             }
-            SerialWorker.Outcome.Interrupted -> Out(PhoneTasks.STOPPED_MESSAGE + "。", error = true, summary = name, decision = "stopped")
+            SerialWorker.Outcome.Interrupted -> if (Thread.currentThread().isInterrupted) callerInterruptedOut(name, owner)
+                else stoppedOut(name)
             is SerialWorker.Outcome.Failed -> failedOut(name, outcome.error)
         }
         // A later owner check can reject delivery after the system already returned a receipt.
@@ -630,15 +631,9 @@ class PhoneCore(
         try {
             if (tasks.isPaused) {
                 if (admitted != null) return Out("用户已暂停本任务，没有执行。请等待用户恢复。", error = true, summary = name, decision = "paused") // l10n:keep agent pause result
-                val go = scope.userWait { tasks.awaitResume(PAUSE_WAIT_MS) }
-                if (!go) {
-                    // Stopped, or the task ended under the wait (the engine went away): never go on.
-                    return if (tasks.isStopped() || !tasks.isActive) {
-                        Out(PhoneTasks.STOPPED_MESSAGE + "。", error = true, summary = name, decision = "stopped")
-                    } else {
-                        // l10n:keep agent tool result
-                        Out("用户暂停了手机操作，超过 10 分钟没有恢复。停下来，告诉用户可以恢复后再继续。", error = true, summary = name, decision = "paused")
-                    }
+                val go = scope.userWait { tasks.awaitResumeForCall(PAUSE_WAIT_MS) }
+                tasks.pauseWaitRefusal(owner, go)?.let { (message, decision) ->
+                    return Out(message, error = true, summary = name, decision = decision)
                 }
             }
             if (!current(owner)) return stoppedOut(name)
@@ -2260,7 +2255,7 @@ class PhoneCore(
         val stopReason = if (timedOut) "本次手机调用总期限已到" else r.stopReason // l10n:keep
         val text = buildString {
             // l10n:keep agent tool result
-            append("收集到 ${r.items.size} 条（翻了 ${r.pages} 页，停下原因：$stopReason）：\n")
+            append("收集到 ${r.items.size} 条（读取 ${r.pages} 页，停下原因：$stopReason）：\n")
             var size = 0
             for ((i, item) in r.items.withIndex()) {
                 val line = "${i + 1}. $item\n"
@@ -2882,6 +2877,19 @@ class PhoneCore(
                 summary = ui.get("phone_log_handoff", "交还用户"), // l10n:keep test default
                 decision = "timeout",
             )
+        }
+    }
+
+    private fun callerInterruptedOut(summary: String, owner: PhoneTasks.Owner?): Out {
+        // The caller stopped receiving this result. Only a stop of this exact lifetime identifies its source.
+        val state = tasks.snapshot()
+        val source = state.stopSource.takeIf { owner?.active == true && state.id == owner.taskId && state.lifecycle == owner.lifecycle + 1 }
+        return when (source) {
+            PhoneTasks.StopSource.USER -> stoppedOut(summary)
+            PhoneTasks.StopSource.ENVIRONMENT, PhoneTasks.StopSource.SCREEN_OFF ->
+                Out(PhoneTasks.ENV_STOPPED_MESSAGE + "。", error = true, summary = summary, decision = "interrupted")
+            null -> Out("本次手机调用被中断。请先核对回执和当前状态，不要自动重试。", // l10n:keep agent interruption result
+                error = true, summary = summary, decision = "interrupted")
         }
     }
 

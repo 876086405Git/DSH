@@ -3987,7 +3987,7 @@ class PhoneRuntimeCoreTest {
             assertEquals(2, driver.reads)
             assertTrue(f.actions.isEmpty())
             assertTrue(f.prompts.isEmpty())
-            val body = "收集到 2 条（翻了 1 页，停下原因：本次手机调用总期限已到）：\n1. row one\n2. row two"
+            val body = "收集到 2 条（读取 1 页，停下原因：本次手机调用总期限已到）：\n1. row one\n2. row two"
             val model = Json.parseStrict(mcpText(out)) as Map<*, *>
             assertEquals("$screen withScreen=$withScreen", mapOf(
                 "native_output" to body, "model_message" to "$body\n\n$stopped"), mapOf(
@@ -4059,8 +4059,8 @@ class PhoneRuntimeCoreTest {
                     assertFalse(text.contains("second collection"))
                 }
             } else {
-                val first = "收集到 1 条（翻了 1 页，停下原因：end）：\n1. first collection"
-                val second = "收集到 1 条（翻了 1 页，停下原因：本次手机调用总期限已到）：\n1. second collection"
+                val first = "收集到 1 条（读取 1 页，停下原因：end）：\n1. first collection"
+                val second = "收集到 1 条（读取 1 页，停下原因：本次手机调用总期限已到）：\n1. second collection"
                 assertEquals(listOf(first, second), plan.steps.map { it.output })
                 assertEquals("$first\n\n$second\n\n$stopped", (Json.parseStrict(mcpText(out)) as Map<*, *>)["message"])
             }
