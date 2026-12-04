@@ -94,6 +94,27 @@ jobs:
           umask 022
           echo "Signed with key alias $KEY_ALIAS"
 
+      # build-apk.sh packs the patched engine, so it has to exist first. The
+      # download cache survives between runs; the patches themselves are in the
+      # repo, where checkout would wipe runtime/out anyway.
+      - name: Restore the runtime download cache
+        id: runtime-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+
+      - name: Build the arm64 runtime
+        run: bash runtime/build-runtime.sh arm64-v8a
+
+      - name: Save the runtime download cache
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
+
       - name: Build the signed arm64 APK
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
