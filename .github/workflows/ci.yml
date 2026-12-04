@@ -29,7 +29,12 @@ env:
 
 jobs:
   changes:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # A draft PR runs nothing: nobody is merging it yet, and its CI would take
+    # a runner from a branch that is.
+    if: >
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.draft == false)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
@@ -549,7 +554,9 @@ jobs:
 
   ci-ok:
     name: CI OK
-    if: always()
+    # Skipped together with the rest on a draft; otherwise it fails on the
+    # skipped dependencies below.
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     needs: [changes, checks, analyze, flutter, dart, runtime, memory-replay, android, startup-policy, ios-runtime]
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
