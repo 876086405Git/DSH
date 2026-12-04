@@ -2273,6 +2273,11 @@ class PhoneCore(
             PhoneAction.TapXY(sid, coordinate.first, coordinate.second,
                 if (requestedAction.long) PhoneAction.CoordinateGesture.LONG else PhoneAction.CoordinateGesture.TAP)
         else requestedAction
+        // Keep the original public image sources across confirmation and driver consumption.
+        val originalImageSources = if (which == PhoneScreen.MAIN && action is PhoneAction.TapXY) {
+            cachedFrame(owner, action.screenId)?.snapshot?.takeIf { it.image != null }
+                ?.imageReadPackages?.toSet().orEmpty()
+        } else emptySet()
         val kind = if (coordinate != null) WriteKind.TAP_XY else requestedKind
         if (coordinate != null) point = coordinate
         // OCR supplies a point, never native evidence. A real ordinary target may keep its
@@ -2411,7 +2416,7 @@ class PhoneCore(
         if (!current(owner)) return stoppedOut(summary)
         fun actionSourcesAllowed(sources: Set<String>): Boolean {
             if (policyFailure.get() != null) return false
-            val packages = buildSet { pkg?.let(::add); addAll(sources) }
+            val packages = buildSet { pkg?.let(::add); addAll(sources); addAll(originalImageSources) }
             val refusal = safety.checkReadSources(env.policies(), packages)
             if (refusal != null) {
                 // Main coordinates check these sources before their single dispatch.
