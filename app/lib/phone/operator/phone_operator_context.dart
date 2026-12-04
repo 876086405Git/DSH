@@ -65,6 +65,22 @@ class PhoneOperatorScreen {
 
   static bool _hasNegative(String field) => _statusWords.allMatches(field).any((match) => match[1] != null);
 
+  static final _bookTitle = RegExp(r'《[^《》\n]*》');
+  static final _wordOutsideTitles = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+  // A closed 《》 title names a work (书签《不确定性》已保存): its words are not
+  // the status when text outside the titles carries one and the quote stands
+  // there. Bracketed text alone (《保存失败》), or a quote inside it, still counts.
+  static bool _negativeStatus(String text, String? quote) {
+    var bare = text;
+    for (var previous = ''; previous != bare;) {
+      previous = bare;
+      bare = bare.replaceAll(_bookTitle, '§'); // Innermost first, then the titles around them.
+    }
+    final outside = bare != text && _wordOutsideTitles.hasMatch(bare) && (quote == null || bare.contains(quote));
+    return _hasNegative(outside ? bare : text);
+  }
+
   bool get canVerifyEvidence => true;
 
   Iterable<String> get evidenceRows => const LineSplitter().convert(text).where(_element.hasMatch);
@@ -98,7 +114,9 @@ class PhoneOperatorScreen {
     final region = PhoneOperatorElement.ocrRow.firstMatch(source);
     final ocr = region ?? PhoneOperatorElement.visualLine.firstMatch(source);
     // OCR annotations describe the capture. Only the quoted app text carries a status.
-    if ((ocr == null && _hasNegative(row)) || fields.any(_hasNegative)) return false;
+    if ((ocr == null && _negativeStatus(row, quote)) || fields.any((field) => _negativeStatus(field, quote))) {
+      return false;
+    }
     if (fields.any((field) => field.isNotEmpty && (quote == null || field.contains(quote)))) return true;
     if (quote == null || quotedFields == null || quotedFields.isEmpty) return false;
     // A copied spelling must fit one actual JSON label or value from a character boundary.
