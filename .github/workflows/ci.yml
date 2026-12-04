@@ -118,7 +118,7 @@ jobs:
     name: Flutter analyze
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -127,6 +127,8 @@ jobs:
       - *checkout
       - *node
       - &flutter
+        # The local runner already has Flutter 3.47.7 on PATH and FLUTTER_ROOT set.
+        if: runner.name != 'dshgo-arch'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -148,7 +150,7 @@ jobs:
     name: Flutter ${{ matrix.shard }}
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -177,6 +179,8 @@ jobs:
           path: ~/test-fonts
           key: test-fonts-${{ env.NOTO_CJK_VERSION }}-${{ env.NOTO_EMOJI_VERSION }}
       - &download-fonts
+        # The local runner already has these exact fonts.
+        if: steps.fonts.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
         name: Download the fonts
         if: steps.fonts.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
@@ -189,6 +193,8 @@ jobs:
           curl -fsSL --retry 3 -o ~/test-fonts/NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/$NOTO_EMOJI_VERSION/fonts/NotoColorEmoji.ttf"
           echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
       - &save-fonts
+        # 
+        if: steps.fonts.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
         name: Save the fonts
         if: steps.fonts.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -196,6 +202,8 @@ jobs:
           path: ~/test-fonts
           key: ${{ steps.fonts.outputs.cache-primary-key }}
       - &install-fonts
+        # The local runner already installed them under /usr/share/fonts.
+        if: runner.name != 'dshgo-arch'
         name: Install the fonts
         run: |
           sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
@@ -213,7 +221,8 @@ jobs:
           path: ~/test-shells
           key: test-shells-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}
       - name: Download the shells
-        if: steps.shells.outputs.cache-hit != 'true'
+        # fish/zsh are installed on the local runner already.
+        if: steps.shells.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends --download-only fish zsh
@@ -221,12 +230,13 @@ jobs:
           echo "$ImageVersion" > ~/test-shells/image
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp {} ~/test-shells/ \;
       - name: Save the shells
-        if: steps.shells.outputs.cache-hit != 'true'
+        if: steps.shells.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/test-shells
           key: ${{ steps.shells.outputs.cache-primary-key }}
       - name: Install the shells
+        if: runner.name != 'dshgo-arch'
         run: |
           debs=(~/test-shells/*.deb)
           [ ! -e "${debs[0]}" ] || sudo dpkg -i "${debs[@]}"
@@ -414,7 +424,7 @@ jobs:
     name: Companion memory offline replay
     needs: [changes, runtime]
     if: always() && needs.changes.outputs.memory == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     env:
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
@@ -457,13 +467,15 @@ jobs:
     name: Android JVM
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER_ANDROID || vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
     env:
       DSH_MAVEN_MIRRORS: 0 # The Aliyun mirrors are slow and unreliable from a US runner.
     steps:
       - *checkout
       - &java
+        # The local runner already has Temurin 17 through JAVA_HOME.
+        if: runner.name != 'dshgo-arch'
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -516,7 +528,7 @@ jobs:
     name: Android startup policy
     needs: changes
     if: needs.changes.outputs.startup_policy == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER_ANDROID || vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - *checkout
