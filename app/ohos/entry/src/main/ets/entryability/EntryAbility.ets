@@ -39,6 +39,9 @@ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import window from '@ohos.window';
 
 export default class EntryAbility extends FlutterAbility {
+  private static readonly onVoiceCallBackground = (ability: object, active: boolean): void => {
+    RuntimeController.setVoiceCallBackground(ability, active);
+  };
   private keyboardLog: OhosKeyboardLog = new OhosKeyboardLog();
   private remoteBackground?: RemoteBackgroundPlugin;
 
@@ -107,8 +110,8 @@ export default class EntryAbility extends FlutterAbility {
     PictureShortcutPlugin.onBackground(this);
     this.keyboardLog.setForeground(false);
     this.keyboardLog.detach();
-    SpeechPlugin.onBackground(this);
-    CompanionVoicePlugin.onBackground(this);
+    SpeechPlugin.onDestroy(this);
+    CompanionVoicePlugin.onDestroy(this);
     StreamingAsrPlugin.onBackground(this);
     PastePlugin.onBackground(this);
     RuntimeController.onDestroy(this);
@@ -143,6 +146,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new PastePlugin())
     flutterEngine.getPlugins()?.add(new HmsSharePlugin())
     flutterEngine.getPlugins()?.add(new VoicePlugin())
+    SpeechPlugin.observeBackgroundCall(EntryAbility.onVoiceCallBackground)
     flutterEngine.getPlugins()?.add(new SpeechPlugin())
     flutterEngine.getPlugins()?.add(new CompanionVoicePlugin())
     flutterEngine.getPlugins()?.add(new StreamingAsrPlugin())

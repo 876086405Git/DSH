@@ -54,6 +54,19 @@ final class CallError extends SpeechAudioEvent {
   final String reason;
 }
 
+/// Native side started or lost background continuation for the active call.
+final class CallBackgroundEvent extends SpeechAudioEvent {
+  const CallBackgroundEvent({required this.active});
+  final bool active;
+}
+
+/// User tapped a control on the ongoing call notification (mute / hang up).
+final class CallActionEvent extends SpeechAudioEvent {
+  const CallActionEvent(this.action, {this.muted});
+  final String action;
+  final bool? muted;
+}
+
 /// How long the person may pause before what they said counts as finished
 /// (通话设置 → 停顿多久算说完): 快 is how calls were before it was a choice.
 enum CallPause {
@@ -106,6 +119,11 @@ class SpeechAudio {
       ),
       'micLevel' => MicLevel(value()),
       'callError' => CallError('${args['reason']}'),
+      'callBackground' => CallBackgroundEvent(active: args['active'] == true),
+      'callAction' when args['action'] is String => CallActionEvent(
+        args['action'] as String,
+        muted: args['muted'] is bool ? args['muted'] as bool : null,
+      ),
       _ => null,
     };
     if (event != null && !_events.isClosed) _events.add(event);
@@ -146,13 +164,22 @@ class SpeechAudio {
   /// Stream [id] quieter while the person may be speaking over it, or back to full.
   Future<void> duck(String id, bool on) => _invoke<void>('duck', {'id': id, 'on': on});
 
-  Future<CallStart> startCall({required bool bargeIn, CallPause pause = CallPause.normal}) async =>
-      switch (await _invoke<String>('callStart', {'bargeIn': bargeIn, 'pause': pause.name})) {
-        'ok' => CallStart.ok,
-        'permission' => CallStart.permission,
-        'microphone' => CallStart.microphone,
-        _ => CallStart.unavailable,
-      };
+  Future<CallStart> startCall({
+    required bool bargeIn,
+    CallPause pause = CallPause.normal,
+    bool background = false,
+    String? title,
+  }) async => switch (await _invoke<String>('callStart', {
+    'bargeIn': bargeIn,
+    'pause': pause.name,
+    if (background) 'background': true,
+    if (title != null && title.isNotEmpty) 'title': title,
+  })) {
+    'ok' => CallStart.ok,
+    'permission' => CallStart.permission,
+    'microphone' => CallStart.microphone,
+    _ => CallStart.unavailable,
+  };
 
   /// OH's call starts with the current mute choice before publishing any audio.
   /// Keeping this separate preserves existing startCall overrides and payloads.
@@ -160,12 +187,24 @@ class SpeechAudio {
     required bool bargeIn,
     required bool muted,
     CallPause pause = CallPause.normal,
-  }) async => switch (await _invoke<String>('callStart', {'bargeIn': bargeIn, 'pause': pause.name, 'muted': muted})) {
+    bool background = false,
+    String? title,
+  }) async => switch (await _invoke<String>('callStart', {
+    'bargeIn': bargeIn,
+    'pause': pause.name,
+    'muted': muted,
+    if (background) 'background': true,
+    if (title != null && title.isNotEmpty) 'title': title,
+  })) {
     'ok' => CallStart.ok,
     'permission' => CallStart.permission,
     'microphone' => CallStart.microphone,
     _ => CallStart.unavailable,
   };
+
+  /// Enables or disables background continuation for the active call.
+  Future<bool> callBackground(bool on, {String? title}) async =>
+      await _invoke<bool>('callBackground', {'on': on, if (title != null && title.isNotEmpty) 'title': title}) ?? false;
 
   Future<void> stopCall() => _invoke<void>('callStop');
   Future<void> mute(bool on) => _invoke<void>('callMute', {'on': on});

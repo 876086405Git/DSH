@@ -9,6 +9,7 @@ import { OhosPcmStream } from './OhosPcmStream';
 import { OhosSpeechPlayback, SpeechPlaybackOwner } from './OhosSpeechPlayback';
 import { PcmStreamBackend, PcmStreamListener, PcmStreamOptions, PcmTerminalKind } from './PcmStreamTypes';
 import { OhosSpeechCall } from './OhosSpeechCall';
+import { OhosSpeechCallBackground } from './OhosSpeechCallBackground';
 import { CallCaptureListener } from './OhosCallCapture';
 
 // One pending callStart's choices, including changes before a capture owner exists.
@@ -61,6 +62,10 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
   private calls: OhosSpeechCall | null = null;
   private callGeneration: number = 0;
   private callStartRequest: SpeechCallStart | null = null;
+  private callActive: boolean = false;
+  private callBackgroundActive: boolean = false;
+  private callBackgroundTask: OhosSpeechCallBackground | null = null;
+  private callBackgroundAbility: UIAbility | null = null;
   private externalPlaying: boolean = false;
 
   getUniqueClassName(): string { return 'DshSpeechPlugin'; }
@@ -68,8 +73,21 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
   static onForeground(ability: UIAbility): void { SpeechPlugin.foreground.add(ability); }
   static onBackground(ability: UIAbility): void {
     SpeechPlugin.foreground.delete(ability);
-    const plugin = SpeechPlugin.currentPlugin;
+    const plugin: SpeechPlugin | null = SpeechPlugin.currentPlugin;
+    if (plugin?.ability?.getAbility() === ability) {
+      if (plugin.callBackgroundActive) plugin.stopNonCallPlayback().catch((): void => {});
+      else plugin.retire();
+    }
+  }
+  static onDestroy(ability: UIAbility): void {
+    SpeechPlugin.foreground.delete(ability);
+    OhosSpeechPlayback.setBackgroundCall(ability, false);
+    const plugin: SpeechPlugin | null = SpeechPlugin.currentPlugin;
     if (plugin?.ability?.getAbility() === ability) plugin.retire();
+  }
+
+  static observeBackgroundCall(listener: (ability: object, active: boolean) => void): void {
+    OhosSpeechPlayback.observeBackgroundCall(listener);
   }
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
@@ -93,18 +111,20 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
       level: (value: number): void => this.callEvent(binding, new Map<string, Any>([['type', 'micLevel'], ['value', value]])),
       error: (reason: string): void => {
         this.callEvent(binding, new Map<string, Any>([['type', 'callError'], ['reason', reason]]));
+        this.callActive = false;
+        this.stopCallBackground();
         this.stopCallPlayback().catch((): void => {});
       }
     };
     const calls: OhosSpeechCall = new OhosSpeechCall(
-      (): boolean => this.calls === calls && this.engine === binding && SpeechPlugin.currentPlugin === this && this.onScreen(),
+      (): boolean => this.calls === calls && this.engine === binding && SpeechPlugin.currentPlugin === this && this.callAllowed(),
       listener, async (on: boolean): Promise<void> => {
         const owner: SpeechStreamOwner | null = this.owner;
         if (owner?.call && owner.backend && this.current(owner)) await owner.backend.setSpeaker(on);
       });
     this.calls = calls;
     this.methods.setMethodCallHandler({ onMethodCall: (call: MethodCall, result: MethodResult): void => {
-      if (!['open', 'write', 'waiting', 'end', 'stop', 'duck', 'callStart', 'callStop',
+      if (!['open', 'write', 'waiting', 'end', 'stop', 'duck', 'callStart', 'callBackground', 'callStop',
         'callMute', 'callBargeIn', 'callPause', 'callPlaying', 'callSpeaker'].includes(call.method)) {
         try { result.notImplemented(); } catch (_) {} return;
       }
@@ -131,13 +151,18 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
   private onScreen(): boolean {
     return this.ability !== null && SpeechPlugin.foreground.has(this.ability.getAbility());
   }
+  private callAllowed(): boolean {
+    return this.onScreen() || (this.ability !== null && this.callBackgroundActive);
+  }
   private requestCurrent(request: SpeechOpenRequest): boolean {
     return request.active && this.request === request && SpeechPlugin.currentPlugin === this &&
-      this.engine === request.engine && this.ability === request.ability && this.onScreen();
+      this.engine === request.engine && this.ability === request.ability &&
+      (request.call ? this.callAllowed() : this.onScreen());
   }
   private current(owner: SpeechStreamOwner): boolean {
     return owner.active && !owner.terminal && this.owner === owner && SpeechPlugin.currentPlugin === this &&
-      this.engine === owner.engine && this.ability === owner.ability && this.methods === owner.methods && this.onScreen() &&
+      this.engine === owner.engine && this.ability === owner.ability && this.methods === owner.methods &&
+      (owner.call ? this.callAllowed() : this.onScreen()) &&
       OhosSpeechPlayback.isCurrent(owner);
   }
   private emit(owner: SpeechStreamOwner, what: string): void {
@@ -151,7 +176,11 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
     try { owner.methods.invokeMethod('event', event); } catch (_) {}
   }
   private callEvent(binding: FlutterPluginBinding, event: Map<string, Any>): void {
-    if (this.engine !== binding || SpeechPlugin.currentPlugin !== this || !this.onScreen()) return;
+    if (this.engine !== binding || SpeechPlugin.currentPlugin !== this || !this.callAllowed()) return;
+    try { this.methods?.invokeMethod('event', event); } catch (_) { /* retired Flutter transport */ }
+  }
+  private emitEngineEvent(event: Map<string, Any>): void {
+    if (this.engine === null || SpeechPlugin.currentPlugin !== this) return;
     try { this.methods?.invokeMethod('event', event); } catch (_) { /* retired Flutter transport */ }
   }
   private syncCallPlaying(): void {
@@ -194,8 +223,49 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
     const owner: SpeechStreamOwner | null = this.owner;
     if (owner?.call) await this.closeOwner(owner);
   }
+  private async stopNonCallPlayback(): Promise<void> {
+    if (this.request !== null && !this.request.call) { this.request.active = false; this.request = null; }
+    const owner: SpeechStreamOwner | null = this.owner;
+    if (owner !== null && !owner.call) await OhosSpeechPlayback.release(owner);
+  }
+  private stopCallBackground(): void {
+    this.callBackgroundActive = false;
+    const task: OhosSpeechCallBackground | null = this.callBackgroundTask;
+    this.callBackgroundTask = null;
+    task?.stop();
+    const ability: UIAbility | null = this.callBackgroundAbility;
+    this.callBackgroundAbility = null;
+    if (ability !== null) OhosSpeechPlayback.setBackgroundCall(ability, false);
+  }
+  private async enableCallBackground(ability: UIAbility, generation: number): Promise<boolean> {
+    this.stopCallBackground();
+    const task: OhosSpeechCallBackground = new OhosSpeechCallBackground(ability.context, (): void => {
+      if (this.callBackgroundTask !== task) return;
+      const inBackground: boolean = !this.onScreen();
+      const wasActive: boolean = this.callActive;
+      this.stopCallBackground();
+      this.emitEngineEvent(new Map<string, Any>([['type', 'callBackground'], ['active', false]]));
+      if (inBackground && wasActive) {
+        this.emitEngineEvent(new Map<string, Any>([['type', 'callError'], ['reason', 'background']]));
+        this.retire();
+      }
+    });
+    this.callBackgroundTask = task;
+    const started: boolean = await task.start();
+    if (!started || generation !== this.callGeneration || !this.callActive || this.callBackgroundTask !== task ||
+      this.ability?.getAbility() !== ability) {
+      if (this.callBackgroundTask === task) this.stopCallBackground();
+      else task.stop();
+      return false;
+    }
+    this.callBackgroundAbility = ability;
+    this.callBackgroundActive = true;
+    OhosSpeechPlayback.setBackgroundCall(ability, true);
+    return true;
+  }
   private retire(): void {
-    this.callGeneration++; this.callStartRequest = null; this.externalPlaying = false;
+    this.callGeneration++; this.callStartRequest = null; this.callActive = false; this.externalPlaying = false;
+    this.stopCallBackground();
     this.calls?.stop().catch((): void => {}); this.stop().catch((): void => {});
   }
 
@@ -210,7 +280,8 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
       (levels !== null && levels !== undefined && typeof levels !== 'boolean')) return false;
     const ability = this.ability;
     const methods = this.methods;
-    if (this.engine !== engine || SpeechPlugin.currentPlugin !== this || ability === null || methods === null || !this.onScreen()) return false;
+    if (this.engine !== engine || SpeechPlugin.currentPlugin !== this || ability === null || methods === null ||
+      !(forCall === true ? this.callAllowed() : this.onScreen())) return false;
     if (this.request !== null) this.request.active = false;
     const request = new SpeechOpenRequest(engine, ability); request.call = forCall === true; this.request = request;
     const previous = SpeechPlugin.physicalOwner ?? this.owner;
@@ -252,7 +323,7 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
 
   private async handle(call: MethodCall, binding: FlutterPluginBinding): Promise<Any> {
     if (this.engine !== binding || SpeechPlugin.currentPlugin !== this) {
-      if (call.method === 'open') return false;
+      if (call.method === 'open' || call.method === 'callBackground') return false;
       if (call.method === 'write' || call.method === 'waiting') return -1;
       if (call.method === 'callStart') return 'unavailable';
       if (call.method === 'callSpeaker') return false;
@@ -268,21 +339,45 @@ export default class SpeechPlugin implements FlutterPlugin, AbilityAware {
       const pause: Any = call.argument('pause');
       const request: SpeechCallStart = new SpeechCallStart(call.argument('muted') === true,
         typeof pause === 'string' ? pause : 'normal');
-      this.callStartRequest = request; this.externalPlaying = false;
+      const wantBackground: boolean = call.argument('background') === true;
+      this.callStartRequest = request; this.callActive = false; this.externalPlaying = false;
+      this.stopCallBackground();
       try {
         try { await this.stopCallPlayback(); } catch (_) { return 'unavailable'; }
         if (generation !== this.callGeneration || this.ability !== ability || !this.onScreen()) return 'unavailable';
         const outcome: string = await calls.start(ability.getAbility().context, call.argument('bargeIn') !== false,
           request.pause, (): boolean => request.muted, (): string => request.pause);
         if (generation !== this.callGeneration) return 'unavailable';
+        if (outcome === 'ok') {
+          this.callActive = true;
+          if (wantBackground) {
+            const bgOk: boolean = await this.enableCallBackground(ability.getAbility(), generation);
+            if (generation !== this.callGeneration) return 'unavailable';
+            if (!bgOk) this.emitEngineEvent(new Map<string, Any>([['type', 'callBackground'], ['active', false]]));
+          }
+        }
         this.syncCallPlaying(); return outcome;
       } finally {
         // A retired request may settle after the following call has begun.
         if (this.callStartRequest === request) this.callStartRequest = null;
       }
     }
+    if (call.method === 'callBackground') {
+      const on: boolean = call.argument('on') === true;
+      const ability: AbilityPluginBinding | null = this.ability;
+      if (!this.callActive || ability === null) return false;
+      if (!on) {
+        this.stopCallBackground();
+        if (!this.onScreen()) this.retire();
+        return false;
+      }
+      if (this.callBackgroundActive) return true;
+      if (!this.onScreen()) return false;
+      return await this.enableCallBackground(ability.getAbility(), this.callGeneration);
+    }
     if (call.method === 'callStop') {
-      this.callGeneration++; this.callStartRequest = null; this.externalPlaying = false;
+      this.callGeneration++; this.callStartRequest = null; this.callActive = false; this.externalPlaying = false;
+      this.stopCallBackground();
       try { await calls?.stop(); } finally { await this.stopCallPlayback(); }
       return null;
     }

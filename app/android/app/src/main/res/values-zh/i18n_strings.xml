@@ -301,6 +301,15 @@
     <string name="service_stop">停止引擎</string>
     <string name="service_package_checksum_failed">运行时包校验失败（sha256 不匹配），请重新安装 App</string>
     <string name="service_storage_insufficient">存储空间不足：需要约 %1$s MB，当前可用 %2$s MB</string>
+    <!-- voice call -->
+    <string name="voice_call_channel">语音通话</string>
+    <string name="voice_call_channel_description">语音通话在后台保持连接与收音时的常驻通知</string>
+    <string name="voice_call_title">语音通话</string>
+    <string name="voice_call_running">通话中 · 点按返回</string>
+    <string name="voice_call_muted">已静音 · 点按返回</string>
+    <string name="voice_call_mute">静音</string>
+    <string name="voice_call_unmute">取消静音</string>
+    <string name="voice_call_hang_up">挂断</string>
     <!-- share -->
     <string name="share_file">文件</string>
     <string name="share_image">图片</string>

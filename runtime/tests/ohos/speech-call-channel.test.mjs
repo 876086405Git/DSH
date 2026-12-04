@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { captureFixture, pcm, settle, deferred } from './call-capture-fixture.mjs';
 
-test('actual dsh/speech handler covers every Android method including callPause',async()=>{
+test('actual dsh/speech handler covers every Android method including callPause and callBackground',async()=>{
   const source=fs.readFileSync(new URL('../../../app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/speech/SpeechPlugin.kt',import.meta.url),'utf8');
   const dispatch=source.slice(source.indexOf('override fun onMethodCall'),source.indexOf('private fun open'));
   const methods=[...dispatch.matchAll(/^\s*"([A-Za-z]+)"\s*->/gm)].map(m=>m[1]);
-  assert.equal(methods.length,13);
+  assert.equal(methods.length,14);
   const f=captureFixture(),s=f.speech();assert.deepEqual(await s.request('callStart',{bargeIn:true,pause:'patient'}),{value:'ok'});
   const args={open:{id:'r',rate:24000,call:true,levels:true},write:{id:'r',bytes:pcm(1)},waiting:{id:'r'},end:{id:'r'},stop:{},duck:{id:'r',on:true},
-    callStart:{bargeIn:true,pause:'normal'},callStop:{},callMute:{on:false},callBargeIn:{on:true},callPause:{pause:'quick'},callPlaying:{on:false},callSpeaker:{on:true}};
+    callStart:{bargeIn:true,pause:'normal'},callBackground:{on:false},callStop:{},callMute:{on:false},callBargeIn:{on:true},callPause:{pause:'quick'},callPlaying:{on:false},callSpeaker:{on:true}};
   for(const method of methods){const result=await s.request(method,args[method]);assert.equal(result.missing,undefined,method);assert.equal(result.error,undefined,method);}
   await s.request('callStop');
 });
@@ -60,4 +60,51 @@ test('callStop during previous playback close invalidates delayed callStart befo
   await s.request('open',{id:'old',call:true});options.pcmStop=()=>pending.promise;
   const start=s.request('callStart');await settle();const stop=s.request('callStop');await settle();pending.resolve();
   assert.deepEqual(await start,{value:'unavailable'});await stop;assert.equal(f.capturers.length,1);assert.equal(f.capturers[0].releases,1);
+});
+
+test('background voice call starts recording+playback continuous task, survives background, and stops by id',async()=>{
+  const f=captureFixture(),s=f.speech();
+  assert.deepEqual(await s.request('callStart',{bargeIn:true,pause:'quick',background:true}),{value:'ok'});
+  assert.equal(f.bgTasks.started.length,1);
+  assert.deepEqual(f.bgTasks.started[0].modes,[3,2]);
+  const taskId=f.bgTasks.started[0].id;
+  s.background();await settle();
+  assert.equal(f.capturers[0].releases,0);
+  // Call audio playback and utterance capture continue while backgrounded.
+  assert.deepEqual(await s.request('open',{id:'bg-reply',rate:24000,call:true,levels:true}),{value:true});
+  assert.deepEqual(await s.request('open',{id:'bg-read',rate:24000,call:false}),{value:false});
+  const r=f.capturers[0];
+  for(let i=0;i<6;i++){r.data(pcm(10000));await settle();}
+  for(let i=0;i<35;i++){r.data(pcm(0));await settle();}
+  assert.equal(f.events.filter(e=>e.type==='utterance').length,1);
+  await s.request('callStop');
+  assert.equal(f.capturers[0].releases,1);
+  assert.deepEqual(f.bgTasks.stopped.map(x=>x.id),[taskId]);
+});
+
+test('continuous task cancel in background ends the call with background error; destroy always retires',async()=>{
+  const f=captureFixture(),s=f.speech();
+  assert.deepEqual(await s.request('callStart',{bargeIn:true,pause:'quick',background:true}),{value:'ok'});
+  const taskId=f.bgTasks.started[0].id;
+  s.background();await settle();
+  f.bgTasks.cancel(taskId);await settle();
+  assert.equal(f.capturers[0].releases,1);
+  assert(f.events.some(e=>e.type==='callBackground'&&e.active===false));
+  assert(f.events.some(e=>e.type==='callError'&&e.reason==='background'));
+
+  s.foreground();
+  assert.deepEqual(await s.request('callStart',{bargeIn:true,pause:'quick',background:true}),{value:'ok'});
+  const secondId=f.bgTasks.started[1].id;
+  s.destroy();await settle();
+  assert.equal(f.capturers[1].releases,1);
+  assert(f.bgTasks.stopped.some(x=>x.id===secondId));
+});
+
+test('continuous task start failure keeps foreground call working and retires on background',async()=>{
+  const f=captureFixture({bgStartFail:true}),s=f.speech();
+  assert.deepEqual(await s.request('callStart',{bargeIn:true,pause:'quick',background:true}),{value:'ok'});
+  assert(f.events.some(e=>e.type==='callBackground'&&e.active===false));
+  assert.equal(f.capturers[0].releases,0);
+  s.background();await settle();
+  assert.equal(f.capturers[0].releases,1);
 });

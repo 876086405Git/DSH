@@ -98,7 +98,8 @@ export function systemTtsFixture(options = {}) {
       require(name) {
         if (name === '@ohos/flutter_ohos') return { MethodChannel, FlutterAbility };
         // The call owner is real, but these TTS cases must never start capture.
-        if (['@ohos.multimedia.audio', '@ohos.systemDateTime', '@ohos.window', '@ohos.abilityAccessCtrl'].includes(name)) {
+        if (['@ohos.multimedia.audio', '@ohos.systemDateTime', '@ohos.window', '@ohos.abilityAccessCtrl',
+          '@ohos.app.ability.wantAgent', '@ohos.resourceschedule.backgroundTaskManager'].includes(name)) {
           return { default: {} };
         }
         if (name === './OhosPcmStream') return { OhosPcmStream: Backend };
@@ -116,6 +117,7 @@ export function systemTtsFixture(options = {}) {
     return module.exports;
   }
   const EntryAbility = load(resolve(ets, 'entryability/EntryAbility.ets')).default;
+  const { OhosSpeechPlayback } = load(resolve(ets, 'plugins/OhosSpeechPlayback.ets'));
   function attach(existing = null) {
     const ui = new EntryAbility(), messenger = { serial: ++serial };
     const engine = { getBinaryMessenger: () => messenger, getApplicationContext: () => ui.context };
@@ -143,6 +145,6 @@ export function systemTtsFixture(options = {}) {
     });
     return { done: reply.promise, replies };
   }
-  return { ...attach(), attach, call, channels, engines, streams, events, trace,
+  return { ...attach(), attach, call, channels, engines, streams, events, trace, playback: OhosSpeechPlayback,
     change(next) { settings = { ...settings, ...next }; } };
 }

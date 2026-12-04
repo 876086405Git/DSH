@@ -51,6 +51,8 @@
   "speechCallCutEarly": "(I cut you off before you said anything; I didn't hear that answer.)",
   "speechCallCue": "Thinking sound",
   "speechCallCueHint": "A soft chime when an answer is slow to start",
+  "speechCallBackground": "Keep call in background",
+  "speechCallBackgroundHint": "Keep talking when switching apps or locking the screen; ends if turned off or restricted by the system",
   "speechLiveSection": "Live captions",
   "speechLiveName": "Streaming recognizer",
   "speechLiveSystemName": "System recognizer (Mandarin)",

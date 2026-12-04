@@ -65,6 +65,7 @@ export class RuntimeController {
   private static shared: RuntimeController | null = null;
   private static foreground: boolean = false;
   private static ability: UIAbility | null = null;
+  private static voiceCallAbilities: WeakSet<object> = new WeakSet<object>();
   readonly paths: RuntimePaths;
   readonly managedSkills: ManagedSkillService;
   private context: common.Context;
@@ -141,10 +142,19 @@ export class RuntimeController {
   }
 
   static onDestroy(ability: UIAbility): void {
+    RuntimeController.voiceCallAbilities.delete(ability);
     if (RuntimeController.ability !== ability) return;
     RuntimeController.foreground = false; RuntimeController.ability = null;
     RuntimeController.shared?.retireOwner();
     RuntimeController.shared?.lifecycle.observe(false);
+    RuntimeController.shared?.startPolling();
+  }
+
+  static setVoiceCallBackground(ability: object, active: boolean): void {
+    if (active) RuntimeController.voiceCallAbilities.add(ability);
+    else RuntimeController.voiceCallAbilities.delete(ability);
+    if (RuntimeController.ability !== ability) return;
+    RuntimeController.shared?.taskOwner?.setVoiceCallActive(active);
     RuntimeController.shared?.startPolling();
   }
 
@@ -206,6 +216,7 @@ export class RuntimeController {
     this.taskOwner = new TransientTaskOwner(host, RuntimeController.foreground,
       (): void => this.lifecycle.observe(RuntimeController.foreground), RuntimeController.ability.context);
     this.taskOwner.setTaskEnabled(this.taskEnabled);
+    this.taskOwner.setVoiceCallActive(RuntimeController.voiceCallAbilities.has(RuntimeController.ability));
   }
 
   private retireOwner(): void {

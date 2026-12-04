@@ -91,8 +91,13 @@ fixture = r'''
     try phase("location-and-continued") { lifecycle.observe(backgroundAudio: false, backgroundLocation: true) }
     try phase("location-survives-continued-stop") { lifecycle.observe(continued: false) }
     try phase("all-off") { lifecycle.observe(backgroundAudio: false, backgroundLocation: false) }
+    try phase("voice-call") { lifecycle.observe(voiceCall: true) }
+    try phase("voice-call-and-pip") { lifecycle.observe(pictureInPicture: true) }
+    try phase("voice-call-survives-pip-stop") { lifecycle.observe(pictureInPicture: false) }
+    try phase("voice-call-off") { lifecycle.observe(voiceCall: false) }
     try phase("foreground") { lifecycle.observe(foreground: true) }
     try phase("background-again") { lifecycle.observe(foreground: false) }
+    queue.sync { lifecycle.runtime(baseUrl: nil, token: nil) }
   }
 }
 '''
@@ -109,13 +114,14 @@ try:
         subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library', str(swift), '-o', str(executable)], check=True)
         run = subprocess.run([str(executable), f'http://127.0.0.1:{server.server_port}'], check=True, text=True, capture_output=True, timeout=60)
     seen = [json.loads(line) for line in run.stdout.splitlines()]
-    assert len(seen) == 22, 'all source transitions must be acknowledged'
+    assert len(seen) == 26, 'all source transitions must be acknowledged'
     granted = {
         'pip', 'both', 'continued-survives-pip-stop', 'both-again', 'pip-survives-continued-stop',
         'audio', 'audio-and-location', 'location-survives-audio-stop', 'audio-and-pip',
         'pip-survives-audio-stop', 'audio-and-pip-again', 'audio-survives-pip-stop',
         'audio-and-continued', 'continued-survives-audio-stop', 'location-and-continued',
         'location-survives-continued-stop',
+        'voice-call', 'voice-call-and-pip', 'voice-call-survives-pip-stop',
     }
     for step in seen:
         post = posts[step['revision']]
@@ -123,7 +129,7 @@ try:
         assert post['computePermission'] == ('granted' if allowed else 'denied'), step['name']
         assert post['foreground'] == (step['name'] == 'foreground'), step['name']
         assert post['operation'] == 'host'
-    print('PASS: 22 production lifecycle messages preserve independent PiP/continued/audio/location sources')
+    print('PASS: 26 production lifecycle messages preserve independent PiP/continued/audio/location/voiceCall sources')
 finally:
     server.shutdown()
     server.server_close()

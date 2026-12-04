@@ -296,7 +296,8 @@ private final class EngineLifecycle: NSObject, URLSessionTaskDelegate {
   private var pictureInPicture = false
   private var backgroundAudio = false
   private var backgroundLocation = false
-  var continued: Bool { continuedProcessing || pictureInPicture || backgroundAudio || backgroundLocation }
+  private var voiceCall = false
+  var continued: Bool { continuedProcessing || pictureInPicture || backgroundAudio || backgroundLocation || voiceCall }
   private var retryDelay = 1.0
   private var retry: DispatchWorkItem?
   private var task: URLSessionTask?
@@ -357,6 +358,12 @@ private final class EngineLifecycle: NSObject, URLSessionTaskDelegate {
     observed()
   }
 
+  func observe(voiceCall: Bool) {
+    guard voiceCall != self.voiceCall else { return }
+    self.voiceCall = voiceCall
+    observed()
+  }
+
   private func observed() {
     updateNative(foreground, continued)
     resetRetry()
@@ -384,7 +391,7 @@ private final class EngineLifecycle: NSObject, URLSessionTaskDelegate {
   func status() -> [String: Any?] {
     ["foreground": foreground, "continued": continued, "pictureInPicture": pictureInPicture,
      "continuedProcessing": continuedProcessing, "backgroundAudio": backgroundAudio,
-     "backgroundLocation": backgroundLocation, "revision": revision,
+     "backgroundLocation": backgroundLocation, "voiceCall": voiceCall, "revision": revision,
      "acknowledgedRevision": acknowledged < 0 ? nil : acknowledged, "error": failure]
   }
 
@@ -656,6 +663,35 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       }
       let active = IOSPetOverlay.shared.isKeepingAlive
       queue.async { [self] in lifecycle.observe(pictureInPicture: active) }
+      IOSSpeechChannel.onBackgroundCallChanged = { [weak self] active in
+        guard let self else { return }
+        var pauseOwner: UUID?
+        if !active, UIApplication.shared.applicationState == .background {
+          if self.backgroundTask == .invalid {
+            self.backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "dsh.engine.pause") { [weak self] in
+              self?.endBackgroundTask()
+            }
+          }
+          let owner = UUID()
+          self.pauseObservation = (owner, nil)
+          pauseOwner = owner
+        }
+        self.queue.async { [weak self] in
+          guard let self else { return }
+          self.lifecycle.observe(voiceCall: active)
+          if let pauseOwner {
+            self.bindPauseObservation(pauseOwner)
+            if self.native?.currentState()["phase"] as? String != "running" {
+              DispatchQueue.main.async { [self] in
+                if self.pauseObservation?.owner == pauseOwner { self.endBackgroundTask() }
+              }
+            }
+          }
+          self.emitStatus()
+        }
+      }
+      let callActive = IOSSpeechChannel.isBackgroundCallActive
+      queue.async { [self] in lifecycle.observe(voiceCall: callActive) }
     }
     let center = NotificationCenter.default
     center.addObserver(

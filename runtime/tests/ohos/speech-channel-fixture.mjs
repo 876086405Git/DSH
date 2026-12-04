@@ -131,7 +131,8 @@ export function speechChannelFixture(options = {}) {
         if (name === './OhosSpeechPlayback') return load(resolve(etsRoot, 'plugins/OhosSpeechPlayback.ets'));
         if (name.startsWith('.') && path.endsWith('/entryability/EntryAbility.ets')) return entryImports(name);
         if (name.startsWith('.')) return load(resolve(dirname(path), name + '.ets'));
-        if (['@ohos.multimedia.audio', '@ohos.systemDateTime', '@ohos.window', '@ohos.abilityAccessCtrl'].includes(name)) {
+        if (['@ohos.multimedia.audio', '@ohos.systemDateTime', '@ohos.window', '@ohos.abilityAccessCtrl',
+          '@ohos.app.ability.wantAgent', '@ohos.resourceschedule.backgroundTaskManager'].includes(name)) {
           return { default: {} };
         }
         throw new Error('unadapted boundary ' + name + ' from ' + path);

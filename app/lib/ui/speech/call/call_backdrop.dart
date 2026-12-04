@@ -320,6 +320,21 @@ class _BackdropChooserState extends ConsumerState<_BackdropChooser> {
               l10n.speechCallPauseHint,
               style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
             ),
+            const SizedBox(height: 16),
+            SheetGroup(
+              margin: EdgeInsets.zero,
+              children: [
+                SettingsSwitchTile(
+                  key: const ValueKey('call-background'),
+                  title: l10n.speechCallBackground,
+                  subtitle: l10n.speechCallBackgroundHint,
+                  value: settings.background,
+                  onChanged: (on) => unawaited(
+                    ref.read(callSettingsProvider.notifier).edit((saved) => saved.copyWith(background: on)),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 20),
             Text(l10n.speechCallSpeechSection, style: theme.textTheme.titleSmall),
             const SizedBox(height: 6),

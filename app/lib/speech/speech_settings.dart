@@ -143,6 +143,7 @@ class CallSettings {
     this.cue = true,
     this.visual = CallVisual.glass,
     this.pause = CallPause.normal,
+    this.background = true,
   });
 
   /// Speaking over her stops her (else what is said while she talks is ignored).
@@ -167,6 +168,9 @@ class CallSettings {
   /// How long a pause ends what the person says.
   final CallPause pause;
 
+  /// Keep the voice call running when the app goes to the background or screen locks.
+  final bool background;
+
   CallSettings copyWith({
     bool? bargeIn,
     bool? spoken,
@@ -176,6 +180,7 @@ class CallSettings {
     bool? cue,
     CallVisual? visual,
     CallPause? pause,
+    bool? background,
   }) => CallSettings(
     bargeIn: bargeIn ?? this.bargeIn,
     spoken: spoken ?? this.spoken,
@@ -185,6 +190,7 @@ class CallSettings {
     cue: cue ?? this.cue,
     visual: visual ?? this.visual,
     pause: pause ?? this.pause,
+    background: background ?? this.background,
   );
 }
 
@@ -213,6 +219,7 @@ class CallSettingsController extends Notifier<CallSettings> {
         cue: json['cue'] != false,
         visual: CallVisual.values.asNameMap()[json['visual']] ?? CallVisual.glass,
         pause: CallPause.values.asNameMap()[json['pause']] ?? CallPause.normal,
+        background: json['background'] != false,
       );
     } on Object {
       // Defaults for this run.
@@ -253,6 +260,7 @@ class CallSettingsController extends Notifier<CallSettings> {
         'cue': next.cue,
         'visual': next.visual.name,
         'pause': next.pause.name,
+        'background': next.background,
       }),
     );
   }

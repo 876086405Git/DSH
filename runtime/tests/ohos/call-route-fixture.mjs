@@ -105,6 +105,8 @@ export function routeFixture(options = {}) {
     '@ohos.abilityAccessCtrl': { default: { GrantStatus: { PERMISSION_GRANTED: 0 }, createAtManager: () => ({
       async checkAccessToken(token, permission) { assert.equal(token, 321); assert.equal(permission, 'ohos.permission.MICROPHONE'); return 0; }
     }) } },
+    '@ohos.app.ability.wantAgent': { default: {} },
+    '@ohos.resourceschedule.backgroundTaskManager': { default: {} },
     '@kit.CoreSpeechKit': { textToSpeech: { async createEngine(config) { trace.push({ method: 'tts.create', config }); return new TtsEngine(config); } } }
   };
   function load(path) {

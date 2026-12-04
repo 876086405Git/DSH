@@ -37,6 +37,8 @@ class _Rig {
     Duration cueAfter = const Duration(milliseconds: 40),
     // 快: the timings these tests were written for.
     CallPause pause = CallPause.quick,
+    bool background = false,
+    String? title,
   }) : audio = FakeAudio(start: start),
        cloud = cloud ?? FakeCloud() {
     call = VoiceCallController(
@@ -50,6 +52,8 @@ class _Rig {
         return out;
       },
       choices: () async => (bargeIn: bargeIn, speaker: true, spokenHint: '（语音通话）', pause: pause),
+      keepInBackground: () async => background,
+      callTitle: title,
       cutNote: (heard) => '（被打断在：$heard）',
       thinkingCue: () async => cues++,
       confirmAfter: confirmAfter,
@@ -598,6 +602,82 @@ void main() {
     await rig.say();
     rig.conversation.reply('好的。');
     expect(rig.outs, hasLength(1));
+    rig.call.hangUp();
+  });
+
+  test('background call keeps listening and speaking when app is backgrounded', () async {
+    final rig = _Rig(background: true, title: '周末讨论');
+    await rig.call.start();
+    expect(rig.call.backgroundActive, isTrue);
+    expect(rig.audio.calls, contains('callStart:background=true'));
+    expect(rig.audio.calls, contains('callStart:title=周末讨论'));
+
+    rig.call.backgrounded();
+    expect(rig.call.phase, CallPhase.listening);
+    await rig.say();
+    expect(rig.conversation.sent.single, endsWith('今天天气怎么样'));
+    rig.conversation.reply('晴天。', done: true);
+    rig.outs.single
+      ..emit(const SpeechOutStarted())
+      ..emit(const SpeechOutDone());
+    expect(rig.call.phase, CallPhase.listening);
+
+    // Notification controls sync mute and hang-up without loops.
+    rig.audio.emit(const CallActionEvent('mute', muted: true));
+    expect(rig.call.muted, isTrue);
+    rig.audio.emit(const CallActionEvent('hangUp'));
+    expect(rig.call.phase, CallPhase.ended);
+    expect(rig.call.ended, CallEnd.hungUp);
+  });
+
+  test('background call ends cleanly if native revokes background keepalive or option is off', () async {
+    final off = _Rig(background: false);
+    await off.call.start();
+    off.call.backgrounded();
+    expect(off.call.phase, CallPhase.ended);
+    expect(off.call.ended, CallEnd.background);
+
+    final revoked = _Rig(background: true);
+    await revoked.call.start();
+    revoked.call.backgrounded();
+    expect(revoked.call.phase, CallPhase.listening);
+    revoked.audio.emit(const CallBackgroundEvent(active: false));
+    expect(revoked.call.phase, CallPhase.ended);
+    expect(revoked.call.ended, CallEnd.background);
+
+    final turnedOff = _Rig(background: true);
+    await turnedOff.call.start();
+    await turnedOff.call.setBackground(false);
+    expect(turnedOff.audio.calls, contains('callBackground:false'));
+    expect(turnedOff.call.backgroundActive, isFalse);
+    turnedOff.call.backgrounded();
+    expect(turnedOff.call.ended, CallEnd.background);
+  });
+
+  test('native background callError maps to CallEnd.background', () async {
+    final rig = _Rig(background: true);
+    await rig.call.start();
+    rig.audio.emit(const CallError('background'));
+    expect(rig.call.phase, CallPhase.ended);
+    expect(rig.call.ended, CallEnd.background);
+  });
+
+  test('turning off background while start waits for speaker still drops native keepalive', () async {
+    final gate = Completer<void>();
+    final rig = _Rig(background: true);
+    rig.audio.speakerWait = gate.future;
+    final starting = rig.call.start();
+    await pumpEventQueue();
+    expect(rig.call.phase, CallPhase.starting);
+    expect(rig.audio.calls, contains('speaker:true'));
+
+    await rig.call.setBackground(false);
+    gate.complete();
+    await starting;
+    await pumpEventQueue();
+    expect(rig.call.phase, CallPhase.listening);
+    expect(rig.audio.calls, contains('callBackground:false'));
+    expect(rig.call.backgroundActive, isFalse);
     rig.call.hangUp();
   });
 }

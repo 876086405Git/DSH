@@ -1,8 +1,56 @@
 // Explicit host type surface only. These declarations are not SDK headers and
 // cannot establish ArkTS/API-26/HAP compatibility or phone audio behavior.
 declare module '@ohos.app.ability.common' {
-  namespace common { interface UIAbilityContext { applicationInfo: { accessTokenId: number; }; } }
+  namespace common {
+    interface UIAbilityContext {
+      applicationInfo: { accessTokenId: number; name: string; };
+      abilityInfo: { name: string; };
+    }
+  }
   export default common;
+}
+declare module '@ohos.app.ability.wantAgent' {
+  export interface WantAgent {}
+  namespace wantAgent {
+    enum OperationType { START_ABILITY = 2 }
+    enum WantAgentFlags { CONSTANT_FLAG = 1 }
+    interface WantAgentInfo {
+      wants: Array<{ bundleName: string; abilityName: string; }>;
+      requestCode: number;
+      actionType: OperationType;
+      actionFlags: WantAgentFlags[];
+    }
+    function getWantAgent(info: WantAgentInfo): Promise<WantAgent>;
+  }
+  export default wantAgent;
+}
+declare module '@ohos.resourceschedule.backgroundTaskManager' {
+  import common from '@ohos.app.ability.common';
+  import { WantAgent } from '@ohos.app.ability.wantAgent';
+  namespace backgroundTaskManager {
+    enum BackgroundTaskMode {
+      MODE_AUDIO_PLAYBACK = 2,
+      MODE_AUDIO_RECORDING = 3,
+      MODE_TASK_KEEPING = 9,
+    }
+    interface ContinuousTaskCancelInfo { id: number; }
+    interface ContinuousTaskSuspendInfo { continuousTaskId: number; }
+    interface ContinuousTaskNotification { continuousTaskId?: number; }
+    class ContinuousTaskRequest {
+      backgroundTaskModes: BackgroundTaskMode[];
+      wantAgent?: WantAgent;
+    }
+    function startBackgroundRunning(
+      context: common.UIAbilityContext,
+      request: ContinuousTaskRequest,
+    ): Promise<ContinuousTaskNotification>;
+    function stopBackgroundRunning(context: common.UIAbilityContext, continuousTaskId?: number): Promise<void>;
+    function on(type: 'continuousTaskCancel', callback: (info: ContinuousTaskCancelInfo) => void): void;
+    function off(type: 'continuousTaskCancel', callback: (info: ContinuousTaskCancelInfo) => void): void;
+    function on(type: 'continuousTaskSuspend', callback: (info: ContinuousTaskSuspendInfo) => void): void;
+    function off(type: 'continuousTaskSuspend', callback: (info: ContinuousTaskSuspendInfo) => void): void;
+  }
+  export default backgroundTaskManager;
 }
 declare module '@ohos.abilityAccessCtrl' {
   namespace abilityAccessCtrl {
