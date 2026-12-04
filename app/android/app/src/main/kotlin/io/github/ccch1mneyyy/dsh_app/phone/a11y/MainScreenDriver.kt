@@ -1497,7 +1497,10 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             if (!out.accepted) return after(before, r.snap, gen,
                 "系统未确认${dirWord}滚动完成，无法确认是否到底；可能已有部分效果，不要直接重试。", scrolled = true, ok = false, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
             // l10n:keep agent screen result
-            return after(before, r.snap, gen, "已提交${dirWord}滚动${if (r.el.kind == ElementKind.LIST) "列表 [${a.elementId ?: targetId}]" else ""}。", scrolled = true, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
+            val list = if (r.el.kind != ElementKind.LIST) "" else
+                if (runtimeWaits.current()?.request?.dispatchSelector == null) "列表 [$targetId]" else "列表"
+            // l10n:keep agent screen result
+            return after(before, r.snap, gen, "已提交${dirWord}滚动$list。", scrolled = true, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
         } finally { r.cap.recycle() }
     }
 
