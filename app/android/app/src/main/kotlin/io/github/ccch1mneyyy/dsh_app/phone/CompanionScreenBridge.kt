@@ -83,8 +83,24 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
                 val lease = latest
                 val tier = args?.get("tier") as? String
                 val allowed = lease != null && args?.get("sample_id") == lease.id && current(lease) &&
-                    (tier == "cheap" || tier == "serious") && shared.reserve(tier!!)
+                    (tier == "cheap" || tier == "serious") && shared.permit(tier!!)
                 return snapshot() + mapOf("allowed" to allowed)
+            }
+            "finish" -> {
+                val lease = latest
+                val outcome = args?.get("outcome")
+                if (lease == null || args?.get("sample_id") != lease.id ||
+                    !(outcome == "shown" || outcome == "skipped" && current(lease)))
+                    return snapshot() + mapOf("finished" to false)
+                // The line already reached her window. A later pause/lock/TTL must not erase it.
+                // This entry and sample run on the same plugin worker; consume the ID once.
+                latest = null
+                if (lease.accessibility != null) lease.accessibility.companionScreenFinish(lease.id)
+                else CompanionScreenProjectionService.finish(app, lease.id)
+                val saved = outcome != "shown" || shared.shown()
+                if (outcome == "shown") shared.silence(null, lease.generation)
+                return snapshot() + mapOf("finished" to true) +
+                    if (saved) emptyMap() else mapOf("error" to "usage_not_saved")
             }
             "note" -> {
                 (args?.get("scene") as? String)?.let(shared::note)
@@ -123,20 +139,34 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
             } else !requireIdle && CompanionScreenProjectionService.permitsCurrent(app, control, shared.excluded, lease.packageName)
             return status(if (valid && current(lease)) "valid" else "stale")
         }
+        val generation = shared.generation
+        fun live() = !closed && shared.active(owner, generation) && !control.isLocked()
+        if (args?.get("probe") == true) {
+            if (args.keys != setOf("probe")) return status("invalid_arguments")
+            if (!live()) return status("inactive")
+            if (control.shownControls() != null) return status("phone_busy")
+            val service = PhoneA11yService.instance
+            if (service == null && !CompanionScreenProjectionService.running) return status("projection_required")
+            val pkg = if (service != null) service.companionForegroundPackage()
+                else CompanionScreenProjectionService.foregroundPackage(app)
+            if (!live()) return status("inactive")
+            return if (pkg == null) status("unknown_application")
+                else status("active") + mapOf("package_name" to pkg)
+        }
         if (args != null && args.isNotEmpty() && (args.keys.any { it !in setOf("image", "generation") } ||
             args["image"] !is Boolean)) return status("invalid_arguments")
-        val generation = shared.generation
         val image = args?.get("image") == true
         val requestedGeneration = args?.get("generation")
         if (image && ((requestedGeneration as? Number)?.toLong() != generation ||
             requestedGeneration !is Int && requestedGeneration !is Long)) return status("stale")
         if (image && (!shared.visionEnabled || shared.visionSelection == null || shared.visionHost == null))
             return status("image_not_enabled")
-        fun live() = !closed && shared.active(owner, generation) && !control.isLocked()
         if (!live()) return status("inactive")
+        val sampleId = UUID.randomUUID().toString()
+        latest = null
         val service = PhoneA11yService.instance
-        val result = if (service != null) service.companionScreenSample(control, shared.excluded, ::live, image)
-            else CompanionScreenProjectionService.sample(app, control, shared.excluded, ::live)
+        val result = if (service != null) service.companionScreenSample(control, shared.excluded, ::live, sampleId, image)
+            else CompanionScreenProjectionService.sample(app, control, shared.excluded, ::live, sampleId)
         if (!live()) return status("inactive")
         if (result["status"] != "observed") {
             if (result["status"] in setOf("projection_required", "usage_access_required")) {
@@ -145,7 +175,7 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
             return result
         }
         val pkg = result["package_name"] as? String ?: return status("unknown_application")
-        val lease = Lease(UUID.randomUUID().toString(), generation, System.currentTimeMillis(), pkg, service)
+        val lease = Lease(sampleId, generation, System.currentTimeMillis(), pkg, service)
         latest = lease
         val observedAt = (result["observed_at_ms"] as Number).toLong()
         main.post { if (!closed) shared.observed(observedAt, generation) }
@@ -250,9 +280,11 @@ private class ScreenSettings(private val app: Context) {
     // the old defaults 6 and 12 before anyone could choose, so those copies read as none too.
     private var seriousPerHour = prefs.getInt("serious_per_hour", 0).takeUnless { it == 6 || it == 12 } ?: 0
     private var mutedUntil = prefs.getLong("muted_until_ms", 0)
+    private var muteClearPending = false
     private var day = prefs.getString("activity_day", "")!!
     private var activities = prefs.getStringSet("activities", emptySet())!!.toSet()
     private var serious = readTimes("serious")
+    private var seriousClockCorrectionPending = false
     private var costDay = prefs.getString("cost_day", "")!!
     private var costs = runCatching { JSONObject(prefs.getString("costs", "{}")!!) }.getOrElse { JSONObject() }
     private var lastObservedAt: Long? = null
@@ -368,33 +400,52 @@ private class ScreenSettings(private val app: Context) {
 
     fun unmute() {
         val changed = synchronized(lock) {
-            if (mutedUntil <= System.currentTimeMillis()) false else {
-                mutedUntil = 0; generation++; captureGeneration++
-                prefs.edit().putLong("muted_until_ms", 0).commit()
-                true
-            }
+            if (mutedUntil == 0L && !muteClearPending) return
+            val wasMuted = mutedUntil > System.currentTimeMillis()
+            mutedUntil = 0
+            muteClearPending = !prefs.edit().putLong("muted_until_ms", 0).commit()
+            if (wasMuted) { generation++; captureGeneration++ }
+            wasMuted
         }
         if (changed) signal()
     }
 
-    /** Glances are never limited. A line ("serious") takes a persisted slot only
-     * under an hourly limit the person chose. */
-    fun reserve(tier: String): Boolean {
-        val allowed = synchronized(lock) {
-            if (tier == "cheap" || seriousPerHour == 0) return@synchronized true
-            val now = System.currentTimeMillis()
-            val entries = serious.filter { it > now - 3600000 }.toMutableList()
-            if (entries.size >= seriousPerHour) {
-                lastSilentReason = "quota"
-                return@synchronized false
-            }
-            entries.add(now)
-            if (!prefs.edit().putString("serious", entries.joinToString(",")).commit()) return@synchronized false
-            serious = entries
-            true
+    private fun recentSerious(now: Long): MutableList<Long> {
+        if (serious.any { it > now }) {
+            // The clock moved back. Keep each existing charge for at most one
+            // corrected hour, including after the next process restart.
+            serious.replaceAll { it.coerceAtMost(now) }
+            seriousClockCorrectionPending = true
         }
-        if (!allowed) signal()
-        return allowed
+        if (seriousClockCorrectionPending) {
+            seriousClockCorrectionPending = !prefs.edit().putString("serious", serious.joinToString(",")).commit()
+        }
+        return serious.filter { it > now - 3600000 }.toMutableList()
+    }
+
+    /** Glances are never limited. A line ("serious") is checked against the persisted count only
+     * under an hourly limit the person chose. */
+    fun permit(tier: String): Boolean {
+        synchronized(lock) {
+            if (tier == "cheap" || seriousPerHour == 0) return true
+            if (recentSerious(System.currentTimeMillis()).size < seriousPerHour) return true
+            lastSilentReason = "quota"
+        }
+        signal()
+        return false
+    }
+
+    /** Record the line that was actually shown, even if settings changed during its acknowledgement. */
+    fun shown(): Boolean = synchronized(lock) {
+        if (seriousPerHour == 0) return true
+        val now = System.currentTimeMillis()
+        val entries = recentSerious(now)
+        entries.add(now)
+        // The observed line still counts in this process if saving preferences fails;
+        // the next check writes the list again.
+        serious = entries
+        prefs.edit().putString("serious", entries.joinToString(",")).commit()
+            .also { seriousClockCorrectionPending = !it }
     }
 
     fun observed(at: Long, epoch: Long) {

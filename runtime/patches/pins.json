@@ -168,6 +168,26 @@
         }
       }
     },
+    "companion-screen-detail.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
+          "after": "7e5af3442ff7531abaa53f34977862b83dd13e8bdf961b704630b6fa3625f302",
+          "before": "fd2b3b3da70e731cd074a21b24f723c00a4b769a7e4691c988eee8cf47ad31f2"
+        },
+        "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js": {
+          "after": "089b576221c30c75b60c8f895797ddcaaa743cc0a57c0a0215ddace0804b4f10",
+          "before": "a00e2c7307843e3298ae6007267c2fc9baa7d93b58cb68da376fda8561666ed1"
+        },
+        "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js": {
+          "after": "5aa40f4fe9d712ce150cd1c3196425eea3d3d995ca2f11c212925c109f29ed86",
+          "before": "078c52047e58058c4addbe0aa18f02b9e61fab3829d3a531ea75993052c3d0c8"
+        },
+        "node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/types.d.ts": {
+          "after": "f27b8e98196499ea9a673520146a2148dd02c0d9832b5562e153c69d057dda0f",
+          "before": "b77a223984b2aae82f52d4d45f1e2b9236ce184ec86b139d8a6d036eb101ab85"
+        }
+      }
+    },
     "companion-screen-image.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
@@ -2585,8 +2605,8 @@
     "zzzzzzzzzzzzz-ohos-lifecycle.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
-          "after": "4db7fc5b6d6bb5d4b63d7e3694f3b2cbe64fd904b4d8bd3df8856da224f816e5",
-          "before": "fd2b3b3da70e731cd074a21b24f723c00a4b769a7e4691c988eee8cf47ad31f2"
+          "after": "cf36cabff3ed9366845cf82a6d7e6d58825f824114147cc3c75a1dbd1ed6c4d1",
+          "before": "7e5af3442ff7531abaa53f34977862b83dd13e8bdf961b704630b6fa3625f302"
         },
         "node_modules/@deepseek-ai/dsh-http-proxy/lib/index.js": {
           "after": "61254bcefd6a84084c021ca83b69834790347d56ee8f154554cb86b74869ba4d",
@@ -3340,7 +3360,8 @@
       "companion-screen-lines-rpc.diff",
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
-      "phone-task-dispatch-seq.diff"
+      "phone-task-dispatch-seq.diff",
+      "companion-screen-detail.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3578,6 +3599,7 @@
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
       "phone-task-dispatch-seq.diff",
+      "companion-screen-detail.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",

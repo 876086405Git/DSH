@@ -169,8 +169,9 @@ extension CompanionMemoryScopeStore on CompanionMemoryStore {
               "((c.collection='our_story' AND c.source_at_ms>=? AND c.source_at_ms<?) OR "
               "(c.collection='diary' AND c.local_day>=? AND c.local_day<?))",
           args: [
-            first.millisecondsSinceEpoch - offsetMinutes * 60000,
-            today.millisecondsSinceEpoch - offsetMinutes * 60000,
+            // Any recorded offset fits within a day. Check the exact source date below.
+            first.millisecondsSinceEpoch - const Duration(days: 1).inMilliseconds,
+            today.millisecondsSinceEpoch + const Duration(days: 1).inMilliseconds,
             first.toIso8601String().substring(0, 10),
             today.toIso8601String().substring(0, 10),
           ],
@@ -183,10 +184,10 @@ extension CompanionMemoryScopeStore on CompanionMemoryStore {
       if (!_memoryInitiativeEligible(card, nowMs)) continue;
       final key = _memoryInitiativeKey(card, characterId);
       if (excludedKeys.contains(key) || _memoryInitiativeSpent(key)) continue;
-      final sourceDay = card['collection'] == 'diary'
-          ? DateTime.parse('${card['local_day']}T00:00:00Z')
-          : DateTime.fromMillisecondsSinceEpoch((card['source_at_ms']! as int) + offsetMinutes * 60000, isUtc: true);
-      final day = DateTime.utc(sourceDay.year, sourceDay.month, sourceDay.day).millisecondsSinceEpoch;
+      final day = card['collection'] == 'diary'
+          ? DateTime.parse('${card['local_day']}T00:00:00Z').millisecondsSinceEpoch
+          : _memoryStoryLocalDay(card, offsetMinutes);
+      if (day < first.millisecondsSinceEpoch || day >= today.millisecondsSinceEpoch) continue;
       return {
         'key': key,
         'card_id': card['id'],
@@ -198,6 +199,26 @@ extension CompanionMemoryScopeStore on CompanionMemoryStore {
       };
     }
     return null;
+  }
+
+  int _memoryStoryLocalDay(MemoryRow card, int fallbackOffset) {
+    final at = card['source_at_ms']! as int;
+    // Only the source timestamp used by the stored card can supply its offset.
+    // An edit records its instant, but no new offset. Old cards without matching
+    // evidence and simultaneous sources with different offsets keep the caller's clock.
+    // Keep each lookup indexed by the preceding card or source, even after ANALYZE.
+    final matches = _db.select('''
+      WITH RECURSIVE proofs(id) AS (
+        VALUES(?) UNION SELECT r.parent_card_id FROM proofs p CROSS JOIN memory_card_references r ON r.card_id=p.id
+      )
+      SELECT DISTINCT CASE WHEN m.said_at_utc=? THEN m.offset_minutes END AS source_offset
+      FROM proofs p CROSS JOIN memory_card_sources s ON s.card_id=p.id
+      CROSS JOIN memory_messages m ON m.id=s.message_id AND m.source_rev=s.source_rev
+      WHERE COALESCE(m.edited_at_utc,m.said_at_utc)=?
+    ''', [card['id'], at, at]);
+    final offset = matches.length == 1 ? matches.single['source_offset'] as int? : null;
+    final local = DateTime.fromMillisecondsSinceEpoch(at + (offset ?? fallbackOffset) * 60000, isUtc: true);
+    return DateTime.utc(local.year, local.month, local.day).millisecondsSinceEpoch;
   }
 
   /// Read current wording for a captured topic. A shown receipt does not

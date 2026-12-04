@@ -16,6 +16,7 @@
 library;
 
 import 'carrier.dart';
+import 'companion_signals.dart' show companionScalarText;
 import 'connection.dart';
 import 'dsh_go_api.dart';
 import 'errors.dart';
@@ -565,31 +566,53 @@ extension CompanionApi on DshClient {
   }
 
   /// Keep an already spoken screen line in its bound conversation, without
-  /// another model request. Missing/dropped receipts are reported; this never retries.
+  /// another model request. Only a pre-admission schema refusal permits sending
+  /// the original five fields to an older bridge.
   Future<void> appendCompanionScreenLine({
     required String sessionId,
     required String id,
     required String text,
     required int saidAtUtc,
     required ModelSelection source,
+    String? saw,
   }) async {
+    if (saw != null && (saw.runes.length > 20 || saw.contains('\u0000') || !companionScalarText(saw, controls: true))) {
+      throw ArgumentError.value(saw, 'saw');
+    }
     final line = <String, Object?>{
       'sessionId': sessionId,
       'id': id,
       'text': text,
+      if (saw != null && saw.isNotEmpty) 'saw': saw,
       'saidAtUtc': saidAtUtc,
       'source': {'provider': source.provider, 'model': source.model},
     };
     if (!canReachDshGo) {
       // No ordinary prompt fields: an older codec must reject this branch
       // before it could admit a user message or start a model turn.
-      await rpc.call('session/prompt', {
+      Future<Object?> append() => rpc.call('session/prompt', {
         'request': {'kind': 'companion-screen-line', ...line},
       }, const Duration(seconds: 8));
+      try {
+        await append();
+      } on DshRemoteException catch (error) {
+        if (!line.containsKey('saw') ||
+            !const {'gateway/arguments-invalid', 'gateway/input-invalid'}.contains(error.code)) {
+          rethrow;
+        }
+        line.remove('saw');
+        await append();
+      }
       return;
     }
     const path = '$dshGoCompanionPath/screen-lines';
-    final response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));
+    var response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));
+    if (line.containsKey('saw') && response.statusCode == 400 && response.contentType == 'application/json' &&
+        _codeOf(response) == 'companion/invalid-request') {
+      // The old bridge rejects unknown fields before it resolves the Agent or admits the line.
+      line.remove('saw');
+      response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));
+    }
     if (response.statusCode != 200 && response.statusCode != 202) throw companionHttpError(path, response);
     if (asMap(tryDecodeJson(response.text))?['status'] == 'dropped') {
       throw const DshRemoteException('companion/screen-line-dropped', 'Companion screen line was dropped');

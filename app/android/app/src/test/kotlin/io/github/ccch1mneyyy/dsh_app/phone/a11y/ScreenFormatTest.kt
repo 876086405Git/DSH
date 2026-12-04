@@ -27,6 +27,65 @@ class ScreenFormatTest {
             else method.invoke(ScreenFormat, input) as FormattedScreen
     }
 
+    @Test fun companionRecallsIndividualChildrenOfOneClickableRow() {
+        val bounds = Box(0, 100, 300, 150)
+        val title = "灯塔 · 第八集"
+        val author = "阿舟"
+        val row = UiNode(clickable = true, bounds = bounds, children = listOf(
+            UiNode(text = title, bounds = bounds),
+            UiNode(desc = author, bounds = bounds),
+            UiNode(text = author, bounds = bounds),
+        ))
+        val input = companionInput(row)
+        val phone = ScreenFormat.format(input)
+        val screen = companion(input)
+        val label = "$title · $author"
+        assertEquals(label, phone.elements.single().label)
+        assertEquals(phone.elements.single().fingerprint, screen.elements.single().fingerprint)
+        assertEquals(listOf(label, title, author), screen.companionElementTexts)
+    }
+
+    @Test fun companionKeepsTheChildrenOfAnAbsorbedCheckbox() {
+        val bounds = Box(0, 100, 300, 150)
+        val title = "灯塔 · 第八集"
+        val author = "阿舟"
+        val check = UiNode(checkable = true, bounds = bounds, children = listOf(
+            UiNode(text = title, bounds = bounds), UiNode(text = author, bounds = bounds),
+        ))
+        for (prefix in listOf(null, "收藏")) {
+            val row = UiNode(clickable = true, bounds = bounds, children =
+                listOfNotNull(prefix?.let { UiNode(text = it, bounds = bounds) }, check))
+            val input = companionInput(row)
+            val label = listOfNotNull(prefix, title, author).joinToString(" · ")
+            assertEquals(label, ScreenFormat.format(input).elements.single().label)
+            assertEquals(listOfNotNull(label, prefix, title, author), companion(input).companionElementTexts)
+        }
+    }
+
+    @Test fun companionOnlyRecallsComponentsPublishedWithinTheRowAndPageBudgets() {
+        val bounds = Box(0, 100, 300, 150)
+        fun row(vararg labels: String, own: String? = null) = UiNode(text = own, clickable = true,
+            bounds = bounds, children = labels.map { UiNode(text = it, bounds = bounds) })
+        val input = companionInput(
+            row("可见作者", "甲".repeat(220), "截断后的作者"),
+            row("未展示的孩子", own = "父标签"),
+            *Array(12) { row("乙".repeat(70), "中间行作者$it") },
+            budget = 600,
+        )
+        val screen = companion(input)
+        assertTrue(screen.hidden > 0)
+        val terms = screen.companionElementTexts
+        assertTrue(terms.contains("可见作者"))
+        assertTrue(terms.contains("父标签"))
+        assertFalse(terms.contains("未展示的孩子"))
+        assertFalse(terms.contains("甲".repeat(220)))
+        assertFalse(terms.contains("截断后的作者"))
+        for (index in 0 until 12) {
+            val author = "中间行作者$index"
+            assertEquals(screen.elements.any { it.label.endsWith(" · $author") }, terms.contains(author))
+        }
+    }
+
     @Test fun companionKeepsLongChatAndPostTextWithoutChangingPhoneLabels() {
         for (length in listOf(180, 199, 200)) {
             val raw = "甲".repeat(length - 6) + "饼干灯塔再见"

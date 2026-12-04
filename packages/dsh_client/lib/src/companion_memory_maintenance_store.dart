@@ -20,6 +20,24 @@ bool _sameScreenReplyContext(MemoryRow user, MemoryRow screen) {
 }
 
 extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
+  /// A recent adjacent user reply is an observable response signal, not a
+  /// semantic claim that every older screen line was answered. Use the same
+  /// captured host identity and 30-minute window as maintenance pairing.
+  bool screenMessageAnswered(String id) {
+    final screen = _db.select('''
+      SELECT * FROM memory_messages WHERE id=? AND role='assistant' AND scope='real'
+        AND substr(id,1,7)='screen:' AND first_seq>?
+    ''', [id, archive['history_after_seq']]);
+    if (screen.isEmpty) return false;
+    final row = screen.single;
+    final next = _db.select('''
+      SELECT * FROM memory_messages WHERE session_id=? AND character_id IS ? AND scope='real'
+        AND first_seq>? ORDER BY first_seq ASC LIMIT 1
+    ''', [row['session_id'], row['character_id'], row['first_seq']]);
+    return next.isNotEmpty && next.single['role'] == 'user' &&
+        _sameScreenReplyContext(Map<String, Object?>.from(next.single), Map<String, Object?>.from(row));
+  }
+
   /// A parent is an actual queue/day opportunity, not a fabricated user row.
   /// Its child contexts keep private roles separate and share one write budget.
   MemoryRow? nextAgentMaintenance({
@@ -712,7 +730,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
             .select(
               '''
       SELECT 1 FROM memory_agent_maintenance_requests a JOIN memory_requests r ON r.id=a.request_id
-      WHERE a.claim_id=? AND (r.sent_at_ms IS NOT NULL OR r.uncertain_at_ms IS NOT NULL OR r.state!='released')
+      WHERE a.claim_id=? AND r.state!='released'
       LIMIT 1
     ''',
               [claim['id']],
@@ -732,13 +750,15 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     if ((notSent || !current || finished) && claim['kind'] == 'extract') _dropBatch(claim['id'] as String);
   });
 
+  // A confirmed unsent Host preflight keeps its uncertainty timestamp for audit.
+  // Its released reservation cannot establish that this scope was examined.
   bool _agentMaintenanceEffectPossible(Row turn) =>
       _agentIds(turn['changed_cards'] as String).isNotEmpty ||
       _db
           .select(
             '''
         SELECT 1 FROM memory_agent_maintenance_requests a JOIN memory_requests r ON r.id=a.request_id
-        WHERE a.turn_id=? AND (r.sent_at_ms IS NOT NULL OR r.uncertain_at_ms IS NOT NULL) LIMIT 1
+        WHERE a.turn_id=? AND r.state!='released' AND (r.sent_at_ms IS NOT NULL OR r.uncertain_at_ms IS NOT NULL) LIMIT 1
       ''',
             [turn['id']],
           )
@@ -821,7 +841,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           .select(
             '''
         SELECT 1 FROM memory_agent_maintenance_requests a JOIN memory_requests r ON r.id=a.request_id
-        WHERE a.claim_id=? AND (r.sent_at_ms IS NOT NULL OR r.uncertain_at_ms IS NOT NULL) LIMIT 1
+        WHERE a.claim_id=? AND r.state!='released' AND (r.sent_at_ms IS NOT NULL OR r.uncertain_at_ms IS NOT NULL) LIMIT 1
       ''',
             [claim['id']],
           )

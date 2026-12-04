@@ -3,6 +3,12 @@ import 'package:sqlite3/sqlite3.dart';
 /// Reconstruct a real previous schema before exercising the production upgrade.
 /// Changing only user_version would leave new columns and hide migration bugs.
 void restoreOldMemorySchema(Database database, int version) {
+  if (version < 20) {
+    final columns = database.select('PRAGMA table_info(memory_messages)').map((row) => row['name']).toSet();
+    for (final name in ['screen_saw', 'screen_app_label']) {
+      if (columns.contains(name)) database.execute('ALTER TABLE memory_messages DROP COLUMN $name');
+    }
+  }
   if (version < 19 &&
       database.select('PRAGMA table_info(memory_events)').any((row) => row['name'] == 'excluded_facts')) {
     database.execute('ALTER TABLE memory_events DROP COLUMN excluded_facts');

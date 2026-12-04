@@ -6,6 +6,8 @@ import 'package:dsh_client/dsh_client.dart' show DshProtocolException;
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
+import 'support/old_memory_schema.dart';
+
 const oldStore = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const oldCard = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const otherCard = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -518,6 +520,68 @@ void main() {
       expect(saved['current_basis_seq'], row['current_basis_seq']);
     }
   });
+
+  for (final legacyVersion in <int?>[null, 18, 19]) {
+    test('${legacyVersion == null ? 'a fresh archive' : 'a real v$legacyVersion upgrade'} keeps screen detail and fact exclusions across v20 reopen', () {
+      store.close();
+      final path = '${directory.path}/screen-details.sqlite';
+      database = sqlite3.open(path);
+      store = CompanionMemoryStore(database, nowMilliseconds: () => now, createId: createId);
+      final original = store.submitMessage(id: 'screen::existing-line', sessionId: store.lightSessionId,
+          role: 'assistant', text: '第八集的灯塔又亮了。', saidAtUtc: now, offsetMinutes: 480);
+      final archive = store.archive['id'];
+      const exclusions = '[ {"text":"第八集", "keywords":[], "after_seq":1} ]';
+      if (legacyVersion != null) {
+        restoreOldMemorySchema(database, 18);
+        expect(database.select('PRAGMA table_info(memory_messages)').map((row) => row['name']),
+            isNot(contains('screen_saw')), reason: 'exercise an actual missing column, not only an old pragma');
+        expect(database.select('PRAGMA table_info(memory_events)').map((row) => row['name']),
+            isNot(contains('excluded_facts')));
+        if (legacyVersion == 19) {
+          // The v19 shape has exclusions but no screen-detail columns.
+          database.execute("ALTER TABLE memory_events ADD COLUMN excluded_facts TEXT NOT NULL DEFAULT '[]'");
+          database.execute('UPDATE memory_events SET excluded_facts=? WHERE message_id=?', [exclusions, original['id']]);
+          database.execute('PRAGMA user_version=19');
+          expect(database.select('SELECT excluded_facts FROM memory_events').single['excluded_facts'], exclusions);
+        }
+      }
+      store.close();
+      database = sqlite3.open(path);
+      store = CompanionMemoryStore(database, nowMilliseconds: () => now, createId: createId);
+      expect(database.select('PRAGMA user_version').single['user_version'], 20);
+      final columns = {for (final row in database.select('PRAGMA table_info(memory_messages)')) row['name']: row};
+      expect(columns.keys, containsAll(['screen_saw', 'screen_app_label']));
+      for (final field in ['screen_saw', 'screen_app_label']) {
+        expect(columns[field]!['type'], 'TEXT');
+        expect(columns[field]!['notnull'], 0, reason: 'older messages have no invented detail');
+        expect(store.messages().single[field], isNull);
+      }
+      expect(store.archive['id'], archive);
+      expect(store.messages().single['id'], original['id']);
+      expect(store.messages().single['text'], original['text']);
+      expect(store.messages().single['source_rev'], original['source_rev']);
+      expect(store.messages().single['first_seq'], original['first_seq']);
+      final excluded = database.select('PRAGMA table_info(memory_events)').singleWhere((row) => row['name'] == 'excluded_facts');
+      expect(excluded['type'], 'TEXT');
+      expect(excluded['notnull'], 1);
+      expect(excluded['dflt_value'], "'[]'");
+      expect(database.select('SELECT excluded_facts FROM memory_events').single['excluded_facts'],
+          legacyVersion == 19 ? exclusions : '[]');
+      final shown = store.submitMessage(id: 'screen::v20-line', sessionId: store.lightSessionId,
+          role: 'assistant', text: '灯塔真的亮起来了。', saidAtUtc: now + 1, offsetMinutes: 480,
+          screenSaw: '灯塔亮起', screenAppLabel: '星河视频');
+      store.close();
+      database = sqlite3.open(path);
+      store = CompanionMemoryStore(database, nowMilliseconds: () => now, createId: createId);
+      expect(database.select('PRAGMA user_version').single['user_version'], 20);
+      final reopened = store.messages().singleWhere((row) => row['id'] == shown['id']);
+      for (final field in ['text', 'source_rev', 'first_seq', 'screen_saw', 'screen_app_label']) {
+        expect(reopened[field], shown[field]);
+      }
+      expect(database.select('SELECT excluded_facts FROM memory_events WHERE message_id=?', [original['id']])
+          .single['excluded_facts'], legacyVersion == 19 ? exclusions : '[]');
+    });
+  }
 
   test('archive identity and migration receipts survive closing and reopening', () {
     store.close();

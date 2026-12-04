@@ -172,11 +172,13 @@ void main() {
 
       say('screen::before-bound-host');
       say('screen:host:boundary', saidAt: at - 1800001);
-      // Preserve the original prefix rule; this query does not validate IDs.
+      // A Host session named ':nested' writes screen::nested:<id>; only a
+      // single nonempty segment after screen:: is this phone's own line.
       say('screen::nested:suffix');
       say('screen::');
+      say('screen::after-colon-host');
       final second = say('second-user', role: 'user');
-      expect(ids(before(second)), ['screen::nested:suffix', 'screen::']);
+      expect(ids(before(second)), ['screen::after-colon-host']);
 
       say('screen::before-user-boundary');
       say('screen::not-assistant', role: 'user', saidAt: at + 1);

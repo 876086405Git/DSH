@@ -101,6 +101,42 @@ test('request copies preserve original human bytes and frozen history; render ne
   assert.doesNotThrow(() => f.service.guardRequest(actor, first));
 });
 
+test('screen details enrich only matching request history and leave original speech untouched', () => {
+  const f = fixture(), actor = f.agent();
+  claim(f, actor, body('s', 'r', { phoneMemory: phone({ block: block([]) }) }));
+  const spoken = Object.freeze({ role: 'assistant', id: 'screen:s:kept',
+    source: Object.freeze({ kind: 'model', provider: 'fixture', model: 'fixture' }),
+    content: Object.freeze([Object.freeze({ type: 'text', text: '这个结尾又吊人胃口。' })]),
+  });
+  const ordinary = Object.freeze({ ...spoken, id: 'ordinary-reply' });
+  const events = [
+    { type: 'assistant/message', data: { message: spoken, saidAtUtc: START, saw: '<鲸&🐋>' } },
+    { type: 'assistant/message', data: { message: { ...spoken, id: 'screen:s:omitted' },
+      saidAtUtc: START - 1, saw: 'OUTSIDE_HISTORY' } },
+    { type: 'assistant/message', data: { message: ordinary, saw: 'NOT_A_SCREEN_LINE' } },
+  ];
+  actor.session.seq = events.length;
+  actor.session.eventAt = seq => events[seq];
+  const original = request('s', [spoken, ordinary, human()]);
+  const before = JSON.stringify(original), historyBefore = JSON.stringify(events);
+  const outgoing = f.service.forRequest(actor, original);
+  assert.equal(outgoing.messages[0].content.length, 2);
+  assert.equal(outgoing.messages[0].content[0], spoken.content[0]);
+  const note = outgoing.messages[0].content[1].text;
+  assert.match(note, /<companion_context>/);
+  assert(note.includes('\\u003c鲸\\u0026🐋\\u003e'));
+  assert.equal(outgoing.messages[1], ordinary);
+  assert.equal(outgoing.messages[2], original.messages[2]);
+  assert.doesNotMatch(JSON.stringify(outgoing), /OUTSIDE_HISTORY|NOT_A_SCREEN_LINE/);
+  assert.equal(JSON.stringify(original), before);
+  assert.equal(JSON.stringify(events), historyBefore);
+  assert.equal(f.service.forRequest(actor, outgoing).messages[0].content.length, 2);
+  assert.doesNotMatch(f.service.render(actor), /鲸/);
+  const other = f.agent('other');
+  const unrelated = request('other', [spoken, human()]);
+  assert.deepEqual(f.service.forRequest(other, unrelated).messages, unrelated.messages);
+});
+
 test('empty selection produces zero memory blocks and never falls back to a preceding selection', () => {
   const f = fixture(), actor = f.agent();
   const first = claim(f, actor);

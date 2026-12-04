@@ -348,10 +348,20 @@ class CompanionReminderLedgerTest : AndroidTestCase() {
         assertEquals(1L, f.count("task_id='m'"))
     }
 
+    fun testVersion20OpensTheExistingReminderWithoutChangingItsState() {
+        f.revision(1)
+        f.sql.version = 20
+        val opened = checkNotNull(f.probe())
+        assertEquals("queued", opened.state)
+        assertEquals(20, f.sql.version)
+        assertEquals(0L, f.count("1=1"))
+        assertEquals(0, f.effects.registered.size)
+    }
+
     fun testSchemaGateStillRejectsUnmigratedAndUnknownFutureStores() {
         f.revision(1)
         try {
-            for (version in listOf(10, 18)) {
+            for (version in listOf(10, 21)) {
                 f.sql.version = version
                 try { f.probe(); fail("Unsupported version $version was opened") }
                 catch (_: IllegalStateException) { }
@@ -434,7 +444,7 @@ class CompanionReminderLedgerTest : AndroidTestCase() {
                 sql.setTransactionSuccessful()
             } finally { sql.endTransaction() }
         }
-        fun probe() { CompanionReminderLedger.open(isolated).use { } }
+        fun probe() = CompanionReminderLedger.open(isolated).use { it.revision(ReminderKey("t", 1)) }
         fun installHostSchema() {
             sql.beginTransaction()
             try {

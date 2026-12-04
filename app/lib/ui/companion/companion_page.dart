@@ -259,7 +259,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   double _bottomHeight = _composerRoom;
   ({(CompanionMemoryStore, int, int, String?, String) key, List<CompanionLogEntry> entries})? _savedLightLog;
   ({
-    (CompanionMemoryStore, int, int, String?, String, String, int) key,
+    (CompanionMemoryStore, int, int, String?, String, String, int, HostRef, Object, bool) key,
     List<({String id, DateTime at, String text})> lines,
   })? _savedScreenLines;
 
@@ -284,7 +284,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   // What's on screen.
   final _bubbleWords = ValueNotifier<String?>(null);
   String? get _bubble => _bubbleWords.value;
-  set _bubble(String? text) => _bubbleWords.value = text;
+  set _bubble(String? text) {
+    if (text != null && text.isNotEmpty) lastShownFollowupId = null;
+    _bubbleWords.value = text;
+  }
+
+  @override
+  String? lastShownFollowupId;
   String? _bubbleReplyId;
   var _bubbleTextKey = GlobalKey();
   List<({String taskId, String placeName})> _lookupResults = const [];
@@ -802,6 +808,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     if (!mounted || !_attachment.isAttached) return false;
     _say(line, widgetLine: false);
     _memoryFollowupTicket = display.ticket.id;
+    lastShownFollowupId = display.ticket.id;
     return true;
   }
 
@@ -1818,6 +1825,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _hideMemoryFollowup(String ticketId) {
     if (_memoryFollowupTicket != ticketId) return;
     _memoryFollowupTicket = null;
+    // A withdrawn followup is no longer the line she showed.
+    lastShownFollowupId = null;
     _bubbleTimer?.cancel();
     _hush();
     _stage.command('quiet');
@@ -2220,6 +2229,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     _replyWords = '';
     _bubble = null;
     _memoryFollowupTicket = null;
+    lastShownFollowupId = null;
     _myLine = null;
     _home = 'idle';
     _asleep = false;
@@ -2768,17 +2778,29 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final role = _attachment.characterId;
     final archive = store.archive;
     final phone = store.lightSessionId;
-    final binding = ref.read(companionSessionsProvider.notifier)
-        .ofCharacter(ref.read(activeHostProvider), _characterSourceKey);
+    final host = ref.read(activeHostProvider);
+    final bindings = ref.read(companionSessionsProvider.notifier);
+    final binding = bindings.ofCharacter(host, _characterSourceKey);
     final afterSeq = binding != null && binding.sessionId == session && binding.memoryArchiveId == archive['id']
         ? binding.phoneScreenAfterSeq
         : 0;
-    final key = (store, archive['next_seq']! as int, archive['control_revision']! as int, role, session, phone, afterSeq);
+    final routes = bindings.screenOrigins;
+    if (!routes.loaded) {
+      unawaited(routes.ready.then((_) {
+        if (mounted && routes.loaded) setState(() {});
+      }));
+    }
+    final key = (store, archive['next_seq']! as int, archive['control_revision']! as int, role, session, phone,
+        afterSeq, host, ref.read(companionSessionsProvider), routes.loaded);
     final previous = _savedScreenLines;
     if (previous != null && previous.key == key) return previous.lines;
+    final archiveId = archive['id'] as String;
+    final rows = store.screenMessagesForLog(
+      hostSessionId: session, phoneSessionId: phone, characterId: role, phoneAfterSeq: afterSeq,
+    );
     final lines = [
-      for (final row in store.screenMessagesForLog(
-        hostSessionId: session, phoneSessionId: phone, characterId: role, phoneAfterSeq: afterSeq,
+      for (final row in bindings.screenSourcesForRoom(
+        host: host, sourceKey: _characterSourceKey, archive: archiveId, role: role, session: session, rows: rows,
       ))
         (
           id: row['id']! as String,
@@ -3305,10 +3327,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                                 ? null
                                 : () {
                                     Navigator.of(sheet).pop();
-                                    unawaited(ref.read(companionInitiativeEnabledProvider.notifier).set(pace != null));
-                                    if (pace != null) {
-                                      unawaited(ref.read(companionInitiativePaceProvider.notifier).set(pace));
-                                    }
+                                    unawaited(
+                                      ref.read(companionInitiativeEnabledProvider.notifier).set(pace != null, pace: pace),
+                                    );
                                   },
                           ),
                       ],

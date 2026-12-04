@@ -157,7 +157,7 @@ void main() {
       expect(store.isMemoryInitiativeCurrent(candidate, nowMs: now, characterId: character), isTrue);
       now += _day;
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 19);
+      expect(database.select('PRAGMA user_version').single['user_version'], 20);
       expect(choose(), isNull, reason: 'a spend outside the rolling budget still consumes this exact topic');
       expect(reserve(candidate), isNull);
       expect(database.select('SELECT state FROM memory_initiative_spends').single['state'], outcome);
@@ -373,6 +373,138 @@ void main() {
       expect(reserve(second), isNull);
     });
   }
+
+  group('a screen story keeps the local date of its latest evidence', () {
+    MemoryRow screenStory(List<(DateTime, int)> captures) {
+      final ids = <String>[];
+      for (final (time, offset) in captures) {
+        final id = 'screen::capture-${ids.length}';
+        store.submitMessage(
+          id: id, sessionId: store.lightSessionId, role: 'assistant', text: '那条小船靠岸了。',
+          saidAtUtc: time.millisecondsSinceEpoch, offsetMinutes: offset, characterId: character,
+        );
+        ids.add(id);
+      }
+      final claim = store.nextAgentMaintenance(
+        kind: 'extract', offsetMinutes: 0, forceTail: true, estimateTokens: (text) => text.length,
+      )!;
+      final turn = store.beginAgentMaintenance(
+        kind: 'extract', claimId: claim['id']! as String, characterId: character,
+      );
+      final turnId = turn['id']! as String;
+      final saved = store.applyAgentMemoryTool(
+        turnId: turnId, callId: 'remember', toolName: 'remember',
+        input: {'collection': 'our_story', 'kind': 'episode', 'text': '我们看着小船靠岸。', 'sources': ids},
+      );
+      expect(saved.applied, isTrue, reason: saved.code);
+      store.finishAgentMaintenance(turnId: turnId, complete: true);
+      return card(saved.targetId!);
+    }
+
+    final spring = DateTime.utc(2026, 3, 8, 4, 30); // 23:30 on March 7 at UTC-5.
+    final autumn = DateTime.utc(2026, 11, 1, 4, 30); // 00:30 on November 1 at UTC-4.
+    for (final (label, captures, readAt, offset, expected) in [
+      ('spring next day', [(spring.subtract(const Duration(hours: 2)), -240), (spring, -300)],
+          DateTime.utc(2026, 3, 8, 18), -240, true),
+      ('spring third day', [(spring, -300)], DateTime.utc(2026, 3, 10, 18), -240, false),
+      ('autumn same day', [(autumn, -240)], DateTime.utc(2026, 11, 1, 17), -300, false),
+      ('autumn second day', [(autumn.subtract(const Duration(days: 1)), -240)],
+          DateTime.utc(2026, 11, 2, 17), -300, true),
+      ('same offset', [(spring, -300)], DateTime.utc(2026, 3, 8, 18), -300, true),
+      ('agreeing simultaneous sources', [(spring, -300), (spring, -300)],
+          DateTime.utc(2026, 3, 8, 18), -240, true),
+      ('conflicting simultaneous sources', [(spring, -300), (spring, -240)],
+          DateTime.utc(2026, 3, 8, 18), -240, false),
+    ]) {
+      test(label, () {
+        now = readAt.millisecondsSinceEpoch;
+        final saved = screenStory(captures);
+        reopen();
+        final picked = choose(offsetMinutes: offset);
+        expect(picked?['card_id'], expected ? saved['id'] : null);
+        if (picked != null) {
+          expect(store.memoryInitiativeCard(picked, nowMs: now, characterId: character)?['id'], saved['id']);
+        }
+      });
+    }
+
+    test('a reference-only episode inherits the dated proof of the shared screen source', () {
+      now = DateTime.utc(2026, 3, 8, 18).millisecondsSinceEpoch;
+      final parent = screenStory([(spring, -300)]);
+      final source = store.submitMessage(
+        id: 'after-screen', sessionId: store.lightSessionId, text: '记住那条小船。', saidAtUtc: now,
+        offsetMinutes: -240, characterId: character,
+      );
+      final turn = store.beginAgentTurn(
+        messageId: source['id']! as String, expectedSourceRev: 1,
+        shownCardRevisions: {parent['id']! as String: parent['row_rev']! as int},
+      );
+      final derived = store.applyAgentMemoryTool(
+        turnId: turn['id']! as String, callId: 'linked', toolName: 'remember',
+        input: {'collection': 'our_story', 'text': '我们说起了小船。', 'sources': <String>[], 'references': [parent['id']]},
+      );
+      expect(derived.applied, isTrue, reason: derived.code);
+      store.closeAgentTurn(turn['id']! as String);
+      reopen();
+      final first = choose(offsetMinutes: -240)!;
+      final second = choose(offsetMinutes: -240, excludedKeys: {first['key']! as String})!;
+      expect([first['card_id'], second['card_id']], unorderedEquals([parent['id'], derived.targetId]));
+    });
+
+    test('a story date reads only evidence belonging to that story', () {
+      now = DateTime.utc(2026, 3, 8, 18).millisecondsSinceEpoch;
+      final saved = screenStory([(spring, -300)]);
+      // Real planner statistics for many unrelated originals and proof rows.
+      database.execute('''
+        WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<4000)
+        INSERT INTO memory_messages(id,session_id,first_seq,source_rev,event_seq,role,scope,text,said_at_utc,offset_minutes)
+        SELECT 'other:'||n,'old',10000+n,1,10000+n,'user','real','其他话题',10000+n,0 FROM numbers
+      ''');
+      database.execute('''
+        INSERT INTO memory_cards(id,row_rev,kind,text,eligible,manual,topic_id,source_at_ms,created_at_ms,updated_at_ms)
+        SELECT id,1,'fact',text,1,0,?,said_at_utc,said_at_utc,said_at_utc FROM memory_messages WHERE session_id='old'
+      ''', [saved['topic_id']]);
+      database.execute('''
+        INSERT INTO memory_card_sources(card_id,support_group,message_id,source_rev,quote)
+        SELECT id,'g',id,1,text FROM memory_messages WHERE session_id='old'
+      ''');
+      database.execute('ANALYZE');
+      var unrelated = 0;
+      database.createFunction(functionName: 'observe_story_time', argumentCount: const AllowedArgumentCount(2),
+        directOnly: false, function: (args) {
+          if ((args[0]! as String).startsWith('other:')) unrelated++;
+          return args[1];
+        });
+      final columns = database.select('PRAGMA table_info(memory_messages)').map((row) => row['name'] as String);
+      final projection = columns.map((name) => name == 'said_at_utc' ? 'observe_story_time(id,said_at_utc) AS said_at_utc' : name);
+      database.execute('CREATE TEMP VIEW memory_messages AS SELECT ${projection.join(',')} FROM main.memory_messages');
+      expect(choose(offsetMinutes: -240)?['card_id'], saved['id']);
+      expect(unrelated, 0, reason: 'the idle-room read must follow the chosen card and its proof to the source');
+    });
+
+    test('an edit instant does not borrow the offset recorded for the original speech', () {
+      now = spring.millisecondsSinceEpoch;
+      final source = store.submitMessage(
+        id: 'edited-source', sessionId: store.lightSessionId, text: '那条小船。', saidAtUtc: now - _day,
+        offsetMinutes: -300, characterId: character,
+      );
+      store.editMessage(id: source['id']! as String, expectedSourceRev: 1, text: '那条纸船。');
+      final turn = store.beginAgentTurn(
+        messageId: source['id']! as String, expectedSourceRev: 2, shownCardRevisions: const {},
+      );
+      final saved = store.applyAgentMemoryTool(
+        turnId: turn['id']! as String, callId: 'edited', toolName: 'remember',
+        input: {'collection': 'our_story', 'text': '我们想起纸船。'},
+      );
+      expect(saved.applied, isTrue, reason: saved.code);
+      store.closeAgentTurn(turn['id']! as String);
+      now = DateTime.utc(2026, 3, 8, 18).millisecondsSinceEpoch;
+      reopen();
+      expect(choose(offsetMinutes: -240), isNull);
+      now += _day;
+      expect(choose(offsetMinutes: -240)?['card_id'], saved.targetId);
+    });
+  });
 
   test('memory signals share invitation spacing and the existing daily presentation budget', () {
     story('共同片段一');

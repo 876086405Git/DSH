@@ -1,3 +1,5 @@
+import 'package:dsh_client/companion.dart' show companionScalarText;
+
 import 'companion_reply.dart' show companionEmotionName, companionWithoutMarks;
 
 /// What each frequency the person picks means, in one place. [glance]: how
@@ -17,7 +19,7 @@ const companionScreenRepeatWindow = 30 * 60 * 1000;
 
 /// Local timing policy for optional screen companionship. It never sends a
 /// request, displays a line, or writes a memory. The person's hourly limit,
-/// if they set one, is reserved by the native observer before each line.
+/// if they set one, is counted by the native observer after an actual line.
 class CompanionScreenPace {
   String frequency = 'normal';
   int? _cheapAt;
@@ -51,25 +53,27 @@ class CompanionScreenPace {
   bool cheapDue(int now) =>
       _cheapAt == null || now >= _cheapAt! && now - _cheapAt! >= (_tempo.glance * _factor(now)).ceil();
 
+  /// A displayed or deliberately skipped reading starts the next glance wait.
   void cheapStarted(int now) {
     _cheapAt = now;
   }
 
-  bool seriousDue(int now, CompanionScreenReading reading, {required bool userBusy}) {
-    if (frequency == 'chatty' || frequency == 'live') return false;
-    if (!_repliedRecently(now) && (reading.quip.isNotEmpty || reading.salience < busySalience)) return false;
+  bool quipDue(int now, CompanionScreenReading reading, {required bool userBusy}) {
+    if (frequency == 'chatty' || frequency == 'live') return true;
     if (reading.salience < _tempo.salience) return false;
     if (_userAt != null && (now < _userAt! || now - _userAt! < 3000)) return false;
     if (waitsForIdle(reading) && (userBusy || reading.busy)) return false;
     return _seriousAt == null || now >= _seriousAt! && now - _seriousAt! >= (_tempo.aside * _factor(now)).ceil();
   }
 
-  /// Whether the aside must find the person idle: only where busy matters.
-  bool waitsForIdle(CompanionScreenReading reading) => _tempo.mindsBusy && reading.salience < busySalience;
-
-  void seriousStarted(int now) {
-    _seriousAt = now;
+  bool seriousDue(int now, CompanionScreenReading reading, {required bool userBusy}) {
+    if (frequency == 'chatty' || frequency == 'live') return false;
+    if (!_repliedRecently(now) && (reading.quip.isNotEmpty || reading.salience < busySalience)) return false;
+    return quipDue(now, reading, userBusy: userBusy);
   }
+
+  /// Whether her line must find the person idle: only where busy matters.
+  bool waitsForIdle(CompanionScreenReading reading) => _tempo.mindsBusy && reading.salience < busySalience;
 
   bool quipIsNew(String text, {int? now, bool Function()? earlierRepeats}) {
     if (now != null) _recentQuips.removeWhere((line) => now - line.at > companionScreenRepeatWindow);
@@ -82,6 +86,7 @@ class CompanionScreenPace {
 
   /// Only an actual visible presentation creates an unanswered opportunity.
   void shown(int now, CompanionScreenReading reading, {required bool quip, String? text}) {
+    _seriousAt = now;
     _unanswered++;
     _recentQuips.removeWhere((line) => now - line.at > companionScreenRepeatWindow);
     final words = text ?? (quip ? reading.quip : null);
@@ -91,9 +96,9 @@ class CompanionScreenPace {
   }
 
   static String _normalize(String text) =>
-      text.toLowerCase().replaceAll(RegExp(r'[\s，。！？、；：,.!?;:“”「」『』（）()【】\[\]—…]+'), '');
+      text.toLowerCase().replaceAll(RegExp(r'[\s，。！？、；：,.．!?;:“”「」『』（）()【】\[\]—…]+'), '');
 
-  static final _number = RegExp(r'[-−]?[0-9]+(?:[.,:][0-9]+)*');
+  static final _number = RegExp(r'[-−]?(?:[0-9]+(?:[.,:][0-9]+)*|(?<![.．])\.[0-9]+)');
   // Colon numbers need a time-of-day cue; generic prefixes alone can also
   // introduce scores, but may lead into one (已经凌晨1:10).
   // Point-form hours keep their existing bounded wording and sentence ending.
@@ -104,13 +109,22 @@ class CompanionScreenPace {
     r'(?:[01]?[0-9]|2[0-3]|[零〇一二两三四五六七八九]|十[一二三四五六七八九]?|二十[一二三]?)点'
     r'(?:[0-5]?[0-9]分|[0-5][0-9]|(?:[零〇]|[零〇]?[一二两三四五六七八九]|十[一二三四五六七八九]?'
     r'|[二三四五]十[一二三四五六七八九]?)分|钟|半|一刻|三刻)?'
-    r'|(\s*(?:(?:现在|已经|都|到了)\s*)*(?:凌晨|早上|上午|中午|下午|傍晚|晚上|夜里|深夜|时间(?:已经|是)|时钟显示)\s*)'
+    r'|(\s*(?:(?:现在|已经|都|到了)\s*)*(?:时间(?:已经|是)|(?:凌晨|早上|上午|中午|下午|傍晚|晚上|夜里|深夜|时钟显示)\s*[:：]?)\s*)'
     r'(?:[01]?[0-9]|2[0-3])[:：][0-5][0-9](?:[:：][0-5][0-9])?)'
     r'(?=\s*(?:$|[，。！？；!?;”」』）)\]]|[.,](?![0-9])|了|还|该|就|才|也|呢))',
   );
 
-  static String _withoutClockTimes(String text) =>
-      text.replaceAllMapped(_clockTime, (match) => '${match[1]}${match[2] ?? match[3]}时刻');
+  // Fold fullwidth digits and their numeric separators only for comparison.
+  // A Chinese comma still separates observations, including adjacent counts.
+  static final _fullwidthNumberChar = RegExp(r'[０-９]|[＋－](?=[.．]?[0-9０-９])|[．：](?=[0-9０-９])');
+
+  static String _withoutClockTimes(String text) {
+    final narrow = text.replaceAllMapped(
+      _fullwidthNumberChar,
+      (match) => String.fromCharCode(match[0]!.codeUnitAt(0) - 0xfee0),
+    );
+    return narrow.replaceAllMapped(_clockTime, (match) => '${match[1]}${match[2] ?? match[3]}时刻');
+  }
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
   static String _words(String text) => _normalize(_withoutClockTimes(text).replaceAll(_number, '#'));
@@ -145,11 +159,15 @@ class CompanionScreenPace {
   }
 }
 
+// Unicode mode matches an isolated UTF-16 surrogate and preserves a valid pair.
+final _unpairedSurrogate = RegExp(r'[\uD800-\uDFFF]', unicode: true);
+
 // Repeat checks, presentation, storage and her history use the same screen
 // line: marks and NUL go, again until nothing changes, so a mark that only
 // forms once an inner one is gone goes too, and a second pass changes nothing.
 String companionScreenLineWords(String text) {
-  for (var words = text;;) {
+  var words = text.replaceAll(_unpairedSurrogate, '\uFFFD');
+  for (;;) {
     final next = companionWithoutMarks(words).replaceAll('\u0000', '');
     if (next == words) return next;
     words = next;
@@ -175,6 +193,30 @@ String companionScreenLinesSaid(List<CompanionScreenLine> lines, {required int n
     [for (final line in companionScreenLinesInput(lines, now: now)) '「${line['text']}」（${line['minutes_ago']} 分钟前）']
         .join();
 
+/// Model detail is a small piece of screen data, never another spoken line.
+String companionScreenSaw(Object? value) {
+  if (value is! String || !companionScalarText(value, controls: true)) return '';
+  var words = value;
+  for (;;) {
+    final clean = companionWithoutMarks(words.replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f\s]+'), ' '));
+    if (clean == words) break;
+    words = clean;
+  }
+  return String.fromCharCodes(words.runes.take(20)).trim();
+}
+
+String _screenQuip(String raw) {
+  // Lone surrogates are repaired before NULs go, so removal cannot join two into one emoji.
+  final words = companionScreenLineWords(raw);
+  final runes = words.runes.toList();
+  if (runes.length <= 45) return words;
+  final prefix = String.fromCharCodes(runes.take(45));
+  final endings = RegExp(r'[。！？!?]|\.(?=\s|$)').allMatches(words).where((match) => match.end <= prefix.length);
+  return endings.isNotEmpty
+      ? prefix.substring(0, endings.last.end).trimRight()
+      : '${String.fromCharCodes(runes.take(44))}…';
+}
+
 class CompanionScreenReading {
   const CompanionScreenReading({
     required this.scene,
@@ -183,6 +225,7 @@ class CompanionScreenReading {
     required this.busy,
     required this.quip,
     required this.emotion,
+    this.saw = '',
   });
   final String scene;
   final String mood;
@@ -190,6 +233,7 @@ class CompanionScreenReading {
   final bool busy;
   final String quip;
   final String emotion;
+  final String saw;
 
   static const _fields = {'scene', 'mood', 'salience', 'busy', 'quip', 'emotion'};
 
@@ -213,8 +257,8 @@ class CompanionScreenReading {
       mood: String.fromCharCodes(text('mood', 'calm').runes.take(40)),
       salience: salience.isFinite ? salience.clamp(0.0, 1.0).toDouble() : 0.0,
       busy: value['busy'] == true || text('busy').toLowerCase() == 'true',
-      // Too long for her bubble: only the quip is dropped, the reading stays.
-      quip: quip.runes.length > 30 ? '' : companionWithoutMarks(quip),
+      quip: _screenQuip(quip),
+      saw: companionScreenSaw(value['saw']),
       emotion: companionEmotionName(text('emotion')) ?? 'calm',
     );
   }

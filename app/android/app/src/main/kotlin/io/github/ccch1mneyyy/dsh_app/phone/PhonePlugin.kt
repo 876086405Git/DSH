@@ -262,7 +262,11 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (companion.handle(call, result)) return
         when (call.method) {
-            "companionScreenState" -> result.success(companionScreen.state(call.arguments as? Map<*, *>))
+            "companionScreenState" -> {
+                val args = call.arguments as? Map<*, *>
+                if (args?.get("op") == "finish") async(result) { companionScreen.state(args) }
+                else result.success(companionScreen.state(args))
+            }
             "companionScreenSample" -> async(result) { companionScreen.sample(call.arguments as? Map<*, *>) }
             "status" -> control.status { complete(result, it) }
             "setCompanionSessions" -> result.success(control.setCompanionSessions((call.arguments as? Map<*, *>)?.get("ids")))

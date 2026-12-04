@@ -18,6 +18,13 @@ CompanionScreenReading reading({
     CompanionScreenReading(scene: scene, mood: 'calm', salience: salience, busy: busy, quip: quip, emotion: 'neutral');
 
 void main() {
+  test('screen speech repairs isolated surrogates and preserves complete characters', () {
+    const input = '鲸🐋\uD800[表情:开心]出航\uDC00了。';
+    const spoken = '鲸🐋�出航�了。';
+    expect(companionScreenLineWords(input), spoken);
+    expect(companionScreenLineWords(spoken), spoken);
+  });
+
   test('glances follow the chosen frequency; only quiet backs off, and a newer user reply resets it', () {
     final beforeAnyScreenLine = CompanionScreenPace()
       ..cheapStarted(0)
@@ -76,7 +83,7 @@ void main() {
     expect(pace.seriousDue(103000, reading(salience: .84), userBusy: true), isFalse);
     expect(pace.seriousDue(103000, reading(salience: .85), userBusy: true), isTrue);
     expect(pace.seriousDue(103000, reading(salience: .8, busy: true), userBusy: false), isFalse);
-    pace.seriousStarted(103000);
+    pace.shown(103000, reading(quip: ''), quip: false);
     expect(pace.seriousDue(150999, reading(), userBusy: false), isFalse);
     expect(pace.seriousDue(151000, reading(), userBusy: false), isTrue, reason: 'a recent reply applies 0.8');
     expect(pace.seriousDue(220000, reading(), userBusy: false), isTrue);
@@ -89,9 +96,20 @@ void main() {
       expect(spaced.seriousDue(0, reading(salience: 1), userBusy: false), isFalse, reason: frequency);
       expect(spaced.seriousDue(0, reading(quip: '', salience: .84), userBusy: false), isFalse, reason: frequency);
       expect(spaced.seriousDue(0, reading(quip: '', salience: .85), userBusy: false), isTrue, reason: frequency);
-      spaced.seriousStarted(0);
+      spaced.shown(0, reading(quip: ''), quip: false);
       expect(spaced.seriousDue(gap - 1, reading(quip: ''), userBusy: false), isFalse, reason: frequency);
       expect(spaced.seriousDue(gap, reading(quip: ''), userBusy: false), isTrue, reason: frequency);
+    }
+  });
+
+  test('a shown quip uses the quiet or normal line interval before a later aside', () {
+    for (final (frequency, gap) in [('normal', 60000), ('quiet', 180000)]) {
+      final pace = CompanionScreenPace()..frequency = frequency;
+      pace.shown(1000, reading(), quip: true);
+      expect(pace.seriousDue(1000 + gap - 1, reading(quip: ''), userBusy: false), isFalse,
+        reason: frequency);
+      expect(pace.seriousDue(1000 + gap, reading(quip: ''), userBusy: false), isTrue,
+        reason: frequency);
     }
   });
 
@@ -123,10 +141,20 @@ void main() {
     expect(decoded.scene, 'coding');
     expect(CompanionScreenReading.parse({...value, 'salience': double.nan})?.salience, 0);
     expect(CompanionScreenReading.parse({...value, 'busy': 'false'})?.busy, isFalse);
-    final long = CompanionScreenReading.parse({...value, 'quip': List.filled(31, '字').join()})!;
-    expect(long.quip, isEmpty, reason: 'only the quip too long for her bubble is dropped');
+    final sentence = '${List.filled(22, '鲸').join()}。';
+    final long = CompanionScreenReading.parse({...value, 'quip': '$sentence${List.filled(40, '字').join()}'})!;
+    expect(long.quip, sentence, reason: 'keep a complete sentence within the bubble instead of dropping the line');
     expect(long.scene, 'coding');
-    expect(CompanionScreenReading.parse({...value, 'quip': List.filled(30, '字').join()})!.quip.runes, hasLength(30));
+    final exact = List.filled(45, '🐳').join();
+    expect(CompanionScreenReading.parse({...value, 'quip': exact})!.quip, exact);
+    final unbroken = CompanionScreenReading.parse({...value, 'quip': '$exact🐳'})!.quip;
+    expect(unbroken, '${List.filled(44, '🐳').join()}…', reason: 'no sentence boundary still leaves a bounded, readable line');
+    final decimalAfterSentence = '好。${List.filled(41, '鲸').join()}1.5分';
+    expect(CompanionScreenReading.parse({...value, 'quip': decimalAfterSentence})!.quip, '好。',
+      reason: 'a decimal at the artificial cutoff must not replace the earlier complete sentence');
+    final decimalWithoutSentence = '${List.filled(43, '鲸').join()}1.5分';
+    expect(CompanionScreenReading.parse({...value, 'quip': decimalWithoutSentence})!.quip,
+      '${List.filled(43, '鲸').join()}1…', reason: 'a decimal point is not a complete sentence at the cutoff');
     final pace = CompanionScreenPace();
     expect(pace.quipIsNew(decoded.quip), isTrue);
     pace.shown(1000, decoded, quip: true);
@@ -135,7 +163,7 @@ void main() {
     expect(pace.quipIsNew('等这一局结束再聊'), isTrue);
   });
 
-  test('short quips strip marks before repeat checks without extending the raw limit', () {
+  test('short quips strip marks before applying the visible bubble limit and repeat checks', () {
     final value = <String, Object?>{
       'scene': 'coding',
       'mood': 'calm',
@@ -155,9 +183,30 @@ void main() {
     expect(marksOnly.scene, 'coding');
     expect(pace.quipIsNew(marksOnly.quip), isFalse);
 
-    final rawLong = '[表情:开心]${List.filled(24, '字').join()}';
-    expect(rawLong.runes, hasLength(31));
-    expect(CompanionScreenReading.parse({...value, 'quip': rawLong})!.quip, isEmpty);
+    final visible = List.filled(40, '字').join();
+    final rawLong = '[表情:开心]$visible';
+    expect(rawLong.runes, hasLength(47));
+    expect(CompanionScreenReading.parse({...value, 'quip': rawLong})!.quip, visible);
+    // Removing the NUL must not join two lone halves into one emoji.
+    expect(CompanionScreenReading.parse({...value, 'quip': '\uD83D\u0000\uDC0B'})!.quip, '��');
+  });
+
+  test('screen detail cleaning stays idempotent across whitespace, marks and the scalar limit', () {
+    final cases = <String, String>{
+      'Practical Gardening demo': 'Practical Gardening',
+      '\ud800': '', '\udc00': '', '🐳': '🐳',
+      '[表情:开\n心]灯塔': '灯塔',
+      '\u0000[动作:点头]\t🐳标题': '🐳标题',
+      '灯\u0080塔': '灯 塔',
+      '${List.filled(20, '🐳').join()}后续': List.filled(20, '🐳').join(),
+    };
+    for (final entry in cases.entries) {
+      final clean = companionScreenSaw(entry.key);
+      expect(clean, entry.value);
+      expect(companionScreenSaw(clean), clean, reason: 'parsing and later persistence must retain the same detail');
+      expect(clean, clean.trim());
+      expect(clean.runes.length, lessThanOrEqualTo(20));
+    }
   });
 
   test('one malformed screen field does not discard her usable words', () {
@@ -255,6 +304,40 @@ void main() {
       expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), isFalse, reason: '$earlier → $line');
       final pace = CompanionScreenPace()..shown(0, reading(quip: earlier), quip: true);
       expect(pace.quipIsNew(line, now: 1000), isTrue, reason: '$earlier → $line');
+    }
+  });
+
+  test('screen repeats compare fullwidth numbers without treating a ticking clock as progress', () {
+    for (final (earlier, line, repeats) in [
+      ('这一轮构建跑完后还剩１８个失败用例。', '这一轮构建跑完后还剩１９个失败用例。', false),
+      ('这一轮构建跑完后还剩１８个失败用例。', '这一轮构建跑完后还剩18个失败用例。', true),
+      ('CPU占用１．８%。', 'CPU占用1.8%。', true),
+      ('服务器的平均占用一直显示１．８%。', '服务器的平均占用一直显示１８%。', false),
+      ('时钟显示１２：０１，队伍比分１８：１１。', '时钟显示12:02，队伍比分18:11。', true),
+      ('时钟显示１２：０１，队伍比分１８：１１。', '时钟显示１２：０２，队伍比分１８：１２。', false),
+      ('室外气温－１８°C', '室外气温-18°C', true),
+      ('室外气温－１８°C', '室外气温18°C', false),
+      ('还剩１，５项。', '还剩15项。', false),
+      ('占用．５%', '占用５%', false),
+      ('占用＋５%', '占用+5%', true),
+      ('时钟显示：１２：０１', '时钟显示：１２：０２', true),
+      ('时钟显示：１２：０１', '时钟显示12:02', true),
+      ('比分：１８：１１，比分差距拉大。', '比分：１８：１２，比分差距拉大。', false),
+      ('剩余时间是：１：１０，快点。', '剩余时间是：０：５０，快点。', false),
+      ('室外探头一直显示当前温度－．５°C', '室外探头一直显示当前温度．５°C', false),
+      ('温度－．５°C', '温度-.5°C', true),
+      ('温度＋.５°C', '温度+.5°C', true),
+      ('这一圈跑完了，时间是：1:10。', '这一圈跑完了，时间是：1:05。', false),
+      ('这一圈跑完了，时间是：１：１０。', '这一圈跑完了，时间是：１：０５。', false),
+      ('构建跑完了，18项失败。', '构建跑完了...18项失败。', true),
+      ('构建跑完了，１８项失败。', '构建跑完了．．．１８项失败。', true),
+      ('占用.5%', '占用5%', false),
+      ('还有...18项。', '还有...19项。', false),
+      ('时钟显示：１２：０１。', '时钟显示：１２：０２。', true),
+    ]) {
+      expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), repeats, reason: '$earlier → $line');
+      final pace = CompanionScreenPace()..shown(0, reading(quip: earlier), quip: true);
+      expect(pace.quipIsNew(line, now: 1000), !repeats, reason: '$earlier → $line');
     }
   });
 
@@ -426,6 +509,115 @@ void main() {
     });
   }
 
+  for (final (words, op) in [('别看了', 'pause'), ('先别吵', 'mute')]) {
+    for (final external in [false, true]) {
+      testWidgets('a late snapshot respects $op then resumes watching (native action: $external)', (tester) async {
+        const phone = MethodChannel('dsh/phone');
+        const states = MethodChannel('dsh/companion_screen/state');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final outstanding = <Completer<Map<String, Object?>>>[];
+        final get = Completer<Map<String, Object?>>();
+        var generation = 1;
+        var captures = 0;
+        final deadline = DateTime.now().millisecondsSinceEpoch + 3600000;
+        Map<String, Object?> snapshot({bool enabled = true, int mute = 0, double cost = 0}) => {
+          'enabled': enabled, 'muted_until_ms': mute, 'resident_active': true, 'generation': generation,
+          'frequency': 'live', 'vision_enabled': false, 'today_estimated_cny': cost,
+        };
+        messenger.setMockMethodCallHandler(states, (_) async => null);
+        messenger.setMockMethodCallHandler(phone, (call) async {
+          final args = call.arguments as Map?;
+          if (call.method == 'companionScreenSample') {
+            captures++;
+            return {'status': 'unknown_application'};
+          }
+          if (call.method != 'companionScreenState') return null;
+          final command = args?['op'];
+          if (command == null) return get.future;
+          if (command == 'mute' || command == 'pause') {
+            final pending = Completer<Map<String, Object?>>();
+            outstanding.add(pending);
+            return pending.future;
+          }
+          if (command == 'configure' || command == 'unmute') generation++;
+          return snapshot();
+        });
+        final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+        final observer = CompanionScreenObserver(agent: agent);
+        bool quiet() => op == 'pause' ? observer.state.value['enabled'] == false :
+            (observer.state.value['muted_until_ms']! as int) > DateTime.now().millisecondsSinceEpoch;
+        try {
+          observer.start();
+          await tester.pump();
+          final stale = snapshot(cost: 2.5);
+          final refresh = observer.refresh();
+          agent.onScreenUserText!(words);
+          await tester.pump();
+          get.complete(stale);
+          await refresh;
+          expect(observer.state.value['today_estimated_cny'], 2.5);
+          expect(quiet(), isTrue);
+          await tester.pump(const Duration(seconds: 2));
+          expect(captures, 0);
+
+          // A later quiet command owns its field even if the first reply arrives.
+          agent.onScreenUserText!(words);
+          await tester.pump();
+          expect(outstanding, hasLength(2));
+          outstanding.first.complete(snapshot(enabled: op != 'pause', mute: op == 'mute' ? deadline : 0));
+          await tester.pump();
+          await messenger.handlePlatformMessage(states.name,
+              const StandardMethodCodec().encodeSuccessEnvelope(snapshot(cost: 3.5)), (_) {});
+          await tester.pump(const Duration(seconds: 2));
+          expect(observer.state.value['today_estimated_cny'], 3.5);
+          expect(quiet(), isTrue);
+          expect(captures, 0);
+
+          generation++;
+          if (external) {
+            // Other settings can advance the generation without serving this command.
+            await messenger.handlePlatformMessage(states.name,
+                const StandardMethodCodec().encodeSuccessEnvelope(snapshot(cost: 4.5)), (_) {});
+            await tester.pump();
+            expect(quiet(), isTrue);
+            expect(observer.state.value['today_estimated_cny'], 4.5);
+          }
+          generation++;
+          final oldReply = snapshot(enabled: !external && op != 'pause', mute: op == 'mute' ? deadline : 0);
+          if (external) {
+            // Native applied quiet, then the owner chose to watch again in the
+            // float. Both events may deliver the latest snapshot before the RPC reply.
+            generation++;
+            await messenger.handlePlatformMessage(states.name,
+                const StandardMethodCodec().encodeSuccessEnvelope(snapshot(cost: 5.5, mute: op == 'pause' ? 1 : 0)), (_) {});
+            await tester.pump();
+            expect(quiet(), isTrue, reason: 'the later generation alone cannot confirm which command ran');
+          } else if (op == 'pause') {
+            await observer.configure(enabled: true);
+          } else {
+            await observer.unmute();
+          }
+          outstanding.last.complete(oldReply);
+          await tester.pump(const Duration(seconds: 2));
+          expect(observer.state.value['enabled'], isTrue);
+          expect(observer.state.value['muted_until_ms'], external && op == 'pause' ? 1 : 0);
+          expect(captures, 1);
+          if (external) expect(observer.state.value['today_estimated_cny'], 5.5);
+        } finally {
+          if (!get.isCompleted) get.complete(snapshot());
+          for (final reply in outstanding) {
+            if (!reply.isCompleted) reply.complete(snapshot());
+          }
+          observer.dispose();
+          await tester.pump();
+          agent.dispose();
+          messenger.setMockMethodCallHandler(phone, null);
+          messenger.setMockMethodCallHandler(states, null);
+        }
+      });
+    }
+  }
+
   testWidgets('inactive screen polling backs off, skips vision checks and resumes after wake or restart', (tester) async {
     const phone = MethodChannel('dsh/phone');
     const states = MethodChannel('dsh/companion_screen/state');
@@ -545,7 +737,7 @@ void main() {
     }
   });
 
-  for (final blocked in ['unchanged', 'protected', 'phone_busy']) {
+  for (final blocked in ['unchanged', 'protected', 'phone_busy', 'ocr_unavailable']) {
     testWidgets('active $blocked capture backs off, then recovers and cancels its retry', (tester) async {
       const phone = MethodChannel('dsh/phone');
       const states = MethodChannel('dsh/companion_screen/state');
@@ -554,11 +746,14 @@ void main() {
       var generation = 0;
       var status = blocked;
       var captures = 0;
+      var app = 'test.first';
       var visionAttempts = 0;
+      final permits = <String>[];
       messenger.setMockMethodCallHandler(states, (_) async => null);
       messenger.setMockMethodCallHandler(phone, (call) async {
         final args = call.arguments as Map?;
         if (call.method == 'companionScreenState') {
+          if (args?['op'] == 'permit') permits.add(args!['tier'] as String);
           if (args?['op'] == 'resident') {
             resident = args?['active'] == true;
             generation++;
@@ -567,8 +762,15 @@ void main() {
             'frequency': 'live', 'vision_enabled': true, 'image_capture_supported': true};
         }
         if (call.method == 'companionScreenSample') {
+          if (args?['probe'] == true) return {'status': 'active', 'package_name': app};
           captures++;
-          return {'status': status};
+          return {
+            'status': status,
+            if (status == 'observed') ...{
+              'sample_id': 'readable', 'text': '阅读页', 'package_name': 'reader',
+              'capture_method': 'tree', 'observed_at_ms': 1000,
+            },
+          };
         }
         return null;
       });
@@ -596,6 +798,15 @@ void main() {
         await advance(60);
         expect(captures, inInclusiveRange(3, 7), reason: 'retry is bounded but still discovers recovery');
         expect(visionAttempts, captures);
+        expect(permits, isEmpty, reason: 'an unreadable sample has no model or presentation permit');
+
+        // The old package is still blocked. A different package gets one fresh capture.
+        final beforeSwitch = captures;
+        app = 'test.second';
+        await advance(2);
+        expect(captures, beforeSwitch + 1);
+        await advance(2);
+        expect(captures, beforeSwitch + 1, reason: 'the second blocked app has its own backoff');
 
         // A real native generation change retires the old retry. An active
         // non-backoff response then retains the ordinary polling cadence.
@@ -607,6 +818,9 @@ void main() {
         expect(captures, before + 1);
         await advance(2);
         expect(captures, before + 2);
+        status = 'observed';
+        await advance(2);
+        expect(permits, ['cheap'], reason: 'a readable tree can request its first glance after recovery');
         status = blocked;
         await advance(2);
         final stopped = captures;
@@ -632,95 +846,66 @@ void main() {
     });
   }
 
-  test('observer leaves a changed native sample until the next glance', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('a missing reading leaves a same-app change eligible on the next tick', (tester) async {
     const phone = MethodChannel('dsh/phone');
     const states = MethodChannel('dsh/companion_screen/state');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final elapsed = Stopwatch()..start();
-    final firstValidated = Completer<void>();
     var resident = false;
     var page = 'A';
-    String? consumed;
-    int? aSampleAt;
-    var aPermitted = false;
-    int? bFirstAt;
+    final sampled = <String>[];
+    final finished = <Map>[];
     messenger.setMockMethodCallHandler(states, (_) async => null);
     messenger.setMockMethodCallHandler(phone, (call) async {
       final args = call.arguments as Map?;
       if (call.method == 'companionScreenState') {
         if (args?['op'] == 'resident') resident = args?['active'] == true;
-        if (args?['op'] == 'permit' && args?['tier'] == 'cheap' && args?['sample_id'] == 'sample-A') {
-          aPermitted = true;
-        }
+        if (args?['op'] == 'finish') finished.add(Map.of(args!));
         return {
-          'enabled': true,
-          'resident_active': resident,
-          'generation': 1,
-          'frequency': 'live',
-          'vision_enabled': false,
+          'enabled': true, 'resident_active': resident, 'generation': 1,
+          'frequency': 'live', 'vision_enabled': false,
           if (args?['op'] == 'permit') 'allowed': true,
         };
       }
       if (call.method == 'companionScreenSample') {
-        if (args?['validate'] != null) {
-          if (args?['validate'] == 'sample-A' && aPermitted && !firstValidated.isCompleted) {
-            firstValidated.complete();
-          }
-          return {'status': 'valid'};
-        }
-        // The native sampler consumes a change on capture, before Dart decides
-        // whether to classify it. A stable page stays unchanged for 60 seconds.
-        final at = elapsed.elapsedMilliseconds;
-        if (page == consumed) return {'status': 'unchanged'};
-        consumed = page;
-        if (page == 'A') aSampleAt ??= at;
-        if (page == 'B') bFirstAt ??= at;
+        if (args?['probe'] == true) return {'status': 'active', 'package_name': 'test.reader'};
+        if (args?['validate'] != null) return {'status': 'valid'};
+        sampled.add(page);
         return {
-          'status': 'observed',
-          'sample_id': 'sample-$page',
-          'text': 'Page $page',
-          'package_name': 'test.reader',
+          'status': 'observed', 'sample_id': 'sample-${sampled.length}',
+          'text': 'Page $page', 'package_name': 'test.reader',
           'observed_at_ms': DateTime.now().millisecondsSinceEpoch,
-          'capture_method': 'tree',
-          'busy': false,
+          'capture_method': 'tree', 'busy': false,
         };
       }
       return null;
     });
-    // No room is attached: the real classifier returns null. Only Observer's
-    // native sampling admission is under test; no model or database is opened.
-    final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+    // No room is attached, so the real classifier returns null. Timer time is
+    // controlled and the elapsed clock stands still, so the old interval stays pending.
+    final agent = _StillClockAgent();
     final observer = CompanionScreenObserver(agent: agent);
     try {
       observer.start();
-      await firstValidated.future.timeout(const Duration(seconds: 5));
-      // The immediate validation/classifier continuations finish this cycle
-      // before B replaces A. This is a plain test, with actual elapsed time.
-      await Future<void>.delayed(Duration.zero);
-      expect(aSampleAt, isNotNull);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(sampled, ['A']);
+      expect(finished, isEmpty);
       page = 'B';
-      await Future<void>.delayed(const Duration(seconds: 3));
-      expect(
-        elapsed.elapsedMilliseconds - aSampleAt!,
-        lessThan(5000),
-        reason: 'a long process pause must not skip the cooldown being tested',
-      );
-      // Both versions reach this endpoint; do not wait for a fixed-only event.
-      // Eight seconds leaves a full 2-second tick beyond the 5-second cadence.
-      await Future<void>.delayed(const Duration(seconds: 5));
-      expect(elapsed.elapsedMilliseconds - aSampleAt!, lessThan(60000));
-      expect(bFirstAt, isNotNull);
-      // A's sample precedes the product's cheap timestamp. Independent whole-
-      // millisecond clock reads allow only this 1 ms of truncation at the edge.
-      expect(bFirstAt! - aSampleAt!, greaterThanOrEqualTo(4999));
+      await tester.pump(const Duration(seconds: 2));
+      expect(sampled, ['A', 'B'], reason: 'no valid reading or presentation consumed the first glance');
+      expect(finished, isEmpty, reason: 'a missing classifier result is not an explicit skip');
     } finally {
       observer.dispose();
-      await Future<void>.delayed(Duration.zero);
+      await tester.pump();
       agent.dispose();
       messenger.setMockMethodCallHandler(phone, null);
       messenger.setMockMethodCallHandler(states, null);
-      elapsed.stop();
     }
   });
+}
+
+class _StillClockAgent extends CompanionAgent {
+  _StillClockAgent() : super(client: http.Client.new, apiKey: () => '');
+
+  @override
+  int get screenElapsedMs => 0;
 }

@@ -131,6 +131,31 @@ export function validatePromptContext(value) {
   return out;
 }
 
+// Match metadata to the assistant lines actually selected for this request.
+// The stored speech and Session events keep their original content.
+function withScreenDetails(session, options) {
+  const wanted = new Set(options.messages.filter(message =>
+    message.role === 'assistant' && message.id?.startsWith('screen:')).map(message => message.id));
+  if (!wanted.size) return options;
+  const notes = new Map();
+  for (let seq = session.seq - 1; seq >= 0 && wanted.size; seq--) {
+    const event = session.eventAt(seq);
+    if (event?.type !== 'assistant/message' || !wanted.delete(event.data.message.id)) continue;
+    const { saw, saidAtUtc } = event.data;
+    if (typeof saw === 'string' && saw.trim()) notes.set(event.data.message.id,
+      `<companion_context>${contextJson({ type: 'screen_utterance', saw, said_at_utc: saidAtUtc })}</companion_context>`);
+  }
+  let changed = false;
+  const messages = options.messages.map(message => {
+    const note = notes.get(message.id);
+    if (!note || message.content.some(part => part.type === 'text' && part.text === note)) return message;
+    changed = true;
+    return Object.freeze({ ...message,
+      content: Object.freeze([...message.content, Object.freeze({ type: 'text', text: note })]) });
+  });
+  return changed ? Object.freeze({ ...options, messages: Object.freeze(messages) }) : options;
+}
+
 // Internal callers pass the actual Agent/Session objects, never just a reused
 // sessionId. A ticket fences a query that was already awaiting storage at bind.
 export function createCompanionPromptContext({ now = Date.now, instanceId = randomUUID(),
@@ -519,6 +544,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
     forRequest(agent, options) {
       if (retiredPhoneAgents.has(agent)) throw stalePhone();
       const current = lookupPhone(agent);
+      if (!closed && live(agent) && options.sessionId === agent.id) options = withScreenDetails(agent.session, options);
       if (!current || !current.phone && !current.activeInput) return options;
       at();
       if (options.sessionId !== agent.id || current.phoneStale) throw stalePhone();

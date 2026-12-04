@@ -2,11 +2,13 @@ import { CompanionError, fields, invalid, uuid } from './schema.js';
 import { contextId, FULL_PRESET } from './prompt-context.js';
 
 function screenLine(body) {
-  if (!fields(body, ['sessionId', 'id', 'text', 'saidAtUtc', 'source']) || !contextId(body.sessionId)
+  if (!fields(body, ['sessionId', 'id', 'text', 'saidAtUtc', 'source'], ['saw']) || !contextId(body.sessionId)
     || typeof body.id !== 'string'
     || !(body.id.startsWith(`screen:${body.sessionId}:`) && uuid(body.id.slice(`screen:${body.sessionId}:`.length))
       || body.id.startsWith('screen::') && uuid(body.id.slice('screen::'.length)))
     || typeof body.text !== 'string' || !body.text.trim() || !body.text.isWellFormed()
+    || Object.hasOwn(body, 'saw') && (typeof body.saw !== 'string' || !body.saw.isWellFormed()
+      || body.saw.includes('\0') || [...body.saw].length > 20)
     || !Number.isSafeInteger(body.saidAtUtc) || body.saidAtUtc < 0 || body.saidAtUtc > 8640000000000000
     || !fields(body.source, ['provider', 'model']) || !contextId(body.source.provider) || !contextId(body.source.model)) {
     throw invalid();

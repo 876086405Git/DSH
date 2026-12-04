@@ -184,6 +184,39 @@ void main() {
     }
     expect(requests, ['POST', 'POST']);
   });
+  test('an older screen-line schema can keep the original speech', () async {
+    const id = 'screen::7be024d1-ac33-4aaa-8f66-f4c3fc6b45dc';
+    final writes = <Map<String, Object?>>[];
+    handler = (req) async {
+      final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, Object?>;
+      writes.add(body);
+      if (body.containsKey('saw')) {
+        await reply(req, 400, {'error': {'code': 'companion/invalid-request'}});
+      } else {
+        await reply(req, 202, {'ok': true, 'status': 'queued'});
+      }
+    };
+    await client.appendCompanionScreenLine(sessionId: session, id: id, text: '灯塔亮了。',
+      saidAtUtc: 1796126400000, source: const ModelSelection(provider: 'screen', model: 'reader'), saw: '蓝灯塔');
+    expect(writes, [
+      {'sessionId': session, 'id': id, 'text': '灯塔亮了。', 'saidAtUtc': 1796126400000,
+        'source': {'provider': 'screen', 'model': 'reader'}, 'saw': '蓝灯塔'},
+      {'sessionId': session, 'id': id, 'text': '灯塔亮了。', 'saidAtUtc': 1796126400000,
+        'source': {'provider': 'screen', 'model': 'reader'}},
+    ]);
+  });
+  test('an undisclosed or unavailable screen-line result is never redelivered without its detail', () async {
+    for (final (status, code) in [(400, 'other/error'), (403, 'companion/denied'),
+      (409, 'companion/wrong-session'), (503, 'companion/screen-lines-unavailable')]) {
+      handler = (req) => reply(req, status, {'error': {'code': code}});
+      requests.clear();
+      await expectLater(client.appendCompanionScreenLine(sessionId: session,
+        id: 'screen::7be024d1-ac33-4aaa-8f66-f4c3fc6b45dc', text: '灯塔亮了。', saidAtUtc: 1796126400000,
+        source: const ModelSelection(provider: 'screen', model: 'reader'), saw: '蓝灯塔'),
+        throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', code)));
+      expect(requests, ['POST']);
+    }
+  });
   test('missing and dropped screen-line receipts remain visible to the caller without retrying', () async {
     Future<void> append() => client.appendCompanionScreenLine(
       sessionId: session,

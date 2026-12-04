@@ -65,6 +65,19 @@ void main() {
     expect(store.messages(sessionId: session), hasLength(25));
   });
 
+  test('bound screen replay finds the same Unicode host line as the room log', () {
+    const host = '屋🚀_%';
+    const line = 'screen:$host:11111111-1111-4111-8111-111111111111';
+    say(line, sessionId: 'light:previous');
+    say('screen:屋🚀X%:22222222-2222-4222-8222-222222222222');
+    say('screen:屋🚀_Z:33333333-3333-4333-8333-333333333333');
+    final log = store.screenMessagesForLog(
+      hostSessionId: host, phoneSessionId: session, characterId: character,
+    );
+    expect(ids(log), [line]);
+    expect(ids(store.modelMessages(characterId: character, idPrefix: 'screen:$host:')), [line]);
+  });
+
   test('model history bounds each allowance and restores their original order', () {
     for (var i = 0; i < 30; i++) {
       say('ordinary:$i', role: i.isEven ? 'user' : 'assistant');

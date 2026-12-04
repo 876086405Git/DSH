@@ -611,6 +611,46 @@ void main() {
     });
   }
 
+  test('two refused allowance changes cannot save the first rejected value while rolling back the second', () async {
+    final preferences = _budgetPreferences();
+    final root = Directory.systemTemp.createTempSync('companion-budget-overlap');
+    final container = ProviderContainer();
+    addTearDown(() {
+      container.dispose();
+      root.deleteSync(recursive: true);
+    });
+    final first = await container.read(companionMemoryOwnerProvider('${root.path}/first').future);
+    final second = await container.read(companionMemoryOwnerProvider('${root.path}/second').future);
+    const other = CompanionMemoryBudget(dailyExtractRequests: 0);
+    final higher = jsonEncode(_higherBudget.toJson());
+    final lower = jsonEncode(other.toJson());
+    final firstReply = Completer<bool>();
+    final secondReply = Completer<bool>();
+    var highAttempts = 0;
+    preferences.persist = (value) {
+      if (value == higher && ++highAttempts == 1) return firstReply.future;
+      if (value == lower) return secondReply.future;
+      return Future.value(true);
+    };
+    final a = expectLater(first.setRequestBudget(_higherBudget), throwsStateError);
+    await preferences.started.future;
+    final b = expectLater(second.setRequestBudget(other), throwsStateError);
+    // A pending platform write already changed the shared preferences cache.
+    // Let the second setter enter before delivering either negative receipt.
+    await Future<void>.delayed(Duration.zero);
+    firstReply.complete(false);
+    await a;
+    secondReply.complete(false);
+    await b;
+    expect(first.requestBudget.toJson(), _savedBudget.toJson());
+    expect(second.requestBudget.toJson(), _savedBudget.toJson());
+    final saved = jsonEncode(_savedBudget.toJson());
+    expect(preferences.durable['flutter.companion_memory_budget'], saved);
+    expect((await SharedPreferences.getInstance()).getString('companion_memory_budget'), saved);
+    final reopened = await container.read(companionMemoryOwnerProvider('${root.path}/reopened').future);
+    expect(reopened.requestBudget.toJson(), _savedBudget.toJson());
+  });
+
   test('a higher memory allowance activates only after the durable save completes', () async {
     final preferences = _budgetPreferences();
     final root = Directory.systemTemp.createTempSync('companion-budget-delay');

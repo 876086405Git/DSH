@@ -78,7 +78,7 @@ class CompanionScreenProjectionService : Service() {
     private val ocr by lazy { MlKitLocalOcr.get(applicationContext) }
 
     private data class AppIdentity(val packageName: String, val activity: String, val at: Long)
-    private data class Validation(val app: AppIdentity, val epoch: Long, val at: Long, val grid: ByteArray)
+    private data class Validation(val id: String, val app: AppIdentity, val epoch: Long, val at: Long, val grid: ByteArray)
     private data class Frame(val epoch: Long, val grid: ByteArray, val bitmap: Bitmap?)
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -255,8 +255,9 @@ class CompanionScreenProjectionService : Service() {
     }
 
     /** Called only from PhonePlugin's existing worker, not from the UI thread. */
-    private fun read(control: PhoneControl, excluded: Set<String>, current: () -> Boolean): Map<String, Any?> =
+    private fun read(control: PhoneControl, excluded: Set<String>, current: () -> Boolean, sampleId: String): Map<String, Any?> =
         synchronized(sampleLock) {
+            validation = null
             if (Looper.myLooper() == Looper.getMainLooper()) return@synchronized status("worker_required")
             fun live() = instance === this && projecting && allowed() && current() && visible &&
                 defaultDisplayScope && !control.isLocked()
@@ -268,12 +269,10 @@ class CompanionScreenProjectionService : Service() {
             val now = SystemClock.uptimeMillis()
             if (lastSampleAt != Long.MIN_VALUE && now >= lastSampleAt && now - lastSampleAt < 2000)
                 return@synchronized status("unchanged")
-            lastSampleAt = now
             val epoch = ocr.enabledEpoch() ?: return@synchronized status("ocr_unavailable")
             val frame = try { frame(app, now) } catch (_: Exception) { null }
                 ?: return@synchronized status("capture_unavailable")
             val bitmap = frame.bitmap ?: return@synchronized status("unchanged")
-            validation = null
             // The shared OCR callback polls frequently. Keep its cancellation
             // check cheap; query actual foreground identity on either side of
             // OCR, before any recognized text may leave this native method.
@@ -300,7 +299,7 @@ class CompanionScreenProjectionService : Service() {
                     "companion-projection", text, null, app.packageName, readPackages = setOf(app.packageName)))
                 val appLabel = control.label(app.packageName)?.let(ScreenMask::mask)
                 if (!stillCurrent() || filtered.text != text) return@synchronized status("protected")
-                validation = Validation(app, frame.epoch, SystemClock.uptimeMillis(), frame.grid.copyOf())
+                validation = Validation(sampleId, app, frame.epoch, SystemClock.uptimeMillis(), frame.grid.copyOf())
                 mapOf("status" to "observed", "observed_at_ms" to System.currentTimeMillis(),
                     "package_name" to app.packageName, "app_label" to appLabel, "capture_method" to "ocr", "text" to text,
                     // There is no accessibility keyboard/activity signal. Unknown
@@ -312,16 +311,19 @@ class CompanionScreenProjectionService : Service() {
     private fun frame(app: AppIdentity, now: Long): Frame? = synchronized(frameLock) {
         val image = latestImage ?: return@synchronized null
         if (imageAt < app.at || !visible || !defaultDisplayScope) return@synchronized null
-        if (sampledEpoch != frameEpoch) {
-            changes.clear()
-            sampledEpoch = frameEpoch
-            sampledApp = null
-        }
         val grid = grid(image)
         if (blank(grid)) return@synchronized null
-        val due = changes.changed(grid, now, sampledApp != app)
-        sampledApp = app
+        val due = changes.changed(grid, now, sampledEpoch != frameEpoch || sampledApp != app)
         Frame(frameEpoch, grid, if (due) bitmap(image) else null)
+    }
+
+    private fun finish(sampleId: String) = synchronized(sampleLock) {
+        val read = validation?.takeIf { it.id == sampleId } ?: return@synchronized
+        validation = null
+        sampledApp = read.app
+        sampledEpoch = read.epoch
+        lastSampleAt = SystemClock.uptimeMillis()
+        changes.read(read.grid, lastSampleAt)
     }
 
     private fun validate(control: PhoneControl, excluded: Set<String>, pkg: String): Boolean = synchronized(sampleLock) {
@@ -435,9 +437,16 @@ class CompanionScreenProjectionService : Service() {
         }
 
         fun sample(context: Context, control: PhoneControl, excluded: Set<String>,
-                   current: () -> Boolean): Map<String, Any?> =
+                   current: () -> Boolean, sampleId: String): Map<String, Any?> =
             instance?.takeIf { it.applicationContext.packageName == context.applicationContext.packageName }
-                ?.read(control, excluded, current) ?: status("projection_required")
+                ?.read(control, excluded, current, sampleId) ?: status("projection_required")
+
+        fun finish(context: Context, sampleId: String) {
+            instance?.takeIf { it.applicationContext.packageName == context.applicationContext.packageName }
+                ?.finish(sampleId)
+        }
+
+        fun foregroundPackage(context: Context): String? = currentApplication(context)?.packageName
 
         fun permitsCurrent(context: Context, control: PhoneControl, excluded: Set<String>, pkg: String): Boolean =
             instance?.takeIf { it.applicationContext.packageName == context.applicationContext.packageName }

@@ -22,6 +22,23 @@ import 'companion_widget.dart';
 const _screenMemoryKey = 'companion_screen_memory';
 const _memoryBudgetKey = 'companion_memory_budget';
 
+// All phone folders share this preference. Its cache changes before a platform
+// write settles, so another owner must wait for the save or its rollback.
+// Cleared once idle, so a later caller starts in its own zone instead of
+// chaining onto a future from one that has already ended.
+Future<void>? _budgetPreferencesTail;
+
+Future<T> _withBudgetPreferences<T>(FutureOr<T> Function() operation) {
+  final previous = _budgetPreferencesTail;
+  final next = previous == null ? Future<T>.sync(operation) : previous.then<T>((_) => operation());
+  final tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+  _budgetPreferencesTail = tail;
+  tail.whenComplete(() {
+    if (identical(_budgetPreferencesTail, tail)) _budgetPreferencesTail = null;
+  });
+  return next;
+}
+
 /// Key by the absolute folder path, not Directory object identity. This
 /// provider stays alive across room visits; it owns the Dart connection. The
 /// reminder executor uses the same database from its private native process.
@@ -29,11 +46,13 @@ final companionMemoryOwnerProvider = FutureProvider.family<CompanionMemoryOwner,
   final root = Directory(rootPath);
   await root.create(recursive: true);
   final preferences = await SharedPreferences.getInstance();
+  final requestBudget = await _withBudgetPreferences(() {
+    final savedBudget = preferences.getString(_memoryBudgetKey);
+    return savedBudget == null
+        ? const CompanionMemoryBudget()
+        : CompanionMemoryBudget.fromJson(jsonDecode(savedBudget) as Map<String, Object?>);
+  });
   if (!ref.mounted) throw const DshClosedException('Memory owner closed');
-  final savedBudget = preferences.getString(_memoryBudgetKey);
-  final requestBudget = savedBudget == null
-      ? const CompanionMemoryBudget()
-      : CompanionMemoryBudget.fromJson(jsonDecode(savedBudget) as Map<String, Object?>);
   final memory = CompanionMemoryOwner(
     CompanionMemoryStore(
       sqlite3.open('${root.path}/memory.sqlite'),
@@ -110,31 +129,31 @@ class CompanionMemoryOwner extends ChangeNotifier {
   /// After saving, applies to the next reservation without clearing usage.
   Future<void> setRequestBudget(CompanionMemoryBudget budget) async {
     budget.validate();
-    final preferences = await SharedPreferences.getInstance();
-    final previous = preferences.getString(_memoryBudgetKey);
-    final saved = jsonEncode(budget.toJson());
-    try {
-      if (!await preferences.setString(_memoryBudgetKey, saved)) {
-        throw StateError('memory allowance not saved');
-      }
-    } on Object {
-      // The prefs cache takes the new value before the platform answers; a
-      // reopened owner must read the allowance actually kept. A later save
-      // that landed meanwhile is left alone.
-      if (preferences.getString(_memoryBudgetKey) != saved) rethrow;
+    await _withBudgetPreferences(() async {
+      final preferences = await SharedPreferences.getInstance();
+      final previous = preferences.getString(_memoryBudgetKey);
+      final saved = jsonEncode(budget.toJson());
       try {
-        if (previous == null) {
-          await preferences.remove(_memoryBudgetKey);
-        } else {
-          await preferences.setString(_memoryBudgetKey, previous);
+        if (!await preferences.setString(_memoryBudgetKey, saved)) {
+          throw StateError('memory allowance not saved');
         }
       } on Object {
-        // Storage still unavailable: the original save error is the one to report.
+        // Roll back this attempt before another owner reads the preference.
+        if (preferences.getString(_memoryBudgetKey) != saved) rethrow;
+        try {
+          if (previous == null) {
+            await preferences.remove(_memoryBudgetKey);
+          } else {
+            await preferences.setString(_memoryBudgetKey, previous);
+          }
+        } on Object {
+          // Storage still unavailable: the original save error is the one to report.
+        }
+        rethrow;
       }
-      rethrow;
-    }
-    store.setRequestBudget(budget);
-    changed();
+      store.setRequestBudget(budget);
+      changed();
+    });
   }
 
   /// Applies at once; throws when the choice could not be kept for the next

@@ -115,6 +115,16 @@ void main() {
       expect(copied, isNot(old));
     });
 
+    test('current companion bubble visibility survives parsing and controller copies', () {
+      final shown = PetOverlayStatus.fromMap({'showing': true, 'companionLineVisible': true});
+      final hidden = PetOverlayStatus.fromMap({'showing': true, 'companionLineVisible': false});
+      final old = PetOverlayStatus.fromMap({'showing': true});
+      expect(shown, isNot(hidden));
+      expect(hidden, old);
+      expect(shown.copyWith(), shown);
+      expect(shown.copyWith(refused: true), isNot(hidden.copyWith(refused: true)));
+    });
+
     test('without the native side nothing throws and nothing is offered', () async {
       removeOverlayNative();
       final channel = PetOverlayChannel();

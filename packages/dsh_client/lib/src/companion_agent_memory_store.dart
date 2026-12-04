@@ -643,7 +643,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         final ({Set<String> changed, String? target}) effect;
         switch (toolName) {
           case 'remember':
-            effect = _agentRemember(turn, input);
+            effect = _agentRemember(turn, input, inputDigest: call['input_sha256'] as String);
           case 'forget':
             if (input.containsKey('rawEraseRetry')) {
               retry = _prepareRawRetry(turn, input);
@@ -967,7 +967,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     }
   }
 
-  ({Set<String> changed, String? target}) _agentRemember(Row turn, MemoryRow input) {
+  ({Set<String> changed, String? target}) _agentRemember(Row turn, MemoryRow input, {String? inputDigest}) {
     final collection = input['collection'] ?? 'about_you';
     if (collection is! String ||
         !const ['about_you', 'person', 'our_story', 'diary', 'impression'].contains(collection)) {
@@ -1013,12 +1013,75 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     }
     final id = _createId();
     final write = _agentPrepareEntry(turn, id, null, {...input, 'collection': collection}, const {}, const {});
+    if (turn['origin_kind'] == 'extract' && inputDigest != null && _appliedScreenExtraction(turn, write, inputDigest)) {
+      // The original receipt committed with the card. Do not grant an old
+      // target or mark the source done: the turn may still discover other facts.
+      return (changed: <String>{}, target: null);
+    }
     _agentBudget(turn, {id}, creating: {id});
     _agentValidateReferencePlan({id: write.references}, const {});
     _agentApplyEntries([write]);
     _bumpMemory();
     _bumpControl();
     return (changed: {id}, target: id);
+  }
+
+  bool _appliedScreenExtraction(Row turn, _AgentEntryWrite write, String inputDigest) {
+    if (write.collection != 'our_story' || write.references.isNotEmpty ||
+        !write.proofSources.any(isCompanionScreenMemorySource)) {
+      return false;
+    }
+    final claim = _agentClaim(turn['claim_id'] as String);
+    final sources = {for (final row in write.proofSources) row['id'] as String: row['source_rev'] as int};
+    // A new extraction can legitimately receive an old, already completed
+    // screen line as context. Only an actual queued event still pending for
+    // this role in BOTH claims proves that its unfinished work was resumed.
+    final receipts = _db.select('''
+      SELECT c.input_sha256,c.target_id FROM memory_agent_calls c
+      JOIN memory_agent_turns t ON t.id=c.turn_id
+      JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
+      WHERE c.tool_name='remember' AND c.state='applied' AND c.changed_cards!='[]'
+        AND (c.input_sha256=? OR c.target_id IN (
+          SELECT card_id FROM memory_card_sources WHERE message_id=? AND source_rev=?
+        ))
+        AND t.origin_kind='extract' AND t.closed=1 AND t.archive_id=? AND t.character_id=? AND p.id!=?
+        AND NOT EXISTS (
+          SELECT key,value FROM json_each(?) EXCEPT SELECT key,value FROM json_each(p.source_revisions)
+        )
+        AND EXISTS (
+          SELECT 1 FROM json_each(?) current_event
+          JOIN json_each(p.event_sequences) old_event
+            ON old_event.key=current_event.key AND old_event.value=current_event.value
+          JOIN memory_events e ON e.seq=current_event.value AND e.message_id=current_event.key
+          JOIN memory_messages m ON m.id=e.message_id AND m.event_seq=e.seq
+          WHERE e.state='pending' AND m.character_id=t.character_id
+        )
+    ''', [inputDigest, sources.keys.first, sources.values.first, turn['archive_id'],
+      turn['character_id'], claim['id'], jsonEncode(sources), claim['event_sequences']]);
+    return receipts.any((receipt) => receipt['input_sha256'] == inputDigest ||
+        _sameScreenCreation(receipt['target_id'] as String, write));
+  }
+
+  // Alternate source spellings, argument defaults and evidence ordering can
+  // produce the exact same write. Check the original creation's stored effect;
+  // a later revision is no longer a historical record of what that call wrote.
+  bool _sameScreenCreation(String id, _AgentEntryWrite write) {
+    final cards = _db.select('''
+      SELECT * FROM memory_cards WHERE id=? AND row_rev=1 AND manual=0 AND status='current'
+        AND collection=? AND character_id=? AND text=? AND kind=? AND keywords=?
+        AND event_time IS ? AND current_basis_seq=? AND source_at_ms=?
+        AND NOT EXISTS (SELECT 1 FROM memory_card_references WHERE card_id=?)
+    ''', [id, write.collection, write.characterId, write.text, write.kind, jsonEncode(write.keywords),
+      write.eventTime == null ? null : jsonEncode(write.eventTime), write.basis, write.sourceAt, id]);
+    if (cards.isEmpty || (write.controlledTopic != null && write.controlledTopic != cards.single['topic_id'])) {
+      return false;
+    }
+    final stored = _db.select('SELECT support_group,message_id,source_rev,quote FROM memory_card_sources '
+        'WHERE card_id=?', [id]);
+    if (stored.map((row) => row['support_group']).toSet().length != 1) return false;
+    final expected = {for (final row in write.proofGroups.single) (row['message_id'], row['source_rev'], row['quote'])};
+    return stored.length == expected.length &&
+        stored.every((row) => expected.contains((row['message_id'], row['source_rev'], row['quote'])));
   }
 
   /// The read phase contains every refusal. No public transaction is called

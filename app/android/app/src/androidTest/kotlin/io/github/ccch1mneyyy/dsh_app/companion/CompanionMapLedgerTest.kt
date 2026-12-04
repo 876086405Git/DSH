@@ -273,6 +273,31 @@ class CompanionMapLedgerTest : AndroidTestCase() {
         assertEquals(0L, f.count("1=1"))
     }
 
+    fun testVersion20OpensTheExistingMapWithoutChangingItsState() {
+        f.revision(1)
+        f.sql.version = 20
+        val opened = checkNotNull(f.probe())
+        assertEquals("queued", opened.state)
+        assertEquals(ADDRESS, opened.argument.address)
+        assertEquals(20, f.sql.version)
+        assertEquals(1L, f.currentRevision())
+        assertEquals(0L, f.count("1=1"))
+    }
+
+    fun testSchemaGateRejectsUnmigratedAndUnknownFutureStoresWithoutChangingTheTask() {
+        f.revision(1)
+        try {
+            for (version in listOf(13, 21)) {
+                f.sql.version = version
+                try { f.probe(); fail("Unsupported version $version was opened") }
+                catch (_: IllegalStateException) { }
+            }
+        } finally { f.sql.version = 14 }
+        assertEquals("queued", f.ledger.revision(KEY)!!.state)
+        assertEquals(1L, f.currentRevision())
+        assertEquals(0L, f.count("1=1"))
+    }
+
     private fun expectSqlFailure(block: () -> Unit) {
         try { block(); fail("Expected an actual SQLite transaction failure") }
         catch (_: SQLiteException) { }
@@ -337,6 +362,7 @@ class CompanionMapLedgerTest : AndroidTestCase() {
         fun lastDetail(): JSONObject = sql.rawQuery("SELECT detail_json FROM companion_task_receipts " +
             "WHERE task_id='t' ORDER BY runner_receipt_seq DESC LIMIT 1", null)
             .use { check(it.moveToFirst()); JSONObject(it.getString(0)) }
+        fun probe() = CompanionMapLedger.open(isolated).use { it.revision(KEY) }
         fun reopen() { ledger.close(); ledger = CompanionMapLedger.open(isolated) }
         override fun close() { ledger.close(); sql.close(); check(directory.deleteRecursively()) }
     }

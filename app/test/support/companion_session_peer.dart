@@ -44,18 +44,27 @@ class CompanionSessionPeer extends DshClient {
     final controller = StreamController<DshEvent>();
     _watches.add(controller);
     _bySession.putIfAbsent(sessionId, () => []).add(controller);
-    controller.onListen = () {
-      final log = records[sessionId] ?? [];
-      final start = snapshotLimit != null && log.length > snapshotLimit! ? log.length - snapshotLimit! : 0;
-      controller.add(parseFollowFrame(sessionId, {
-        'type': 'snapshot',
-        'cursor': log.length - 1,
-        'records': [for (final event in log.skip(start)) {'event': event}],
-        'hasMore': start > 0,
-        'assistantStream': {'revision': 0},
-      }));
-    };
+    controller.onListen = () => controller.add(_snapshot(sessionId));
     return controller.stream;
+  }
+
+  DshEvent _snapshot(String sessionId, {bool isResync = false}) {
+    final log = records[sessionId] ?? [];
+    final start = snapshotLimit != null && log.length > snapshotLimit! ? log.length - snapshotLimit! : 0;
+    return parseFollowFrame(sessionId, {
+      'type': 'snapshot',
+      'cursor': log.length - 1,
+      'records': [for (final event in log.skip(start)) {'event': event}],
+      'hasMore': start > 0,
+      'assistantStream': {'revision': 0},
+    }, isResync: isResync);
+  }
+
+  void resumeFollow(String sessionId) {
+    for (final watch in _bySession[sessionId] ?? <StreamController<DshEvent>>[]) {
+      watch.add(const ConnectionStateEvent(DshConnectionState.reconnecting));
+      watch.add(_snapshot(sessionId, isResync: true));
+    }
   }
 
   @override

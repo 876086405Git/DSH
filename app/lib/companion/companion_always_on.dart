@@ -62,7 +62,14 @@ class CompanionAlwaysOnOwner {
     overlay.setCompanionActionHandler(_overlayAction);
     _speaker = ref.read(companionSpeakerProvider);
     _voiceEvents = _speaker.events.listen(_voiceEvent);
-    _screen = CompanionScreenObserver(agent: agent);
+    _screen = CompanionScreenObserver(
+      agent: agent,
+      isPresenting: () async {
+        if (_voices.isNotEmpty || _voicePreparations.isNotEmpty) return true;
+        final status = await overlay.status();
+        return status.companionLineVisible || _voices.isNotEmpty || _voicePreparations.isNotEmpty;
+      },
+    );
   }
   final Ref ref;
   final CompanionAgent agent;
@@ -99,6 +106,8 @@ class CompanionAlwaysOnOwner {
   bool _fromFloat = false;
   final _spokenReplies = <String>{};
   final _voices = <String, ({String bubble, int chars, int utterance, bool ambient})>{};
+  // Readiness waits are retired by hush; an old completion removes only itself.
+  final _voicePreparations = <Object>{};
   int _voiceGeneration = 0;
   int _voiceSerial = 0;
   String? _latestAmbientBubble;
@@ -486,9 +495,18 @@ class CompanionAlwaysOnOwner {
   /// still being read instead of queueing behind it; her replies are not cut.
   Future<void> _speak(String bubble, String words, int generation, {bool keepUp = false, bool ambient = false}) async {
     final settings = ref.read(companionEffectiveVoiceProvider);
-    if (settings?.on != true || _screenInactive) return;
-    if (ambient && generation == _voiceGeneration) _latestAmbientBubble = bubble;
-    final ready = await _speaker.ready(settings!);
+    // A hushed line must not hold the capture gate while its voice prepares.
+    if (settings?.on != true || _screenInactive || !active || generation != _voiceGeneration) return;
+    if (ambient) _latestAmbientBubble = bubble;
+    final preparation = Object();
+    _voicePreparations.add(preparation);
+    final bool ready;
+    try {
+      // A voice that never answers must not hold the screen capture gate.
+      ready = await _speaker.ready(settings!).timeout(const Duration(seconds: 10), onTimeout: () => false);
+    } finally {
+      _voicePreparations.remove(preparation);
+    }
     if (!ready ||
         !active ||
         generation != _voiceGeneration ||
@@ -532,6 +550,7 @@ class CompanionAlwaysOnOwner {
 
   void _hush() {
     ++_voiceGeneration;
+    _voicePreparations.clear();
     if (_voices.isEmpty) return;
     final old = _voices.values.toList();
     _voices.clear();
@@ -557,8 +576,13 @@ class _ResidentUi
   @override
   bool get presentationAvailable => owner.active && owner.ref.read(petOverlayProvider).showing;
   @override
-  Future<bool> presentLine({required String id, required String text, required String emotion, required bool speak}) =>
-      owner._presentLine(id: id, text: text, emotion: emotion, speak: speak, ambient: true);
+  Future<bool> presentLine({required String id, required String text, required String emotion, required bool speak}) {
+    // Android gives screen bubbles a shorter minimum reading time than replies.
+    final bubble = id.startsWith('screen-quip:') || id.startsWith('screen-aside:')
+        ? id.replaceFirst('screen-', 'screen:')
+        : id;
+    return owner._presentLine(id: bubble, text: text, emotion: emotion, speak: speak, ambient: true);
+  }
   @override
   void stopSpeech() => owner._hush();
   @override
@@ -611,6 +635,8 @@ class _ResidentUi
   Future<void> greet(DateTime? lastVisit, bool Function() isCurrent) async {}
   @override
   bool presentFollowup(CompanionInitiativeDisplay display, String line) => false;
+  @override
+  String? get lastShownFollowupId => null;
   @override
   void hideFollowup(String ticketId) {}
   @override

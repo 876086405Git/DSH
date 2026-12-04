@@ -495,6 +495,9 @@ internal object PetOverlay {
             "accessibility" to a11y,
             "snoozed" to machine.snoozed(now()),
             "showing" to (petView?.isAttachedToWindow == true && !capture.inFlight),
+            "companionLineVisible" to (companionBubble?.let {
+                it.id == bubbleId && bubbleView?.isAttachedToWindow == true
+            } == true),
             "interactive" to interactive(),
             "sdk" to Build.VERSION.SDK_INT,
             "manufacturer" to Build.MANUFACTURER,
