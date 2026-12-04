@@ -152,6 +152,93 @@ test('a completed phone turn with its actual goal and final answer requests a dr
   assert(!JSON.stringify(f.warnings).includes(finalAnswer));
 });
 
+test('cancelling after a phone action records an incomplete turn without requesting a draft', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: cancel after the phone action.';
+  let agent;
+  const f = await fixture(t, { skills: [], script: [[tool('mcp__phone__tap')]],
+    beforeRequest(index, _ctx, options) {
+      if (index === 1) {
+        agent.cancel({ kind: 'user' });
+        options.signal.throwIfAborted();
+      }
+    },
+  });
+  agent = f.agent;
+  await f.send(goal);
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  assert.deepEqual(f.actions, [0]);
+  assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'aborted');
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(finishes.length, 1);
+  assert.equal(finishes[0].completion, 'other');
+  assert.equal(finishes[0].observationComplete, true);
+  assert.equal(finishes[0].draft, false);
+  assert.equal(f.requests.filter(request => request.sessionId !== undefined).length, 2);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_')),
+    ['phone skills: DRAFT_SKIPPED: completion phase=engine']);
+  assert(!JSON.stringify([f.calls, f.warnings]).includes(goal));
+});
+
+test('an automatic goal can complete a phone action without becoming a user goal for drafting', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: an automatic phone followup.';
+  const finalAnswer = 'PRIVATE_PHONE_ANSWER: the action is complete.';
+  const f = await fixture(t, { skills: [], script: [
+    [tool('mcp__phone__tap')], [{ type: 'text', text: finalAnswer }],
+  ] });
+  const message = createUserMessage({ source: { kind: 'goal' }, content: [{ type: 'text', text: goal }] });
+  f.agent.followup(message);
+  await f.agent.whenIdle();
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  assert.deepEqual(f.actions, [0]);
+  assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+  const main = f.requests.filter(request => request.sessionId !== undefined);
+  assert.equal(main.length, 2);
+  assert(main.every(request => request.messages.some(candidate => candidate.id === message.id &&
+    candidate.role === 'user' && candidate.source.kind === 'goal')));
+  const final = f.events.findLast(event => event.type === 'assistant/message').data.message;
+  assert.equal(final.content.filter(block => block.type === 'text').map(block => block.text).join('\n'), finalAnswer);
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(finishes.length, 1);
+  assert.equal(finishes[0].completion, 'completed');
+  assert.equal(finishes[0].observationComplete, true);
+  assert.equal(finishes[0].draft, false);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_')),
+    ['phone skills: DRAFT_SKIPPED: noGoal phase=engine']);
+  assert(!JSON.stringify([f.calls, f.warnings]).includes(goal));
+  assert(!JSON.stringify([f.calls, f.warnings]).includes(finalAnswer));
+});
+
+test('a completed phone turn with an empty final answer skips drafting', async t => {
+  const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
+  const f = await fixture(t, { skills: [], script: [
+    [tool('mcp__phone__tap')], [{ type: 'text', text: '' }],
+  ] });
+  await f.send(goal);
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  assert.deepEqual(f.actions, [0]);
+  assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+  const final = f.events.findLast(event => event.type === 'assistant/message').data.message;
+  assert.equal(final.source.provider, 'actual-provider');
+  assert.equal(final.source.model, 'actual-model');
+  assert(!final.content.some(block => block.type === 'tool-call'));
+  assert.equal(final.content.filter(block => block.type === 'text').map(block => block.text).join('\n'), '');
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(finishes.length, 1);
+  assert.equal(finishes[0].completion, 'completed');
+  assert.equal(finishes[0].observationComplete, true);
+  assert.equal(finishes[0].draft, false);
+  assert.equal(f.requests.filter(request => request.sessionId !== undefined).length, 2);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: DRAFT_')),
+    ['phone skills: DRAFT_SKIPPED: noFinalAnswer phase=engine']);
+  assert(!JSON.stringify([f.calls, f.warnings]).includes(goal));
+});
+
 test('parallel skill read is not attributed until its complete result enters an actual later request', async t => {
   const f = await fixture(t, { script: [
     [tool('skill', { name: 'phone-search' }), tool('mcp__phone__tap')],
