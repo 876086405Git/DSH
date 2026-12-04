@@ -94,7 +94,7 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
         case 'get': return skills.find(skill => skill.name === params.name);
         case 'read': return {};
         case 'finish': return nativeFinish ?? (params.draft ? { ticket: 'ticket', prompt: 'FIXED_SAFE_ABSTRACT_TRACE' } : {});
-        case 'offer': return nativeOffer ?? {};
+        case 'offer': return typeof nativeOffer === 'function' ? nativeOffer(params) : nativeOffer ?? {};
         default: assert.fail('Unexpected native operation');
       }
     },
@@ -456,6 +456,56 @@ test('cleanup results follow the original draft failure without becoming skip re
     assert(!JSON.stringify(f.warnings).includes(goal));
     assert(!JSON.stringify(f.warnings).includes(finalAnswer));
   }
+});
+
+test('a rejected offer releases its known ticket without resubmitting the proposal', async t => {
+  for (const consumedBeforeFailure of [false, true]) {
+    let ticketAvailable = true;
+    const goal = 'PRIVATE_PHONE_GOAL: perform the phone action.';
+    const finalAnswer = 'PRIVATE_PHONE_ANSWER: the action is complete.';
+    const f = await fixture(t, { script: [[tool('mcp__phone__tap')], [{ type: 'text', text: finalAnswer }]],
+      nativeOffer: params => {
+        assert.equal(params.ticket, 'ticket');
+        // Native persistence is this test's RPC boundary. Both delivery outcomes reject
+        // the same host request; the original proposal must never be submitted again.
+        if (params.response !== null) {
+          assert.equal(params.response, 'SKIP');
+          if (consumedBeforeFailure) ticketAvailable = false;
+          throw new Error('synthetic-private-offer-transport-failure');
+        }
+        if (!ticketAvailable) return { error: 'changed', draftSkipped: 'error:changed' };
+        ticketAvailable = false;
+        return { draftSkipped: 'released' };
+      } });
+    await f.send(goal);
+    const cleanup = 'phone skills: DRAFT_CLEANUP: ' + (consumedBeforeFailure ? 'error:changed' : 'released');
+    await until(() => f.warnings.includes(cleanup));
+    assert.equal(ticketAvailable, false);
+    assert.deepEqual(f.actions, [0]);
+    assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
+    assert.deepEqual(f.calls.filter(call => call.op === 'offer').map(call => call.response), ['SKIP', null]);
+    assert.equal(f.requests.filter(request => request.sessionId !== undefined).length, 2);
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
+    assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: ')), [
+      'phone skills: DRAFT_FAILED', cleanup,
+    ]);
+    for (const privateText of [goal, finalAnswer, 'synthetic-private-offer-transport-failure'])
+      assert(!JSON.stringify(f.warnings).includes(privateText));
+  }
+});
+
+test('a failed ticket release does not retry the offer or the auxiliary request', async t => {
+  const f = await fixture(t, { script: [[tool('mcp__phone__tap')]], nativeFailure: 'offer' });
+  await f.send('Complete the phone task');
+  await until(() => f.warnings.includes('phone skills: DRAFT_RELEASE_FAILED'));
+  assert.deepEqual(f.actions, [0]);
+  assert.equal(f.calls.filter(call => call.op === 'finish').length, 1);
+  assert.deepEqual(f.calls.filter(call => call.op === 'offer').map(call => call.response), ['SKIP', null]);
+  assert.equal(f.requests.filter(request => request.sessionId !== undefined).length, 2);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
+  assert.deepEqual(f.warnings.filter(line => line.startsWith('phone skills: ')), [
+    'phone skills: DRAFT_FAILED', 'phone skills: DRAFT_RELEASE_FAILED',
+  ]);
 });
 
 test('first native outage shadows actual filesystem definitions and hot-mounted agents initialize', async t => {

@@ -408,9 +408,9 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       signal.throwIfAborted();
       if (state.closed || disposed) throw new Error('PHONE_SKILLS_RETIRED');
       const ticket = proposal.ticket;
-      proposal = undefined;
       const response = [...textBlocks].sort(([a], [b]) => a - b).map(([, text]) => text).join('');
       const accepted = await bridge.call({ op: 'offer', ticket, response });
+      proposal = undefined;
       if (accepted.draftSkipped) warn('DRAFT_SKIPPED: ' + accepted.draftSkipped + ' phase=offer');
       if (accepted.error) warn('DRAFT_REFUSED');
     } catch {
