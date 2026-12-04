@@ -157,7 +157,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3]
     env:
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
       NOTO_CJK_VERSION: 1:20230817+repack1-3
@@ -262,7 +262,7 @@ jobs:
       # Split by file, not with --total-shards: that still compiles every file on every shard.
       - name: Test every third file
         if: github.event_name != 'pull_request'
-        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | sort | awk 'NR % 3 == ${{ matrix.shard }}')
+        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | sort | awk 'NR % 4 == ${{ matrix.shard }}')
       - name: Keep golden diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -464,12 +464,11 @@ jobs:
 
   android:
     name: Android JVM
-    # Gradle starts several JVMs (~4.5 GB here). Running it beside the three
-    # Flutter shards peaks past this machine's 14 GB and the kernel starts
-    # killing processes, so it waits for them instead of shrinking the shards.
-    needs: [changes, flutter]
+    # Gradle starts several JVMs (~4.5 GB). On the hosted runner it runs beside
+    # the Flutter shards instead of after them, and costs this machine no memory.
+    needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ${{ vars.CI_RUNNER_ANDROID || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       DSH_MAVEN_MIRRORS: 0 # The Aliyun mirrors are slow and unreliable from a US runner.
