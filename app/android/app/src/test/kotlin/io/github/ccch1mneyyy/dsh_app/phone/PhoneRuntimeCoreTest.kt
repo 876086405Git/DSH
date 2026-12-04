@@ -2501,6 +2501,64 @@ class PhoneRuntimeCoreTest {
         }
     }
 
+    @Test fun recoveredPlanWarningsDoNotConsumeTheLearningScriptAllowance() {
+        val viewId = "sample.app:id/" + "a".repeat(230)
+        val ignored = (0 until 6).associate { "ignored_${it}_" + "x".repeat(54) to true }
+        val scripts = mutableListOf<Map<String, Any?>>()
+        val counts = mutableListOf<List<Long>>()
+        for (recover in listOf(false, true)) Fixture().use { f ->
+            val runs = PhoneSkillRuns(f.core.skillTrace)
+            val key = PhoneSkillRuns.Key("chat", "warning-allowance")
+            val owner = (f.tasks.begin() as PhoneTasks.Begin.Go).owner
+            val epoch = checkNotNull(runs.start(owner, key.session, key.run))
+            val recordedPlans = mutableListOf<PhonePlan>()
+            f.recordPlan = { actualOwner, plan, result, start, end ->
+                recordedPlans += plan
+                runs.recordPlan(actualOwner, plan, result, start, end)
+            }
+            f.main.nodes = listOf(button("继续", viewId = viewId))
+            val explicit = mapOf("all" to List(4) { group -> mapOf("all" to List(25) { index ->
+                mapOf("exists" to (mapOf("view_id" to viewId, "role" to "button") +
+                    if (recover && group == 0 && index < 12) ignored else emptyMap()))
+            }) })
+            val startedAt = f.time.get()
+            f.run(tap("继续"), tap("继续"), tap("继续", "expect" to explicit))
+            val out = checkNotNull(f.lastOutput)
+            assertFalse(out.text, out.isError)
+            val result = checkNotNull(out.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(if (recover) 12 else 0, result.warnings.size)
+            assertEquals(result.toJson(), f.recordedRuns.single().toJson())
+            for (warning in result.warnings) assertTrue(out.text.contains(warning))
+            val prepared = PhoneSkillScriptCompiler.prepareRun(recordedPlans.single(), result)
+            val appended = PhoneSkillScriptCompiler.appendPrepared(emptyList(), prepared).single()
+            assertTrue(runs.complete(owner, epoch, "completed"))
+            f.tasks.finish(owner.taskId)
+            val drained = checkNotNull(runs.awaitFinish(key, epoch))
+            assertTrue(drained.planCoverageComplete)
+            val records = listOf(prepared.record, appended.record, drained.plans.single())
+            val scriptBytes = prepared.record.script?.let { Json.write(it.toMap()).toByteArray(Charsets.UTF_8).size }
+            counts += listOf(f.actions.size.toLong(), f.main.reads.toLong(), f.prompts.size.toLong(), f.time.get() - startedAt)
+            println("receiptWarnings recover=$recover warnings=${result.warnings.size} " +
+                "warningBytes=${Json.write(result.warnings).toByteArray(Charsets.UTF_8).size} " +
+                "scriptBytes=$scriptBytes rejection=${prepared.record.rejection} counts=${counts.last()}")
+            assertEquals(3, f.actions.size)
+            assertEquals(0, f.background.reads)
+            for (record in records) {
+                assertNull(record.rejection)
+                assertNotNull(record.script)
+                assertTrue(record.result.warnings.isEmpty())
+            }
+            val compiled = PhoneSkillScriptCompiler.compilePrepared(drained.trace, drained.plans)
+            assertTrue(compiled.toString(), compiled is PhoneSkillScriptCompiler.Result.Ready)
+            val script = (compiled as PhoneSkillScriptCompiler.Result.Ready).script
+            assertEquals(recordedPlans.single().steps.last().expect, script.bind(emptyMap()).steps.last().expect)
+            scripts += script.toMap()
+        }
+        assertEquals(scripts[0], scripts[1])
+        assertEquals(counts[0], counts[1])
+    }
+
     @Test fun recoveredPlanWarningsSurviveDispatchRefusalAndAnAdmissionDeadline() {
         for (stop in listOf("locked", "deadline", "disabled", "retired")) Fixture().use { f ->
             val args = mapOf("steps" to listOf(tap("继续", "extra" to "ignored-payload")))
