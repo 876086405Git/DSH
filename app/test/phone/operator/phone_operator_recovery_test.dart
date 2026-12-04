@@ -325,12 +325,13 @@ void main() {
       for (final includeWarnings in [false, true]) {
         const notice = 'plan.steps[0]：已忽略 1 个未知字段（"extra"）';
         final inputs = <Map<String, Object?>>[];
-        var calls = 0;
+        final calls = <String>[];
         final cancellation = PhoneOperatorCancellation();
         final adapter = PhoneOperatorLegacy(
           supportsRun: true,
-          call: (_, _) async {
-            calls++;
+          call: (name, _) async {
+            calls.add(name);
+            if (name == 'screen') return PhoneOperatorToolOutput(_page('s', 3, 'Observed'));
             if (mode == 'cancel') cancellation.cancel();
             return _reply(
               'key',
@@ -361,7 +362,8 @@ void main() {
           },
         );
         outputs.add(result);
-        expect(calls, 1, reason: mode);
+        final verify = const {'expect_failed', 'not_found', 'ambiguous', 'timeout'}.contains(mode);
+        expect(calls, verify ? ['run', 'screen'] : ['run'], reason: mode);
         expect(result.message.contains(notice), includeWarnings, reason: mode);
         if (inputs.length == 2) expect(inputs.last['warnings'], includeWarnings ? [notice] : null, reason: mode);
       }

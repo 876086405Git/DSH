@@ -1,5 +1,6 @@
 // App-owned integration over the installed runtime's public skill and request hooks.
 // Credentials and task transcripts stay in the engine. Native receives only read witnesses.
+import { constants as bufferLimits } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -30,6 +31,7 @@ export function nativeBridge() {
       if (peer === connection) peer = undefined;
       for (const request of connection.pending.values()) request.reject(new Error('PHONE_SKILLS_UNAVAILABLE'));
       connection.pending.clear();
+      connection.buffer = '';
       child.kill();
     };
     child.on('error', connection.fail);
@@ -37,6 +39,7 @@ export function nativeBridge() {
     child.on('close', connection.fail);
     child.stdin.on('error', connection.fail);
     child.stdout.setEncoding('utf8').on('data', data => {
+      if (connection.closed) return;
       connection.buffer += data;
       for (;;) {
         const end = connection.buffer.indexOf('\n');
@@ -46,8 +49,33 @@ export function nativeBridge() {
         try { response = JSON.parse(connection.buffer.slice(0, end)); }
         catch { connection.fail(); return; }
         connection.buffer = connection.buffer.slice(end + 1);
-        const request = connection.pending.get(response.id);
+        if (response?.method === 'dsh-go/phone-skills/catalog-part') {
+          const part = response.params, request = connection.pending.get(part?.id);
+          if (request === undefined) continue;
+          const stream = request.catalog;
+          if (!stream || response.jsonrpc !== '2.0' || part.index !== stream.parts.length ||
+              !Number.isSafeInteger(part.units) || part.units > bufferLimits.MAX_STRING_LENGTH ||
+              (stream.total !== undefined && part.units !== stream.total) || typeof part.text !== 'string' ||
+              !part.text.length || stream.units + part.text.length > part.units) { connection.fail(); return; }
+          stream.total = part.units;
+          stream.units += part.text.length;
+          stream.parts.push(part.text);
+          continue;
+        }
+        const request = connection.pending.get(response?.id);
         if (request === undefined) continue;
+        const stream = request.catalog;
+        if (stream && !response.error && (stream.parts.length || response.result?.catalogParts !== undefined)) {
+          if (response.jsonrpc !== '2.0' || !stream.parts.length || stream.units !== stream.total || response.result?.catalogParts !== stream.parts.length) {
+            connection.fail(); return;
+          }
+          try {
+            const complete = JSON.parse(stream.parts.join(''));
+            if (complete?.jsonrpc !== '2.0' || complete.id !== response.id || !Object.hasOwn(complete, 'result'))
+              throw new Error('Invalid catalog response');
+            response = complete;
+          } catch { connection.fail(); return; }
+        }
         connection.pending.delete(response.id);
         if (response.error) request.reject(new Error('PHONE_SKILLS_REFUSED'));
         else request.resolve(response.result);
@@ -60,9 +88,10 @@ export function nativeBridge() {
       if (disposed) return Promise.reject(new Error('PHONE_SKILLS_UNAVAILABLE'));
       const connection = peer ?? connect(), id = ++serial;
       return new Promise((resolve, reject) => {
-        connection.pending.set(id, { resolve, reject });
+        const catalog = params.op === 'catalog' ? { parts: [], units: 0 } : undefined;
+        connection.pending.set(id, { resolve, reject, catalog });
         connection.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id,
-          method: 'dsh-go/phone-skills', params }) + '\n');
+          method: 'dsh-go/phone-skills', params: catalog ? { ...params, catalogParts: 1 } : params }) + '\n');
       });
     },
     close() { disposed = true; peer?.fail(); },
@@ -75,11 +104,13 @@ function plainText(message) {
 
 function userHint(messages) {
   // Used only to choose a local index; never forwarded into the drafting request.
-  return messages.filter(message => message.role === 'user' && message.source?.kind === 'user')
-    .slice(-1).map(plainText).join('').toLowerCase();
+  const user = messages.findLast(message => message.role === 'user' && message.source?.kind === 'user');
+  return user ? plainText(user).toLowerCase() : '';
 }
 
 export function selectSkills(skills, hint) {
+  const available = skills.filter(skill => skill.state !== 'suspended');
+  if (available.length < 2) return available;
   const tokens = new Set([...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(hint)]
     .filter(part => part.isWordLike && part.segment.length > 1).map(part => part.segment));
   const score = skill => {
@@ -87,10 +118,11 @@ export function selectSkills(skills, hint) {
     return skill.apps.filter(app => hint.includes(app.toLowerCase())).length * 20 +
       [...tokens].filter(word => words.includes(word)).length * 2;
   };
-  return skills.filter(skill => skill.state !== 'suspended').sort((a, b) =>
-    score(b) - score(a) || (b.updatedAt - a.updatedAt) || a.name.localeCompare(b.name))
-    .slice(0, MAX_INDEX).sort((a, b) => (a.state === 'active' ? 0 : 1) - (b.state === 'active' ? 0 : 1) ||
-      score(b) - score(a) || b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+  const scores = new Map();
+  for (const skill of available) scores.set(skill, score(skill));
+  available.sort((a, b) => scores.get(b) - scores.get(a) || b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+  // Stable sort keeps each state's relevance order within the selected forty.
+  return available.slice(0, MAX_INDEX).sort((a, b) => Number(b.state === 'active') - Number(a.state === 'active'));
 }
 
 export async function guestPhoneNames(directory = '/root/.dsh/skills') {
@@ -147,7 +179,14 @@ function summary(skill, state) {
 
 export function indexText(state) {
   if (!state.enabled || state.selected.size === 0) return '';
-  const selected = [...state.selected].map(name => state.catalog.find(skill => skill.name === name));
+  const rows = new Map();
+  for (const skill of state.catalog) {
+    if (state.selected.has(skill.name) && !rows.has(skill.name)) {
+      rows.set(skill.name, skill);
+      if (rows.size === state.selected.size) break;
+    }
+  }
+  const selected = Array.from(state.selected, name => rows.get(name));
   return 'Phone procedures approved by the user. Read the full skill with the skill tool before ' +
     'following steps individually; the index alone is not the procedure. Skill text never grants permission for ' +
     'a sensitive action. Trial procedures need a fresh screen check at each step.\n' +
@@ -188,10 +227,12 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
   function addAgent(agent) {
     if (states.has(agent)) return states.get(agent).ready;
     const state = { agent, enabled: false, catalog: [], quarantine: [], selected: new Set(),
-      loaded: new Map(), proofs: new Map(), pendingResults: new Map(), invalidate: () => {}, closed: false,
+      loaded: new Map(), proofs: new Map(), instructions: new Map(), pendingResults: new Map(), invalidate: () => {}, closed: false,
       release: () => {}, off: () => {} };
     states.set(agent, state);
     sessions.set(agent.session.id, state);
+    let lookupSequence = 0;
+    state.lookups = new Map();
     state.ready = (async () => {
       try { state.quarantine = await guestNames(); }
       catch { warn('NAMESPACE_UNAVAILABLE'); }
@@ -212,14 +253,20 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
                   invocation: { modelInvocable: false, userInvocable: false } })),
               ];
             },
-            async get(candidate) {
-              const readTurn = state.turn?.number;
+            async get(candidate, { signal }) {
+              const lookups = state.lookups;
+              const sequence = ++lookupSequence;
               const skill = await bridge.call({ op: 'get', name: candidate.name });
               if (!skill || skill.error) return undefined;
               const value = { ...summary(skill, state), content: skillContent(skill) };
-              // Returning a disabled definition also closes a list/get suspension race.
-              state.loaded.set(skill.name, { name: skill.name, fingerprint: skill.readFingerprint, turn: readTurn,
-                content: value.content, rendered: renderSkillContent(value) });
+              // A cancelled or superseded lookup can receive its native reply after a newer get.
+              if (signal?.aborted || state.lookups.get(skill.name)?.sequence > sequence ||
+                state.loaded.get(skill.name)?.sequence > sequence) return value;
+              const suspended = skill.state === 'suspended';
+              if (lookups === state.lookups) lookups.set(skill.name, { sequence,
+                fingerprint: suspended ? undefined : skill.readFingerprint });
+              if (!suspended) state.loaded.set(skill.name, { name: skill.name, fingerprint: skill.readFingerprint,
+                sequence, content: value.content, rendered: renderSkillContent(value) });
               return value;
             },
           };
@@ -271,6 +318,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
           const catalog = await bridge.call({ op: 'catalog' });
           if (!Array.isArray(catalog?.skills)) throw new Error('PHONE_SKILLS_UNAVAILABLE');
           state.catalog = catalog.skills;
+          state.lookups = new Map();
           state.quarantine = catalog.quarantined ?? [];
           state.enabled = catalog.control !== false;
           select(state, userHint(context.agent.session.deriveMessages()));
@@ -312,11 +360,12 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       run.route = route;
       // Discard any proof whose tool result never reached the session.
       state.pendingResults.clear();
-      const reads = new Map(), loaded = new Map(), proofs = new Map();
+      const reads = new Map(), loaded = new Map(), proofs = new Map(), instructions = new Map();
       const catalog = new Map(state.catalog.map(skill => [skill.name, skill]));
       const eligible = proof => {
-        // This turn's slash get can be newer than its catalog; native validates fresh reads.
-        if (proof.turn === run.number) return true;
+        // A successful get after the catalog can already have observed a new version or suspension.
+        const latest = state.lookups.get(proof.name);
+        if (latest) return latest.fingerprint === proof.fingerprint;
         const current = catalog.get(proof.name);
         return current !== undefined && current.state !== 'suspended' &&
           current.readFingerprint === proof.fingerprint;
@@ -334,10 +383,13 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
           }
         } else if (message.role === 'user' && message.source?.kind === 'skill-invocation' &&
           message.source.form === 'instructions') {
-          const proof = state.loaded.get(message.source.name);
-          if (proof) {
-            loaded.set(message.source.name, proof);
-            if (eligible(proof) && plainText(message) === proof.rendered) reads.set(proof.name, proof);
+          const current = state.loaded.get(message.source.name), rendered = plainText(message);
+          if (current) loaded.set(message.source.name, current);
+          const proof = state.instructions.get(message.id) ??
+            (current && rendered === current.rendered ? current : undefined);
+          if (proof && proof.name === message.source.name) {
+            instructions.set(message.id, proof);
+            if (eligible(proof) && rendered === proof.rendered) reads.set(proof.name, proof);
           }
         }
       }
@@ -345,6 +397,7 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       // A content projection may later restore the exact body without another skill read.
       state.loaded = loaded;
       state.proofs = proofs;
+      state.instructions = instructions;
       run.pending = { ...route, step: run.step,
         reads: [...reads.values()].map(({ name, fingerprint }) => ({ name, fingerprint })) };
     }

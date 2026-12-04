@@ -62,3 +62,13 @@ test('suspended scripts and scopes without phone access remain absent from the i
   assert.deepEqual(rows(indexText(state([active, suspended]))).map(row => row.name), [active.name]);
   assert.equal(indexText({ ...state([active]), enabled: false }), '');
 });
+
+test('the index follows selection order and uses the first catalog row for each name', () => {
+  const first = item({ display: 'First' });
+  const second = item({ name: 'phone-notes', display: 'Notes' });
+  const duplicate = item({ display: 'Later' });
+  const catalog = [first, item({ name: 'phone-other' }), second, duplicate];
+  const selected = new Set([second.name, first.name]);
+  assert.deepEqual(rows(indexText({ enabled: true, catalog, selected })).map(row => row.display),
+    ['Notes', 'First']);
+});

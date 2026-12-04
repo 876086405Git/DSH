@@ -19,6 +19,15 @@ bool _otherRunPlane(Object? value, String prefix) => switch (value) {
   _ => false,
 };
 
+bool _conflictingWriteFrame(String raw, String prefix) {
+  if (_headerStart.hasMatch(raw) && !raw.startsWith('屏幕 $prefix')) return true;
+  final lines = const LineSplitter().convert(raw);
+  if (_ambiguousHeaders(lines)) return true;
+  final start = lines.indexWhere(_header.hasMatch);
+  if (start < 0 || start > 0 && lines[start - 1].isNotEmpty) return false;
+  return _header.firstMatch(lines[start])![1]![0] != prefix;
+}
+
 /// One NDJSON step gets exactly one native plan. Never retry via a different tool
 /// once this plan may have reached the device.
 Future<PhoneOperatorStepResult> _runOne(
@@ -47,7 +56,7 @@ Future<PhoneOperatorStepResult> _runOne(
     warnings: warnings,
   );
   try {
-    final reply = await native.call('run', {
+    final reply = await native.call(step.verificationOnly ? 'observeForVerification' : 'run', {
       if (before.id.startsWith('b')) 'screen': 'background',
       'steps': [step.json],
     });
@@ -63,17 +72,20 @@ Future<PhoneOperatorStepResult> _runOne(
         sourceReadDenied || outcome == PhoneOperatorOutcome.denied || outcome == PhoneOperatorOutcome.sensitive;
     final raw = plan?['screen'];
     var after = raw is String ? _Frame.parse(raw) : null;
+    final source = after?.id[0] ?? (raw is String ? RegExp(r'^屏幕 ([sb])\d+').firstMatch(raw)?.group(1) : null);
     if (after != null && (after.id[0] != before.id[0] || sourceReadDenied && _protectedScreen(after.text))) {
       after = null;
     }
+    final isWrite = const {'tap', 'type', 'open', 'key', 'scroll'}.contains(step.action);
+    final conflictingWriteFrame = isWrite && after == null && raw is String && _conflictingWriteFrame(raw, before.id[0]);
     final digest =
+        !conflictingWriteFrame &&
         raw is String &&
         raw.startsWith('屏幕 ${before.id[0]}') &&
         _header.hasMatch(raw.split('\n').first) &&
         const LineSplitter().convert(raw).any(_delta.hasMatch);
     if (after != null) screen = after;
-    final source = raw is String ? RegExp(r'^屏幕 ([sb])\d+').firstMatch(raw)?.group(1) : null;
-    final handoffText = raw is String && (source == null || source == before.id[0]) ? raw : '';
+    final handoffText = !conflictingWriteFrame && raw is String && (source == null || source == before.id[0]) ? raw : '';
     if (plan != null && after == null && !digest) screen = PhoneOperatorScreen('');
     final rows = plan?['steps'];
     final row = rows is List && rows.length == 1 && rows.single is Map ? rows.single as Map : null;
@@ -103,10 +115,21 @@ Future<PhoneOperatorStepResult> _runOne(
                 plan['stopped_at'] is int &&
                 plan['stopped_at'] == 1 &&
                 const {'open', 'key', 'tap', 'type', 'scroll'}.contains(step.action));
+    // Native DONE includes its expectation check. Bind that fact to the original
+    // same-route post-frame; a later passive read cannot supply this attestation.
+    final nativeTapVerified =
+        step.action == 'tap' &&
+        actionConfirmed &&
+        outcome == PhoneOperatorOutcome.done &&
+        reply.postScreenConfirmed &&
+        after != null;
     final risk =
         step.json['submit'] == true ||
         step.action == 'tap' && (outcome != PhoneOperatorOutcome.done || reply.targetSensitive != false);
     const effectNotice = '动作已执行，效果未核实，勿重试';
+    // A later SCREEN can supply a public frame, but cannot attest what the native observation checked.
+    final verifiedObservation = step.verificationOnly && actionConfirmed && reply.postScreenConfirmed &&
+        outcome == PhoneOperatorOutcome.done && after != null && !after.partial;
     if (reply.userInterjected || task.isCancelled) {
       final unconfirmedPost =
           !reply.postScreenConfirmed &&
@@ -143,7 +166,7 @@ Future<PhoneOperatorStepResult> _runOne(
         rows.length > 1 ||
         rows.isNotEmpty && !matches ||
         reply.isError != (outcome != PhoneOperatorOutcome.done) ||
-        matches && !acknowledged) {
+        matches && !acknowledged && row['completed'] != false) {
       return unknown();
     }
     if (!sourceReadDenied && raw is String && _protectedScreen(raw)) {
@@ -159,6 +182,16 @@ Future<PhoneOperatorStepResult> _runOne(
       );
     }
     final done = outcome == PhoneOperatorOutcome.done;
+    final pendingReceipt = matches && row['completed'] == false && row['skipped'] == false;
+    final verifyWrite =
+        !reply.writeNotDispatched &&
+        isWrite &&
+        (done && pendingReceipt ||
+            outcome == PhoneOperatorOutcome.ambiguous ||
+            outcome == PhoneOperatorOutcome.timeout ||
+            outcome == PhoneOperatorOutcome.expectFailed ||
+            outcome == PhoneOperatorOutcome.notFound);
+    if (matches && !acknowledged && !pendingReceipt || done && pendingReceipt && !verifyWrite) return unknown();
     if (done) {
       if (!matches || plan['stopped_at'] != null || row['skipped'] == true && step.json['optional'] != true) {
         return unknown();
@@ -171,7 +204,7 @@ Future<PhoneOperatorStepResult> _runOne(
     if (sourceReadDenied) {
       // Core can retain the original failure after discarding the source's data.
       // Replan only with this receipt's public frame. Never read again to rebuild it.
-      if (done ||
+      if (done || verifyWrite ||
           (outcome == PhoneOperatorOutcome.expectFailed || outcome == PhoneOperatorOutcome.notFound) && after == null) {
         return unknown();
       }
@@ -181,6 +214,31 @@ Future<PhoneOperatorStepResult> _runOne(
         detail: plan['message'] is String ? plan['message'] as String : '',
         withholdCollected: true,
         sourceReadDenied: true,
+        warnings: warnings,
+      );
+    }
+    if (verifyWrite) {
+      if (conflictingWriteFrame) return unknown();
+      // A failure's raw screen can be the interpreter's pre-action baseline.
+      final read = await native._read(task, current, background: before.id.startsWith('b'));
+      if (read.outcome != PhoneOperatorOutcome.done) {
+        return PhoneOperatorStepResult(
+          read.outcome,
+          read.screen,
+          detail: '$phoneOperatorUnverifiedWrite\n${read.detail}'.trimRight(),
+          sourceReadDenied: read.sourceReadDenied,
+          withholdCollected: read.withholdCollected,
+          warnings: warnings,
+        );
+      }
+      final expected = step.json['expect'];
+      final absentAtDispatch = reply.expectMetAtDispatch == false && const {'tap', 'type', 'scroll'}.contains(step.action);
+      return PhoneOperatorStepResult(
+        pendingReceipt ? PhoneOperatorOutcome.unknown : outcome,
+        read.screen,
+        detail: phoneOperatorUnverifiedWrite,
+        verifyBeforeWrite: true,
+        recoveryExpectation: absentAtDispatch && expected is Map<String, Object?> ? expected : null,
         warnings: warnings,
       );
     }
@@ -265,6 +323,7 @@ Future<PhoneOperatorStepResult> _runOne(
         warnings: warnings,
       );
     }
+    // An expectation already true before dispatch cannot show that this tap worked.
     if (actionConfirmed && risk && reply.expectMetAtDispatch == true) {
       return PhoneOperatorStepResult(
         PhoneOperatorOutcome.unknown,
@@ -275,6 +334,7 @@ Future<PhoneOperatorStepResult> _runOne(
         warnings: warnings,
       );
     }
+    if (nativeTapVerified) return PhoneOperatorStepResult(outcome, screen, data: data, warnings: warnings);
     if (after == null) {
       if (!actionConfirmed) return unknown();
       return PhoneOperatorStepResult(
@@ -319,8 +379,10 @@ Future<PhoneOperatorStepResult> _runOne(
         return unknown();
       }
     }
-    return PhoneOperatorStepResult(outcome, screen, data: data, warnings: warnings);
+    return PhoneOperatorStepResult(outcome, screen, data: data, warnings: warnings,
+        verifiedObservation: verifiedObservation);
   } catch (_) {
+    // No native receipt establishes permission to resume this invocation or read its source.
     return unknown();
   }
   // l10n:keep-end

@@ -69,6 +69,8 @@ data class PlanStepResult(
     internal val inputLabelSources: List<io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources.Fact> = emptyList(),
     /** Only a selector replaced from a dispatch capture; null keeps the original request binding. */
     internal val resolvedReadPackages: Set<String>? = null,
+    /** Resolution finished without entering the action's native dispatch. Timing is not a dispatch witness. */
+    internal val stoppedBeforeDispatch: Boolean = false,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),
@@ -94,6 +96,8 @@ data class PhonePlanResult(
     internal val sourceReadDenied: Boolean = false,
     /** Parser adjustments, separate from execution evidence and action messages. */
     val warnings: List<String> = emptyList(),
+    /** Private singleton recovery receipt. Unknown without an observed dispatch baseline. */
+    internal val recoveryExpectMetAtDispatch: Boolean? = null,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "outcome" to outcome.wire, "stopped_at" to stoppedAt, "candidates" to candidates.map { it.toJson() },

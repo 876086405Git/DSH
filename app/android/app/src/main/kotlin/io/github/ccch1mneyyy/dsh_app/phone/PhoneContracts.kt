@@ -132,6 +132,8 @@ sealed interface PhoneAction {
         val submit: Boolean = false,
         /** This call's live consent check; native drivers supply the current search fact. */
         internal val requiresSearchSubmit: (() -> Boolean)? = null,
+        /** Prepared input retains this snapshot's G1 target and may not restore a lost focus. */
+        internal val requiresPreparedFocus: Boolean = false,
     ) : PhoneAction
 
     data class Scroll(override val screenId: String, val elementId: Int?, val direction: Direction) : PhoneAction
@@ -141,7 +143,9 @@ sealed interface PhoneAction {
     /** Flash only: a point on a numbered screenshot ([screenId] is the observation it came from). Unknown targets and long/swipe remain individually confirmed. */
     data class TapXY(override val screenId: String, val x: Int, val y: Int,
         val gesture: CoordinateGesture = CoordinateGesture.TAP,
-        val x2: Int? = null, val y2: Int? = null, val durationMs: Long = 400) : PhoneAction
+        val x2: Int? = null, val y2: Int? = null, val durationMs: Long = 400,
+        /** This call's ordinary native target scope, obtained before waiting for confirmation. */
+        internal val originalMainScope: VisualScope.Main? = null) : PhoneAction
 
     enum class CoordinateGesture { TAP, LONG, SWIPE }
 
@@ -174,7 +178,13 @@ data class ActionResult(
     internal val targetMatchCandidates: List<io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanCandidate> = emptyList(),
     /** An incomplete ordinal remains ambiguous even when this capture exposes no candidates. */
     internal val targetMatchAmbiguous: Boolean = false,
-)
+) {
+    /** Positive, native-only evidence that this driver returned before a write. */
+    internal var stoppedBeforeWrite: Boolean = false
+        private set
+
+    internal fun beforeWrite(ifNoEarlierInput: Boolean = true) = apply { stoppedBeforeWrite = ifNoEarlierInput }
+}
 
 /** One original input awaiting ordinary submit consent. Never changes target or replays applied text.
  * The caller closes this receipt on every exit, including denied consent and a retired owner.

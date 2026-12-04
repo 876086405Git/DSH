@@ -60,6 +60,7 @@ class PhoneInterpreterTest {
         var haltAtCheck: Int? = null
         var observeFailure: RuntimeStop? = null
         var dispatchFailure: RuntimeStop? = null
+        var dispatchMessage: String? = null
         var dispatchObservation: (() -> RuntimeFrame?)? = null
         var collection: String? = null
         var observeTreeNodes: Long? = null
@@ -105,7 +106,7 @@ class PhoneInterpreterTest {
             // Driver snapshots may replace the reference cache; plans already bound their ids.
             references.clear()
             references[current.snapshot.id] = current
-            return await(current, wait).copy(output = collection.takeIf { action is PlanAction.Collect },
+            return await(current, wait).copy(message = dispatchMessage, output = collection.takeIf { action is PlanAction.Collect },
                 frame = current.takeUnless { actions.size == dispatchFrameNullAt })
         }
         private fun interrupt(): Nothing {
@@ -151,7 +152,10 @@ class PhoneInterpreterTest {
                     FormattedScreen(it.text, it.elements, it.textNodes, it.poorTree, it.keys, hidden = 1)
                 })
             }
-            val host = Host(before).apply { dispatchFrameNullAt = 1 }
+            val host = Host(before).apply {
+                dispatchFrameNullAt = 1
+                dispatchMessage = "key accepted without a postread"
+            }
             val result = execute(host, PlanStep(PlanAction.Read), PlanStep(PlanAction.Key(PhoneAction.GlobalKey.BACK)))
             val complete = coverage == "complete"
             assertEquals(coverage, if (complete) PlanOutcome.DONE else PlanOutcome.STOPPED, result.outcome)
@@ -161,6 +165,8 @@ class PhoneInterpreterTest {
             assertEquals(1, host.actions.size)
             assertEquals(1, host.observes)
             assertEquals(1, host.awaits)
+            assertTrue(checkNotNull(result.message).contains("key accepted without a postread"))
+            assertEquals(10L, host.now)
             if (!complete) assertTrue(checkNotNull(result.message).contains("尚不能确认计划完成"))
         }
     }
@@ -569,6 +575,31 @@ class PhoneInterpreterTest {
         }
     }
 
+    @Test fun failedSingletonWritesKeepOnlyAnObservedDispatchBaselineForPrivateRecovery() {
+        val expected = PlanCondition.Exists(PlanSelector.Literal(text = "marker"))
+        val absent = frame()
+        val present = frame(nodes = listOf(button("next"), button("marker", 100)))
+        for (action in listOf(tap(expect = expected), PlanStep(PlanAction.Key(PhoneAction.GlobalKey.BACK), expected))) {
+            for ((capture, fact) in listOf(null to null, absent to false, present to true)) {
+                for (outcome in listOf(PlanOutcome.EXPECT_FAILED, PlanOutcome.TIMEOUT, PlanOutcome.DENIED)) {
+                    val host = Host(absent).apply {
+                        dispatchObservation = { capture }
+                        if (outcome != PlanOutcome.EXPECT_FAILED) dispatchFailure = RuntimeStop(outcome)
+                    }
+                    val result = execute(host, action)
+                    assertEquals(outcome, result.outcome)
+                    assertEquals(fact.takeIf { action.action is PlanAction.Tap && outcome != PlanOutcome.DENIED },
+                        result.recoveryExpectMetAtDispatch)
+                    assertNull(result.steps.single().expectMetAtDispatch)
+                    assertNull(result.steps.single().satisfiedExpect)
+                    assertFalse(Json.write(result.toJson()).contains("recoveryExpectMetAtDispatch"))
+                    assertEquals(1, host.actions.size)
+                    assertEquals(if (outcome == PlanOutcome.EXPECT_FAILED) 1 else 0, host.awaits)
+                }
+            }
+        }
+    }
+
     @Test fun directGoneDispatchEvidenceRequiresProvenPresenceOrAbsence() {
         val expected = PlanCondition.Gone(PlanSelector.Literal(text = "Draft", index = 0))
         val present = frame(nodes = listOf(button("next"), button("Draft", 100)))
@@ -761,6 +792,20 @@ class PhoneInterpreterTest {
         assertTrue(result.steps.single().skipped)
         assertNull(result.steps.single().packageAfter)
         assertNull(result.steps.single().satisfiedExpect)
+    }
+
+    @Test fun ambiguousReceiptsDistinguishFailuresBeforeAndAfterDispatch() {
+        val duplicate = frame("s2", nodes = listOf(button("next"), button("next", 100)))
+        val before = Host(duplicate)
+        val after = Host(frame()).apply { nextFrames += duplicate }
+        val condition = PlanCondition.TextEquals(PlanSelector.Literal(text = "next"), "next")
+        for ((host, preDispatch) in listOf(before to true, after to false)) {
+            val receipt = execute(host, tap(expect = condition))
+            assertEquals(PlanOutcome.AMBIGUOUS, receipt.outcome)
+            assertEquals(preDispatch, receipt.steps.single().stoppedBeforeDispatch)
+            assertEquals(if (preDispatch) 0 else 1, host.actions.size)
+            assertFalse(receipt.toJson().toString().contains("writeNotDispatched"))
+        }
     }
 
     @Test fun ambiguousOrMissingReturnedFramesKeepPostconditionsUnknown() {
@@ -1242,6 +1287,24 @@ class PhoneInterpreterTest {
         assertEquals(listOf(null, null), host.dispatchSelectors)
         assertNull(result.steps.last().output)
         assertTrue(result.steps.all { it.satisfiedUntil == null })
+    }
+
+    @Test fun partialFinalActionKeepsItsReceiptWhenAnEarlierCollectionHadTheSameText() {
+        val list = UiNode(scrollable = true, className = "android.widget.ListView", bounds = bounds,
+            children = listOf(button("item")))
+        val receipt = "same visible text"
+        val host = Host(frame(complete = false, nodes = listOf(list))).apply {
+            collection = receipt
+            dispatchMessage = receipt
+        }
+        val result = execute(host, PlanStep(PlanAction.Collect(PlanSelector.Literal(role = "list"), 3)),
+            PlanStep(PlanAction.Key(PhoneAction.GlobalKey.BACK)), tap("absent", optional = true))
+        assertEquals(PlanOutcome.STOPPED, result.outcome)
+        assertEquals(receipt, result.steps.first().output)
+        assertTrue(result.steps.last().skipped)
+        assertEquals(receipt, result.message?.lineSequence()?.first())
+        assertEquals(2, host.actions.size)
+        assertEquals(1, host.observes)
     }
 
     @Test fun inputRecordsContainTheParameterNameInsteadOfInputText() {

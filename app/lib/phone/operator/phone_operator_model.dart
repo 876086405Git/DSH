@@ -19,7 +19,7 @@ final class PhoneOperatorModel {
     this.headers = const {},
     this.thinkingOptions = const {},
     this.maxTokensField = 'max_completion_tokens',
-    this.maxOutputTokens = 800,
+    this.maxOutputTokens = 2000,
     this.supportsStore = true,
     this.supportsUsageInStreaming = true,
     this.requiresFinishReason = true,

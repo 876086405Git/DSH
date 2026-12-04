@@ -8,6 +8,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.WindowKind
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDriverResult
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDispatch
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.WaitedFor
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
@@ -95,6 +97,9 @@ class PhoneOperatorBridgeTest {
         var collectSources = emptySet<String>()
         var reportPostFrame = false
         var tapInput = false
+        var tapLabel: String? = null
+        var preflightRefusal = false
+        var searchInput = false
         var observation: ScreenSnapshot? = null
         private val post = ScreenSnapshot("s2", "屏幕 s2 · Example\n[2] 已保存", "Example", "example.app")
         override fun runtimeFrame(screenId: String): RuntimeFrame? {
@@ -102,7 +107,9 @@ class PhoneOperatorBridgeTest {
             collectFrame?.takeIf { it.snapshot.id == screenId }?.let { return it }
             if (tapInput && screenId == "s1") {
                 val box = Box(0, 0, 400, 800)
-                val button = UiNode(ref = 1, className = "android.widget.Button", text = "Continue", clickable = true, bounds = box)
+                val button = if (searchInput) UiNode(ref = 1, className = "android.widget.EditText",
+                    hint = "Search", editable = true, focused = true, bounds = box)
+                    else UiNode(ref = 1, className = "android.widget.Button", text = tapLabel ?: "Continue", clickable = true, bounds = box)
                 val frame = ScreenFormat.format(ScreenInput("s1", "Example", "example.app", 400, 800, false,
                     listOf(UiWindow(1, WindowKind.APP, "example.app", null, box, UiNode(bounds = box, children = listOf(button))))))
                 val snapshot = ScreenSnapshot("s1", frame.text, "Example", "example.app")
@@ -122,7 +129,9 @@ class PhoneOperatorBridgeTest {
             return ScreenSnapshot(id, "屏幕 $id · Example\n[1] 公开屏幕", "Example", "example.app")
         }
         override fun target(screenId: String, elementId: Int) =
-            TargetInfo(screenId, elementId, if (elementId == 2) "输入框" else "button", "Example", "example.app",
+            if (searchInput) TargetInfo(screenId, elementId, "输入框", "Search", "example.app", "Example",
+                false, false, true, inputLabel = "Search", isSearchField = true)
+            else TargetInfo(screenId, elementId, if (elementId == 2) "输入框" else "button", tapLabel ?: "Example", "example.app",
                 "Example", false, false, isEditable = elementId == 2)
         private var dispatchDeadline: Long? = null
         override fun <T> withRuntimeWait(wait: RuntimeWait, block: () -> T): RuntimeDriverResult<T> {
@@ -132,7 +141,9 @@ class PhoneOperatorBridgeTest {
         }
         override fun perform(action: PhoneAction, allowed: () -> Boolean): ActionResult {
             beforePhysicalAction()
-            return if (allowed()) perform(action) else ActionResult(false, "not admitted")
+            if (!allowed()) return ActionResult(false, "not admitted").beforeWrite()
+            if (preflightRefusal) return ActionResult(false, "disabled target").beforeWrite()
+            return perform(action)
         }
         override fun perform(action: PhoneAction): ActionResult {
             actions.incrementAndGet()
@@ -1040,6 +1051,21 @@ class PhoneOperatorBridgeTest {
         }
     }
 
+    @Test fun recoveryReportsOnlyAnObservedReadableWriteBaseline() {
+        for (fact in listOf(true, false, null)) for (action in listOf("tap", "type", "scroll", "key")) {
+            val row = PlanStepResult(1, action)
+            val plan = PhonePlanResult(PlanOutcome.EXPECT_FAILED, 1, steps = listOf(row), recoveryExpectMetAtDispatch = fact)
+            fun wire(value: PhonePlanResult) = PhoneOperatorBridge.output(ToolOutput("opaque", true).also {
+                it.nativePlanResult = value
+            }, "run")
+            assertEquals(fact.takeUnless { action == "key" }, wire(plan)["expectMetAtDispatch"])
+            for (refused in listOf(plan.copy(sourceReadDenied = true), plan.copy(steps = listOf(row.copy(skipped = true))),
+                plan.copy(steps = listOf(row.copy(stoppedBeforeDispatch = true))), plan.copy(steps = listOf(row, row)))) {
+                assertFalse(wire(refused).containsKey("expectMetAtDispatch"))
+            }
+        }
+    }
+
     @Test fun onlyThePrivateTapReceiptCarriesItsObservedDispatchExpectation() {
         for (fact in listOf(true, false, null)) {
             val step = PlanStepResult(1, "tap", expectMetAtDispatch = fact)
@@ -1051,6 +1077,70 @@ class PhoneOperatorBridgeTest {
             assertFalse(Json.write(plan.toJson()).contains("expectMetAtDispatch"))
             assertFalse(PhoneOperatorBridge.output(result).containsKey("expectMetAtDispatch"))
         }
+    }
+
+    @Test fun verificationReadAndWaitKeepTheirConditionWithoutTappingTheDismissControl() {
+        val main = drivers.getValue(PhoneScreen.MAIN)
+        val box = Box(0, 0, 400, 800)
+        fun frame(id: String, label: String): RuntimeFrame {
+            val button = UiNode(ref = 1, className = "android.widget.Button", text = label,
+                viewId = if (label == "Not now") "example.app:id/dismiss" else "example.app:id/ready", clickable = true, bounds = box)
+            val page = ScreenFormat.format(ScreenInput(id, "Example", "example.app", 400, 800, false,
+                listOf(UiWindow(1, WindowKind.APP, "example.app", null, box, UiNode(bounds = box, children = listOf(button))))))
+            return RuntimeFrame(ScreenSnapshot(id, page.text, "Example", "example.app"), page,
+                page.elements.map { it.observationKey }, true)
+        }
+        val overlay = frame("s1", "Not now")
+        val ready = frame("s2", "Ready")
+        main.observation = overlay.snapshot
+        main.tapLabel = "Not now"
+        actionResult = ActionResult(true, "done", ready.snapshot)
+        decision = Decision.ALLOW_ONCE
+        val budgets = mutableListOf<Long?>()
+        val yieldChecks = mutableListOf<Boolean>()
+        var yieldAtCandidate = true
+        val testDriver = object : PhoneDriver by main {
+            override fun runtimeFrame(screenId: String): RuntimeFrame? = when (screenId) {
+                "s1" -> overlay
+                "s2" -> ready
+                else -> null
+            }
+            override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch {
+                val canYield = wait.onLocalAction?.invoke(overlay) == true
+                yieldChecks += canYield
+                budgets += wait.timeoutMs
+                val expired = yieldAtCandidate && !canYield
+                return RuntimeDispatch(frame = overlay, waitMs = if (expired) 120L else 1L,
+                    waitedFor = if (expired) WaitedFor.TIMEOUT else WaitedFor.NONE,
+                    yieldedForLocalAction = yieldAtCandidate && canYield)
+            }
+        }
+        driverLookup = { if (it == PhoneScreen.MAIN) testDriver else drivers.getValue(it) }
+        val (_, reply) = startRun()
+        val id = invocation()
+        for (action in listOf("wait", "read")) for (canDriverYield in listOf(true, false)) {
+            yieldAtCandidate = canDriverYield
+            val conditionKey = if (action == "wait") "until" else "expect"
+            val args = mapOf("steps" to listOf(mapOf("do" to action, "timeout_ms" to 120,
+                conditionKey to mapOf("exists" to mapOf("text" to "Ready")))))
+            val before = actions.get()
+            val passive = checkNotNull(step(id, "observeForVerification", args).nativePlanResult)
+            assertEquals(PlanOutcome.EXPECT_FAILED, passive.outcome)
+            assertTrue(passive.steps.single().localActions.isEmpty())
+            assertEquals(before, actions.get())
+            assertFalse(yieldChecks.last())
+            assertEquals(120L, budgets.last())
+            val ordinary = checkNotNull(step(id, "run", args).nativePlanResult)
+            assertEquals(PlanOutcome.DONE, ordinary.outcome)
+            assertEquals(before + 1, actions.get())
+            assertTrue(ordinary.steps.single().localActions.single().closed == true)
+        }
+        val before = actions.get()
+        assertTrue(step(id, "observeForVerification", mapOf("steps" to listOf(mapOf("do" to "key", "key" to "back")))).isError)
+        assertEquals(before, actions.get())
+        assertEquals(true, start.get()["supportsVerificationWait"])
+        finish(ToolOutput("done"))
+        assertFalse(toolResult(reply.get(3, TimeUnit.SECONDS)).isError)
     }
 
     @Test fun theOperatorAdvertisesTypedSingletonPlansAndRejectsBatchActionsBeforeAnyWrite() {
@@ -1663,6 +1753,196 @@ class PhoneOperatorBridgeTest {
         val parent = toolResult(reply.get(3, TimeUnit.SECONDS))
         assertFalse(parent.text, diagnostic in parent.text)
         assertEquals(1, actions.get())
+    }
+
+    @Test fun aTimedOutSendRequiresNewNativeConsentAfterReadEvenWithAnAppWaiver() {
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        driver.tapInput = true
+        driver.tapLabel = "发送"
+        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
+        val (_, reply) = startRun()
+        val id = invocation()
+        val tap = mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "发送"))))
+        actionResult = ActionResult(false, "dispatch timed out", deadlineReached = true)
+        val uncertain = step(id, "run", tap)
+        assertEquals(uncertain.text, PlanOutcome.TIMEOUT, uncertain.nativePlanResult?.outcome)
+        assertNull(PhoneOperatorBridge.output(uncertain, "run")["writeNotDispatched"])
+        assertEquals(1, actions.get())
+        assertEquals(0, confirms.get())
+        assertFalse(step(id, "screen").isError)
+        assertFalse(step(id, "run", mapOf("steps" to listOf(mapOf("do" to "read")))).isError)
+        actionResult = null
+        val denied = step(id, "run", tap)
+        assertEquals(denied.text, PlanOutcome.DENIED, denied.nativePlanResult?.outcome)
+        assertEquals(1, actions.get())
+        assertEquals(1, confirms.get())
+        decision = Decision.ALLOW_ONCE
+        val authorized = step(id, "run", tap)
+        assertEquals(authorized.text, PlanOutcome.DONE, authorized.nativePlanResult?.outcome)
+        assertEquals(2, actions.get())
+        assertEquals(2, confirms.get())
+        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
+        val owner = checkNotNull(task.activeOwner())
+        assertTrue("DONE without a confirmed post-screen must keep the retry", task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
+        driver.reportPostFrame = true
+        val verified = step(id, "run", tap)
+        assertEquals(verified.text, true, PhoneOperatorBridge.output(verified, "run")["postScreenConfirmed"])
+        assertEquals(3, confirms.get())
+        assertFalse(task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
+        decision = Decision.DENY
+        assertFalse(step(id, "run", tap).isError)
+        assertEquals(3, confirms.get())
+        finish(null)
+        reply.get(3, TimeUnit.SECONDS)
+    }
+
+    @Test fun ordinaryNativeActionsHonorOnlyAnOutstandingOperatorConsent() {
+        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        driver.tapLabel = "发送"
+        val box = Box(0, 0, 400, 800)
+        val form = ScreenFormat.format(ScreenInput("s1", "Example", "example.app", 400, 800, false,
+            listOf(UiWindow(1, WindowKind.APP, "example.app", null, box, UiNode(bounds = box, children = listOf(
+                UiNode(ref = 1, className = "android.widget.Button", text = "发送", clickable = true, bounds = Box(0, 0, 200, 60)),
+                UiNode(ref = 2, className = "android.widget.EditText", hint = "Note", editable = true, bounds = Box(0, 100, 200, 160)),
+            ))))))
+        val before = ScreenSnapshot("s1", form.text, "Example", "example.app")
+        driver.collectFrame = RuntimeFrame(before, form, form.elements.map { it.observationKey }, true)
+        driver.observation = before
+        fun direct(name: String, args: Map<String, Any?>) = sessions.run(sessions.admit(caller), name, args)
+        assertFalse(direct("screen", emptyMap()).isError)
+        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
+        val owner = checkNotNull(task.activeOwner())
+        fun pending() = task.operatorRetry(owner).needsConfirmation("example.app", "发送")
+        val numbered = mapOf("screen" to "s1", "id" to 1)
+        val literal = mapOf("text" to "发送")
+
+        // A direct action is never the source of a new operator reservation.
+        actionResult = ActionResult(false, "fixture timeout", deadlineReached = true)
+        assertTrue(direct("tap", literal).isError)
+        assertFalse(pending())
+        assertEquals(1, actions.get())
+        assertEquals(0, confirms.get())
+
+        // Seed only the in-memory fact that an operator write is already outstanding.
+        task.operatorRetry(owner).apply {
+            needsConfirmation("example.app", "发送")
+            enterDriver()
+            conclude(verified = false, uncertain = true)
+        }
+        actionResult = null
+        val text = mapOf("screen" to "s1", "id" to 2, "text" to "fixture", "submit" to true)
+        for ((name, args) in listOf("tap" to numbered, "tap" to literal, "type" to text)) {
+            assertTrue(direct(name, args).isError)
+            assertTrue(pending())
+        }
+        assertEquals(1, actions.get())
+        assertEquals(3, confirms.get())
+        decision = Decision.ALLOW_ONCE
+        driver.reportPostFrame = true
+        assertFalse(direct("tap", literal).isError)
+        assertFalse(pending())
+        assertEquals(2, actions.get())
+        assertEquals(4, confirms.get())
+        decision = Decision.DENY
+        assertFalse(direct("tap", literal).isError)
+        assertEquals(3, actions.get())
+        assertEquals(4, confirms.get())
+    }
+
+    @Test fun aCompletedStoppedWriteFromAnOlderDriverMayAlreadyHaveHadAnEffect() = stoppedWriteEvidence(false)
+    @Test fun aDriverCertifiedDisabledControlDoesNotCreateANewRetryConfirmation() = stoppedWriteEvidence(true)
+
+    private fun stoppedWriteEvidence(knownBeforeWrite: Boolean) {
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        driver.tapInput = true
+        driver.tapLabel = "发送"
+        driver.preflightRefusal = knownBeforeWrite
+        actionResult = ActionResult(false, "opaque driver result")
+        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
+        val (_, reply) = startRun()
+        val id = invocation()
+        val tap = mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "发送"))))
+        val stopped = step(id, "run", tap)
+        assertEquals(stopped.text, PlanOutcome.STOPPED, stopped.nativePlanResult?.outcome)
+        assertTrue(checkNotNull(stopped.nativePlanResult).steps.single().completed)
+        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
+        assertEquals(!knownBeforeWrite, task.operatorRetry(checkNotNull(task.activeOwner())).needsConfirmation("example.app", "发送"))
+        assertEquals(if (knownBeforeWrite) true else null, PhoneOperatorBridge.output(stopped, "run")["writeNotDispatched"])
+        assertEquals(if (knownBeforeWrite) 0 else 1, actions.get())
+        assertEquals(0, confirms.get())
+        finish(null)
+        reply.get(3, TimeUnit.SECONDS)
+    }
+
+    @Test fun aDeniedFirstSendDoesNotCreateAnUncertainWrite() {
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        driver.tapInput = true
+        driver.tapLabel = "发送"
+        val (_, reply) = startRun()
+        val denied = step(invocation(), "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "发送")))))
+        assertEquals(denied.text, PlanOutcome.DENIED, denied.nativePlanResult?.outcome)
+        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
+        assertFalse(task.operatorRetry(checkNotNull(task.activeOwner())).needsConfirmation("example.app", "发送"))
+        assertEquals(0, actions.get())
+        assertEquals(1, confirms.get())
+        finish(null)
+        reply.get(3, TimeUnit.SECONDS)
+    }
+
+    @Test fun aRejectedSearchChangeBeforeInputDoesNotRegisterARetry() = rejectedSearchInput(false)
+    @Test fun aRejectedSearchChangeAfterTextKeepsTheUnverifiedWrite() = rejectedSearchInput(true)
+
+    private fun rejectedSearchInput(applied: Boolean) {
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        driver.tapInput = true
+        driver.searchInput = true
+        val (_, reply) = startRun()
+        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
+        task.approve("example.app")
+        actionResult = ActionResult(false, "await ordinary consent", pendingSearchSubmit = object : PendingSearchSubmit {
+            override val target = driver.target("s1", 1).copy(isSearchField = false)
+            override val inputApplied = applied
+            override fun perform(allowed: () -> Boolean): ActionResult = error("submit was denied")
+            override fun close() {}
+        })
+        val denied = step(invocation(), "run", mapOf("steps" to listOf(mapOf("do" to "type", "on" to mapOf("role" to "input"),
+            "text" to "coffee", "submit" to true))))
+        assertEquals(denied.text, PlanOutcome.DENIED, denied.nativePlanResult?.outcome)
+        assertEquals(applied, task.operatorRetry(checkNotNull(task.activeOwner())).needsConfirmation("example.app", "submit"))
+        assertEquals(if (applied) null else true, PhoneOperatorBridge.output(denied, "run")["writeNotDispatched"])
+        assertEquals(1, confirms.get())
+        finish(null)
+        reply.get(3, TimeUnit.SECONDS)
+    }
+
+    @Test fun anAdmittedSendKeepsItsConfirmationWhenTheInvocationStopsBeforeDelivery() {
+        val driver = drivers.getValue(PhoneScreen.MAIN)
+        driver.tapInput = true
+        driver.tapLabel = "发送"
+        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
+        val (_, reply) = startRun()
+        val id = invocation()
+        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
+        val owner = checkNotNull(task.activeOwner())
+        val admitted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        afterPhysicalAction = { admitted.countDown(); release.await() }
+        val child = CompletableFuture<ToolOutput>()
+        try {
+            bridge.step(host, id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "发送"))))) {
+                child.complete(it)
+            }
+            assertTrue(admitted.await(3, TimeUnit.SECONDS))
+            assertTrue(bridge.abort(host, id))
+            release.countDown()
+            assertTrue(child.get(3, TimeUnit.SECONDS).isError)
+            assertTrue(toolResult(reply.get(3, TimeUnit.SECONDS)).isError)
+            assertTrue(task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
+            assertEquals(1, actions.get())
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test fun aTimedOutTypedWriteHandoffDoesNotRestoreARevokedLabelOrInventConfirmation() {

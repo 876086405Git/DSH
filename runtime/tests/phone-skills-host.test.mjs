@@ -351,6 +351,73 @@ for (const source of ['tool', 'slash']) {
   });
 }
 
+test('slash witnesses keep distinct approved versions until their messages leave the request', async t => {
+  const original = item(), revised = { ...original, readFingerprint: 'b'.repeat(64),
+    body: original.body.replace('Search and verify.', 'Filter, search and verify.') };
+  const skills = [original];
+  const script = Array.from({ length: 4 }, () => [
+    [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+  ]).flat();
+  const f = await fixture(t, { skills, script, nativeFinish: {}, nativeRead({ reads }) {
+    const current = skills[0];
+    return reads.every(read => read.name === current.name && read.fingerprint === current.readFingerprint)
+      ? {} : { error: 'changed' };
+  } });
+  const nextTurn = async text => {
+    const first = f.requests.length, finishes = f.calls.filter(call => call.op === 'finish').length;
+    await f.send(text);
+    await until(() => f.calls.filter(call => call.op === 'finish').length === finishes + 1);
+    assert.equal(f.requests.length - first, 2);
+    return f.requests[first];
+  };
+  const first = await nextTurn('/phone-search');
+  const originalMessage = first.messages.find(message => message.source?.kind === 'skill-invocation' &&
+    message.source.form === 'instructions');
+  assert(originalMessage);
+  assert.deepEqual(f.actions, [1]);
+
+  // Native snapshots model a normal edit, then a restore of the same approved body.
+  skills[0] = revised;
+  const second = await nextTurn('/phone-search');
+  const revisedMessage = second.messages.find(message => message.source?.kind === 'skill-invocation' &&
+    message.source.form === 'instructions' && message.id !== originalMessage.id);
+  assert(revisedMessage);
+  assert.notEqual(revisedMessage.content[0].text, originalMessage.content[0].text);
+  assert.deepEqual(second.messages.find(message => message.id === originalMessage.id), originalMessage);
+  assert.deepEqual(f.actions, [1, 2]);
+
+  skills[0] = original;
+  const restored = await nextTurn('Continue with the restored phone procedure.');
+  assert.deepEqual(restored.messages.find(message => message.id === originalMessage.id), originalMessage);
+  assert.deepEqual(restored.messages.find(message => message.id === revisedMessage.id), revisedMessage);
+  assert.deepEqual(f.actions, [1, 2, 3]);
+
+  const removed = f.events.find(event => event.type === 'user/message' && event.data.id === originalMessage.id);
+  assert(removed);
+  f.agent.session.append('user/message', createUserMessage({ source: { kind: 'user' },
+    content: [{ type: 'text', text: 'The original procedure context has been removed.' }] }), {
+    surfaceOp: { op: 'replace', startSeq: removed.seq, endSeq: removed.seq },
+    sourceEventSeqs: [removed.seq],
+  });
+  const remaining = await nextTurn('Continue with the current conversation context.');
+  assert(!remaining.messages.some(message => message.id === originalMessage.id));
+  assert.deepEqual(remaining.messages.find(message => message.id === revisedMessage.id), revisedMessage);
+  assert.deepEqual(f.actions, [1, 2, 3, 3]);
+  assert.equal(f.calls.filter(call => call.op === 'get').length, 2);
+  const reads = f.calls.filter(call => call.op === 'read');
+  assert.deepEqual(reads.map(call => call.reads), [original, revised, original].map(skill =>
+    [{ name: skill.name, fingerprint: skill.readFingerprint }]));
+  assert.equal(new Set(reads.map(call => call.runId)).size, 3);
+  assert(reads.every(call => call.sessionId === f.agent.session.id));
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(new Set(finishes.map(call => call.runId)).size, 4);
+  assert(finishes.every(call => call.completion === 'completed' && call.observationComplete === true));
+  assert.equal(f.requests.length, 8);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+  assert.deepEqual(f.warnings, []);
+});
+
 test('separate tool results remain attributable when two turns reuse a tool call id', async t => {
   const books = item('phone-books'), music = { ...item('phone-music'),
     apps: ['example.music'], readFingerprint: 'c'.repeat(64),
@@ -414,6 +481,122 @@ test('native refusal of a retained witness preserves the later action and disabl
     'phone skills: READ_WITNESS_UNAVAILABLE',
     'phone skills: DRAFT_SKIPPED: observationIncomplete phase=engine',
   ]);
+});
+
+test('a slash get that observes suspension preserves the other skill in the same request', async t => {
+  const skills = [item('phone-browser'), { ...item('phone-contacts'), apps: ['com.example.contacts'],
+    readFingerprint: 'c'.repeat(64) }];
+  let suspendOnGet = false, reenableDuringContactsGet = false;
+  let holdBrowserReply;
+  const script = Array.from({ length: 4 }, () => [
+    [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+  ]).flat();
+  const f = await fixture(t, { skills, script, nativeFinish: {}, async nativeGet({ name }) {
+    if (name === 'phone-browser' && suspendOnGet) {
+      suspendOnGet = false;
+      skills[0] = { ...skills[0], state: 'suspended' };
+    }
+    if (name === 'phone-browser' && holdBrowserReply) {
+      const snapshot = skills[0], { entered, release } = holdBrowserReply;
+      holdBrowserReply = undefined;
+      entered.resolve();
+      await release.promise;
+      return snapshot;
+    }
+    if (name === 'phone-contacts' && reenableDuringContactsGet) {
+      // Release an older suspended reply after the newer active get from this same step.
+      const entered = Promise.withResolvers(), release = Promise.withResolvers();
+      holdBrowserReply = { entered, release };
+      const late = f.ctx.skills.get('phone-browser', { scope: f.agent });
+      await entered.promise;
+      skills[0] = { ...skills[0], state: 'trial' };
+      try {
+        const latest = await f.ctx.skills.get('phone-browser', { scope: f.agent });
+        assert.equal(latest.invocation.userInvocable, true);
+      } finally { release.resolve(); }
+      assert.equal((await late).invocation.userInvocable, false);
+    }
+    return skills.find(skill => skill.name === name);
+  }, nativeRead({ reads }) {
+    return reads.every(read => skills.some(skill => skill.name === read.name &&
+      skill.state !== 'suspended' && skill.readFingerprint === read.fingerprint)) ? {} : { error: 'changed' };
+  } });
+  const send = async (text, count) => {
+    await f.send(text);
+    await until(() => f.calls.filter(call => call.op === 'finish').length === count);
+  };
+  await send('/phone-browser', 1);
+  const original = f.requests[0].messages.find(message => message.source?.kind === 'skill-invocation');
+  assert.equal(original.source.name, 'phone-browser');
+  suspendOnGet = true;
+  await send('/phone-browser /phone-contacts', 2);
+  const instructions = f.requests[2].messages.filter(message => message.source?.kind === 'skill-invocation' &&
+    message.source.form === 'instructions');
+  assert.deepEqual(instructions.map(message => message.source.name), ['phone-browser', 'phone-contacts']);
+  assert.deepEqual(instructions[0], original);
+  const witnesses = () => f.calls.filter(call => call.op === 'read').map(call => call.reads);
+  const [browser, contacts] = skills.map(skill => ({ name: skill.name, fingerprint: skill.readFingerprint }));
+  assert.deepEqual(witnesses(), [[browser], [contacts]]);
+
+  skills[0] = { ...skills[0], state: 'trial' };
+  await send('Continue with the approved procedures.', 3);
+  assert.deepEqual(witnesses(), [[browser], [contacts], [browser, contacts]]);
+  assert.deepEqual(f.actions, [1, 2, 3]);
+  assert.deepEqual(f.calls.filter(call => call.op === 'get').map(call => call.name),
+    ['phone-browser', 'phone-browser', 'phone-contacts']);
+  suspendOnGet = reenableDuringContactsGet = true;
+  await send('/phone-browser /phone-contacts', 4);
+  assert.deepEqual(witnesses().at(-1), [browser, contacts]);
+  assert.deepEqual(f.calls.filter(call => call.op === 'get').slice(3).map(call => call.name),
+    ['phone-browser', 'phone-contacts', 'phone-browser', 'phone-browser']);
+  assert.deepEqual(f.actions, [1, 2, 3, 4]);
+  assert(f.calls.filter(call => call.op === 'finish').every(call => call.observationComplete && call.draft));
+  assert.equal(f.requests.length, 8);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.deepEqual(f.warnings, []);
+});
+
+test('an unsuccessful parallel lookup leaves a successful slash read attributable', async t => {
+  const skill = item();
+  let gets = 0;
+  const f = await fixture(t, { skills: [skill], script: [[tool('mcp__phone__tap')]], nativeFinish: {},
+    async nativeGet() {
+      if (++gets === 2) return { error: 'io' };
+      assert.equal(await f.ctx.skills.get(skill.name, { scope: f.agent }), undefined);
+      return skill;
+    } });
+  await f.send('/phone-search');
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  const instructions = f.requests[0].messages.find(message => message.source?.form === 'instructions');
+  assert(instructions.content[0].text.includes('Search and verify.'));
+  assert.equal(gets, 2);
+  assert.deepEqual(f.calls.filter(call => call.op === 'read').map(call => call.reads),
+    [[{ name: skill.name, fingerprint: skill.readFingerprint }]]);
+  assert.deepEqual(f.actions, [1]);
+});
+
+test('later catalogs in the same turn retire a previously approved tool read', async t => {
+  const skills = [item('phone-browser'), { ...item('phone-contacts'),
+    apps: ['com.example.contacts'], readFingerprint: 'c'.repeat(64) }];
+  let browserGets = 0;
+  const f = await fixture(t, { skills, nativeFinish: {}, script: [
+    [tool('skill', { name: 'phone-browser' })],
+    [tool('skill', { name: 'phone-browser' }), tool('skill', { name: 'phone-contacts' })],
+    [tool('mcp__phone__tap')], [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+  ], nativeGet({ name }) {
+    if (name === 'phone-browser' && ++browserGets === 2) skills[0] = { ...skills[0], state: 'suspended' };
+    return skills.find(skill => skill.name === name);
+  }, nativeRead({ reads }) {
+    return reads.some(read => skills.find(skill => skill.name === read.name).state === 'suspended')
+      ? { error: 'changed' } : {};
+  } });
+  await f.send('Use the browser and contact phone procedures.');
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  assert.deepEqual(f.calls.filter(call => call.op === 'read').map(call => call.reads),
+    [[{ name: 'phone-contacts', fingerprint: skills[1].readFingerprint }]]);
+  assert.deepEqual(f.actions, [1, 1]);
+  assert.equal(f.calls.find(call => call.op === 'finish').observationComplete, true);
+  assert.deepEqual(f.warnings, []);
 });
 
 test('known invalid historical witnesses do not block a freshly read skill from another app', async t => {

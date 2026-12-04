@@ -19,16 +19,36 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
     // the initial retries are exhausted. Ordinary engine starts do not reread it.
     owner.watch(localRuntimeProvider.select((s) => s.status.installedVersion));
     final channel = owner.read(phoneChannelProvider);
-    // Without the native side (other platforms, widget tests) the listing fails here and
-    // nothing subscribes to the event channel, which has no handler there either.
-    final listing = await channel.listSkills();
+    var initialRead = true;
+    var changed = false;
+    void refresh() {
+      if (initialRead) {
+        changed = true;
+      } else {
+        unawaited(reload());
+      }
+    }
+
+    StreamSubscription<PhoneSkillEvent> listen() {
+      final sub = channel.skillEvents.listen((_) => refresh(), onError: (_) => refresh());
+      owner.onDispose(sub.cancel);
+      return sub;
+    }
+
+    // A registered event source can start before the snapshot. Other hosts first establish that the native channel exists.
+    final early = channel.canListenBeforeSkillListing ? listen() : null;
+    late final PhoneSkillListing listing;
+    try {
+      listing = await channel.listSkills();
+    } catch (_) {
+      // Release the listener now. The original list error starts the retry timer.
+      unawaited(early?.cancel());
+      rethrow;
+    }
     if (!owner.mounted) return listing;
-    final sub = channel.skillEvents.listen(
-      (_) => unawaited(reload()),
-      onError: (_) => unawaited(reload()),
-    );
-    owner.onDispose(sub.cancel);
-    return listing;
+    initialRead = false;
+    if (early == null) listen();
+    return changed ? channel.listSkills() : listing;
   }
 
   Future<void> reload() async {

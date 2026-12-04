@@ -4,6 +4,67 @@ import 'package:dsh_app/phone/operator/phone_operator_context.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('completion quotes bind to literal substrings of current native rows', () {
+    const row = '  [7] 文本 Order 123 has been saved  ';
+    final screen = PhoneOperatorScreen('屏幕 s2 · App\n$row\n[8] 文本 Other');
+    expect(screen.verifyEvidence(['123 has been saved']), [row]);
+    expect(screen.verifyEvidence([' Order 123 ', '[8] 文本 Other']), [row, '[8] 文本 Other']);
+    for (final quote in ['', '   ', '123 has been sent', 'saved\n[8]', '屏幕 s2 · App']) {
+      expect(screen.verifyEvidence([quote]), isNull, reason: quote);
+    }
+    expect(screen.verifyEvidence([]), isNull);
+    final clipped = PhoneOperatorScreen('屏幕 s3 · App\n[1] 文本 Order 123 has…');
+    expect(clipped.verifyEvidence(['Order 123 has been saved']), isNull);
+  });
+
+  test('completion snippets skip negative rows and cite the first qualifying visible label', () {
+    const good = '  [3] 文本 消息已发送 12:30';
+    final screen = PhoneOperatorScreen('屏幕 s2 · App\n  [1] 文本 已发送：否\n  [2] 文本 发送失败\n$good');
+    expect(screen.verifyEvidence(['已发送', '发送']), [good, good]);
+    for (final status in ['未发送', '没有发送', '已发送：否', '不发送', '发送失败', '发送取消', '发送错误']) {
+      final lone = PhoneOperatorScreen('屏幕 s2 · App\n  [1] 文本 $status');
+      expect(lone.verifyEvidence(['发送']), isNull, reason: status);
+      expect(lone.verifyEvidence([status]), isNull, reason: status);
+      expect(lone.verifyEvidence(['[1] 文本 $status']), isNull, reason: status);
+      expect(lone.verifyEvidenceRows(['[9] 文本 $status']), isNull, reason: status);
+    }
+    for (final status in ['Failed: sent', 'NOT sent', 'sent: no', 'sent error', 'unsent']) {
+      final lone = PhoneOperatorScreen('屏幕 s2 · App\n[1] 文本 $status');
+      expect(lone.verifyEvidence(['sent']), isNull, reason: status);
+      expect(lone.verifyEvidence([status]), isNull, reason: status);
+    }
+    const note = '[1] 文本 Note sent';
+    expect(PhoneOperatorScreen('屏幕 s2 · App\n$note').verifyEvidence(['sent']), [note]);
+  });
+
+  test('only labels and values can match an evidence snippet', () {
+    const input = '  [12] 输入框 "Order" = "123" · 已聚焦 @120,340';
+    const header = '屏幕 s2·App·竖屏·键盘收起·共 1 项（歧义原文加引号）';
+    final screen = PhoneOperatorScreen('$header\n$input');
+    expect(screen.verifyEvidence(['Order', '123']), [input, input]);
+    for (final quote in ['[12]', '输入框', '已聚焦', '340', 'Order" = "123']) {
+      expect(screen.verifyEvidence([quote]), isNull, reason: quote);
+    }
+    const bg = '[1] 文本 Order @[120,340,210,440]';
+    expect(PhoneOperatorScreen('屏幕 b3 · App\n$bg').verifyEvidence(['12']), isNull);
+    const empty = '[12] 按钮 "" @120,340';
+    final onlyMetadata = PhoneOperatorScreen('$header\n$empty');
+    expect(onlyMetadata.verifyEvidence(['12']), isNull);
+    expect(onlyMetadata.verifyEvidence([empty]), isNull);
+    expect(onlyMetadata.verifyEvidenceRows(['[9] 按钮 "" @120,340']), isNull);
+    const ocr = 'V12 "Order" point=(120,340)';
+    final visual = PhoneOperatorScreen('屏幕 s3 · App\n$ocr');
+    expect(visual.verifyEvidence(['Order']), [ocr]);
+    expect(visual.verifyEvidence(['12']), isNull);
+  });
+
+  test('complete and number-independent evidence keep the matched source row', () {
+    const actual = '  [2] 文本 Saved';
+    final screen = PhoneOperatorScreen('屏幕 s2 · App\n[1] 文本 "[2] 文本 Saved"\n$actual');
+    expect(screen.verifyEvidence(['[2] 文本 Saved']), [actual]);
+    expect(screen.verifyEvidenceRows(['[9] 文本 Saved']), [actual]);
+  });
+
   test('number-independent evidence retains complete native rows and their original whitespace', () {
     for (final (actual, predicted) in [
       ('    [12] 文本 Saved  ', ' [1] 文本 Saved '),
@@ -165,11 +226,14 @@ void main() {
     expect(fresh.identity, isNot(PhoneOperatorScreen(fresh.text.replaceFirst('⚠ ', '')).identity));
   });
 
-  test('evidence must quote whole current element rows, never headers or tool status', () {
+  test('evidence must quote current element rows, never headers or tool status', () {
     final screen = PhoneOperatorScreen('屏幕 s2 · A\n操作成功\n中部\n  +⚠[2] 按钮 已发送');
-    for (final bad in ['屏幕 s2 · A', '操作成功', '中部', '已发送', '[2] 按钮 已发送', '']) {
+    for (final bad in ['屏幕 s2 · A', '操作成功', '中部', '']) {
       expect(screen.verifyEvidence([bad]), isNull);
     }
-    expect(screen.verifyEvidence(['+⚠[2] 按钮 已发送']), ['  +⚠[2] 按钮 已发送']);
+    expect(screen.verifyEvidence(['[2] 按钮 已发送']), isNull);
+    for (final quote in ['已发送', '+⚠[2] 按钮 已发送']) {
+      expect(screen.verifyEvidence([quote]), ['  +⚠[2] 按钮 已发送']);
+    }
   });
 }

@@ -2,6 +2,59 @@ package io.github.ccch1mneyyy.dsh_app.phone
 
 import java.util.concurrent.CopyOnWriteArrayList
 
+/** Native risk categories evaluated for this action. Recovery never grants permission to write. */
+internal class OperatorWriteRetry(
+    private val alreadyPending: (target: Pair<String?, String>, beforeDriver: Boolean) -> Boolean,
+    private val reserve: (Pair<String?, String>) -> Unit,
+    private val settle: (Pair<String?, String>) -> Unit,
+) {
+    private var selected: Pair<String?, String>? = null
+    private var enteredDriver = false
+    private var refusedBeforeWrite = false
+    private var returnedWithoutProof = false
+    @Synchronized fun stoppedBeforeWrite(): Boolean = refusedBeforeWrite
+    private val reconfirm = mutableSetOf<Pair<String?, String>>()
+
+    @Synchronized fun needsConfirmation(pkg: String?, word: String?): Boolean {
+        val kind = when (word) {
+            "发送", "提交", "send", "submit" -> "submit" // l10n:keep native target classification
+            "付款", "支付", "pay", "payment" -> "pay" // l10n:keep native target classification
+            "删除", "delete" -> "delete" // l10n:keep native target classification
+            "发布", "publish", "post" -> "publish" // l10n:keep native target classification
+            "购买", "purchase", "buy" -> "buy" // l10n:keep native target classification
+            "下单", "place order" -> "place order" // l10n:keep native target classification
+            "转账", "transfer" -> "transfer" // l10n:keep native target classification
+            "清空", "clear all" -> "clear all" // l10n:keep native target classification
+            "卸载", "uninstall" -> "uninstall" // l10n:keep native target classification
+            "注销", "unregister" -> "unregister" // l10n:keep native target classification
+            "退出登录", "logout", "signout", "log out", "sign out" -> "logout" // l10n:keep native target classification
+            "授权", "authorize" -> "authorize" // l10n:keep native target classification
+            "拨打", "dial", "call" -> "dial" // l10n:keep native target classification
+            else -> word
+        }
+        selected = kind?.let { pkg to it }
+        val target = selected ?: return false
+        if (alreadyPending(target, !enteredDriver)) reconfirm.add(target)
+        return target in reconfirm
+    }
+
+    /** Entering a driver is a possibility, never a physical-action acknowledgement. */
+    @Synchronized fun enterDriver() { enteredDriver = true }
+    @Synchronized fun noWrite() { refusedBeforeWrite = true }
+    @Synchronized fun driverReturned(result: ActionResult) {
+        if (result.staleSnapshot || result.targetMatchRefused || result.stoppedBeforeWrite) refusedBeforeWrite = true
+        else returnedWithoutProof = true
+    }
+
+    @Synchronized fun conclude(verified: Boolean, uncertain: Boolean) {
+        val target = selected ?: return
+        if (!enteredDriver || refusedBeforeWrite) return
+        if (verified) settle(target)
+        else if (uncertain || returnedWithoutProof) reserve(target)
+    }
+
+}
+
 /**
  * The current phone task: roughly one DSH turn. It starts with the first phone tool call,
  * and ends on stop (overlay, notification, Flutter, screen off), or after [idleMs] without calls.
@@ -64,6 +117,7 @@ class PhoneTasks(
     private val approved = LinkedHashSet<String>()
     // 本轮允许: app + 动作类别 granted for this turn only; endLocked clears it.
     private val grants = LinkedHashSet<String>()
+    private val uncertainOperatorWrites = mutableMapOf<Pair<String?, String>, Any>()
     private var waived = false
     private var visualLifecycle = -1L
     private val visualScopes = mutableMapOf<PhoneScreen, VisualScope>()
@@ -257,6 +311,32 @@ class PhoneTasks(
     fun beforeTaskOwner(): Owner? = synchronized(lock) {
         if (active || clock() < stoppedUntil) return null
         Owner(taskId, lifecycle, false)
+    }
+
+    internal fun operatorRetry(owner: Owner, existingOnly: Boolean = false): OperatorWriteRetry {
+        val token = Any()
+        val observed = mutableMapOf<Pair<String?, String>, Any?>()
+        return OperatorWriteRetry(
+            alreadyPending = { target, beforeDriver -> synchronized(lock) {
+                currentLocked(owner) && uncertainOperatorWrites[target].let { latest ->
+                    // A live recheck can request consent without adopting another write's receipt.
+                    if (beforeDriver) observed[target] = latest
+                    latest != null && latest !== token
+                }
+            } },
+            reserve = { target -> synchronized(lock) {
+                val latest = uncertainOperatorWrites[target]
+                if (currentLocked(owner) && (if (latest == null) !existingOnly else latest === observed[target])) {
+                    uncertainOperatorWrites[target] = token
+                }
+            } },
+            settle = { target -> synchronized(lock) {
+                val latest = uncertainOperatorWrites[target]
+                if (currentLocked(owner) && latest != null && (latest === token || latest === observed[target])) {
+                    uncertainOperatorWrites.remove(target)
+                }
+            } },
+        )
     }
 
     fun isCurrent(owner: Owner): Boolean = synchronized(lock) { currentLocked(owner) }
@@ -529,6 +609,7 @@ class PhoneTasks(
         active = false
         approved.clear()
         grants.clear()
+        uncertainOperatorWrites.clear()
         visualScopes.clear(); visualGrants.clear(); visualLifecycle = lifecycle
         waived = false
         notified.clear()

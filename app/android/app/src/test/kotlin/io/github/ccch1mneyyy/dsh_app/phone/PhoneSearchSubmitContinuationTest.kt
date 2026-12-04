@@ -1,6 +1,10 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -128,7 +132,67 @@ class PhoneSearchSubmitContinuationTest {
 
     @Test fun stoppingDuringConfirmationReleasesWithoutSubmit() {
         onConfirm = { tasks.stop("test stop") }
-        assertTrue(submit().isError)
+        val out = submit()
+        assertTrue(out.isError)
+        assertTrue(out.text, out.text.contains("文字输入阶段已获系统确认"))
+        assertFalse(out.text, out.text.contains("输入操作已获系统确认"))
+        assertEquals(0, submits)
+        assertEquals(1, closes)
+    }
+
+    private fun interruptCallerWaitingForSubmit(applied: Boolean) {
+        inputApplied = applied
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val caller = AtomicReference<Thread>()
+        val pool = Executors.newSingleThreadExecutor()
+        onConfirm = {
+            entered.countDown()
+            while (release.count != 0L) {
+                try { release.await() } catch (_: InterruptedException) { /* The card has not returned. */ }
+            }
+        }
+        try {
+            val future = pool.submit<ToolOutput> {
+                caller.set(Thread.currentThread())
+                submit()
+            }
+            assertTrue("submit consent not reached", entered.await(5, TimeUnit.SECONDS))
+            tasks.stop("test stop")
+            checkNotNull(caller.get()).interrupt()
+            val out = future.get(5, TimeUnit.SECONDS)
+            val plan = checkNotNull(out.nativePlanResult)
+            assertTrue(out.text, out.isError)
+            assertEquals(1L, release.count)
+            assertEquals(applied, out.text.contains("文字输入阶段已获系统确认"))
+            assertEquals(applied, plan.message.orEmpty().contains("文字输入阶段已获系统确认"))
+            assertFalse(out.text, out.text.contains("输入操作已获系统确认"))
+            assertFalse(plan.steps.single().completed)
+            assertNull(plan.screen)
+            assertNull(plan.steps.single().resolved)
+            assertFalse((out.text + plan.toJson()).contains("coffee"))
+            assertFalse((out.text + plan.toJson()).contains("Search"))
+            assertEquals(if (applied) 1 else 0, writes)
+            assertEquals(0, submits)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun stoppingWhileSubmitConsentIsOpenKeepsTheVerifiedTextPhase() =
+        interruptCallerWaitingForSubmit(applied = true)
+
+    @Test fun stoppingBeforeTheFirstWriteHasNoTextPhaseReceipt() =
+        interruptCallerWaitingForSubmit(applied = false)
+
+    @Test fun mismatchedPendingInputCannotPublishATextPhaseReceipt() {
+        actual = original.copy(elementId = 2, isSearchField = false)
+        val out = submit()
+        assertTrue(out.isError)
+        val receipt = out.text + out.nativePlanResult?.toJson()
+        assertFalse(receipt, receipt.contains("文字输入阶段已获系统确认"))
+        assertTrue(questions.isEmpty())
         assertEquals(0, submits)
         assertEquals(1, closes)
     }

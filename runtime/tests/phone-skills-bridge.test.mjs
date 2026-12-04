@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { constants as bufferLimits } from 'node:buffer';
 import childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
@@ -112,4 +113,53 @@ test('a full unterminated reply remains pending until its newline exceeds the li
   assert.equal(reply.status, 'rejected');
   assert.equal(reply.reason.message, 'PHONE_SKILLS_UNAVAILABLE');
   assert.equal(child.kills, 1);
+});
+
+const catalogPart = (id, index, units, text) => JSON.stringify({ jsonrpc: '2.0',
+  method: 'dsh-go/phone-skills/catalog-part', params: { id, index, units, text } }) + '\n';
+
+test('catalog parts stay with their request while other catalogs and ordinary replies complete', async t => {
+  const { bridge, connections } = relay(t);
+  let settled = false;
+  const first = bridge.call({ op: 'catalog' }).then(value => { settled = true; return value; });
+  const second = bridge.call({ op: 'catalog' }), get = bridge.call({ op: 'get', name: 'phone-aa' });
+  const child = connections[0];
+  const [a,b,g] = child.requests.map(request => request.id);
+  assert.deepEqual(child.requests.map(request => request.params.catalogParts), [1,1,undefined]);
+  const expected = { skills: [{ description: '📒\\"\n'.repeat(2500) }], quarantined: ['phone-notes'] };
+  const text = wire(a, expected).trimEnd(), other = wire(b, { skills: [] }).trimEnd();
+  const boundary = text.indexOf('📒');
+  feed(child, catalogPart(a, 0, text.length, text.slice(0, boundary)) + catalogPart(b, 0, other.length, other));
+  feed(child, wire(g, { body: 'complete' }) + wire(b, { catalogParts: 1 }));
+  assert.deepEqual(await second, { skills: [] }); assert.deepEqual(await get, { body: 'complete' });
+  assert.equal(settled, false);
+  feed(child, catalogPart(a, 1, text.length, text.slice(boundary)) + wire(a, { catalogParts: 2 }));
+  assert.deepEqual(await first, expected); assert.equal(child.kills, 0);
+});
+
+test('incomplete catalog streams never publish partial results or replay a request', async t => {
+  const { bridge, connections } = relay(t);
+  for (const fault of ['disconnect', 'gap', 'duplicate', 'size', 'terminal', 'wrongId', 'get', 'unreadable']) {
+    const outcome = Promise.allSettled([bridge.call({ op: 'catalog' }), bridge.call({ op: 'get' })]);
+    const child = connections.at(-1), id = child.requests[0].id;
+    const text = wire(fault === 'wrongId' ? id+1 : id, { skills: [] }).trimEnd();
+    feed(child, catalogPart(id, 0, text.length, text.slice(0, 5)));
+    switch (fault) {
+      case 'get': feed(child, catalogPart(child.requests[1].id, 0, text.length, text)); break;
+      case 'unreadable': feed(child, catalogPart(id, 1, bufferLimits.MAX_STRING_LENGTH+1, text.slice(5))); break;
+      case 'disconnect': child.emit('close', 1); break;
+      case 'gap': feed(child, catalogPart(id, 2, text.length, text.slice(5))); break;
+      case 'duplicate': feed(child, catalogPart(id, 0, text.length, text.slice(5))); break;
+      case 'size': feed(child, catalogPart(id, 1, text.length+1, text.slice(5))); break;
+      case 'terminal': feed(child, wire(id, { catalogParts: 1 })); break;
+      case 'wrongId': feed(child, catalogPart(id, 1, text.length, text.slice(5)) + wire(id, { catalogParts: 2 })); break;
+    }
+    const results = await outcome;
+    assert(results.every(result => result.status === 'rejected' && result.reason.message === 'PHONE_SKILLS_UNAVAILABLE'), fault);
+    assert.equal(child.kills, 1);
+    assert.equal(child.requests.length, 2);
+  }
+  const fresh = bridge.call({ op: 'catalog' }), child = connections.at(-1);
+  feed(child, wire(child.requests[0].id, { skills: [], control: true }));
+  assert.deepEqual(await fresh, { skills: [], control: true });
 });

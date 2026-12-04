@@ -51,6 +51,23 @@ class MainTapAdmissionTest {
         }
     }
 
+    @Test fun aDeclinedTapReportsOnlyAFreshAdmissionFrameOrRequestsANewRead() {
+        for (long in listOf(false, true)) for (captured in listOf(false, true)) {
+            val f = Fixture(localDismiss = captured)
+            f.active = false
+            f.current = frame(label = "different page")
+            assertFalse(f.dispatch())
+            val fresh = if (f.captures == 1) f.current.snapshot.copy(id = "s23") else null
+            val result = undispatchedMainTap(long, fresh)
+            assertFalse(result.ok)
+            assertEquals(if (captured) 1 else 0, f.captures)
+            assertEquals(0, f.writes)
+            assertSame(fresh, result.screen)
+            assertTrue(result.message.contains(if (long) "长按" else "点击"))
+            assertEquals(!captured, result.message.contains("先用 screen"))
+        }
+    }
+
     @Test fun aDirectNodeDispatchRechecksTheDismissFingerprint() {
         val f = Fixture()
         f.current = frame(label = "Continue")

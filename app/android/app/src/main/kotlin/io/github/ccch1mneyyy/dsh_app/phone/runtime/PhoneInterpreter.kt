@@ -10,6 +10,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillClippedSources
 internal class PhoneInterpreter(
     private val host: RuntimeHost,
     private val progress: (RuntimeProgress) -> Unit = {},
+    /** The host retains source provenance when receipt text is combined. */
+    private val joinReceipts: (List<String>) -> String = { it.joinToString("\n") },
 ) {
     fun run(plan: PhonePlan, remainingMs: () -> Long, legacy: Boolean = false): PhonePlanResult {
         var frame: RuntimeFrame? = null
@@ -19,9 +21,11 @@ internal class PhoneInterpreter(
         var message: String? = null
         fun checkpoint() = progress(RuntimeProgress(currentStep, frame?.snapshot?.text, results.toList()))
         fun finish(outcome: PlanOutcome, at: Int?, candidates: List<PlanCandidate> = emptyList(),
-                   reason: String? = message): PhonePlanResult {
+                   reason: String? = message, dispatchExpect: Boolean? = null): PhonePlanResult {
             checkpoint()
-            return PhonePlanResult(outcome, at, candidates, frame?.snapshot?.text, results.toList(), reason, warnings = plan.warnings)
+            return PhonePlanResult(outcome, at, candidates, frame?.snapshot?.text, results.toList(), reason, warnings = plan.warnings,
+                recoveryExpectMetAtDispatch = dispatchExpect?.takeIf { plan.steps.size == 1 &&
+                    outcome in setOf(PlanOutcome.TIMEOUT, PlanOutcome.AMBIGUOUS, PlanOutcome.NOT_FOUND, PlanOutcome.EXPECT_FAILED) })
         }
         fun check() = host.check() ?: if (remainingMs() <= 0) RuntimeStop(PlanOutcome.TIMEOUT) else null
 
@@ -86,7 +90,7 @@ internal class PhoneInterpreter(
                         treeNodeVisits = if (dispatch == null) resolveNodes else addCounts(resolveNodes, dispatch.treeNodeVisits),
                         targetSensitive = dispatch?.targetSensitive, inputLabel = dispatch?.inputLabel,
                         localActions = dispatch?.localActions.orEmpty(), targetRecordable = targetRecordable,
-                        resolvedReadPackages = resolvedReadPackages)
+                        resolvedReadPackages = resolvedReadPackages, stoppedBeforeDispatch = dispatch == null)
                     checkpoint()
                 }
                 val step = when (val bound = item.bound) {
@@ -334,19 +338,25 @@ internal class PhoneInterpreter(
                 frameCurrent = dispatch.frame != null
                 rememberConditions(dispatch.frame)
                 message = dispatch.message
+                if (!dispatch.targetRecordable) {
+                    resolved = null
+                    targetRecordable = false
+                    projectionConflicts = emptyList()
+                    clippedSources = emptyList()
+                }
                 record(resolveMs, dispatch, host.nowMs() - dispatchedAt)
-                if (dispatch.outcome != PlanOutcome.DONE) return finish(dispatch.outcome, number, dispatch.candidates)
-                check()?.let { return finish(it.outcome, number, reason = it.message) }
+                if (dispatch.outcome != PlanOutcome.DONE) return finish(dispatch.outcome, number, dispatch.candidates, dispatchExpect = expectMetAtDispatch)
+                check()?.let { return finish(it.outcome, number, reason = it.message, dispatchExpect = expectMetAtDispatch) }
                 if (dispatch.waitedFor == WaitedFor.TIMEOUT && condition != null) {
-                    return finish(PlanOutcome.EXPECT_FAILED, number)
+                    return finish(PlanOutcome.EXPECT_FAILED, number, dispatchExpect = expectMetAtDispatch)
                 }
                 if (condition != null) {
                     when (val verified = frame.takeIf { frameCurrent }?.let {
                         RuntimeConditions.check(condition, it, before, selectorFrames, knownOcrSelectors, nativeEvidence.origins)
                     } ?: ConditionCheck.Pending) {
                         ConditionCheck.Met -> Unit
-                        ConditionCheck.Pending -> return finish(PlanOutcome.EXPECT_FAILED, number)
-                        is ConditionCheck.Ambiguous -> return finish(PlanOutcome.AMBIGUOUS, number, verified.candidates)
+                        ConditionCheck.Pending -> return finish(PlanOutcome.EXPECT_FAILED, number, dispatchExpect = expectMetAtDispatch)
+                        is ConditionCheck.Ambiguous -> return finish(PlanOutcome.AMBIGUOUS, number, verified.candidates, dispatchExpect = expectMetAtDispatch)
                     }
                 }
                 // Publish postconditions together only after the returned frame has passed
@@ -366,7 +376,7 @@ internal class PhoneInterpreter(
                     resolved != null && target != null) PhoneSkillClippedSources.observeInputLabel(resolved!!, target!!,
                         inputLabelFrame, dispatch.inputLabel) else emptyList()
                 val afterFrame = frame.takeIf { frameCurrent }
-                val postconditions = if (legacy) emptyList() else PhoneSkillPostconditions.observe(action, resolved,
+                val postconditions = if (legacy || !targetRecordable) emptyList() else PhoneSkillPostconditions.observe(action, resolved,
                     (prepared.getOrNull(index + 1)?.bound as? Bound.Value<PlanStep>)?.value?.action?.let(::selector),
                     observedBefore, afterFrame)
                 results[results.lastIndex] = results.last().copy(
@@ -389,8 +399,11 @@ internal class PhoneInterpreter(
             }
         }
         if (!legacy && frame?.let { !it.complete || it.formatted.hidden != 0 } == true) {
+            val reason = "返回页面仍不完整，尚不能确认计划完成；请根据当前屏幕继续观察。" // l10n:keep
+            val output = results.lastOrNull { !it.skipped }?.output
             return finish(PlanOutcome.STOPPED, currentStep,
-                reason = "返回页面仍不完整，尚不能确认计划完成；请根据当前屏幕继续观察。") // l10n:keep
+                reason = joinReceipts(listOfNotNull(message?.takeUnless { it == output }, reason)
+                    .filter { it.isNotEmpty() }.distinct()))
         }
         return finish(PlanOutcome.DONE, null)
     }

@@ -17,10 +17,17 @@ sealed class PhoneOperatorCommand {
 }
 
 final class PhoneOperatorStep extends PhoneOperatorCommand {
-  const PhoneOperatorStep._(this.action, this.json, {super.warnings});
+  const PhoneOperatorStep._(this.action, this.json, {this.verificationOnly = false, super.warnings});
   static bool isAction(Object? name) => _actionFields.containsKey(name);
   final String action;
   final Map<String, Object?> json;
+  // Invocation state supplied by the loop after an uncertain write, outside the model's JSON.
+  final bool verificationOnly;
+
+  PhoneOperatorStep forVerification() {
+    if (action != 'read' && action != 'wait') throw StateError('verification requires an observation');
+    return PhoneOperatorStep._(action, json, verificationOnly: true, warnings: warnings);
+  }
 }
 
 final class PhoneOperatorFinish extends PhoneOperatorCommand {

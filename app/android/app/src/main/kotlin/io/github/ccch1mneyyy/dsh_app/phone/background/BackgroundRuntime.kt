@@ -63,6 +63,7 @@ internal object BackgroundRuntime {
         val lists = mutableListOf<Element>()
         val elements = facts.map { fact ->
             val e = fact.element
+            val native = BackgroundTargetMatch.reference(e)
             while (lists.lastOrNull()?.let { it.indent >= e.indent } == true) lists.removeAt(lists.lastIndex)
             val parent = lists.lastOrNull()?.id
             if (e.isScrollable) lists += e
@@ -84,7 +85,9 @@ internal object BackgroundRuntime {
                 description = null, value = null, focused = e.isEditable && fact.focused,
                 nativeSensitive = e.sensitive, enabled = "不可用" !in e.states, // l10n:keep native state matcher
                 nativeDismissAllowed = singleWindow && fact.dismissDescriptionSafe,
-                clippedSources = fact.clippedSources, selectorName = e.label)
+                clippedSources = fact.clippedSources, selectorName = e.label,
+                dispatchIdentity = native?.identity, dispatchIdentityCount = e.nativeIdentityCount ?: 0,
+                dispatchCaptureComplete = e.nativeCaptureComplete)
         }
         // The wire selects one application window. Zero groups that window locally; it is not a native window id.
         val observed = nativeRead?.takeIf { !snapshot.hidden && it.elements.keys == facts.map { fact -> fact.element.id }.toSet() }

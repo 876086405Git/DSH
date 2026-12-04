@@ -77,6 +77,16 @@ http.StreamedResponse _events(List<Object> events) =>
     http.StreamedResponse(Stream.fromIterable(events.map(_event)), 200);
 
 void main() {
+  test('each model protocol reserves 2000 output tokens for the streamed plan', () {
+    for (final (protocol, field) in [
+      (ProviderApi.anthropicMessages, 'max_tokens'),
+      (ProviderApi.openaiCompletions, 'max_completion_tokens'),
+      (ProviderApi.openaiResponses, 'max_output_tokens'),
+    ]) {
+      expect(_model(protocol).body('rules', 'screen')[field], 2000, reason: protocol.name);
+    }
+  });
+
   test('a round expiring while the model prepares the request starts no HTTP request', () async {
     const budget = Duration(seconds: 10);
     var elapsed = Duration.zero;

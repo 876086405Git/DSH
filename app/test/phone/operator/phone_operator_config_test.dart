@@ -81,7 +81,7 @@ void main() {
     final adaptive = body(ProviderApi.anthropicMessages, {'forceAdaptiveThinking': true});
     expect(adaptive['thinking'], {'type': 'adaptive'});
     expect(adaptive['output_config'], {'effort': 'lite'});
-    expect(adaptive['max_tokens'], 800);
+    expect(adaptive['max_tokens'], 2000);
     for (final levels in [
       <String>[],
       ['high', 'off'],
@@ -100,11 +100,12 @@ void main() {
       offered: ['minimal'],
       compat: {'forceAdaptiveThinking': false},
     );
-    for (final cap in [1824, 1300, 1025]) {
+    for (final cap in [3024, 2000, 1824, 1300, 1025]) {
       final body = route(cap)!.body('rules', 'screen');
       expect(body['thinking'], {'type': 'enabled', 'budget_tokens': 1024});
       expect(body['max_tokens'], cap);
     }
+    expect(route(4096)!.body('rules', 'screen')['max_tokens'], 3024);
     expect(route(1024), isNull);
   });
 
@@ -248,7 +249,7 @@ void main() {
     final model = _resolve(_binding())!;
     expect(model.model, 'configured-model');
     expect(model.body('rules', 'screen')['reasoning_effort'], 'none');
-    expect(model.body('rules', 'screen')['max_completion_tokens'], 800);
+    expect(model.body('rules', 'screen')['max_completion_tokens'], 2000);
     expect(model.body('rules', 'screen'), isNot(contains('max_tokens')));
   });
 
@@ -306,7 +307,7 @@ void main() {
     );
     final lookup = bindPhoneOperatorRoute(profile, 'local-secret', _binding(), {})!;
     expect(lookup(const ModelInfo(provider: 'other-route', id: 'configured-model', name: 'Other')), isNull);
-    expect(lookup(_model)?.maxOutputTokens, 800);
+    expect(lookup(_model)?.maxOutputTokens, 2000);
   });
 
   test('configured nonstandard thinking formats send their actual disabled fields', () {
@@ -386,7 +387,7 @@ void main() {
     final deepseek = resolve('https://api.deepseek.com/v1').body('rules', 'screen');
     expect(deepseek['thinking'], {'type': 'disabled'});
     // A model override still wins over a detected endpoint default.
-    expect(deepseek['max_completion_tokens'], 800);
+    expect(deepseek['max_completion_tokens'], 2000);
     expect(deepseek, isNot(contains('store')));
     final standard = resolve('https://api.openai.com/v1').body('rules', 'screen');
     expect(standard['store'], isFalse);

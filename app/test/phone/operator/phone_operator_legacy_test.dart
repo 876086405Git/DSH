@@ -897,10 +897,10 @@ void main() {
       '{"all":[{"changed":true},{"exists":{"text":"Sent"}}]}',
       '{"any":[{"exists":{"text":"Sent"}},{"all":[{"changed":true},{"exists":{"text":"Loading"}}]}]}',
     ]) {
-      final h = Harness([PhoneOperatorToolOutput(after)]);
+      final h = Harness([PhoneOperatorToolOutput(after), PhoneOperatorToolOutput(after)]);
       final result = await h.run('{"do":"tap","on":{"text":"Send"},"expect":$condition}', before);
       expect(result.outcome, PhoneOperatorOutcome.unknown, reason: condition);
-      expect(h.calls.map((call) => call.$1), ['tap']);
+      expect(h.calls.map((call) => call.$1), ['tap', 'screen']);
     }
   });
 
@@ -1063,7 +1063,11 @@ void main() {
         },
       }) as PhoneOperatorStep;
       final result = await legacy.execute(step, PhoneOperatorScreen(cart), PhoneOperatorCancellation());
-      expect(result.outcome, kind == 'receipt' ? PhoneOperatorOutcome.done : PhoneOperatorOutcome.expectFailed);
+      expect(result.outcome, switch (kind) {
+        'receipt' => PhoneOperatorOutcome.done,
+        'fallback' => PhoneOperatorOutcome.unknown,
+        _ => PhoneOperatorOutcome.expectFailed,
+      });
       expect(result.screen.text, updated);
       expect(
         calls,
@@ -1129,10 +1133,10 @@ void main() {
     final found = await present.run('{"do":"wait","until":{"exists":{"text":"Same"}},"timeout_ms":1}');
     expect(found.outcome, PhoneOperatorOutcome.done);
     expect(present.calls.map((call) => call.$1), ['screen']);
-    final absent = Harness([PhoneOperatorToolOutput(duplicate)]);
+    final absent = Harness([PhoneOperatorToolOutput(duplicate), PhoneOperatorToolOutput(duplicate)]);
     final missing = await absent.run('{"do":"key","key":"back","expect":{"gone":{"text":"Same"}}}');
-    expect(missing.outcome, PhoneOperatorOutcome.expectFailed);
-    expect(absent.calls, hasLength(1));
+    expect(missing.outcome, PhoneOperatorOutcome.unknown);
+    expect(absent.calls.map((c) => c.$1), ['key', 'screen']);
   });
 
   test('a visible row proves existence while an incomplete tree cannot prove absence', () async {
@@ -1268,10 +1272,11 @@ void main() {
       '{"do":"type","text":"秘密","submit":true}',
       '{"do":"tap","on":{"text":"发送"},"expect":{"exists":{"text":"已发送"}}}',
     ]) {
-      final h = Harness([PhoneOperatorToolOutput(cart.replaceFirst('s1', 's2'))]);
+      final h = Harness([PhoneOperatorToolOutput(cart.replaceFirst('s1', 's2')), PhoneOperatorToolOutput(updated)]);
       final r = await h.run(plan);
       expect(r.outcome, PhoneOperatorOutcome.unknown);
-      expect(h.calls, hasLength(1));
+      expect(h.calls.map((c) => c.$1), [plan.contains('submit') ? 'type' : 'tap', 'screen']);
+      expect(r.screen.text, updated);
       expect(r.detail, isNot(contains('秘密')));
     }
   });
@@ -1289,7 +1294,8 @@ void main() {
   test('poll timeout is bounded by fake time and never redispatches the original action', () async {
     final h = Harness([PhoneOperatorToolOutput(updated), PhoneOperatorToolOutput(updated)]);
     final r = await h.run('{"do":"key","key":"back","timeout_ms":120,"expect":{"exists":{"text":"未出现"}}}');
-    expect(r.outcome, PhoneOperatorOutcome.expectFailed);
+    expect(r.outcome, PhoneOperatorOutcome.unknown);
+    expect(r.detail, contains('上一步可能已执行，结果未核实'));
     expect(h.sleeps, [const Duration(milliseconds: 120)]);
     expect(h.calls.map((c) => c.$1), ['key', 'screen']);
   });
@@ -1491,8 +1497,8 @@ void main() {
       );
       expect(result.completed, isFalse);
       expect(result.reason, contains('unknown'));
-      expect(result.screen.text, form('s2', '10:01'));
-      expect(h.calls, hasLength(1), reason: plan);
+      expect(result.screen.text, form('s3', '10:02'));
+      expect(h.calls.map((c) => c.$1), [plan.contains('submit') ? 'type' : 'tap', 'screen'], reason: plan);
     }
   });
 

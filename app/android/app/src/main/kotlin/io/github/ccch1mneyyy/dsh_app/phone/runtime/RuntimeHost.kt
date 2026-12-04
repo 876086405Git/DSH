@@ -92,6 +92,8 @@ data class RuntimeWait(
     internal val dispatchTargetAuthorization: (() -> DispatchTargetAuthorization?)? = null,
     /** Actual native target metadata from this dispatch, not reconstructed from rendered labels. */
     internal val onDispatchTargetObserved: ((io.github.ccch1mneyyy.dsh_app.phone.TargetInfo) -> Unit)? = null,
+    /** The preparing tap needs native bounds of its published rows to identify the following input. */
+    internal val preparingInput: Boolean = false,
 ) {
     internal fun shouldStopForSensitive(hidden: Boolean): Boolean = stopOnSensitive && hidden
 }
@@ -122,6 +124,8 @@ data class RuntimeDispatch(
     internal val repairRegionAtDispatch: PlanSelector.Literal? = null,
     /** Audit decision of a refused auxiliary action; never serialized into a model selector. */
     internal val localDecision: String? = null,
+    /** A preparatory click and input cannot be projected as one target-only script step. */
+    internal val targetRecordable: Boolean = true,
 )
 
 /** Platform failures return an explicit dispatch; interruption may throw and stops the plan. */

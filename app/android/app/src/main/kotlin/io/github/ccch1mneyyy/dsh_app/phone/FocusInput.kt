@@ -28,3 +28,15 @@ interface FocusInput : AutoCloseable {
 
     override fun close()
 }
+
+/** Same-call native dispatch constraint, after G1 has identified the prepared input. */
+internal class PreparedInputFocus(private val required: Boolean) {
+    var changed = false
+        private set
+
+    fun permits(focused: () -> Boolean): Boolean {
+        if (!required) return true
+        if (changed) return false
+        return focused().also { if (!it) changed = true }
+    }
+}

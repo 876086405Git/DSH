@@ -91,6 +91,8 @@ class PhoneTaskSessions(
         @Volatile internal var planWarnings: List<String> = emptyList()
         // Set only by the operator before dispatch. Publish the original receipt before cleanup observers run.
         internal var operatorReceipt: AtomicReference<ToolOutput>? = null
+        internal var operatorWriteRetry: OperatorWriteRetry? = null
+        internal var operatorObservationOnly = false
         internal var runner: Thread? = null // Protected by this Admission, including interrupt and detach.
     }
 
@@ -401,6 +403,11 @@ class PhoneTaskSessions(
                 is Either.Left -> return result.value
                 is Either.Right -> result.value
             }
+            val directRetry = if (admission.operatorWriteRetry == null &&
+                (name == PhoneToolCatalog.TAP || name == PhoneToolCatalog.TYPE || name == PhoneToolCatalog.RUN)) task.tasks.operatorRetry(owner, existingOnly = true)
+                else null
+            call.operatorWriteRetry = admission.operatorWriteRetry ?: directRetry
+            call.operatorObservationOnly = admission.operatorObservationOnly
             prepared = call
             synchronized(admission) {
                 if (!admission.expired) admission.planWarnings = call.runtimePlan?.warnings.orEmpty()
@@ -428,7 +435,12 @@ class PhoneTaskSessions(
             return task.core.call(call, selected, { remainingMs(admission) },
                 deadlineReached = { admission.expiredAt?.let { it >= deadlineMs(admission) } },
                 deadlineElapsedMs = deadlineMs(admission))
-                .also { admission.operatorReceipt?.set(it) }
+                .also { result ->
+                    directRetry?.let {
+                        PhoneOperatorBridge.settleWrite(it, result, name, PhoneScreen.BACKGROUND in call.screens, reportPreflight = false)
+                    }
+                    admission.operatorReceipt?.set(result)
+                }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return stopped(admission)

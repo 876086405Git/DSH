@@ -44,6 +44,7 @@ class PhoneOcrPublicationTest {
             poorTree = true, image = bytes.takeIf { publicImage }, imageMime = "image/jpeg".takeIf { publicImage },
             readPackages = setOf(PKG), imageReadPackages = setOf(PKG)), native.text)
         var policy = PhonePolicies(confirmMode = ConfirmMode.ALWAYS, denyPackages = emptyList())
+        var readPolicy: () -> PhonePolicies = { policy }
         var onFrame: () -> Unit = {}
         var reads = 0
         var sends = 0
@@ -112,7 +113,7 @@ class PhoneOcrPublicationTest {
         }
         val core = PhoneCore(object : PhoneEnv {
             override fun enabled() = true
-            override fun policies() = policy
+            override fun policies() = readPolicy()
             override fun isLocked() = false
             override fun gate(): UserGate? = null
             override fun driver(screen: PhoneScreen): PhoneDriver? {
@@ -238,6 +239,46 @@ class PhoneOcrPublicationTest {
             assertNull(shown.image); assertReadOnly(shown.text)
             assertTrue(shown.text.contains("Continue")); assertFalse(f.candidateAccepted())
             assertEquals(0, f.sends)
+        }
+    }
+
+    @Test fun withdrawingTheOcrProjectionBeforeDeliveryCannotVerifyAnEarlierWrite() {
+        for (which in PhoneScreen.entries) {
+            var sawLateWithdrawal = false
+            fun observe(cut: Int): Int = Fixture(which, nativeComplete = true).use { f ->
+                val imageSource = "example.image"
+                f.next = f.next.copy(imageReadPackages = setOf(imageSource))
+                assertFalse(f.read().isError)
+                val owner = checkNotNull(f.tasks.activeOwner())
+                val args = mapOf("screen" to which.name.lowercase(), "steps" to listOf(
+                    mapOf("do" to "read", "expect" to mapOf("exists" to mapOf("text" to "Continue")))))
+                val call = when (val prepared = f.core.prepareCall(PhoneToolCatalog.RUN, args, owner)) {
+                    is Either.Right -> prepared.value
+                    is Either.Left -> error(prepared.value.text)
+                }
+                call.operatorObservationOnly = true
+                var observed = false
+                var reads = 0
+                f.onFrame = { observed = true }
+                f.readPolicy = {
+                    if (observed && ++reads >= cut) f.policy.copy(denyPackages = listOf(imageSource)) else f.policy
+                }
+                val out = f.core.call(call, f.core.worker)
+                val plan = checkNotNull(out.nativePlanResult)
+                val confirmed = PhoneOperatorBridge.output(out, "observeForVerification")["postScreenConfirmed"] == true
+                if (cut == Int.MAX_VALUE) {
+                    assertEquals(PlanOutcome.DONE, plan.outcome)
+                    assertTrue(confirmed)
+                } else if (plan.outcome == PlanOutcome.DONE && "[2] 文字区域" !in plan.screen.orEmpty()) {
+                    sawLateWithdrawal = true
+                    assertFalse("A withdrawn numbered OCR target cannot verify another write", confirmed)
+                }
+                assertEquals(0, f.sends)
+                reads
+            }
+            val policyReads = observe(Int.MAX_VALUE)
+            for (cut in 1..policyReads) observe(cut)
+            assertTrue("Expected a final-publication withdrawal on $which", sawLateWithdrawal)
         }
     }
 

@@ -53,7 +53,7 @@ PhoneOperatorModelLookup? bindPhoneOperatorRoute(
     final level = _requiredThinking(model);
     final adaptive = model.minimumReasoning?.adaptive ?? options['forceAdaptiveThinking'];
     final settings = level == null || protocol == ProviderApi.anthropicMessages && adaptive is! bool
-        ? (fields: _thinkingOff(protocol, endpoint, declared, options), limit: math.min(800, ceiling))
+        ? (fields: _thinkingOff(protocol, endpoint, declared, options), limit: math.min(2000, ceiling))
         : _enabledThinking(
             protocol,
             declared,
@@ -147,7 +147,7 @@ String? _requiredThinking(ModelInfo model) {
   String? materializedEffort,
   bool adaptive,
 ) {
-  final limit = math.min(800, ceiling);
+  final limit = math.min(2000, ceiling);
   final mapped = materializedEffort ?? spec.reasoningEfforts?[level];
   final effort = mapped ?? level;
   if (api == ProviderApi.anthropicMessages) {
@@ -168,7 +168,7 @@ String? _requiredThinking(ModelInfo model) {
       'medium' => 8192,
       _ => 16384,
     };
-    final total = math.min(800 + budget, ceiling);
+    final total = math.min(2000 + budget, ceiling);
     final available = math.max(1024, math.min(budget, total - 1024));
     return (
       fields: {

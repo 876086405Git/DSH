@@ -129,9 +129,10 @@ class PhoneOperatorBridge {
         return {..._unavailable, 'text': '${_unavailable['text']}\n${initial.text.substring(0, offset).trimRight()}'};
       }
       final targetSensitivity = args['supportsTargetSensitivity'] == true;
-      final expectAction = targetSensitivity ? '敏感或风险不明的 tap、提交操作' : '每次 tap'; // l10n:keep model protocol
+      final fallbackTap = targetSensitivity ? '敏感或风险不明的 tap' : '所有 tap'; // l10n:keep model protocol
       final legacy = PhoneOperatorLegacy(
         supportsRun: args['supportsRun'] == true && args['runResultVersion'] is int && args['runResultVersion'] == 1,
+        supportsVerificationWait: args['supportsVerificationWait'] == true,
         call: (name, arguments) async {
           if (task.isCancelled) throw StateError('operator invocation was cancelled');
           final output = _output(
@@ -172,11 +173,13 @@ class PhoneOperatorBridge {
           return {'text': '目标：$goal\n停在：$reason\n最后确认的屏幕：\n$observation', 'isError': false}; // l10n:keep
         }
         if (task.isCancelled) return stoppedHandoff();
-        final app = phoneLaunchApp(goal, apps.text);
-        if (app != null) {
+        final selection = phoneLaunchSelection(goal, apps.text);
+        if (selection != null) {
+          final app = selection.app;
           launch = PhoneOperatorPrelaunch(
             app,
             () => trackStep('open', () => legacy.openForPlan(app.package, start.screen, task, background: background)),
+            installedApps: selection.installed,
           );
         }
       }
@@ -233,7 +236,8 @@ class PhoneOperatorBridge {
             model: model,
             // l10n:keep model protocol
             rules: legacy.supportsRun
-                ? '$rules $expectAction 都要带 expect，写明目标新出现、消失或文字变为指定值。单用 changed 或点击前已满足的条件无法确认结果。'
+                ? '$rules tap 收到原生 DONE 并确认本次同路线后屏时，沿用原生核验，包括 changed 或点击前已满足的 expect。'
+                      '缺少该核验的$fallbackTap 须用 expect 指明目标新出现、消失或文字变更。提交输入也须满足这项变化。'
                 : rules,
             context: input,
             cancellation: round,
@@ -298,6 +302,7 @@ class PhoneOperatorBridge {
       postScreenConfirmed: raw['postScreenConfirmed'] == true,
       readRestricted: raw['readRestricted'] == true,
       sensitiveWriteAcknowledged: raw['sensitiveWriteAcknowledged'] == true,
+      writeNotDispatched: raw['writeNotDispatched'] == true,
       targetSensitive: targetSensitivity && raw['targetSensitive'] is bool ? raw['targetSensitive'] as bool : null,
       expectMetAtDispatch: raw['expectMetAtDispatch'] is bool ? raw['expectMetAtDispatch'] as bool : null,
       image: raw['image'] as Uint8List?,

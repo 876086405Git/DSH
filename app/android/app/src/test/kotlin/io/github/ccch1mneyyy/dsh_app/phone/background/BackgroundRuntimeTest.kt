@@ -61,6 +61,24 @@ class BackgroundRuntimeTest {
         }
     }
 
+    @Test fun adaptedInputKeepsTheNativeIdentityWhenItsFocusAndBoundsChange() {
+        val original = Element(1, "输入框", "Query", Region.MIDDLE, packageName = "example.app",
+            isEditable = true, viewId = "example.app:id/query", bounds = ElementBounds(10, 20, 100, 70),
+            nativeWindowId = 7, nativeBounds = ElementBounds(10, 20, 100, 70),
+            nativeLabelHash = "full-query-label", nativeIdentityCount = 1, nativeCaptureComplete = true)
+        val moved = original.copy(bounds = ElementBounds(10, 120, 100, 170), nativeBounds = ElementBounds(10, 120, 100, 170))
+        val before = frame(listOf(BackgroundRuntime.Fact(original, false, false, false))).formatted.elements.single()
+        val after = frame(listOf(BackgroundRuntime.Fact(moved, false, false, true))).formatted.elements.single()
+        assertEquals(BackgroundTargetMatch.reference(original)!!.identity, before.dispatchIdentity)
+        assertEquals(before.dispatchIdentity, after.dispatchIdentity)
+        assertEquals(1, before.dispatchIdentityCount)
+        assertTrue(before.dispatchCaptureComplete)
+        assertNotEquals(before.observationKey, after.observationKey)
+        val another = frame(listOf(BackgroundRuntime.Fact(moved.copy(nativeLabelHash = "other-full-label"),
+            false, false, true))).formatted.elements.single()
+        assertNotEquals(after.dispatchIdentity, another.dispatchIdentity)
+    }
+
     private fun fact(id: Int, label: String = "item", indent: Int = 0, list: Boolean = false,
                      input: Boolean = false, focused: Boolean = false, password: Boolean = false,
                      secret: Boolean = false, marked: Boolean = false, sensitive: Boolean = false) = BackgroundRuntime.Fact(

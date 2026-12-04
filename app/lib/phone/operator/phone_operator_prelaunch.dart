@@ -1,13 +1,22 @@
 import 'dart:async';
 
+import 'phone_operator_context.dart';
 import 'phone_operator_loop.dart';
 import 'phone_operator_plan.dart';
 
 typedef PhoneLaunchApp = ({String label, String package});
+typedef PhoneOperatorOpenRecovery = ({
+  bool Function(Object?) matchesApp,
+  PhoneOperatorScreen screen,
+  bool Function(Map<String, Object?>) verifies,
+  String notice,
+});
 
 /// Match only complete, unfiltered native listings. An app named in quoted data
 /// or a negative clause does not authorize an optimistic open.
-PhoneLaunchApp? phoneLaunchApp(String goal, String text) {
+PhoneLaunchApp? phoneLaunchApp(String goal, String text) => phoneLaunchSelection(goal, text)?.app;
+
+({PhoneLaunchApp app, List<PhoneLaunchApp> installed})? phoneLaunchSelection(String goal, String text) {
   // l10n:keep-begin public native app list and literal target expressions
   final lines = text.split('\n');
   final count = RegExp(r'^共 (\d+) 个应用（名称 · 包名）：$').firstMatch(lines.first);
@@ -73,6 +82,7 @@ PhoneLaunchApp? phoneLaunchApp(String goal, String text) {
   }
 
   PhoneLaunchApp? candidate;
+  final installed = <PhoneLaunchApp>[];
   for (final line in lines.skip(1)) {
     final divider = line.lastIndexOf(' · ');
     if (divider < 1) return null;
@@ -80,6 +90,7 @@ PhoneLaunchApp? phoneLaunchApp(String goal, String text) {
     if (label.trim().isEmpty) return null;
     final package = line.substring(divider + 3);
     if (!RegExp(r'^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*$').hasMatch(package)) return null;
+    installed.add((label: label, package: package));
     if (quotedName == label ||
         quotedName == package ||
         RegExp(word(label)).hasMatch(outside) ||
@@ -88,18 +99,38 @@ PhoneLaunchApp? phoneLaunchApp(String goal, String text) {
       candidate = (label: label, package: package);
     }
   }
-  return candidate;
+  return candidate == null ? null : (app: candidate, installed: installed);
   // l10n:keep-end
 }
 
 /// One speculative request. The HTTP client starts the native call only after
 /// send() has been invoked. No model command crosses a failed native receipt.
 class PhoneOperatorPrelaunch {
-  PhoneOperatorPrelaunch(this.app, this.open);
+  PhoneOperatorPrelaunch(this.app, this.open, {this.installedApps = const []});
   final PhoneLaunchApp app;
+  final List<PhoneLaunchApp> installedApps;
   final Future<PhoneOperatorStepResult> Function() open;
   final _sent = Completer<void>();
   Future<PhoneOperatorStepResult>? _opening;
+
+  // Match SystemApi.AppMatch on the complete listing already used to authorize this prelaunch.
+  bool _matchesApp(Object? target) {
+    if (target is! String || target.trim().isEmpty) return false;
+    final query = target.trim();
+    final apps = installedApps.isEmpty ? [app] : installedApps;
+    for (final entry in apps) {
+      if (entry.package == query) return entry.package == app.package;
+    }
+    String norm(String value) => value.toLowerCase().replaceAll(' ', '');
+    final key = norm(query);
+    final exact = apps.where((entry) => norm(entry.label) == key).toList();
+    if (exact.isNotEmpty) return exact.length == 1 && exact.single.package == app.package;
+    final partial = apps.where((entry) {
+      final label = norm(entry.label);
+      return label.contains(key) || key.length >= 2 && label.length >= 2 && key.contains(label);
+    }).toList();
+    return partial.length == 1 && partial.single.package == app.package;
+  }
 
   void modelSent() {
     if (_sent.isCompleted) return;
@@ -111,8 +142,10 @@ class PhoneOperatorPrelaunch {
   Stream<PhoneOperatorCommand> guard(
     Stream<PhoneOperatorCommand> stream,
     PhoneOperatorCancellation round,
-    void Function(PhoneOperatorStepResult) record,
-  ) async* {
+    PhoneOperatorScreen requestScreen,
+    void Function(PhoneOperatorStepResult) record, {
+    void Function(PhoneOperatorOpenRecovery)? onUnverifiedOpen,
+  }) async* {
     final commands = StreamIterator(stream);
     final cancelled = Completer<void>();
     final unlink = round.onCancel(cancelled.complete);
@@ -139,20 +172,40 @@ class PhoneOperatorPrelaunch {
         yield PhoneOperatorHandoff(result.detail);
         return;
       }
-      if (result.replanAfterOpen) return;
+      if (result.replanAfterOpen) {
+        onUnverifiedOpen?.call((
+          matchesApp: _matchesApp,
+          screen: result.screen,
+          verifies: (_) => false,
+          notice: '目标应用已打开，启动回执没有可读元素。请根据新屏幕核对，不要重复打开。', // l10n:keep
+        ));
+        return;
+      }
       var ready = await Future.any([buffered, stopped]);
       if (firstError != null) throw firstError!;
       var first = true;
       while (ready && !round.isCancelled) {
         final command = commands.current;
-        if (command is PhoneOperatorStep) {
+        if (command is PhoneOperatorStep && command.action == 'open') {
           final json = command.json;
-          if (_numbered(json)) return; // Replan from the observed post-open screen.
-          if (command.action == 'open') {
-            if (!first || json['app'] != app.package && json['app'] != app.label) return;
+          if (!first || !_matchesApp(json['app'])) return;
+          final condition = json['expect'] as Map<String, Object?>?;
+          bool verifies(Map<String, Object?> expected) =>
+              !_numbered(expected) && result.openExpectationMet?.call(expected, requestScreen) == true;
+          if (condition != null && !verifies(condition)) {
+            onUnverifiedOpen?.call((
+              matchesApp: _matchesApp,
+              screen: result.screen,
+              verifies: verifies,
+              notice: '目标应用已打开，但打开步骤的预期未核实。请核对当前屏幕，不要重复打开。', // l10n:keep
+            ));
+            return;
           }
+          // The attested native open already ran. Only its verified tail is eligible for dispatch.
+        } else {
+          if (command is PhoneOperatorStep && _numbered(command.json)) return;
+          yield command;
         }
-        yield command;
         first = false;
         ready = await Future.any([commands.moveNext(), stopped]);
       }

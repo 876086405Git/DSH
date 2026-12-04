@@ -5,6 +5,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PrivilegedInputReasonTest {
+    @Test fun refusalBeforeDispatchExplicitlyAllowsAnotherAttempt() {
+        val reason = Reasons.of("inputNotDispatched")
+        assertTrue(reason, reason.contains("没有发出"))
+        assertTrue(reason, reason.contains("重试"))
+        assertFalse(reason, reason.contains("可能"))
+    }
+
+    @Test fun nativeTargetFailuresDescribeTheTargetInsteadOfAnUnavailableService() {
+        for (code in listOf("targetChanged", "targetUnavailable")) {
+            val reason = Reasons.of(code)
+            assertTrue(reason, reason.contains("目标"))
+            assertTrue(reason, reason.contains("重新"))
+            assertFalse(reason, reason.contains("不打扰模式暂不可用"))
+        }
+    }
+
     // InputManager answers false for a dispatch timeout too, after the event may have landed (#288).
     @Test fun anUnconfirmedInputIsNotCalledRejected() {
         val reason = Reasons.of("inputRejected")
@@ -14,11 +30,22 @@ class PrivilegedInputReasonTest {
     }
 
     @Test fun acceptedTextThenChangedTargetDoesNotClaimThatNoInputHappened() {
-        val reason = Reasons.of("textTargetChanged", null, textAccepted = true)
-        assertTrue(reason, reason.contains("已接受文字请求"))
-        assertTrue(reason, reason.contains("焦点发生变化"))
-        assertTrue(reason, reason.contains("不要自动重复输入或提交"))
-        assertFalse(reason, reason.contains("未继续输入"))
+        for (code in listOf("textTargetChanged", "preparedFocusChanged")) {
+            val reason = Reasons.of(code, null, textAccepted = true)
+            assertTrue(reason, reason.contains("已接受文字请求"))
+            assertTrue(reason, reason.contains("焦点发生变化"))
+            assertTrue(reason, reason.contains("不要自动重复输入或提交"))
+            assertFalse(reason, reason.contains("未继续输入"))
+            assertFalse(reason, reason.contains("没有继续输入"))
+        }
+    }
+
+    @Test fun changedPreparedFocusBeforeTheWriteExplicitlyRefusesInput() {
+        val reason = Reasons.of("preparedFocusChanged", null, textAccepted = false)
+        assertTrue(reason, reason.contains("焦点已变"))
+        assertTrue(reason, reason.contains("没有继续输入或提交"))
+        assertFalse(reason, reason.contains("已接受文字请求"))
+        assertFalse(reason, reason.contains("可能"))
     }
 
     @Test fun acceptedTextKeepsUnverifiedStatusForReadbackCancellationAndSubmitFailure() {

@@ -13,9 +13,10 @@ const before = '屏幕 s1 · 桌面 · 竖屏 · 键盘收起 · 共 1 项\n顶�
 const after = '屏幕 s2 · 故意不同的展示名 · 竖屏 · 键盘收起 · 共 1 项\n顶部\n  [1] 按钮 Next';
 const done = '屏幕 s3 · 同一个应用 · 竖屏 · 键盘收起 · 共 1 项\n顶部\n  [1] 文本 已到达';
 
-PhoneOperatorToolOutput nativePlan(String action, String screen) => PhoneOperatorToolOutput(
+PhoneOperatorToolOutput nativePlan(String action, String screen, {bool? targetSensitive}) => PhoneOperatorToolOutput(
   '完成 1 步',
   postScreenConfirmed: true,
+  targetSensitive: targetSensitive,
   planResult: {
     'outcome': 'done',
     'stopped_at': null,
@@ -33,6 +34,9 @@ PhoneOperatorToolOutput nativePlan(String action, String screen) => PhoneOperato
 );
 
 class Fixture {
+  Fixture({this.targetSensitive});
+
+  final bool? targetSensitive;
   final sent = Completer<void>(), opening = Completer<void>(), tapped = Completer<void>();
   final release = Completer<PhoneOperatorToolOutput>();
   final server = StreamController<String>();
@@ -49,7 +53,7 @@ class Fixture {
       }
       if (name == 'run' && (args['steps'] as List).single['do'] == 'tap') {
         tapped.complete();
-        return nativePlan('tap', done);
+        return nativePlan('tap', done, targetSensitive: targetSensitive);
       }
       throw StateError('unexpected $name');
     },
@@ -141,9 +145,10 @@ void main() {
     }
   });
 
-  test('an attested complete background detail frame releases the buffered key without another read', () async {
+  test('an attested background detail frame retains partial rows and releases the key without another read', () async {
     // Matches BackgroundCompactCompletenessTest's real detailed renderer rows and coordinates.
-    const detail = '屏幕 b2 · 后台屏 · Maps · 竖屏 · 键盘收起 · 共 5 项\n中部\n'
+    const detail =
+        '屏幕 b2 · 后台屏 · Maps · 竖屏 · 键盘收起 · 共 5 项\n中部\n'
         '  [1] 按钮 Item 1 @[0,10,100,20]\n'
         '  [2] 按钮 Item 2 @[0,20,100,30]\n'
         '  [3] 按钮 Item 3 @[0,30,100,40]\n'
@@ -169,7 +174,12 @@ void main() {
             return PhoneOperatorToolOutput(opened, openedPackage: 'org.dsh.maps');
           }
           expect(name, 'run');
-          expect(args, {'screen': 'background', 'steps': [{'do': 'key', 'key': 'back'}]});
+          expect(args, {
+            'screen': 'background',
+            'steps': [
+              {'do': 'key', 'key': 'back'},
+            ],
+          });
           return nativePlan('key', opened.replaceFirst('b2', 'b3'));
         },
       );
@@ -192,10 +202,12 @@ void main() {
           yield '{"do":"key","key":"back"}\n{"handoff":"核对结果"}\n';
         },
       );
-      expect(calls, complete ? ['openPackage', 'run'] : ['openPackage']);
+      expect(calls, ['openPackage', 'run']);
       expect(requests, 1);
-      expect(result.confirmedActions, complete ? ['open', 'key'] : isEmpty);
-      if (complete) expect(result.reason, '核对结果');
+      expect(result.confirmedActions, ['open', 'key']);
+      expect(result.reason, '核对结果');
+      expect(result.screen.text, opened.replaceFirst('b2', 'b3'));
+      expect(result.screen.verifyEvidenceRows(['[1] 按钮 Item 1 @[0,10,100,20]']) != null, complete);
     }
   });
 
@@ -215,7 +227,7 @@ void main() {
           label: 'Maps',
           package: 'org.dsh.maps',
         ), () async => PhoneOperatorStepResult(PhoneOperatorOutcome.done, PhoneOperatorScreen(after)));
-        final guarded = StreamIterator(launch.guard(source.stream, round, (_) => recorded.complete()));
+        final guarded = StreamIterator(launch.guard(source.stream, round, PhoneOperatorScreen(before), (_) => recorded.complete()));
         launch.modelSent();
         try {
           var pending = guarded.moveNext();
@@ -415,6 +427,562 @@ void main() {
     }
   });
 
+  test('only a proven expected page releases the buffered tail after the one attested open', () async {
+    const package = 'com.tencent.mm';
+    final page = after.replaceFirst('共 1 项', '共 1 项（歧义原文加引号）');
+    final partial = '$page\n提示：页面元素太多';
+    const exists = {
+      'exists': {'text': 'Next', 'role': 'button'},
+    };
+    const missing = {
+      'exists': {'text': 'Search'},
+    };
+    const oldNumber = {
+      'exists': {'screen': 's1', 'id': 1},
+    };
+    for (final (screen, condition, release) in <(String, Map<String, Object?>?, bool)>[
+      (page, null, true),
+      (page, exists, true),
+      (page, missing, false), // Both the intended page and the unrelated resumed page can have a Next button.
+      (page, oldNumber, false),
+      (
+        page,
+        {
+          'any': [exists, oldNumber],
+        },
+        false,
+      ),
+      (page, {'app': package}, true),
+      (page, {'app': '微信'}, false),
+      (
+        page,
+        {
+          'all': [
+            {'app': package},
+            exists,
+          ],
+        },
+        true,
+      ),
+      (
+        page,
+        {
+          'all': [exists, missing],
+        },
+        false,
+      ),
+      (
+        page,
+        {
+          'exists': {'view_id': 'org.example:id/search'},
+        },
+        false,
+      ),
+      (page, {'changed': true}, false), // The receipt contains no native pre-dispatch baseline.
+      (partial, exists, true),
+      (
+        partial,
+        {
+          'gone': {'text': 'Search'},
+        },
+        false,
+      ),
+      (
+        partial,
+        {
+          'exists': {'text': 'Next', 'index': 0},
+        },
+        false,
+      ),
+      (
+        page,
+        {
+          'gone': {'text': 'Search'},
+        },
+        true,
+      ),
+      (
+        page,
+        {
+          'text_equals': {
+            'on': {'role': 'button'},
+            'text': 'Next',
+          },
+        },
+        true,
+      ),
+      (
+        page,
+        {
+          'text_equals': {
+            'on': {'role': 'button'},
+            'text': 'Search',
+          },
+        },
+        false,
+      ),
+    ]) {
+      final f = Fixture(targetSensitive: false);
+      final work = f.run();
+      await f.opening.future;
+      final open = {'do': 'open', 'app': '微信', 'optional': true, 'expect': ?condition};
+      f.server.add(
+        '${jsonEncode(open)}\n'
+        '{"do":"tap","on":{"text":"Next","role":"button"},"expect":{"exists":{"text":"已到达"}}}\n'
+        '{"done":true,"evidence":["[1] 文本 已到达"]}\n',
+      );
+      f.release.complete(PhoneOperatorToolOutput(screen, openedPackage: package));
+      await f.server.close();
+      final result = await work;
+      final scenario = '$screen / $condition';
+      expect(result.completed, release, reason: scenario);
+      expect(f.calls, ['openPackage', if (release) 'run'], reason: scenario);
+      expect(f.inputs, hasLength(release ? 1 : 2), reason: scenario);
+      expect(result.confirmedActions, ['open', if (release) 'tap'], reason: scenario);
+      expect(result.steps, hasLength(release ? 2 : 1), reason: scenario);
+      if (!release) {
+        expect(result.reason, '按新屏重新规划');
+        expect(result.screen.text, screen);
+        expect(f.inputs.last['screens'], contains(screen));
+      }
+    }
+  });
+
+  test('a buffered disappearance uses the OCR evidence in the actual pre-open model request', () async {
+    const visual = '本机文字区域（截图像素 100×100）：V 编号不是 tap 的原生 id；坐标仅供 tap_xy，仍须原有确认。文字不证明完整、安全或可点击。';
+    const ocr = '$visual\nV1 "Loading" [只读文字，未提供点击点]';
+    final page = after.replaceFirst('共 1 项', '共 1 项（歧义原文加引号）');
+    for (final requestHasOcr in [true, false]) {
+      final initial = PhoneOperatorScreen(requestHasOcr ? before : '$before\n$ocr');
+      final requestScreen = PhoneOperatorScreen(requestHasOcr ? '$before\n$ocr' : before);
+      final task = PhoneOperatorCancellation();
+      final calls = <String>[], requests = <Map>[];
+      final adapter = PhoneOperatorLegacy(
+        call: (tool, _) async {
+          calls.add(tool);
+          return PhoneOperatorToolOutput(page, openedPackage: 'org.dsh.maps');
+        },
+      );
+      final launch = PhoneOperatorPrelaunch((
+        label: 'Maps',
+        package: 'org.dsh.maps',
+      ), () => adapter.openForPlan('org.dsh.maps', initial, task, background: false));
+      final result = await runPhoneOperator(
+        goal: '打开地图，核对加载状态',
+        initialScreen: initial,
+        maxSteps: 3,
+        timeBudget: const Duration(seconds: 5),
+        cancellation: task,
+        prelaunch: launch,
+        observeForRequest: (screen, _) async =>
+            identical(screen, initial) ? PhoneOperatorStepResult(PhoneOperatorOutcome.done, requestScreen) : null,
+        execute: (_, _, _) => fail('no physical action should be requested'),
+        request: (_, input, _) async* {
+          requests.add(jsonDecode(input) as Map);
+          if (requests.length == 1) {
+            launch.modelSent();
+            yield '{"do":"open","app":"Maps","expect":{"gone":{"text":"Loading"}}}\n{"handoff":"已核对"}\n';
+          } else {
+            yield '{"handoff":"加载状态待核实"}\n';
+          }
+        },
+      );
+      expect((requests.first['screens'] as List).last, requestScreen.text);
+      expect(result.reason, requestHasOcr ? '加载状态待核实' : '已核对');
+      expect(requests, hasLength(requestHasOcr ? 2 : 1));
+      expect(calls, ['openPackage']);
+      expect(result.confirmedActions, ['open']);
+    }
+  });
+
+  test('a recovery plan can check an attested open without dispatching it again', () async {
+    const package = 'org.dsh.maps';
+    const unsupported = {'exists': {'view_id': 'org.dsh.maps:id/search'}};
+    const visible = {'exists': {'text': 'Next'}};
+    final page = after.replaceFirst('共 1 项', '共 1 项（歧义原文加引号）');
+    for (final (app, condition, refresh, twice, release) in <(String, Map<String, Object?>?, bool, bool, bool)>[
+      ('Maps', unsupported, false, false, false),
+      (' maps ', unsupported, false, false, false),
+      (' M a p s ', unsupported, false, false, false),
+      ('Map', unsupported, false, false, false),
+      ('My Maps app', unsupported, false, false, false),
+      (package, null, false, false, false),
+      ('Maps', visible, false, false, true),
+      (package, visible, true, false, false),
+      ('Maps', visible, false, true, false),
+      ('org.dsh.settings', null, false, false, true),
+      ('Maps Pro', null, false, false, true),
+    ]) {
+      final initial = PhoneOperatorScreen(before);
+      final task = PhoneOperatorCancellation();
+      final calls = <String>[], requests = <Map>[];
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (tool, arguments) async {
+          if (tool == 'openPackage') {
+            calls.add(tool);
+            return PhoneOperatorToolOutput(page, openedPackage: package);
+          }
+          final step = (arguments['steps'] as List).single;
+          calls.add("$tool ${step['app']}");
+          return nativePlan('open', done);
+        },
+      );
+      final listing = '共 2 个应用（名称 · 包名）：\nMaps · $package\n${app == 'Maps Pro' ? 'Maps Pro' : 'Settings'} · org.dsh.settings';
+      final selection = phoneLaunchSelection('Open Maps', listing)!;
+      final launch = PhoneOperatorPrelaunch(
+        selection.app,
+        () => adapter.openForPlan(package, initial, task, background: false),
+        installedApps: selection.installed,
+      );
+      final result = await runPhoneOperator(
+        goal: '打开地图并核对搜索页',
+        initialScreen: initial,
+        maxSteps: 4,
+        timeBudget: const Duration(seconds: 5),
+        cancellation: task,
+        prelaunch: launch,
+        observeForRequest: (current, _) async => refresh && requests.length == 1
+            ? PhoneOperatorStepResult(PhoneOperatorOutcome.done, PhoneOperatorScreen(page.replaceFirst('s2', 's4')))
+            : null,
+        execute: adapter.execute,
+        request: (_, input, _) async* {
+          requests.add(jsonDecode(input) as Map);
+          if (requests.length == 1) {
+            launch.modelSent();
+            yield '${jsonEncode({'do': 'open', 'app': 'Maps', 'expect': unsupported})}\n{"handoff":"旧尾部"}\n';
+            return;
+          }
+          final retry = jsonEncode({'do': 'open', 'app': app, 'expect': ?condition});
+          yield '$retry\n${twice ? '$retry\n' : ''}{"handoff":"新计划继续"}\n';
+        },
+      );
+      final different = app == 'org.dsh.settings' || app == 'Maps Pro';
+      expect(requests, hasLength(2));
+      expect((requests.last['warnings'] as List).single, contains('预期未核实'));
+      expect(calls, ['openPackage', if (different) 'run $app']);
+      expect(result.confirmedActions, ['open', if (different) 'open']);
+      expect(result.steps, hasLength(different ? 2 : 1));
+      expect(result.reason, release ? '新计划继续' : contains('不要重复打开'));
+    }
+  });
+
+  test('an attested canvas cannot be reopened by an alias on the recovery request', () async {
+    const canvas = '屏幕 s2 · 地图 · 竖屏 · 键盘收起 · 共 0 项\n（没有可读的元素）';
+    const package = 'org.dsh.maps';
+    final selection = phoneLaunchSelection('Open Maps', listing)!;
+    for (final sameApp in [true, false]) {
+      final initial = PhoneOperatorScreen(before);
+      final task = PhoneOperatorCancellation();
+      final requests = <Map>[], calls = <String>[];
+      final adapter = PhoneOperatorLegacy(
+        supportsRun: true,
+        call: (tool, arguments) async {
+          calls.add(tool);
+          if (tool == 'openPackage') return const PhoneOperatorToolOutput(canvas, openedPackage: package);
+          final step = (arguments['steps'] as List).single;
+          expect(step['app'], '微信');
+          return nativePlan('open', done);
+        },
+      );
+      final launch = PhoneOperatorPrelaunch(
+        selection.app,
+        () => adapter.openForPlan(package, initial, task, background: false),
+        installedApps: selection.installed,
+      );
+      final result = await runPhoneOperator(
+        goal: '打开地图并核对地图画布',
+        initialScreen: initial,
+        maxSteps: 4,
+        timeBudget: const Duration(seconds: 5),
+        cancellation: task,
+        prelaunch: launch,
+        observeForRequest: (current, _) async => current.text == canvas
+            ? PhoneOperatorStepResult(PhoneOperatorOutcome.done, PhoneOperatorScreen(after))
+            : null,
+        execute: adapter.execute,
+        request: (_, input, _) async* {
+          requests.add(jsonDecode(input) as Map);
+          if (requests.length == 1) {
+            launch.modelSent();
+            yield '{"do":"open","app":"Maps","expect":{"exists":{"text":"Next"}}}\n{"handoff":"旧尾部"}\n';
+          } else {
+            yield '${jsonEncode({'do': 'open', 'app': sameApp ? ' M a p ' : '微信'})}\n{"handoff":"新计划继续"}\n';
+          }
+        },
+      );
+      expect(requests, hasLength(2));
+      expect((requests.last['screens'] as List).last, after);
+      expect((requests.last['warnings'] as List).single, contains('没有可读元素'));
+      expect(calls, ['openPackage', if (!sameApp) 'run']);
+      expect(result.confirmedActions, ['open', if (!sameApp) 'open']);
+      expect(result.reason, sameApp ? contains('不要重复打开') : '新计划继续');
+    }
+  });
+
+  test('a clipped marked main label cannot release an OPEN tail on a possible gone match', () async {
+    final prefix = 'A' * 59;
+    final intact = 'A' * 58;
+    for (final (label, wanted, role, index, release) in <(String, String, String?, int?, bool)>[
+      ('$prefix…', '$prefix draft', null, null, false),
+      ('$prefix…', '$prefix draft', 'text', null, false),
+      ('$prefix…', '$prefix draft', 'button', null, true),
+      ('$prefix…', '$prefix draft', 'text', 1, true),
+      ('$prefix…', 'other $prefix', null, null, true),
+      ('$prefix…', '${prefix}X', null, null, true),
+      ('$intact…', '$intact😀 draft', null, null, false),
+      ('$intact?…', '$intact😀 draft', null, null, false),
+      ('$intact�…', '$intact😀 draft', null, null, false),
+      ('A…', '$prefix draft', null, null, true),
+    ]) {
+      final condition = {
+        'gone': {'text': wanted, 'role': ?role, 'index': ?index},
+      };
+      final page = '屏幕 s2 · 微信 · 竖屏 · 键盘收起 · 共 2 项（歧义原文加引号）\n  [1] 文本 $label\n  [2] 按钮 Next';
+      final f = Fixture();
+      final work = f.run();
+      await f.opening.future;
+      f.server.add(
+        '${jsonEncode({'do': 'open', 'app': '微信', 'expect': condition})}\n'
+        '{"do":"tap","on":{"text":"Next","role":"button"},"expect":{"exists":{"text":"已到达"}}}\n'
+        '{"done":true,"evidence":["已到达"]}\n',
+      );
+      f.release.complete(PhoneOperatorToolOutput(page, openedPackage: 'com.tencent.mm'));
+      await f.server.close();
+      final result = await work;
+      expect(f.calls, ['openPackage', if (release) 'run'], reason: '$label / $condition');
+      expect(f.inputs, hasLength(release ? 1 : 2));
+      expect(result.confirmedActions, ['open', if (release) 'tap']);
+      expect(result.completed, release);
+    }
+  });
+
+  test('an exact OPEN selector distinguishes a short ellipsis from a possible clipping mark', () async {
+    final initial = PhoneOperatorScreen(before);
+    for (final (label, genuine) in [('Short…', true), ('${'A' * 59}…', false), ('${'A' * 58}…', false)]) {
+      final page = '屏幕 s2 · 微信 · 竖屏 · 键盘收起 · 共 1 项（歧义原文加引号）\n  [1] 按钮 $label';
+      final calls = <String>[];
+      final adapter = PhoneOperatorLegacy(call: (tool, _) async {
+        calls.add(tool);
+        return PhoneOperatorToolOutput(page, openedPackage: 'com.tencent.mm');
+      });
+      final opened = await adapter.openForPlan('com.tencent.mm', initial, PhoneOperatorCancellation(), background: false);
+      final check = opened.openExpectationMet!;
+      expect(check({'exists': {'text': label}}, initial), genuine);
+      expect(check({'gone': {'text': label}}, initial), isFalse);
+      expect(check({'gone': {'text': 'Elsewhere'}}, initial), isTrue);
+      expect(calls, ['openPackage']);
+    }
+  });
+
+  test('a background OPEN can use a visible label beside a bare native role', () async {
+    final initial = PhoneOperatorScreen(before.replaceFirst('s1', 'b1'));
+    for (final (sibling, reliable) in [
+      ('按钮', true),
+      ('开关', true),
+      ('按钮（已选）', false),
+      ('按钮 @[0,0,90,30]', false),
+      ('按钮 ${'x' * 59}…', false),
+      ('未知角色', false),
+    ]) {
+      for (final complete in [true, false]) {
+        final scan = complete ? '（树扫描完整；已读元素全列出）' : '（树扫描未完整；已读元素全列出）';
+        final seen = '屏幕 b2 · 后台屏 · Maps · 竖屏 · 键盘收起 · 共 2 项\n  [1] 按钮 Next\n  [2] $sibling\n$scan';
+        final calls = <String>[];
+        final adapter = PhoneOperatorLegacy(call: (tool, args) async {
+          calls.add(tool);
+          expect(args, {'app': 'org.dsh.maps', 'background': true});
+          return PhoneOperatorToolOutput(seen, openedPackage: 'org.dsh.maps');
+        });
+        final result = await adapter.openForPlan('org.dsh.maps', initial, PhoneOperatorCancellation(), background: true);
+        final satisfies = result.openExpectationMet!;
+        expect(satisfies({'exists': {'text': 'Next'}}, initial), reliable);
+        expect(satisfies({'gone': {'text': 'Elsewhere'}}, initial), reliable && complete);
+        expect(calls, ['openPackage']);
+      }
+    }
+  });
+
+  test('only reliable background rows can prove the page reached by a background open', () async {
+    const package = 'org.dsh.maps';
+    const header = '屏幕 b2 · 后台屏 · Maps · 竖屏 · 键盘收起 · 共 1 项';
+    const status = '（树扫描完整；已读元素全列出）';
+    for (final (row, condition, release) in <(String, Map<String, Object?>, bool)>[
+      (
+        '按钮 Next',
+        {
+          'exists': {'text': 'Next'},
+        },
+        true,
+      ),
+      (
+        '按钮 Next',
+        {
+          'gone': {'text': 'Search'},
+        },
+        true,
+      ),
+      (
+        '按钮 Next',
+        {
+          'exists': {'text': 'Search'},
+        },
+        false,
+      ),
+      (
+        '按钮 Next @[0,0,100,50]',
+        {
+          'gone': {'text': 'Next'},
+        },
+        false,
+      ),
+      (
+        '按钮 Next @[0,0,100,50]',
+        {
+          'exists': {'text': 'Next @[0,0,100,50]'},
+        },
+        false,
+      ),
+      (
+        '按钮 Next（已选）',
+        {
+          'exists': {'text': 'Next'},
+        },
+        false,
+      ),
+    ]) {
+      final task = PhoneOperatorCancellation();
+      final calls = <String>[], requests = <Map>[];
+      final initial = PhoneOperatorScreen(before.replaceFirst('s1', 'b1'));
+      final screen = '$header\n顶部\n  [1] $row\n$status';
+      final adapter = PhoneOperatorLegacy(
+        call: (tool, _) async {
+          calls.add(tool);
+          return PhoneOperatorToolOutput(screen, openedPackage: package);
+        },
+      );
+      final launch = PhoneOperatorPrelaunch((
+        label: 'Maps',
+        package: package,
+      ), () => adapter.openForPlan(package, initial, task, background: true));
+      final result = await runPhoneOperator(
+        goal: '打开后台地图',
+        initialScreen: initial,
+        maxSteps: 3,
+        timeBudget: const Duration(seconds: 5),
+        cancellation: task,
+        prelaunch: launch,
+        execute: (_, _, _) => fail('neither round dispatches another action'),
+        request: (_, input, _) async* {
+          requests.add(jsonDecode(input) as Map);
+          if (requests.length == 1) {
+            launch.modelSent();
+            yield '${jsonEncode({'do': 'open', 'app': package, 'expect': condition})}\n{"handoff":"已核对"}\n';
+          } else {
+            yield '{"handoff":"按新屏重新规划"}\n';
+          }
+        },
+      );
+      expect(result.reason, release ? '已核对' : '按新屏重新规划', reason: '$row / $condition');
+      expect(requests, hasLength(release ? 1 : 2));
+      expect(calls, ['openPackage']);
+      expect(result.confirmedActions, ['open']);
+      if (!release) expect(requests.last['screens'], contains(screen));
+    }
+  });
+
+  test('a different first open or a second matching open still retires the buffered plan', () async {
+    for (final first in [true, false]) {
+      final f = Fixture();
+      final work = f.run();
+      await f.opening.future;
+      f.server.add(
+        first
+            ? '{"do":"open","app":"org.dsh.maps"}\n{"do":"key","key":"home"}\n'
+            : '{"do":"tap","on":{"text":"Next","role":"button"},"expect":{"exists":{"text":"已到达"}}}\n'
+                  '{"do":"open","app":"com.tencent.mm"}\n{"do":"key","key":"home"}\n',
+      );
+      f.release.complete(const PhoneOperatorToolOutput(after, openedPackage: 'com.tencent.mm'));
+      final result = await work;
+      expect(result.completed, isFalse);
+      expect(result.reason, '按新屏重新规划');
+      expect(f.inputs, hasLength(2));
+      expect(f.calls, first ? ['openPackage'] : ['openPackage', 'run']);
+      expect(result.confirmedActions, first ? ['open'] : ['open', 'tap']);
+    }
+  });
+
+  test('partial prelaunch rows reach planning but cannot supply final completion evidence', () async {
+    for (final background in [false, true]) {
+      for (final partial in [false, true]) {
+        for (final evidence in ['evidence', 'evidence_rows']) {
+          final prefix = background ? 'b' : 's';
+          final public =
+              '屏幕 ${prefix}2 · ${background ? '后台屏 · ' : ''}App · 竖屏 · 键盘收起 · 共 1 项\n'
+              '  [1] 文本 已到达'
+              '${background ? '\n（树扫描完整；已读元素全列出）' : ''}'
+              '${partial ? '\n提示：页面元素太多' : ''}';
+          final initial = PhoneOperatorScreen(before.replaceFirst('s1', '${prefix}1'));
+          final task = PhoneOperatorCancellation();
+          final calls = <String>[];
+          final adapter = PhoneOperatorLegacy(
+            call: (tool, _) async {
+              calls.add(tool);
+              expect(tool, 'openPackage');
+              return PhoneOperatorToolOutput(public, openedPackage: 'org.dsh.maps');
+            },
+          );
+          final launch = PhoneOperatorPrelaunch((
+            label: 'Maps',
+            package: 'org.dsh.maps',
+          ), () => adapter.openForPlan('org.dsh.maps', initial, task, background: background));
+          var requests = 0;
+          final result = await runPhoneOperator(
+            goal: '在地图里核对已到达',
+            initialScreen: initial,
+            maxSteps: 3,
+            timeBudget: const Duration(seconds: 5),
+            cancellation: task,
+            prelaunch: launch,
+            execute: (_, _, _) => fail('no model action was requested'),
+            request: (_, _, _) async* {
+              requests++;
+              launch.modelSent();
+              yield '{"done":true,"$evidence":["[1] 文本 已到达"]}\n';
+            },
+          );
+          expect(result.completed, !partial, reason: '$prefix / $partial / $evidence');
+          expect(result.screen.text, public);
+          expect(result.steps.single, contains('open org.dsh.maps → done'));
+          expect(result.confirmedActions, ['open']);
+          expect(requests, 1);
+          expect(calls, ['openPackage']);
+          if (partial) expect(result.reason, contains('缺少完成证据'));
+        }
+      }
+    }
+  });
+
+  test('attested partial main-screen rows release a native ordinary target without another read or request', () async {
+    for (final suffix in ['\n提示：页面元素太多', '\n  …另有 2 项']) {
+      final f = Fixture(targetSensitive: false);
+      final work = f.run();
+      await f.opening.future;
+      f.server.add(
+        '{"do":"tap","on":{"text":"Next","role":"button"},"expect":{"exists":{"text":"已到达"}}}\n'
+        '{"done":true,"evidence":["[1] 文本 已到达"]}\n',
+      );
+      f.release.complete(PhoneOperatorToolOutput('$after$suffix', openedPackage: 'com.tencent.mm'));
+      await f.server.close();
+      final result = await work;
+      expect(result.completed, isTrue, reason: suffix);
+      expect(result.screen.text, done);
+      expect(f.calls, ['openPackage', 'run']);
+      expect(f.inputs, hasLength(1));
+      expect(result.confirmedActions, ['open', 'tap']);
+    }
+  });
+
   test(
     'one early step waits for actual open, duplicate is suppressed, next dispatch need not wait for end of stream',
     () async {
@@ -465,7 +1033,7 @@ void main() {
       (const PhoneOperatorToolOutput(after, readRestricted: true, openedPackage: package), false),
       (const PhoneOperatorToolOutput('opened', openedPackage: package), false),
       (PhoneOperatorToolOutput(after.replaceFirst('s2', 'b2'), openedPackage: package), false),
-      (const PhoneOperatorToolOutput('$after\n提示：页面元素太多', openedPackage: package), false),
+      (const PhoneOperatorToolOutput('$after\n提示：页面元素太多', openedPackage: package), true),
       (
         const PhoneOperatorToolOutput(
           '$after\n提示：这是系统权限 / 安全相关页面，DSH 只看不操作；需要的话用 handoff 交给用户。',
@@ -485,19 +1053,19 @@ void main() {
       expect(result.completed, isFalse);
       expect(result.reason, contains('任务已停止'));
       expect(result.steps.single.contains('open $package → done'), confirmed);
-      if (confirmed) expect(result.screen.text, after);
+      if (confirmed) expect(result.screen.text, response.screenBody);
       expect(f.calls, ['openPackage']);
     }
   });
 
-  test('no first token is needed to reject failed, redirected, missing, truncated or wrong-plane opens', () async {
+  test('no first token is needed to reject failed, redirected, missing or wrong-plane opens', () async {
     for (final response in [
       const PhoneOperatorToolOutput(after, openedPackage: 'different.package'),
       const PhoneOperatorToolOutput(after),
+      const PhoneOperatorToolOutput('$after\n  …另有 2 项'),
       const PhoneOperatorToolOutput('这一条手机动作已取消，没有执行；本轮其他手机操作不受影响。', isError: true),
       const PhoneOperatorToolOutput('打开成功', openedPackage: 'com.tencent.mm'),
       PhoneOperatorToolOutput(after.replaceFirst('s2', 'b2'), openedPackage: 'com.tencent.mm'),
-      const PhoneOperatorToolOutput('$after\n  …另有 2 项', openedPackage: 'com.tencent.mm'),
     ]) {
       final f = Fixture();
       final future = f.run();

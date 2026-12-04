@@ -26,6 +26,7 @@ class PhoneCoordinateOnceTest {
         var now = 0L
         var reads = 0
         var actions = 0
+        var received: PhoneAction? = null
         var id = "${which.prefix}0"
         val asks = mutableListOf<ConfirmRequest>()
         private var accepted = false
@@ -58,6 +59,7 @@ class PhoneCoordinateOnceTest {
             }
             override fun perform(action: PhoneAction) = perform(action) { true }
             override fun perform(action: PhoneAction, allowed: () -> Boolean): ActionResult {
+                received = action
                 if (!allowed() || !accepted || captured?.isFresh(now) != true || scope != capturedScope)
                     return ActionResult(false, "not admitted")
                 accepted = false; actions++
@@ -283,6 +285,33 @@ class PhoneCoordinateOnceTest {
                 assertTrue(f.asks.last().sentence.contains("读不到内容"))
                 assertFalse(f.asks.last().allowRound)
                 assertEquals(index + 1, f.actions)
+            }
+        }
+    }
+
+    @Test fun nativeConfirmationCarriesTheOriginalMainScopeEvenIfTheAppChangesWhileWaiting() {
+        Fixture(PhoneScreen.MAIN).use { f ->
+            f.read()
+            val original = f.scope
+            f.onAsk = { f.changeApp("other.app") }
+            assertTrue(f.tap().isError)
+            assertSame(original, (f.received as PhoneAction.TapXY).originalMainScope)
+            assertEquals(0, f.actions)
+        }
+    }
+
+    @Test fun otherCoordinateRoutesDoNotCarryMainConfirmationRevalidation() {
+        for (case in listOf("background", "long", "swipe", "ocr", "unknown", "unreadable")) {
+            Fixture(if (case == "background") PhoneScreen.BACKGROUND else PhoneScreen.MAIN).use { f ->
+                if (case == "ocr") f.ocrLabel = "Details"
+                if (case == "unknown") f.known = false
+                if (case == "unreadable") f.unreadable = true
+                f.read()
+                val out = if (case == "ocr") f.core.call(PhoneToolCatalog.TAP, mapOf("screen" to f.id, "id" to 1))
+                    else f.tap(if (case == "long" || case == "swipe") case else "tap")
+                assertFalse("$case: ${out.text}", out.isError)
+                assertNull(case, (f.received as PhoneAction.TapXY).originalMainScope)
+                assertEquals(1, f.actions)
             }
         }
     }

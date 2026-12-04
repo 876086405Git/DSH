@@ -7,35 +7,11 @@ final _header = RegExp(r'^屏幕 ([sb]\d+)( · |·)(?:.*\2)?(?:横屏|竖屏)\2(
 final _headerStart = RegExp(r'^屏幕 [sb]\d+(?: · |·)');
 final _backgroundHeaderTail = RegExp(r' · (?:横屏|竖屏) · (?:键盘弹出|键盘收起|键盘状态未知) · 共 \d+ 项(?:（歧义原文加引号）)?$');
 final _bareCarriageReturn = RegExp(r'\r(?!\n)');
-final _row = RegExp(r'^(?:(列表) |(\+\s*)?(⚠\s*)?)\[(\d+)\](?: (.*))?$');
-final _joined = RegExp(r' {3}(?=[+⚠]*\[\d+\])');
 final _delta = RegExp(r'^（(?:与 [sb]\d+ 相同，编号不变|(?:只列变化|变化摘要)：其余 \d+ 项与 [sb]\d+ 相同，编号不变)）$');
 // LocalOcrVisual appends same-capture visual records after the counted native rows.
 const _numberedOcr = '本机文字区域（方括号编号可用于 tap，仍走原坐标确认；V 行只读，文字不证明页面完整或目标可点击）：';
 final _readOnlyOcr = RegExp(r'^本机文字区域（截图像素 \d+×\d+）：V 编号不是 tap 的原生 id；坐标仅供 tap_xy，仍须原有确认。文字不证明完整、安全或可点击。$');
-const _quotedOcr = r'("(?:[^"\\\x00-\x1f]|\\.)*")';
-final _ocrRow = RegExp(r'^\[(\d+)\] 文字区域 ' + _quotedOcr + r'(?: ⚠)?$');
-final _ocrVisualLine = RegExp(r'^V\d+ ' + _quotedOcr + r'(?= |$)');
-final _input = RegExp(r'^输入框(?:\([^)]*\))?(?: |$)');
-final _quotedString = RegExp(r'^"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"');
-final _coordinates = RegExp(r' @-?\d+,-?\d+$');
-final _labelBoundary = RegExp(r' = | · | @-?\d+,-?\d+$');
-const _roles = {
-  'button': '按钮',
-  'text': '文本',
-  'input': '输入框',
-  'list': '列表',
-  'tab': '标签',
-  'heading': '标题',
-  'image': '图片',
-  'switch': '开关',
-  'checkbox': '勾选框',
-  'radio': '单选',
-  'slider': '滑块',
-  'link': '链接',
-  'combobox': '下拉框',
-};
-const _states = {'空', '已聚焦', '已选', '已勾选', '不可用', '开', '关', '✓', '可上滑', '可下滑', '可上下滑', '可左滑', '可右滑', '可左右滑'};
+bool _ocrHeader(String line) => line == _numberedOcr || _readOnlyOcr.hasMatch(line);
 
 bool _ambiguousHeaders(List<String> lines) {
   final first = lines.indexWhere(_headerStart.hasMatch);
@@ -52,115 +28,15 @@ bool _protectedScreen(String text) {
   return unreadable || protected;
 }
 
-class _Element {
-  _Element(this.id, this.role, this.label, this.value, this.focused, this.risky);
-  final int id;
-  final String role, label;
-  final String? value;
-  final bool focused, risky;
-
-  static _Element? parse(String part, bool background, {bool quoted = false}) {
-    final m = _row.firstMatch(part);
-    if (m == null) return null;
-    final id = int.parse(m[4]!);
-    var body = m[5] ?? '';
-    var role = '';
-    if (m[1] != null) {
-      role = '列表';
-    } else if (_input.firstMatch(body) case final match?) {
-      role = '输入框';
-      body = body.substring(match.end);
-      if (!quoted) body = body.trimLeft();
-    } else {
-      final first = body.split(' ').first.split('（').first;
-      if (_roles.values.contains(first)) {
-        role = first;
-        body = body.substring(first.length);
-        // The marked producer inserts one ASCII separator. Other leading characters
-        // can belong to an uncleaned idTail fallback, including a BOM in an input name.
-        if (quoted) {
-          if (body.startsWith(' ')) body = body.substring(1);
-        } else {
-          body = body.trimLeft();
-        }
-      }
-    }
-    if (quoted) return _parseQuoted(id, role, body, m[3] != null);
-    final states = <String>[];
-    if (background) {
-      final suffix = RegExp(r'（([^（）]*)）$').firstMatch(body);
-      if (suffix != null && suffix[1]!.split('，').every(_states.contains)) {
-        states.addAll(suffix[1]!.split('，'));
-        body = body.substring(0, suffix.start);
-      }
-    } else {
-      final parts = (body.startsWith('· ') ? ' $body' : body).split(' · ');
-      while (parts.length > 1 && _states.contains(parts.last)) {
-        states.add(parts.removeLast());
-      }
-      if (parts.length == 1 && role == '列表' && parts.single.startsWith('可') && _states.contains(parts.single)) {
-        states.add(parts.removeLast());
-      }
-      body = parts.join(' · ');
-    }
-    String? value;
-    if (role == '输入框') {
-      // ScreenFormat does not escape quotes in its display of a field's value.
-      final content = RegExp(r'^(?:(.*?) )?"([^"]*)"(?: ((?:已聚焦|不可用)(?: · (?:已聚焦|不可用))*))?$').firstMatch(body);
-      if (content != null && !(content[1] ?? '').contains('"')) {
-        body = content[1] ?? '';
-        value = content[2];
-        if (content[3] != null) states.addAll(content[3]!.split(' · '));
-      } else if (states.contains('空')) {
-        value = '';
-      }
-    }
-    if (role.isNotEmpty && body == '(无文字)') body = '';
-    return _Element(id, role, body, value, states.contains('已聚焦'), m[3] != null);
-  }
-
-  static _Element? _parseQuoted(int id, String role, String body, bool risky) {
-    try {
-      String label;
-      var tail = body;
-      if (tail.startsWith('"')) {
-        final match = _quotedString.firstMatch(tail);
-        if (match == null) return null;
-        label = jsonDecode(match[0]!) as String;
-        tail = tail.substring(match.end);
-      } else {
-        final end = _labelBoundary.firstMatch(tail)?.start ?? tail.length;
-        label = tail.substring(0, end);
-        if (label.isEmpty) return null;
-        tail = tail.substring(end);
-      }
-      String? value;
-      if (tail.startsWith(' = ')) {
-        if (role != '输入框') return null;
-        tail = tail.substring(3);
-        final match = _quotedString.firstMatch(tail);
-        if (match == null) return null;
-        value = jsonDecode(match[0]!) as String;
-        tail = tail.substring(match.end);
-      }
-      final states = <String>[];
-      if (tail.startsWith(' · ')) {
-        // A state description may itself be "@1,2". Split the state delimiter
-        // before removing the producer's optional final detail coordinates.
-        states.addAll(tail.substring(3).split(' · '));
-        final coordinates = _coordinates.firstMatch(states.last);
-        if (coordinates != null) states[states.length - 1] = states.last.substring(0, coordinates.start);
-        if (states.any((state) => state.isEmpty)) return null;
-      } else if (tail.isNotEmpty) {
-        final coordinates = _coordinates.firstMatch(tail);
-        if (coordinates == null || coordinates.start != 0) return null;
-      }
-      if (role == '输入框' && value == null && states.contains('空')) value = '';
-      return _Element(id, role, label, value, role == '输入框' && states.contains('已聚焦'), risky);
-    } on FormatException {
-      return null;
-    }
-  }
+// ScreenFormat and numbered OCR use the same UTF-16 cap. Older output
+// could replace the high surrogate cut away from its low surrogate.
+List<String> _clippedLabelSpellings(String text) {
+  const cap = PhoneOperatorElement.nativeLabelCap;
+  if (text.length <= cap) return const [];
+  final prefix = text.substring(0, cap - 1);
+  if (prefix.codeUnitAt(prefix.length - 1) & 0xfc00 != 0xd800) return ['$prefix…'];
+  final intact = prefix.substring(0, prefix.length - 1);
+  return ['$prefix…', '$intact…', '$intact?…', '$intact�…'];
 }
 
 // Only the native rows can supply legacy tap targets. The visual labels distinguish
@@ -175,21 +51,7 @@ class _OcrAppendix {
 
   bool mentions(Object? text) => truncated || coordinateLabels.contains(text) || readOnlyLabels.contains(text);
 
-  // LocalOcrVisual.numbered applies ScreenFormat.LABEL_CAP to each coordinate
-  // label without marking the appendix truncated. V records keep their full text.
-  bool couldBeClipped(String text) {
-    const cap = 60;
-    if (text.length <= cap) return false;
-    final prefix = text.substring(0, cap - 1);
-    if (coordinateLabels.contains('$prefix…')) return true;
-    // The current producer keeps surrogate pairs whole; older UTF-8 output may
-    // replace a high surrogate clipped away from its low surrogate.
-    if (prefix.codeUnitAt(prefix.length - 1) & 0xfc00 != 0xd800) return false;
-    final intact = prefix.substring(0, prefix.length - 1);
-    return coordinateLabels.contains('$intact…') ||
-        coordinateLabels.contains('$intact?…') ||
-        coordinateLabels.contains('$intact�…');
-  }
+  bool couldBeClipped(String text) => _clippedLabelSpellings(text).any(coordinateLabels.contains);
 
   bool readLine(String line) {
     if (line.isEmpty) return true;
@@ -197,8 +59,8 @@ class _OcrAppendix {
       truncated = true;
       return true;
     }
-    final region = _ocrRow.firstMatch(line);
-    final row = region ?? _ocrVisualLine.firstMatch(line);
+    final region = PhoneOperatorElement.ocrRow.firstMatch(line);
+    final row = region ?? PhoneOperatorElement.visualLine.firstMatch(line);
     if (row == null || region != null && (!numbered || region[1] != '${firstId + coordinates}')) return false;
     try {
       final label = jsonDecode(row[region == null ? 1 : 2]!) as String;
@@ -216,11 +78,57 @@ class _OcrAppendix {
 }
 
 class _Frame extends PhoneOperatorScreen {
-  _Frame(super.text, this.id, this.elements, this.partial, this.structure, this.fromRead, this.ocr, this.quotedLabels);
+  _Frame(
+    super.text,
+    this.id,
+    this.elements,
+    this.incompleteCapture,
+    this.structure,
+    this.fromRead,
+    this.ocr,
+    this.quotedLabels,
+  );
   final String id, structure;
-  final List<_Element> elements;
-  final bool partial, fromRead, quotedLabels;
+  final List<PhoneOperatorElement> elements;
+  final bool incompleteCapture, fromRead, quotedLabels;
   final _OcrAppendix? ocr;
+
+  // Empty native trees still cannot establish a target or prove absence.
+  bool get partial => elements.isEmpty || incompleteCapture;
+
+  @override
+  bool get canVerifyEvidence => !incompleteCapture && (elements.isNotEmpty || ocr?.truncated == false);
+
+  @override
+  Iterable<String> get evidenceRows sync* {
+    var visual = false;
+    for (final line in const LineSplitter().convert(text)) {
+      if (_ocrHeader(line)) {
+        if (ocr?.truncated != false) break;
+        visual = true;
+      } else if (visual || PhoneOperatorElement.row.hasMatch(line.trimLeft())) {
+        yield line;
+      }
+    }
+  }
+
+  // Old main-screen rows can print a role-looking label without quoting it. BackgroundTree
+  // always prints a role, but its unquoted labels, state and optional bounds can look identical.
+  late final bool openLiteralRowsReliable =
+      quotedLabels && id.startsWith('s') ||
+      id.startsWith('b') &&
+          text
+              .split('\n')
+              .takeWhile((line) => line != _numberedOcr && !_readOnlyOcr.hasMatch(line))
+              .map((line) => PhoneOperatorElement.row.firstMatch(line.trimLeft()))
+              .nonNulls
+              .every((row) {
+                final element = elements[int.parse(row[4]!) - 1];
+                final body = element.label.isEmpty ? element.role : '${element.role} ${element.label}';
+                return element.role.isNotEmpty &&
+                    row[5] == body &&
+                    !RegExp(r'（|(?:^| )@\[|…$|["\r\n]').hasMatch(element.label);
+              });
 
   static _Frame? parse(String text, {bool fromRead = false}) {
     final lines = const LineSplitter().convert(text);
@@ -241,14 +149,14 @@ class _Frame extends PhoneOperatorScreen {
       // Keep this ambiguity through a later parse of frame.text; joining lines would erase it.
       if (_bareCarriageReturn.hasMatch(raw)) rawBackground = raw;
     }
-    final rows = <_Element>[];
+    final rows = <PhoneOperatorElement>[];
     final identity = [body.first.substring('屏幕 $id'.length)];
     final count = int.tryParse(header[3]!);
     _OcrAppendix? ocr;
     var backgroundStatuses = 0;
     var backgroundComplete = false;
     for (final line in body.skip(1)) {
-      if (line == _numberedOcr || _readOnlyOcr.hasMatch(line)) {
+      if (_ocrHeader(line)) {
         if (ocr != null || rows.length != count) return null;
         ocr = _OcrAppendix(line == _numberedOcr, rows.length + 1);
         continue;
@@ -264,18 +172,17 @@ class _Frame extends PhoneOperatorScreen {
         if (line == '（树扫描完整；已读元素全列出）' && rows.length == count) backgroundComplete = true;
         continue;
       }
-      if (!_row.hasMatch(trimmed)) continue;
+      if (!PhoneOperatorElement.row.hasMatch(trimmed)) continue;
       // BackgroundTree emits one node per line and preserves spaces in its label.
-      for (final part in background ? [trimmed] : trimmed.split(_joined)) {
-        final element = _Element.parse(part, background, quoted: header[4] != null);
+      for (final part in background ? [trimmed] : trimmed.split(PhoneOperatorElement.joined)) {
+        final element = PhoneOperatorElement.parse(part, background, quoted: header[4] != null);
         if (element == null || element.id != rows.length + 1) return null;
         rows.add(element);
         identity.add(part.replaceFirst(RegExp(r'^\+\s*'), ''));
       }
     }
     if (rows.length != count) return null;
-    final partial =
-        rows.isEmpty ||
+    final incompleteCapture =
         background &&
             (backgroundStatuses != 1 ||
                 !backgroundComplete ||
@@ -291,7 +198,7 @@ class _Frame extends PhoneOperatorScreen {
               line == '（控件树扫描未完整结束；未读取的节点数量未知）',
         );
     final frameText = rawBackground ?? body.join('\n') + (ocr != null && text.endsWith('\n') ? '\n' : '');
-    return _Frame(frameText, id, rows, partial, identity.join('\n'), fromRead, ocr, header[4] != null);
+    return _Frame(frameText, id, rows, incompleteCapture, identity.join('\n'), fromRead, ocr, header[4] != null);
   }
 }
 
@@ -304,7 +211,7 @@ class _StepStop implements Exception {
 const _unsupported = _StepStop(PhoneOperatorOutcome.unknown, '旧版读屏没有核对该条件或选择器所需的属性'); // l10n:keep
 const _absent = _StepStop(PhoneOperatorOutcome.notFound, '当前屏幕没有目标'); // l10n:keep
 
-_Element? _target(_Frame frame, Map<String, Object?> sel, {bool membership = false}) {
+PhoneOperatorElement? _target(_Frame frame, Map<String, Object?> sel, {bool membership = false}) {
   if (sel.containsKey('id')) {
     if (sel['screen'] != frame.id) throw const _StepStop(PhoneOperatorOutcome.unknown, '目标编号属于旧屏幕'); // l10n:keep
     final id = sel['id'] as int;
@@ -313,8 +220,8 @@ _Element? _target(_Frame frame, Map<String, Object?> sel, {bool membership = fal
     return id <= frame.elements.length ? frame.elements[id - 1] : null;
   }
   if (sel.containsKey('view_id') || sel.containsKey('desc') || sel.containsKey('in')) throw _unsupported;
-  final role = _roles[sel['role']] ?? sel['role'];
-  if (role != null && !_roles.values.contains(role)) throw _unsupported;
+  final role = PhoneOperatorElement.roles[sel['role']] ?? sel['role'];
+  if (role != null && !PhoneOperatorElement.roles.values.contains(role)) throw _unsupported;
   final text = sel['text'];
   final matches = frame.elements
       .where((e) => (role == null || e.role == role) && (text == null || e.label == text))
@@ -343,7 +250,12 @@ _Element? _target(_Frame frame, Map<String, Object?> sel, {bool membership = fal
 
 // A condition can name a numbered target on the frame used to issue this step.
 // Convert only an unambiguous visible literal, never reuse its number on a new frame.
-_Element? _conditionTarget(Map<String, Object?> selector, _Frame frame, _Frame before, {bool membership = false}) {
+PhoneOperatorElement? _conditionTarget(
+  Map<String, Object?> selector,
+  _Frame frame,
+  _Frame before, {
+  bool membership = false,
+}) {
   if (!selector.containsKey('id') || selector['screen'] == frame.id) {
     return _target(frame, selector, membership: membership);
   }
@@ -372,6 +284,29 @@ bool _canCheck(Map<String, Object?> condition) {
   }
 }
 
+// A marked main row preserves field boundaries, but its printed label can
+// still stand for either a literal name or a clipped longer one.
+bool _openLabelUncertain(Map<String, Object?> selector, _Frame frame, String text) {
+  final spellings = _clippedLabelSpellings(text);
+  if (spellings.isEmpty && !PhoneOperatorElement.mayBeClipped(text, background: false)) return false;
+  final role = PhoneOperatorElement.roles[selector['role']] ?? selector['role'];
+  final index = selector['index'] as int? ?? 0;
+  var certain = 0, possible = 0;
+  for (final element in frame.elements) {
+    if (role != null && role != element.role) continue;
+    if (element.label == text) {
+      if (PhoneOperatorElement.mayBeClipped(element.label, background: false)) {
+        possible++;
+      } else {
+        certain++;
+      }
+    } else if (spellings.contains(element.label)) {
+      possible++;
+    }
+  }
+  return certain <= index && index < certain + possible;
+}
+
 // Only the marked main producer gives exact native labels in reading order.
 // LocalOcrVisual appends numbered targets after them; V lines have no ordinal.
 bool _nativeGoneIndex(Map<String, Object?> selector, _Frame frame, _Frame before) {
@@ -392,15 +327,38 @@ bool _nativeGoneIndex(Map<String, Object?> selector, _Frame frame, _Frame before
       index < before.elements.where((element) => element.label == selector['text']).length;
 }
 
-bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before, {bool allowIndexedNativeGone = false}) {
+bool _matches(
+  Map<String, Object?> condition,
+  _Frame frame,
+  _Frame before, {
+  bool allowIndexedNativeGone = false,
+  String? openedPackage,
+}) {
   final entry = condition.entries.single;
   switch (entry.key) {
+    case 'app':
+      if (openedPackage == null) throw _unsupported;
+      return entry.value == openedPackage;
     case 'changed':
+      if (openedPackage != null) throw _unsupported; // OPEN has no attested pre-dispatch comparison.
       return !before.partial && !frame.partial && before.structure != frame.structure;
     case 'exists':
     case 'gone':
       final selector = entry.value as Map<String, Object?>;
       final text = selector['text'];
+      if (openedPackage != null) {
+        if (!frame.openLiteralRowsReliable || frame.partial && selector.containsKey('index')) throw _unsupported;
+        if (frame.id.startsWith('s') && text is String && _openLabelUncertain(selector, frame, text)) {
+          throw _unsupported;
+        }
+        // BackgroundRuntime also accepts the original wire name. The public row trims and caps it.
+        if (entry.key == 'gone' &&
+            frame.id.startsWith('b') &&
+            text is String &&
+            (text != text.trim() || text.contains(RegExp(r'[\r\n]')) || text.length > 60)) {
+          throw _unsupported;
+        }
+      }
       // A later native-only read cannot disprove a visual match from the earlier capture.
       if (entry.key == 'gone' &&
           selector['role'] == null &&
@@ -415,6 +373,7 @@ bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before, {bool
       return entry.key == 'exists' ? present : !present;
     case 'text_equals':
       final args = entry.value as Map<String, Object?>;
+      if (openedPackage != null && !frame.openLiteralRowsReliable) throw _unsupported;
       final element = _conditionTarget(args['on'] as Map<String, Object?>, frame, before);
       if (element == null) return false;
       final text = element.role == '输入框' ? element.value : element.label;
@@ -426,7 +385,7 @@ bool _matches(Map<String, Object?> condition, _Frame frame, _Frame before, {bool
       _StepStop? undecided;
       for (final child in entry.value as List) {
         try {
-          if (_matches(child as Map<String, Object?>, frame, before) == any) {
+          if (_matches(child as Map<String, Object?>, frame, before, openedPackage: openedPackage) == any) {
             return any;
           }
         } on _StepStop catch (error) {

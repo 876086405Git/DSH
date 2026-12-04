@@ -20,6 +20,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneToolCatalog
 import io.github.ccch1mneyyy.dsh_app.phone.UserGate
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.ConditionCheck
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
 import java.time.ZoneId
 import junit.framework.Assert.*
@@ -72,6 +73,70 @@ class BackgroundDisplayDeadlineTest : AndroidTestCase() {
             assertFalse(result.deadlineReached)
             assertEquals(listOf(Proto.OP_TAP), f.operations())
             assertFalse(f.requests.single().containsKey(Proto.ACTION_DEADLINE_ELAPSED_MS))
+        } finally { f.close() }
+    }
+
+    fun testDetailedPreparationTapRetainsThePeerBoundsAndOrdinaryTapStaysCompact() {
+        val detailed = tapResultFrame(preparing = true)
+        assertTrue(detailed.complete)
+        assertEquals(10, detailed.formatted.elements.single().bounds.left)
+        assertFalse(detailed.snapshot.text.contains("@["))
+        val ordinary = tapResultFrame(preparing = false)
+        assertFalse(ordinary.complete)
+        assertEquals(ordinary.snapshot.text, detailed.snapshot.text)
+    }
+
+    fun testDetailedPreparationCannotCompleteAMissingBoundPartialOrHiddenFrame() {
+        assertFalse(tapResultFrame(preparing = true, bounds = false).complete)
+        assertFalse(tapResultFrame(preparing = true, complete = false).complete)
+        val omitted = tapResultFrame(preparing = true, overflow = 1)
+        assertFalse(omitted.complete)
+        assertEquals(1, omitted.formatted.hidden)
+        val hidden = tapResultFrame(preparing = true, secure = true)
+        assertTrue(hidden.snapshot.hidden)
+        assertFalse(hidden.complete)
+        assertFalse(hidden.snapshot.text.contains("row1"))
+    }
+
+    fun testPreparationCannotUseRowsBeyondTheCompactPublicPrefix() {
+        val preparing = tapResultFrame(preparing = true, rows = 121)
+        val ordinary = tapResultFrame(preparing = false, rows = 121)
+        assertEquals(120, preparing.formatted.elements.size)
+        assertEquals(ordinary.snapshot.text, preparing.snapshot.text)
+        assertFalse(preparing.snapshot.text.contains("row121"))
+        assertFalse(preparing.complete)
+        assertFalse(ordinary.complete)
+    }
+
+    private fun tapResultFrame(preparing: Boolean, bounds: Boolean = true, complete: Boolean = true,
+                               secure: Boolean = false, overflow: Int = 0, rows: Int = 1): RuntimeFrame {
+        val f = Fixture()
+        try {
+            f.respond = { request -> f.ack(request).apply {
+                when (request.getString(Proto.OP)) {
+                    Proto.OP_PROBE -> putInt(Proto.RUNTIME_WAIT, 1)
+                    Proto.OP_TAP, Proto.OP_OBSERVE -> {
+                        putInt(Proto.COUNT, rows)
+                        putStringArray(Proto.A_ROLE, Array(rows) { "文本" })
+                        putStringArray(Proto.A_LABEL, Array(rows) { "row${it + 1}" })
+                        putIntArray(Proto.A_FLAGS, IntArray(rows))
+                        putIntArray(Proto.A_INDENT, IntArray(rows))
+                        putBoolean(Proto.SECURE, secure)
+                        putBoolean(Proto.TREE_COMPLETE, complete)
+                        putInt(Proto.ELEMENT_OVERFLOW, overflow)
+                        if (bounds) putIntArray(Proto.A_BOUNDS, IntArray(rows * 4) { 10 + it % 4 * 10 })
+                    }
+                }
+            } }
+            f.ready()
+            val result = f.display.withRuntimeWait(RuntimeWait(remainingMs = { 1L }, fullResultScreen = true, preparingInput = preparing)) {
+                f.display.perform(PhoneAction.Tap("b7", 1))
+            }.value
+            assertTrue(result.message, result.ok)
+            assertEquals(1, f.requests.count { it.getString(Proto.OP) == Proto.OP_TAP && it.get(Proto.RUNTIME_WAIT) == 1 })
+            val frame = checkNotNull(f.display.runtimeFrame(checkNotNull(result.screen).id))
+            assertEquals(setOf(f.target.packageName), frame.snapshot.readPackages)
+            return frame
         } finally { f.close() }
     }
 

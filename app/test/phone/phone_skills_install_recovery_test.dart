@@ -3,6 +3,7 @@ import 'dart:collection';
 
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/onboarding_state.dart';
 import 'package:dsh_app/state/phone_skills_state.dart';
@@ -160,9 +161,14 @@ Future<_Harness> _pump(
   required _Native native,
   _Runtime? runtime,
   bool showBanner = true,
+  bool phonePlugin = true,
 }) async {
   SharedPreferences.setMockInitialValues({ActiveHostController.prefsKey: _remoteHost.encode()});
-  native.install();
+  if (phonePlugin) {
+    native.install();
+  } else {
+    removePhoneNative();
+  }
   final bridge = runtime ?? _Runtime();
   final visible = ValueNotifier(false);
   // Keep the real runtime, host/session and skills controllers. The surrounding
@@ -172,7 +178,11 @@ Future<_Harness> _pump(
     goldenApp(
       brightness: Brightness.light,
       prefs: const OnboardingPrefs(loaded: true, welcomeSeen: true, localDeclined: true),
-      overrides: [runtimeBridgeProvider.overrideWithValue(bridge)],
+      overrides: [
+        operatingSystemProvider.overrideWithValue('android'),
+        if (phonePlugin) phoneChannelProvider.overrideWithValue(PhoneChannel(events: phoneEvents)),
+        runtimeBridgeProvider.overrideWithValue(bridge),
+      ],
       home: ValueListenableBuilder<bool>(
         valueListenable: visible,
         builder: (_, show, _) => Scaffold(body: show ? const _ChatBanner() : const SizedBox.shrink()),
@@ -190,11 +200,32 @@ Future<_Harness> _pump(
 }
 
 void main() {
+  testWidgets('an Android UI without the phone plugin leaves the native event channel inactive', (tester) async {
+    final control = MethodChannel(phoneEvents.name, phoneEvents.codec);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final handshakes = <String>[];
+    messenger.setMockMethodCallHandler(control, (call) async {
+      handshakes.add(call.method);
+      throw MissingPluginException(call.method);
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(control, null));
+    final h = await _pump(tester, native: _Native(), phonePlugin: false);
+    try {
+      await tester.pump(const Duration(milliseconds: 200));
+      await _flush(tester);
+      expect(handshakes, isEmpty);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
   testWidgets('installation restores an exhausted initial read, retries and the local chat banner', (tester) async {
     final native = _Native()..listing = _io;
     final h = await _pump(tester, native: native);
     try {
       expect(native.reads, 1);
+      expect(native.listening, isFalse);
       var expected = 1;
       // Riverpod 3.4.3 defaultRetry: initial request plus ten real retries.
       for (final ms in [200, 400, 800, 1600, 3200, 6400, 6400, 6400, 6400, 6400]) {
@@ -263,6 +294,29 @@ void main() {
         await _flush(tester);
         expect(native.reads, 14);
       }
+      expect(tester.takeException(), isNull);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('drafts saved during the initial list request refresh the chat banner once', (tester) async {
+    final native = _Native();
+    final snapshot = native.holdRead();
+    final h = await _pump(tester, native: native);
+    try {
+      final other = _draft('other', '其他会话的草稿');
+      final draft = _draft('new', '刚生成的草稿', session: _remoteSession);
+      native.listing = _listing([other, draft]);
+      native.pushSkill({'type': 'skillDraft', 'draft': other});
+      native.pushSkill({'type': 'skillDraft', 'draft': draft});
+      await _flush(tester);
+      expect(native.reads, 1);
+      snapshot.complete(_listing());
+      await _flush(tester);
+      expect(native.reads, 2);
+      expect(find.text('刚生成的草稿'), findsOneWidget);
+      expect(find.text('其他会话的草稿'), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await h.close(tester);
