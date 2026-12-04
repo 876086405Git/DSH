@@ -227,8 +227,8 @@ if (sideBuild) {
     }
 }
 
-// Test classes share no files or ports, and each fork is its own JVM: one per core
-// instead of one for the whole suite.
+// Test classes share no files or ports, and each fork is its own JVM. Half the cores:
+// a fork per core starved the timing-sensitive concurrency tests on a 4-core runner.
 tasks.withType<Test>().configureEach {
-    maxParallelForks = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }
