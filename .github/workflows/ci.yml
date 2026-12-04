@@ -464,7 +464,10 @@ jobs:
 
   android:
     name: Android JVM
-    needs: changes
+    # Gradle starts several JVMs (~4.5 GB here). Running it beside the three
+    # Flutter shards peaks past this machine's 14 GB and the kernel starts
+    # killing processes, so it waits for them instead of shrinking the shards.
+    needs: [changes, flutter]
     if: needs.changes.outputs.app == 'true'
     runs-on: ${{ vars.CI_RUNNER_ANDROID || vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
