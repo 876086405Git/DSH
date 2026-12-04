@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /** Stdio replaces the platform transport; task admission and both native execution paths are real. */
-private class TaskBenchmarkRpc {
+internal class TaskBenchmarkRpc {
     private val nextId = AtomicLong()
     private val pending = ConcurrentHashMap<Long, CompletableFuture<Any?>>()
 
@@ -54,11 +54,14 @@ private class TaskBenchmarkRpc {
     }
 }
 
-private class TaskBenchmarkDevice(private val scenario: BenchmarkScenario, private val rpc: TaskBenchmarkRpc) : AutoCloseable {
-    private val fixture = PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME)
+internal class TaskBenchmarkDevice(
+    private val scenario: BenchmarkScenario,
+    private val rpc: TaskBenchmarkRpc,
+    private val fixture: PhoneBenchmarkFixture = PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME),
+    private val sessions: PhoneTaskSessions = PhoneTaskSessions({ fixture.clock.now }, AtomicLong()::incrementAndGet,
+        { tasks, _ -> fixture.createCore(tasks) }, fixture.tasks, fixture.core),
+) : AutoCloseable {
     private val mainPool = Executors.newSingleThreadExecutor()
-    private val sessions = PhoneTaskSessions({ fixture.clock.now }, AtomicLong()::incrementAndGet,
-        { tasks, _ -> fixture.createCore(tasks) }, fixture.tasks, fixture.core)
     private val bridge = PhoneOperatorBridge(clock = { fixture.clock.now })
     private val original = ScriptedPhoneModel()
     private val mainModel = ScriptedPhoneModel()
@@ -183,12 +186,17 @@ private class TaskBenchmarkDevice(private val scenario: BenchmarkScenario, priva
             failures += error.message ?: error.javaClass.simpleName
             null
         }
+        val timeAccounting = try { fixture.clock.timeTotals() } catch (error: IllegalStateException) {
+            failures += error.message ?: error.javaClass.simpleName
+            null
+        }
+        val timingComplete = !concurrentModelDelay && timeAccounting != null
         return mapOf("scenario" to scenario.id, "main_script_calls" to mainCalls, "fast_http_requests" to fastRequests,
             "main_output_chars" to mainChars, "native_output_chars" to nativeChars,
-            "elapsed_ms" to (fixture.clock.now - 1).takeUnless { concurrentModelDelay },
+            "elapsed_ms" to (fixture.clock.now - 1).takeIf { timingComplete },
             "device_clock_ms" to fixture.clock.now - 1, "model_delay_ms" to modelDelayMs,
-            "time_accounting_ms" to fixture.clock.timeTotals(),
-            "timing_complete" to !concurrentModelDelay, "original_checks" to verified,
+            "time_accounting_ms" to timeAccounting,
+            "timing_complete" to timingComplete, "original_checks" to verified,
             "goal_verified" to (failures.isEmpty() && row != null), "assertion_failures" to failures,
             "screen_reads" to fixture.driver.screenReads, "capture_nodes" to fixture.driver.captureNodes,
             "dispatches" to fixture.driver.actions, "wait_ms" to fixture.clock.waitMs,

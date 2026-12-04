@@ -105,6 +105,10 @@ def main():
                 if set(rows) != set(single):
                     raise ValueError(f"Time-accounting scenario keys do not match: {route}")
                 for key, phases in rows.items():
+                    if (route == "task" and phases is None
+                            and tasks[key]["native"]["goal_verified"] is False
+                            and tasks[key]["counts"]["elapsed_ms"] is None):
+                        continue
                     if set(phases) != set(PHASES):
                         raise ValueError(f"Incomplete phase accounting: {route}/{key}")
                     for phase, value in phases.items():
