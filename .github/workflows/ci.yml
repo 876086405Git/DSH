@@ -1,6 +1,8 @@
 # A PR runs what it touches; a push to main runs everything, which also catches
 # whatever the path filters below miss. `CI OK` is the one result to look at.
 # External PRs are closed by pr-gate.yml and spend no runner here.
+# A PR from a pro/ work branch only runs Flutter analyze: its slices land through
+# a batch PR from land/, which runs the full set.
 name: CI
 
 on:
@@ -34,12 +36,14 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      # app gates Flutter analyze, the one job a pro/ PR keeps; every other area is off for it.
       app: ${{ github.event_name != 'pull_request' || steps.filter.outputs.app == 'true' }}
-      startup_policy: ${{ github.event_name != 'pull_request' || steps.filter.outputs.startup_policy == 'true' }}
-      packages: ${{ github.event_name != 'pull_request' || steps.filter.outputs.packages == 'true' }}
-      runtime: ${{ github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true' }}
-      memory: ${{ github.event_name != 'pull_request' || steps.filter.outputs.memory == 'true' }}
-      ios_runtime: ${{ steps.filter.outputs.ios_runtime }}
+      app_tests: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.app == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      startup_policy: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.startup_policy == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      packages: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.packages == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      runtime: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      memory: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      ios_runtime: ${{ steps.filter.outputs.ios_runtime == 'true' && !startsWith(github.head_ref, 'pro/') }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -75,6 +79,7 @@ jobs:
   checks:
     name: Generated files, tooling, SDK, web
     needs: changes
+    if: ${{ !startsWith(github.head_ref, 'pro/') }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
@@ -130,7 +135,7 @@ jobs:
       - *node
       - &flutter
         # The local runner already has Flutter 3.47.7 on PATH and FLUTTER_ROOT set.
-        if: runner.name != 'dshgo-arch'
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -151,7 +156,7 @@ jobs:
   flutter:
     name: Flutter ${{ matrix.shard }}
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app_tests == 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
@@ -183,7 +188,7 @@ jobs:
       - &download-fonts
         # The local runner already has these exact fonts.
         name: Download the fonts
-        if: steps.fonts.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
+        if: steps.fonts.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         working-directory: ${{ runner.temp }}
         run: |
           sudo apt-get update -q
@@ -195,14 +200,14 @@ jobs:
           echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
       - &save-fonts
         name: Save the fonts
-        if: steps.fonts.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
+        if: steps.fonts.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/test-fonts
           key: ${{ steps.fonts.outputs.cache-primary-key }}
       - &install-fonts
         # The local runner already installed them under /usr/share/fonts.
-        if: runner.name != 'dshgo-arch'
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         name: Install the fonts
         run: |
           sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
@@ -221,7 +226,7 @@ jobs:
           key: test-shells-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}
       - name: Download the shells
         # fish/zsh are installed on the local runner already.
-        if: steps.shells.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
+        if: steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends --download-only fish zsh
@@ -229,13 +234,13 @@ jobs:
           echo "$ImageVersion" > ~/test-shells/image
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp {} ~/test-shells/ \;
       - name: Save the shells
-        if: steps.shells.outputs.cache-hit != 'true' && runner.name != 'dshgo-arch'
+        if: steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/test-shells
           key: ${{ steps.shells.outputs.cache-primary-key }}
       - name: Install the shells
-        if: runner.name != 'dshgo-arch'
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         run: |
           debs=(~/test-shells/*.deb)
           [ ! -e "${debs[0]}" ] || sudo dpkg -i "${debs[@]}"
@@ -467,7 +472,7 @@ jobs:
     # Gradle starts several JVMs (~4.5 GB). On the hosted runner it runs beside
     # the Flutter shards instead of after them, and costs this machine no memory.
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app_tests == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -477,11 +482,11 @@ jobs:
       # The local runner sits on the same network as Aliyun, so it keeps the
       # mirrors on; a US-hosted runner pays for them and turns them off.
       - name: Use the Aliyun mirrors on the local runner
-        if: runner.name == 'dshgo-arch'
+        if: startsWith(runner.name, 'dshgo-arch')
         run: echo "DSH_MAVEN_MIRRORS=1" >> "$GITHUB_ENV"
       - &java
         # The local runner already has Temurin 17 through JAVA_HOME.
-        if: runner.name != 'dshgo-arch'
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
