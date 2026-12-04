@@ -130,8 +130,8 @@ class PhoneA11yService : AccessibilityService() {
                 AccessibilityEvent.TYPE_TOUCH_INTERACTION_START)) companionActivityAt = android.os.SystemClock.uptimeMillis()
         // A keyboard coming or going moves the control clear of it.
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) overlay?.onWindowsChanged()
-        // Window changes retire both coordinates and screenshot authorization. Only an identified
-        // window of this service's controls is exempt; switching to DSH itself is still a transition.
+        // Readable images need source/local revalidation; unreadable images retire on a window event.
+        // Only an identified control window is exempt; switching to DSH itself is still a transition.
         if (event != null && invalidatesVisual(event.eventType) {
             overlay?.ownsWindow(event.windowId) == true
         }) driver?.windowChanged()

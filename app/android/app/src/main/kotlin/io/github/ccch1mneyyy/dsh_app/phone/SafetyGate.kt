@@ -307,7 +307,8 @@ class SafetyGate(
             return Verdict.Refuse("密码 / 验证码 / 支付框不代填也不代点。请 handoff 让用户输入。", "secret-field")
         }
         // Everything above is a hard rule (or one the person lifted); everything below only asks.
-        val eligibleVisual = kind == WriteKind.TAP_XY && coordinate != null && eligibleCoordinate(coordinate, visual, p)
+        val unreadableCoordinate = kind == WriteKind.TAP_XY && visual?.unreadable == true
+        val eligibleVisual = kind == WriteKind.TAP_XY && !unreadableCoordinate && coordinate != null && eligibleCoordinate(coordinate, visual, p)
         val forceOnce = kind == WriteKind.TAP_XY && !eligibleVisual
         val everyWrite = pkg != null && pkg in p.confirmEveryWritePackages
         val firstInApp = !forceOnce && !everyWrite && (pkg == null || !tasks.isApproved(pkg))
@@ -324,11 +325,14 @@ class SafetyGate(
         val approvedCoordinate = kind == WriteKind.TAP_XY &&
             (coordinate?.gesture ?: PhoneAction.CoordinateGesture.TAP) == PhoneAction.CoordinateGesture.TAP &&
             !everyWrite && word == null && pkg != null && tasks.isApproved(pkg)
-        if (waived(p) || approvedCoordinate || (!forceOnce && roundGranted(p, pkg, reason))) return Verdict.Allow
+        if (!unreadableCoordinate && (waived(p) || approvedCoordinate || (!forceOnce && roundGranted(p, pkg, reason)))) return Verdict.Allow
         val actionApp = appLabel ?: pkg ?: uiText.get("phone_current_app", "当前应用") // l10n:keep test default
         val action = describe(kind, target, actionApp, if (secret) SafetyRules.MASK else typed, submit, point, coordinate, inputApplied) +
             if (kind == WriteKind.TAP_XY && screen == PhoneScreen.BACKGROUND)
                 uiText.get("phone_confirm_background_coordinate", "。这是最近后台截图的位置，请核对目标。此确认卡不含原截图。") else "" // l10n:keep test default
+        if (unreadableCoordinate) return confirmationOnce(
+            uiText.get("phone_confirm_unreadable_coordinate", "这是读不到内容的页面上的坐标手势。%1\$s", action), // l10n:keep test default
+            pkg, appLabel, "tap_xy")
         val sentence = if (reason == "first-in-app") uiText.get("phone_confirm_first_app", "允许 DSH 在本任务中操作「%1\$s」？第一步：%2\$s", actionApp, action) else action // l10n:keep test default
         return Verdict.Confirm(
             ConfirmRequest(sentence = sentence, appLabel = appLabel ?: pkg, packageName = pkg, firstInApp = firstInApp),

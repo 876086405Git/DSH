@@ -128,6 +128,8 @@ internal class BackgroundCoordinateImage {
             ?: VisualScope.Background(owner, target, Any()))
     }
     @Synchronized fun scope(screenId: String): VisualScope? = scope.takeIf { scopeScreen == screenId }
+    @Synchronized fun acceptedScope(screenId: String): VisualScope? =
+        scope.takeIf { accepted && receipt != null && screen == screenId && scopeScreen == screenId }
     @Synchronized fun invalidateScope() { scopeScreen = null; scope = null }
     @Synchronized fun targetAt(screenId: String, x: Int, y: Int): Int? =
         if (accepted && screen == screenId && scopeScreen == screenId && scope != null)

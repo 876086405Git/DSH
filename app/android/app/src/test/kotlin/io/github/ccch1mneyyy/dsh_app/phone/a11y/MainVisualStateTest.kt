@@ -4,30 +4,48 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MainVisualStateTest {
-    @Test fun windowTransitionDuringScreenshotCannotRegisterItsLateCandidate() {
+    @Test fun windowEventAfterScreenshotKeepsItsCandidateForLocalVerification() {
         val state = MainVisualState(Any())
         val scope = state.observed(1, "example.app")
         state.publish("s1")
         val capturedTransitions = state.transitions()
         state.windowChanged()
-        state.candidate("s1", capturedTransitions)
-        state.accept("s1")
+        assertTrue(state.candidate("s1", capturedTransitions, packages = setOf("example.app")) { setOf("example.app") })
         assertFalse(state.imageAccepted("s1"))
-        assertFalse(state.consume("s1"))
+        state.accept("s1")
+        assertTrue(state.imageAccepted("s1"))
+        assertTrue(state.consume("s1"))
         assertSame(scope, state.scope("s1"))
     }
 
-    @Test fun returningToTheSameWindowCannotRegisterTheOldScreenshotAgain() {
+    @Test fun aTransientAppDuringCaptureCannotBorrowTheOriginalAppsFinalMetadata() {
+        val state = MainVisualState(Any())
+        state.observed(1, "example.app")
+        state.publish("s1")
+        val captureStarted = state.transitions()
+        state.windowChanged() // denied.app supplies the frame
+        state.windowChanged() // example.app is visible again before the metadata read
+        val captureCompleted = state.transitions()
+        var metadataReads = 0
+        assertFalse(state.candidate("s1", captureStarted, packages = setOf("example.app"),
+            completedTransitions = captureCompleted) { metadataReads++; setOf("example.app") })
+        state.accept("s1")
+        assertFalse(state.imageAccepted("s1"))
+        assertEquals(0, metadataReads)
+    }
+
+    @Test fun repeatedWindowEventsDoNotPreventFinalImageAcceptance() {
         val state = MainVisualState(Any())
         state.observed(1, "example.app")
         state.publish("s1")
         val capturedTransitions = state.transitions()
-        state.candidate("s1", capturedTransitions)
+        state.candidate("s1", capturedTransitions, packages = setOf("example.app")) { setOf("example.app") }
         state.accept("s1")
         state.windowChanged()
         state.windowChanged()
-        state.candidate("s1", capturedTransitions)
+        state.candidate("s1", capturedTransitions, packages = setOf("example.app")) { setOf("example.app") }
         state.accept("s1")
+        assertTrue(state.consume("s1"))
         assertFalse(state.consume("s1"))
     }
 
@@ -56,13 +74,13 @@ class MainVisualStateTest {
         assertNotSame(returned, state.observed(1, "example.app")); assertNull(state.scope("s2"))
     }
 
-    @Test fun windowTransitionAfterTheScreenshotRetiresItsCoordinatesButKeepsTheScope() {
+    @Test fun windowEventsAfterTheScreenshotKeepCoordinatesForLocalVerification() {
         val state = MainVisualState(Any())
         val scope = state.observed(1, "example.app"); state.publish("s1"); state.candidate("s1", state.transitions()); state.accept("s1")
         assertTrue(state.imageAccepted("s1"))
-        // Away and back before any capture: nothing observed the other window, the image is still stale.
+        // Toast/IME events alone are not evidence that the target neighbourhood changed.
         state.windowChanged(); state.windowChanged()
-        assertFalse(state.imageAccepted("s1")); assertFalse(state.consume("s1"))
+        assertTrue(state.imageAccepted("s1")); assertTrue(state.consume("s1"))
         state.accept("s1"); assertFalse(state.imageAccepted("s1"))
         assertSame(scope, state.scope("s1"))
         state.publish("s2"); state.candidate("s2", state.transitions()); state.accept("s2"); assertTrue(state.consume("s2"))
@@ -87,15 +105,16 @@ class MainVisualStateTest {
         assertNull(state.scope("s1")); assertFalse(state.imageAccepted("s1")); assertFalse(state.isCurrent(old, state.transitions()))
         assertNotEquals(old, MainVisualState(Any()).observed(1, "example.app"))
     }
-    @Test fun candidateResultReportsObservedTransitionWithoutRevivingOldImage() {
+    @Test fun anEventKeepsTheCandidateButDoesNotReplaceFinalAcceptance() {
         val state = MainVisualState(Any())
         state.observed(1, "example.app")
         state.publish("s1")
         val captured = state.transitions()
         state.windowChanged()
-        assertFalse(state.candidate("s1", captured))
-        state.accept("s1")
+        assertTrue(state.candidate("s1", captured, packages = setOf("example.app")) { setOf("example.app") })
         assertFalse(state.imageAccepted("s1"))
+        state.accept("s1")
+        assertTrue(state.imageAccepted("s1"))
         state.publish("s2")
         assertTrue(state.candidate("s2", state.transitions()))
         assertFalse(state.imageAccepted("s2"))
@@ -112,5 +131,91 @@ class MainVisualStateTest {
         assertTrue(state.candidate("s2", captured))
         state.invalidate()
         assertFalse(state.candidate("s2", captured))
+    }
+
+    @Test fun aNewAppDuringScreenshotCannotBecomeAPublishedImageCandidate() {
+        val state = MainVisualState(Any())
+        state.publish("s1")
+        val captureStarted = state.transitions()
+        state.windowChanged()
+        var metadataReads = 0
+        assertFalse(state.candidate("s1", captureStarted, packages = setOf("example.app", "system.ui")) {
+            metadataReads++; setOf("example.app", "system.ui", "denied.app")
+        })
+        state.accept("s1")
+        assertFalse(state.imageAccepted("s1"))
+        assertEquals(1, metadataReads)
+    }
+
+    @Test fun sameAppToastImeAndPopupEventsNeedOnlyOneMetadataRead() {
+        val state = MainVisualState(Any())
+        state.publish("s1")
+        val captureStarted = state.transitions()
+        repeat(3) { state.windowChanged() }
+        var metadataReads = 0
+        val packages = setOf("example.app", "keyboard.app", "system.ui")
+        assertTrue(state.candidate("s1", captureStarted, packages = packages) { metadataReads++; packages })
+        state.accept("s1")
+        assertTrue(state.imageAccepted("s1"))
+        assertEquals(1, metadataReads)
+    }
+
+    @Test fun anEventFreeScreenshotDoesNotEnumerateWindowsAgain() {
+        val state = MainVisualState(Any())
+        state.publish("s1")
+        var metadataReads = 0
+        assertTrue(state.candidate("s1", state.transitions(), packages = setOf("example.app")) {
+            metadataReads++; error("must not read")
+        })
+        assertEquals(0, metadataReads)
+    }
+
+    @Test fun anUnreadableScreenshotRejectsEveryEventBeforeOrAfterAcceptance() {
+        for (duringCapture in listOf(false, true)) {
+            val state = MainVisualState(Any())
+            state.publish("s1")
+            val captureStarted = state.transitions()
+            if (duringCapture) state.windowChanged()
+            var metadataReads = 0
+            assertEquals(!duringCapture, state.candidate("s1", captureStarted, readableTree = false) {
+                metadataReads++
+                error("an unreadable image cannot use package metadata to survive an event")
+            })
+            assertEquals(0, metadataReads)
+            state.accept("s1")
+            if (!duringCapture) {
+                assertTrue(state.imageAccepted("s1"))
+                state.windowChanged()
+            }
+            assertFalse(state.imageAccepted("s1"))
+            assertFalse(state.consume("s1"))
+        }
+    }
+
+    @Test fun anotherEventOrUnavailableListDuringMetadataReadCannotPublishAnOldCandidate() {
+        for (anotherEvent in listOf(false, true)) {
+            val state = MainVisualState(Any())
+            state.publish("s1")
+            val captureStarted = state.transitions()
+            state.windowChanged()
+            assertFalse(state.candidate("s1", captureStarted, packages = setOf("example.app")) {
+                if (anotherEvent) { state.windowChanged(); setOf("example.app") } else null
+            })
+            state.accept("s1")
+            assertFalse(state.imageAccepted("s1"))
+        }
+    }
+
+    @Test fun aFailedMetadataReadDropsOnlyTheCandidateAndDoesNotConsumeCancellation() {
+        val state = MainVisualState(Any())
+        state.publish("s1")
+        val captureStarted = state.transitions()
+        state.windowChanged()
+        assertFalse(state.candidate("s1", captureStarted) { throw IllegalStateException("window disappeared") })
+        assertFalse(state.imageAccepted("s1"))
+        try {
+            state.candidate("s1", captureStarted) { throw InterruptedException("stop") }
+            fail("cancellation must propagate")
+        } catch (_: InterruptedException) { }
     }
 }

@@ -344,8 +344,11 @@ class BackgroundDisplay internal constructor(
     }
     override fun visualScope(screenId: String): VisualScope? = coordinateImage.scope(screenId)
     override fun coordinateTarget(action: PhoneAction.TapXY): VisualTarget? {
-        if (!coordinateEpochCurrent() || action.gesture != PhoneAction.CoordinateGesture.TAP) return null
-        val scope = coordinateImage.scope(action.screenId) ?: return null
+        if (!coordinateEpochCurrent()) return null
+        val scope = coordinateImage.acceptedScope(action.screenId) ?: return null
+        if (lastElements.isEmpty()) return VisualTarget(null, TargetInfo(action.screenId, 0, "坐标", "", // l10n:keep native role
+            scope.packageName, null, isPassword = false, isSecretField = false, isEditable = false), unreadable = true)
+        if (action.gesture != PhoneAction.CoordinateGesture.TAP) return null
         coordinateImage.sensitiveTargetAt(action.screenId, action.x, action.y)?.let {
             return VisualTarget(scope, it.target(action.screenId, scope.packageName))
         }

@@ -2,33 +2,25 @@ package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
 import android.view.accessibility.AccessibilityWindowInfo
 
-/** Known sources for the actual image scope, not an attestation of every captured pixel. */
+/** Source metadata is usable only with an event-stable capture and the actual screenshot API scope. */
 internal object ImageReadSources {
-    fun knownPackages(cap: Capture, shot: Shot, ownPackage: String): Set<String> {
-        if (shot.bytes == null) return emptySet()
+    fun knownPackages(cap: Capture, shot: Shot, ownPackage: String): Set<String>? {
+        if (shot.bytes == null && shot.observation == null) return emptySet()
+        val packages = windowPackages(cap.imageWindows, shot, ownPackage) ?: return null
         val windowId = shot.capturedWindowId
-        return buildSet {
-            if (windowId != null) {
-                // Use the actual window API target, never the SDK level or the top package.
-                cap.imageWindows.filter { it.id == windowId }.forEach { window ->
-                    window.packageName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                }
-                cap.windows.filter { it.id == windowId }.forEach { window ->
-                    window.packageName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                }
-            } else {
-                for (window in cap.imageWindows) {
-                    val pkg = window.packageName?.takeIf { it.isNotBlank() } ?: continue
-                    val hiddenControl = window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
-                        pkg == ownPackage && window.id in shot.hiddenOverlayWindowIds
-                    if (!hiddenControl) add(pkg)
-                }
-                // The same capture may have learned a package while reading its content root
-                // after a metadata lookup failed. Content windows are APP/SYSTEM, not our overlay.
-                cap.windows.forEach { window ->
-                    window.packageName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                }
-            }
+        if (cap.windows.any { content -> (windowId == null || content.id == windowId) &&
+            cap.imageWindows.none { it.id == content.id && it.packageName == content.packageName } }) return null
+        return packages
+    }
+
+    fun windowPackages(windows: List<CapturedImageWindow>, shot: Shot, ownPackage: String): Set<String>? {
+        val windowId = shot.capturedWindowId
+        val sources = windows.filter { window ->
+            if (windowId != null) window.id == windowId
+            else !(window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+                window.packageName == ownPackage && window.id in shot.hiddenOverlayWindowIds)
         }
+        if (sources.isEmpty() || sources.any { it.packageName.isNullOrBlank() }) return null
+        return sources.mapNotNull { it.packageName }.toSet()
     }
 }

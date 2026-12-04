@@ -1134,9 +1134,10 @@ class PrivilegedDisplayCore internal constructor(
                 response.putBoolean(Proto.IMAGE_OMITTED, true)
             }
         }
+        val localImage = shot?.local?.forTree(tree != null && tree.complete && tree.elements.isNotEmpty())
         if (coordinates && wantImage && response.containsKey("imageBytes")) {
             val candidate = BackgroundCoordinateObservation.create(UUID.randomUUID().toString(), scopeNow,
-                tree?.visualWindow, tree?.coordinateContext(), shot?.local, tree?.complete == true,
+                tree?.visualWindow, tree?.coordinateContext(), localImage, tree?.complete == true,
                 tree?.hasSecrets != false, SystemClock.uptimeMillis(), tree?.coordinateSnapshot())
             if (candidate != null) {
                 coordinateObservation = candidate
@@ -1145,7 +1146,7 @@ class PrivilegedDisplayCore internal constructor(
         }
         if (coordinatePost != null) {
             response.putString(Proto.VISUAL_CHANGE, coordinatePost.change(scopeNow, tree?.visualWindow,
-                shot?.local, tree != null && tree.complete && !tree.hasSecrets, SystemClock.uptimeMillis()))
+                localImage, tree != null && tree.complete && !tree.hasSecrets, SystemClock.uptimeMillis()))
         }
         if (localVisual && tree != null) {
             val vd = display
@@ -1153,7 +1154,7 @@ class PrivilegedDisplayCore internal constructor(
             val scope = if (vd != null && currentOwner != null) tree.visualWindow?.let {
                 BackgroundVisualObservation.Scope(vd, currentOwner, pkg, it)
             } else null
-            visualObservation = BackgroundVisualObservation.create(scope, shot?.local,
+            visualObservation = BackgroundVisualObservation.create(scope, localImage,
                 tree.complete && tree.elements.count { it.label.isNotEmpty() } >= 5,
                 tree.hasSecrets, SystemClock.uptimeMillis())
         }

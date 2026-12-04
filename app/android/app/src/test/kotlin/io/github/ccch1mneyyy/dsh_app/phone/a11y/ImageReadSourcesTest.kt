@@ -22,10 +22,17 @@ class ImageReadSourcesTest {
             capturedWindowId = windowId, hiddenOverlayWindowIds = hidden)
     private fun window(id: Int, pkg: String?) = UiWindow(id, WindowKind.APP, pkg, null, box, null)
 
-    @Test fun actualWindowTargetIncludesOnlyThatIdAndKeepsBothKnownPackages() {
+    @Test fun actualWindowTargetIncludesOnlyThatId() {
         val source = cap(listOf(CapturedImageWindow(1, app, "example.a"),
-            CapturedImageWindow(2, app, "example.denied")), listOf(window(1, "example.a2"), window(2, "example.denied")))
-        assertEquals(setOf("example.a", "example.a2"), ImageReadSources.knownPackages(source, shot(1), own))
+            CapturedImageWindow(2, app, "example.denied")), listOf(window(1, "example.a"), window(2, "example.denied")))
+        assertEquals(setOf("example.a"), ImageReadSources.knownPackages(source, shot(1), own))
+    }
+
+    @Test fun conflictingIdentitiesCannotDescribeTheCapturedWindow() {
+        val source = cap(listOf(CapturedImageWindow(1, app, "example.a"),
+            CapturedImageWindow(2, app, "example.b")), listOf(window(1, "example.b")))
+        assertNull(ImageReadSources.knownPackages(source, shot(1), own))
+        assertNull(ImageReadSources.knownPackages(source, shot(), own))
     }
 
     @Test fun displayKeepsAllKnownMetadataEvenOutsideTheContentSubset() {
@@ -39,7 +46,7 @@ class ImageReadSourcesTest {
 
     @Test fun onlyThisDisplayHiddenOwnOverlayIdCanBeOmitted() {
         val hidden = CapturedImageWindow(7, overlay, own)
-        assertEquals(emptySet<String>(), ImageReadSources.knownPackages(cap(listOf(hidden)), shot(hidden = setOf(7)), own))
+        assertNull(ImageReadSources.knownPackages(cap(listOf(hidden)), shot(hidden = setOf(7)), own))
         assertEquals(setOf(own), ImageReadSources.knownPackages(cap(listOf(hidden)), shot(hidden = setOf(8)), own))
         assertEquals(setOf(own), ImageReadSources.knownPackages(cap(listOf(hidden.copy(type = app))), shot(hidden = setOf(7)), own))
         assertEquals(setOf("example.other"), ImageReadSources.knownPackages(cap(listOf(hidden.copy(packageName = "example.other"))), shot(hidden = setOf(7)), own))
@@ -47,15 +54,32 @@ class ImageReadSourcesTest {
         assertEquals(setOf(own), ImageReadSources.knownPackages(cap(listOf(hidden, hidden.copy(id = 8))), shot(hidden = setOf(7)), own))
     }
 
-    @Test fun sameCaptureContentKnowledgeSurvivesUnknownMetadata() {
+    @Test fun unreadableMetadataCannotBorrowAContentWindowsIdentity() {
         val source = cap(listOf(CapturedImageWindow(1, app, null)), listOf(window(1, "example.a")))
-        assertEquals(setOf("example.a"), ImageReadSources.knownPackages(source, shot(), own))
-        assertEquals(setOf("example.a"), ImageReadSources.knownPackages(source, shot(1), own))
+        assertNull(ImageReadSources.knownPackages(source, shot(), own))
+        assertNull(ImageReadSources.knownPackages(source, shot(1), own))
+    }
+
+    @Test fun unreadableWindowsInvalidateOnlyImagesThatContainThem() {
+        val windows = listOf(CapturedImageWindow(1, app, "example.a"), CapturedImageWindow(2, app, null))
+        assertNull(ImageReadSources.windowPackages(windows, shot(), own))
+        assertNull(ImageReadSources.windowPackages(windows, shot(2), own))
+        assertNull(ImageReadSources.windowPackages(windows, shot(3), own))
+        assertEquals(setOf("example.a"), ImageReadSources.windowPackages(windows, shot(1), own))
+        assertNull(ImageReadSources.windowPackages(listOf(CapturedImageWindow(7, overlay, null)), shot(hidden = setOf(7)), own))
+    }
+
+    @Test fun currentSourceCheckUsesTheWindowApiTargetAndThisCaptureHideReceipt() {
+        val windows = listOf(CapturedImageWindow(1, app, "example.a"),
+            CapturedImageWindow(2, app, "example.b"), CapturedImageWindow(7, overlay, own))
+        assertEquals(setOf("example.a"), ImageReadSources.windowPackages(windows, shot(1), own))
+        assertEquals(setOf("example.a", "example.b"), ImageReadSources.windowPackages(windows, shot(hidden = setOf(7)), own))
+        assertEquals(setOf("example.a", "example.b", own), ImageReadSources.windowPackages(windows, shot(hidden = setOf(8)), own))
     }
 
     @Test fun missingImageAndUnknownMetadataDoNotInventSources() {
         val source = cap(listOf(CapturedImageWindow(1, app, null), CapturedImageWindow(2, app, " ")))
-        assertEquals(emptySet<String>(), ImageReadSources.knownPackages(source, shot(), own))
+        assertNull(ImageReadSources.knownPackages(source, shot(), own))
         assertEquals(emptySet<String>(), ImageReadSources.knownPackages(cap(listOf(CapturedImageWindow(1, app, "example.a"))), shot(bytes = null), own))
     }
 
@@ -64,7 +88,7 @@ class ImageReadSourcesTest {
         val gate = SafetyGate({ PhonePolicies(denyPackages = listOf("example.b")) }, PhoneTasks(), { null })
         fun result(shot: Shot) = ScreenSnapshot("s1", "合法正文", "A", "example.a", image = shot.bytes,
             imageMime = shot.mime, readPackages = setOf("example.a"),
-            imageReadPackages = ImageReadSources.knownPackages(capture, shot, own))
+            imageReadPackages = requireNotNull(ImageReadSources.knownPackages(capture, shot, own)))
         val display = result(shot())
         val filtered = gate.filterScreen(display)
         assertTrue(filtered.text.startsWith("合法正文"))
@@ -105,7 +129,7 @@ class ImageReadSourcesTest {
             val candidate = shot(1, bytes = bytes)
             return gate.filterScreen(ScreenSnapshot("image", formatted.text, "A", "example.a",
                 image = candidate.bytes, imageMime = candidate.mime, readPackages = setOf("example.a"),
-                imageReadPackages = ImageReadSources.knownPackages(allowed, candidate, own)))
+                imageReadPackages = requireNotNull(ImageReadSources.knownPackages(allowed, candidate, own))))
         }
         val cardOnly = recognized(listOf(card))
         assertTrue(cardOnly is LocalOcrResult.Recognized)

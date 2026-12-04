@@ -2274,9 +2274,9 @@ class PhoneCore(
         if (coordinate != null) point = coordinate
         // OCR supplies a point, never native evidence. A real ordinary target may keep its
         // existing visual grant, but cannot erase sensitive text from the recognized region.
-        val visual = (action as? PhoneAction.TapXY)?.let { driver.coordinateTarget(it) }?.takeUnless {
-            coordinate != null && (SafetyRules.isSecretTarget(elementTarget) ||
-                SafetyRules.sensitiveWord(elementTarget?.label, elementTarget?.viewId) != null)
+        val visual = (action as? PhoneAction.TapXY)?.let { driver.coordinateTarget(it) }?.let {
+            if (coordinate != null && (SafetyRules.isSecretTarget(elementTarget) ||
+                SafetyRules.sensitiveWord(elementTarget?.label, elementTarget?.viewId) != null)) it.copy(scope = null) else it
         }
         var target = elementTarget ?: visual?.target
         var secret = kind == WriteKind.TYPE && SafetyRules.isSecretTarget(target)

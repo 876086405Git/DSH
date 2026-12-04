@@ -11,6 +11,7 @@ internal class CoordinateDispatch(
     private val current: () -> Boolean,
     private val admission: ((() -> Boolean) -> Boolean),
     private val deadline: ActionDeadline? = null,
+    private val revalidate: () -> Boolean = { true },
     private val dispatch: () -> Boolean,
 ) : Runnable {
     private enum class Phase { QUEUED, CLAIMED, CANCELLED, FINISHED }
@@ -20,6 +21,10 @@ internal class CoordinateDispatch(
     @Volatile private var sent = false
 
     override fun run() {
+        // A window event may require a fresh local tree. Never do that IO under Tasks/ticket locks.
+        if (synchronized(lock) { phase != Phase.QUEUED || caller.isInterrupted }) { cancelQueued(); return }
+        val ready = try { revalidate() } catch (_: Throwable) { false }
+        if (!ready) { cancelQueued(); return }
         // admission owns the original Tasks lock; claim only reads memory and owns this ticket.
         val claimed = try { admission {
             synchronized(lock) {
@@ -65,3 +70,8 @@ internal class CoordinateDispatch(
         }
     }
 }
+
+/** A rejected admission never reached the physical send and must not claim a partial effect. */
+internal fun coordinateFailureMessage(attempted: Boolean): String = if (attempted)
+    "系统未确认手势完成；可能已产生部分效果，请先读屏，不要直接重试。" // l10n:keep agent gesture result
+else "没有发出手势，请重新读屏（带截图）后再试。" // l10n:keep agent gesture result

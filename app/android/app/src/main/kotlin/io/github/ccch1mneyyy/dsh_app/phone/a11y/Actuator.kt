@@ -131,8 +131,8 @@ internal class Actuator(private val service: AccessibilityService, private val o
     }
 
     fun coordinateStart(current: () -> Boolean, admission: ((() -> Boolean) -> Boolean),
-                        deadline: ActionDeadline? = null, send: () -> Boolean): Boolean {
-        val ticket = CoordinateDispatch(Thread.currentThread(), current, admission, deadline, send)
+                        deadline: ActionDeadline? = null, revalidate: () -> Boolean = { true }, send: () -> Boolean): Boolean {
+        val ticket = CoordinateDispatch(Thread.currentThread(), current, admission, deadline, revalidate, send)
         if (!main.post(ticket)) ticket.cancelQueued()
         return ticket.awaitStart(2_000)
     }

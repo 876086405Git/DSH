@@ -17,6 +17,9 @@ class PhoneCoordinateOnceTest {
         var label = "Details"
         var secret = false
         var known = true
+        var unreadable = false
+        var poorTree = false
+        var ocrLabel: String? = null
         var policy = PhonePolicies(confirmMode = ConfirmMode.ASK)
         var answer = Decision.ALLOW_ONCE
         var onAsk: () -> Unit = {}
@@ -42,14 +45,17 @@ class PhoneCoordinateOnceTest {
                 accepted = false; capturedScope = scope
                 captured = ImageObservation(ImageGeometry(0, 0, 1f, 1f, 100, 100), now,
                     VisualFrame.capture(1, 1) { _, row -> row[0] = 0 })
-                return ScreenSnapshot(id, "Details", "Example", pkg, image = byteArrayOf(1))
+                return ScreenSnapshot(id, "Details", "Example", pkg, poorTree = poorTree, image = byteArrayOf(1))
             }
             override fun visualScope(screenId: String) = scope.takeIf { screenId == id }
             override fun acceptVisualObservation(screenId: String) { if (screenId == id) accepted = true }
             override fun coordinateTarget(action: PhoneAction.TapXY) = scope?.takeIf {
                 known && accepted && action.screenId == id
-            }?.let { VisualTarget(it, TargetInfo(id, 1, "button", label, pkg, "Example", secret, secret, secret)) }
-            override fun target(screenId: String, elementId: Int): TargetInfo? = null
+            }?.let { VisualTarget(it.takeUnless { unreadable },
+                TargetInfo(id, 1, "button", label, pkg, "Example", secret, secret, secret), unreadable = unreadable) }
+            override fun target(screenId: String, elementId: Int): TargetInfo? = ocrLabel?.takeIf { screenId == id }?.let {
+                TargetInfo(id, elementId, "文字区域", it, pkg, "Example", false, false, false, coordinate = 30 to 40)
+            }
             override fun perform(action: PhoneAction) = perform(action) { true }
             override fun perform(action: PhoneAction, allowed: () -> Boolean): ActionResult {
                 if (!allowed() || !accepted || captured?.isFresh(now) != true || scope != capturedScope)
@@ -190,6 +196,94 @@ class PhoneCoordinateOnceTest {
             assertTrue(f.tap().isError)
             assertEquals(1, f.asks.size); assertEquals(0, f.actions)
             f.noGrants()
+        }
+    }
+
+    @Test fun unreadableCoordinatesAskEveryTimeDespiteExistingConsent() {
+        val grants = listOf("app", "task", "round", "configured", "always", "visual")
+        for (which in PhoneScreen.entries) for (grant in grants) for (gesture in listOf("tap", "long", "swipe")) {
+            Fixture(which).use { f ->
+                f.unreadable = true
+                f.policy = when (grant) {
+                    "task" -> f.policy.copy(confirmMode = ConfirmMode.TASK)
+                    "configured" -> f.policy.copy(alwaysAllowEnabled = true, alwaysAllowPackages = listOf("example.app"))
+                    "always" -> f.policy.copy(confirmMode = ConfirmMode.ALWAYS)
+                    else -> f.policy
+                }
+                f.read()
+                val owner = checkNotNull(f.tasks.activeOwner())
+                when (grant) {
+                    "app" -> assertTrue(f.tasks.confirmIfCurrent(owner, pkg = "example.app"))
+                    "task" -> assertTrue(f.tasks.confirmIfCurrent(owner, waiveTask = true))
+                    "round" -> assertTrue(f.tasks.confirmIfCurrent(owner, grant = PhoneTasks.grantKey("example.app", "tap_xy")))
+                    "visual" -> assertTrue(f.tasks.confirmVisualIfCurrent(owner, checkNotNull(f.scope)))
+                }
+                repeat(2) { index ->
+                    if (index > 0) f.read()
+                    assertFalse("$which / $grant / $gesture", f.tap(gesture).isError)
+                    assertEquals(index + 1, f.asks.size)
+                    assertEquals(index + 1, f.reads)
+                    assertEquals(index + 1, f.actions)
+                    val request = f.asks.last()
+                    assertTrue(request.sentence.contains("读不到内容"))
+                    assertFalse(request.firstInApp)
+                    assertFalse(request.allowRound)
+                    assertNull(request.visualScope)
+                }
+            }
+        }
+    }
+
+    @Test fun unreadableOnceNeverCreatesReusableConsent() {
+        for (which in PhoneScreen.entries) Fixture(which).use { f ->
+            f.unreadable = true
+            repeat(2) { index ->
+                f.read(); assertFalse(f.tap().isError)
+                assertEquals(index + 1, f.asks.size)
+                assertEquals(index + 1, f.actions)
+                f.noGrants()
+                assertFalse(f.tasks.hasGrant("example.app", "tap_xy"))
+            }
+        }
+    }
+
+    @Test fun unreadableCardsRejectUnrequestedTaskOrVisualGrants() {
+        for (which in PhoneScreen.entries) for (answer in listOf(Decision.ALLOW_APP_FOR_TASK, Decision.ALLOW_VISUAL_FOR_TASK)) {
+            Fixture(which).use { f ->
+                f.unreadable = true; f.answer = answer; f.read()
+                assertTrue(f.tap().isError)
+                assertEquals(1, f.asks.size); assertEquals(0, f.actions)
+                f.noGrants()
+            }
+        }
+    }
+
+    @Test fun approvedReadablePagesKeepZeroCoordinateCardsEvenWithSparseText() {
+        for (which in PhoneScreen.entries) Fixture(which).use { f ->
+            f.poorTree = true; f.read()
+            assertTrue(f.tasks.confirmIfCurrent(checkNotNull(f.tasks.activeOwner()), pkg = "example.app"))
+            repeat(2) { index ->
+                if (index > 0) f.read()
+                assertFalse(f.tap().isError)
+                assertTrue(f.asks.isEmpty())
+                assertEquals(index + 1, f.reads)
+                assertEquals(index + 1, f.actions)
+            }
+        }
+    }
+
+    @Test fun unreadableOcrCoordinatesKeepTheOnceCardWhenVisualScopeIsRemoved() {
+        for (which in PhoneScreen.entries) for (label in listOf("继续", "支付")) Fixture(which).use { f ->
+            f.unreadable = true; f.ocrLabel = label
+            f.policy = f.policy.copy(confirmMode = ConfirmMode.ALWAYS)
+            repeat(2) { index ->
+                f.read()
+                assertFalse(f.core.call(PhoneToolCatalog.TAP, mapOf("screen" to f.id, "id" to 1)).isError)
+                assertEquals(index + 1, f.asks.size)
+                assertTrue(f.asks.last().sentence.contains("读不到内容"))
+                assertFalse(f.asks.last().allowRound)
+                assertEquals(index + 1, f.actions)
+            }
         }
     }
 }

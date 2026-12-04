@@ -86,7 +86,7 @@ class BackgroundCoordinatesTest {
     private val scope = BackgroundCoordinateObservation.Scope(Any(), "owner", PhoneAppIdentity("example.app", 1010123))
     private val window = BackgroundVisualObservation.Window(7, 0, 0, 48, 48)
     private fun image(at: Long = 100, color: Int = 0xff303030.toInt()) = ImageObservation(
-        ImageGeometry(0, 0, 1f, 1f, 48, 48), at, VisualFrame.capture(48, 48) { _, row -> row.fill(color) })
+        ImageGeometry(0, 0, 1f, 1f, 48, 48), at, VisualFrame.capture(48, 48) { _, row -> row.fill(color) }, readableTree = true)
     private fun observed() = BackgroundCoordinateObservation.create("nonce", scope, window, "canvas-root-context", image(), true, false, 100)!!
     private fun request(gesture: String = "tap") = mutableMapOf<String, Any?>(
         Proto.OP to Proto.OP_COORDINATE, Proto.OWNER to "owner", Proto.PKG to "example.app",
@@ -167,7 +167,9 @@ class BackgroundCoordinatesTest {
                   context: String = "canvas-root-context", geometry: ImageGeometry = image().geometry, now: Long = 100) =
             observed.matches(current, win, context, geometry, now)
         assertTrue(match(now = 30_100))
-        assertFalse(match(now = 30_101)); assertFalse(match(now = 99))
+        assertTrue(match(now = 30_101))
+        assertTrue(match(now = 90_100))
+        assertFalse(match(now = 90_101)); assertFalse(match(now = 99))
         assertFalse(match(current = scope.copy(display = Any())))
         assertFalse(match(current = scope.copy(owner = "new-owner")))
         assertFalse(match(current = scope.copy(target = scope.target.copy(uid = 123))))
@@ -234,6 +236,24 @@ class BackgroundCoordinatesTest {
         val before = result(wire + (Proto.OK to false) + (Proto.ACTION_ATTEMPTED to false))!!
         assertFalse(before.attempted); assertFalse(before.ok)
         assertEquals("unavailable", result(wire + (Proto.VISUAL_CHANGE to "PRIVATE_TEXT"))!!.change)
+    }
+
+    @Test fun anEmptyImageNeedsAcceptedCoordinatesWithoutDiscardingItsAppScope() {
+        val state = BackgroundCoordinateImage()
+        state.publishScope("b1", true, "resource", PhoneAppIdentity("example.app", 10123))
+        val scope = checkNotNull(state.scope("b1"))
+        state.candidate("b1", null); state.accept("b1")
+        assertNull(state.acceptedScope("b1"))
+        state.candidate("b1", BackgroundCoordinateImage.Receipt("nonce", 40, 40))
+        assertNull(state.acceptedScope("b1"))
+        state.accept("b1")
+        assertEquals(scope, state.acceptedScope("b1"))
+        assertNull(state.acceptedScope("other"))
+        assertNotNull(state.take("b1"))
+        assertNull(state.acceptedScope("b1"))
+        assertEquals(scope, state.scope("b1"))
+        state.accept("b1")
+        assertNull(state.acceptedScope("b1"))
     }
 
     @Test fun optionalNativeTargetsAreBoundedAndNeedTheAcceptedImage() {

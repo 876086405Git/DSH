@@ -82,7 +82,7 @@ internal class ScreenShooter(private val service: AccessibilityService, private 
     fun shoot(window: UiWindow?, screen: Box, marks: List<ScreenElement>, secrets: List<Box>, timeoutMs: Long, image: Boolean = true,
         readLocalText: Boolean = false, localTextPrivacyAllowed: Boolean = false,
         localTextCancelled: () -> Boolean = { false }, frameWanted: ((ByteArray) -> Boolean)? = null,
-        maxImageSide: Int = 1300): Shot {
+        maxImageSide: Int = 1300, readableTree: Boolean = false): Shot {
         require(maxImageSide in 1..1300)
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         // l10n:keep agent screenshot result
@@ -133,7 +133,8 @@ internal class ScreenShooter(private val service: AccessibilityService, private 
                 rawWidth = bitmap.width, rawHeight = bitmap.height, viewport = viewport,
                 capturedWindowId = if (useWindow) window.id else null,
                 hiddenOverlayWindowIds = hiddenOverlayWindowIds, luminanceGrid = grid)
-            val observation = ImageObservation(geometry, raw.capturedUptimeMs, frame, redactions.secretBounds)
+            val observation = ImageObservation(geometry, raw.capturedUptimeMs, frame,
+                secretBounds = redactions.secretBounds, readableTree = readableTree)
             if (!image) return Shot(null, null, geometry, false, null, takenAt, observation,
                 localText, bitmap.width, bitmap.height, viewport,
                 capturedWindowId = if (useWindow) window.id else null,

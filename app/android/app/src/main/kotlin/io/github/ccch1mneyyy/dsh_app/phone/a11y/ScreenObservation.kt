@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
+
 /** Observation identity is separate from an action target's stable fingerprint. */
 internal class ScreenObservation(
     val packageName: String?,
@@ -9,12 +11,45 @@ internal class ScreenObservation(
     val unavailable: Boolean,
     val incomplete: Boolean,
     val elements: List<String>,
+    coordinateOcclusions: List<Box> = emptyList(),
+    val imagePackages: Set<String>? = windows.mapNotNull { it.packageName }.toSet(),
 ) {
     // A masked screenshot does not authorize gestures on a password/code page, even after approval.
     val hasSecretFields = secretFieldBounds(windows).isNotEmpty()
     val poorTree = windows.isNotEmpty() && ScreenFormat.textCount(windows) < ScreenFormat.POOR_TREE
+    val readableTree = !unavailable && !incomplete && elements.isNotEmpty()
     private data class Window(val id: Int, val kind: WindowKind, val packageName: String?, val title: String?, val bounds: Box)
+    // The index and observation keys use the same flatten order. Retain masked keys/bounds, not the raw tree.
+    private val indexed = ScreenFormat.index(windows)
+    private val coordinateElements = indexed.map { it.bounds }.zip(elements)
+    private data class CoordinateDescription(val windowId: Int, val bounds: Box, val description: String)
+    // Description is an independent identity field even when the displayed text takes precedence.
+    // These private values are never returned as model text or included in an observation key.
+    private val coordinateDescriptions = buildList {
+        val indexedBounds = indexed.map { it.windowId to it.bounds }.toSet()
+        fun visit(node: UiNode, windowId: Int) {
+            if ((windowId to node.bounds) in indexedBounds)
+                node.desc?.let { add(CoordinateDescription(windowId, node.bounds, it)) }
+            node.children.forEach { visit(it, windowId) }
+        }
+        windows.forEach { window -> window.root?.let { visit(it, window.id) } }
+    }
+    private data class CoordinateRisk(val windowId: Int, val bounds: Box, val words: Set<String>, val secret: Boolean)
+    // A displayed label can hide description/hint facts, including on folded ancestors.
+    // Keep only shared-classifier facts, never the raw fields or a whole-screen eligibility gate.
+    private val coordinateRisks = buildList {
+        fun visit(node: UiNode, windowId: Int) {
+            val fields = listOf(node.text, node.desc, node.hint, node.viewId)
+            val words = fields.mapNotNull { SafetyRules.sensitiveWord(it) }.toSet() +
+                listOfNotNull(SafetyRules.sensitiveWord(null, node.viewId))
+            val secret = node.password || fields.any { SafetyRules.isSecret(it) } || SafetyRules.isSecret(null, node.viewId)
+            if (words.isNotEmpty() || secret) add(CoordinateRisk(windowId, node.bounds, words, secret))
+            node.children.forEach { visit(it, windowId) }
+        }
+        windows.forEach { window -> window.root?.let { visit(it, window.id) } }
+    }
     private val windows = windows.map { Window(it.id, it.kind, it.packageName, it.title, it.bounds) }
+    private val coordinateOcclusions = coordinateOcclusions.toList()
 
     /** Captured windows are top-most first; an unknown upper window cannot borrow a lower app. */
     fun packageAt(x: Int, y: Int): String? =
@@ -55,6 +90,45 @@ internal class ScreenObservation(
             !hasSecretFields && !previous.hasSecretFields &&
             keyboardShown != null && keyboardShown == previous.keyboardShown &&
             sameContext(previous) && elements == previous.elements
+
+    /** Only a readable tree can ignore changes outside the target neighbourhood. */
+    fun reusableCoordinates(previous: ScreenObservation, x: Int, y: Int): Boolean {
+        if (packageName == null || packageName != previous.packageName || screen != previous.screen ||
+            !screen.contains(x, y) || incomplete || previous.incomplete || hasSecretFields || previous.hasSecretFields ||
+            imagePackages == null || previous.imagePackages == null || !previous.imagePackages.containsAll(imagePackages))
+            return false
+        if (!readableTree || !previous.readableTree)
+            return sameState(previous) && coordinateOcclusions == previous.coordinateOcclusions
+        val region = Box(x - screen.width / 8, y - screen.height / 8,
+            x + screen.width / 8 + 1, y + screen.height / 8 + 1).intersect(screen)
+        fun localWindows(observation: ScreenObservation) = observation.windows.mapNotNull { window ->
+            window.bounds.intersect(region).takeUnless { it.isEmpty }?.let { area ->
+                window.copy(title = null, bounds = area)
+            }
+        }
+        fun localElements(observation: ScreenObservation) = observation.coordinateElements.filter {
+            !it.first.intersect(region).isEmpty
+        }
+        fun localOcclusions(observation: ScreenObservation) = observation.coordinateOcclusions.mapNotNull {
+            it.intersect(region).takeUnless(Box::isEmpty)
+        }
+        fun localRisks(observation: ScreenObservation) = observation.coordinateRisks.filter {
+            !it.bounds.intersect(region).isEmpty
+        }
+        fun localDescriptions(observation: ScreenObservation) = observation.coordinateDescriptions.filter {
+            !it.bounds.intersect(region).isEmpty
+        }
+        val currentKeys = localElements(this)
+        val previousKeys = localElements(previous)
+        return localWindows(this) == localWindows(previous) && currentKeys == previousKeys &&
+            localOcclusions(this) == localOcclusions(previous) && localRisks(this) == localRisks(previous) &&
+            localDescriptions(this) == localDescriptions(previous)
+    }
+
+    /** A swipe uses both absolute endpoints from the original image mapping. */
+    fun reusableCoordinates(previous: ScreenObservation, start: Pair<Int, Int>, end: Pair<Int, Int>?): Boolean =
+        reusableCoordinates(previous, start.first, start.second) &&
+            (end == null || reusableCoordinates(previous, end.first, end.second))
 }
 
 /** The displayed comparison and the physical dispatch observation have different lifetimes. */
