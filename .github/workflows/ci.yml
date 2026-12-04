@@ -183,13 +183,21 @@ jobs:
     # 16 GiB to itself. On the local box three shards fit in memory at best, waited
     # behind the other local jobs, and downloaded native libraries over a flaky link.
     # 1421 files over twelve shards is about 118 each.
+    # The companion page test alone takes about 400 s, longer than any shard, so it
+    # runs in three parts of its own (page: 0-2) and the shards leave it out.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        page: [none]
+        include:
+          - { shard: page-0, page: 0 }
+          - { shard: page-1, page: 1 }
+          - { shard: page-2, page: 2 }
     env:
+      SPLIT_TEST: test/companion/companion_page_test.dart
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
       NOTO_CJK_VERSION: 1:20230817+repack1-3
       NOTO_EMOJI_VERSION: v2.051
@@ -278,9 +286,9 @@ jobs:
       # that fails in its bundle is run again by itself, and that result is the one that counts.
       # A hosted runner has four cores and 16 GiB to itself: four testers at a time.
       - name: Test this shard's bundles
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.page == 'none'
         run: |
-          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/12 > "$RUNNER_TEMP/targets.txt"
+          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/12 --without "$SPLIT_TEST" > "$RUNNER_TEMP/targets.txt"
           flutter test --no-pub --concurrency=4 --reporter github --file-reporter "json:$RUNNER_TEMP/bundles.json" $(cat "$RUNNER_TEMP/targets.txt") && exit
           # No report means flutter test stopped before any test (a build hook, say); its output above says why.
           test -s "$RUNNER_TEMP/bundles.json" || exit 1
@@ -295,8 +303,12 @@ jobs:
       # the bundles are held to.
       # Split by file, not with --total-shards: that still compiles every file on every shard.
       - name: Test this shard's files one by one
-        if: github.event_name != 'pull_request'
-        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | sort | awk 'NR % 12 == ${{ matrix.shard }}')
+        if: github.event_name != 'pull_request' && matrix.page == 'none'
+        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | grep -vxF "$SPLIT_TEST" | sort | awk 'NR % 12 == ${{ matrix.shard }}')
+      # One compile, a third of the tests: flutter test --total-shards splits the cases.
+      - name: Test a third of the companion page
+        if: matrix.page != 'none'
+        run: flutter test --no-pub --reporter github --total-shards 3 --shard-index ${{ matrix.page }} "$SPLIT_TEST"
       - name: Keep golden diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

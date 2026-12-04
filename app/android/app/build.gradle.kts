@@ -226,3 +226,9 @@ if (sideBuild) {
         variant.sources.res?.addGeneratedSourceDirectory(sideShortcuts, SideShortcuts::outputDir)
     }
 }
+
+// Test classes share no files or ports, and each fork is its own JVM: one per core
+// instead of one for the whole suite.
+tasks.withType<Test>().configureEach {
+    maxParallelForks = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+}
