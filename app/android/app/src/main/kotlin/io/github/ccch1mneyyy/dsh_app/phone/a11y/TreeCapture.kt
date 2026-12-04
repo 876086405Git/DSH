@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
+
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
 import android.os.Build
@@ -360,7 +362,8 @@ internal object TreeCapture {
         val range = node.rangeInfo
         val showingHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
         // An empty node text may only be what the app hands accessibility (see EventTexts).
-        val text = node.text?.toString().let { own ->
+        val nativeText = node.text?.toString()
+        val text = nativeText.let { own ->
             if (!own.isNullOrEmpty() || showingHint || node.isPassword) own
             else st.eventTexts?.text(node)?.takeIf { it.isNotEmpty() } ?: own
         }
@@ -393,6 +396,8 @@ internal object TreeCapture {
             rawChildCount = rawChildren,
             actionClick = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
             subtreeReadComplete = subtreeRead.complete,
+            packageName = node.packageName?.toString(),
+            notificationMarker = PhoneNotificationMarker.onChrome(node.viewIdResourceName, node.isEditable, nativeText, node.contentDescription),
         )
     }
 }

@@ -19,6 +19,7 @@ import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.shortcuts.EntryActivity
 import io.github.ccch1mneyyy.dsh_app.phone.CompanionScreenBridge
 import io.github.ccch1mneyyy.dsh_app.phone.CompanionScreenPauseReceiver
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
 import io.github.ccch1mneyyy.dsh_app.phone.SystemActions
 import java.io.File
 import java.io.RandomAccessFile
@@ -128,7 +129,7 @@ internal object CompanionConversationNotification {
         } else {
             @Suppress("DEPRECATION") Notification.Builder(context)
         }
-        return builder.setSmallIcon(R.drawable.ic_stat_dsh).setContentTitle(name)
+        return builder.setSmallIcon(R.drawable.ic_stat_dsh).setContentTitle(PhoneNotificationMarker.label(name))
             .setContentText(AppStrings.get(context, R.string.companion_is_here))
             .setOngoing(true).build()
     }
@@ -161,12 +162,13 @@ internal object CompanionConversationNotification {
             Intent(context, CompanionAlwaysOnService::class.java)
                 .setAction(CompanionAlwaysOnService.ACTION_REPLY),
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
-        val replyLabel = AppStrings.get(context, R.string.companion_reply)
+        val replyLabel = PhoneNotificationMarker.label(AppStrings.get(context, R.string.companion_reply))
         val action = Notification.Action.Builder(android.R.drawable.ic_menu_send, replyLabel, reply)
             .addRemoteInput(RemoteInput.Builder(CompanionAlwaysOnService.INPUT).setLabel(replyLabel).build()).build()
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, channel) else Notification.Builder(context)
+        val displayName = PhoneNotificationMarker.label(name)
         builder.setSmallIcon(R.drawable.ic_stat_dsh)
-            .setContentTitle(name).setContentText(lines.lastOrNull()?.text ?: AppStrings.get(context, R.string.companion_always_here))
+            .setContentTitle(displayName).setContentText(lines.lastOrNull()?.text ?: AppStrings.get(context, R.string.companion_always_here))
             .setContentIntent(open).setOngoing(resident).setAutoCancel(!resident).setOnlyAlertOnce(quiet)
             .setCategory(if (reminder) Notification.CATEGORY_REMINDER else Notification.CATEGORY_MESSAGE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -177,14 +179,14 @@ internal object CompanionConversationNotification {
                 Intent(context, CompanionScreenPauseReceiver::class.java).setAction(CompanionScreenPauseReceiver.ACTION_PAUSE),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             builder.addAction(Notification.Action.Builder(android.R.drawable.ic_media_pause,
-                AppStrings.get(context, R.string.pet_companion_unwatch), pause).build())
+                PhoneNotificationMarker.label(AppStrings.get(context, R.string.pet_companion_unwatch)), pause).build())
         }
         lines.lastOrNull { it.taskUri != null }?.taskUri?.let { uri ->
             val task = PendingIntent.getActivity(context, ID,
                 Intent(context, EntryActivity::class.java).setAction(EntryActivity.ACTION_COMPANION_TASK)
                     .setData(Uri.parse(uri)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             builder.addAction(Notification.Action.Builder(android.R.drawable.ic_menu_view,
-                AppStrings.get(context, R.string.companion_open_task), task).build())
+                PhoneNotificationMarker.label(AppStrings.get(context, R.string.companion_open_task)), task).build())
             if (!resident) builder.setContentIntent(task)
         }
         val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
@@ -192,14 +194,15 @@ internal object CompanionConversationNotification {
         // while inflating it, so the foreground notification is rejected and the app is
         // killed (right after turning "always here" on, before anything was said).
         if (Build.VERSION.SDK_INT >= 24 && !locked && lines.isNotEmpty()) {
-            val style = Notification.MessagingStyle(AppStrings.get(context, R.string.companion_you)).setConversationTitle(name)
-            for (line in lines) style.addMessage(line.text, line.at, if (line.user) null else name)
+            val style = Notification.MessagingStyle(PhoneNotificationMarker.label(AppStrings.get(context, R.string.companion_you)))
+                .setConversationTitle(displayName)
+            for (line in lines) style.addMessage(line.text, line.at, if (line.user) null else displayName)
             builder.setStyle(style)
         } else if (locked) {
             builder.setContentText(AppStrings.get(context, R.string.companion_is_here))
         }
         val neutral = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, channel) else Notification.Builder(context))
-            .setSmallIcon(R.drawable.ic_stat_dsh).setContentTitle(name)
+            .setSmallIcon(R.drawable.ic_stat_dsh).setContentTitle(displayName)
             .setContentText(AppStrings.get(context, R.string.companion_is_here)).build()
         builder.setPublicVersion(neutral)
         builder.setExtras(Bundle().apply {

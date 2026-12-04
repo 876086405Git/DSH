@@ -15647,7 +15647,7 @@ class L10nZh extends L10n {
   String get phoneUnlockOwnApp => 'DSH Go 自身';
 
   @override
-  String get phoneUnlockOwnAppHint => '在 DSH Go 里点按和输入';
+  String get phoneUnlockOwnAppHint => '读取和打开 DSH Go 的界面';
 
   @override
   String get phoneUnlockBusy => '任务进行中，结束后才能开启';
@@ -15680,7 +15680,7 @@ class L10nZh extends L10n {
   String get phoneUnlockConfirmSecretsTitle => '允许 AI 填写密码和验证码？';
 
   @override
-  String get phoneUnlockConfirmOwnAppTitle => '允许 AI 操作 DSH Go 自身？';
+  String get phoneUnlockConfirmOwnAppTitle => '允许 AI 读取 DSH Go 自身？';
 
   @override
   String get phoneUnlockCanTitle => '开启后，AI 可以';
@@ -15722,13 +15722,13 @@ class L10nZh extends L10n {
   String get phoneUnlockSecretsRisk2 => '可能完成你并不想要的付款或转账';
 
   @override
-  String get phoneUnlockOwnAppCan1 => '在 DSH Go 里点按和输入，包括修改设置';
+  String get phoneUnlockOwnAppCan1 => '打开 DSH Go 的页面；点按和输入仍然不允许';
 
   @override
   String get phoneUnlockOwnAppCan2 => '读取 DSH Go 界面上的对话和设置';
 
   @override
-  String get phoneUnlockOwnAppRisk1 => '恶意指令可能诱导 AI 批准它自己发起的操作，或关掉确认';
+  String get phoneUnlockOwnAppRisk1 => '这些界面里的文字可能夹带误导 AI 的指令';
 
   @override
   String get phoneUnlockOwnAppRisk2 => '这些界面上的内容会发给模型';

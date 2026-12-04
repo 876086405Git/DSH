@@ -207,6 +207,7 @@ class SafetyGate(
     private val gate: () -> UserGate?,
     private val ownPackage: String = SafetyRules.OWN_PACKAGE,
     private val uiText: PhoneUiText = PhoneUiText.DEFAULT,
+    private val installedPackage: String = ownPackage,
 ) {
     sealed interface Verdict {
         object Allow : Verdict
@@ -254,6 +255,8 @@ class SafetyGate(
         return null
     }
 
+    private fun isOwnWritePackage(pkg: String?): Boolean = pkg == ownPackage || pkg == installedPackage
+
     /** Moves only known first-in-app questions before a plan; action-specific checks stay live. */
     internal fun checkPlanApps(apps: Map<String, String?>): Verdict {
         val p = policies()
@@ -261,7 +264,7 @@ class SafetyGate(
         val pending = apps.filterKeys { pkg ->
             !tasks.isApproved(pkg) && !roundGranted(p, pkg, "first-in-app") &&
                 pkg !in p.confirmEveryWritePackages && pkg !in p.denyPackages &&
-                (pkg != ownPackage || p.unlocks.ownApp) &&
+                !isOwnWritePackage(pkg) &&
                 (!SafetyRules.isSystemPackage(pkg) || p.unlocks.systemPages)
         }
         if (pending.isEmpty()) return Verdict.Allow
@@ -295,11 +298,13 @@ class SafetyGate(
         if (kind == WriteKind.KEY) return Verdict.Allow // back / home / recents / shade: always a way out
         val p = policies()
         val lifted = p.unlocks
-        if (pkg == ownPackage && !lifted.ownApp) return Verdict.Refuse(OWN_APP, "own-app")
+        if (isOwnWritePackage(pkg) || isOwnWritePackage(target?.packageName))
+            return Verdict.Refuse(OWN_WRITE, "own-app")
         if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(app), "deny-list")
         // A known background window can veto a coordinate action even if the node's app is unknown.
         val window = visual?.scope
         if (kind == WriteKind.TAP_XY && window is VisualScope.Background) {
+            if (isOwnWritePackage(window.packageName)) return Verdict.Refuse(OWN_WRITE, "own-app")
             checkRead(p, window.packageName, null)?.let { return it }
         }
         if (kind == WriteKind.SCROLL) return Verdict.Allow
@@ -534,6 +539,7 @@ class SafetyGate(
         // l10n:keep agent screenshot result
         private const val SCREENSHOT_BLOCKED = "提示：这个窗口禁止截屏，只有文字，没有截图；不能使用 tap_xy 或 OCR。"
         // l10n:keep agent safety result
+        private const val OWN_WRITE = "这是 DSH 自己的界面，不操作。" // l10n:keep agent safety result
         const val OWN_APP = "这是 DSH 自己的界面，不读取也不操作。"
         fun denied(app: String) =
             // l10n:keep agent safety result

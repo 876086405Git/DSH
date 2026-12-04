@@ -60,7 +60,7 @@ void main() {
       for (final (unlock, title, hint) in [
         (PhoneUnlock.systemPages, '系统设置', '含权限页、安装器、安全中心、通知栏'),
         (PhoneUnlock.secretFields, '密码和验证码', '填写密码、验证码和支付密码'),
-        (PhoneUnlock.ownApp, 'DSH Go 自身', '在 DSH Go 里点按和输入'),
+        (PhoneUnlock.ownApp, 'DSH Go 自身', '读取和打开 DSH Go 的界面'),
       ]) {
         expect(find.text(title), findsOneWidget);
         expect(find.text(hint), findsOneWidget);

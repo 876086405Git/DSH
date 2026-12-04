@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.injectGuard
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -231,7 +232,7 @@ class PhonePrompts(
         val nonce = intent.getStringExtra(EXTRA_NONCE) ?: return true
         val ticket = arbiter.current() ?: return true
         val p = ticket.presentation(nonce) ?: return true
-        if (!p.live || !p.shown) return true
+        if (!p.live || !p.shown || injectGuard.blocksNotificationChoice()) return true
         if (ticket.content.kind == PromptKind.REVIEW) p.choose(PromptChoice.OPEN)
         else {
             p.retire()

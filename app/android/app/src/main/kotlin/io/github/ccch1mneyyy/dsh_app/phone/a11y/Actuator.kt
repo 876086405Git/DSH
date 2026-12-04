@@ -3,7 +3,7 @@
 // See THIRD_PARTY_NOTICES.md.
 // Local changes: blocking calls with timeouts; clickable-ancestor lookup before the gesture
 // fallback; directional scrolls; IME enter; injected gestures pass through the overlay and are
-// recorded in InjectGuard so its confirm buttons can refuse them.
+// recorded in injectGuard so its confirm buttons can refuse them.
 
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
@@ -24,15 +24,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** When this service last injected input; the overlay's guarded buttons ignore touches inside it. */
-internal object InjectGuard {
-    @Volatile var until = 0L
-        private set
-
-    fun mark(durationMs: Long) { until = maxOf(until, SystemClock.uptimeMillis() + durationMs + 400) }
-
-    fun active() = SystemClock.uptimeMillis() < until
-}
+internal val injectGuard = InjectionWindow(SystemClock::uptimeMillis)
 
 internal class Actuator(private val service: AccessibilityService, private val overlay: ControlOverlay) {
     private val gestureThread = HandlerThread("dsh-a11y-gesture").apply { start() }
@@ -51,9 +43,10 @@ internal class Actuator(private val service: AccessibilityService, private val o
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         fun able(n: AccessibilityNodeInfo) = n.isEnabled && if (long) n.isLongClickable else n.isClickable
         // A node click is our input too: confirm cards refuse accessibility clicks while it lasts.
-        InjectGuard.mark(0)
+        injectGuard.mark(0)
         if (able(node)) {
             if (!allowed(node) || deadline?.permits() == false) return Outcome(false, null)
+            injectGuard.mark(0, dispatch = true)
             val ok = node.performAction(action)
             return Outcome(ok, if (ok) Via.NODE else null, attempted = true)
         }
@@ -67,6 +60,7 @@ internal class Actuator(private val service: AccessibilityService, private val o
             parent.getBoundsInScreen(rect)
             if (able(parent) && rect.contains(bounds.centerX, bounds.centerY)) {
                 if (!allowed(parent) || deadline?.permits() == false) return Outcome(false, null)
+                injectGuard.mark(0, dispatch = true)
                 val ok = parent.performAction(action)
                 return Outcome(ok, if (ok) Via.ANCESTOR else null, attempted = true)
             }
@@ -103,19 +97,22 @@ internal class Actuator(private val service: AccessibilityService, private val o
 
     /**
      * Dispatches and waits for the gesture. The overlay is made untouchable first so the
-     * stroke reaches the app underneath, never the overlay; InjectGuard covers the
+     * stroke reaches the app underneath, never the overlay; injectGuard covers the
      * time it is in flight.
      */
     fun gesture(description: GestureDescription, durationMs: Long, start: ((() -> Boolean) -> Boolean)? = null): Boolean {
         overlay.setPassThrough(true)
         try {
-            InjectGuard.mark(durationMs)
+            injectGuard.mark(durationMs)
             val latch = CountDownLatch(1)
             var completed = false
-            val send = { service.dispatchGesture(description, object : AccessibilityService.GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) { completed = true; latch.countDown() }
-                override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
-            }, gestureHandler) }
+            val send = {
+                injectGuard.mark(durationMs, dispatch = true)
+                service.dispatchGesture(description, object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) { completed = true; latch.countDown() }
+                    override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
+                }, gestureHandler)
+            }
             val sent = if (start == null) send() else start(send)
             if (!sent) return false
             try { latch.await(durationMs + 2_000, TimeUnit.MILLISECONDS) }
@@ -128,7 +125,7 @@ internal class Actuator(private val service: AccessibilityService, private val o
             }
             return completed
         } finally {
-            InjectGuard.mark(0)
+            injectGuard.mark(0)
             overlay.setPassThrough(false)
         }
     }

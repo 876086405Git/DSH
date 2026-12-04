@@ -28935,7 +28935,7 @@ abstract class L10n {
   /// No description provided for @phoneUnlockOwnAppHint.
   ///
   /// In zh, this message translates to:
-  /// **'在 DSH Go 里点按和输入'**
+  /// **'读取和打开 DSH Go 的界面'**
   String get phoneUnlockOwnAppHint;
 
   /// No description provided for @phoneUnlockBusy.
@@ -28995,7 +28995,7 @@ abstract class L10n {
   /// No description provided for @phoneUnlockConfirmOwnAppTitle.
   ///
   /// In zh, this message translates to:
-  /// **'允许 AI 操作 DSH Go 自身？'**
+  /// **'允许 AI 读取 DSH Go 自身？'**
   String get phoneUnlockConfirmOwnAppTitle;
 
   /// No description provided for @phoneUnlockCanTitle.
@@ -29079,7 +29079,7 @@ abstract class L10n {
   /// No description provided for @phoneUnlockOwnAppCan1.
   ///
   /// In zh, this message translates to:
-  /// **'在 DSH Go 里点按和输入，包括修改设置'**
+  /// **'打开 DSH Go 的页面；点按和输入仍然不允许'**
   String get phoneUnlockOwnAppCan1;
 
   /// No description provided for @phoneUnlockOwnAppCan2.
@@ -29091,7 +29091,7 @@ abstract class L10n {
   /// No description provided for @phoneUnlockOwnAppRisk1.
   ///
   /// In zh, this message translates to:
-  /// **'恶意指令可能诱导 AI 批准它自己发起的操作，或关掉确认'**
+  /// **'这些界面里的文字可能夹带误导 AI 的指令'**
   String get phoneUnlockOwnAppRisk1;
 
   /// No description provided for @phoneUnlockOwnAppRisk2.

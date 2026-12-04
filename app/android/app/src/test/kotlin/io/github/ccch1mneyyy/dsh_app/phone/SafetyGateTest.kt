@@ -199,9 +199,9 @@ class SafetyGateTest {
             }
             assertEquals("system-page", refused(verdict(PhoneUnlocks(secretFields = true), "com.android.settings")))
 
-            // DSH Go itself: read, open, write, and its screens come back whole.
+            // The own-app setting permits reading and opening. Model writes still stop.
             val own = gate(PhoneUnlocks(ownApp = true))
-            assertNull(refused(own.checkWrite(WriteKind.TAP, target(), SafetyRules.OWN_PACKAGE, null)))
+            assertEquals("own-app", refused(own.checkWrite(WriteKind.TAP, target(), SafetyRules.OWN_PACKAGE, null)))
             assertNull(own.checkRead(SafetyRules.OWN_PACKAGE, null))
             assertNull(own.checkOpen(SafetyRules.OWN_PACKAGE, null))
             val screen = ScreenSnapshot("s1", "对话列表", "DSH Go", SafetyRules.OWN_PACKAGE)

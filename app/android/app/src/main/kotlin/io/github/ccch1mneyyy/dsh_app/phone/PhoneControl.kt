@@ -181,6 +181,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         id?.let { AppStrings.get(app, it, *args.toTypedArray()) }
     }
 
+    override val installedPackage: String get() = app.packageName
     override fun uiText(): PhoneUiText = localizedUi
 
     val skillTrace = PhoneTaskTrace()

@@ -25,7 +25,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
-import io.github.ccch1mneyyy.dsh_app.phone.a11y.InjectGuard
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.injectGuard
 
 /** Fixed application chrome; request text is never parsed as markup, links or actions. */
 internal object PhonePromptUi {
@@ -157,7 +157,7 @@ internal object PhonePromptUi {
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                rejected = !PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), InjectGuard.active(),
+                rejected = !PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), injectGuard.active(),
                     event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0)
             }
             if (rejected) {
@@ -168,13 +168,13 @@ internal object PhonePromptUi {
         }
 
         override fun performClick(): Boolean {
-            if (!PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), InjectGuard.active(), false)) return false
+            if (!PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), injectGuard.active(), false)) return false
             return super.performClick()
         }
 
         override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
             if ((action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_LONG_CLICK) &&
-                (!live() || SystemClock.elapsedRealtime() < armedAt || InjectGuard.active() || !a11y.isTouchExplorationEnabled)) return false
+                (!live() || SystemClock.elapsedRealtime() < armedAt || injectGuard.active() || !a11y.isTouchExplorationEnabled)) return false
             return super.performAccessibilityAction(action, arguments)
         }
     }

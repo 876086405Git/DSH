@@ -1483,7 +1483,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     /**
      * A confirm button that only real fingers can press:
      *  - not in its first [ARM_MS] (a tap already in flight when the card appeared);
-     *  - not while this service is injecting a gesture (InjectGuard);
+     *  - not while this service is injecting a gesture (injectGuard);
      *  - not when the touch came through another window on top (tapjacking, FLAG_WINDOW_IS_OBSCURED);
      *  - ACTION_CLICK from an accessibility service only while touch exploration (TalkBack) is on,
      *    and never while this service is acting itself.
@@ -1514,7 +1514,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
         override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
             if ((action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_LONG_CLICK) &&
-                (!a11y.isTouchExplorationEnabled || InjectGuard.active() || SystemClock.uptimeMillis() < armedAt)) {
+                (!a11y.isTouchExplorationEnabled || injectGuard.active() || SystemClock.uptimeMillis() < armedAt)) {
                 lastGuardVerdict = "accessibility-action"
                 Log.i(TAG, "guarded '$text': refused accessibility click")
                 return false
@@ -1524,7 +1524,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
         private fun rejectReason(event: MotionEvent): String? = when {
             SystemClock.uptimeMillis() < armedAt -> "too-early"
-            InjectGuard.active() && !debugIgnoreInjectGuard -> "injecting"
+            injectGuard.active() && !debugIgnoreInjectGuard -> "injecting"
             event.flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0 -> "obscured"
             else -> null
         }

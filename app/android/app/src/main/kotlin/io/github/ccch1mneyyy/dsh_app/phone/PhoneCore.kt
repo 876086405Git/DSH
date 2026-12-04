@@ -19,6 +19,7 @@ enum class A11yState { CONNECTED, ENABLED_NOT_CONNECTED, DISABLED }
 
 /** What the core needs from the device; [PhoneControl] on Android, a fake in the JVM tests. */
 interface PhoneEnv {
+    val installedPackage: String get() = SafetyRules.OWN_PACKAGE
     /** The master switch. */
     fun enabled(): Boolean
     fun policies(): PhonePolicies
@@ -76,7 +77,7 @@ class PhoneCore(
     },
 ) {
     private val ui: PhoneUiText get() = env.uiText()
-    val safety = SafetyGate(env::policies, tasks, env::gate, uiText = env.uiText())
+    val safety = SafetyGate(env::policies, tasks, env::gate, uiText = env.uiText(), installedPackage = env.installedPackage)
 
     // An abandoned body may overlap a later execution of the same Owner. Keep its display
     // serial with that body, not a mutable Core-wide field or a fresh lookup when say runs.
