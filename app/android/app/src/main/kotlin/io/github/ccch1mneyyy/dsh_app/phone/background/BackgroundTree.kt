@@ -59,6 +59,8 @@ data class Element(
     val nativeIdentityCount: Int? = null,
     /** Native capture completeness, before the wire prefix is capped. */
     val nativeCaptureComplete: Boolean = false,
+    /** Raw native class; only list matching uses it. Empty retains an unknown native class. */
+    val nativeClassName: String? = null,
     /** Same-dispatch literal projection only; never part of ordinary screen arrays or identity. */
     internal val selectorRecordable: Boolean? = null,
     /** Public canonical target from this same selection, separate from the requested predicate. */

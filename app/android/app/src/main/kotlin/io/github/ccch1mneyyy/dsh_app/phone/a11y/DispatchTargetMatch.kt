@@ -12,6 +12,8 @@ object DispatchTargetMatch {
         val label: String,
         val checked: Boolean?,
         val labelHash: String? = null,
+        /** Only list containers retain their raw native class; empty means it was unknown. */
+        val listClassName: String? = null,
     )
 
     sealed interface Result<out T> {

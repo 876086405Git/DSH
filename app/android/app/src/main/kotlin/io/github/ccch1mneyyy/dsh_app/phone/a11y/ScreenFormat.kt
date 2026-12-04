@@ -379,7 +379,8 @@ object ScreenFormat {
             return clip(parts.distinct().joinToString(" · "), FULL_CAP)
         }
 
-        fun dispatchIdentity() = DispatchTargetMatch.Identity(window.id, kind, role, node.viewId, label, checkedState)
+        fun dispatchIdentity() = DispatchTargetMatch.Identity(window.id, kind, role, node.viewId, label, checkedState,
+            listClassName = node.className.takeIf { kind == ElementKind.LIST })
 
         fun toElement(id: Int, listId: Int?, parentId: Int?, key: String, identityCount: Int = 0,
                       captureComplete: Boolean = false, labelCap: Int = LABEL_CAP): ScreenElement {

@@ -138,14 +138,16 @@ class BackgroundTargetMatchTest {
     }
 
     @Test fun nativeIdentitySurvivesTheActualRequestCodecWithoutChangingPublicText() {
-        val native = mapOf<String, Any?>(Proto.ELEMENT_MATCH_VERSION to 1, Proto.TREE_COMPLETE to true,
+        val native = mapOf<String, Any?>(Proto.ELEMENT_MATCH_VERSION to BackgroundTargetMatch.VERSION, Proto.TREE_COMPLETE to true,
             Proto.A_WINDOW_ID to intArrayOf(73), Proto.A_NATIVE_BOUNDS to intArrayOf(10, 20, 90, 60),
             Proto.A_CHECKED to intArrayOf(0), Proto.A_MATCH_COUNT to intArrayOf(2),
+            Proto.A_CLASS_NAME to arrayOf("android.widget.CheckBox"),
             Proto.A_LABEL_HASH to arrayOf(BackgroundTree.labelHash("选项|c=false", "", false, false, false)))
         val decoded = checkNotNull(BackgroundTargetMatch.native(1, native::get)).single()
         val ordinary = Element(1, "勾选框", "选项|c=false", Region.MIDDLE, viewId = null,
             nativeWindowId = decoded.windowId, nativeBounds = decoded.bounds, nativeChecked = decoded.checked,
-            nativeLabelHash = decoded.labelHash, nativeIdentityCount = decoded.identityCount, nativeCaptureComplete = decoded.complete)
+            nativeLabelHash = decoded.labelHash, nativeIdentityCount = decoded.identityCount, nativeCaptureComplete = decoded.complete,
+            nativeClassName = decoded.className)
         val expected = checkNotNull(BackgroundTargetMatch.expected(BackgroundTargetMatch.request(ordinary, listOf(ordinary))::get))
         assertEquals(73, expected.identity.windowId)
         assertEquals(false, expected.identity.checked)
@@ -181,5 +183,85 @@ class BackgroundTargetMatchTest {
             Proto.A_CHECKED to intArrayOf(2))
         assertNull(BackgroundTargetMatch.native(1, invalid::get))
         assertNull(BackgroundTargetMatch.native(2, invalid::get))
+    }
+
+    private fun list(className: String = "android.widget.ListView", id: Int = 1, bounds: ElementBounds = left) =
+        element(id, "Results", bounds).copy(role = "列表", isScrollable = true, nativeClassName = className)
+
+    @Test fun aDifferentNativeListClassCannotBorrowAnExactOrMovedListIdentity() {
+        val old = list()
+        for (bounds in listOf(left, right)) {
+            val replacement = list("androidx.recyclerview.widget.RecyclerView", bounds = bounds)
+            assertEquals(old.role, replacement.role)
+            assertEquals(DispatchTargetMatch.Result.Missing, match(old, listOf(replacement)))
+        }
+    }
+
+    @Test fun listClassCountsUseTheSameIdentityAsBothEndsOfDispatch() {
+        val old = list()
+        val otherClass = list("androidx.recyclerview.widget.RecyclerView", 2, third)
+        val original = listOf(old, otherClass)
+        assertArrayEquals(intArrayOf(1, 1), BackgroundTargetMatch.identityCounts(original))
+        val moved = list(bounds = right)
+        assertSame(moved, (match(old, listOf(moved, otherClass), original) as DispatchTargetMatch.Result.Found).target)
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(1, previousCount = 2),
+            match(old, listOf(moved), listOf(old, list(id = 2, bounds = third))))
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(2),
+            match(old, listOf(moved, list(id = 2, bounds = third))))
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(1, incomplete = true),
+            match(old.copy(nativeCaptureComplete = false), listOf(moved)))
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(1, incomplete = true),
+            match(old, listOf(moved), complete = false))
+        assertSame(old, (match(old, listOf(old), complete = false) as DispatchTargetMatch.Result.Found).target)
+    }
+
+    private fun nativeList(className: String = "android.widget.ListView") = mapOf<String, Any?>(
+        Proto.ELEMENT_MATCH_VERSION to BackgroundTargetMatch.VERSION, Proto.TREE_COMPLETE to true,
+        Proto.A_WINDOW_ID to intArrayOf(41), Proto.A_NATIVE_BOUNDS to intArrayOf(10, 20, 90, 60),
+        Proto.A_CHECKED to intArrayOf(-1), Proto.A_MATCH_COUNT to intArrayOf(1),
+        Proto.A_LABEL_HASH to arrayOf(list(className).nativeLabelHash), Proto.A_CLASS_NAME to arrayOf(className))
+
+    @Test fun nativeListClassSurvivesTheArrayRequestAndExpectedCodecs() {
+        for (className in listOf("android.widget.ListView", "androidx.recyclerview.widget.RecyclerView", "")) {
+            val wire = nativeList(className)
+            val decoded = checkNotNull(BackgroundTargetMatch.native(1, wire::get)).single()
+            val old = list().copy(nativeClassName = decoded.className, nativeWindowId = decoded.windowId,
+                nativeBounds = decoded.bounds, nativeChecked = decoded.checked, nativeLabelHash = decoded.labelHash,
+                nativeIdentityCount = decoded.identityCount, nativeCaptureComplete = decoded.complete)
+            val request = BackgroundTargetMatch.request(old, listOf(old))
+            val expected = checkNotNull(BackgroundTargetMatch.expected(request::get))
+            assertEquals(className, expected.identity.listClassName)
+            val moved = list(className, bounds = right)
+            assertSame(moved, (BackgroundTargetMatch.resolve(request::get, listOf(moved), true)
+                as DispatchTargetMatch.Result.Found).target)
+        }
+    }
+
+    @Test fun malformedClassArraysAndExplicitOlderSchemasDoNotBecomeNativeEvidence() {
+        val valid = nativeList()
+        for (bad in listOf(valid - Proto.A_CLASS_NAME,
+            valid + (Proto.A_CLASS_NAME to emptyArray<String>()),
+            valid + (Proto.A_CLASS_NAME to arrayOf<Any?>(null)),
+            valid + (Proto.A_CLASS_NAME to arrayOf(7)),
+            valid + (Proto.ELEMENT_MATCH_VERSION to 1),
+            valid + (Proto.ELEMENT_MATCH_VERSION to 99)))
+            assertNull(BackgroundTargetMatch.native(1, bad::get))
+        val old = list()
+        val request = BackgroundTargetMatch.request(old, listOf(old))
+        for (bad in listOf(request - Proto.EXPECT_CLASS_NAME,
+            request + (Proto.EXPECT_CLASS_NAME to 7), request + (Proto.ELEMENT_MATCH_VERSION to 1),
+            request + (Proto.ELEMENT_MATCH_VERSION to 99))) {
+            assertNull(BackgroundTargetMatch.expected(bad::get))
+            assertEquals(DispatchTargetMatch.Result.Missing, BackgroundTargetMatch.resolve(bad::get, listOf(old), true))
+        }
+    }
+
+    @Test fun rawClassDoesNotChangeTheIdentityOfOrdinaryButtonsOrInputs() {
+        for (editable in listOf(false, true)) {
+            val old = element().copy(isEditable = editable, nativeClassName = "example.OldClass")
+            val moved = element(bounds = right).copy(isEditable = editable, nativeClassName = "example.NewClass")
+            assertSame(moved, (match(old, listOf(moved)) as DispatchTargetMatch.Result.Found).target)
+            assertFalse(BackgroundTargetMatch.request(old, listOf(old)).containsKey(Proto.EXPECT_CLASS_NAME))
+        }
     }
 }

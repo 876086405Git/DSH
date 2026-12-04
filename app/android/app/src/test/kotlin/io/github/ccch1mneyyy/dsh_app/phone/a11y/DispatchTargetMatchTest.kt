@@ -108,4 +108,53 @@ class DispatchTargetMatchTest {
         assertEquals(old.dispatchIdentity, result.target.element.dispatchIdentity)
         assertNotEquals(old.fullText, result.target.fullText)
     }
+
+    private fun list(className: String = "android.widget.ListView", bounds: Box = original, ref: Int = 1) =
+        UiNode(ref = ref, className = className, desc = "Results", viewId = "results", scrollable = true,
+            scroll = Scroll.FORWARD, bounds = bounds, children = listOf(UiNode(ref = ref + 1000,
+                className = "android.widget.TextView", text = "Row",
+                bounds = Box(bounds.left + 2, bounds.top + 2, bounds.right - 2, bounds.bottom - 2))))
+
+    @Test fun aDifferentNativeListClassCannotBorrowTheOldListIdentity() {
+        val old = target(window(list()))
+        for (className in listOf("androidx.viewpager.widget.ViewPager", "androidx.recyclerview.widget.RecyclerView"))
+            for (bounds in listOf(original, moved)) {
+                val current = window(list(className, bounds))
+                assertEquals(ElementKind.LIST, target(current).kind)
+                assertEquals(old.role, target(current).role)
+                assertEquals(DispatchTargetMatch.Result.Missing, match(old, current))
+            }
+    }
+
+    @Test fun differentListClassesHaveIndependentCountsAndTheSameClassCanMove() {
+        val old = target(window(list(), list("androidx.recyclerview.widget.RecyclerView", other, 2)))
+        assertEquals(1, old.dispatchIdentityCount)
+        val found = match(old, window(list(bounds = moved),
+            list("androidx.recyclerview.widget.RecyclerView", other, 2))) as DispatchTargetMatch.Result.Found
+        assertEquals(moved, found.target.bounds)
+        assertEquals(old.dispatchIdentity, found.target.element.dispatchIdentity)
+    }
+
+    @Test fun nativeListClassesDoNotWeakenDuplicateOrIncompleteMovementRules() {
+        val duplicate = target(window(list(), list(bounds = other, ref = 2)))
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(1, previousCount = 2),
+            match(duplicate, window(list(bounds = moved))))
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(2), match(target(window(list())),
+            window(list(bounds = moved), list(bounds = other, ref = 2))))
+        val gap = UiWindow(8, WindowKind.APP, "example.app", null, display, null)
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(1, incomplete = true),
+            match(target(window(list()) + gap), window(list(bounds = moved))))
+        assertEquals(DispatchTargetMatch.Result.Ambiguous(1, incomplete = true),
+            match(target(window(list())), window(list(bounds = moved)) + gap))
+        assertTrue(match(duplicate, window(list(), list(bounds = moved, ref = 2)) + gap)
+            is DispatchTargetMatch.Result.Found)
+    }
+
+    @Test fun unknownNativeListClassAndOrdinaryButtonClassKeepTheirExistingBehavior() {
+        assertTrue(match(target(window(list(""))), window(list("", moved))) is DispatchTargetMatch.Result.Found)
+        val old = target(window(button()))
+        val custom = UiNode(ref = 1, className = "example.CustomButton", text = "Continue", clickable = true,
+            viewId = "target", bounds = moved)
+        assertTrue(match(old, window(custom)) is DispatchTargetMatch.Result.Found)
+    }
 }
