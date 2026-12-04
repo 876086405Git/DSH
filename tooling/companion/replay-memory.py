@@ -3,6 +3,7 @@
 import argparse
 import base64
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -495,52 +496,62 @@ def run_windows_suite(root, key, suite, cases, output, log):
             log.write(f'Could not clean up {folder}: {error}\n')
 
 
+def run_suite(root, key, suite, cases, output):
+    # A failed new launch must never reuse a previous run's green report.
+    (output / f'{key}.jsonl').unlink(missing_ok=True)
+    names = set(suite['guards'])
+    names.update(check['name'] for case in cases for check in case['checks'] if check['suite'] == key)
+    command = [*suite['command'], '--name', '^(?:' + '|'.join(re.escape(n) for n in sorted(names)) + ')$',
+               '--file-reporter', f'json:{output / (key + ".jsonl")}']
+    with (output / f'{key}.log').open('w', encoding='utf-8') as log:
+        package = root / suite['cwd'] / '.dart_tool'
+        if any(not (package / name).is_file() for name in ('package_config.json', 'package_graph.json')):
+            log.write('NOT_RUN: resolve dependencies explicitly before offline replay; implicit pub is disabled here\n')
+            return None
+        if os.name == 'nt' and key in ('sdk', 'app'):
+            try:
+                return run_windows_suite(root, key, suite, cases, output, log)
+            except (OSError, ValueError) as error:
+                log.write(f'NOT_RUN: {error}\n')
+                return None
+        try:
+            return subprocess.run(command, cwd=root / suite['cwd'], stdout=log,
+                                  stderr=subprocess.STDOUT, check=False).returncode
+        except OSError as error:
+            log.write(f'NOT_RUN: {error}\n')
+            return None
+
+
 def run_suites(root, data, output, engine_report=None):
     exits = {}
+    others = {}
     for key, suite in data['suites'].items():
-        if key == 'engine':
-            target = output / 'engine.xml'
-            if engine_report is not None:
-                if engine_report != target:
-                    target.unlink(missing_ok=True)
-                    if engine_report.is_file():
-                        target.write_bytes(engine_report.read_bytes())
-                exits[key] = None
-            else:
-                with target.open('w', encoding='utf-8') as report, (output / 'engine.log').open('w', encoding='utf-8') as log:
-                    try:
-                        exits[key] = subprocess.run(suite['command'], cwd=root, stdout=report,
-                            stderr=log, check=False).returncode
-                    except OSError as error:
-                        exits[key] = None
-                        log.write(f'NOT_RUN: {error}\n')
+        if key != 'engine':
+            others[key] = suite
             continue
-        # A failed new launch must never reuse a previous run's green report.
-        (output / f'{key}.jsonl').unlink(missing_ok=True)
-        names = set(suite['guards'])
-        names.update(check['name'] for case in data['cases'] for check in case['checks']
-                     if check['suite'] == key)
-        command = [*suite['command'], '--name', '^(?:' + '|'.join(re.escape(n) for n in sorted(names)) + ')$',
-                   '--file-reporter', f'json:{output / (key + ".jsonl")}']
-        with (output / f'{key}.log').open('w', encoding='utf-8') as log:
-            package = root / suite['cwd'] / '.dart_tool'
-            if any(not (package / name).is_file() for name in ('package_config.json', 'package_graph.json')):
-                exits[key] = None
-                log.write('NOT_RUN: resolve dependencies explicitly before offline replay; implicit pub is disabled here\n')
-                continue
-            if os.name == 'nt' and key in ('sdk', 'app'):
+        target = output / 'engine.xml'
+        if engine_report is not None:
+            if engine_report != target:
+                target.unlink(missing_ok=True)
+                if engine_report.is_file():
+                    target.write_bytes(engine_report.read_bytes())
+            exits[key] = None
+        else:
+            with target.open('w', encoding='utf-8') as report, (output / 'engine.log').open('w', encoding='utf-8') as log:
                 try:
-                    exits[key] = run_windows_suite(root, key, suite, data['cases'], output, log)
-                except (OSError, ValueError) as error:
+                    exits[key] = subprocess.run(suite['command'], cwd=root, stdout=report,
+                        stderr=log, check=False).returncode
+                except OSError as error:
                     exits[key] = None
                     log.write(f'NOT_RUN: {error}\n')
-                continue
-            try:
-                exits[key] = subprocess.run(command, cwd=root / suite['cwd'], stdout=log,
-                                             stderr=subprocess.STDOUT, check=False).returncode
-            except OSError as error:
-                exits[key] = None
-                log.write(f'NOT_RUN: {error}\n')
+    # The SDK and app suites share nothing but the checkout, each writes its own report
+    # and log, and each costs a compile: side by side the replay takes the longer one.
+    # Windows keeps them in turn, as its batched launches always did.
+    workers = 1 if os.name == 'nt' else max(1, len(others))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        launched = {key: pool.submit(run_suite, root, key, suite, data['cases'], output)
+                    for key, suite in others.items()}
+    exits.update((key, future.result()) for key, future in launched.items())
     return exits
 
 

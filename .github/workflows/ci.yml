@@ -184,7 +184,8 @@ jobs:
     # behind the other local jobs, and downloaded native libraries over a flaky link.
     # 1421 files over twelve shards is about 118 each.
     # The companion page test alone takes about 400 s, longer than any shard, so it
-    # runs in three parts of its own (page: 0-2) and the shards leave it out.
+    # runs in two parts of its own (page: 0-1), each about as long as a shard, and the
+    # shards leave it out. Every hosted job counts against the account's concurrency.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -195,7 +196,6 @@ jobs:
         include:
           - { shard: page-0, page: 0 }
           - { shard: page-1, page: 1 }
-          - { shard: page-2, page: 2 }
     env:
       SPLIT_TEST: test/companion/companion_page_test.dart
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
@@ -305,10 +305,10 @@ jobs:
       - name: Test this shard's files one by one
         if: github.event_name != 'pull_request' && matrix.page == 'none'
         run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | grep -vxF "$SPLIT_TEST" | sort | awk 'NR % 12 == ${{ matrix.shard }}')
-      # One compile, a third of the tests: flutter test --total-shards splits the cases.
-      - name: Test a third of the companion page
+      # One compile, half the tests: flutter test --total-shards splits the cases.
+      - name: Test half of the companion page
         if: matrix.page != 'none'
-        run: flutter test --no-pub --reporter github --total-shards 3 --shard-index ${{ matrix.page }} "$SPLIT_TEST"
+        run: flutter test --no-pub --reporter github --total-shards 2 --shard-index ${{ matrix.page }} "$SPLIT_TEST"
       - name: Keep golden diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
