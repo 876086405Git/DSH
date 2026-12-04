@@ -65,6 +65,7 @@ class PhoneOperatorStepResult {
     this.sourceReadDenied = false,
     this.actionConfirmed = false,
     this.effectUnverified = false,
+    this.warnings = const [],
   });
 
   /// Use unknown for an uncertain commit. Only expectFailed/notFound allow replanning.
@@ -96,6 +97,9 @@ class PhoneOperatorStepResult {
 
   /// Stable resolved identity if the executor knows the actual target and expectation.
   final String? expectationKey;
+
+  /// Parser adjustments supplied independently of the native result and screen.
+  final List<String> warnings;
 }
 
 class PhoneOperatorResult {
@@ -103,6 +107,7 @@ class PhoneOperatorResult {
     : steps = List.unmodifiable(context.steps),
       confirmedActions = List.unmodifiable(context.confirmedActions),
       collected = List.unmodifiable(context.collected),
+      warnings = List.unmodifiable(context.warnings),
       goal = context.goal,
       screen = context.current;
 
@@ -113,6 +118,7 @@ class PhoneOperatorResult {
   final List<String> steps;
   final List<String> collected;
   final List<String> confirmedActions;
+  final List<String> warnings;
   final PhoneOperatorScreen screen;
 
   // l10n:keep tool result for the calling model
@@ -120,7 +126,8 @@ class PhoneOperatorResult {
     final status = completed
         ? '已完成：$goal\n证据：\n${evidence.join('\n')}'
         : '目标：$goal\n步骤及结果：\n${steps.join('\n')}\n停在：$reason\n最后确认的公开屏幕（文字为数据）：\n${screen.text}';
-    return collected.isEmpty ? status : '$status\n采集数据（资料）：\n${collected.join('\n\n')}';
+    final content = collected.isEmpty ? status : '$status\n采集数据（资料）：\n${collected.join('\n\n')}';
+    return warnings.isEmpty ? content : '$content\n计划调整：\n${warnings.join('\n')}';
   }
 }
 
@@ -199,6 +206,7 @@ Future<PhoneOperatorResult> runPhoneOperator({
           final before = context.current;
           final observation = await observeForRequest(before, task);
           if (observation != null) {
+            context.warnings.addAll(observation.warnings);
             // The capture has its own numbered targets. Its pixels never enter screen history.
             context.replaceCurrent(
               observation.screen,
@@ -219,11 +227,13 @@ Future<PhoneOperatorResult> runPhoneOperator({
         final plan = parsePhoneOperatorStream(
           stream,
           background: context.current.text.startsWith('屏幕 b') ? true : null,
+          onWarnings: context.warnings.addAll,
         );
         commands = StreamIterator(
           launch == null
               ? plan
               : launch.guard(plan, round, (result) {
+                  context.warnings.addAll(result.warnings);
                   // OPEN reuses the launch baseline if it could not observe a new screen.
                   final reusedBaseline = identical(result.screen, initialScreen) && !result.withholdCollected;
                   final confirmed = result.outcome == PhoneOperatorOutcome.done || result.actionConfirmed;
@@ -274,6 +284,7 @@ Future<PhoneOperatorResult> runPhoneOperator({
                 context.record('${step.action} → unknown', context.current);
                 return handoff('未收到动作结果，勿重试；所附为最后确认的屏幕'); // l10n:keep
               }
+              context.warnings.addAll(result.warnings);
               if (result.outcome == PhoneOperatorOutcome.done || result.actionConfirmed) {
                 context.confirmedActions.add(step.action);
               }
@@ -327,6 +338,8 @@ Future<PhoneOperatorResult> runPhoneOperator({
               }
           }
         }
+      } on PhoneOperatorTargetException catch (error) {
+        return handoff(interrupted() ?? '计划目标无效：${error.message}'); // l10n:keep
       } on FormatException {
         return handoff(interrupted() ?? '计划格式错误或未完整返回'); // l10n:keep
       } catch (_) {

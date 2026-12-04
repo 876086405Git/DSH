@@ -36,6 +36,7 @@ Future<PhoneOperatorStepResult> _runOne(
   String? data;
   var withholdCollected = false;
   var sourceReadDenied = false;
+  var warnings = const <String>[];
   PhoneOperatorStepResult unknown() => PhoneOperatorStepResult(
     PhoneOperatorOutcome.unknown,
     screen,
@@ -43,6 +44,7 @@ Future<PhoneOperatorStepResult> _runOne(
     data: data,
     withholdCollected: withholdCollected,
     sourceReadDenied: sourceReadDenied,
+    warnings: warnings,
   );
   try {
     final reply = await native.call('run', {
@@ -52,6 +54,10 @@ Future<PhoneOperatorStepResult> _runOne(
     sourceReadDenied = reply.readRestricted;
     if (sourceReadDenied) screen = PhoneOperatorScreen('');
     final plan = reply.planResult;
+    final adjustments = plan?['warnings'];
+    if (adjustments is List && adjustments.every((value) => value is String)) {
+      warnings = List<String>.unmodifiable(adjustments);
+    }
     final outcome = _runOutcomes[plan?['outcome']];
     withholdCollected =
         sourceReadDenied || outcome == PhoneOperatorOutcome.denied || outcome == PhoneOperatorOutcome.sensitive;
@@ -125,6 +131,7 @@ Future<PhoneOperatorStepResult> _runOne(
         sourceReadDenied: sourceReadDenied,
         actionConfirmed: actionConfirmed,
         effectUnverified: actionConfirmed && risk,
+        warnings: warnings,
       );
     }
     if (plan == null ||
@@ -148,6 +155,7 @@ Future<PhoneOperatorStepResult> _runOne(
         withholdCollected: withholdCollected,
         actionConfirmed: actionConfirmed,
         effectUnverified: actionConfirmed && risk,
+        warnings: warnings,
       );
     }
     final done = outcome == PhoneOperatorOutcome.done;
@@ -173,6 +181,7 @@ Future<PhoneOperatorStepResult> _runOne(
         detail: plan['message'] is String ? plan['message'] as String : '',
         withholdCollected: true,
         sourceReadDenied: true,
+        warnings: warnings,
       );
     }
     if (outcome == PhoneOperatorOutcome.ambiguous) {
@@ -182,6 +191,7 @@ Future<PhoneOperatorStepResult> _runOne(
         screen,
         detail: candidates is List && candidates.isNotEmpty ? '候选：${jsonEncode(candidates)}' : '目标不唯一',
         data: data,
+        warnings: warnings,
       );
     }
     if (outcome == PhoneOperatorOutcome.stopped ||
@@ -201,6 +211,7 @@ Future<PhoneOperatorStepResult> _runOne(
         withholdCollected: withholdCollected,
         actionConfirmed: actionConfirmed,
         effectUnverified: actionConfirmed && risk,
+        warnings: warnings,
       );
     }
     // ScreenDigest has no complete rows for unchanged elements. A separate passive
@@ -227,6 +238,7 @@ Future<PhoneOperatorStepResult> _runOne(
           sourceReadDenied: read.sourceReadDenied,
           actionConfirmed: actionConfirmed,
           effectUnverified: actionConfirmed && risk,
+          warnings: warnings,
         );
       }
       final observed = read.screen;
@@ -239,6 +251,7 @@ Future<PhoneOperatorStepResult> _runOne(
           // Native already ran it: the continuation must still see it as done.
           actionConfirmed: actionConfirmed,
           effectUnverified: actionConfirmed && risk,
+          warnings: warnings,
         );
       }
       after = observed;
@@ -249,6 +262,7 @@ Future<PhoneOperatorStepResult> _runOne(
       return PhoneOperatorStepResult(
         PhoneOperatorOutcome.skipped,
         after == null || after.text == before.text ? current : after,
+        warnings: warnings,
       );
     }
     if (actionConfirmed && risk && reply.expectMetAtDispatch == true) {
@@ -258,6 +272,7 @@ Future<PhoneOperatorStepResult> _runOne(
         detail: '派发前预期已成立；$effectNotice',
         actionConfirmed: true,
         effectUnverified: true,
+        warnings: warnings,
       );
     }
     if (after == null) {
@@ -269,6 +284,7 @@ Future<PhoneOperatorStepResult> _runOne(
         data: data,
         actionConfirmed: true,
         effectUnverified: risk,
+        warnings: warnings,
       );
     }
     // Only the actual tap target classified by the native gate can exempt an acknowledged ordinary tap.
@@ -297,12 +313,13 @@ Future<PhoneOperatorStepResult> _runOne(
             detail: effectNotice,
             actionConfirmed: true,
             effectUnverified: true,
+            warnings: warnings,
           );
         }
         return unknown();
       }
     }
-    return PhoneOperatorStepResult(outcome, screen, data: data);
+    return PhoneOperatorStepResult(outcome, screen, data: data, warnings: warnings);
   } catch (_) {
     return unknown();
   }

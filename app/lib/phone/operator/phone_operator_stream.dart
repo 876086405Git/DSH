@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'phone_operator_plan.dart';
 
 /// Only the current response shares a plan budget. Already dispatched records are never replayed.
-Stream<PhoneOperatorCommand> parsePhoneOperatorStream(Stream<String> chunks, {bool? background}) async* {
+Stream<PhoneOperatorCommand> parsePhoneOperatorStream(
+  Stream<String> chunks, {
+  bool? background,
+  void Function(List<String>)? onWarnings,
+}) async* {
   final reader = PhoneOperatorPlanReader(background: background);
   PhoneOperatorCommand? terminal;
   var receivedStep = false;
@@ -11,6 +15,7 @@ Stream<PhoneOperatorCommand> parsePhoneOperatorStream(Stream<String> chunks, {bo
     if (line.isEmpty || !line.contains(RegExp(r'[^ \t]'))) continue;
     if (terminal != null) throw const FormatException('data after terminal phone command');
     final command = reader.read(_decode(line));
+    if (command.warnings.isNotEmpty) onWarnings?.call(command.warnings);
     if (command is PhoneOperatorStep) {
       receivedStep = true;
       yield command;

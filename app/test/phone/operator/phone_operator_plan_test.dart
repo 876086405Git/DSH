@@ -82,7 +82,7 @@ void main() {
     }
   });
 
-  test('rejects unsupported actions, mixed selectors, extra keys and malformed conditions', () {
+  test('rejects unsupported actions, mixed selectors, wrong types and malformed conditions', () {
     for (final text in [
       '[]',
       '{"do":"repeat"}',
@@ -95,8 +95,6 @@ void main() {
       '{"do":"tap","on":{"screen":"other","id":1}}',
       '{"do":"tap","on":{"index":0}}',
       '{"do":"tap","on":{"in":{"text":"x"}}}',
-      '{"do":"tap","on":{"text":"x","index":-1}}',
-      '{"do":"tap","on":{"text":"x","regex":true}}',
       '{"do":"type","text":1}',
       '{"do":"type","text":"x","submit":"true"}',
       '{"do":"scroll","dir":"sideways"}',
@@ -106,19 +104,229 @@ void main() {
       '{"do":"wait","until":{"changed":true,"app":"example.shop"}}',
       '{"do":"wait","until":{"text_equals":{"on":{"role":"input"},"text":null}}}',
       '{"do":"wait","until":{"eval":"system()"}}',
-      '{"do":"collect","on":{"role":"list"},"max_pages":31}',
-      '{"do":"read","timeout_ms":-1}',
       '{"do":"read","optional":1}',
-      '{"do":"read","if":true}',
       '{"done":false,"evidence":["x"]}',
       '{"done":true,"evidence":[]}',
       '{"done":true,"evidence":[" "]}',
       r'{"done":true,"evidence":["a\nb"]}',
       '{"done":true,"evidence":["x"],"do":"read"}',
       '{"handoff":" "}',
+      '{"handoff":"stop","do":"read"}',
+      '{"done":true,"evidence":["[1] Saved"],"handoff":"stop"}',
+      '{"do":"tap","on":{"screen":"s7","id":1,"index":0}}',
+      '{"do":"tap","on":{"screen":"s7","id":1,"in":{"role":"list"}}}',
     ]) {
       expect(() => parse(text), throwsFormatException, reason: text);
     }
+  });
+
+  test('drops unknown fields at their own object and returns deeply normalized copies', () {
+    final source = <String, Object?>{
+      'do': 'read',
+      'text': {'invalid': 'ignored action parameter'},
+      'until': null,
+      'timeout_ms': 0,
+      'expect': {
+        'unknown predicate': 'private value',
+        'all': [
+          {
+            'exists': {
+              'text': 'Search',
+              'index': 0,
+              'regex': true,
+              'in': {'role': 'list', 'index': 2147483647, 'secret key': 'secret value'},
+            },
+          },
+          {
+            'text_equals': {
+              'on': {'screen': 's1', 'id': 1, 'unknown': true},
+              'text': '',
+              'another': [],
+            },
+          },
+        ],
+      },
+    };
+    final original = jsonEncode(source);
+    final command = PhoneOperatorCommand.parse(source) as PhoneOperatorStep;
+    expect(command.json, {
+      'do': 'read',
+      'timeout_ms': 1,
+      'expect': {
+        'all': [
+          {
+            'exists': {
+              'text': 'Search',
+              'index': 0,
+              'in': {'role': 'list', 'index': 2147483647},
+            },
+          },
+          {
+            'text_equals': {
+              'on': {'screen': 's1', 'id': 1},
+              'text': '',
+            },
+          },
+        ],
+      },
+    });
+    expect(jsonEncode(source), original);
+    expect(command.warnings, contains('plan.steps[0]：已忽略 2 个未知字段（["text","until"]）；timeout_ms 从 0 调整为 1（范围 1..60000）'));
+    expect(command.warnings, contains('plan.steps[0].expect.all[0].exists：已忽略 1 个未知字段（["regex"]）'));
+    for (final hidden in ['private value', 'secret value']) {
+      expect(command.warnings.join(), isNot(contains(hidden)));
+    }
+    for (final name in ['unknown predicate', 'secret key', 'regex']) {
+      expect(command.warnings.join(), contains(name));
+    }
+    final conditions = (command.json['expect'] as Map)['all'] as List;
+    expect((conditions[1] as Map)['text_equals'], isA<Map<String, Object?>>());
+    expect(() => (conditions.first as Map)['exists'] = {}, throwsUnsupportedError);
+    expect(() => conditions.add(<String, Object?>{}), throwsUnsupportedError);
+    expect(() => command.warnings.add('changed'), throwsUnsupportedError);
+  });
+
+  test('clamps only timeout and page counts without coercing malformed types', () {
+    for (final (field, min, max) in [('timeout_ms', 1, 60000), ('max_pages', 1, 30)]) {
+      Map<String, Object?> input(Object? value) => switch (field) {
+        'timeout_ms' => {'do': 'read', field: value},
+        'max_pages' => {
+          'do': 'collect',
+          'on': {'role': 'list'},
+          field: value,
+        },
+        _ => throw StateError('unexpected field'),
+      };
+      for (final (value, expected) in [(min - 1, min), (min, min), (max, max), (max + 1, max)]) {
+        final command = PhoneOperatorCommand.parse(input(value)) as PhoneOperatorStep;
+        expect(command.json[field], expected);
+        expect(command.warnings.isEmpty, value == expected, reason: '$field=$value');
+        if (value != expected) expect(command.warnings.single, contains('$field 从 $value 调整为 $expected'));
+      }
+      for (final value in [null, true, '$min', min.toDouble(), [], <String, Object?>{}]) {
+        expect(() => PhoneOperatorCommand.parse(input(value)), throwsFormatException, reason: '$field=$value');
+      }
+    }
+  });
+
+  test('target integers retain exact boundaries and reject overflow throughout nested selectors', () {
+    for (final (field, min) in [('id', 1), ('index', 0)]) {
+      Map<String, Object?> selector(Object? value) => {
+        if (field == 'id') 'screen': 's1' else 'text': 'Target',
+        field: value,
+      };
+      for (final value in [min, 2147483647]) {
+        final command = PhoneOperatorCommand.parse({'do': 'tap', 'on': selector(value)}) as PhoneOperatorStep;
+        expect((command.json['on'] as Map)[field], value);
+        expect(command.warnings, isEmpty);
+      }
+      for (final value in [min - 1, 2147483648, null, true, '$min', min.toDouble(), [], <String, Object?>{}]) {
+        final on = selector(value);
+        for (final step in [
+          {'do': 'tap', 'on': on},
+          {'do': 'collect', 'on': on},
+          {
+            'do': 'tap',
+            'on': {'text': 'Child', 'in': on},
+          },
+          {
+            'do': 'read',
+            'expect': {'exists': on},
+          },
+          {
+            'do': 'wait',
+            'until': {
+              'all': [
+                {'gone': on},
+              ],
+            },
+          },
+          {
+            'do': 'read',
+            'expect': {
+              'text_equals': {'on': on, 'text': ''},
+            },
+          },
+        ]) {
+          expect(() => PhoneOperatorCommand.parse(step), throwsFormatException, reason: '$field=$value');
+          expect(() => parse(jsonEncode(step)), throwsFormatException, reason: '$field=$value JSON');
+        }
+      }
+    }
+  });
+
+  test('unknown fields do not add cross-action unions or alter terminal evidence', () {
+    for (final (input, normalized) in [
+      ('{"do":"read","text":1,"until":false,"on":null}', {'do': 'read'}),
+      ('{"do":"open","app":"example.shop","background":true}', {'do': 'open', 'app': 'example.shop'}),
+      (
+        '{"do":"tap","on":{"text":"x","regex":true}}',
+        {
+          'do': 'tap',
+          'on': {'text': 'x'},
+        },
+      ),
+      ('{"do":"read","if":true}', {'do': 'read'}),
+    ]) {
+      final command = parse(input) as PhoneOperatorStep;
+      expect(command.json, normalized);
+      expect(command.warnings, isNotEmpty);
+    }
+    final done = parse('{"done":true,"evidence":["  [1] Saved"],"extra":"not evidence"}') as PhoneOperatorFinish;
+    expect(done.evidence, ['  [1] Saved']);
+    expect(done.warnings, ['plan：已忽略 1 个未知字段（["extra"]）']);
+    final handoff = parse('{"handoff":"Stop","extra":true}') as PhoneOperatorHandoff;
+    expect(handoff.reason, 'Stop');
+    expect(handoff.warnings, ['plan：已忽略 1 个未知字段（["extra"]）']);
+  });
+
+  test('warning display limits never truncate normalization or expose unknown values', () {
+    final command = PhoneOperatorCommand.parse({
+      'do': 'wait',
+      'until': {
+        'all': [
+          for (var i = 0; i < 20; i++)
+            {
+              'exists': {'text': 'Target $i', 'index': 0, 'private key $i': 'private value $i', 'another': null},
+            },
+        ],
+      },
+    }) as PhoneOperatorStep;
+    final children = (command.json['until'] as Map)['all'] as List;
+    expect(children, hasLength(20));
+    for (var i = 0; i < 20; i++) {
+      expect(children[i], {
+        'exists': {'text': 'Target $i', 'index': 0},
+      });
+    }
+    expect(command.warnings, hasLength(13));
+    expect(command.warnings.last, '另有 8 处路径的 16 项调整，详情已省略。');
+    expect(command.warnings.join(), contains('private key 0'));
+    expect(command.warnings.join(), isNot(contains('private value')));
+    final reader = PhoneOperatorPlanReader();
+    final first = reader.read({'do': 'read', 'timeout_ms': 0});
+    expect(reader.read({'do': 'read'}).warnings, isEmpty);
+    expect(first.warnings, ['plan.steps[0]：timeout_ms 从 0 调整为 1（范围 1..60000）']);
+  });
+
+  test('unknown field names are JSON escaped and bounded by Unicode code points', () {
+    final exact = '🐈' * 64;
+    final command = PhoneOperatorCommand.parse({
+      'do': 'read',
+      'quote"\\\n\t': 'private-value',
+      exact: null,
+      '🐈' * 65: null,
+      'four': null,
+      'five': null,
+      'six': null,
+      'hidden-seven': null,
+    }) as PhoneOperatorStep;
+    final names = ['quote"\\\n\t', exact, '${'🐈' * 63}…', 'four', 'five', 'six'];
+    expect(command.warnings, ['plan.steps[0]：已忽略 7 个未知字段（${jsonEncode(names)}，另有 1 个）']);
+    expect(command.json, {'do': 'read'});
+    expect(command.warnings.single, isNot(contains('private-value')));
+    expect(command.warnings.single, isNot(contains('hidden-seven')));
+    expect(command.warnings.single, isNot(contains('\n')));
   });
 
   test('refuses excessively nested external predicates before dispatch', () {
@@ -185,7 +393,7 @@ void main() {
       });
     }
     accepts({'do': 'read', 'timeout_ms': 60000});
-    for (final invalid in [0, 60001, 1.0]) {
+    for (final invalid in [null, '1', true, 1.0]) {
       rejects({'do': 'read', 'timeout_ms': invalid});
     }
     rejects({

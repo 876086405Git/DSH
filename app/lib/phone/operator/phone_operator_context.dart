@@ -103,6 +103,9 @@ class PhoneOperatorContext {
   final bool previousStepsTruncated;
   final List<String> confirmedActions = [];
   final List<String> steps = [];
+
+  /// Input repairs are diagnostics, never screen rows, action receipts or collected data.
+  final List<String> warnings = [];
   final List<String> _receipts = [];
   final List<String> collected = [];
   final List<String> _pendingData = [];
@@ -162,6 +165,7 @@ class PhoneOperatorContext {
       if (previousCompletedSteps.isNotEmpty) 'previous_completed_steps': previousCompletedSteps,
       if (previousStepsTruncated) 'previous_steps_truncated': true,
       'steps': steps,
+      if (warnings.isNotEmpty) 'warnings': warnings,
       'screens': [for (final screen in _screens) screen.text],
       if (data.isNotEmpty) 'collected_data': data,
     });
