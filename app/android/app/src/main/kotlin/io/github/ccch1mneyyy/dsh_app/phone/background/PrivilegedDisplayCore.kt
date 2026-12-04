@@ -2432,7 +2432,7 @@ class PrivilegedDisplayCore internal constructor(
                     val prior = captured.elements[selected - 1]
                     val bounds = Rect().also { node.getBoundsInScreen(it) }
                     captured.elements[selected - 1] = toElement(node, bestText(node), bounds, prior.indent,
-                        captured.captureSources)
+                        captured.captureSources).also { assignRegions(listOf(it)) }
                     if (selectElement(pkg, request, captured) != selected) continue
                     checkDispatchTarget(pkg, request, captured, WriteKind.TYPE)
                     if (isSecret(node) && !request.getBoolean(Proto.ALLOW_SECRET, false)) throw Fault("textRequiresManual")
