@@ -1,35 +1,42 @@
-// The room's own panel (the ⋯ key in 伙伴小屋): who she is and how close you
-// are at the top, the four places people go most as tiles, then the rest in
-// named groups. Drawn on the room's water glass (companionWaterSurfaces).
+// The room's own panel (the ⋯ key / Her tab in 伙伴小屋): hero identity card with
+// avatar and bond progression, color-coded shortcut tiles, fluid sliding bottom
+// navigation bar, and roster rows — all harmonized with the active room theme.
 
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/app_sheet.dart';
 import '../common/pressable.dart';
+import '../fx/gooey/gooey.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
 import '../theme/glass.dart';
 import '../theme/ink_glow.dart';
 import '../theme/motion.dart';
 import '../theme/semantic_colors.dart';
+import '../theme/shapes.dart';
 import '../theme/surfaces.dart';
 
 /// The pearl pink of how close you are, shared with her other bond marks.
 const _pearl = Color(0xFFFF9DB5);
 
-/// The panel's first lines: her name, then how close you are and how she talks.
+/// The panel's hero card: her avatar (or monogram), name, mode pill, and a
+/// glowing bond progression strip.
 class CompanionPanelHeader extends StatelessWidget {
   const CompanionPanelHeader({
     super.key,
     required this.name,
     required this.mode,
+    this.cover,
     this.bondTitle,
     this.bondLabel,
     this.bondStep = 0,
     this.bondSteps = 6,
+    this.onAppearance,
+    this.appearanceLabel,
   });
 
   final String name;
@@ -37,98 +44,269 @@ class CompanionPanelHeader extends StatelessWidget {
   /// How she talks: 轻量 or 完整.
   final String mode;
 
+  /// Optional portrait cover file for the active companion.
+  final File? cover;
+
   /// 「你们的关系」 and the tier's name; both null while she has no bond yet.
   final String? bondTitle;
   final String? bondLabel;
   final int bondStep;
   final int bondSteps;
 
+  /// Optional quick pill in the hero header to customize room appearance.
+  final VoidCallback? onAppearance;
+  final String? appearanceLabel;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
-    final caption = theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary);
+    final dark = theme.brightness == Brightness.dark;
+    final initial = name.characters.firstOrNull ?? '';
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(kSheetGutter + 4, 4, kSheetGutter + 4, 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(kSheetGutter, 2, kSheetGutter, 14),
+      child: GlassSurface(
+        tier: GlassTier.card,
+        borderRadius: AppShape.radiusXl,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 15),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(mode, style: caption),
-              ],
-            ),
-          ),
-          if (bondLabel case final label?)
-            Semantics(
-              label: '${bondTitle ?? ''} $label',
-              child: ExcludeSemantics(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (bondTitle case final title?) Text(title, style: caption),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(label, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-                        const SizedBox(width: 8),
-                        for (var i = 0; i < bondSteps; i++)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 3),
-                            child: Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: i <= bondStep ? _pearl : colors.textTertiary.withValues(alpha: 0.28),
-                              ),
-                            ),
-                          ),
+                // Companion portrait ring
+                Container(
+                  width: 54,
+                  height: 54,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        scheme.primary.withValues(alpha: 0.72),
+                        _pearl.withValues(alpha: 0.65),
                       ],
                     ),
-                  ],
+                  ),
+                  child: ClipOval(
+                    child: switch (cover) {
+                      final file? when file.existsSync() => Image(
+                        image: companionRosterCover(file),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => _AvatarMonogram(initial),
+                      ),
+                      _ => _AvatarMonogram(initial),
+                    },
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: ShapeDecoration(
+                          color: scheme.primary.withValues(alpha: dark ? 0.16 : 0.11),
+                          shape: StadiumBorder(
+                            side: BorderSide(color: scheme.primary.withValues(alpha: dark ? 0.28 : 0.20), width: 0.5),
+                          ),
+                        ),
+                        child: Text(
+                          mode,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onAppearance case final open?) ...[
+                  const SizedBox(width: 8),
+                  Pressable(
+                    onTap: open,
+                    semanticLabel: appearanceLabel,
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: scheme.onSurface.withValues(alpha: dark ? 0.08 : 0.06),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5), width: 0.6),
+                      ),
+                      child: Icon(AppIcons.theme, size: 18, color: scheme.primary),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (bondLabel case final label?) ...[
+              const SizedBox(height: 14),
+              Semantics(
+                label: '${bondTitle ?? ''} $label',
+                child: ExcludeSemantics(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                    decoration: BoxDecoration(
+                      color: scheme.onSurface.withValues(alpha: dark ? 0.05 : 0.04),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.35), width: 0.5),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(AppIcons.postLikeActive, size: 14, color: _pearl),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (bondTitle case final title?)
+                                Text(title, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                              Text(
+                                label,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < bondSteps; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: AnimatedContainer(
+                                  duration: AppMotion.of(context, AppMotion.standard),
+                                  width: i == bondStep ? 14 : 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(3),
+                                    color: i <= bondStep ? _pearl : colors.textTertiary.withValues(alpha: 0.26),
+                                    boxShadow: i <= bondStep
+                                        ? [BoxShadow(color: _pearl.withValues(alpha: 0.42), blurRadius: 5)]
+                                        : const [],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-        ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AvatarMonogram extends StatelessWidget {
+  const _AvatarMonogram(this.letter);
+
+  final String letter;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.primaryContainer, Color.lerp(scheme.primaryContainer, scheme.primary, 0.25)!],
+        ),
+      ),
+      child: Center(
+        child: Text(
+          letter,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: scheme.onPrimaryContainer,
+          ),
+        ),
       ),
     );
   }
 }
 
 /// One page of the 伙伴小屋 section, as its bar shows it.
-typedef CompanionSectionItem = ({IconData icon, String label});
+typedef CompanionSectionItem = ({IconData icon, IconData? activeIcon, String label});
 
-/// The section's bar: a pill of water glass floating over the bottom edge, one
-/// key per page; the page showing sits in a soft light of its own.
-class CompanionSectionNav extends StatelessWidget {
+/// The section's floating bottom navigation pill: concentric glass dock with a
+/// sliding active pill (liquid spring in fluid tier, smooth glide in standard),
+/// horizontal drag-to-scrub with haptics, active Fill icons, and press spring.
+class CompanionSectionNav extends StatefulWidget {
   const CompanionSectionNav({super.key, required this.items, required this.selected, required this.onSelect});
 
   /// How tall the bar is; pages keep this much clear above the bottom edge.
-  static const height = 60.0;
+  static const height = 62.0;
+  static const _inset = 5.0;
 
   final List<CompanionSectionItem> items;
   final int selected;
   final ValueChanged<int> onSelect;
 
   @override
+  State<CompanionSectionNav> createState() => _CompanionSectionNavState();
+}
+
+class _CompanionSectionNavState extends State<CompanionSectionNav> {
+  double? _dragLeft;
+
+  void _pick(int index, {bool tick = true}) {
+    if (index < 0 || index >= widget.items.length) return;
+    if (index != widget.selected) {
+      if (tick) Feel.tick();
+      widget.onSelect(index);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
-    const lit = Color(0xFFCDEBFA);
+    final dark = theme.brightness == Brightness.dark;
+    final fluid = AppMotion.fluid(context);
+    final count = widget.items.length;
+    if (count == 0) return const SizedBox.shrink();
+
+    final selectedIndex = widget.selected.clamp(0, count - 1);
+    final pillFill = scheme.primary.withValues(alpha: dark ? 0.22 : 0.14);
+    final pillBorder = scheme.primary.withValues(alpha: dark ? 0.34 : 0.22);
+    final activeColor = scheme.primary;
+    final idleColor = colors.textTertiary;
+
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
@@ -136,51 +314,110 @@ class CompanionSectionNav extends StatelessWidget {
           tier: GlassTier.chrome,
           stadium: true,
           child: SizedBox(
-            height: height,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Row(
-                children: [
-                  for (final (index, item) in items.indexed)
-                    Expanded(
-                      child: Semantics(
-                        selected: index == selected,
-                        button: true,
-                        label: item.label,
-                        onTap: () => onSelect(index),
-                        excludeSemantics: true,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => onSelect(index),
-                          child: AnimatedContainer(
-                            duration: AppMotion.of(context, AppMotion.standard),
-                            curve: AppMotion.std,
-                            decoration: ShapeDecoration(
-                              shape: const StadiumBorder(),
-                              color: index == selected ? const Color(0x1FCDEBFA) : const Color(0x00CDEBFA),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(item.icon, size: 20, color: index == selected ? lit : colors.textTertiary),
-                                const SizedBox(height: 3),
-                                Text(
-                                  item.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: index == selected ? lit : colors.textTertiary,
-                                    fontWeight: index == selected ? FontWeight.w600 : FontWeight.w500,
+            height: CompanionSectionNav.height,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final slotWidth = (width - 2 * CompanionSectionNav._inset) / count;
+                final minLeft = CompanionSectionNav._inset;
+                final maxLeft = CompanionSectionNav._inset + (count - 1) * slotWidth;
+                final restLeft = CompanionSectionNav._inset + selectedIndex * slotWidth;
+                final left = (_dragLeft ?? restLeft).clamp(minLeft, maxLeft);
+                final activeSlot = _dragLeft == null
+                    ? selectedIndex
+                    : ((left - CompanionSectionNav._inset) / slotWidth).round().clamp(0, count - 1);
+
+                int slotFor(double rawLeft) {
+                  final clamped = rawLeft.clamp(minLeft, maxLeft);
+                  return ((clamped - CompanionSectionNav._inset) / slotWidth).round().clamp(0, count - 1);
+                }
+
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => setState(() => _dragLeft = restLeft),
+                  onHorizontalDragUpdate: (details) {
+                    final prev = slotFor(_dragLeft ?? restLeft);
+                    final updated = (_dragLeft ?? restLeft) + details.delta.dx;
+                    final under = slotFor(updated);
+                    if (under != prev) Feel.tick();
+                    setState(() => _dragLeft = updated);
+                  },
+                  onHorizontalDragEnd: (_) {
+                    final target = slotFor(_dragLeft ?? restLeft);
+                    setState(() => _dragLeft = null);
+                    _pick(target, tick: false);
+                  },
+                  onHorizontalDragCancel: () => setState(() => _dragLeft = null),
+                  child: Stack(
+                    children: [
+                      // Sliding active indicator (liquid in fluid tier, glide in standard)
+                      if (fluid)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Liquid(
+                              blur: LiquidTabs.blur,
+                              fill: pillFill,
+                              shadows: dark ? const [] : LiquidShadows.tabPill(Brightness.light),
+                              child: Stack(
+                                children: [
+                                  AnimatedPositioned(
+                                    duration: _dragLeft != null ? Duration.zero : AppMotion.thumbCurve.duration,
+                                    curve: AppMotion.thumbCurve,
+                                    left: left,
+                                    top: CompanionSectionNav._inset,
+                                    bottom: CompanionSectionNav._inset,
+                                    width: slotWidth,
+                                    child: const LiquidItem(
+                                      effect: LiquidEffect.move,
+                                      move: LiquidTabs.move,
+                                      radius: BorderRadius.all(Radius.circular(999)),
+                                      child: SizedBox.expand(),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        AnimatedPositioned(
+                          duration: _dragLeft != null ? Duration.zero : AppMotion.of(context, AppMotion.standard),
+                          curve: AppMotion.glide,
+                          left: left,
+                          top: CompanionSectionNav._inset,
+                          bottom: CompanionSectionNav._inset,
+                          width: slotWidth,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                color: pillFill,
+                                shape: StadiumBorder(side: BorderSide(color: pillBorder, width: 0.6)),
+                              ),
                             ),
                           ),
                         ),
+                      // Tab buttons
+                      Padding(
+                        padding: const EdgeInsets.all(CompanionSectionNav._inset),
+                        child: Row(
+                          children: [
+                            for (final (index, item) in widget.items.indexed)
+                              Expanded(
+                                child: _NavTabButton(
+                                  item: item,
+                                  selected: index == activeSlot,
+                                  activeColor: activeColor,
+                                  idleColor: idleColor,
+                                  onTap: () => _pick(index),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
-              ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -189,11 +426,74 @@ class CompanionSectionNav extends StatelessWidget {
   }
 }
 
-/// One of the panel's shortcut tiles.
-typedef CompanionPanelTile = ({IconData icon, String label, VoidCallback onTap});
+class _NavTabButton extends StatelessWidget {
+  const _NavTabButton({
+    required this.item,
+    required this.selected,
+    required this.activeColor,
+    required this.idleColor,
+    required this.onTap,
+  });
 
-/// The places people go most, side by side: what she remembers, what you asked
-/// her to do, what you talked about, her voice.
+  final CompanionSectionItem item;
+  final bool selected;
+  final Color activeColor;
+  final Color idleColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final duration = AppMotion.of(context, AppMotion.quick);
+    final icon = selected ? (item.activeIcon ?? item.icon) : item.icon;
+    final color = selected ? activeColor : idleColor;
+
+    return Semantics(
+      selected: selected,
+      button: true,
+      inMutuallyExclusiveGroup: true,
+      label: item.label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Pressable(
+        scale: 0.94,
+        haptic: false,
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedScale(
+              scale: selected ? 1.07 : 1.0,
+              duration: duration,
+              curve: AppMotion.enter,
+              child: AnimatedSwitcher(
+                duration: duration,
+                child: Icon(icon, key: ValueKey((icon, selected)), size: 20, color: color),
+              ),
+            ),
+            const SizedBox(height: 3),
+            AnimatedDefaultTextStyle(
+              duration: duration,
+              style: theme.textTheme.labelSmall!.copyWith(
+                color: color,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                fontSize: 11,
+                height: 1.15,
+              ),
+              child: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One of the panel's shortcut tiles.
+typedef CompanionPanelTile = ({IconData icon, String label, VoidCallback onTap, int tint});
+
+/// The places people go most, side by side: color-coded glass tiles with gentle
+/// identity tints and spring press feedback.
 class CompanionPanelTiles extends StatelessWidget {
   const CompanionPanelTiles({super.key, required this.tiles});
 
@@ -201,35 +501,48 @@ class CompanionPanelTiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (tiles.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    final colors = DshColors.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(kSheetGutter, 0, kSheetGutter, 10),
+      padding: const EdgeInsets.fromLTRB(kSheetGutter, 0, kSheetGutter, 14),
       child: Row(
         children: [
           for (final (index, tile) in tiles.indexed) ...[
-            if (index > 0) const SizedBox(width: 8),
+            if (index > 0) const SizedBox(width: 10),
             Expanded(
               child: Pressable(
                 onTap: tile.onTap,
                 semanticLabel: tile.label,
                 child: GlassSurface(
                   tier: GlassTier.card,
-                  borderRadius: BorderRadius.circular(18),
-                  padding: const EdgeInsets.fromLTRB(6, 14, 6, 12),
+                  borderRadius: AppShape.radiusLg,
+                  padding: const EdgeInsets.fromLTRB(8, 14, 8, 12),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 38,
-                        height: 38,
-                        decoration: const BoxDecoration(color: Color(0x269FD8F2), shape: BoxShape.circle),
-                        child: Icon(tile.icon, size: 20, color: const Color(0xFFBFE6F7)),
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: colors.identity[tile.tint % colors.identity.length],
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          tile.icon,
+                          size: 20,
+                          color: colors.onIdentity[tile.tint % colors.onIdentity.length],
+                        ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 9),
                       Text(
                         tile.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurface),
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
@@ -248,8 +561,7 @@ class CompanionPanelTiles extends StatelessWidget {
 ImageProvider companionRosterCover(File file) => ResizeImage(FileImage(file), width: 96);
 
 /// One of the companions on this phone, in her page's 伙伴 group: her cover
-/// (or her initial), her name, a check on the one in the room. A tap brings
-/// her in; [onMore] holds what else can be done with her.
+/// (or her initial), her name, an active capsule on the one in the room.
 class CompanionRosterRow extends StatelessWidget {
   const CompanionRosterRow({
     super.key,
@@ -273,6 +585,7 @@ class CompanionRosterRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
     final initial = name.characters.firstOrNull ?? '';
     return InkWell(
       onTap: active ? null : onTap,
@@ -287,9 +600,18 @@ class CompanionRosterRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(SettingsMetrics.inset, 6, SettingsMetrics.trailingPad, 6),
           child: Row(
             children: [
-              ClipOval(
-                child: SizedBox.square(
-                  dimension: SettingsMetrics.icon,
+              Container(
+                width: SettingsMetrics.icon + 4,
+                height: SettingsMetrics.icon + 4,
+                padding: const EdgeInsets.all(1.5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: active ? scheme.primary : scheme.outlineVariant.withValues(alpha: 0.5),
+                    width: active ? 1.5 : 0.7,
+                  ),
+                ),
+                child: ClipOval(
                   child: switch (cover) {
                     final file? => Image(
                       image: companionRosterCover(file),
@@ -310,7 +632,10 @@ class CompanionRosterRow extends StatelessWidget {
                       name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: settingsTitleStyle(context)?.copyWith(color: scheme.onSurface),
+                      style: settingsTitleStyle(context)?.copyWith(
+                        color: scheme.onSurface,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      ),
                     ),
                     if (subtitle case final sub?) ...[
                       const SizedBox(height: 1),
@@ -318,13 +643,26 @@ class CompanionRosterRow extends StatelessWidget {
                         sub,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: active ? scheme.primary : colors.textTertiary,
+                        ),
                       ),
                     ],
                   ],
                 ),
               ),
-              if (active) ...[const SizedBox(width: 8), Icon(AppIcons.selected, size: 20, color: scheme.primary)],
+              if (active) ...[
+                const SizedBox(width: 8),
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: dark ? 0.22 : 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(AppIcons.selected, size: 14, color: scheme.primary),
+                ),
+              ],
               if (onMore case final more?)
                 IconButton(
                   tooltip: context.l10n.companionMenu,
@@ -345,10 +683,19 @@ class _Initial extends StatelessWidget {
   final String letter;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: const Color(0x269FD8F2),
-    child: Center(
-      child: Text(letter, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: scheme.primaryContainer,
+      child: Center(
+        child: Text(
+          letter,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: scheme.onPrimaryContainer,
+          ),
+        ),
+      ),
+    );
+  }
 }

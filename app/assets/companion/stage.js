@@ -1863,6 +1863,13 @@
     covered: ({ on }) => {
       covered = on === true;
     },
+    backdrop: ({ mode }) => {
+      if (mode === 'custom') {
+        document.documentElement.dataset.backdrop = 'custom';
+      } else {
+        delete document.documentElement.dataset.backdrop;
+      }
+    },
     // Where her log leaves room for her: 'room' (all of it), 'top' (`share` of
     // the screen from the top) or 'portrait' (a window at `cx`, `cy`, radius `r`,
     // in CSS pixels of the stage).

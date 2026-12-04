@@ -7719,6 +7719,72 @@ class L10nZh extends L10n {
   String get companionScreenVisionFailed => '最近几次看图没成功：没成功的那次先改看文字，之后还会再试图片';
 
   @override
+  String get companionAppearanceTitle => '小屋外观';
+
+  @override
+  String get companionAppearanceSubtitle => '主题色、明暗与房间背景';
+
+  @override
+  String get companionAppearanceTheme => '主题配色';
+
+  @override
+  String get companionAppearanceFollowApp => '跟随应用';
+
+  @override
+  String get companionAppearanceBrightness => '界面明暗';
+
+  @override
+  String get companionAppearanceBackdrop => '房间背景';
+
+  @override
+  String get companionBackdropTheme => '氛围渐变';
+
+  @override
+  String get companionBackdropWater => '海底水景';
+
+  @override
+  String get companionBackdropScene => '精选景致';
+
+  @override
+  String get companionBackdropImage => '自定义图片';
+
+  @override
+  String get companionSceneAurora => '极夜微光';
+
+  @override
+  String get companionSceneSunset => '暖屿暮霞';
+
+  @override
+  String get companionSceneForest => '松间雾岚';
+
+  @override
+  String get companionSceneSakura => '樱雪月夜';
+
+  @override
+  String get companionBackdropPickImage => '选择图片';
+
+  @override
+  String get companionBackdropChangeImage => '更换图片';
+
+  @override
+  String get companionBackdropClearImage => '移除图片';
+
+  @override
+  String get companionBackdropBlur => '背景模糊';
+
+  @override
+  String get companionBackdropDim => '背景遮罩';
+
+  @override
+  String get companionBackdropImageFailed => '这张图片暂时无法读取，换一张试试';
+
+  @override
+  String get companionAppearanceReset => '恢复默认';
+
+  @override
+  String get companionSpeechPullHint => '下拉看对话记录';
+
+  @override
   String get automaticDiagnosticsRecover => '恢复本地记录';
 
   @override

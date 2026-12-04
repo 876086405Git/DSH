@@ -357,6 +357,27 @@ html[data-bare='1'] .vignette {
   visibility: hidden;
 }
 
+/* Custom Flutter backdrop: transparent page showing the user's chosen gradient,
+   curated scene, or wallpaper image underneath while keeping her, her props,
+   and floating marks intact. */
+.scene,
+.vignette {
+  transition: opacity 0.28s ease;
+}
+
+html[data-backdrop='custom'],
+html[data-backdrop='custom'] body {
+  background: transparent;
+}
+
+html[data-backdrop='custom'] .scene {
+  opacity: 0;
+}
+
+html[data-backdrop='custom'] .vignette {
+  opacity: 0.22;
+}
+
 /* Native float mode owns gestures and crops a fixed viewport to alpha bounds. */
 html[data-mode='float'],
 html[data-mode='float'] body {

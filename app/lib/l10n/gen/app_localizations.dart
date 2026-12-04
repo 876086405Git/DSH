@@ -14358,6 +14358,138 @@ abstract class L10n {
   /// **'最近几次看图没成功：没成功的那次先改看文字，之后还会再试图片'**
   String get companionScreenVisionFailed;
 
+  /// No description provided for @companionAppearanceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'小屋外观'**
+  String get companionAppearanceTitle;
+
+  /// No description provided for @companionAppearanceSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'主题色、明暗与房间背景'**
+  String get companionAppearanceSubtitle;
+
+  /// No description provided for @companionAppearanceTheme.
+  ///
+  /// In zh, this message translates to:
+  /// **'主题配色'**
+  String get companionAppearanceTheme;
+
+  /// No description provided for @companionAppearanceFollowApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随应用'**
+  String get companionAppearanceFollowApp;
+
+  /// No description provided for @companionAppearanceBrightness.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面明暗'**
+  String get companionAppearanceBrightness;
+
+  /// No description provided for @companionAppearanceBackdrop.
+  ///
+  /// In zh, this message translates to:
+  /// **'房间背景'**
+  String get companionAppearanceBackdrop;
+
+  /// No description provided for @companionBackdropTheme.
+  ///
+  /// In zh, this message translates to:
+  /// **'氛围渐变'**
+  String get companionBackdropTheme;
+
+  /// No description provided for @companionBackdropWater.
+  ///
+  /// In zh, this message translates to:
+  /// **'海底水景'**
+  String get companionBackdropWater;
+
+  /// No description provided for @companionBackdropScene.
+  ///
+  /// In zh, this message translates to:
+  /// **'精选景致'**
+  String get companionBackdropScene;
+
+  /// No description provided for @companionBackdropImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义图片'**
+  String get companionBackdropImage;
+
+  /// No description provided for @companionSceneAurora.
+  ///
+  /// In zh, this message translates to:
+  /// **'极夜微光'**
+  String get companionSceneAurora;
+
+  /// No description provided for @companionSceneSunset.
+  ///
+  /// In zh, this message translates to:
+  /// **'暖屿暮霞'**
+  String get companionSceneSunset;
+
+  /// No description provided for @companionSceneForest.
+  ///
+  /// In zh, this message translates to:
+  /// **'松间雾岚'**
+  String get companionSceneForest;
+
+  /// No description provided for @companionSceneSakura.
+  ///
+  /// In zh, this message translates to:
+  /// **'樱雪月夜'**
+  String get companionSceneSakura;
+
+  /// No description provided for @companionBackdropPickImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择图片'**
+  String get companionBackdropPickImage;
+
+  /// No description provided for @companionBackdropChangeImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'更换图片'**
+  String get companionBackdropChangeImage;
+
+  /// No description provided for @companionBackdropClearImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除图片'**
+  String get companionBackdropClearImage;
+
+  /// No description provided for @companionBackdropBlur.
+  ///
+  /// In zh, this message translates to:
+  /// **'背景模糊'**
+  String get companionBackdropBlur;
+
+  /// No description provided for @companionBackdropDim.
+  ///
+  /// In zh, this message translates to:
+  /// **'背景遮罩'**
+  String get companionBackdropDim;
+
+  /// No description provided for @companionBackdropImageFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'这张图片暂时无法读取，换一张试试'**
+  String get companionBackdropImageFailed;
+
+  /// No description provided for @companionAppearanceReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认'**
+  String get companionAppearanceReset;
+
+  /// No description provided for @companionSpeechPullHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'下拉看对话记录'**
+  String get companionSpeechPullHint;
+
   /// No description provided for @automaticDiagnosticsRecover.
   ///
   /// In zh, this message translates to:

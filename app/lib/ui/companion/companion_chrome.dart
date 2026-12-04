@@ -1,7 +1,7 @@
 // Everything 伙伴小屋 draws in Flutter on top of her: the top bar with her name and
-// what she's up to, her words, the input, and the first-run and failure screens.
-// All of it is built on the app's glass surfaces under a dark theme, because the
-// water behind is dark at every hour (companion_page.dart wraps it).
+// what she's up to, her speech card, the user's bubble, floating pills, invitations,
+// the composer, and the first-run / arriving / failure screens. All surfaces follow
+// the room's active CompanionAppearance theme (accent, brightness, backdrop).
 
 import 'dart:math' as math;
 
@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart';
 import '../../pets/pet_state.dart';
+import '../../state/companion_appearance_state.dart';
+import '../common/fade_in.dart';
 import '../common/pressable.dart';
 import '../common/typing_indicator.dart';
 import '../pets/pet_sprite.dart';
@@ -18,7 +20,9 @@ import '../theme/app_icons.dart';
 import '../theme/glass.dart';
 import '../theme/motion.dart';
 import '../theme/semantic_colors.dart';
+import '../theme/shapes.dart';
 import '../theme/surfaces.dart';
+import 'companion_backdrop.dart';
 
 /// Screen edge to floating controls, and their height (polish-guide.md §1).
 const companionEdge = 12.0;
@@ -28,45 +32,13 @@ const _barHeight = 44.0;
 // button sits in one BackdropGroup and shares one backdrop read between them
 // (`grouped: true`). They never overlap one another, so it looks the same.
 
-/// Deep water behind her words and the input: reply text has to stay readable
-/// over a white apron and a bright midday sky alike.
-GlassStyle companionDeepGlass(BuildContext context) =>
-    DshSurfaces.of(context)
-        .glass(GlassTier.sheet)
-        .copyWith(fill: const Color(0xC40E2740), fallbackFill: const Color(0xF20E2740), blurSigma: 22, saturation: 1.3);
+/// High-legibility glass behind her words, invitations, and the input: adapts to
+/// both dark and light room themes while staying readable over bright backdrops.
+GlassStyle companionDeepGlass(BuildContext context) => companionCardGlass(context);
 
-/// The room's glass: everything over her (top bar, sheets, their cards) takes
-/// the water's blue instead of the app's grey, and floats without a heavy drop.
-DshSurfaces companionWaterSurfaces(DshSurfaces base) {
-  const deep = Color(0xFF0B2440);
-  const white = Color(0xFFFFFFFF);
-  return base.copyWith(
-    // Her other pages stand in the same water as her room.
-    backdropTop: const Color(0xFF15426B),
-    backdropBottom: const Color(0xFF071A30),
-    glowPrimary: const Color(0x332C8BD0),
-    glowSecondary: const Color(0x1F2AA198),
-    chrome: base.chrome.copyWith(
-      fill: const Color(0x8C123A63),
-      fallbackFill: const Color(0xF2123A63),
-      hairline: white.withValues(alpha: 0.12),
-      rim: white.withValues(alpha: 0.16),
-      shadows: const [BoxShadow(color: Color(0x2E000814), blurRadius: 18, offset: Offset(0, 6))],
-    ),
-    sheet: base.sheet.copyWith(
-      fill: deep.withValues(alpha: 0.9),
-      fallbackFill: deep,
-      hairline: white.withValues(alpha: 0.10),
-      rim: white.withValues(alpha: 0.14),
-    ),
-    card: base.card.copyWith(
-      fill: const Color(0x14A9D6FF),
-      fallbackFill: const Color(0xFF12304F),
-      hairline: white.withValues(alpha: 0.08),
-      rim: white.withValues(alpha: 0.08),
-    ),
-  );
-}
+/// Legacy entry point kept for callers expecting the classic midnight-sea glass.
+DshSurfaces companionWaterSurfaces(DshSurfaces base) =>
+    companionRoomSurfaces(base, brightness: Brightness.dark, water: true);
 
 /// What she's doing, for the line under her name.
 enum CompanionActivity { idle, listening, thinking, speaking, sleeping, away, snacking, playing, resting }
@@ -78,6 +50,7 @@ class CompanionRoundButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.grouped = false,
+    this.active = false,
   });
 
   final IconData icon;
@@ -87,20 +60,46 @@ class CompanionRoundButton extends StatelessWidget {
   /// In the room's top bar; not over the log, which has to blur the log.
   final bool grouped;
 
+  /// Highlights the button with a gentle primary tint when its panel/log is open.
+  final bool active;
+
   @override
-  Widget build(BuildContext context) => Pressable(
-    onTap: onTap,
-    semanticLabel: label,
-    child: GlassSurface(
-      tier: GlassTier.chrome,
-      grouped: grouped,
-      circle: true,
-      child: SizedBox.square(
-        dimension: _barHeight,
-        child: Icon(icon, size: 21, color: Theme.of(context).colorScheme.onSurface),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final surfaces = DshSurfaces.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final style = active
+        ? surfaces.chrome.copyWith(
+            fill: Color.lerp(surfaces.chrome.fill, scheme.primary, dark ? 0.28 : 0.18),
+            fallbackFill: Color.lerp(surfaces.chrome.fallbackFill, scheme.primary, dark ? 0.24 : 0.14),
+            hairline: scheme.primary.withValues(alpha: dark ? 0.55 : 0.35),
+          )
+        : null;
+
+    return Pressable(
+      onTap: onTap,
+      semanticLabel: label,
+      child: GlassSurface(
+        tier: GlassTier.chrome,
+        style: style,
+        grouped: grouped,
+        circle: true,
+        child: SizedBox.square(
+          dimension: _barHeight,
+          child: AnimatedSwitcher(
+            duration: AppMotion.of(context, AppMotion.quick),
+            child: Icon(
+              icon,
+              key: ValueKey((icon, active)),
+              size: 20,
+              color: active ? scheme.primary : scheme.onSurface,
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// What she's doing, in a word or two (her name plate, the full log's header).
@@ -120,22 +119,33 @@ String companionActivityLabel(BuildContext context, CompanionActivity activity) 
 }
 
 /// The colour of the dot beside [companionActivityLabel].
-Color companionActivityDot(BuildContext context, CompanionActivity activity) => switch (activity) {
-  CompanionActivity.thinking || CompanionActivity.speaking => Theme.of(context).colorScheme.primary,
-  CompanionActivity.listening => const Color(0xFF7BE0B8),
-  CompanionActivity.sleeping || CompanionActivity.away => DshColors.of(context).textTertiary,
-  CompanionActivity.idle => const Color(0xFF9FD8F2),
-  CompanionActivity.snacking => const Color(0xFFF2D5AC),
-  CompanionActivity.playing => const Color(0xFFB4DFE8),
-  CompanionActivity.resting => const Color(0xFF6EB5A8),
-};
+Color companionActivityDot(BuildContext context, CompanionActivity activity) {
+  final colors = DshColors.of(context);
+  final scheme = Theme.of(context).colorScheme;
+  return switch (activity) {
+    CompanionActivity.thinking || CompanionActivity.speaking => scheme.primary,
+    CompanionActivity.listening => colors.success,
+    CompanionActivity.sleeping || CompanionActivity.away => colors.textTertiary,
+    CompanionActivity.idle => scheme.primary.withValues(alpha: 0.78),
+    CompanionActivity.snacking => colors.warning,
+    CompanionActivity.playing => colors.info,
+    CompanionActivity.resting => const Color(0xFF6EB5A8),
+  };
+}
 
-/// Her name and what she's doing: the page's one quiet line of text.
+/// Her name and what she's doing: a refined floating glass capsule with a subtle
+/// glowing status indicator and smooth vertical status transitions.
 class CompanionNamePlate extends StatelessWidget {
-  const CompanionNamePlate({super.key, required this.name, required this.activity});
+  const CompanionNamePlate({super.key, required this.name, required this.activity, this.onTap});
 
   final String name;
   final CompanionActivity activity;
+  final VoidCallback? onTap;
+
+  bool get _lively =>
+      activity == CompanionActivity.listening ||
+      activity == CompanionActivity.thinking ||
+      activity == CompanionActivity.speaking;
 
   @override
   Widget build(BuildContext context) {
@@ -143,56 +153,88 @@ class CompanionNamePlate extends StatelessWidget {
     final colors = DshColors.of(context);
     final status = companionActivityLabel(context, activity);
     final dot = companionActivityDot(context, activity);
-    return Semantics(
-      label: '$name，$status',
-      child: ExcludeSemantics(
-        child: GlassSurface(
-          tier: GlassTier.chrome,
-          grouped: true,
-          stadium: true,
-          child: SizedBox(
-            height: _barHeight,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  AnimatedContainer(
-                    duration: AppMotion.of(context, AppMotion.standard),
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: 6),
-                  AnimatedSwitcher(
-                    duration: AppMotion.of(context, AppMotion.standard),
-                    child: Text(
-                      status,
-                      key: ValueKey(activity),
-                      maxLines: 1,
-                      style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
-                    ),
-                  ),
-                ],
+    final duration = AppMotion.of(context, AppMotion.standard);
+
+    final plate = GlassSurface(
+      tier: GlassTier.chrome,
+      grouped: true,
+      stadium: true,
+      child: SizedBox(
+        height: _barHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.1),
+                ),
               ),
-            ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                child: Container(
+                  width: 1,
+                  height: 12,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.14),
+                ),
+              ),
+              AnimatedContainer(
+                duration: duration,
+                curve: AppMotion.std,
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: dot,
+                  shape: BoxShape.circle,
+                  boxShadow: _lively
+                      ? [BoxShadow(color: dot.withValues(alpha: 0.55), blurRadius: 7, spreadRadius: 1.5)]
+                      : const [],
+                ),
+              ),
+              const SizedBox(width: 6),
+              AnimatedSwitcher(
+                duration: duration,
+                switchInCurve: AppMotion.enter,
+                switchOutCurve: AppMotion.exit,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween(begin: const Offset(0, 0.22), end: Offset.zero).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: Text(
+                  status,
+                  key: ValueKey(activity),
+                  maxLines: 1,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: _lively ? theme.colorScheme.onSurfaceVariant : colors.textTertiary,
+                    fontWeight: _lively ? FontWeight.w500 : FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
+
+    final label = '$name，$status';
+    if (onTap != null) {
+      return Pressable(onTap: onTap, semanticLabel: label, child: plate);
+    }
+    return Semantics(
+      label: label,
+      child: ExcludeSemantics(child: plate),
+    );
   }
 }
 
-/// Fades in and rises a little; every floating piece of text uses this.
+/// Fades in and rises softly; uses the fluid rise spring when fluid motion is enabled.
 class _Rise extends StatelessWidget {
   const _Rise({required this.child, this.onFrame});
 
@@ -201,10 +243,12 @@ class _Rise extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final duration = AppMotion.of(context, AppMotion.standard);
+    final fluid = AppMotion.fluid(context);
+    final duration = AppMotion.of(context, fluid ? AppMotion.riseCurve.duration : AppMotion.standard);
+    final fadeDuration = AppMotion.of(context, AppMotion.standard);
     return AnimatedSize(
-      duration: duration,
-      curve: AppMotion.std,
+      duration: fadeDuration,
+      curve: AppMotion.glide,
       alignment: Alignment.bottomCenter,
       onEnd: onFrame,
       child: AnimatedSwitcher(
@@ -214,10 +258,17 @@ class _Rise extends StatelessWidget {
         layoutBuilder: (current, previous) =>
             Stack(alignment: Alignment.bottomCenter, children: [...previous, ?current]),
         transitionBuilder: (child, animation) {
+          final opacity = CurvedAnimation(
+            parent: animation,
+            curve: const Interval(0.0, 0.72, curve: AppMotion.enter),
+          );
+          final slide = fluid
+              ? CurvedAnimation(parent: animation, curve: AppMotion.riseCurve)
+              : animation;
           final transition = FadeTransition(
-            opacity: animation,
+            opacity: opacity,
             child: SlideTransition(
-              position: Tween(begin: const Offset(0, 0.06), end: Offset.zero).animate(animation),
+              position: Tween(begin: Offset(0, fluid ? 0.12 : 0.06), end: Offset.zero).animate(slide),
               child: child,
             ),
           );
@@ -237,8 +288,11 @@ class _Rise extends StatelessWidget {
   }
 }
 
-/// What she says. Long replies scroll inside, newest at the bottom, and fade out
-/// at the top edge instead of being cut.
+/// What she says: a refined glass dialogue card with subtle speaker indicator,
+/// pull-down history affordance, soft top feathering, and a fluid thinking pill.
+///
+/// Must not depend on [L10n] directly so standalone tests without localization
+/// delegates can mount it safely.
 class CompanionSpeech extends StatelessWidget {
   const CompanionSpeech({
     super.key,
@@ -248,12 +302,20 @@ class CompanionSpeech extends StatelessWidget {
     this.onPullBack,
     this.textKey,
     this.onFrame,
+    this.speakerName,
+    this.activity,
   });
 
   final String? text;
   final bool thinking;
   final bool error;
   final Key? textKey;
+
+  /// Optional speaker tag rendered delicately in the card header.
+  final String? speakerName;
+
+  /// Optional live activity to tint the speaker indicator dot.
+  final CompanionActivity? activity;
 
   /// Schedules a read after this frame's paint, including a scroll or fade.
   final VoidCallback? onFrame;
@@ -264,7 +326,12 @@ class CompanionSpeech extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final colors = DshColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final baseGlass = companionDeepGlass(context);
     final words = text;
+
     Widget? bubble;
     if (thinking && words == null) {
       bubble = Align(
@@ -272,19 +339,69 @@ class CompanionSpeech extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: GlassSurface(
           tier: GlassTier.card,
-          style: companionDeepGlass(context),
+          style: baseGlass.copyWith(
+            hairline: scheme.primary.withValues(alpha: dark ? 0.34 : 0.24),
+          ),
           grouped: true,
-          borderRadius: BorderRadius.circular(20),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-          child: Builder(
-            builder: (context) => Visibility.of(context)
-                ? TypingIndicator(color: theme.colorScheme.onSurfaceVariant)
-                : const SizedBox.square(dimension: 20),
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(20),
+            topRight: Radius.circular(20),
+            bottomRight: Radius.circular(20),
+            bottomLeft: Radius.circular(8),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.5), blurRadius: 6, spreadRadius: 1)],
+                ),
+              ),
+              if (speakerName case final name? when name.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 10),
+              Builder(
+                builder: (context) => Visibility.of(context)
+                    ? TypingIndicator(color: scheme.primary.withValues(alpha: 0.85))
+                    : const SizedBox.square(dimension: 18),
+              ),
+            ],
           ),
         ),
       );
     } else if (words != null) {
-      final maxHeight = MediaQuery.sizeOf(context).height * 0.26;
+      // Reserve headroom for the delicate header bar while keeping total height
+      // strictly within the 0.26*height + 40 geometry budget.
+      final hasHeader = (speakerName != null && speakerName!.isNotEmpty) || onPullBack != null || error;
+      final headerReserve = hasHeader ? 20.0 : 0.0;
+      final maxHeight = math.max(56.0, MediaQuery.sizeOf(context).height * 0.26 - headerReserve);
+      final dotColor = error
+          ? colors.danger
+          : (activity != null ? companionActivityDot(context, activity!) : scheme.primary);
+      final cardStyle = error
+          ? baseGlass.copyWith(
+              hairline: colors.danger.withValues(alpha: dark ? 0.52 : 0.38),
+              rim: colors.danger.withValues(alpha: dark ? 0.30 : 0.22),
+            )
+          : baseGlass;
+
       bubble = Semantics(
         key: const ValueKey('words'),
         liveRegion: true,
@@ -292,43 +409,114 @@ class CompanionSpeech extends StatelessWidget {
           width: double.infinity,
           child: GlassSurface(
             tier: GlassTier.card,
-            style: companionDeepGlass(context),
+            style: cardStyle,
             grouped: true,
-            borderRadius: BorderRadius.circular(22),
-            padding: const EdgeInsets.fromLTRB(18, 13, 18, 14),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (rect) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0, 0.1, 1],
-                  colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
-                ).createShader(rect),
-                child: _PullBack(
-                  onPull: onPullBack,
-                  onFrame: onFrame,
-                  child: SingleChildScrollView(
-                    reverse: true,
-                    // Even a short line can be pulled on.
-                    physics: onPullBack == null
-                        ? null
-                        : const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        words,
-                        key: textKey,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          height: 1.5,
-                          color: error ? theme.colorScheme.error : theme.colorScheme.onSurface,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(24),
+              topRight: Radius.circular(24),
+              bottomRight: Radius.circular(24),
+              bottomLeft: Radius.circular(10),
+            ),
+            padding: EdgeInsets.fromLTRB(18, hasHeader ? 10 : 12, 18, 13),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (hasHeader)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: SizedBox(
+                      height: 18,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (onPullBack != null)
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onPullBack,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                child: Container(
+                                  width: 28,
+                                  height: 3,
+                                  decoration: BoxDecoration(
+                                    color: scheme.onSurface.withValues(alpha: 0.22),
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Row(
+                            children: [
+                              if (error) ...[
+                                Icon(AppIcons.warning, size: 13, color: colors.danger),
+                                const SizedBox(width: 6),
+                              ] else if (speakerName != null && speakerName!.isNotEmpty) ...[
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: dotColor,
+                                    shape: BoxShape.circle,
+                                    boxShadow: [BoxShadow(color: dotColor.withValues(alpha: 0.45), blurRadius: 5)],
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                              ],
+                              if (speakerName case final name? when name.isNotEmpty)
+                                Flexible(
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      color: error ? colors.danger : scheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxHeight),
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (rect) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0, 0.08, 1],
+                      colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
+                    ).createShader(rect),
+                    child: _PullBack(
+                      onPull: onPullBack,
+                      onFrame: onFrame,
+                      child: SingleChildScrollView(
+                        reverse: true,
+                        // Even a short line can be pulled on.
+                        physics: onPullBack == null
+                            ? null
+                            : const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            words,
+                            key: textKey,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              height: 1.56,
+                              color: error ? colors.danger : scheme.onSurface,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -391,7 +579,8 @@ class _PullBackState extends State<_PullBack> {
   );
 }
 
-/// What the person just said, until she starts answering.
+/// What the person just said, until she starts answering: a refined sculpted
+/// accent speech bubble with top highlight edge and gentle elevation.
 class CompanionMyLine extends StatelessWidget {
   const CompanionMyLine({super.key, this.text});
 
@@ -400,7 +589,12 @@ class CompanionMyLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final line = text;
+    final start = scheme.primary.withValues(alpha: dark ? 0.92 : 0.94);
+    final end = Color.lerp(scheme.primary, scheme.primaryContainer, dark ? 0.22 : 0.14)!;
+
     return _Rise(
       child: line == null
           ? null
@@ -408,21 +602,45 @@ class CompanionMyLine extends StatelessWidget {
               key: ValueKey(line),
               alignment: Alignment.centerRight,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.74),
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.76),
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.86),
-                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [start, end],
+                      ),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(20),
+                        topRight: Radius.circular(20),
+                        bottomLeft: Radius.circular(20),
+                        bottomRight: Radius.circular(7),
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: dark ? 0.22 : 0.32),
+                        width: 0.6,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: dark ? 0.22 : 0.18),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                       child: Text(
                         line,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onPrimary),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          height: 1.45,
+                          color: scheme.onPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
@@ -449,20 +667,36 @@ class CompanionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tint = tone ?? scheme.primary;
     final pill = GlassSurface(
       tier: GlassTier.pill,
       style: companionDeepGlass(context),
       grouped: true,
       stadium: true,
-      padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
+      padding: EdgeInsets.fromLTRB(9, 7, onTap == null ? 14 : 11, 7),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: tone ?? theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 7),
-          Flexible(
-            child: Text(label, maxLines: lines, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelLarge),
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(color: tint.withValues(alpha: 0.18), shape: BoxShape.circle),
+            child: Icon(icon, size: 14, color: tint),
           ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: lines,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 4),
+            Icon(AppIcons.disclosure, size: 14, color: DshColors.of(context).textTertiary),
+          ],
         ],
       ),
     );
@@ -486,6 +720,7 @@ class CompanionBondMeter extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
+    const pearl = Color(0xFFFF9DB5);
     return Semantics(
       label: label,
       child: ExcludeSemantics(
@@ -496,13 +731,17 @@ class CompanionBondMeter extends StatelessWidget {
             const SizedBox(width: 8),
             for (var i = 0; i < 4; i++)
               Padding(
-                padding: const EdgeInsets.only(left: 3),
-                child: Container(
-                  width: 6,
+                padding: const EdgeInsets.only(left: 3.5),
+                child: AnimatedContainer(
+                  duration: AppMotion.of(context, AppMotion.standard),
+                  width: i == step ? 12 : 6,
                   height: 6,
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: i <= step ? const Color(0xFFFF9DB5) : colors.textTertiary.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(3),
+                    color: i <= step ? pearl : colors.textTertiary.withValues(alpha: 0.28),
+                    boxShadow: i <= step
+                        ? [BoxShadow(color: pearl.withValues(alpha: 0.4), blurRadius: 5)]
+                        : const [],
                   ),
                 ),
               ),
@@ -517,8 +756,7 @@ class CompanionBondMeter extends StatelessWidget {
 const _seaweed = Color(0xFF6EB5A8);
 
 /// Her invitation to rest on the cushion, above the input (Pro C452 §6): a quiet
-/// card, never spoken, never announced, never focused. A thin line runs down
-/// while it waits; with a screen reader it waits until answered, and no line.
+/// refined card with icon badge, spring-pressable pill actions, and a soft fuse.
 class CompanionInvite extends StatelessWidget {
   const CompanionInvite({
     super.key,
@@ -551,6 +789,7 @@ class CompanionInvite extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final id = ticket;
     final left = remaining;
     final card = id == null
@@ -565,7 +804,7 @@ class CompanionInvite extends StatelessWidget {
                 tier: GlassTier.card,
                 style: companionDeepGlass(context),
                 grouped: true,
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -575,40 +814,62 @@ class CompanionInvite extends StatelessWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: ExcludeSemantics(child: mark ?? const CompanionCushionMark()),
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: scheme.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: scheme.primary.withValues(alpha: 0.22), width: 0.6),
+                            ),
+                            child: Center(
+                              child: ExcludeSemantics(child: mark ?? const CompanionCushionMark()),
+                            ),
                           ),
-                          const SizedBox(width: 11),
-                          Expanded(child: Text(text, style: theme.textTheme.bodyLarge?.copyWith(height: 1.45))),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(text, style: theme.textTheme.bodyLarge?.copyWith(height: 1.48)),
+                            ),
+                          ),
                         ],
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 10, 8),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
                       // Side by side while they fit, one above the other in large type.
                       child: OverflowBar(
                         alignment: MainAxisAlignment.end,
                         overflowAlignment: OverflowBarAlignment.end,
-                        spacing: 6,
-                        overflowSpacing: 4,
+                        spacing: 8,
+                        overflowSpacing: 6,
                         children: [
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              foregroundColor: theme.colorScheme.onSurfaceVariant,
-                              shape: const StadiumBorder(),
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                          Pressable(
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: scheme.onSurfaceVariant,
+                                backgroundColor: scheme.onSurface.withValues(alpha: 0.06),
+                                shape: const StadiumBorder(),
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                minimumSize: const Size(0, 38),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: onDecline,
+                              child: Text(decline),
                             ),
-                            onPressed: onDecline,
-                            child: Text(decline),
                           ),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              shape: const StadiumBorder(),
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                          Pressable(
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                shape: const StadiumBorder(),
+                                padding: const EdgeInsets.symmetric(horizontal: 20),
+                                minimumSize: const Size(0, 38),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: onAccept,
+                              child: Text(accept),
                             ),
-                            onPressed: onAccept,
-                            child: Text(accept),
                           ),
                         ],
                       ),
@@ -640,13 +901,22 @@ class _Fuse extends StatelessWidget {
     tween: Tween(begin: from, end: 0),
     duration: duration,
     builder: (context, t, _) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 7),
       child: Center(
         child: FractionallySizedBox(
           widthFactor: t,
           child: Container(
-            height: 2,
-            decoration: BoxDecoration(color: _seaweed.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(1)),
+            height: 2.5,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  _seaweed.withValues(alpha: 0.25),
+                  _seaweed.withValues(alpha: 0.72),
+                  _seaweed.withValues(alpha: 0.25),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
         ),
       ),
@@ -659,7 +929,7 @@ class CompanionCushionMark extends StatelessWidget {
   const CompanionCushionMark({super.key});
 
   @override
-  Widget build(BuildContext context) => const CustomPaint(size: Size(26, 18), painter: _CushionPainter());
+  Widget build(BuildContext context) => const CustomPaint(size: Size(24, 17), painter: _CushionPainter());
 }
 
 class _CushionPainter extends CustomPainter {
@@ -739,16 +1009,21 @@ class CompanionComposer extends StatelessWidget {
   static const _keySize = 40.0;
   static const _keyInset = 6.0;
 
-  /// Text changes rebuild the composer, not her room.
+  /// Text or focus changes rebuild the composer, not her room.
   @override
-  Widget build(BuildContext context) =>
-      ListenableBuilder(listenable: input, builder: (context, _) => _buildComposer(context));
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([input, focus]),
+    builder: (context, _) => _buildComposer(context),
+  );
 
   Widget _buildComposer(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
     final hasText = input.text.trim().isNotEmpty;
+    final focused = focus.hasFocus;
 
     final Widget key;
     if (hasText) {
@@ -757,6 +1032,7 @@ class CompanionComposer extends StatelessWidget {
         icon: AppIcons.send,
         label: l10n.companionSend,
         filled: true,
+        glow: !busy,
         onTap: busy ? null : onSend,
       );
     } else if (running) {
@@ -765,6 +1041,7 @@ class CompanionComposer extends StatelessWidget {
         icon: AppIcons.stopGenerating,
         label: l10n.companionStop,
         filled: true,
+        glow: true,
         onTap: onStop,
       );
     } else if (voiceAvailable) {
@@ -773,15 +1050,29 @@ class CompanionComposer extends StatelessWidget {
         icon: listening ? AppIcons.stopGenerating : AppIcons.voice,
         label: l10n.companionVoice,
         filled: listening,
+        glow: listening,
         onTap: onVoice,
       );
     } else {
       key = _ComposerKey(key: const ValueKey('idle'), icon: AppIcons.send, label: l10n.companionSend, filled: false);
     }
 
+    final baseStyle = companionDeepGlass(context);
+    final style = listening
+        ? baseStyle.copyWith(
+            hairline: colors.success.withValues(alpha: dark ? 0.56 : 0.44),
+            rim: colors.success.withValues(alpha: dark ? 0.36 : 0.28),
+          )
+        : focused
+        ? baseStyle.copyWith(
+            hairline: scheme.primary.withValues(alpha: dark ? 0.52 : 0.40),
+            rim: scheme.primary.withValues(alpha: dark ? 0.36 : 0.26),
+          )
+        : baseStyle;
+
     return GlassSurface(
       tier: GlassTier.chrome,
-      style: companionDeepGlass(context),
+      style: style,
       grouped: true,
       borderRadius: BorderRadius.circular(_keySize / 2 + _keyInset),
       child: Padding(
@@ -789,6 +1080,19 @@ class CompanionComposer extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            if (listening)
+              Padding(
+                padding: const EdgeInsets.only(right: 10, bottom: 16),
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: colors.success,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: colors.success.withValues(alpha: 0.55), blurRadius: 7, spreadRadius: 1)],
+                  ),
+                ),
+              ),
             Expanded(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: _keySize),
@@ -811,7 +1115,9 @@ class CompanionComposer extends StatelessWidget {
                       focusedBorder: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(vertical: 8),
                       hintText: listening ? l10n.companionListening : hint,
-                      hintStyle: theme.textTheme.bodyLarge?.copyWith(color: colors.textTertiary),
+                      hintStyle: theme.textTheme.bodyLarge?.copyWith(
+                        color: listening ? colors.success : colors.textTertiary,
+                      ),
                     ),
                   ),
                 ),
@@ -827,7 +1133,7 @@ class CompanionComposer extends StatelessWidget {
               switchInCurve: AppMotion.enter,
               transitionBuilder: (child, animation) => FadeTransition(
                 opacity: animation,
-                child: ScaleTransition(scale: Tween(begin: 0.82, end: 1.0).animate(animation), child: child),
+                child: ScaleTransition(scale: Tween(begin: 0.80, end: 1.0).animate(animation), child: child),
               ),
               child: key,
             ),
@@ -839,11 +1145,19 @@ class CompanionComposer extends StatelessWidget {
 }
 
 class _ComposerKey extends StatelessWidget {
-  const _ComposerKey({super.key, required this.icon, required this.label, required this.filled, this.onTap});
+  const _ComposerKey({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.filled,
+    this.glow = false,
+    this.onTap,
+  });
 
   final IconData icon;
   final String label;
   final bool filled;
+  final bool glow;
   final VoidCallback? onTap;
 
   @override
@@ -854,41 +1168,40 @@ class _ComposerKey extends StatelessWidget {
       onTap: onTap,
       enabled: enabled,
       semanticLabel: label,
-      child: Container(
+      child: AnimatedContainer(
+        duration: AppMotion.of(context, AppMotion.quick),
         width: CompanionComposer._keySize,
         height: CompanionComposer._keySize,
         decoration: BoxDecoration(
-          color: filled ? scheme.primary.withValues(alpha: enabled ? 1 : 0.5) : Colors.transparent,
+          color: filled ? scheme.primary.withValues(alpha: enabled ? 1 : 0.45) : Colors.transparent,
           shape: BoxShape.circle,
+          boxShadow: filled && glow && enabled
+              ? [BoxShadow(color: scheme.primary.withValues(alpha: 0.36), blurRadius: 12, offset: const Offset(0, 3))]
+              : const [],
         ),
         child: Icon(
           icon,
           size: 20,
-          color: filled ? scheme.onPrimary : scheme.onSurfaceVariant.withValues(alpha: enabled ? 1 : 0.45),
+          color: filled ? scheme.onPrimary : scheme.onSurfaceVariant.withValues(alpha: enabled ? 1 : 0.42),
         ),
       ),
     );
   }
 }
 
-/// The water, for screens without her: same colours as the stage at midday.
-class CompanionWater extends StatelessWidget {
-  const CompanionWater({super.key, required this.child});
+/// The room's backdrop for screens without her Live2D stage: now follows the
+/// user's [CompanionAppearance] instead of a fixed blue gradient.
+class CompanionWater extends ConsumerWidget {
+  const CompanionWater({super.key, required this.child, this.appearanceOverride});
 
   final Widget child;
+  final CompanionAppearance? appearanceOverride;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      gradient: RadialGradient(
-        center: Alignment(0, -1.25),
-        radius: 1.5,
-        colors: [Color(0xFF8ACBE0), Color(0xFF3E94BC), Color(0xFF1C5A8C), Color(0xFF0D2F55)],
-        stops: [0, 0.32, 0.66, 1],
-      ),
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final CompanionAppearance appearance = appearanceOverride ?? ref.watch(companionAppearanceProvider);
+    return CompanionRoomBackdrop(appearance: appearance, child: child);
+  }
 }
 
 /// The little pixel whale girl the app already ships: on first run and when
@@ -924,8 +1237,8 @@ class CompanionPixelWhale extends ConsumerWidget {
   }
 }
 
-/// First run, and the way back when she couldn't load: a picture, one sentence,
-/// one button.
+/// First run, and the way back when she couldn't load: framed on a luminous glass
+/// card with soft halo and staggered entrance.
 class CompanionWelcome extends StatelessWidget {
   const CompanionWelcome({
     super.key,
@@ -961,95 +1274,134 @@ class CompanionWelcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
     return CompanionWater(
       child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 72),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 64),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CompanionPixelWhale(state: state),
-                  const SizedBox(height: 28),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      height: 1.55,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  AnimatedSwitcher(
-                    duration: AppMotion.of(context, AppMotion.standard),
-                    child: busy
-                        ? const SizedBox.square(
-                            key: ValueKey('busy'),
-                            dimension: 48,
-                            child: Center(
-                              child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.2)),
-                            ),
-                          )
-                        : SizedBox(
-                            key: const ValueKey('action'),
-                            height: 48,
-                            child: FilledButton(
-                              style: FilledButton.styleFrom(
-                                shape: const StadiumBorder(),
-                                padding: const EdgeInsets.symmetric(horizontal: 28),
-                              ),
-                              onPressed: onAction,
-                              child: Text(action),
+              constraints: const BoxConstraints(maxWidth: 372),
+              child: FadeSlideIn(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 132,
+                          height: 132,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                scheme.primary.withValues(alpha: 0.24),
+                                scheme.primary.withValues(alpha: 0.0),
+                              ],
                             ),
                           ),
-                  ),
-                  if (secondary case final label? when !busy)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: theme.colorScheme.onSurfaceVariant,
-                          shape: const StadiumBorder(),
                         ),
-                        onPressed: onSecondary,
-                        child: Text(label),
+                        CompanionPixelWhale(state: state),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    GlassSurface(
+                      tier: GlassTier.card,
+                      style: companionDeepGlass(context),
+                      borderRadius: AppShape.radiusXl,
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              height: 1.55,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          AnimatedSwitcher(
+                            duration: AppMotion.of(context, AppMotion.standard),
+                            child: busy
+                                ? const SizedBox.square(
+                                    key: ValueKey('busy'),
+                                    dimension: 48,
+                                    child: Center(
+                                      child: SizedBox.square(
+                                        dimension: 22,
+                                        child: CircularProgressIndicator(strokeWidth: 2.2),
+                                      ),
+                                    ),
+                                  )
+                                : SizedBox(
+                                    key: const ValueKey('action'),
+                                    width: double.infinity,
+                                    height: 48,
+                                    child: Pressable(
+                                      child: FilledButton(
+                                        style: FilledButton.styleFrom(
+                                          shape: const StadiumBorder(),
+                                          padding: const EdgeInsets.symmetric(horizontal: 28),
+                                        ),
+                                        onPressed: onAction,
+                                        child: Text(action),
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                          if (secondary case final label? when !busy)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: scheme.onSurfaceVariant,
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: onSecondary,
+                                child: Text(label),
+                              ),
+                            ),
+                          if (tertiary case final label? when !busy)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: scheme.onSurfaceVariant,
+                                shape: const StadiumBorder(),
+                              ),
+                              onPressed: onTertiary,
+                              child: Text(label),
+                            ),
+                          if (error != null) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              error!,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(color: colors.danger),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  if (tertiary case final label? when !busy)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: theme.colorScheme.onSurfaceVariant,
-                        shape: const StadiumBorder(),
+                    if (error == null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16, left: 12, right: 12),
+                        child: Text(
+                          context.l10n.companionPrivacyLine,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                        ),
                       ),
-                      onPressed: onTertiary,
-                      child: Text(label),
-                    ),
-                  if (error != null) ...[
-                    const SizedBox(height: 16),
-                    Text(
-                      error!,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-                    ),
-                  ] else
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: Text(
-                        context.l10n.companionPrivacyLine,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
-                      ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1059,24 +1411,47 @@ class CompanionWelcome extends StatelessWidget {
   }
 }
 
-/// While the stage loads: the same pixel whale, swimming over.
+/// While the stage loads: the pixel whale in a soft ambient halo.
 class CompanionArriving extends StatelessWidget {
   const CompanionArriving({super.key});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CompanionPixelWhale(bodyHeight: 64),
-          const SizedBox(height: 14),
-          Text(
-            context.l10n.companionArriving,
-            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ],
+      child: FadeSlideIn(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [scheme.primary.withValues(alpha: 0.22), scheme.primary.withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+                const CompanionPixelWhale(bodyHeight: 64),
+              ],
+            ),
+            const SizedBox(height: 14),
+            GlassSurface(
+              tier: GlassTier.pill,
+              stadium: true,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              child: Text(
+                context.l10n.companionArriving,
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

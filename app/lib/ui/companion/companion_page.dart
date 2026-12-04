@@ -24,6 +24,7 @@ import '../../companion/companion_always_on.dart' show companionAlwaysOnOwnerPro
 import '../../companion/companion_float.dart' show companionPackNameProvider;
 import '../../feel/feel.dart';
 import '../../state/companion_agent_state.dart';
+import '../../state/companion_appearance_state.dart';
 import '../../companion/companion_initiative.dart';
 import '../../companion/companion_initiative_owner.dart';
 import '../../companion/companion_memory.dart';
@@ -77,10 +78,11 @@ import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/discard_guard.dart';
 import '../common/empty_view.dart';
+import '../common/fade_in.dart';
 import '../common/sheet_title_bar.dart';
 import '../modes/mode_switch.dart';
+import '../settings/appearance/appearance_page.dart' show AccentDot;
 import '../settings/settings_widgets.dart';
-import '../theme/accent.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/semantic_colors.dart';
@@ -89,7 +91,9 @@ import '../theme/surfaces.dart';
 import '../shell/page_frame.dart';
 import '../workshop/workshop_screen.dart';
 import '../workspace/directory_picker.dart';
+import 'companion_appearance_sheet.dart';
 import 'companion_ask.dart';
+import 'companion_backdrop.dart';
 import 'companion_chrome.dart';
 import 'companion_assistant_settings.dart';
 import 'companion_draft_inputs.dart';
@@ -2399,6 +2403,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           current() &&
           identical(_attachment, attachment) &&
           _notesForegroundHere &&
+          _tab == _CompanionTab.room &&
           _phase == _Phase.stage &&
           _stageReady &&
           _baselineUser == user &&
@@ -3626,23 +3631,43 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     );
   }
 
+  Future<void> _openAppearance() {
+    _acted();
+    return showCompanionAppearanceSheet(
+      _themedContext ?? context,
+      companionName: _name(context.l10n),
+    );
+  }
+
   /// Her name, how she talks and how close you are: the top of her panel and of her page.
-  Widget _panelHeader(L10n l10n) => CompanionPanelHeader(
-    name: ref.read(companionNameProvider) ?? _character.name ?? l10n.companionTitle,
-    mode: '${l10n.companionMenuMode} · ${_light ? l10n.companionModeLight : l10n.companionModeFull}',
-    bondTitle: _affinityCharacter == null ? null : l10n.companionBondTitle,
-    bondLabel: _affinityCharacter == null
-        ? null
-        : switch (_bondTier) {
-            0 => l10n.companionBond0,
-            1 => l10n.companionBond1,
-            2 => l10n.companionBond2,
-            3 => l10n.companionBond3,
-            4 => l10n.companionBond4,
-            _ => l10n.companionBond5,
-          },
-    bondStep: _bondTier,
-  );
+  Widget _panelHeader(L10n l10n) {
+    File? activeCover;
+    for (final entry in _roster) {
+      if (entry.active) {
+        activeCover = entry.cover;
+        break;
+      }
+    }
+    return CompanionPanelHeader(
+      name: ref.read(companionNameProvider) ?? _character.name ?? l10n.companionTitle,
+      mode: '${l10n.companionMenuMode} · ${_light ? l10n.companionModeLight : l10n.companionModeFull}',
+      cover: activeCover,
+      bondTitle: _affinityCharacter == null ? null : l10n.companionBondTitle,
+      bondLabel: _affinityCharacter == null
+          ? null
+          : switch (_bondTier) {
+              0 => l10n.companionBond0,
+              1 => l10n.companionBond1,
+              2 => l10n.companionBond2,
+              3 => l10n.companionBond3,
+              4 => l10n.companionBond4,
+              _ => l10n.companionBond5,
+            },
+      bondStep: _bondTier,
+      onAppearance: () => unawaited(_openAppearance()),
+      appearanceLabel: l10n.companionAppearanceTitle,
+    );
+  }
 
   /// Everything about her and the room, in named groups. [run] does one row's
   /// action: the sheet closes first; her page goes back to the room first when
@@ -3669,13 +3694,29 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               icon: AppIcons.bookmark,
               label: l10n.companionMemoryTitle,
               onTap: () => run(() => unawaited(_openMemories())),
+              tint: 0,
             ),
-            (icon: AppIcons.reminder, label: l10n.companionTasksTitle, onTap: () => run(() => unawaited(_openTasks()))),
+            (
+              icon: AppIcons.reminder,
+              label: l10n.companionTasksTitle,
+              onTap: () => run(() => unawaited(_openTasks())),
+              tint: 2,
+            ),
           ],
           if (_sessionId != null || hasLightEntries)
-            (icon: AppIcons.history, label: l10n.companionLogTitle, onTap: () => run(_openLog, stage: true)),
+            (
+              icon: AppIcons.history,
+              label: l10n.companionLogTitle,
+              onTap: () => run(_openLog, stage: true),
+              tint: 1,
+            ),
           if (!_light && _sessionId != null && hasLightEntries)
-            (icon: AppIcons.history, label: l10n.companionLogOnDevice, onTap: () => run(() => _openLog(phone: true), stage: true)),
+            (
+              icon: AppIcons.history,
+              label: l10n.companionLogOnDevice,
+              onTap: () => run(() => _openLog(phone: true), stage: true),
+              tint: 3,
+            ),
           (
             icon: AppIcons.companionVoice,
             label: l10n.companionMenuVoice,
@@ -3685,6 +3726,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                     .push(MaterialPageRoute<void>(builder: (_) => CompanionVoicePage(beforePreview: _hush))),
               ),
             ),
+            tint: 4,
           ),
           if (!tiles)
             (
@@ -3704,6 +3746,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                       .then((_) => _writeLines()),
                 ),
               ),
+              tint: 5,
             ),
         ],
       ),
@@ -3724,7 +3767,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             ),
           SettingsTile(
             icon: AppIcons.add,
-            tinted: false,
+            tint: 0,
             title: l10n.companionRosterAdd,
             onTap: () => run(() => unawaited(_addCompanion())),
           ),
@@ -3737,11 +3780,42 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         children: [
           Consumer(
             builder: (context, ref, _) {
+              final appearance = ref.watch(companionAppearanceProvider);
+              final accent = appearance.resolveAccent(DshSurfaces.of(context).accent);
+              final dot = accent.seedFor(Theme.of(context).brightness);
+              return SettingsTile(
+                key: const ValueKey('companion-appearance'),
+                icon: AppIcons.theme,
+                tint: 3,
+                title: l10n.companionAppearanceTitle,
+                value: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 168),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AccentDot(color: dot, size: 10),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          companionAppearanceSummary(context, appearance),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                onTap: () => run(() => unawaited(_openAppearance())),
+              );
+            },
+          ),
+          Consumer(
+            builder: (context, ref, _) {
               final status = ref.watch(companionResidencyProvider);
               if (!status.available) return const SizedBox.shrink();
               return SettingsSwitchTile(
                 icon: AppIcons.pet,
-                tinted: false,
+                tint: 3,
                 title: l10n.companionAlwaysOn,
                 subtitle: switch (status) {
                   CompanionAlwaysOnStatus(failure: _?) => l10n.companionAlwaysOnFailed,
@@ -3772,7 +3846,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             SettingsTile(
               key: const ValueKey('companion-notices'),
               icon: AppIcons.mail,
-              tinted: false,
+              tint: 3,
               title: l10n.companionNotices,
               onTap: () => run(
                 () => unawaited(
@@ -3783,7 +3857,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           Consumer(
             builder: (context, ref, _) => SettingsTile(
               icon: AppIcons.companionInvite,
-              tinted: false,
+              tint: 3,
               title: l10n.companionMenuPace,
               value: Text(_paceChoices(l10n).firstWhere((c) => c.$1 == _paceChoice(ref)).$2),
               onTap: () => run(_choosePace),
@@ -3791,7 +3865,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           ),
           SettingsTile(
             icon: AppIcons.notifications,
-            tinted: false,
+            tint: 3,
             title: l10n.companionMenuSignals,
             onTap: () => run(_openSignals),
           ),
@@ -3805,7 +3879,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           if (tiles)
             SettingsTile(
               icon: AppIcons.edit,
-              tinted: false,
+              tint: 5,
               title: l10n.companionMenuPersona,
               value: Text(_name(l10n)),
               onTap: () => run(
@@ -3825,14 +3899,14 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             ),
           SettingsTile(
             icon: AppIcons.generating,
-            tinted: false,
+            tint: 5,
             title: l10n.companionMenuMoves,
             value: Text('${_moves.expressions.length + _moves.motions.length}'),
             onTap: () => run(_openMoves, stage: true),
           ),
           SettingsTile(
             icon: AppIcons.configure,
-            tinted: false,
+            tint: 5,
             title: l10n.companionMenuAdapt,
             value: _adapting
                 ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
@@ -3843,7 +3917,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           if (ref.read(workshopAvailableProvider))
             SettingsTile(
               icon: AppIcons.workshop,
-              tinted: false,
+              tint: 5,
               title: l10n.workshopTitle,
               subtitle: l10n.workshopEntrySubtitle,
               onTap: () => run(
@@ -3866,13 +3940,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           if (ref.watch(operatingSystemProvider) == 'android')
             SettingsTile(
               icon: AppIcons.companionVoice,
-              tinted: false,
+              tint: 1,
               title: l10n.companionSystemAssistant,
               onTap: () => run(() => unawaited(showCompanionAssistantSettings(context))),
             ),
           SettingsTile(
             icon: light ? AppIcons.engineStarting : AppIcons.engine,
-            tinted: false,
+            tint: 1,
             title: l10n.companionMenuMode,
             value: Text(light ? l10n.companionModeLight : l10n.companionModeFull),
             onTap: () => run(_chooseMode),
@@ -3880,7 +3954,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           if (light || _sessionId != null)
             SettingsTile(
               icon: AppIcons.model,
-              tinted: false,
+              tint: 1,
               title: l10n.companionModelTitle,
               subtitle: light ? null : l10n.companionModelFullHint,
               value: Text(
@@ -3892,14 +3966,14 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             ),
           SettingsTile(
             icon: AppIcons.search,
-            tinted: false,
+            tint: 1,
             title: l10n.companionMemorySearchTitle,
             onTap: () => run(() => unawaited(_openMemorySearch())),
           ),
           if (hasLightEntries || (!light && _sessionId != null))
             SettingsTile(
               icon: AppIcons.newChat,
-              tinted: false,
+              tint: 1,
               title: l10n.companionMenuRestart,
               subtitle: l10n.companionMenuRestartLightHint,
               onTap: () => run(() => unawaited(_restart()), stage: true),
@@ -3914,14 +3988,14 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           SettingsTile(
             key: const ValueKey('companion-mode'),
             icon: AppIcons.modes,
-            tinted: false,
+            tint: 6,
             title: l10n.modeSheetTitle,
             value: Text(l10n.modeCompanionShort),
             onTap: () => run(() => unawaited(showModeSheet(context, current: AppMode.companion))),
           ),
           SettingsTile(
             icon: AppIcons.delete,
-            tinted: false,
+            danger: true,
             title: l10n.companionMenuRemovePack,
             onTap: () => run(() => unawaited(_removePack()), stage: true),
           ),
@@ -4043,17 +4117,18 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     });
     _queueObserve();
     final surfaces = DshSurfaces.of(context);
+    final appearance = ref.watch(companionAppearanceProvider);
+    final roomTheme = companionRoomTheme(
+      appearance: appearance,
+      appAccent: surfaces.accent,
+      platformBrightness: MediaQuery.platformBrightnessOf(context),
+      blur: surfaces.blurEnabled,
+      fluid: AppMotion.fluid(context),
+    );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
-      // The water is dark at every hour, whatever the app's own theme.
+      value: dshSystemOverlay(roomTheme.brightness),
       child: Theme(
-        data: _darkTheme(surfaces.accent, surfaces.blurEnabled),
+        data: roomTheme,
         child: PopScope(
           canPop: !_logOpen && _preview == null,
           onPopInvokedWithResult: (didPop, _) {
@@ -4151,9 +4226,12 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         // while she's arriving does the room keep the whole screen.
         (_tab != _CompanionTab.room || (showStage ? _stageReady : _phase != _Phase.checking && !_arriving));
     final navSpace = navShown ? CompanionSectionNav.height + 10 : 0.0;
+    final appearance = ref.watch(companionAppearanceProvider);
+    final roomSurfaces = DshSurfaces.of(context);
     final room = Stack(
       fit: StackFit.expand,
       children: [
+        CompanionRoomBackdrop(appearance: appearance),
         if (showStage)
           // A finger landing on her already counts, before the stage knows
           // whether it was a tap, a pat or nothing (C452 §5.1).
@@ -4167,6 +4245,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                     store: store,
                     controller: _stage,
                     events: events,
+                    customBackdrop: appearance.usesCustomStageBackdrop,
                     viewKey: _characterSourceKey ?? '',
                   ),
             ),
@@ -4219,7 +4298,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               if (_stageReady && chatId != null) const SizedBox(width: 52),
               Expanded(
                 child: Center(
-                  child: _stageReady ? CompanionNamePlate(name: name, activity: _activity) : const SizedBox.shrink(),
+                  child: _stageReady
+                      ? CompanionNamePlate(
+                          name: name,
+                          activity: _activity,
+                          onTap: () => unawaited(_openAppearance()),
+                        )
+                      : const SizedBox.shrink(),
                 ),
               ),
               if (_stageReady) ...[
@@ -4236,6 +4321,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                   icon: AppIcons.history,
                   label: l10n.companionLogTitle,
                   grouped: true,
+                  active: _logOpen,
                   // Over the half log too: the same key puts it away.
                   onTap: _logOpen ? _closeLog : _openLog,
                 ),
@@ -4306,6 +4392,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                           builder: (_, words, _) => CompanionSpeech(
                             text: words,
                             textKey: _bubbleTextKey,
+                            activity: _activity,
                             onFrame: _queueReplyPresentation,
                             error: _bubbleIsError,
                             thinking: _sending || (_running && words == null),
@@ -4462,63 +4549,82 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       ],
     );
     if (!widget.sections) {
-      return Scaffold(backgroundColor: const Color(0xFF0D2F55), resizeToAvoidBottomInset: false, body: room);
+      return Scaffold(backgroundColor: roomSurfaces.backdropBottom, resizeToAvoidBottomInset: false, body: room);
     }
+    final tabDuration = AppMotion.of(context, AppMotion.quick);
+    final navDuration = AppMotion.of(context, AppMotion.standard);
     return Scaffold(
-      backgroundColor: const Color(0xFF0D2F55),
+      backgroundColor: roomSurfaces.backdropBottom,
       resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          IndexedStack(
-            index: _tab.index,
-            sizing: StackFit.expand,
-            children: [
-              for (final tab in _CompanionTab.values)
-                if (tab == _CompanionTab.room)
-                  // Another page over her room covers it like a route: her
-                  // stage pauses there. Her stage's chrome keeps clear of the
-                  // bar itself; the first-run and failure screens get it as
-                  // bottom padding.
-                  TickerMode(
-                    enabled: _tab == _CompanionTab.room,
-                    child: showStage
+          for (final tab in _CompanionTab.values)
+            if (tab == _CompanionTab.room || _visited.contains(tab))
+              CompanionTabLayer(
+                key: ValueKey('companion-tab-${tab.name}'),
+                active: _tab == tab,
+                duration: tabDuration,
+                child: tab == _CompanionTab.room
+                    // Another page over her room covers it like a route: her
+                    // stage pauses there. Her stage's chrome keeps clear of the
+                    // bar itself; the first-run and failure screens get it as
+                    // bottom padding.
+                    ? (showStage
                         ? room
                         : MediaQuery(
                             data: MediaQuery.of(context)
                                 .copyWith(padding: padding.copyWith(bottom: padding.bottom + navSpace)),
                             child: room,
+                          ))
+                    // Its own page keeps clear of the bar along the bottom and
+                    // carries the room's softened scene/image backdrop behind it.
+                    : AppPageBackdrop(
+                        token: appearance,
+                        builder: (_, child) => CompanionRoomBackdrop(
+                          appearance: appearance,
+                          forSubpage: true,
+                          child: child,
+                        ),
+                        child: MediaQuery(
+                          data: MediaQuery.of(context).copyWith(
+                            padding: padding.copyWith(bottom: padding.bottom + CompanionSectionNav.height + 10),
                           ),
-                  )
-                else if (!_visited.contains(tab))
-                  const SizedBox.shrink()
-                else
-                  // Its own page keeps clear of the bar along the bottom.
-                  MediaQuery(
-                    data: MediaQuery.of(context)
-                        .copyWith(padding: padding.copyWith(bottom: padding.bottom + CompanionSectionNav.height + 10)),
-                    child: TickerMode(enabled: _tab == tab, child: pages[tab] ?? _sectionPage(context, tab)),
-                  ),
-            ],
-          ),
+                          child: pages[tab] ?? _sectionPage(context, tab),
+                        ),
+                      ),
+              ),
           Positioned(
             left: companionEdge + 8,
             right: companionEdge + 8,
             bottom: padding.bottom + 10,
             child: IgnorePointer(
               ignoring: !navShown,
-              child: AnimatedOpacity(
-                opacity: navShown ? 1 : 0,
-                duration: AppMotion.of(context, AppMotion.quick),
-                child: CompanionSectionNav(
-                  selected: _tab.index,
-                  onSelect: (index) => _selectTab(_CompanionTab.values[index]),
-                  items: [
-                    (icon: AppIcons.home, label: l10n.companionTabRoom),
-                    (icon: AppIcons.bookmark, label: l10n.companionTabMemory),
-                    (icon: AppIcons.reminder, label: l10n.companionTabTasks),
-                    (icon: AppIcons.postLike, label: l10n.companionTabHer),
-                  ],
+              child: AnimatedSlide(
+                offset: navShown ? Offset.zero : const Offset(0, 0.35),
+                duration: navDuration,
+                curve: navShown ? AppMotion.enter : AppMotion.exit,
+                child: AnimatedOpacity(
+                  opacity: navShown ? 1 : 0,
+                  duration: tabDuration,
+                  child: CompanionSectionNav(
+                    selected: _tab.index,
+                    onSelect: (index) => _selectTab(_CompanionTab.values[index]),
+                    items: [
+                      (icon: AppIcons.home, activeIcon: null, label: l10n.companionTabRoom),
+                      (
+                        icon: AppIcons.bookmark,
+                        activeIcon: AppIcons.bookmarkActive,
+                        label: l10n.companionTabMemory,
+                      ),
+                      (icon: AppIcons.reminder, activeIcon: null, label: l10n.companionTabTasks),
+                      (
+                        icon: AppIcons.postLike,
+                        activeIcon: AppIcons.postLikeActive,
+                        label: l10n.companionTabHer,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -4534,16 +4640,15 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   Widget _sectionPage(BuildContext context, _CompanionTab tab) {
     if (tab == _CompanionTab.her) {
       final l10n = context.l10n;
+      final groups = _panel(l10n, (action, {stage = false}) {
+        if (stage) _selectTab(_CompanionTab.room);
+        action();
+      }, tiles: false);
       return AppPage(
         title: ref.read(companionNameProvider) ?? _character.name ?? l10n.companionTitle,
         hero: _panelHeader(l10n),
         slivers: [
-          SliverList.list(
-            children: _panel(l10n, (action, {stage = false}) {
-              if (stage) _selectTab(_CompanionTab.room);
-              action();
-            }, tiles: false),
-          ),
+          SliverList.list(children: FadeInList.wrap(groups)),
         ],
       );
     }
@@ -4820,22 +4925,65 @@ class _CompanionPageTaskUi implements CompanionAgentTaskUi {
   }
 }
 
-/// Her room's dark theme, one per palette and blur setting: a new one each build
-/// would tell every widget under it the theme changed whenever the page rebuilds
-/// (a streaming reply rebuilds it about thirty times a second).
-final _darkThemes = <(AppAccent, bool), ThemeData>{};
+/// Smooth fade + gentle vertical slide transition layer for companion tabs that
+/// keeps visited tab trees mounted, pauses tickers when inactive, and moves
+/// settled inactive tabs offstage so widget queries and paint costs match an
+/// [IndexedStack].
+@visibleForTesting
+class CompanionTabLayer extends StatefulWidget {
+  const CompanionTabLayer({super.key, required this.active, required this.duration, required this.child});
 
-ThemeData _darkTheme(AppAccent accent, bool blur) {
-  if (_darkThemes.length > 4) _darkThemes.clear();
-  return _darkThemes.putIfAbsent((accent, blur), () {
-    final theme = buildDarkTheme(accent: accent, glassBlur: blur);
-    return theme.copyWith(
-      extensions: [
-        for (final extension in theme.extensions.values)
-          if (extension is DshSurfaces) companionWaterSurfaces(extension) else extension,
-      ],
-    );
-  });
+  final bool active;
+  final Duration duration;
+  final Widget child;
+
+  @override
+  State<CompanionTabLayer> createState() => _CompanionTabLayerState();
+}
+
+class _CompanionTabLayerState extends State<CompanionTabLayer> {
+  late bool _offstage = !widget.active;
+
+  @override
+  void didUpdateWidget(CompanionTabLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active) {
+      _offstage = false;
+    } else if (widget.duration == Duration.zero) {
+      _offstage = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    child: Offstage(
+      offstage: _offstage,
+      child: ExcludeFocus(
+        excluding: !widget.active,
+        child: IgnorePointer(
+          ignoring: !widget.active,
+          child: AnimatedSlide(
+            offset: widget.active ? Offset.zero : const Offset(0, 0.015),
+            duration: widget.duration,
+            curve: widget.active ? AppMotion.enter : AppMotion.exit,
+            child: AnimatedOpacity(
+              opacity: widget.active ? 1 : 0,
+              duration: widget.duration,
+              curve: AppMotion.std,
+              onEnd: () {
+                if (!widget.active && mounted && !_offstage) {
+                  setState(() => _offstage = true);
+                }
+              },
+              // Keep the exit slide/fade ticking while muting the inactive tab's
+              // own child tickers (stage, timers, subpage animations) immediately.
+              child: TickerMode(enabled: widget.active, child: widget.child),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A new name for one of her moves: the dialog owns its field.
@@ -5064,7 +5212,7 @@ class _ScreenRowState extends State<_ScreenRow> {
         }
         return SettingsTile(
           icon: AppIcons.preview,
-          tinted: false,
+          tint: 3,
           title: l10n.companionScreen,
           subtitle: status,
           onTap: widget.onTap,

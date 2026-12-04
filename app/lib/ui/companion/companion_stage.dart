@@ -50,6 +50,7 @@ Map<String, String> companionStageQuery({
   double? quality,
   bool reduceMotion = false,
   bool bare = false,
+  bool customBackdrop = false,
 }) {
   // WebKit's GPU-process budget is separate from the phone's RAM.
   final small = totalMem > 0 ? totalMem < _bigTextureFromBytes : ios;
@@ -61,6 +62,7 @@ Map<String, String> companionStageQuery({
     if (quality != null && quality >= 0.5 && quality < 1) 'quality': quality.toStringAsFixed(2),
     if (reduceMotion) 'reduceMotion': '1',
     if (bare) 'bare': '1',
+    if (customBackdrop && !bare) 'backdrop': 'custom',
   };
 }
 
@@ -134,6 +136,7 @@ class CompanionStage extends StatefulWidget {
     required this.controller,
     required this.events,
     this.bare = false,
+    this.customBackdrop = false,
     this.viewKey,
   });
 
@@ -144,6 +147,10 @@ class CompanionStage extends StatefulWidget {
   /// The model alone on a see-through page, without her room around it (the
   /// tavern's visual novel draws its own scene behind).
   final bool bare;
+
+  /// True when Flutter draws the user's chosen backdrop behind the WebView,
+  /// keeping her props and floating marks while hiding the built-in ocean scene.
+  final bool customBackdrop;
 
   /// Her room's own: the size and place the person pinches her to are kept
   /// under this key (her character) and come back next visit. Null elsewhere
@@ -172,6 +179,7 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
   AppLifecycleState? _lifecycle;
   bool _routeVisible = true;
   bool? _appliedPause;
+  bool? _loadedCustomBackdrop;
 
   bool get _cover => widget.events.onCover != null;
 
@@ -187,6 +195,15 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_start());
     });
+  }
+
+  @override
+  void didUpdateWidget(CompanionStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.customBackdrop != widget.customBackdrop && !widget.bare && !_cover && widget.controller._ready) {
+      _loadedCustomBackdrop = widget.customBackdrop;
+      widget.controller.command('backdrop', {'mode': widget.customBackdrop ? 'custom' : 'water'});
+    }
   }
 
   @override
@@ -236,12 +253,15 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
       if (stale()) return;
       final view = cover || widget.viewKey == null ? null : await _rememberedView(widget.viewKey!);
       if (stale()) return;
+      final loadedCustomBackdrop = widget.customBackdrop && !cover;
+      _loadedCustomBackdrop = loadedCustomBackdrop;
       final query = companionStageQuery(
         ios: defaultTargetPlatform == TargetPlatform.iOS,
         totalMem: device.totalMem,
         quality: quality,
         reduceMotion: reduceMotion || cover,
         bare: widget.bare || cover,
+        customBackdrop: loadedCustomBackdrop,
       );
       if (view != null) {
         query['viewZoom'] = '${view.zoom}';
@@ -259,7 +279,9 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
       final needsGuard = android || (cover && defaultTargetPlatform != TargetPlatform.iOS);
       if (cover && needsGuard) _webId = WebViewGuard.identifierOf(web);
       await web.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await web.setBackgroundColor(widget.bare || cover ? const Color(0x00000000) : const Color(0xFF0D2F55));
+      // Keep the WebView surface transparent so switching between the built-in
+      // ocean scene and any custom Flutter backdrop happens seamlessly in place.
+      await web.setBackgroundColor(const Color(0x00000000));
       await web.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
@@ -386,6 +408,13 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
         widget.controller._ready = true;
         _appliedPause = null;
         _syncVisibility();
+        if (!widget.bare &&
+            !_cover &&
+            _loadedCustomBackdrop != null &&
+            widget.customBackdrop != _loadedCustomBackdrop) {
+          _loadedCustomBackdrop = widget.customBackdrop;
+          widget.controller.command('backdrop', {'mode': widget.customBackdrop ? 'custom' : 'water'});
+        }
         // What the model is first: its moves are kept by its fingerprint.
         if (CompanionProbe.fromJson(message['probe']) case final probe?) events.onProbe?.call(probe);
         events.onModel?.call(CompanionModelInfo.fromMessage(message));

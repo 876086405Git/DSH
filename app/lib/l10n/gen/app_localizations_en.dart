@@ -8180,6 +8180,72 @@ class L10nEn extends L10n {
       'Pictures failed a few times: a failed glance falls back to text, and pictures are tried again next time';
 
   @override
+  String get companionAppearanceTitle => 'Room appearance';
+
+  @override
+  String get companionAppearanceSubtitle => 'Accent color, brightness, and backdrop';
+
+  @override
+  String get companionAppearanceTheme => 'Accent color';
+
+  @override
+  String get companionAppearanceFollowApp => 'Match app';
+
+  @override
+  String get companionAppearanceBrightness => 'Brightness';
+
+  @override
+  String get companionAppearanceBackdrop => 'Room backdrop';
+
+  @override
+  String get companionBackdropTheme => 'Ambient glow';
+
+  @override
+  String get companionBackdropWater => 'Ocean scene';
+
+  @override
+  String get companionBackdropScene => 'Curated scenes';
+
+  @override
+  String get companionBackdropImage => 'Custom image';
+
+  @override
+  String get companionSceneAurora => 'Aurora night';
+
+  @override
+  String get companionSceneSunset => 'Warm dusk';
+
+  @override
+  String get companionSceneForest => 'Misty pines';
+
+  @override
+  String get companionSceneSakura => 'Sakura moon';
+
+  @override
+  String get companionBackdropPickImage => 'Choose image';
+
+  @override
+  String get companionBackdropChangeImage => 'Change image';
+
+  @override
+  String get companionBackdropClearImage => 'Remove image';
+
+  @override
+  String get companionBackdropBlur => 'Backdrop blur';
+
+  @override
+  String get companionBackdropDim => 'Backdrop scrim';
+
+  @override
+  String get companionBackdropImageFailed => 'Couldn’t load that image. Try another file.';
+
+  @override
+  String get companionAppearanceReset => 'Reset defaults';
+
+  @override
+  String get companionSpeechPullHint => 'Pull down for history';
+
+  @override
   String get automaticDiagnosticsRecover => 'Recover local records';
 
   @override
