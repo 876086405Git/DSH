@@ -298,10 +298,11 @@ class CompanionScreenProjectionService : Service() {
                 val text = lines.joinToString("\n").take(3000)
                 val filtered = control.core.safety.filterScreen(ScreenSnapshot(
                     "companion-projection", text, null, app.packageName, readPackages = setOf(app.packageName)))
+                val appLabel = control.label(app.packageName)?.let(ScreenMask::mask)
                 if (!stillCurrent() || filtered.text != text) return@synchronized status("protected")
                 validation = Validation(app, frame.epoch, SystemClock.uptimeMillis(), frame.grid.copyOf())
                 mapOf("status" to "observed", "observed_at_ms" to System.currentTimeMillis(),
-                    "package_name" to app.packageName, "capture_method" to "ocr", "text" to text,
+                    "package_name" to app.packageName, "app_label" to appLabel, "capture_method" to "ocr", "text" to text,
                     // There is no accessibility keyboard/activity signal. Unknown
                     // stays unknown; the Dart serious-comment gate treats it busy.
                     "busy" to null)

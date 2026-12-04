@@ -705,7 +705,10 @@ class _AmbientUi extends _RoomUi implements CompanionAgentAmbientUi {
 // A decoded screen reading waits on an actual MethodChannel future. The
 // Agent/Observer/SQLite path is real; pixels, native leases and UI are ports.
 class _ScreenSamplePort {
-  _ScreenSamplePort({this.frequency = 'live', this.seriousPerHour = 0, this.seriousUsed = 0});
+  _ScreenSamplePort({
+    this.frequency = 'live', this.seriousPerHour = 0, this.seriousUsed = 0,
+    this.text = '正在看第八集。', this.elementTexts, this.appLabel, this.windowTitle,
+  });
 
   static const phone = MethodChannel('dsh/phone');
   static const states = MethodChannel('dsh/companion_screen/state');
@@ -713,6 +716,10 @@ class _ScreenSamplePort {
   final releaseNote = Completer<void>();
   final String frequency;
   final int seriousPerHour;
+  final String text;
+  final List<String>? elementTexts;
+  final String? appLabel;
+  final String? windowTitle;
   int seriousUsed;
   int seriousPermitCalls = 0;
   bool valid = true;
@@ -752,8 +759,11 @@ class _ScreenSamplePort {
         return {
           'status': 'observed',
           'sample_id': 'screen-sample-${++samples}',
-          'text': '正在看第八集。',
+          'text': text,
+          'element_texts': ?elementTexts,
           'package_name': 'test.video',
+          'app_label': appLabel,
+          'window_title': windowTitle,
           'observed_at_ms': DateTime.now().millisecondsSinceEpoch,
           'capture_method': 'tree',
           'busy': false,
@@ -1409,6 +1419,133 @@ void main() {
     }
   }
 
+  for (final classify in [true, false]) {
+    for (final sample in <({String name, Map<String, Object?> data, String query, List<int> selected})>[
+      (name: 'separate names', data: {
+        'text': '[1] 按钮 阿舟   [2] 按钮 小岚 · 已选', 'element_texts': ['阿舟', '小岚'],
+      }, query: '阿舟\n小岚', selected: [0, 1]),
+      (name: 'omitted keywords', data: {
+        'text': '[1] 按钮 阿舟   [2] 按钮 小岚 · 已选', 'element_texts': ['阿舟', '小岚'],
+      }, query: '阿舟\n小岚', selected: [0, 1]),
+      (name: 'quoted name', data: {
+        'text': '[1] 按钮 ${jsonEncode(r'阿舟 "A" \ 后续')}', 'element_texts': [r'阿舟 "A" \ 后续'],
+      }, query: r'阿舟 "A" \ 后续', selected: [0]),
+      (name: 'a real role-named label', data: {
+        'text': '[1] 文本 按钮', 'element_texts': ['按钮'],
+      }, query: '按钮', selected: [2]),
+      (name: 'an empty element list', data: {
+        'text': '[1] 按钮 阿舟', 'element_texts': <String>[],
+      }, query: '', selected: []),
+      (name: 'old native text', data: {'text': '阿舟\n小岚'}, query: '阿舟\n小岚', selected: [0, 1]),
+      (name: 'a malformed element list', data: {
+        'text': '阿舟', 'element_texts': ['别的名字', 7],
+      }, query: '阿舟', selected: [0]),
+      (name: 'a malformed element value', data: {
+        'text': '阿舟', 'element_texts': '别的名字',
+      }, query: '阿舟', selected: [0]),
+      (name: 'OCR lines', data: {'capture_method': 'ocr', 'text': '阿舟\n小岚'},
+        query: '阿舟\n小岚', selected: [0, 1]),
+    ]) {
+      test('${classify ? 'a glance' : 'an aside'} recalls element text from ${sample.name}', () async {
+        const ranking = MethodChannel('test/screen_element_text');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final queries = <String>[];
+        messenger.setMockMethodCallHandler(ranking, (call) async {
+          if (call.method == 'load') return {'modelKey': 'screen-element-test', 'dimensions': 512};
+          if (call.method == 'unload') return null;
+          final args = Map<String, Object?>.from(call.arguments as Map);
+          final texts = (args['texts']! as List).cast<String>();
+          if (args['query'] == true) queries.addAll(texts);
+          return [for (final _ in texts) List<double>.filled(512, 0)..[0] = 1];
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(ranking, null));
+        final visit = await _Visit.open([_message(words: classify ? jsonEncode({
+          'scene': 'video', 'mood': 'calm', 'salience': .9, 'busy': false,
+          'quip': '那个结尾又想起来了。', 'emotion': 'neutral',
+        }) : '那个结尾又想起来了。')], memoryEmbeddings: CompanionMemoryEmbeddings(channel: ranking, supported: true));
+        final resident = _screenStoryResident(visit, _AmbientUi());
+        await resident.openMemory();
+        final role = resident.characterId!;
+        final keywords = sample.name == 'omitted keywords' ? null : const <String>[];
+        final stories = [
+          _rememberScreenStory(visit, role, 1, r'一起看阿舟 "A" \ 后续，你说那个结尾很妙。', keywords),
+          _rememberScreenStory(visit, role, 2, '一起看小岚拍的短片，我们聊过山谷。', keywords),
+          _rememberScreenStory(visit, role, 3, '我们讨论过按钮设计和已选状态。', const ['按钮', '已选']),
+        ];
+        visit.memory.changed();
+        await pumpEventQueue();
+        final context = <String, Object?>{
+          'type': 'screen_observation', 'observed_at_ms': _now, 'capture_method': 'tree',
+          'app_label': '晴天预报', 'package_name': 'test.foreground',
+          'quip': '刚冒出的念头', 'saw': '画面里的细节', ...sample.data,
+        };
+        if (classify) {
+          expect(await visit.agent.classifyScreen(context: context), isNotNull);
+        } else {
+          expect(await visit.agent.observeScreen(context: context, isCurrentObservation: () async => true), isTrue);
+        }
+        final request = visit.requests.single;
+        final selected = _screenStoryRequestItems(request)
+            .where((row) => row['collection'] == 'our_story').map((row) => row['id']);
+        expect(selected, unorderedEquals([for (final index in sample.selected) stories[index]['id']]));
+        final query = ['晴天预报', if (sample.query.isNotEmpty) sample.query].join('\n');
+        expect(queries, isNotEmpty);
+        expect(queries, everyElement(query));
+        final Map observed;
+        if (classify) {
+          final message = (request['messages']! as List).single as Map;
+          observed = (jsonDecode(message['content']! as String) as Map)['screen_observation']! as Map;
+        } else {
+          observed = _context(request)['screenObservation']! as Map;
+        }
+        expect(observed, Map<String, Object?>.of(context)..remove('element_texts'));
+        expect(context.containsKey('element_texts'), sample.data.containsKey('element_texts'),
+            reason: 'the local observation is still needed by a following aside');
+      });
+    }
+  }
+
+  test('native element text survives classification for the following aside without entering either prompt', () async {
+    final native = _ScreenSamplePort(frequency: 'normal', text: '[1] 按钮 阿舟', elementTexts: const ['阿舟']);
+    final visit = await _Visit.open([
+      _message(words: jsonEncode({
+        'scene': 'video', 'mood': 'calm', 'salience': .9, 'busy': false, 'quip': '', 'emotion': 'neutral',
+      })),
+      _message(words: '上回我们也聊过那个结尾。'),
+    ]);
+    final resident = _screenStoryResident(visit, _AmbientUi());
+    await resident.openMemory();
+    final story = _rememberScreenStory(visit, resident.characterId!, 1, '一起看阿舟的短片，聊了那个结尾。', const []);
+    visit.memory.changed();
+    await pumpEventQueue();
+    native.install();
+    final observer = CompanionScreenObserver(agent: visit.agent);
+    try {
+      observer.start();
+      await native.noted.future.timeout(const Duration(seconds: 5));
+      final classified = visit.requests.single;
+      expect(_screenStoryRequestItems(classified).map((row) => row['id']), [story['id']]);
+      final message = (classified['messages']! as List).single as Map;
+      final observation = (jsonDecode(message['content']! as String) as Map)['screen_observation']! as Map;
+      expect(observation['text'], native.text);
+      expect(observation, isNot(contains('element_texts')));
+      native.releaseNote.complete();
+      await _until(() => visit.requests.length >= 2 && !visit.agent.running);
+      expect(visit.requests, hasLength(2));
+      expect(_screenStoryRequestItems(visit.requests.last).map((row) => row['id']), [story['id']]);
+      final aside = _context(visit.requests.last)['screenObservation']! as Map;
+      expect(aside['text'], native.text);
+      expect(aside, isNot(contains('element_texts')));
+    } finally {
+      if (!native.releaseNote.isCompleted) native.releaseNote.complete();
+      observer.dispose();
+      await pumpEventQueue();
+      native.close();
+      resident.close();
+      await visit.close();
+    }
+  });
+
   for (final query in ['阿舟又更新了，你还记得那回吗？', '我们在星河视频看过什么？']) {
     test('ordinary conversation can recall an actual screen story by its creator or app: $query', () async {
       final visit = await _Visit.open([_message(words: '记得，那次我们一起吐槽过那个结尾。')]);
@@ -2007,6 +2144,95 @@ void main() {
         }
       },
     );
+  }
+
+  for (final visible in [
+    'app', 'title', 'matching_app_with_other_title', 'other_app_with_matching_title', 'unrelated', 'unknown',
+  ]) {
+    test('native screen $visible reaches both memory selections and model requests', () async {
+      final matchesApp = visible == 'app' || visible == 'matching_app_with_other_title';
+      final matchesTitle = visible == 'title' || visible == 'other_app_with_matching_title';
+      const ranking = MethodChannel('test/screen_observation_labels');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final queries = <String>[];
+      messenger.setMockMethodCallHandler(ranking, (call) async {
+        if (call.method == 'load') return {'modelKey': 'screen-label-test', 'dimensions': 512};
+        if (call.method == 'unload') return null;
+        final args = Map<String, Object?>.from(call.arguments as Map);
+        final texts = (args['texts']! as List).cast<String>();
+        if (args['query'] == true) queries.addAll(texts);
+        return [for (final _ in texts) List<double>.filled(512, 0)..[0] = 1];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(ranking, null));
+      const aside = '那个转折确实有意思。';
+      final native = _ScreenSamplePort(
+        frequency: 'normal',
+        appLabel: matchesApp ? '星河视频'
+            : visible == 'unrelated' || visible == 'other_app_with_matching_title' ? '晴天预报' : null,
+        windowTitle: matchesTitle ? '灯塔谜题'
+            : visible == 'unrelated' || visible == 'matching_app_with_other_title' ? '气象雷达' : null,
+      );
+      final visit = await _Visit.open([
+        _message(words: jsonEncode({
+          'scene': 'video', 'mood': 'calm', 'salience': 0.9,
+          'busy': false, 'quip': '', 'emotion': 'neutral',
+        })),
+        _message(words: aside),
+      ], memoryEmbeddings: CompanionMemoryEmbeddings(channel: ranking, supported: true));
+      final ambient = _AmbientUi();
+      final resident = _screenStoryResident(visit, ambient);
+      await resident.openMemory();
+      final story = _rememberScreenStory(visit, resident.characterId!, 1,
+          '一起在星河视频看灯塔谜题，你说那个转折很妙。', const []);
+      final unrelated = _rememberScreenStory(visit, resident.characterId!, 2,
+          '一起在纸舟阅读看登山小说，我们聊过山谷。', const []);
+      expect(story['keywords'], isEmpty);
+      visit.memory.changed();
+      await pumpEventQueue();
+      native.install();
+      final observer = CompanionScreenObserver(agent: visit.agent);
+      try {
+        observer.start();
+        await native.noted.future.timeout(const Duration(seconds: 5));
+        expect(visit.requests, hasLength(1));
+        final input = jsonDecode(
+          ((visit.requests.single['messages']! as List).single as Map)['content']! as String,
+        ) as Map;
+        final observed = input['screen_observation']! as Map;
+        expect(observed['app_label'], native.appLabel);
+        expect(observed['window_title'], native.windowTitle);
+        expect(observed['package_name'], 'test.video');
+        expect(observed['text'], '正在看第八集。');
+        final expected = matchesApp || matchesTitle ? [story['id']] : <Object?>[];
+        List<Object?> stories(Map<String, Object?> request) => _screenStoryRequestItems(request)
+            .where((row) => row['collection'] == 'our_story').map((row) => row['id']).toList();
+        expect(stories(visit.requests.single), expected);
+        expect(stories(visit.requests.single), isNot(contains(unrelated['id'])));
+        native.releaseNote.complete();
+        await _until(() => visit.requests.length >= 2 && !visit.agent.running);
+        expect(visit.requests, hasLength(2));
+        expect((_context(visit.requests.last)['screenObservation']! as Map)['app_label'], native.appLabel);
+        expect((_context(visit.requests.last)['screenObservation']! as Map)['window_title'], native.windowTitle);
+        expect(stories(visit.requests.last), expected);
+        final query = [
+          if (native.appLabel != null) native.appLabel!,
+          if (native.windowTitle != null) native.windowTitle!,
+          '正在看第八集。',
+        ].join('\n');
+        expect(queries, isNotEmpty);
+        expect(queries, everyElement(query));
+        expect(ambient.presented.map((line) => line.text), [aside]);
+        expect(visit.memory.store.messages().last['text'], aside);
+        expect(visit.memory.store.cards().map((row) => row['id']), containsAll([story['id'], unrelated['id']]));
+      } finally {
+        if (!native.releaseNote.isCompleted) native.releaseNote.complete();
+        observer.dispose();
+        await pumpEventQueue();
+        native.close();
+        resident.close();
+        await visit.close();
+      }
+    });
   }
 
   test('screen observer passes an empty quip and the seen detail to an eligible aside', () async {
@@ -5882,8 +6108,9 @@ void main() {
           'height': 1,
           'bytes': base64Decode(imageData),
         })!;
+        final elementContext = {...context, 'element_texts': ['一段屏幕文字。']};
         final classifiedImage = (await visit.agent.classifyScreen(
-          context: context,
+          context: elementContext,
           image: image,
           vision: vision,
           isCurrentObservation: () async => true,
@@ -5938,7 +6165,7 @@ void main() {
         // Text classification retains the same actual history and ages.
         final claimed = {...classification, 'source': {'provider': 'model-claimed', 'model': 'model-claimed'}};
         visit.replies.add(_message(words: jsonEncode(claimed)));
-        final classifiedText = (await visit.agent.classifyScreen(context: context))!;
+        final classifiedText = (await visit.agent.classifyScreen(context: elementContext))!;
         expect(classifiedText.reading, claimed);
         expect(classifiedText.source.provider, 'deepseek');
         expect(classifiedText.source.model, companionLightModel);
@@ -5947,6 +6174,7 @@ void main() {
         final textInput = jsonDecode(textMessage['content']! as String) as Map;
         expect(textInput.keys, ['screen_observation', 'recent_conversation', 'your_recent_screen_lines']);
         expect(textInput['screen_observation'], context);
+        expect(elementContext['element_texts'], ['一段屏幕文字。']);
         expect(textInput['recent_conversation'], historyInput);
         expect(linesIn(textInput), screenLines);
         expect(visionRequests, hasLength(1));

@@ -3,6 +3,20 @@ part of 'companion_agent.dart';
 /// Her decoded reading travels with the actual model route, outside model JSON.
 typedef CompanionScreenClassification = ({Map<String, Object?> reading, ModelSelection source});
 
+// Keep formatter roles and ids out of keyword and literal matching. Older
+// native samples and OCR retain their original text query.
+String _screenMemoryQuery(Map<String, Object?> context) {
+  final elements = context['element_texts'];
+  return [
+    if (context['app_label'] case final String app) app,
+    if (context['window_title'] case final String title) title,
+    if (elements is List && elements.every((value) => value is String))
+      ...elements.cast<String>()
+    else if (context['text'] case final String text)
+      text,
+  ].join('\n');
+}
+
 extension CompanionAgentScreenClassifier on CompanionAgent {
   /// Selection is local intent; only a fresh, live catalog can name a route.
   /// The image itself is still obtained later from the qualified native frame.
@@ -110,7 +124,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     if (!current()) return null;
     final persona = visit.ref.read(companionPersonaProvider);
     final selected = await owner.selectForAgent(
-      [if (context['app_label'] case final String app) app, context['text']! as String].join('\n'),
+      _screenMemoryQuery(context),
       characterId: role, offsetMinutes: visit.clock().offsetMinutes, isCurrent: current, screenObservation: true,
     );
     if (!current()) return null;
@@ -136,8 +150,9 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       limit: 8,
       screenLimit: 1,
     );
+    final observation = Map<String, Object?>.of(context)..remove('element_texts');
     final input = jsonEncode({
-      'screen_observation': context,
+      'screen_observation': observation,
       'recent_conversation': [
         for (final row in history)
           {

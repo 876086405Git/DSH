@@ -32,9 +32,10 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
         try {
             if (!live() || !permitted(cap, control, excluded)) { changes.clear(); return skipped("protected") }
             val pkg = cap.packageName!!
+            val appLabel = control.label(pkg)?.let(ScreenMask::mask)
             val title = cap.windows.mapNotNull { it.title }.joinToString(" · ")
             val id = "companion-screen"
-            val formatted = ScreenFormat.formatCompanion(ScreenInput(id, null, pkg, cap.screen.width,
+            val formatted = ScreenFormat.formatCompanion(ScreenInput(id, appLabel, pkg, cap.screen.width,
                 cap.screen.height, cap.keyboardShown, cap.windows))
             val textChanged = previousPackage != pkg || previousText != formatted.text
             var due = false
@@ -83,6 +84,11 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                 text = formatted.text
                 method = "tree"
             }
+            // Local recall uses the same masked, budgeted text without row grammar.
+            val elementTexts = if (method == "tree") formatted.elements.flatMap { element ->
+                listOfNotNull(element.label,
+                    element.value?.let { ScreenFormat.clip(it, ScreenFormat.COMPANION_LABEL_CAP) })
+            }.filter { it.isNotBlank() } else null
             val geometry = shot.geometry
             val imageBytes = companionScreenImage(shot.bytes?.takeIf { imageQualified && it.isNotEmpty() &&
                 it.size <= 512 * 512 * 4 && shot.mime == "image/jpeg" &&
@@ -98,8 +104,8 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                 mapOf("mime_type" to "image/jpeg", "width" to geometry.width, "height" to geometry.height,
                     "bytes" to imageBytes) else null
             return mapOf("status" to "observed", "observed_at_ms" to System.currentTimeMillis(),
-                "package_name" to pkg, "window_title" to ScreenMask.mask(title),
-                "capture_method" to method, "text" to text,
+                "package_name" to pkg, "app_label" to appLabel, "window_title" to ScreenMask.mask(title),
+                "capture_method" to method, "text" to text, "element_texts" to elementTexts,
                 "busy" to busy(cap)) + if (image) mapOf("image" to picture,
                     "image_status" to if (picture != null) "available" else if (!imageQualified)
                         "source_metadata_unavailable" else "capture_unavailable") else emptyMap()

@@ -133,7 +133,7 @@ class CompanionMemoryStore {
       _db.execute('PRAGMA foreign_keys = ON');
       _db.execute('PRAGMA busy_timeout = 1000');
       final version = _db.select('PRAGMA user_version').single['user_version'] as int;
-      if (version > 18) {
+      if (version > 19) {
         throw const DshRemoteException('companion/newer-store', 'This memory store needs a newer app', {'status': 409});
       }
       if (version == 0) {
@@ -373,6 +373,12 @@ class CompanionMemoryStore {
             )
           ''');
           _db.execute('PRAGMA user_version = 18');
+        });
+      }
+      if (version < 19) {
+        _transaction(() {
+          _db.execute("ALTER TABLE memory_events ADD COLUMN excluded_facts TEXT NOT NULL DEFAULT '[]'");
+          _db.execute('PRAGMA user_version = 19');
         });
       }
       _transaction(() {
@@ -873,7 +879,7 @@ class CompanionMemoryStore {
     _messageText(text);
     return _transaction(() {
       final rows = _db.select('''
-        SELECT m.*,e.state AS extraction_state,e.reason AS extraction_reason FROM memory_messages m
+        SELECT m.*,e.state AS extraction_state,e.reason AS extraction_reason,e.excluded_facts FROM memory_messages m
         JOIN memory_events e ON e.seq=m.event_seq WHERE m.id=?
       ''', [id]);
       if (rows.isEmpty || rows.single['source_rev'] != expectedSourceRev) throw _conflict;
@@ -884,7 +890,8 @@ class CompanionMemoryStore {
           equivalentText;
       final previous = Map<String, Object?>.from(rows.single)
         ..remove('extraction_state')
-        ..remove('extraction_reason');
+        ..remove('extraction_reason')
+        ..remove('excluded_facts');
       if (previous['text'] == text) return Map<String, Object?>.from(previous);
       final at = _checkedNow();
       final sequence = _sequence();
@@ -916,6 +923,10 @@ class CompanionMemoryStore {
         firstSeq: previous['first_seq'] as int,
         pendingRevision: pendingRevision,
         retiredRevision: retiredRevision,
+        excludedFacts: jsonEncode([
+          for (final fact in (jsonDecode(rows.single['excluded_facts'] as String) as List).cast<MemoryRow>())
+            if (_containsCardText(text, fact)) fact,
+        ]),
         at: at,
       );
       if (previous['scope'] == 'real') _bumpControl();
@@ -1075,6 +1086,7 @@ class CompanionMemoryStore {
     required int firstSeq,
     bool pendingRevision = false,
     bool retiredRevision = false,
+    String excludedFacts = '[]',
     required int at,
   }) {
     final screen = role == 'assistant' && id.startsWith('screen:');
@@ -1092,9 +1104,9 @@ class CompanionMemoryStore {
         : null;
     _db.execute(
       '''
-      INSERT INTO memory_events(seq,message_id,source_rev,state,reason,queued_at_ms) VALUES(?,?,?,?,?,?)
+      INSERT INTO memory_events(seq,message_id,source_rev,state,reason,queued_at_ms,excluded_facts) VALUES(?,?,?,?,?,?,?)
     ''',
-      [sequence, id, revision, reason == null ? 'pending' : 'skipped', reason, at],
+      [sequence, id, revision, reason == null ? 'pending' : 'skipped', reason, at, excludedFacts],
     );
   }
 
@@ -1680,6 +1692,39 @@ class CompanionMemoryStore {
       }
     }
     sources.removeAll(retainedSources);
+    if (includeUnlinkedPending) {
+      final afterSeq = (archive['next_seq'] as int) - 1;
+      for (final source in _db.select('''
+        SELECT m.*,e.state,e.excluded_facts FROM memory_messages m JOIN memory_events e ON e.seq=m.event_seq
+        WHERE m.id IN (SELECT value FROM json_each(?))
+      ''', [jsonEncode(sources.toList())])) {
+        final matched = rootCards.where((card) =>
+            _agentSourceFitsCollection(source, card['collection'] as String, card['character_id'] as String?) &&
+            _containsCardText(source['text'] as String, card)).toList();
+        if (matched.isEmpty) continue;
+        final excluded = {
+          for (final fact in (jsonDecode(source['excluded_facts'] as String) as List).cast<MemoryRow>())
+            fact['text'] as String: fact,
+          for (final card in matched)
+            card['text'] as String: {'text': card['text'], 'after_seq': afterSeq},
+        };
+        _db.execute('UPDATE memory_events SET excluded_facts=? WHERE seq=?', [
+          jsonEncode(excluded.values.toList()), source['event_seq'],
+        ]);
+        final unmappedRoot = rootCards.any((card) => !matched.contains(card) &&
+            ((card['evidence'] as List).cast<MemoryRow>().any((proof) =>
+                proof['message_id'] == source['id'] && proof['source_rev'] == source['source_rev']) ||
+              _db.select('''
+                SELECT 1 FROM memory_card_cleanup_sources
+                WHERE card_id=? AND message_id=? AND direct_source_rev=? LIMIT 1
+              ''', [card['id'], source['id'], source['source_rev']]).isNotEmpty));
+        if (source['state'] == 'pending' &&
+            !unmappedRoot && _remainingSourceQuotes(source['text'] as String, excluded.keys).isNotEmpty) {
+          sources.remove(source['id']);
+          _db.execute('UPDATE memory_events SET batch_id=NULL WHERE seq=?', [source['event_seq']]);
+        }
+      }
+    }
     _db.execute('''
       UPDATE memory_events SET state='skipped',reason='history_cutoff',batch_id=NULL
       WHERE state='pending' AND seq IN (
@@ -1697,12 +1742,95 @@ class CompanionMemoryStore {
 
   bool _containsCardText(String text, MemoryRow card) {
     final original = normalizeMemoryText(card['text'] as String);
-    if (_anchorWord(original) && _containsAnchor(normalizeMemoryText(text), original)) return true;
+    if (_anchorWord(original) &&
+        _containsAnchor(normalizeMemoryText(text), original, terminalPunctuation: true)) {
+      return true;
+    }
     final clause = normalizeMemoryText(original.replaceFirst(RegExp(r'[。.!！?？]+$'), ''));
     return clause != original &&
         clause.isNotEmpty &&
         // A period before a digit is a decimal point (1.5), not a clause boundary.
         text.split(RegExp(r'(?:[，,。;；\r\n]|\.(?!\d))+')).any((part) => normalizeMemoryText(part) == clause);
+  }
+
+  List<MemoryRow> _sourceExcludedFacts(MemoryRow source) => (jsonDecode(
+    _db.select('SELECT excluded_facts FROM memory_events WHERE seq=?', [source['event_seq']]).single['excluded_facts']
+        as String,
+  ) as List).cast<MemoryRow>();
+
+  // Remove only actual literal spans. The retained pieces are contiguous
+  // original quotes; their display join is not itself proof.
+  List<String> _remainingSourceQuotes(String text, Iterable<String> excluded) {
+    final facts = excluded.toList();
+    if (facts.isEmpty) return [text];
+    final folded = text.replaceAllMapped(RegExp(r'[A-Z]'), (match) => match.group(0)!.toLowerCase());
+    final spans = <({int start, int end})>[];
+    void locate(String word, int start, int end) {
+      final literal = word.split(' ').map(RegExp.escape).join(r'\s+');
+      // Lookahead also visits overlaps after an earlier word boundary failed.
+      for (final match in RegExp('(?=($literal))').allMatches(folded.substring(start, end))) {
+        final from = start + match.start, to = from + match.group(1)!.length;
+        final decimal = (word.endsWith('.') && to < folded.length && RegExp(r'\d').hasMatch(folded[to])) ||
+            _continuesNumber(word, folded, to);
+        if (!decimal &&
+            (!_asciiWord.hasMatch(word[0]) || from == 0 || !_asciiWord.hasMatch(folded[from - 1])) &&
+            (!_asciiWord.hasMatch(word[word.length - 1]) || to == folded.length ||
+                !_asciiWord.hasMatch(folded[to]))) {
+          spans.add((start: from, end: to));
+        }
+      }
+    }
+    for (final fact in facts) {
+      final word = normalizeMemoryText(fact);
+      locate(word, 0, text.length);
+      // The shared matcher owns punctuation equivalence. Locate its admitted
+      // clause body without widening the deletion to neighboring words.
+      final body = normalizeMemoryText(word.replaceFirst(RegExp(r'[。.!！?？]+$'), ''));
+      if (body == word || body.isEmpty) continue;
+      for (final clause in RegExp(r'(?:[^，,。.;；\r\n]|\.(?=\d))+').allMatches(text)) {
+        if (_containsCardText(clause.group(0)!, {'text': fact})) locate(body, clause.start, clause.end);
+      }
+    }
+    spans.sort((a, b) => a.start.compareTo(b.start));
+    final quotes = <String>[];
+    void keep(int start, int end) {
+      final quote = text.substring(start, end).trim();
+      if (RegExp(r'[^\p{P}\s]', unicode: true).hasMatch(quote)) quotes.add(quote);
+    }
+    var cursor = 0;
+    for (final span in spans) {
+      if (span.start > cursor) keep(cursor, span.start);
+      cursor = math.max(cursor, span.end);
+    }
+    keep(cursor, text.length);
+    return quotes;
+  }
+
+  MemoryRow _memorySourceView(MemoryRow source) {
+    final excluded = _sourceExcludedFacts(source);
+    if (excluded.isEmpty) return Map<String, Object?>.from(source);
+    final raw = _db.select('SELECT text FROM memory_messages WHERE id=? AND source_rev=?', [
+      source['id'], source['source_rev'],
+    ]).single['text'] as String;
+    final quotes = _remainingSourceQuotes(raw, excluded.map((fact) => fact['text'] as String));
+    return {...source, 'text': quotes.join('\n'), 'quote_parts': quotes};
+  }
+
+  bool _sourcesExcludeFact(String text, Iterable<MemoryRow> sources) {
+    final current = sources.toList();
+    final excluded = [for (final source in current) ..._sourceExcludedFacts(source)];
+    for (final fact in excluded) {
+      if (!_containsCardText(text, fact)) continue;
+      // A later independent original may explicitly supply the fact again.
+      final restated = current.any((source) {
+        if ((source['event_seq'] as int) <= (fact['after_seq'] as int)) return false;
+        final view = _memorySourceView(source);
+        final quotes = view['quote_parts'] as List<String>? ?? [view['text'] as String];
+        return quotes.any((quote) => _containsCardText(quote, fact));
+      });
+      if (!restated) return true;
+    }
+    return false;
   }
 
   Set<String> _removeFactRelations(
@@ -1941,7 +2069,7 @@ class CompanionMemoryStore {
       if (sources.length == memoryBatchMessageLimit || row['format_failures'] != pending.first['format_failures']) {
         break;
       }
-      final source = Map<String, Object?>.from(row)
+      final source = _memorySourceView(row)
         ..remove('queued_at_ms')
         ..remove('format_failures');
       if (size([source], const []) > memoryBatchInputTokens) {
@@ -1993,7 +2121,7 @@ class CompanionMemoryStore {
         return null;
       }
       sources.add(
-        Map<String, Object?>.from(row)
+        _memorySourceView(row)
           ..remove('claim_state')
           ..remove('claim_rev')
           ..remove('claim_seq'),
@@ -2082,6 +2210,10 @@ class CompanionMemoryStore {
       final operation = operations[index];
       final evidence = (operation['evidence'] as List<Object?>).cast<MemoryRow>();
       final referenced = [for (final reference in evidence) sources[reference['message_id']]!];
+      if (_sourcesExcludeFact(operation['text'] as String, referenced)) {
+        skipped.add({'operation': index, 'reason': 'source_fact_forgotten'});
+        continue;
+      }
       final basis = referenced.map((source) => source['first_seq'] as int).reduce(math.max);
       final sourceAt = referenced
           .map((source) => (source['edited_at_utc'] ?? source['said_at_utc']) as int)
@@ -3983,13 +4115,24 @@ final _asciiWord = RegExp(r'[a-z0-9_]');
 bool _anchorWord(String word) =>
     _wordCharacter.hasMatch(word) && (!_hanCharacter.hasMatch(word) || word.runes.length >= 2);
 
-bool _containsAnchor(String text, String word) {
+/// A word ending in a digit is not the number 1 inside 1.5.
+bool _continuesNumber(String word, String text, int end) =>
+    RegExp(r'\d$').hasMatch(word) &&
+    end + 1 < text.length &&
+    text[end] == '.' &&
+    RegExp(r'\d').hasMatch(text[end + 1]);
+
+bool _containsAnchor(String text, String word, {bool terminalPunctuation = false}) {
   var start = 0;
   while (start <= text.length - word.length) {
     final at = text.indexOf(word, start);
     if (at < 0) return false;
     final end = at + word.length;
-    if ((!_asciiWord.hasMatch(word[0]) || at == 0 || !_asciiWord.hasMatch(text[at - 1])) &&
+    final decimal = (terminalPunctuation && word.endsWith('.') &&
+            end < text.length && RegExp(r'\d').hasMatch(text[end])) ||
+        _continuesNumber(word, text, end);
+    if (!decimal &&
+        (!_asciiWord.hasMatch(word[0]) || at == 0 || !_asciiWord.hasMatch(text[at - 1])) &&
         (!_asciiWord.hasMatch(word[word.length - 1]) || end == text.length || !_asciiWord.hasMatch(text[end]))) {
       return true;
     }

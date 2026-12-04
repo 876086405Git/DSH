@@ -137,7 +137,7 @@ extension CompanionAgentAmbient on CompanionAgent {
         _run?.running != true;
     if (!baseCurrent()) return false;
     final selected = await owner.selectForAgent(
-      [if (context['app_label'] case final String app) app, if (context['text'] case final String text) text].join('\n'),
+      _screenMemoryQuery(context),
       characterId: role,
       offsetMinutes: visit.clock().offsetMinutes,
       isCurrent: baseCurrent,
@@ -163,8 +163,9 @@ extension CompanionAgentAmbient on CompanionAgent {
       utcOffsetMinutes: stamp.offsetMinutes,
       askTime: true,
     );
+    final observation = Map<String, Object?>.of(context)..remove('element_texts');
     final snapshot = CompanionTurnContext(
-      {...sampled.data, 'screenObservation': Map<String, Object?>.unmodifiable(context)},
+      {...sampled.data, 'screenObservation': Map<String, Object?>.unmodifiable(observation)},
       const [],
       sampledAt: sampled.sampledAt,
       hasClock: sampled.hasClock,

@@ -71,6 +71,7 @@ class _AgentEntryWrite {
     required this.kind,
     required List<String> keywords,
     required List<List<MemoryRow>> proofGroups,
+    required List<MemoryRow> proofSources,
     required List<MemoryRow> cleanupSources,
     required Map<String, int> references,
     required List<String> aliases,
@@ -87,6 +88,7 @@ class _AgentEntryWrite {
          for (final group in proofGroups)
            List<MemoryRow>.unmodifiable([for (final proof in group) Map<String, Object?>.unmodifiable(proof)]),
        ]),
+       proofSources = List.unmodifiable([for (final source in proofSources) Map<String, Object?>.unmodifiable(source)]),
        cleanupSources = List.unmodifiable([for (final source in cleanupSources) Map<String, Object?>.unmodifiable(source)]),
        references = Map.unmodifiable(references),
        aliases = List.unmodifiable(aliases),
@@ -96,6 +98,7 @@ class _AgentEntryWrite {
   final MemoryRow? eventTime, previous;
   final List<String> keywords, aliases;
   final List<List<MemoryRow>> proofGroups;
+  final List<MemoryRow> proofSources;
   final List<MemoryRow> cleanupSources;
   final Map<String, int> references;
   final int basis, sourceAt;
@@ -103,7 +106,8 @@ class _AgentEntryWrite {
 
   _AgentEntryWrite withReferences(Map<String, int> values) => _AgentEntryWrite(
     id: id, previous: previous, collection: collection, characterId: characterId,
-    text: text, kind: kind, keywords: keywords, proofGroups: proofGroups, cleanupSources: cleanupSources,
+    text: text, kind: kind, keywords: keywords, proofGroups: proofGroups, proofSources: proofSources,
+    cleanupSources: cleanupSources,
     references: values, aliases: aliases, basis: basis, sourceAt: sourceAt,
     cleanupComplete: cleanupComplete, localDay: localDay, zoneId: zoneId, eventTime: eventTime,
     controlledTopic: controlledTopic,
@@ -1157,14 +1161,14 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     final sourceOnly = rawAffected.difference(originals.keys.toSet());
     final refreshValues = <String, MemoryRow>{};
     final refreshedRevisions = <String, int>{};
-    final refreshedValues = <String, ({int basis, int sourceAt})>{};
+    final refreshedValues = <String, ({int basis, int sourceAt, List<MemoryRow> sources})>{};
     for (final id in sourceOnly) {
       final card = _db.select('SELECT * FROM memory_cards WHERE id=?', [id]).single;
       final withdrawn = withdrawnGroups[id] ?? const <String>{};
       final sources = _db
           .select(
             '''
-            SELECT s.support_group,m.first_seq,m.text,COALESCE(m.edited_at_utc,m.said_at_utc) AS at
+            SELECT m.*,s.support_group,COALESCE(m.edited_at_utc,m.said_at_utc) AS at
             FROM memory_card_sources s JOIN memory_messages m ON m.id=s.message_id AND m.source_rev=s.source_rev
             WHERE s.card_id=?
           ''',
@@ -1176,9 +1180,19 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       if (values == null) throw const _AgentMemoryRejected('incomplete_effect_set');
       refreshValues[id] = Map.unmodifiable(values);
       refreshedRevisions[id] = (card['row_rev'] as int) + 1;
+      // A changing ancestor would require this card in the explicit effect
+      // set. A source-only card keeps its unchanged reference closure.
+      final parents = {
+        for (final reference in _db.select('SELECT parent_card_id FROM memory_card_references WHERE card_id=?', [id]))
+          reference['parent_card_id'] as String,
+      };
       refreshedValues[id] = (
         basis: values['current_basis_seq'] as int? ?? 0,
         sourceAt: values['source_at_ms'] as int,
+        sources: [
+          for (final source in sources) Map<String, Object?>.from(source),
+          ..._agentProofSources(parents),
+        ],
       );
     }
     final planned = {for (final id in revised.keys) id: (originals[id]!['row_rev'] as int) + 1};
@@ -1190,8 +1204,8 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       final existing = prepared[id];
       if (existing != null) return existing;
       if (!preparing.add(id)) throw const _AgentMemoryRejected('reference_cycle');
-      // Resolve each referenced member's validated final basis and source time
-      // before the dependent's current-value check, regardless of input order.
+      // Resolve each referenced member's final proofs, basis and source time
+      // before the dependent's checks, regardless of input order.
       final write = _agentPrepareEntry(
         turn,
         id,
@@ -1204,7 +1218,9 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         refreshedRevisions: refreshedRevisions,
         plannedReference: (reference) {
           final parent = prepare(reference);
-          return parent == null ? refreshedValues[reference] : (basis: parent.basis, sourceAt: parent.sourceAt);
+          return parent == null
+              ? refreshedValues[reference]
+              : (basis: parent.basis, sourceAt: parent.sourceAt, sources: parent.proofSources);
         },
       );
       preparing.remove(id);
@@ -1362,7 +1378,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     bool preserveProof = false,
     Set<String> erasedSources = const {},
     Map<String, int> refreshedRevisions = const {},
-    ({int basis, int sourceAt})? Function(String)? plannedReference,
+    ({int basis, int sourceAt, List<MemoryRow>? sources})? Function(String)? plannedReference,
   }) {
     if (previous?['collection'] == 'recent' || input['collection'] == 'recent') {
       throw const _AgentMemoryRejected('notice_requires_user_source');
@@ -1400,6 +1416,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     var cleanup = true;
     var basis = 0;
     var sourceAt = 0;
+    final proofSources = <MemoryRow>[];
     for (final reference in rawRefs.cast<String>()) {
       if (reference == id || deleted.contains(reference)) throw const _AgentMemoryRejected('invalid_reference');
       final card = _agentCard(turn, reference);
@@ -1413,6 +1430,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       final preparedReference = plannedReference?.call(reference);
       basis = math.max(basis, preparedReference?.basis ?? card['current_basis_seq'] as int? ?? 0);
       sourceAt = math.max(sourceAt, preparedReference?.sourceAt ?? card['source_at_ms'] as int);
+      proofSources.addAll(preparedReference?.sources ?? _agentProofSources({reference}));
     }
     final sources = <MemoryRow>[];
     final rawSources = input['sources'] ?? (input['source'] == null ? null : [input['source']]);
@@ -1420,7 +1438,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       throw const _AgentMemoryRejected('invalid_sources');
     }
     final available = turn['origin_kind'] == 'chat'
-        ? <MemoryRow>[_agentCurrentSource(turn)]
+        ? <MemoryRow>[_memorySourceView(_agentCurrentSource(turn))]
         : _agentMaintenanceSources(_agentClaim(turn['claim_id'] as String), turn['character_id'] as String?);
     final wanted = rawSources == null
         ? !preserve && turn['origin_kind'] == 'chat'
@@ -1439,11 +1457,13 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       basis = math.max(basis, source['first_seq'] as int);
       sourceAt = math.max(sourceAt, (source['edited_at_utc'] ?? source['said_at_utc']) as int);
     }
+    proofSources.addAll(sources);
     final proofGroups = <List<MemoryRow>>[
       if (sources.isNotEmpty)
         [
           for (final source in sources)
-            {'message_id': source['id'], 'source_rev': source['source_rev'], 'quote': source['text']},
+            for (final quote in (source['quote_parts'] as List<String>? ?? [source['text'] as String]).toSet())
+              {'message_id': source['id'], 'source_rev': source['source_rev'], 'quote': quote},
         ],
     ];
     final cleanupSources = <MemoryRow>[
@@ -1471,6 +1491,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
               !_agentSourceFitsCollection(actual.single, collection, character)) {
             throw const _AgentMemoryRejected('retained_proof_not_current');
           }
+          proofSources.add(Map<String, Object?>.from(actual.single));
           if (erasedSources.isNotEmpty) {
             basis = math.max(basis, actual.single['first_seq'] as int);
             sourceAt = math.max(sourceAt, (actual.single['edited_at_utc'] ?? actual.single['said_at_utc']) as int);
@@ -1492,7 +1513,10 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         sourceAt = math.max(sourceAt, retained['source_at_ms'] as int);
       }
     }
-    if (proofGroups.isEmpty && references.isEmpty) throw const _AgentMemoryRejected('source_not_in_turn');
+    if (proofGroups.any((group) => group.isEmpty) || (proofGroups.isEmpty && references.isEmpty)) {
+      throw const _AgentMemoryRejected('source_not_in_turn');
+    }
+    if (_sourcesExcludeFact(text, proofSources)) throw const _AgentMemoryRejected('source_fact_forgotten');
     if (previous != null &&
         !canApplyMemoryCurrentValue(
           proposedBasisSeq: basis,
@@ -1558,6 +1582,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       kind: kind,
       keywords: keywords,
       proofGroups: proofGroups,
+      proofSources: proofSources,
       cleanupSources: cleanupSources,
       references: references,
       aliases: aliases,
@@ -1587,6 +1612,21 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     return const ['our_story', 'impression'].contains(collection)
         ? source['character_id'] == character
         : source['role'] == 'user';
+  }
+
+  List<MemoryRow> _agentProofSources(Set<String> cards) {
+    if (cards.isEmpty) return const [];
+    return [
+      for (final source in _db.select('''
+        WITH RECURSIVE proofs(id) AS (
+          SELECT value FROM json_each(?)
+          UNION SELECT r.parent_card_id FROM memory_card_references r JOIN proofs p ON p.id=r.card_id
+        )
+        SELECT DISTINCT m.* FROM proofs p JOIN memory_card_sources s ON s.card_id=p.id
+          JOIN memory_messages m ON m.id=s.message_id AND m.source_rev=s.source_rev
+      ''', [jsonEncode(cards.toList())]))
+        Map<String, Object?>.from(source),
+    ];
   }
 
   void _agentValidateReferencePlan(Map<String, Map<String, int>> planned, Set<String> deleted) {
@@ -1791,20 +1831,6 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       (topic) => topic['mode'] == 'never',
       orElse: () => mergedTopics.firstWhere((topic) => topic['mode'] == 'less', orElse: () => mergedTopics.first),
     );
-    final basis = mergedRows.map((row) => row['current_basis_seq'] as int? ?? 0).reduce(math.max);
-    final sourceAt = mergedRows.map((row) => row['source_at_ms'] as int).reduce(math.max);
-    final writes = {
-      for (final entry in updateInputs.entries)
-        entry.key: _agentPrepareEntry(
-          turn,
-          entry.key,
-          rows[entry.key],
-          entry.value,
-          planned,
-          fromIds,
-          plannedReference: (reference) => reference == targetId ? (basis: basis, sourceAt: sourceAt) : null,
-        ),
-    };
     final targetRefs = <String, int>{};
     for (final row in mergedRows) {
       for (final reference in _db.select(
@@ -1816,9 +1842,61 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         targetRefs[id] = planned[id] ?? reference['parent_row_rev'] as int;
       }
     }
+    final writes = <String, _AgentEntryWrite>{};
+    final preparing = <String>{};
+    ({int basis, int sourceAt, List<MemoryRow> sources})? mergedReference;
+    ({int basis, int sourceAt, List<MemoryRow> sources})? prepareReference(String id) {
+      if (id == targetId) {
+        if (mergedReference != null) return mergedReference;
+        if (!preparing.add(id)) throw const _AgentMemoryRejected('reference_cycle');
+        var basis = mergedRows.map((row) => row['current_basis_seq'] as int? ?? 0).reduce(math.max);
+        var sourceAt = mergedRows.map((row) => row['source_at_ms'] as int).reduce(math.max);
+        // Keep the merged direct proofs, then resolve the references that will
+        // survive. A rewritten parent's old proof is not part of this plan.
+        final sources = <MemoryRow>[
+          for (final source in _db.select('''
+            SELECT DISTINCT m.* FROM memory_card_sources s
+            JOIN memory_messages m ON m.id=s.message_id AND m.source_rev=s.source_rev
+            WHERE s.card_id IN (SELECT value FROM json_each(?))
+          ''', [jsonEncode([targetId, ...fromIds])]))
+            Map<String, Object?>.from(source),
+        ];
+        for (final reference in targetRefs.keys) {
+          final parent = prepareReference(reference);
+          sources.addAll(parent?.sources ?? _agentProofSources({reference}));
+          if (parent != null) {
+            basis = math.max(basis, parent.basis);
+            sourceAt = math.max(sourceAt, parent.sourceAt);
+          }
+        }
+        preparing.remove(id);
+        return mergedReference = (basis: basis, sourceAt: sourceAt, sources: sources);
+      }
+      final update = updateInputs[id];
+      if (update == null) return null;
+      var write = writes[id];
+      if (write == null) {
+        if (!preparing.add(id)) throw const _AgentMemoryRejected('reference_cycle');
+        write = _agentPrepareEntry(
+          turn, id, rows[id], update, planned, fromIds, plannedReference: prepareReference,
+        );
+        writes[id] = write;
+        preparing.remove(id);
+      }
+      return (basis: write.basis, sourceAt: write.sourceAt, sources: write.proofSources);
+    }
+    final merged = prepareReference(targetId)!;
+    for (final id in updateInputs.keys) {
+      prepareReference(id);
+    }
+    final basis = merged.basis, sourceAt = merged.sourceAt;
+    final mergedProofSources = merged.sources;
     final referencePlan = {targetId: targetRefs, for (final write in writes.values) write.id: write.references};
     _agentValidateReferencePlan(referencePlan, fromIds);
     final text = input['text'] == null ? target['text'] as String : _agentText(input, 'text');
+    if (_sourcesExcludeFact(text, mergedProofSources)) {
+      throw const _AgentMemoryRejected('source_fact_forgotten');
+    }
     if (text != target['text']) {
       final controlled = _bodyControlledTopics(text, characterId: target['character_id'] as String?);
       final participants = mergedTopics.map((row) => row['id']).toSet();

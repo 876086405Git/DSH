@@ -157,7 +157,7 @@ void main() {
       expect(store.isMemoryInitiativeCurrent(candidate, nowMs: now, characterId: character), isTrue);
       now += _day;
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 18);
+      expect(database.select('PRAGMA user_version').single['user_version'], 19);
       expect(choose(), isNull, reason: 'a spend outside the rolling budget still consumes this exact topic');
       expect(reserve(candidate), isNull);
       expect(database.select('SELECT state FROM memory_initiative_spends').single['state'], outcome);

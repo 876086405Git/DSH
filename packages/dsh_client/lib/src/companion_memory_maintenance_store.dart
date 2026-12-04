@@ -135,10 +135,12 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
               .where((source) => source['role'] == 'user' && source['character_id'] != null)
               .toList()
             ..sort((a, b) => (b['first_seq'] as int).compareTo(a['first_seq'] as int));
+          // Reuse adjacent rows, including misses, only while building this claim.
+          final adjacentRows = <(String, bool), MemoryRow?>{};
           final examined = <String>{};
           for (final user in users) {
             if (examined.contains(user['id'])) continue;
-            final episode = _screenConversation(user, meta['history_after_seq'] as int);
+            final episode = _screenConversation(user, meta['history_after_seq'] as int, adjacentRows);
             examined.addAll(
               episode.where((source) => source['role'] == 'user').map((source) => source['id']! as String),
             );
@@ -405,10 +407,16 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     });
   }
 
-  List<MemoryRow> _screenConversation(MemoryRow user, int cutoff) {
+  List<MemoryRow> _screenConversation(
+    MemoryRow user,
+    int cutoff,
+    Map<(String, bool), MemoryRow?> adjacentRows,
+  ) {
     final host = _screenSourceHost(user['id']! as String, 'user:');
     if (host == null || (user['first_seq'] as int) <= cutoff) return const [];
     MemoryRow? adjacent(MemoryRow source, {bool after = false}) {
+      final key = (source['id']! as String, after);
+      if (adjacentRows.containsKey(key)) return adjacentRows[key];
       final rows = _db.select(
         '''
         SELECT m.*,e.reason AS extraction_reason FROM memory_messages m
@@ -418,7 +426,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         ''',
         [user['session_id'], user['character_id'], cutoff, source['first_seq']],
       );
-      return rows.isEmpty ? null : Map<String, Object?>.from(rows.single);
+      return adjacentRows[key] = rows.isEmpty ? null : Map<String, Object?>.from(rows.single);
     }
 
     bool recent(MemoryRow first, MemoryRow last) {
@@ -545,7 +553,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       'zone_id': zoneId,
       'processed_at_utc': DateTime.fromMillisecondsSinceEpoch(_checkedNow(), isUtc: true).toIso8601String(),
       'source_coverage': 'selected_original_messages',
-      'sources': sources,
+      'sources': [for (final source in sources) Map<String, Object?>.from(source)..remove('quote_parts')],
       'cards': [
         for (final card in cards)
           {
@@ -956,7 +964,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
                 ? (source['role'] == 'user' || isCompanionScreenMemorySource(source)) &&
                       (kind == 'organize' ? _agentSourceOnDay(source, localDay!) : source['character_id'] == null)
                 : source['character_id'] == characterId))
-          source,
+          _memorySourceView(source),
     ];
   }
 

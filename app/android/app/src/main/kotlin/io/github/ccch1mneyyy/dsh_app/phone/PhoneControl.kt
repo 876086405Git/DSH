@@ -541,7 +541,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             LOCAL_OCR_POLICY_FIELD to MlKitLocalOcr.get(app).enabled)
     }
 
-    private fun label(pkg: String): String? = try {
+    internal fun label(pkg: String): String? = try {
         app.packageManager.getApplicationLabel(app.packageManager.getApplicationInfo(pkg, 0)).toString()
     } catch (_: Exception) {
         null

@@ -177,6 +177,97 @@ void main() {
       return [first, say('reply:$user:model-$index', exchanges[index].assistant)];
     }
 
+    test('an unanchored claim keeps ordinary facts without repeatedly reading the same history', () {
+      final originals = <MemoryRow>[];
+      for (var i = 0; i < 8; i++) {
+        final user = companionUserMessageId('host:part', 'ordinary-$i');
+        now += 1000;
+        originals.add(say(user, '我今天在练笛子，第 $i 轮。', role: 'user'));
+        now += 1000;
+        originals.add(say('reply:$user:model-$i', '这一轮接着慢慢练。'));
+      }
+      now += const Duration(days: 2).inMilliseconds;
+      var reads = 0;
+      database.trace = SqliteTraceCallback((event) {
+        if (event is SqliteTraceStatement) {
+          final sql = event.sql ?? '';
+          if (sql.contains('FROM memory_messages m') && sql.contains('ORDER BY m.first_seq DESC LIMIT 1')) reads++;
+        }
+        return 0;
+      });
+      final MemoryRow parent;
+      try {
+        parent = store.nextAgentMaintenance(
+          kind: 'extract', offsetMinutes: 0, estimateTokens: (_) => 1,
+          estimateContextTokens: (_) => 1, forceTail: true,
+        )!;
+      } finally {
+        database.trace = null;
+      }
+      final turn = begin(parent, role: character);
+      final users = originals.where((row) => row['role'] == 'user').toList();
+      final sources = (turn['sources'] as List).cast<MemoryRow>();
+      expect(sources.map((row) => row['id']), users.map((row) => row['id']));
+      for (var i = 0; i < users.length; i++) {
+        expect(sources[i]['text'], users[i]['text']);
+        expect(sources[i]['said_at_utc'], users[i]['said_at_utc']);
+        expect(sources[i]['source_rev'], users[i]['source_rev']);
+      }
+      expect(write(turn, 'ordinary-fact', 'remember', {
+        'source': users.first['id'], 'text': '他今天在练笛子。',
+      }).applied, isTrue);
+      final card = store.cards().single;
+      expect(card['collection'], 'about_you');
+      expect((card['evidence'] as List).map((row) => (row as MemoryRow)['message_id']), [users.first['id']]);
+      finish(turn);
+      expect(store.messages().where((row) => row['role'] == 'user').map((row) => row['extraction_state']),
+          everyElement('done'));
+      expect(store.messages().where((row) => row['role'] == 'assistant').map((row) => row['extraction_reason']),
+          everyElement('not_real_user'));
+      // One predecessor lookup per original is enough, including the empty
+      // lookup before the first user. No wall-clock performance threshold.
+      expect(reads, greaterThan(0));
+      expect(reads, lessThanOrEqualTo(originals.length));
+    });
+
+    test('a new claim sees a late reply and then its edited revision after an earlier lookup', () {
+      final screen = say('screen:host:part:late-reply', '片尾的灯塔又亮了。');
+      now += 1000;
+      final user = say('user:host:part:late-reply', '刚才你也一直在看。', role: 'user');
+      final first = begin(claim(), role: character);
+      expect((first['sources'] as List).map((row) => (row as MemoryRow)['id']), [screen['id'], user['id']]);
+      store.finishAgentMaintenance(turnId: first['id']! as String, complete: false);
+
+      now += 1000;
+      final reply = say('reply:${user['id']}:model', '我还想再看一遍那个片尾。');
+      final second = begin(claim(), role: character);
+      expect(second['claim_id'], isNot(first['claim_id']));
+      expect((second['sources'] as List).map((row) => (row as MemoryRow)['id']),
+          [screen['id'], user['id'], reply['id']]);
+
+      now += const Duration(days: 2).inMilliseconds;
+      const corrected = '我在等灯塔转回来。';
+      store.editMessage(id: reply['id']! as String, expectedSourceRev: 1, text: corrected);
+      expect(store.isAgentTurnCurrent(second['id']! as String), isFalse);
+      final current = begin(claim(), role: character);
+      expect(current['claim_id'], isNot(second['claim_id']));
+      final sources = (current['sources'] as List).cast<MemoryRow>();
+      expect(sources.map((row) => row['id']), [screen['id'], user['id'], reply['id']]);
+      final fresh = sources.singleWhere((row) => row['id'] == reply['id']);
+      expect(fresh['text'], corrected);
+      expect(fresh['source_rev'], 2);
+      expect(fresh['said_at_utc'], reply['said_at_utc']);
+      expect(write(current, 'current-story', 'remember', {
+        'sources': sources.map((row) => row['id']).toList(),
+        'collection': 'our_story', 'text': '一起看片尾灯塔，他笑她也一直在等那束光。',
+      }).applied, isTrue);
+      final evidence = (store.cards().single['evidence'] as List).cast<MemoryRow>();
+      final proof = evidence.singleWhere((row) => row['message_id'] == reply['id']);
+      expect(proof['source_rev'], 2);
+      expect(proof['quote'], corrected);
+      finish(current);
+    });
+
     test('six rounds recover completed earlier sources and the final saved assistant after reopening', () {
       final originals = [say('screen:host:part:lighthouse', '灯塔都熄灯了，你还在替片尾加班。')];
       finish(begin(claim(), role: character));

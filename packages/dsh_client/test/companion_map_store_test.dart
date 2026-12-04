@@ -509,6 +509,8 @@ void main() {
       reminder: const CompanionReminderSpec(text: '带证件', waitReason: 'date_missing'),
     );
     restoreOldMemorySchema(database, 13);
+    final eventColumns = database.select('PRAGMA table_info(memory_events)')
+        .map((row) => Map<String, Object?>.from(row)).toList();
     final schema = database
         .select("SELECT name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
         .map((row) => Map<String, Object?>.from(row))
@@ -520,11 +522,11 @@ void main() {
       isEmpty,
     );
     restart();
-    expect(database.select('PRAGMA user_version').single['user_version'], 18);
+    expect(database.select('PRAGMA user_version').single['user_version'], 19);
     expect(store.task(prior['task_id']! as String), prior);
     // Tables that existed before the upgrade keep their schema, except the
     // ones later versions deliberately alter. New tables are not compared.
-    const altered = {'memory_followups', 'memory_cards', 'memory_messages', 'memory_topics', 'memory_requests', 'memory_card_cleanup_sources'};
+    const altered = {'memory_followups', 'memory_cards', 'memory_messages', 'memory_events', 'memory_topics', 'memory_requests', 'memory_card_cleanup_sources'};
     final before = {for (final row in schema) row['name']};
     expect(
       [
@@ -539,6 +541,16 @@ void main() {
       ],
     );
     expect(database.select('SELECT * FROM companion_map_scopes'), isEmpty);
+    final upgradedEventColumns = database.select('PRAGMA table_info(memory_events)')
+        .map((row) => Map<String, Object?>.from(row)).toList();
+    expect(upgradedEventColumns.take(eventColumns.length), eventColumns);
+    expect(upgradedEventColumns.skip(eventColumns.length), [
+      {'cid': eventColumns.length, 'name': 'excluded_facts', 'type': 'TEXT',
+        'notnull': 1, 'dflt_value': "'[]'", 'pk': 0},
+    ]);
+    final exclusions = database.select('SELECT excluded_facts FROM memory_events');
+    expect(exclusions, isNotEmpty);
+    expect(exclusions.map((row) => row['excluded_facts']), everyElement('[]'));
     expect(database.select('PRAGMA foreign_key_check'), isEmpty);
   });
 
