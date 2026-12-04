@@ -130,7 +130,7 @@
   "stateChatBranchLastReply": "Branch only from the last reply of a finished turn",
   "stateChatBranchFailed": "Couldn’t branch",
   "stateChatEarlierHistoryFailed": "Couldn’t load earlier history",
-  "stateChatNoEarlierHistory": "No history before this message—start a new chat instead.",
+  "stateChatNoEarlierHistory": "This action needs earlier chat history, but none is available.",
   "stateCommandNewDescription": "Start a new chat",
   "stateModelLabel": "Model",
   "stateCommandModelDescription": "Change model and thinking depth",
