@@ -62,6 +62,7 @@ class CompanionAlwaysOnOwner {
     overlay.setCompanionActionHandler(_overlayAction);
     _speaker = ref.read(companionSpeakerProvider);
     _voiceEvents = _speaker.events.listen(_voiceEvent);
+    _voiceStops = _speaker.stops.listen((_) => _speechStopped());
     _screen = CompanionScreenObserver(
       agent: agent,
       isPresenting: () async {
@@ -77,6 +78,7 @@ class CompanionAlwaysOnOwner {
   final PetOverlayChannel overlay;
   late final StreamSubscription<CompanionResidentInput> _input;
   late final StreamSubscription<CompanionVoiceEvent> _voiceEvents;
+  late final StreamSubscription<void> _voiceStops;
   late final CompanionSpeaker _speaker;
   late final CompanionScreenObserver _screen;
   CompanionScreenObserver get screen => _screen;
@@ -449,6 +451,7 @@ class CompanionAlwaysOnOwner {
     overlay.setCompanionActionHandler(null);
     unawaited(_input.cancel());
     unawaited(_voiceEvents.cancel());
+    unawaited(_voiceStops.cancel());
     _watchPhoneStops(false);
     _screen.dispose();
     _screenRoute?.close();
@@ -498,18 +501,21 @@ class CompanionAlwaysOnOwner {
     // A hushed line must not hold the capture gate while its voice prepares.
     if (settings?.on != true || _screenInactive || !active || generation != _voiceGeneration) return;
     if (ambient) _latestAmbientBubble = bubble;
+    // Selecting a new source in ready() stops the old queue synchronously.
+    final readiness = _speaker.ready(settings!);
+    final voiceGeneration = _voiceGeneration;
     final preparation = Object();
     _voicePreparations.add(preparation);
     final bool ready;
     try {
       // A voice that never answers must not hold the screen capture gate.
-      ready = await _speaker.ready(settings!).timeout(const Duration(seconds: 10), onTimeout: () => false);
+      ready = await readiness.timeout(const Duration(seconds: 10), onTimeout: () => false);
     } finally {
       _voicePreparations.remove(preparation);
     }
     if (!ready ||
         !active ||
-        generation != _voiceGeneration ||
+        voiceGeneration != _voiceGeneration ||
         _screenInactive ||
         (ambient && _latestAmbientBubble != bubble)) {
       return;
@@ -549,12 +555,18 @@ class CompanionAlwaysOnOwner {
   }
 
   void _hush() {
+    if (_voices.isEmpty) {
+      _speechStopped();
+    } else {
+      _speaker.stop();
+    }
+  }
+
+  void _speechStopped() {
     ++_voiceGeneration;
     _voicePreparations.clear();
-    if (_voices.isEmpty) return;
     final old = _voices.values.toList();
     _voices.clear();
-    _speaker.stop();
     for (final line in old) {
       unawaited(overlay.companionSpeech(id: line.bubble, chars: 0, speaking: false));
     }

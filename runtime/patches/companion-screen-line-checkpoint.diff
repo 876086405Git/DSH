@@ -1,0 +1,50 @@
+--- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -562,6 +562,7 @@
+ 	/** Already-spoken lines wait only for a closed turn; null retires a disposed driver. */
+ 	dshGoScreenLines = /* @__PURE__ */ new Map();
+ 	dshGoScreenLineIds;
++	dshGoUnflushedScreenLines = new Set();
+ 	constructor(loopCtx, id, options, session, projections, lastTurn) {
+ 		this.loopCtx = loopCtx;
+ 		this.id = id;
+@@ -638,6 +639,10 @@
+ 			this.dshGoScreenLineIds ??= new Set(this.session.snapshotEvents()
+ 				.filter((event) => event.type === "assistant/message")
+ 				.map((event) => event.data.message.id).filter((id) => id.startsWith("screen:")));
++			if (this.dshGoUnflushedScreenLines.has(line.id)) {
++				const flushed = await this.dshGoFlushScreenLines();
++				return { ok: true, status: flushed ? "duplicate" : "dropped" };
++			}
+ 			if (this.dshGoScreenLineIds.has(line.id) || this.dshGoScreenLines.has(line.id)) return { ok: true, status: "duplicate" };
+ 			this.dshGoScreenLines.set(line.id, line);
+ 			if (this.phase.kind !== "idle") return { ok: true, status: "queued" };
+@@ -683,6 +688,7 @@
+ 									source: { kind: "model", provider: line.source.provider, model: line.source.model } }
+ 							}, { surfaceOp: "append" });
+ 							this.dshGoScreenLineIds.add(line.id);
++							this.dshGoUnflushedScreenLines.add(line.id);
+ 						} finally {
+ 							this.session.append("step/end", { turn, step });
+ 						}
+@@ -695,11 +701,19 @@
+ 					this.dshGoScreenLines?.delete(line.id);
+ 				}
+ 			}
+-			return Promise.resolve(this.loopCtx.sessions.flush(this.session)).then((flushed) => flushed === true, () => false);
++			return this.dshGoFlushScreenLines();
+ 		} catch (_error) {
+ 			this.dshGoScreenLines?.clear();
+ 			return false;
+ 		}
++	}
++	dshGoFlushScreenLines() {
++		// A concurrent drain may append another line while this checkpoint is pending.
++		const pending = [...this.dshGoUnflushedScreenLines];
++		return this.loopCtx.sessions.flush(this.session).then((flushed) => {
++			if (flushed) for (const id of pending) this.dshGoUnflushedScreenLines.delete(id);
++			return flushed === true;
++		}, () => false);
+ 	}
+ 	runMaintenance(job) {
+ 		if (this.dshGoDeleting) throw new Error("session is being deleted");

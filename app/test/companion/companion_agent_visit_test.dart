@@ -770,7 +770,8 @@ class _ScreenSamplePort {
   final List<String>? elementTexts;
   final String? appLabel;
   final String? windowTitle;
-  final int? observedAt;
+  int? observedAt;
+  String? Function(int number) sampleId = (number) => 'screen-sample-$number';
   final reportedReasons = <String?>[];
   String sampleStatus = 'observed';
   int? lastObservedAt;
@@ -857,7 +858,7 @@ class _ScreenSamplePort {
         }
         samples++;
         if (sampleStatus != 'observed') return {'status': sampleStatus};
-        latest = 'screen-sample-$samples';
+        latest = sampleId(samples);
         lastObservedAt = observedAt ?? DateTime.now().millisecondsSinceEpoch;
         sampledPackages.add(packageName);
         return {
@@ -1286,13 +1287,16 @@ class _ScreenSendVisit {
   final List<Map<String, Object?>> writes;
   final List<String?> cookies;
 
-  static Future<_ScreenSendVisit> open(Future<int> Function(String text) receipt) async {
+  static Future<_ScreenSendVisit> open(
+    Future<int> Function(String text) receipt, {
+    String otherSession = 'new-screen-session',
+  }) async {
     SharedPreferences.setMockInitialValues({
       'companion_mode': 'light',
       'companion_initiative_enabled': false,
       'companion_sessions': jsonEncode({
         'local:local': {'id': 'old-screen-session', 'full': true},
-        'ssh:other-host': {'id': 'new-screen-session', 'full': true},
+        'ssh:other-host': {'id': otherSession, 'full': true},
       }),
     });
     final writes = <Map<String, Object?>>[];
@@ -2931,6 +2935,89 @@ void main() {
     } finally {
       if (!native.releaseNote.isCompleted) native.releaseNote.complete();
       if (!acknowledged.isCompleted) acknowledged.complete(false);
+      observer.dispose();
+      await pumpEventQueue();
+      native.close();
+      resident.close();
+      await visit.close();
+    }
+  });
+
+  for (final scenario in ['new lease', 'same lease retry', 'reused token later']) {
+    test('the floating chat keeps the presentation identity of each screen quip: $scenario', () async {
+      const first = '水壶响起来了。';
+      final retry = scenario == 'same lease retry';
+      final second = retry ? first : '远处的云正在翻过山脊。';
+      var elapsed = 0;
+      http.Response classified(String words) => _message(words: jsonEncode({
+        'scene': 'reading', 'mood': 'calm', 'salience': .9, 'busy': false, 'quip': words, 'emotion': 'neutral',
+      }));
+      final visit = await _Visit.open(
+        [classified(first), classified(second)],
+        clock: () => CompanionInitiativeClock(wallMs: _now, monoMs: elapsed, offsetMinutes: 0),
+        screenElapsedMilliseconds: () => elapsed,
+      );
+      final ambient = _AmbientUi();
+      if (retry) ambient.acknowledgement = Completer<bool>()..complete(false);
+      final resident = _screenStoryResident(visit, ambient);
+      await resident.openMemory();
+      final native = _ScreenSamplePort(observedAt: _now);
+      if (scenario != 'new lease') native.sampleId = (_) => 'same-sample';
+      native.install();
+      final observer = CompanionScreenObserver(agent: visit.agent);
+      try {
+        observer.start();
+        await native.noted.future.timeout(const Duration(seconds: 5));
+        native.releaseNote.complete();
+        await _until(() => ambient.presented.length == 1);
+        await pumpEventQueue();
+        ambient.acknowledgement = null;
+        if (scenario == 'reused token later') native.observedAt = _now + 1;
+        elapsed += 60000;
+        await _until(() => ambient.presented.length == 2);
+        await pumpEventQueue();
+        expect(ambient.presented.map((line) => line.text), [first, second]);
+        final ids = [for (final line in ambient.presented) line.id];
+        expect(ids[1] == ids[0], retry, reason: 'a tucked reply stays tucked only for that presentation');
+        final log = {for (final line in ambient.presented) line.id: line.text};
+        expect(log.values, retry ? [first] : [first, second]);
+        expect(visit.memory.store.messages().where((row) => (row['id'] as String).startsWith('screen:'))
+            .map((row) => row['text']), retry ? [first] : [first, second]);
+      } finally {
+        if (!native.releaseNote.isCompleted) native.releaseNote.complete();
+        observer.dispose();
+        await pumpEventQueue();
+        native.close();
+        resident.close();
+        await visit.close();
+      }
+    });
+  }
+
+  test('an observation without a sample token never creates a floating chat row', () async {
+    const words = '灯光照到了书页上。';
+    final visit = await _Visit.open([
+      _message(words: jsonEncode({
+        'scene': 'reading', 'mood': 'calm', 'salience': .9, 'busy': false, 'quip': words, 'emotion': 'neutral',
+      })),
+    ]);
+    final ambient = _AmbientUi();
+    final resident = _screenStoryResident(visit, ambient);
+    await resident.openMemory();
+    final native = _ScreenSamplePort(observedAt: _now)
+      ..sampleId = ((number) => number == 1 ? null : 'live-sample')
+      ..install();
+    final observer = CompanionScreenObserver(agent: visit.agent);
+    try {
+      observer.start();
+      await native.noted.future.timeout(const Duration(seconds: 8));
+      native.releaseNote.complete();
+      await _until(() => ambient.presented.isNotEmpty);
+      expect(native.samples, 2);
+      expect(visit.requests, hasLength(1));
+      expect(ambient.presented.map((line) => line.text), [words]);
+    } finally {
+      if (!native.releaseNote.isCompleted) native.releaseNote.complete();
       observer.dispose();
       await pumpEventQueue();
       native.close();
@@ -6997,6 +7084,91 @@ void main() {
     }, _Loopback()));
   }
 
+  for (final terminal in ['interrupted', 'interrupted-after-tool', 'user-abort', 'completed']) {
+    for (final partial in [false, true]) {
+      test('full room reconciles $terminal with prior words: $partial',
+          () => HttpOverrides.runWithHttpOverrides(() async {
+        const room = 'first-screen-session';
+        const words = '先说完这一句。';
+        final fixture = await _FirstScreenVisit.open();
+        fixture.bindings.binding = const CompanionBinding(room);
+        final peer = fixture.peer;
+        final gate = Completer<void>();
+        peer.holdBeforeResponse = gate.future;
+        peer.dropNext = true; // The original response is lost. The journal survives.
+        final submitted = fixture.visit.attachment.submit('接着说。');
+        try {
+          await peer.firstPrompt.future.timeout(const Duration(seconds: 5));
+          final req = peer.prompts.single.requestId;
+          peer.journal(room, 'turn/start', {'turn': 1});
+          peer.journal(room, 'user/message', {
+            'id': 'host-source', 'role': 'user', 'source': {'kind': 'user', 'rpcId': req},
+            'content': [{'type': 'text', 'text': '接着说。'}],
+          });
+          final visit = fixture.visit;
+          await _until(() => visit.agent.hasSessionReply);
+          final log = peer.records[room]!;
+          // Persist the ending while the old follow cannot see it. A replacement
+          // follow snapshot contains the original request and its terminal outcome.
+          void saved(String type, Map<String, Object?> data) => log.add({
+            'seq': log.length, 'time': _now + log.length, 'type': type, 'data': data,
+          });
+          final usedTool = terminal == 'interrupted-after-tool';
+          if (partial || usedTool) saved('step/start', {'turn': 1, 'step': 1});
+          if (usedTool) {
+            saved('tool/call', {'turn': 1, 'step': 1, 'callId': 'known-call', 'name': 'read_file', 'arguments': '{}'});
+          }
+          if (partial) {
+            saved('assistant/message', {
+              'turn': 1, 'step': 1,
+              'message': {'id': 'heard-before-end', 'role': 'assistant', 'source': {'kind': 'model'},
+                'content': [{'type': 'text', 'text': words}]},
+            });
+          }
+          if (partial || usedTool) saved('step/end', {'turn': 1, 'step': 1});
+          saved('turn/end', {
+            'turn': 1, 'reason': terminal == 'user-abort'
+                ? {'kind': 'aborted', 'reason': {'kind': 'user'}}
+                : {'kind': usedTool ? 'interrupted' : terminal},
+          });
+          expect(await visit.container.read(chatProvider(room).notifier).resync(), isTrue);
+          gate.complete();
+          await submitted;
+          final rows = visit.memory.store.messages();
+          final source = rows.singleWhere((row) => row['role'] == 'user');
+          final replies = rows.where((row) => row['role'] == 'assistant');
+          expect(source['text'], '接着说。');
+          expect(visit.attachment.text, partial ? words : '');
+          expect(replies.map((row) => [row['id'], row['text']]),
+              [if (partial) ['reply:${source['id']}:$req', words]]);
+          if (terminal == 'interrupted' || usedTool) {
+            final failure = visit.ui.failures.single;
+            expect(failure.error, isA<CompanionHostError>()
+                .having((e) => e.hostFailure.name, 'host outcome', 'interrupted'));
+            expect(failure.retry, isNull);
+          } else {
+            expect(visit.ui.failures, isEmpty);
+          }
+          expect(peer.prompts.map((p) => p.requestId), [req]);
+          peer.holdBeforeResponse = null;
+          peer.serial = 1;
+          if (usedTool) {
+            await visit.attachment.submit('接着说。');
+            expect(peer.prompts.map((p) => p.requestId), [req], reason: 'the original tool may already have acted');
+            expect(visit.ui.failures.last.error, isA<DshRemoteException>()
+                .having((e) => e.code, 'closed', 'companion/agent-retry-closed'));
+          }
+          await visit.attachment.submit('这是下一句话。');
+          expect(peer.prompts.map((p) => p.text), ['接着说。', '这是下一句话。']);
+          expect(peer.prompts.last.requestId, isNot(req));
+        } finally {
+          if (!gate.isCompleted) gate.complete();
+          await submitted;
+        }
+      }, _Loopback()));
+    }
+  }
+
   test(
     'each full send restores missing bound screen lines before prompting and skips host receipts',
     () => HttpOverrides.runWithHttpOverrides(() async {
@@ -8264,6 +8436,83 @@ void main() {
         if (acknowledgement != null && !acknowledgement.isCompleted) acknowledgement.complete(true);
         await pending;
         resident.close();
+        await visit.close();
+      }
+    }, _Loopback()),
+  );
+
+  for (final forget in [true, false]) {
+    test('a queued screen delivery honors the current history cutoff (forget: $forget)',
+        () => HttpOverrides.runWithHttpOverrides(() async {
+      const card = '65878ac3-81ce-4964-b5fe-75cf9e21e2a7';
+      const saw = '企鹅的黄色雨衣';
+      final firstReceipt = Completer<int>();
+      final fixture = await _ScreenSendVisit.open((text) => text == '开场了。' ? firstReceipt.future : Future.value(200));
+      final visit = fixture.visit;
+      final store = visit.memory.store;
+      try {
+        store.saveManual(const CompanionMemory(id: card, text: saw, keywords: [saw]),
+            expectedRowRev: null, currentValueChange: true, realityKnown: true);
+        visit.memory.changed();
+        expect(await fixture.say('开场了。'), isTrue);
+        await _until(() => fixture.writes.length == 1);
+        if (forget) {
+          visit.replies.addAll([
+            _message(calls: [('find-coat', 'recall', {'query': saw})]),
+            _message(calls: [('forget-coat', 'forget', {'card': card})]),
+            _message(words: '整理完成。'),
+          ]);
+          // Six pending user originals plus the two screen lines trigger the
+          // ordinary eight-source extraction while the first receipt is held.
+          for (var i = 0; i < 6; i++) {
+            store.submitMessage(id: 'user:old-screen-session:queue-$i', sessionId: store.lightSessionId,
+                text: '第 $i 次开场。', saidAtUtc: _now, offsetMinutes: 480, characterId: visit.attachment.characterId);
+          }
+        }
+        expect(await visit.agent.presentScreenQuip(text: '它穿着雨衣。', emotion: 'neutral', observedAtMs: _now + 1,
+            source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'), saw: saw), isTrue);
+        final second = store.messages().singleWhere((row) => row['text'] == '它穿着雨衣。');
+        expect(second['screen_saw'], saw);
+        if (forget) {
+          await _until(() => store.cards().every((row) => row['id'] != card));
+          expect(store.archive['history_after_seq'] as int, greaterThanOrEqualTo(second['first_seq'] as int));
+        } else {
+          store.setPinned(id: card, expectedRowRev: store.cards().single['row_rev'] as int, pinned: true);
+          visit.memory.changed();
+          expect(store.archive['history_after_seq'] as int, lessThan(second['first_seq'] as int));
+        }
+        expect(await fixture.say('下一幕换到了码头。'), isTrue);
+        firstReceipt.complete(200);
+        await _until(() => fixture.writes.any((row) => row['text'] == '下一幕换到了码头。'));
+        expect(fixture.writes.map((row) => row['text']), ['开场了。', if (!forget) '它穿着雨衣。', '下一幕换到了码头。']);
+        expect(fixture.writes.any((row) => row['saw'] == saw), !forget);
+      } finally {
+        if (!firstReceipt.isCompleted) firstReceipt.complete(200);
+        await visit.close();
+      }
+    }, _Loopback()));
+  }
+
+  test(
+    'a different saved host with the same session has its own screen conversation',
+    () => HttpOverrides.runWithHttpOverrides(() async {
+      final fixture = await _ScreenSendVisit.open((_) async => 200, otherSession: 'old-screen-session');
+      final visit = fixture.visit;
+      try {
+        expect(await fixture.say('屏幕上刚放完片尾。'), isTrue);
+        await _until(() => fixture.writes.length == 1);
+        final store = visit.memory.store;
+        final screen = store.messages().single;
+        visit.container.read(activeHostProvider.notifier).select(const HostRef.ssh('other-host'));
+        await Future<void>.delayed(Duration.zero);
+        await visit.attachment.submit('我这边的新编译跑完了。');
+        final user = store.messages().singleWhere((row) => row['role'] == 'user');
+        expect(user['id'], startsWith('user:old-screen-session:'));
+        expect(screen['id'], startsWith('screen:old-screen-session:'));
+        expect(user['session_id'], screen['session_id']);
+        expect(user['character_id'], screen['character_id']);
+        expect(store.screenMessageAnswered(screen['id']! as String), isFalse);
+      } finally {
         await visit.close();
       }
     }, _Loopback()),

@@ -102,6 +102,7 @@ extension CompanionAgentAmbient on CompanionAgent {
     required String text,
     required String emotion,
     required int observedAtMs,
+    String? sampleId,
     required ModelSelection source,
     String? app,
     String? scene,
@@ -120,7 +121,8 @@ extension CompanionAgentAmbient on CompanionAgent {
     final visitCurrent = visit.captureCurrent();
     final role = visit.characterId;
     final place = visit.screenLinePlace;
-    final shown = await ui.presentLine(id: 'screen-quip:$observedAtMs', text: text, emotion: emotion, speak: true);
+    final id = sampleId == null || sampleId.isEmpty ? 'screen-quip:$observedAtMs' : 'screen-quip:$observedAtMs:$sampleId';
+    final shown = await ui.presentLine(id: id, text: text, emotion: emotion, speak: true);
     if (shown) onShown?.call(text);
     // Her voice may have taken a while: a line said as one character is never kept as another's.
     if (shown && visitCurrent() && visit.characterId == role) {

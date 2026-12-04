@@ -307,6 +307,36 @@ void main() {
     }
   });
 
+  test('lap times and results keep their numbers while a clock can tick past midnight', () {
+    for (final (earlier, line, repeats) in [
+      ('这一圈跑完了，时间是1:10。', '这一圈跑完了，时间是1:05。', false),
+      ('上一圈的成绩出来了，时间是１：１０。', '上一圈的成绩出来了，时间是１：０５。', false),
+      ('刚才的用时，时间是1:10。', '刚才的用时，时间是1:05。', false),
+      ('这一圈跑完了，时间是1:10。', '这一圈跑完了，时间是１：１０。', true),
+      ('这一圈跑完了，时间已经23:59。', '这一圈跑完了，时间已经00:01。', true),
+      ('这一圈跑完了，时钟显示23:59。', '这一圈跑完了，时钟显示00:01。', true),
+      ('抬头看了一眼，时间是23:59。', '抬头看了一眼，时间是00:01。', true),
+      ('打开应用时，时间是23:59。', '打开应用时，时间是00:01。', true),
+      ('使用时，时间是23:59。', '使用时，时间是00:01。', true),
+      ('启用时，时间是23:59。', '启用时，时间是00:01。', true),
+      ('墙上挂着成绩单和时钟，时间是23:59。', '墙上挂着成绩单和时钟，时间是00:01。', true),
+      ('用时刚出来，时间是1:10。', '用时刚出来，时间是1:05。', false),
+      ('总用时出来了，时间是1:10。', '总用时出来了，时间是1:05。', false),
+      ('这一圈快了-1.5秒，时间是1:10。', '这一圈快了-1.5秒，时间是1:09。', false),
+      ('这一圈跑了1,234米，时间是1:10。', '这一圈跑了1,234米，时间是1:09。', false),
+      ('上一圈跑了1,234.5米，时间是1:10。', '上一圈跑了1,234.5米，时间是１：１０。', true),
+      ('这一圈快了１．５秒，时间是１：１０。', '这一圈快了1.5秒，时间是1:09。', false),
+      ('这一圈用了1.5秒.抬头看表，时间是23:59。', '这一圈用了1.5秒.抬头看表，时间是00:01。', true),
+      ('这一圈跑了1,234米,抬头看表，时间是23:59。', '这一圈跑了1,234米,抬头看表，时间是00:01。', true),
+      ('这一圈快了1.5秒，时钟显示23:59。', '这一圈快了1.5秒，时钟显示00:01。', true),
+      ('上一圈有成绩了。看一眼墙上的表，时间是23:59。', '上一圈有成绩了。看一眼墙上的表，时间是00:01。', true),
+    ]) {
+      expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), repeats, reason: line);
+      final pace = CompanionScreenPace()..shown(0, reading(quip: earlier), quip: true);
+      expect(pace.quipIsNew(line, now: 1000), !repeats, reason: line);
+    }
+  });
+
   test('screen repeats compare fullwidth numbers without treating a ticking clock as progress', () {
     for (final (earlier, line, repeats) in [
       ('这一轮构建跑完后还剩１８个失败用例。', '这一轮构建跑完后还剩１９个失败用例。', false),
@@ -317,6 +347,11 @@ void main() {
       ('时钟显示１２：０１，队伍比分１８：１１。', '时钟显示１２：０２，队伍比分１８：１２。', false),
       ('室外气温－１８°C', '室外气温-18°C', true),
       ('室外气温－１８°C', '室外气温18°C', false),
+      ('室外气温−18°C', '室外气温-18°C', true),
+      ('室外气温－１８°C', '室外气温−18°C', true),
+      ('温度−．５°C', '温度-.5°C', true),
+      ('室外气温−18°C', '室外气温18°C', false),
+      ('温度−.5°C', '温度−.6°C', false),
       ('还剩１，５项。', '还剩15项。', false),
       ('占用．５%', '占用５%', false),
       ('占用＋５%', '占用+5%', true),
@@ -618,6 +653,142 @@ void main() {
     }
   }
 
+  for (final (words, command) in [('别看了', 'pause'), ('先别吵', 'mute')]) {
+    for (final outcome in ['quiet', 'new quiet', 'retry', 'superseded']) {
+      testWidgets('settings recovery after $command follows the latest native state ($outcome)', (tester) async {
+        const phone = MethodChannel('dsh/phone');
+        const events = MethodChannel('dsh/companion_screen/state');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final writes = <Completer<Map<String, Object?>>>[];
+        final reads = <Completer<Map<String, Object?>>>[];
+        var settings = 0;
+        var samples = 0;
+        final deadline = DateTime.now().millisecondsSinceEpoch + 3600000;
+        Map<String, Object?> snapshot(int generation, {bool quiet = false}) => {
+          'enabled': !(quiet && command == 'pause'),
+          'muted_until_ms': quiet && command == 'mute' ? deadline : 0,
+          'resident_active': true, 'generation': generation, 'frequency': 'live',
+          'vision_enabled': false, 'today_estimated_cny': generation.toDouble(),
+        };
+        messenger.setMockMethodCallHandler(events, (_) async => null);
+        messenger.setMockMethodCallHandler(phone, (call) async {
+          if (call.method == 'companionScreenSample') {
+            samples++;
+            return {'status': 'unknown_application'};
+          }
+          if (call.method != 'companionScreenState') return null;
+          final op = (call.arguments as Map?)?['op'];
+          if (op == command || op == null) {
+            final reply = Completer<Map<String, Object?>>();
+            (op == null ? reads : writes).add(reply);
+            return reply.future;
+          }
+          if (op == 'configure' || op == 'unmute') {
+            if (++settings > 1) return snapshot(5);
+            if (op == 'unmute') throw PlatformException(code: 'unsaved');
+            return {...snapshot(2), 'error': 'invalid_or_unsaved_settings'};
+          }
+          return snapshot(1);
+        });
+        final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+        final observer = CompanionScreenObserver(agent: agent);
+        final retire = agent.onScreenCancelled!;
+        var cancellations = 0;
+        agent.onScreenCancelled = () { cancellations++; retire(); };
+        bool quiet() => command == 'pause' ? observer.state.value['enabled'] == false :
+            (observer.state.value['muted_until_ms']! as num) > DateTime.now().millisecondsSinceEpoch;
+        Future<void> event(int generation) async {
+          await messenger.handlePlatformMessage(events.name,
+              const StandardMethodCodec().encodeSuccessEnvelope(snapshot(generation)), (_) {});
+          await tester.pump();
+        }
+        try {
+          observer.start();
+          await tester.pump();
+          agent.onScreenUserText!(words);
+          await tester.pump();
+          final setting = command == 'pause' ? observer.configure(enabled: true) :
+              expectLater(observer.unmute(), throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'unsaved')));
+          await tester.pump(const Duration(seconds: 2));
+          expect(quiet(), isTrue);
+          expect(samples, 0);
+          if (command == 'pause') expect(observer.state.value['today_estimated_cny'], 2);
+          if (outcome == 'quiet') {
+            // The failed setting left native quiet. A later float action really did resume it.
+            if (reads.isNotEmpty) reads.single.complete(snapshot(2, quiet: true));
+            await setting;
+            expect(quiet(), isTrue);
+            await event(4);
+            writes.first.complete(snapshot(2, quiet: true));
+            await tester.pump(const Duration(seconds: 2));
+            expect(quiet(), isFalse);
+            expect(observer.state.value['today_estimated_cny'], 4);
+            expect(samples, 1);
+            expect(reads, hasLength(1));
+          } else {
+            expect(reads, hasLength(1));
+            final refresh = Future.wait([observer.refresh(), if (outcome == 'superseded') observer.refresh()]);
+            await tester.pump();
+            expect(reads, hasLength(1), reason: 'settings joins the outstanding state read');
+            if (outcome == 'new quiet') {
+              agent.onScreenUserText!(words);
+              await tester.pump();
+              reads.first.complete(snapshot(3));
+              await refresh;
+              await setting;
+              await event(4);
+              await tester.pump(const Duration(seconds: 2));
+              expect(quiet(), isTrue);
+              expect(samples, 0);
+              writes.last.complete(snapshot(5, quiet: true));
+              await tester.pump();
+              await event(6);
+              expect(quiet(), isFalse);
+            } else if (outcome == 'retry') {
+              reads.first.completeError(PlatformException(code: 'read_failed'));
+              await tester.pump();
+              expect(reads, hasLength(2));
+              reads.last.completeError(PlatformException(code: 'still_unavailable'));
+              await refresh;
+              await setting;
+              await tester.pump(const Duration(seconds: 2));
+              expect(reads, hasLength(2));
+              expect(quiet(), isTrue);
+              expect(samples, 0);
+              await event(4);
+              expect(reads, hasLength(3));
+              reads.last.complete(snapshot(4));
+              await tester.pump();
+              expect(quiet(), isFalse);
+            } else {
+              await observer.configure(enabled: true);
+              expect(quiet(), isFalse);
+              final before = cancellations;
+              reads.first.completeError(PlatformException(code: 'late_failure'));
+              await tester.pump();
+              expect(reads, hasLength(1), reason: 'both refreshes already have the newer settings acknowledgement');
+              await refresh;
+              await setting;
+              expect(cancellations, before, reason: 'an obsolete failure cannot retire current observation');
+              expect(quiet(), isFalse);
+            }
+          }
+          expect(settings, outcome == 'superseded' ? 2 : 1);
+        } finally {
+          agent.onScreenCancelled = retire;
+          observer.dispose();
+          for (final reply in [...writes, ...reads]) {
+            if (!reply.isCompleted) reply.complete(snapshot(7));
+          }
+          await tester.pump();
+          agent.dispose();
+          messenger.setMockMethodCallHandler(phone, null);
+          messenger.setMockMethodCallHandler(events, null);
+        }
+      });
+    }
+  }
+
   testWidgets('inactive screen polling backs off, skips vision checks and resumes after wake or restart', (tester) async {
     const phone = MethodChannel('dsh/phone');
     const states = MethodChannel('dsh/companion_screen/state');
@@ -747,6 +918,8 @@ void main() {
       var status = blocked;
       var captures = 0;
       var app = 'test.first';
+      String? nextApp;
+      var packageKnown = true;
       var visionAttempts = 0;
       final permits = <String>[];
       messenger.setMockMethodCallHandler(states, (_) async => null);
@@ -762,10 +935,18 @@ void main() {
             'frequency': 'live', 'vision_enabled': true, 'image_capture_supported': true};
         }
         if (call.method == 'companionScreenSample') {
-          if (args?['probe'] == true) return {'status': 'active', 'package_name': app};
+          if (args?['probe'] == true) {
+            return status == 'phone_busy' ? {'status': 'phone_busy'} : {'status': 'active', 'package_name': app};
+          }
           captures++;
+          final capturedApp = app;
+          if (nextApp != null) {
+            app = nextApp!;
+            nextApp = null;
+          }
           return {
             'status': status,
+            if (packageKnown && status != 'observed' && status != 'phone_busy') 'package_name': capturedApp,
             if (status == 'observed') ...{
               'sample_id': 'readable', 'text': '阅读页', 'package_name': 'reader',
               'capture_method': 'tree', 'observed_at_ms': 1000,
@@ -800,7 +981,8 @@ void main() {
         expect(visionAttempts, captures);
         expect(permits, isEmpty, reason: 'an unreadable sample has no model or presentation permit');
 
-        // The old package is still blocked. A different package gets one fresh capture.
+        // A foreground app is available again once the phone controls have closed.
+        if (blocked == 'phone_busy') status = 'unchanged';
         final beforeSwitch = captures;
         app = 'test.second';
         await advance(2);
@@ -828,20 +1010,116 @@ void main() {
         await tester.pump();
         await advance(60);
         expect(captures, stopped, reason: 'a pending retry cannot capture after stop');
+        status = 'ocr_unavailable';
+        nextApp = 'test.third';
         observer.start();
         await tester.pump();
         await advance(2);
         expect(captures, stopped + 1, reason: 'a new resident does not inherit the previous backoff');
+        await advance(2);
+        expect(captures, stopped + 2, reason: 'a switch during the failed capture leaves the new app eligible');
+        await advance(2);
+        expect(captures, stopped + 2, reason: 'the new app backs off only after its own failed capture');
+        if (blocked == 'protected') {
+          // The unreadable front window has no package. A probe sees a window behind it.
+          status = 'protected';
+          packageKnown = false;
+          generation++;
+          await observer.refresh();
+          final beforeUnknown = captures;
+          await advance(2);
+          expect(captures, beforeUnknown + 1);
+          await advance(2);
+          expect(captures, beforeUnknown + 1, reason: 'the probed window cannot identify the blocked capture');
+          // When both timers are due together, the poll may run before the retry expires.
+          await advance(4);
+          expect(captures, beforeUnknown + 2, reason: 'an unidentified window still gets its timed retry');
+        }
+        final beforeDispose = captures;
         observer.dispose();
         await tester.pump();
         await advance(60);
-        expect(captures, stopped + 1);
+        expect(captures, beforeDispose);
       } finally {
         observer.dispose();
         await tester.pump();
         agent.dispose();
         messenger.setMockMethodCallHandler(phone, null);
         messenger.setMockMethodCallHandler(states, null);
+      }
+    });
+  }
+
+  for (final throws in [false, true]) {
+    testWidgets('a retired validation cannot discard the next queued capture (error: $throws)', (tester) async {
+      const channel = MethodChannel('dsh/phone');
+      const events = MethodChannel('dsh/companion_screen/state');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final finishFirst = Completer<void>(), releasePhoneIo = Completer<void>(), finishNext = Completer<void>();
+      var io = Future<void>.value();
+      var requested = 0, checked = 0;
+      var resident = false;
+      final permits = <Object?>[];
+      final replied = <String>[];
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map?;
+        if (call.method == 'companionScreenState') {
+          if (args?['op'] == 'resident') resident = args?['active'] == true;
+          if (args?['op'] == 'permit') permits.add(args?['sample_id']);
+          return {'enabled': true, 'resident_active': resident, 'generation': 1,
+            'frequency': 'live', if (args?['op'] == 'permit') 'allowed': true};
+        }
+        if (call.method != 'companionScreenSample') return null;
+        final validate = args?['validate'];
+        final id = validate == null ? 'sample-${++requested}' : validate as String;
+        // Android runs validate and capture on the same serial phone executor.
+        final firstCheck = validate != null && id == 'sample-1' && ++checked == 1;
+        final reply = io.then((_) async {
+          if (validate != null) {
+            if (id == 'sample-1') {
+              if (firstCheck) await finishFirst.future;
+              if (!firstCheck && throws) throw PlatformException(code: 'phone_failed');
+              return {'status': 'stale'};
+            }
+            return {'status': 'valid'};
+          }
+          if (id == 'sample-2') await finishNext.future;
+          return {'status': 'observed', 'sample_id': id, 'text': id, 'package_name': 'test.reader',
+            'observed_at_ms': 1, 'capture_method': 'tree', 'busy': false};
+        });
+        io = reply.then<void>((_) {}, onError: (Object _) {});
+        // A phone self-check may occupy this same lane between the two validations.
+        if (firstCheck) io = io.then((_) => releasePhoneIo.future);
+        return reply.whenComplete(() => replied.add(validate == null ? 'read $id' : 'check $id'));
+      });
+      final agent = _StillClockAgent();
+      final observer = CompanionScreenObserver(agent: agent);
+      try {
+        observer.start();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2)); // A is awaiting its own validation.
+        await tester.pump(const Duration(seconds: 2)); // A's occupancy check queues behind it.
+        finishFirst.complete();
+        await tester.pump(); // A no longer owns an in-flight sample.
+        await tester.pump(const Duration(seconds: 2)); // B queues behind the old check.
+        expect(requested, 2);
+        expect(checked, 2);
+        releasePhoneIo.complete();
+        await tester.pump();
+        finishNext.complete();
+        await tester.pump();
+        expect(replied.take(4), ['read sample-1', 'check sample-1', 'check sample-1', 'read sample-2']);
+        expect(permits, ['sample-1', 'sample-2']);
+      } finally {
+        if (!finishFirst.isCompleted) finishFirst.complete();
+        if (!releasePhoneIo.isCompleted) releasePhoneIo.complete();
+        if (!finishNext.isCompleted) finishNext.complete();
+        observer.dispose();
+        await tester.pump();
+        agent.dispose();
+        messenger.setMockMethodCallHandler(channel, null);
+        messenger.setMockMethodCallHandler(events, null);
       }
     });
   }

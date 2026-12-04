@@ -571,7 +571,7 @@ void main() {
     });
   }
 
-  Future<void> shownWhileVoiceWaits({bool checkScreenPace = false}) async {
+  Future<void> shownWhileVoiceWaits({bool checkScreenPace = false, bool preview = false}) async {
     SharedPreferences.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('screen-display-receipt-');
     final database = sqlite3.openInMemory();
@@ -583,6 +583,10 @@ void main() {
     );
     final preparing = Completer<void>();
     final ready = Completer<bool>();
+    final fetching = Completer<void>();
+    final audio = Completer<http.Response>();
+    final settings = CompanionVoiceSettings(on: true,
+        source: preview ? CompanionVoiceSource.openai : CompanionVoiceSource.system);
     final displayed = <String>[];
     final bubbleIds = <String>[];
     final spoken = <String>[];
@@ -647,7 +651,13 @@ void main() {
     });
     messenger.setMockMethodCallHandler(CompanionResidency.channel, (_) async => {'enabled': false, 'epoch': 0});
     final voice = CompanionVoice(voiceChannel);
-    final speaker = CompanionSpeaker(voice, () => MockClient((_) async => _reply()), () async => root);
+    final speaker = CompanionSpeaker(voice, () => MockClient((request) async {
+      if ((jsonDecode(request.body) as Map)['input'] == _line) {
+        fetching.complete();
+        return audio.future;
+      }
+      return http.Response.bytes([0x49, 0x44, 0x33, 0x03, 0], 200);
+    }), () async => root);
     final background = CompanionLightMemoryTransport(apiKey: () => '');
     final provider = Provider<({CompanionAgent agent, CompanionAlwaysOnOwner owner})>((ref) {
       final agent = CompanionAgent(
@@ -669,9 +679,7 @@ void main() {
         companionFloatStoreProvider.overrideWithValue(() async => _Pack(root)),
         companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
         companionSpeakerProvider.overrideWithValue(speaker),
-        companionEffectiveVoiceProvider.overrideWithValue(
-          const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.system),
-        ),
+        companionEffectiveVoiceProvider.overrideWithValue(settings),
         petOverlayProvider.overrideWith(_ShownOverlay.new),
         companionInitiativeClockProvider.overrideWithValue(
           () => CompanionInitiativeClock(wallMs: now, monoMs: now - _at, offsetMinutes: 480),
@@ -707,7 +715,17 @@ void main() {
       expect(bubbleIds.single, startsWith('screen:'), reason: 'a screen aside uses the native screen reading time');
       expect(bubbleIds.single, isNot(rows.single['id']), reason: 'a transient bubble has its own identity');
 
-      if (checkScreenPace) {
+      if (preview) {
+        expect(await observation, isTrue);
+        await fetching.future.timeout(const Duration(seconds: 5));
+        await resident.owner.screen.configure(enabled: true);
+        await Future<void>.delayed(const Duration(seconds: 3));
+        expect(captures, 0, reason: 'the pending sentence still owns its voice slot');
+        expect(await speaker.preview(settings, '试听。'), isNull);
+        await captured.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+        expect(captures, greaterThan(0), reason: 'preview stopped the sentence before native playback could report it');
+        expect(spoken, isEmpty);
+      } else if (checkScreenPace) {
         expect(await observation, isTrue);
         await resident.owner.screen.configure(enabled: true);
         expect(resident.owner.screen.state.value, containsPair('resident_active', true));
@@ -752,6 +770,7 @@ void main() {
       expect(memory.store.messages().where((row) => (row['id']! as String).startsWith('screen:')), hasLength(1));
     } finally {
       if (!ready.isCompleted) ready.complete(false);
+      if (!audio.isCompleted) audio.complete(http.Response('closed', 503));
       if (observation != null) await observation;
       keep.close();
       container.dispose();
@@ -776,6 +795,9 @@ void main() {
   test('a shown screen line is recorded before voice preparation settles', () => shownWhileVoiceWaits());
   test('screen observing waits for voice warm-up, speech and the actual remaining bubble',
     () => shownWhileVoiceWaits(checkScreenPace: true));
+
+  test('a same-voice preview releases screen capture while the old sentence is still fetching',
+    () => shownWhileVoiceWaits(preview: true));
 
   test('an older screen voice preparation cannot replace a newer accepted line', () async {
     await HttpOverrides.runZoned(() async {

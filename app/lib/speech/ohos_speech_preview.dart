@@ -31,6 +31,8 @@ class OhosSpeechSpeaker implements CompanionSpeaker {
   @override
   Stream<CompanionVoiceEvent> get events => _events.stream;
   @override
+  Stream<void> get stops => _phone.stops;
+  @override
   set settings(CompanionVoiceSettings next) {
     if (next.source != _settings.source) stop();
     _settings = next;

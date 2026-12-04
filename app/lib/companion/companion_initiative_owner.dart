@@ -36,6 +36,7 @@ final companionInitiativeProvider = Provider<CompanionInitiative>((ref) {
 /// Whether she may invite at all. Null until read: an unread switch permits nothing.
 class CompanionInitiativeEnabled extends Notifier<bool?> {
   Future<void> _writes = Future<void>.value();
+  bool _readFailed = false;
 
   @override
   bool? build() {
@@ -48,8 +49,16 @@ class CompanionInitiativeEnabled extends Notifier<bool?> {
       final prefs = await SharedPreferences.getInstance();
       if (ref.mounted && state == null) state = prefs.getBool(_enabledKey) ?? true;
     } on Object {
+      _readFailed = true;
       // Stays null: no invitations from a setting nobody could read.
     }
+  }
+
+  void retryMenuRead() {
+    ref.read(companionInitiativePaceProvider.notifier)._retryRead();
+    if (!_readFailed || state != null) return;
+    _readFailed = false;
+    unawaited(_load());
   }
 
   Future<void> set(bool on, {CompanionInitiativePace? pace}) {
@@ -77,6 +86,9 @@ final companionInitiativeEnabledProvider = NotifierProvider<CompanionInitiativeE
 /// How often she speaks up when she may (「她多主动」). Unread or unknown is
 /// the original pace: two a day, six hours apart.
 class CompanionInitiativePaceSetting extends Notifier<CompanionInitiativePace> {
+  bool _readFailed = false;
+  bool _chosenHere = false;
+
   @override
   CompanionInitiativePace build() {
     unawaited(_load());
@@ -87,13 +99,24 @@ class CompanionInitiativePaceSetting extends Notifier<CompanionInitiativePace> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = CompanionInitiativePace.byName(prefs.getString(_paceKey));
-      if (ref.mounted && saved != null) state = saved;
+      if (ref.mounted && !_chosenHere && saved != null) state = saved;
     } on Object {
-      // The original pace, then.
+      _readFailed = true;
+      // Keep the original pace until the next explicit settings visit.
     }
   }
 
-  void _select(CompanionInitiativePace pace) => state = pace;
+  void _retryRead() {
+    if (!_readFailed || _chosenHere) return;
+    _readFailed = false;
+    unawaited(_load());
+  }
+
+  // A pace chosen here, by either entry, is never replaced by a late read.
+  void _select(CompanionInitiativePace pace) {
+    _chosenHere = true;
+    state = pace;
+  }
 
   Future<void> set(CompanionInitiativePace pace) {
     _select(pace);

@@ -133,7 +133,7 @@ class CompanionMemoryStore {
       _db.execute('PRAGMA foreign_keys = ON');
       _db.execute('PRAGMA busy_timeout = 1000');
       final version = _db.select('PRAGMA user_version').single['user_version'] as int;
-      if (version > 20) {
+      if (version > 22) {
         throw const DshRemoteException('companion/newer-store', 'This memory store needs a newer app', {'status': 409});
       }
       if (version == 0) {
@@ -386,6 +386,32 @@ class CompanionMemoryStore {
           _db.execute('ALTER TABLE memory_messages ADD COLUMN screen_saw TEXT');
           _db.execute('ALTER TABLE memory_messages ADD COLUMN screen_app_label TEXT');
           _db.execute('PRAGMA user_version = 20');
+        });
+      }
+      if (version < 21) {
+        _transaction(() {
+          _db.execute('''
+            CREATE TABLE IF NOT EXISTS memory_organize_clock (
+              receipt TEXT NOT NULL, recorded_ms INTEGER NOT NULL, observed_ms INTEGER NOT NULL,
+              PRIMARY KEY(receipt,recorded_ms)
+            );
+            CREATE INDEX IF NOT EXISTS memory_organize_claim_clock ON memory_agent_maintenance_claims(created_at_ms)
+              WHERE kind='organize' AND state!='not_sent';
+            CREATE INDEX IF NOT EXISTS memory_organize_request_clock ON memory_requests(COALESCE(sent_at_ms,uncertain_at_ms))
+              WHERE category='organize' AND terminal IS NOT NULL AND state!='released';
+          ''');
+          _db.execute('PRAGMA user_version = 21');
+        });
+      }
+      if (version < 22) {
+        _transaction(() {
+          _db.execute('''
+            CREATE TABLE IF NOT EXISTS memory_message_hosts (
+              message_id TEXT PRIMARY KEY NOT NULL REFERENCES memory_messages(id) ON DELETE CASCADE,
+              host_key TEXT NOT NULL
+            )
+          ''');
+          _db.execute('PRAGMA user_version = 22');
         });
       }
       _transaction(() {
@@ -820,11 +846,13 @@ class CompanionMemoryStore {
     String? characterId,
     String? screenSaw,
     String? screenAppLabel,
+    String? sourceHostKey,
   }) {
     _messageText(text);
     if (screenSaw != null) _messageText(screenSaw);
     if (screenAppLabel != null) _messageText(screenAppLabel);
     if (id.trim().isEmpty ||
+        (sourceHostKey != null && (sourceHostKey.isEmpty || sourceHostKey.trim() != sourceHostKey)) ||
         sessionId.trim().isEmpty ||
         !const ['user', 'assistant'].contains(role) ||
         !const ['real', 'story'].contains(scope) ||
@@ -861,6 +889,11 @@ class CompanionMemoryStore {
             row['screen_app_label'] != screenAppLabel) {
           throw _conflict;
         }
+        if (sourceHostKey != null &&
+            _db.select('SELECT 1 FROM memory_message_hosts WHERE message_id=? AND host_key!=?',
+              [id, sourceHostKey]).isNotEmpty) {
+          throw _conflict;
+        }
         return Map<String, Object?>.from(row);
       }
       final at = _checkedNow();
@@ -888,6 +921,9 @@ class CompanionMemoryStore {
           screenAppLabel,
         ],
       );
+      if (sourceHostKey != null) {
+        _db.execute('INSERT INTO memory_message_hosts(message_id,host_key) VALUES(?,?)', [id, sourceHostKey]);
+      }
       _queueMessage(id, sequence, 1, role: role, scope: scope, firstSeq: sequence, at: at);
       _advanceCursor();
       return Map<String, Object?>.from(_db.select('SELECT * FROM memory_messages WHERE id=?', [id]).single);
@@ -1476,8 +1512,15 @@ class CompanionMemoryStore {
     final value = pinned ? 1 : 0;
     if (rows.single['pinned'] == value) return;
     _db.execute('UPDATE memory_cards SET pinned=?,row_rev=row_rev+1 WHERE id=?', [value, id]);
+    _advanceUnchangedMemoryReferences(id, expectedRowRev);
     _bumpMemory();
   });
+
+  // A metadata-only revision preserves exactly the references that were current.
+  void _advanceUnchangedMemoryReferences(String id, int previousRevision) => _db.execute(
+    'UPDATE memory_card_references SET parent_row_rev=parent_row_rev+1 WHERE parent_card_id=? AND parent_row_rev=?',
+    [id, previousRevision],
+  );
 
   /// A stale native callback must not acknowledge a newer pending clear.
   void acknowledgeWidgetClear({required int controlRevision}) => _transaction(() {
@@ -1802,7 +1845,32 @@ class CompanionMemoryStore {
   bool _screenDetailContainsFact(MemoryRow source, MemoryRow fact) =>
       [source['screen_saw'], source['screen_app_label']].whereType<String>().any((detail) => _screenDetailHas(detail, fact));
 
-  bool _screenDetailHas(String detail, MemoryRow fact) => _excludedFactSpans(detail, fact['text'] as String).isNotEmpty;
+  static final _quotedScreenSentence = RegExp(
+    r'(?=(“[^“”\r\n]*[。.!！?？]”|「[^「」\r\n]*[。.!！?？]」|"[^"\r\n]*[。.!！?？]"))',
+  );
+
+  // A straight quote after a display size can close an open quote, but
+  // cannot open a new one (for example, the inch mark in a 15" display).
+  static final _straightScreenQuotes = RegExp(r'(?<![0-9０-９])"[^"\r\n]*"');
+
+  bool _screenDetailHas(String detail, MemoryRow fact) {
+    final text = fact['text'] as String;
+    if (_excludedFactSpans(detail, text).isNotEmpty) return true;
+    Set<int>? straightOpeners;
+    for (final match in _quotedScreenSentence.allMatches(detail)) {
+      final quote = match[1]!;
+      if (quote.startsWith('"')) {
+        straightOpeners ??= _straightScreenQuotes.allMatches(detail).map((pair) => pair.start).toSet();
+        if (!straightOpeners.contains(match.start)) continue;
+      }
+      final start = match.start + 1, end = match.start + quote.length - 1;
+      // Keep the surrounding book-title brackets for the existing matcher.
+      // Only the words inside this quote gain a sentence boundary.
+      final opened = detail.replaceRange(match.start, start, '，');
+      if (_excludedFactSpans(opened, text).any((span) => span.start >= start && span.end <= end)) return true;
+    }
+    return false;
+  }
 
   bool _containsCardText(String text, MemoryRow card) {
     final original = normalizeMemoryText(card['text'] as String);
@@ -2946,6 +3014,34 @@ class CompanionMemoryStore {
     ),
   );
 
+  // Only the daily opportunity uses this clock. Keep original receipts and their
+  // token/cost windows intact when the device jumps back by more than a day.
+  Set<String> _expiredFutureOrganizeReceipts(int at) {
+    const day = Duration.millisecondsPerDay;
+    final expired = <String>{};
+    for (final row in _db.select('''
+      SELECT f.receipt,f.recorded_ms,c.observed_ms FROM (
+        SELECT 'claim:'||id AS receipt,created_at_ms AS recorded_ms FROM memory_agent_maintenance_claims
+        WHERE kind='organize' AND state!='not_sent' AND created_at_ms>?1
+        UNION ALL
+        SELECT 'request:'||id,COALESCE(sent_at_ms,uncertain_at_ms) FROM memory_requests
+        WHERE category='organize' AND terminal IS NOT NULL AND state!='released'
+          AND COALESCE(sent_at_ms,uncertain_at_ms)>?1
+      ) f LEFT JOIN memory_organize_clock c USING(receipt,recorded_ms)
+    ''', [at])) {
+      final receipt = row['receipt'] as String;
+      final recorded = row['recorded_ms'] as int;
+      final observed = row['observed_ms'] as int?;
+      if ((observed ?? recorded) > at + day) {
+        _db.execute('INSERT OR REPLACE INTO memory_organize_clock(receipt,recorded_ms,observed_ms) VALUES(?,?,?)',
+            [receipt, recorded, at]);
+      } else if (observed != null && observed <= at - day) {
+        expired.add(receipt);
+      }
+    }
+    return expired;
+  }
+
   String? _reserveMemoryRequest({
     required String category,
     required String provider,
@@ -2980,8 +3076,10 @@ class CompanionMemoryStore {
         final attemptedAt = row['sent_at_ms'] ?? row['uncertain_at_ms'];
         return attemptedAt == null ? row['state'] == 'reserved' : (attemptedAt as int) > at - 86400000;
       }).toList();
+      final expired = category == 'organize' ? _expiredFutureOrganizeReceipts(at) : const <String>{};
       final sameKind = daily.where((row) {
         if (row['category'] != category) return false;
+        if (expired.isNotEmpty && expired.contains('request:${row['id']}')) return false;
         // Only a Store-validated live organize parent may make another
         // physical HTTP call in the same logical daily opportunity. Its
         // tokens and cost remain in every aggregate below.
@@ -4153,7 +4251,11 @@ class CompanionMemoryStore {
         );
       }
       _bumpMemory();
-      if (changedContext) _bumpControl();
+      if (changedContext) {
+        _bumpControl();
+      } else {
+        _advanceUnchangedMemoryReferences(id, revision - 1);
+      }
       return revision;
     });
   }

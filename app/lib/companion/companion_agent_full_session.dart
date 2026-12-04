@@ -371,7 +371,11 @@ class _CompanionFullSession {
           selectedCards = null;
         }
         final failure = trace.endReason?.error;
-        if (failure != null) run.error = CompanionHostError(companionHostFailure(failure.code), failure.message);
+        if (failure != null) {
+          run.error = CompanionHostError(companionHostFailure(failure.code), failure.message);
+        } else if (trace.endReason?.kind == 'interrupted') {
+          run.error = const CompanionHostError(CompanionHostFailure.interrupted);
+        }
         finish();
         if (text.trim().isNotEmpty &&
             !run.externalNoticeContent &&

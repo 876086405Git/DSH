@@ -19,6 +19,12 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import org.json.JSONObject
 
+private class ScreenSampleLease(val id: String, val generation: Long, val at: Long,
+    val packageName: String, val accessibility: PhoneA11yService?) {
+    // ScreenSettings reads and writes this under its quota lock.
+    var countWhenShown = false
+}
+
 /** The two local phone-channel entries for optional, read-only companionship. */
 class CompanionScreenBridge(context: Context, private val control: PhoneControl, messenger: BinaryMessenger) {
     private val app = context.applicationContext
@@ -28,9 +34,7 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
     private val events = EventChannel(messenger, "dsh/companion_screen/state")
     private var sink: EventChannel.EventSink? = null
     @Volatile private var closed = false
-    private data class Lease(val id: String, val generation: Long, val at: Long,
-        val packageName: String, val accessibility: PhoneA11yService?)
-    @Volatile private var latest: Lease? = null
+    @Volatile private var latest: ScreenSampleLease? = null
     private val changed: () -> Unit = {
         main.post { if (!closed) sink?.success(snapshot()) }
     }
@@ -83,7 +87,7 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
                 val lease = latest
                 val tier = args?.get("tier") as? String
                 val allowed = lease != null && args?.get("sample_id") == lease.id && current(lease) &&
-                    (tier == "cheap" || tier == "serious") && shared.permit(tier!!)
+                    (tier == "cheap" || tier == "serious") && shared.permit(tier!!, lease)
                 return snapshot() + mapOf("allowed" to allowed)
             }
             "finish" -> {
@@ -97,7 +101,7 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
                 latest = null
                 if (lease.accessibility != null) lease.accessibility.companionScreenFinish(lease.id)
                 else CompanionScreenProjectionService.finish(app, lease.id)
-                val saved = outcome != "shown" || shared.shown()
+                val saved = shared.finishQuota(lease, shown = outcome == "shown")
                 if (outcome == "shown") shared.silence(null, lease.generation)
                 return snapshot() + mapOf("finished" to true) +
                     if (saved) emptyMap() else mapOf("error" to "usage_not_saved")
@@ -175,7 +179,7 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
             return result
         }
         val pkg = result["package_name"] as? String ?: return status("unknown_application")
-        val lease = Lease(sampleId, generation, System.currentTimeMillis(), pkg, service)
+        val lease = ScreenSampleLease(sampleId, generation, System.currentTimeMillis(), pkg, service)
         latest = lease
         val observedAt = (result["observed_at_ms"] as Number).toLong()
         main.post { if (!closed) shared.observed(observedAt, generation) }
@@ -185,7 +189,7 @@ class CompanionScreenBridge(context: Context, private val control: PhoneControl,
             mapOf("image" to null, "image_status" to "source_metadata_unavailable") else emptyMap()
     }
 
-    private fun current(lease: Lease): Boolean {
+    private fun current(lease: ScreenSampleLease): Boolean {
         val now = System.currentTimeMillis()
         return !closed && latest === lease && now >= lease.at && now - lease.at <= 60000 &&
             shared.active(owner, lease.generation) && !control.isLocked()
@@ -425,19 +429,24 @@ private class ScreenSettings(private val app: Context) {
 
     /** Glances are never limited. A line ("serious") is checked against the persisted count only
      * under an hourly limit the person chose. */
-    fun permit(tier: String): Boolean {
+    fun permit(tier: String, lease: ScreenSampleLease): Boolean {
         synchronized(lock) {
             if (tier == "cheap" || seriousPerHour == 0) return true
-            if (recentSerious(System.currentTimeMillis()).size < seriousPerHour) return true
+            if (recentSerious(System.currentTimeMillis()).size < seriousPerHour) {
+                lease.countWhenShown = true
+                return true
+            }
             lastSilentReason = "quota"
         }
         signal()
         return false
     }
 
-    /** Record the line that was actually shown, even if settings changed during its acknowledgement. */
-    fun shown(): Boolean = synchronized(lock) {
-        if (seriousPerHour == 0) return true
+    /** Consume this admission once, including when a settings change preceded acknowledgement. */
+    fun finishQuota(lease: ScreenSampleLease, shown: Boolean): Boolean = synchronized(lock) {
+        if (!lease.countWhenShown) return true
+        lease.countWhenShown = false
+        if (!shown) return true
         val now = System.currentTimeMillis()
         val entries = recentSerious(now)
         entries.add(now)

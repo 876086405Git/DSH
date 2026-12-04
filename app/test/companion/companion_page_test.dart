@@ -23,6 +23,7 @@ import 'package:dsh_app/pets/pet_signals.dart';
 import 'package:dsh_app/notify/chat_alerts.dart' show companionHostKey;
 import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_settings.dart';
+import 'package:dsh_app/state/chat_state.dart' show chatProvider;
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
@@ -2850,6 +2851,92 @@ void main() {
       Future<CompanionMemoryOwner> memoryOf(WidgetTester tester) async {
         final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
         return settleMixed(tester, container.read(companionMemoryOwnerProvider(root.absolute.path).future));
+      }
+
+      for (final result in ['partial', 'empty', 'error']) {
+        testWidgets('a recovered full reply records only words shown in the room: $result', (tester) async {
+          _resumeApp(tester);
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final db = sqlite3.open('${root.path}/memory.sqlite');
+          final memory = _ReceiptMemory(CompanionMemoryStore(db, nowMilliseconds: () => now), CompanionLocal.at(root));
+          final peer = (await tester.runAsync(NotesPeer.open))!;
+          // This older Host has no prompt-context route. The client requires its
+          // actual missing-route code before falling back to a normal prompt.
+          peer.respond = (request, _) => NotesPeer.json(request, {
+            'error': {'code': 'companion/not-found'},
+          }, status: 404);
+          final host = CompanionSessionPeer(peer.connection);
+          final gate = Completer<void>();
+          host.holdBeforeResponse = gate.future;
+          host.dropNext = true;
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete();
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 16));
+            await _drained(tester, memory);
+            memory.dispose();
+            await tester.runAsync(host.closeAll);
+            await tester.runAsync(peer.close);
+          });
+          await openLight(tester, apiKey: '', client: MockClient((_) async => http.Response('', 500)),
+              connection: HostConnection(client: host, isLocal: true),
+              extra: [..._hostRoom, companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory)]);
+          final page = tester.element(find.byType(CompanionPage));
+          final container = ProviderScope.containerOf(page);
+          await settleMixed(tester, container.read(companionInitiativeEnabledProvider.notifier).set(false));
+          const question = '请说一句。', words = '已说完的这一句。';
+          await tester.enterText(find.byType(TextField), question);
+          await tester.pump();
+          await tester.tap(find.byIcon(AppIcons.send).last);
+          await settleMixed(tester, host.firstPrompt.future);
+          final prompt = host.prompts.single;
+          host.journal(prompt.session, 'turn/start', {'turn': 1});
+          host.journal(prompt.session, 'user/message', {
+            'id': 'host-source', 'role': 'user', 'source': {'kind': 'user', 'rpcId': prompt.requestId},
+            'content': [{'type': 'text', 'text': question}],
+          });
+          await _until2(tester, () => container.read(companionAgentProvider).hasSessionReply);
+          final log = host.records[prompt.session]!;
+          void persist(String type, Map<String, Object?> data) => log.add({
+            'seq': log.length, 'time': now + log.length, 'type': type, 'data': data,
+          });
+          if (result != 'empty') {
+            persist('step/start', {'turn': 1, 'step': 1});
+            persist('assistant/message', {'turn': 1, 'step': 1, 'message': {
+              'role': 'assistant', 'id': 'answer', 'source': {'kind': 'model'},
+              'content': [{'type': 'text', 'text': words}],
+            }});
+            persist('step/end', {'turn': 1, 'step': 1});
+          }
+          persist('turn/end', {'turn': 1, 'reason': result == 'error'
+              ? {'kind': 'error', 'error': {'code': 'fixture', 'message': 'fixture error'}}
+              : {'kind': 'interrupted'}});
+          expect(await settleMixed(tester, container.read(chatProvider(prompt.session).notifier).resync()), isTrue);
+          gate.complete();
+          await _drained(tester, memory);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          final restarted = L10n.of(page).activityTraceEngineRestarted;
+          final source = memory.store.messages().singleWhere((row) => row['role'] == 'user');
+          List<Object?> shown() => [for (final r in db.select(
+            "SELECT assistant_source_id FROM memory_affinity_presentations WHERE kind='assistant'"
+          )) r['assistant_source_id']];
+          final expected = [if (result == 'partial') 'reply:${source['id']}:${prompt.requestId}'];
+          if (result != 'error') {
+            expect(find.text(restarted), findsOneWidget);
+            expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+          } else {
+            expect(find.text(restarted), findsNothing);
+          }
+          if (result == 'partial') expect(find.text(words), findsOneWidget);
+          expect(shown(), expected);
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(shown(), expected, reason: 'another frame does not present the same source twice');
+          expect(host.prompts, hasLength(1));
+          await tester.pumpWidget(const SizedBox());
+          await host.mux.close();
+          await tester.pump(const Duration(seconds: 16));
+        });
       }
 
       for (final sameWordsFromWake in [false, true]) {

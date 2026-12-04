@@ -265,14 +265,15 @@ class CompanionScreenProjectionService : Service() {
             if (control.shownControls() != null) return@synchronized status("phone_busy")
             if (!hasUsageAccess(this)) return@synchronized status("usage_access_required")
             val app = currentApplication(this) ?: return@synchronized status("unknown_application")
-            if (!permitted(control, excluded, app.packageName)) return@synchronized status("protected")
+            fun blocked(reason: String) = mapOf("status" to reason, "package_name" to app.packageName)
+            if (!permitted(control, excluded, app.packageName)) return@synchronized blocked("protected")
             val now = SystemClock.uptimeMillis()
             if (lastSampleAt != Long.MIN_VALUE && now >= lastSampleAt && now - lastSampleAt < 2000)
-                return@synchronized status("unchanged")
-            val epoch = ocr.enabledEpoch() ?: return@synchronized status("ocr_unavailable")
+                return@synchronized blocked("unchanged")
+            val epoch = ocr.enabledEpoch() ?: return@synchronized blocked("ocr_unavailable")
             val frame = try { frame(app, now) } catch (_: Exception) { null }
                 ?: return@synchronized status("capture_unavailable")
-            val bitmap = frame.bitmap ?: return@synchronized status("unchanged")
+            val bitmap = frame.bitmap ?: return@synchronized blocked("unchanged")
             // The shared OCR callback polls frequently. Keep its cancellation
             // check cheap; query actual foreground identity on either side of
             // OCR, before any recognized text may leave this native method.
@@ -289,16 +290,16 @@ class CompanionScreenProjectionService : Service() {
                 }
                 if (!stillCurrent()) return@synchronized status("changed")
                 val lines = (result as? LocalOcrResult.Recognized)?.lines?.map { it.text }
-                    ?: return@synchronized status("ocr_unavailable")
+                    ?: return@synchronized blocked("ocr_unavailable")
                 if (lines.isEmpty() || lines.all { it.isBlank() } ||
                     lines.any { SafetyRules.isSecret(it) || ScreenMask.mask(it) != it } ||
                     ProtectedPages.isProtected(app.packageName, lines.take(8)))
-                    return@synchronized status("protected")
+                    return@synchronized blocked("protected")
                 val text = lines.joinToString("\n").take(3000)
                 val filtered = control.core.safety.filterScreen(ScreenSnapshot(
                     "companion-projection", text, null, app.packageName, readPackages = setOf(app.packageName)))
                 val appLabel = control.label(app.packageName)?.let(ScreenMask::mask)
-                if (!stillCurrent() || filtered.text != text) return@synchronized status("protected")
+                if (!stillCurrent() || filtered.text != text) return@synchronized blocked("protected")
                 validation = Validation(sampleId, app, frame.epoch, SystemClock.uptimeMillis(), frame.grid.copyOf())
                 mapOf("status" to "observed", "observed_at_ms" to System.currentTimeMillis(),
                     "package_name" to app.packageName, "app_label" to appLabel, "capture_method" to "ocr", "text" to text,

@@ -200,6 +200,14 @@
         }
       }
     },
+    "companion-screen-line-checkpoint.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
+          "after": "902453b7bff35828d93d06ff6869a8f195abf047ff60963d2e31350b337ffd96",
+          "before": "7e5af3442ff7531abaa53f34977862b83dd13e8bdf961b704630b6fa3625f302"
+        }
+      }
+    },
     "companion-screen-lines-rpc.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
@@ -2605,8 +2613,8 @@
     "zzzzzzzzzzzzz-ohos-lifecycle.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
-          "after": "cf36cabff3ed9366845cf82a6d7e6d58825f824114147cc3c75a1dbd1ed6c4d1",
-          "before": "7e5af3442ff7531abaa53f34977862b83dd13e8bdf961b704630b6fa3625f302"
+          "after": "55b913975aaab02b2138987dad7a86349635f3bbf9f5d852bbbf5a3b7ab75e91",
+          "before": "902453b7bff35828d93d06ff6869a8f195abf047ff60963d2e31350b337ffd96"
         },
         "node_modules/@deepseek-ai/dsh-http-proxy/lib/index.js": {
           "after": "61254bcefd6a84084c021ca83b69834790347d56ee8f154554cb86b74869ba4d",
@@ -3361,7 +3369,8 @@
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
       "phone-task-dispatch-seq.diff",
-      "companion-screen-detail.diff"
+      "companion-screen-detail.diff",
+      "companion-screen-line-checkpoint.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3600,6 +3609,7 @@
       "phone-model-minimum-reasoning.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
+      "companion-screen-line-checkpoint.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",

@@ -1,7 +1,7 @@
 part of 'companion_memory_store.dart';
 
 // The query already fixes phone conversation, character and immediate order.
-// Capture host identity in source IDs; a later extraction route proves none of
+// Capture the host session name in source IDs; a later extraction route proves none of
 // it. Use the same 30-minute recent-event window, measured between the sources.
 String? _screenSourceHost(String id, String prefix) {
   final end = id.lastIndexOf(':');
@@ -20,6 +20,13 @@ bool _sameScreenReplyContext(MemoryRow user, MemoryRow screen) {
 }
 
 extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
+  // Older installs have no physical host receipt. Keep their existing behavior,
+  // but do not join any two proven distinct hosts through an untagged source.
+  bool _screenSourcesShareHost(Iterable<String> ids) => _db.select('''
+    SELECT DISTINCT host_key FROM memory_message_hosts
+    WHERE message_id IN (SELECT value FROM json_each(?)) LIMIT 2
+  ''', [jsonEncode(ids.toList())]).length < 2;
+
   /// A recent adjacent user reply is an observable response signal, not a
   /// semantic claim that every older screen line was answered. Use the same
   /// captured host identity and 30-minute window as maintenance pairing.
@@ -35,7 +42,8 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         AND first_seq>? ORDER BY first_seq ASC LIMIT 1
     ''', [row['session_id'], row['character_id'], row['first_seq']]);
     return next.isNotEmpty && next.single['role'] == 'user' &&
-        _sameScreenReplyContext(Map<String, Object?>.from(next.single), Map<String, Object?>.from(row));
+        _sameScreenReplyContext(Map<String, Object?>.from(next.single), Map<String, Object?>.from(row)) &&
+        _screenSourcesShareHost([id, next.single['id'] as String]);
   }
 
   /// A parent is an actual queue/day opportunity, not a fabricated user row.
@@ -206,10 +214,11 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         }
       } else {
         // A changed timezone cannot buy a second daily model opportunity.
+        final expired = _expiredFutureOrganizeReceipts(at);
         if (_db.select(
-          "SELECT 1 FROM memory_agent_maintenance_claims WHERE kind='organize' AND state!='not_sent' AND created_at_ms>? LIMIT 1",
-          [at - 86400000],
-        ).isNotEmpty) {
+          "SELECT id FROM memory_agent_maintenance_claims WHERE kind='organize' AND state!='not_sent' AND created_at_ms>?",
+          [at - Duration.millisecondsPerDay],
+        ).any((row) => expired.isEmpty || !expired.contains('claim:${row['id']}'))) {
           return null;
         }
         final local = DateTime.fromMillisecondsSinceEpoch(at + offsetMinutes * 60000, isUtc: true);
@@ -496,7 +505,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       sources.add(reply);
       cursor = reply;
     }
-    return sources;
+    return _screenSourcesShareHost(sources.map((row) => row['id'] as String)) ? sources : const [];
   }
 
   int _agentContextTokens(

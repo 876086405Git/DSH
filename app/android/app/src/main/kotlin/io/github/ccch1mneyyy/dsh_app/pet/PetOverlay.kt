@@ -360,18 +360,25 @@ internal object PetOverlay {
         val words = PetPush.clean(text, 600) ?: return false
         // Put away during this reply: its later words stay tucked with her; a new reply brings her out.
         if (tucking.keeps(key)) return false
-        // Words arriving while her last line fades out keep it up.
-        if (companionFading) bubbleView?.let { it.animate().cancel(); it.alpha = 1f }
+        val previous = companionBubble
         val readMs = companionReadMs(words, screen = id?.startsWith("screen:") == true)
-        companionBubble = PetBubble(key, "companion", words, companionName, null, null, now() + readMs)
+        // The read and fade callbacks own this local line, including while the wall clock changes.
+        companionBubble = PetBubble(key, "companion", words, companionName, null, null, untilMs = Long.MAX_VALUE)
         evaluate()
         // A new bubble's window is added now but attached only on the next frame: the window
         // owner's live ticket is the acknowledgement, as for a reply's later words.
         val shown = bubbleId == key && bubbleView?.let { alive(windowTickets[it]) } == true
-        if (shown) react(id, emotion, words.length, speaking)
+        if (!shown) {
+            // A later window cleanup may evaluate again after we have already declined.
+            companionBubble = previous
+            return false
+        }
+        // Words arriving while her last line fades out keep it up.
+        if (companionFading) bubbleView?.let { it.animate().cancel(); it.alpha = 1f }
+        react(id, emotion, words.length, speaking)
         stopCompanionExpiry()
         main.postDelayed(companionExpiry, readMs)
-        return shown
+        return true
     }
 
     /** Her body answers each reply once, when the stage could take it. */
@@ -397,8 +404,6 @@ internal object PetOverlay {
         val bubble = companionBubble
         if (view != null && bubble != null && bubbleId == bubble.id && animationsOn()) {
             companionFading = true
-            // Still hers while it fades: an evaluation meanwhile neither drops nor dims it.
-            companionBubble = bubble.copy(untilMs = now() + BUBBLE_FADE_MS + 1_000L)
             view.animate().cancel()
             view.animate().alpha(0f).setDuration(BUBBLE_FADE_MS).setInterpolator(easing).start()
             main.postDelayed(companionGone, BUBBLE_FADE_MS)
@@ -554,7 +559,7 @@ internal object PetOverlay {
         machine.dshService = DshService.isRunning
         machine.interactive = interactive()
         machine.holding = askView != null || menuView != null || answerState.bubbleId != null || returnAsk ||
-            (companionBubble?.untilMs ?: 0) > now()
+            companionBubble != null
         val t = now()
         val d = machine.decide(t)
         if (d.visibility != lastVisibility || d.why != lastWhy) {
@@ -590,7 +595,7 @@ internal object PetOverlay {
                     companionView?.freeze(dimmed)
                     if (dimmed || !systemShown || companionView != null) stopLoop() else startLoop()
                     val bubble = if (d.bubble?.ask != null || answerState.bubbleId != null) d.bubble else
-                        companionBubble?.takeIf { it.untilMs > t } ?: companionWords(d.bubble)
+                        companionBubble ?: companionWords(d.bubble)
                     tuck(bubble, t)
                     showBubble(bubble)
                     if (returnAsk) {
@@ -1553,15 +1558,19 @@ internal object PetOverlay {
         }
         val ctx = hostContext ?: return
         val current = bubbleView
-        if (bubbleId == b.id && current != null && alive(windowTickets[current])) {
-            // The same reply, further along: new words in place, no new window or entrance.
-            if (b.kind == "companion" && b.text != bubbleText) {
-                bubbleText = b.text
-                current.bind(b)
-                val card = current.measureCard()
-                if (card != bubbleCard) refitBubble(current, card)
+        if (current != null && alive(windowTickets[current])) {
+            if (current.showsCompanionLine && b.kind == "companion" && b.ask == null) {
+                // Both lines open her chat. Keep the live window when the next reply arrives.
+                bubbleId = b.id
+                if (b.text != bubbleText) {
+                    bubbleText = b.text
+                    current.bind(b)
+                    val card = current.measureCard()
+                    if (card != bubbleCard) refitBubble(current, card)
+                }
+                return
             }
-            return
+            if (!current.showsCompanionLine && b !== companionBubble && bubbleId == b.id) return
         }
         removeBubble()
         val ticket = windows.claim(OverlayWindowOwner.Role.BUBBLE) ?: return

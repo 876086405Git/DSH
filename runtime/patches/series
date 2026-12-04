@@ -237,6 +237,7 @@ phone-task-call-run-id.diff
 phone-model-minimum-reasoning.diff
 phone-task-dispatch-seq.diff
 companion-screen-detail.diff
+companion-screen-line-checkpoint.diff
 # HarmonyOS-only overlays (pins.json targetSets.ohos), after the whole common chain.
 ohos-attachment-publication.diff
 ohos-attachment-diagnostic.diff

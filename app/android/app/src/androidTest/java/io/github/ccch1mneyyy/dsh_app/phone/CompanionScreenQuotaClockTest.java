@@ -17,6 +17,11 @@ public class CompanionScreenQuotaClockTest extends AndroidTestCase {
     private String name;
     private SharedPreferences prefs;
     private Context isolated;
+    private final ScreenSampleLease lease = sample();
+
+    private static ScreenSampleLease sample() {
+        return new ScreenSampleLease(UUID.randomUUID().toString(), 0, 0, "example.app", null);
+    }
 
     @Override
     protected void setUp() throws Exception {
@@ -54,12 +59,12 @@ public class CompanionScreenQuotaClockTest extends AndroidTestCase {
         long now = System.currentTimeMillis();
         seed(Collections.nCopies(10, now + 48 * HOUR));
         ScreenSettings settings = new ScreenSettings(isolated);
-        assertTrue(settings.permit("cheap"));
-        assertFalse(settings.permit("serious"));
+        assertTrue(settings.permit("cheap", lease));
+        assertFalse(settings.permit("serious", lease));
         List<Long> first = times();
         assertEquals(10, first.size());
-        assertFalse(settings.permit("serious"));
-        assertFalse(new ScreenSettings(isolated).permit("serious"));
+        assertFalse(settings.permit("serious", lease));
+        assertFalse(new ScreenSettings(isolated).permit("serious", lease));
         assertEquals(first, times());
 
         // Age exactly the persisted slots as if the corrected clock advanced.
@@ -67,8 +72,58 @@ public class CompanionScreenQuotaClockTest extends AndroidTestCase {
         for (long time : first) later.add(time - HOUR - 1000);
         seed(later);
         ScreenSettings fresh = new ScreenSettings(isolated);
-        assertTrue("a fresh owner can speak after a full corrected hour", fresh.permit("serious"));
-        assertTrue(fresh.shown());
+        assertTrue("a fresh owner can speak after a full corrected hour", fresh.permit("serious", lease));
+        assertTrue(fresh.finishQuota(lease, true));
+        assertEquals(1, times().size());
+    }
+
+    public void testLimitedAdmissionStillCountsWhenShownWithTheLimitOff() {
+        assertTrue(prefs.edit().putBoolean("enabled", true).putInt("serious_per_hour", 1).commit());
+        ScreenSettings settings = new ScreenSettings(isolated);
+        assertTrue(settings.permit("serious", lease));
+        assertTrue(settings.configure(Collections.singletonMap("serious_per_hour", 0)));
+        assertTrue(settings.finishQuota(lease, true));
+        assertEquals("the line was admitted under a limit", 1, times().size());
+        assertTrue(settings.configure(Collections.singletonMap("serious_per_hour", 1)));
+        assertFalse(new ScreenSettings(isolated).permit("serious", lease));
+    }
+
+    public void testUnlimitedAdmissionStaysFreeWhenTheLimitIsEnabled() {
+        assertTrue(prefs.edit().putBoolean("enabled", true).commit());
+        ScreenSettings settings = new ScreenSettings(isolated);
+        assertTrue(settings.permit("serious", lease));
+        assertTrue(settings.configure(Collections.singletonMap("serious_per_hour", 1)));
+        assertTrue(settings.finishQuota(lease, true));
+        assertTrue(times().isEmpty());
+        assertTrue(new ScreenSettings(isolated).permit("serious", sample()));
+    }
+
+    public void testSkippedAdmissionCannotChargeOnALaterAcknowledgement() {
+        assertTrue(prefs.edit().putInt("serious_per_hour", 1).commit());
+        ScreenSettings settings = new ScreenSettings(isolated);
+        assertTrue(settings.permit("serious", lease));
+        assertTrue(settings.finishQuota(lease, false));
+        assertTrue(settings.finishQuota(lease, true));
+        assertTrue(times().isEmpty());
+        assertTrue(new ScreenSettings(isolated).permit("serious", sample()));
+    }
+
+    public void testOnlyTheAdmittedSampleCanSpendItsSlotOnce() {
+        assertTrue(prefs.edit().putInt("serious_per_hour", 1).commit());
+        ScreenSettings settings = new ScreenSettings(isolated);
+        assertTrue(settings.permit("serious", lease));
+        ScreenSampleLease glance = sample();
+        assertTrue(settings.permit("cheap", glance));
+        assertTrue(settings.finishQuota(glance, true));
+        assertTrue(times().isEmpty());
+
+        assertTrue(settings.permit("cheap", lease));
+        assertTrue(settings.finishQuota(lease, true));
+        assertTrue(settings.finishQuota(lease, true));
+        assertEquals(1, times().size());
+        ScreenSampleLease denied = sample();
+        assertFalse(settings.permit("serious", denied));
+        assertTrue(settings.finishQuota(denied, true));
         assertEquals(1, times().size());
     }
 
@@ -78,19 +133,19 @@ public class CompanionScreenQuotaClockTest extends AndroidTestCase {
         mixed.add(now + HOUR);
         mixed.add(now + 2 * HOUR);
         seed(mixed);
-        assertFalse(new ScreenSettings(isolated).permit("serious"));
+        assertFalse(new ScreenSettings(isolated).permit("serious", lease));
         List<Long> saved = times();
         assertEquals(mixed.subList(0, 8), saved.subList(0, 8));
         assertEquals(10, saved.size());
         for (long time : saved.subList(8, 10)) assertTrue(time >= now && time <= System.currentTimeMillis());
 
         seed(Collections.nCopies(10, now - HOUR / 2));
-        assertFalse(new ScreenSettings(isolated).permit("serious"));
+        assertFalse(new ScreenSettings(isolated).permit("serious", lease));
         assertEquals(Collections.nCopies(10, now - HOUR / 2), times());
         seed(Collections.nCopies(10, now - 2 * HOUR));
         ScreenSettings expired = new ScreenSettings(isolated);
-        assertTrue(expired.permit("serious"));
-        assertTrue(expired.shown());
+        assertTrue(expired.permit("serious", lease));
+        assertTrue(expired.finishQuota(lease, true));
         assertEquals(1, times().size());
     }
 
@@ -120,14 +175,14 @@ public class CompanionScreenQuotaClockTest extends AndroidTestCase {
             }
         });
 
-        assertFalse(settings.permit("serious"));
+        assertFalse(settings.permit("serious", lease));
         assertEquals(Collections.nCopies(10, future), times());
-        assertFalse(settings.permit("serious"));
+        assertFalse(settings.permit("serious", lease));
         assertEquals("retry a failed correction while still at the limit", 2, writes.size());
         assertEquals(writes.get(0), writes.get(1));
         assertEquals(writes.get(0), prefs.getString("serious", ""));
-        assertFalse(settings.permit("serious"));
-        assertFalse(new ScreenSettings(isolated).permit("serious"));
+        assertFalse(settings.permit("serious", lease));
+        assertFalse(new ScreenSettings(isolated).permit("serious", lease));
         assertEquals(2, writes.size());
     }
 }

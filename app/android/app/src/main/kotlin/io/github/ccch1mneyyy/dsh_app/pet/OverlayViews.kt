@@ -202,6 +202,7 @@ internal class BubbleView(context: Context, onTap: () -> Unit) : LinearLayout(co
     }
     private val actions = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
     private var wide = false
+    val showsCompanionLine: Boolean get() = companion && !wide
 
     init {
         orientation = VERTICAL

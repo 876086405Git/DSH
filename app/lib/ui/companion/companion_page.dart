@@ -723,12 +723,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       setState(() {});
       return;
     }
+    final error = _attachment.replyBubbleError;
     _onReply(
       id,
       _attachment.text,
       running: _attachment.running,
       attention: _attachment.waitingForOwner,
-      error: _attachment.error == null ? null : _failureText(_attachment.error!),
+      error: error == null ? null : _failureText(error),
     );
     _queueObserve();
   }
@@ -762,6 +763,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     _call?.done();
     _submitFailures++;
     if (!mounted || !_attachment.isAttached) return;
+    if (error is CompanionHostError && error.hostFailure == CompanionHostFailure.interrupted) {
+      _notice(context.l10n.activityTraceEngineRestarted);
+      return;
+    }
     if (retry != null && _input.text.isEmpty) _input.text = retry;
     _stage.command('emotion', {'name': 'worried', 'hold': 3000});
     // The line did not become her conversation: it must not stay above her.
@@ -2398,7 +2403,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final attachment = _attachment;
     final user = attachment.replyId;
     final text = attachment.text;
-    if (!attachment.isAttached || user == null || _baselineUser != user || attachment.error != null) return;
+    if (!attachment.isAttached || user == null || _baselineUser != user || attachment.replyBubbleError != null) return;
     final running = attachment.running;
     final last = _lastReply;
     // Every build and every frame of the bubble's rise lands here; the words
@@ -2418,7 +2423,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           _stageReady &&
           _baselineUser == user &&
           _bubbleReplyId == user &&
-          attachment.error == null &&
+          attachment.replyBubbleError == null &&
           !_bubbleIsError &&
           _bubble == reply.words) {
         final sources = _visibleReplySources(attachment, reply);
@@ -3293,6 +3298,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       (ref.watch(companionInitiativeEnabledProvider) ?? false) ? ref.watch(companionInitiativePaceProvider) : null;
 
   void _choosePace() {
+    ref.read(companionInitiativeEnabledProvider.notifier).retryMenuRead();
     unawaited(
       showAppSheet<void>(
         context,
@@ -4531,6 +4537,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                               lines: 4,
                             ),
                     ),
+                  // A short notice (an interrupted reply, a voice fallback) shows over the log too.
+                  if (_logOpen && _voiceNotice != null) CompanionPill(icon: AppIcons.tip, label: _voiceNotice!),
                   if (_assistantPage != null)
                     InputChip(
                       label: Text(l10n.companionAssistantPageAttached),

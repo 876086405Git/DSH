@@ -27,9 +27,11 @@ void main() {
     String role = 'assistant',
     String session = 'light:screen',
     int offset = 480,
+    String? sourceHostKey,
   }) => store.submitMessage(
     id: id,
     sessionId: session,
+    sourceHostKey: sourceHostKey,
     role: role,
     text: text,
     saidAtUtc: now,
@@ -80,6 +82,50 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  for (final (label, first, second, pairs) in [
+    ('same saved host', 'local:one', 'local:one', true),
+    ('different saved hosts', 'local:one', 'ssh:two', false),
+    ('legacy screen', null, 'ssh:two', true),
+    ('legacy user', 'local:one', null, true),
+  ]) {
+    test('screen reply and extract after restart respect $label', () {
+      const screen = 'screen:duplicate:original';
+      const user = 'user:duplicate:later';
+      say(screen, '刚放到了片尾。', sourceHostKey: first);
+      final original = begin(claim(), role: character);
+      store.finishAgentMaintenance(turnId: original['id']! as String, complete: true);
+      now += 3000;
+      say(user, '这里刚跑完了。', role: 'user', sourceHostKey: second);
+      store.close();
+      open();
+      expect(store.screenMessageAnswered(screen), pairs);
+      final turn = begin(claim(), role: character);
+      final sources = (turn['sources']! as List).cast<MemoryRow>();
+      expect(sources.map((row) => row['id']), [if (pairs) screen, user]);
+      expect(sources.any((row) => row.containsKey('host_key')), isFalse);
+    });
+  }
+
+  test('an untagged middle message cannot link two distinct known hosts', () {
+    const screen = 'screen:duplicate:original';
+    void complete() {
+      final turn = begin(claim(), role: character);
+      store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
+    }
+    say(screen, '刚放到了片尾。', sourceHostKey: 'local:one');
+    complete();
+    now += 3000;
+    say('user:duplicate:older', '第一句。', role: 'user');
+    complete();
+    now += 3000;
+    say('user:duplicate:latest', '第二句。', role: 'user', sourceHostKey: 'ssh:two');
+    store.close();
+    open();
+    expect(store.screenMessageAnswered(screen), isTrue);
+    final sources = (begin(claim(), role: character)['sources']! as List).cast<MemoryRow>();
+    expect(sources.map((row) => row['id']), ['user:duplicate:latest']);
+  });
+
   test('screen speech queues once by its existing ID; ordinary assistant speech stays out', () {
     const text = '这么晚还在改代码，我陪你再看一会。';
     say('screen:host:one', text);
@@ -127,6 +173,48 @@ void main() {
     store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
     expect(store.messages().single['extraction_state'], 'done');
   });
+
+  const timing = '这段用时1.5秒。';
+  for (final (fact, detail, retained) in [
+    (timing, '字幕「这段用时1.5秒！」', false),
+    (timing, '对白“这段用时1.5秒？”', false),
+    (timing, '对白"这段用时1.5秒!"', false),
+    (timing, '片名《「这段用时1.5秒！」》', true),
+    (timing, '对白“这段用时1.50秒！”', true),
+    (timing, '对白“这段用时1.5秒以上！”', true),
+    ('字幕。', '字幕「欢迎！」', true),
+    ('对白。', '“欢迎！”对白', true),
+    ('事实。', '"欢迎！"事实！"再见！"', true),
+    ('事实。', '字幕“她说「事实！」。”', false),
+    ('新品上市。', '15"新品上市！"有赠品！"', true),
+    ('有赠品。', '15"新品上市！"有赠品！"', false),
+    ('事实。', '６"屏幕字幕"事实！"', false),
+    ('事实。', '"型号22"的屏幕上写着"事实！"', false),
+  ]) {
+    test('forgetting a quoted screen sentence after reopening the archive: $fact in $detail', () {
+      final original = say('user:host:timing', fact, role: 'user');
+      final turn = store.beginAgentTurn(
+        messageId: original['id']! as String, expectedSourceRev: 1, shownCardRevisions: const {},
+      );
+      final card = write(turn, 'save-timing', 'remember', {'collection': 'our_story', 'text': fact});
+      expect(card.applied, isTrue);
+      store.closeAgentTurn(turn['id']! as String);
+      const spoken = '这场比赛真好看。';
+      final screen = store.submitMessage(
+        id: 'screen:host:race', sessionId: 'light:screen', role: 'assistant', text: spoken,
+        characterId: character, saidAtUtc: ++now, offsetMinutes: 480, screenSaw: detail, screenAppLabel: '比赛直播',
+      );
+      store.deleteCard(id: card.targetId!, expectedRowRev: 1);
+      store.close();
+      open();
+      final sources = (begin(claim(), role: character)['sources']! as List).cast<MemoryRow>();
+      expect(sources.single['id'], screen['id']);
+      expect(sources.single['text'], spoken);
+      expect(sources.single['screen_app_label'], '比赛直播');
+      expect(sources.single['screen_saw'], retained ? detail : null);
+      expect(store.messages().singleWhere((row) => row['id'] == screen['id'])['screen_saw'], detail);
+    });
+  }
 
   test('an immediate real reply retains the prior screen line after its own extraction finished', () {
     say('screen:host:before', '这一集到这里就结束啦。');

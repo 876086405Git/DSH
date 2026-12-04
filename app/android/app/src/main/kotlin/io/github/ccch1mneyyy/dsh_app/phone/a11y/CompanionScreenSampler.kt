@@ -33,7 +33,8 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
         val fresh = Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
         val cap = TreeCapture.capture(service, screenBox(), service.packageName, 1200)
         try {
-            if (!live() || !permitted(cap, control, excluded)) { changes.clear(); return skipped("protected") }
+            fun blocked(reason: String) = mapOf("status" to reason, "package_name" to cap.packageName)
+            if (!live() || !permitted(cap, control, excluded)) { changes.clear(); return blocked("protected") }
             val pkg = cap.packageName!!
             val appLabel = control.label(pkg)?.let(ScreenMask::mask)
             val title = cap.windows.mapNotNull { it.title }.joinToString(" · ")
@@ -59,7 +60,7 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                     due && (readLocal || imageQualified)
                 })
             if (!live() || shot.secure || shot.error != null || shot.luminanceGrid == null) return skipped("capture_unavailable")
-            if (!due) return skipped("unchanged")
+            if (!due) return blocked("unchanged")
             // A second tree read prevents an already-observed app/page transition
             // during asynchronous screenshot/OCR from being returned as current.
             val checkFresh = Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
@@ -67,18 +68,18 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
             try {
                 if (!live() || !permitted(check, control, excluded) || check.packageName != pkg ||
                     check.windows.map { it.id } != cap.windows.map { it.id }) return skipped("changed")
-                if (formatted.poorTree && (!readLocal || !checkFresh || !ocrQualified(check))) return skipped("ocr_unavailable")
+                if (formatted.poorTree && (!readLocal || !checkFresh || !ocrQualified(check))) return blocked("ocr_unavailable")
                 if (imageQualified && (!checkFresh || !ocrQualified(check) ||
                     shot.capturedWindowId != cap.windows.single().id)) return skipped("changed")
             } finally { check.recycle() }
             val text: String
             val method: String
             if (formatted.poorTree) {
-                if (epoch == null || ocr.enabledEpoch() != epoch) return skipped("ocr_unavailable")
-                val recognized = shot.localText as? LocalOcrResult.Recognized ?: return skipped("ocr_unavailable")
+                if (epoch == null || ocr.enabledEpoch() != epoch) return blocked("ocr_unavailable")
+                val recognized = shot.localText as? LocalOcrResult.Recognized ?: return blocked("ocr_unavailable")
                 val lines = recognized.lines.map { it.text }
                 if (lines.isEmpty() || lines.any { SafetyRules.isSecret(it) || ScreenMask.mask(it) != it } ||
-                    ProtectedPages.isProtected(pkg, lines.take(8))) return skipped("protected")
+                    ProtectedPages.isProtected(pkg, lines.take(8))) return blocked("protected")
                 text = lines.joinToString("\n").take(3000)
                 method = "ocr"
             } else {
@@ -96,7 +97,7 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                 image = imageBytes, imageMime = if (imageBytes == null) null else shot.mime,
                 readPackages = cap.windows.mapNotNull { it.packageName }.toSet(),
                 imageReadPackages = if (imageBytes == null) emptySet() else setOf(pkg)))
-            if (!live() || filtered.text != text) return skipped("protected")
+            if (!live() || filtered.text != text) return blocked("protected")
             val picture = if (imageBytes != null && filtered.image === imageBytes && geometry != null &&
                 ocr.enabledEpoch() == epoch)
                 mapOf("mime_type" to "image/jpeg", "width" to geometry.width, "height" to geometry.height,

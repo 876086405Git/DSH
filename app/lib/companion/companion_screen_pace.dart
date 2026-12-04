@@ -114,6 +114,12 @@ class CompanionScreenPace {
     r'(?=\s*(?:$|[，。！？；!?;”」』）)\]]|[.,](?![0-9])|了|还|该|就|才|也|呢))',
   );
 
+  // A bare 时间是 after a lap or result can introduce its duration.
+  static final _durationContext = RegExp(
+    r'(?:(?:^|[，。！？；,.!?;\n])\s*用时|(?:的|总|净|实际|累计|预计|本次|这次)用时|耗时|成绩(?!单)|'
+    r'圈速|单圈|本圈|[这那上下]一?圈|一圈)(?:[^，。！？；,.!?;\n]|(?<=[0-9])[.,](?=[0-9]))*[，,]$',
+  );
+
   // Fold fullwidth digits and their numeric separators only for comparison.
   // A Chinese comma still separates observations, including adjacent counts.
   static final _fullwidthNumberChar = RegExp(r'[０-９]|[＋－](?=[.．]?[0-9０-９])|[．：](?=[0-9０-９])');
@@ -123,13 +129,20 @@ class CompanionScreenPace {
       _fullwidthNumberChar,
       (match) => String.fromCharCode(match[0]!.codeUnitAt(0) - 0xfee0),
     );
-    return narrow.replaceAllMapped(_clockTime, (match) => '${match[1]}${match[2] ?? match[3]}时刻');
+    return narrow.replaceAllMapped(_clockTime, (match) {
+      if (match[3]?.trim() == '时间是' &&
+          _durationContext.hasMatch(narrow.substring(0, match.start + match[1]!.length))) {
+        return match[0]!;
+      }
+      return '${match[1]}${match[2] ?? match[3]}时刻';
+    });
   }
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
   static String _words(String text) => _normalize(_withoutClockTimes(text).replaceAll(_number, '#'));
 
-  static String _numbers(String text) => _number.allMatches(_withoutClockTimes(text)).map((match) => match[0]).join(' ');
+  static String _numbers(String text) =>
+      _number.allMatches(_withoutClockTimes(text)).map((match) => match[0]).join(' ').replaceAll('−', '-');
 
   static bool _alike(String left, String right) {
     if (left == right) return true;
