@@ -2412,8 +2412,11 @@ class PhoneCore(
             if (policyFailure.get() != null) return false
             val packages = buildSet { pkg?.let(::add); addAll(sources) }
             val refusal = safety.checkReadSources(env.policies(), packages)
-            if (refusal != null) policyFailure.compareAndSet(null,
-                SafetyGate.Result.No(refusal.message, "refused:${refusal.rule}"))
+            if (refusal != null) {
+                // Main coordinates check these sources before their single dispatch.
+                if (driver.screen == PhoneScreen.MAIN && action is PhoneAction.TapXY) targetRefusedBeforeDispatch = true
+                policyFailure.compareAndSet(null, SafetyGate.Result.No(refusal.message, "refused:${refusal.rule}"))
+            }
             if (policyFailure.get() == null) acknowledgementSources.updateAndGet { it + packages }
             return policyFailure.get() == null
         }
