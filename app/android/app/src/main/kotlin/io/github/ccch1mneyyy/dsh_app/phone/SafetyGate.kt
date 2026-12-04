@@ -296,6 +296,11 @@ class SafetyGate(
         val lifted = p.unlocks
         if (pkg == ownPackage && !lifted.ownApp) return Verdict.Refuse(OWN_APP, "own-app")
         if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(app), "deny-list")
+        // A known background window can veto a coordinate action even if the node's app is unknown.
+        val window = visual?.scope
+        if (kind == WriteKind.TAP_XY && window is VisualScope.Background) {
+            checkRead(p, window.packageName, null)?.let { return it }
+        }
         if (kind == WriteKind.SCROLL) return Verdict.Allow
         if (SafetyRules.isSystemPackage(pkg) && !lifted.systemPages) {
             // l10n:keep agent safety result
