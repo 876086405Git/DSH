@@ -103,19 +103,22 @@ class PhoneTaskObservations(private val tasks: PhoneTasks) {
                 result
             } finally { syncCurrentScope() }
         }
-        override fun acceptVisualObservation(screenId: String) {
+        private fun visualPublication(screenId: String, accept: Boolean) {
             current()
             if (!tasks.runIfCurrent(owner) {
                 synchronized(seen) {
                     val value = seen[driver.screen]
                     if (value != null && value.driver === driver && value.id == screenId &&
                         value.owner.taskId == owner.taskId && value.owner.lifecycle == owner.lifecycle) {
-                        driver.acceptVisualObservation(screenId) // Memory only; Tasks -> ledger -> driver state.
+                        // Memory only; Tasks -> ledger -> driver state.
+                        if (accept) driver.acceptVisualObservation(screenId) else driver.rejectVisualObservation(screenId)
                         tasks.syncVisualScope(owner, driver.screen, driver.visualScope(screenId))
                     }
                 }
             }) throw InterruptedException()
         }
+        override fun acceptVisualObservation(screenId: String) = visualPublication(screenId, true)
+        override fun rejectVisualObservation(screenId: String) = visualPublication(screenId, false)
         private fun syncCurrentScope() {
             tasks.runIfCurrent(owner) {
                 synchronized(seen) {

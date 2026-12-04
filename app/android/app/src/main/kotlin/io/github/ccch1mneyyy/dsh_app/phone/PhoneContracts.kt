@@ -58,7 +58,30 @@ data class ScreenSnapshot(
     internal val imageReadPackages: Set<String> = emptySet(),
     /** The app hides its content from accessibility; text and element actions remain unavailable. */
     val hidden: Boolean = false,
+    /** In-process OCR publication facts for this exact screen, text and encoded image. */
+    internal val ocrPublication: OcrScreenPublication? = null,
 )
+
+/** Producer-owned facts, not input authority. Final filters discard them on withdrawal.
+ * A successful same-frame OCR mask does not relax the native screen's image restrictions. */
+class OcrScreenPublication internal constructor(
+    private val screenId: String,
+    private val renderedText: String,
+    private val publishedImage: ByteArray?,
+    internal val nativeText: String,
+    internal val readOnlyText: String,
+    internal val readOnlyOcrTexts: List<String>,
+    internal val requiresImageMask: Boolean,
+    private val redactedImage: ByteArray?,
+) {
+    internal fun sameText(screen: ScreenSnapshot): Boolean =
+        screen.id == screenId && screen.text == renderedText
+
+    internal fun matches(screen: ScreenSnapshot): Boolean = sameText(screen) && publishedImage === screen.image
+
+    internal fun imageRedacted(screen: ScreenSnapshot): Boolean =
+        matches(screen) && redactedImage != null && redactedImage === screen.image
+}
 
 /** What an element looks like to the safety rules, resolved from a snapshot id + element id. */
 data class TargetInfo(
@@ -213,6 +236,9 @@ interface PhoneDriver {
     /** Accepts only a driver-recorded candidate after the task's final screen filter, including
      * text-only visual observations. A missing candidate is a no-op; not model-delivery evidence. */
     fun acceptVisualObservation(screenId: String) {}
+
+    /** Memory only: retire this exact candidate if the final publication is withdrawn later. */
+    fun rejectVisualObservation(screenId: String) {}
 
     fun collect(screenId: String, listElementId: Int, maxPages: Int, until: String?): CollectResult
 

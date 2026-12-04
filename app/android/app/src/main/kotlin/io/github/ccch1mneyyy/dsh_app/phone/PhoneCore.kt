@@ -89,7 +89,7 @@ class PhoneCore(
 
     /** The screen of the last screen-based call, for `handoff`. */
     @Volatile private var lastScreen: PhoneScreen = PhoneScreen.MAIN
-    private class SeenFrame(val owner: PhoneTasks.Owner, val frame: RuntimeFrame) {
+    private class SeenFrame(val owner: PhoneTasks.Owner, val driver: PhoneDriver, val frame: RuntimeFrame) {
         fun belongsTo(value: PhoneTasks.Owner) = owner.taskId == value.taskId && owner.lifecycle == value.lifecycle
     }
     private val runtimeFrames = mutableMapOf<PhoneScreen, SeenFrame>()
@@ -883,6 +883,17 @@ class PhoneCore(
         fun finalFrame(snapshot: ScreenSnapshot?, policy: PhonePolicies): RuntimeFrame? {
             val source = snapshot ?: latestShown ?: return null
             val shown = safety.filterScreen(source, policy)
+            if (shown !== source) {
+                val previous = synchronized(runtimeFrames) {
+                    runtimeFrames[plan.screen]?.takeIf { it.belongsTo(owner) && it.frame.snapshot.id == source.id }
+                }
+                // Revoke through the original owner-bound driver; never acquire or reconnect one here.
+                previous?.driver?.rejectVisualObservation(source.id)
+                synchronized(runtimeFrames) {
+                    if (previous != null && runtimeFrames[plan.screen] === previous)
+                        runtimeFrames[plan.screen] = SeenFrame(owner, previous.driver, previous.frame.withoutOcrTargets(shown))
+                }
+            }
             latestShown = shown
             if (source.hidden || safety.checkReadSources(policy, source.readPackages + listOfNotNull(source.packageName)) != null) {
                 synchronized(runtimeFrames) { runtimeFrames.remove(plan.screen) }
@@ -1957,11 +1968,13 @@ class PhoneCore(
         val shown = safety.filterScreen(snapshot, policy)
         if (!current(owner)) throw InterruptedException()
         if (shown === snapshot) driver.acceptVisualObservation(shown.id)
+        else driver.rejectVisualObservation(snapshot.id)
         val readable = !snapshot.hidden && safety.checkReadSources(policy,
             snapshot.readPackages + listOfNotNull(snapshot.packageName)) == null
         synchronized(runtimeFrames) {
             if (!readable || frame == null) runtimeFrames.remove(driver.screen)
-            else runtimeFrames[driver.screen] = SeenFrame(owner, frame.copy(snapshot = shown))
+            else runtimeFrames[driver.screen] = SeenFrame(owner, driver,
+                if (shown === snapshot) frame.copy(snapshot = shown) else frame.withoutOcrTargets(shown))
         }
         observedScreen = owner to driver.screen
         return shown

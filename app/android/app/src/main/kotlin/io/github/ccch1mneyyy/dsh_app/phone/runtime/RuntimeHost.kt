@@ -19,7 +19,33 @@ data class RuntimeFrame(
     internal val observationMetadataKeys: Set<String> = emptySet(),
     /** All eligible target windows were captured; required only when resolving an ordinal. */
     val targetComplete: Boolean = complete,
-)
+    /** Withheld OCR only prevents a disappearance claim; it is not public presence evidence. */
+    internal val unpublishedOcrTexts: Set<String> = emptySet(),
+) {
+    /** A visual refusal drops selectors; only the returned V lines remain public OCR evidence. */
+    internal fun withoutOcrTargets(shown: ScreenSnapshot = snapshot): RuntimeFrame {
+        val removed = formatted.elements.filter { it.coordinate != null }
+        val ocrTexts = formatted.readOnlyOcrTexts + removed.mapNotNull { it.ocrText }
+        fun retains(block: String): Boolean = shown.id == snapshot.id && shown.text.startsWith(block) &&
+            (shown.text.length == block.length || shown.text.getOrNull(block.length) == '\n')
+        val publication = snapshot.ocrPublication?.takeIf { it.sameText(snapshot) }
+        val readOnly = when {
+            publication != null && retains(publication.readOnlyText) -> publication.readOnlyOcrTexts
+            snapshot.ocrPublication == null && shown.id == snapshot.id && shown.text == snapshot.text ->
+                formatted.readOnlyOcrTexts
+            else -> emptyList()
+        }
+        val nativeBlock = if (snapshot.ocrPublication == null) snapshot.text else publication?.nativeText
+        val nativeRead = formatted.nativeRead?.takeIf { !nativeBlock.isNullOrEmpty() && retains(nativeBlock) }
+        if (removed.isEmpty() && readOnly == formatted.readOnlyOcrTexts && nativeRead === formatted.nativeRead)
+            return copy(snapshot = shown)
+        return copy(snapshot = shown,
+            unpublishedOcrTexts = unpublishedOcrTexts + (ocrTexts.toSet() - readOnly.toSet()),
+            formatted = FormattedScreen(shown.text,
+                formatted.elements.filter { it.coordinate == null }, formatted.textNodes, formatted.poorTree,
+                formatted.keys - removed.map { it.key }.toSet(), formatted.hidden, readOnly, nativeRead))
+    }
+}
 
 sealed interface ConditionCheck {
     data object Met : ConditionCheck

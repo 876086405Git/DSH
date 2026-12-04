@@ -459,34 +459,50 @@ class SafetyGate(
 
     /**
      * The screen the model gets back: replaced by a one-line refusal for DSH itself, deny-listed
-     * apps and hidden accessibility content. Images go with the text they belong to; a screen with a bank card or
-     * ID number (masked in the text) keeps its text but loses the image.
+     * apps and hidden accessibility content. Native card/ID text still withholds the image.
+     * OCR masking is qualified separately, only for its exact returned text and encoded frame.
      */
     fun filterScreen(s: ScreenSnapshot): ScreenSnapshot = filterScreen(s, policies())
 
     internal fun filterScreen(s: ScreenSnapshot, p: PhonePolicies): ScreenSnapshot {
         val sourceRefusal = s.readPackages.firstNotNullOfOrNull { checkRead(p, it, null) }
+        val imageText = s.ocrPublication?.takeIf { it.imageRedacted(s) }?.nativeText ?: s.text
         val refusal = when {
             s.packageName == ownPackage && !p.unlocks.ownApp -> OWN_APP
             s.packageName != null && s.packageName in p.denyPackages -> denied(labelOf(s.packageName, s.appLabel))
             sourceRefusal != null -> sourceRefusal.message
             // l10n:keep agent safety result
             s.hidden -> "当前应用隐藏了无障碍内容，无法读取或操作。请 handoff。"
-            s.secure -> return s.copy(
-                text = if (s.text.endsWith(SCREENSHOT_BLOCKED)) s.text else s.text + "\n" + SCREENSHOT_BLOCKED,
-                image = null, imageMime = null)
+            s.ocrPublication != null && !s.ocrPublication.matches(s) ->
+                // l10n:keep agent safety result
+                return withoutVisual(s, "本机识别的屏幕、文字或图片来源已变化，未保留视觉操作；请重新观察。")
+            s.secure -> return withoutVisual(s, SCREENSHOT_BLOCKED)
             s.image != null && s.imageReadPackages.any { checkRead(p, it, null) != null } ->
                 // l10n:keep agent safety result
-                return s.copy(text = s.text + "\n提示：截图范围包含当前不允许读取的应用，这次没有附截图。", image = null, imageMime = null)
-            // l10n:keep agent safety result
-            s.image != null && ("«银行卡" in s.text || "«身份证" in s.text) ->
+                return withoutVisual(s, "提示：截图范围包含当前不允许读取的应用，这次没有附截图。")
+            s.image != null && s.ocrPublication?.let { it.requiresImageMask && !it.imageRedacted(s) } == true ->
                 // l10n:keep agent safety result
-                return s.copy(text = s.text + "\n提示：本屏有银行卡号或身份证号，这次没有附截图。", image = null, imageMime = null)
+                return withoutVisual(s, "本机识别涉及敏感文字，但未确认同帧遮罩，已省略截图和视觉操作。")
+            // l10n:keep agent safety result
+            s.image != null && ("«银行卡" in imageText || "«身份证" in imageText) ->
+                // l10n:keep agent safety result
+                return withoutVisual(s, "提示：本屏有银行卡号或身份证号，这次没有附截图。")
             else -> return s
         }
         val app = s.appLabel?.let { " · $it" } ?: ""
         // l10n:keep agent safety result
-        return s.copy(text = "屏幕 ${s.id}$app\n$refusal", image = null, imageMime = null, focus = null)
+        return s.copy(text = "屏幕 ${s.id}$app\n$refusal", image = null, imageMime = null, focus = null, ocrPublication = null)
+    }
+
+    private fun withoutVisual(s: ScreenSnapshot, note: String): ScreenSnapshot {
+        val text = when {
+            s.ocrPublication == null -> s.text
+            s.ocrPublication.sameText(s) -> s.ocrPublication.readOnlyText
+            else -> "屏幕 ${s.id}" // l10n:keep agent screen header
+        }
+        return s.copy(text = if (text.endsWith(note)) text else text + "\n" + note,
+            image = null, imageMime = null, ocrPublication = null,
+            focus = s.focus.takeIf { s.ocrPublication?.sameText(s) != false })
     }
 
     private fun describe(kind: WriteKind, t: TargetInfo?, app: String, typed: String?, submit: Boolean, point: Pair<Int, Int>?, coordinate: PhoneAction.TapXY?, inputApplied: Boolean = false): String {

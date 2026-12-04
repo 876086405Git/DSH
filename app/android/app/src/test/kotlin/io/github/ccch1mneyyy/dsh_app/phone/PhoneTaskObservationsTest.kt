@@ -51,6 +51,8 @@ class PhoneTaskObservationsTest {
         var scope: VisualScope? = null
         val imageCommits = mutableListOf<String>()
         override fun acceptVisualObservation(screenId: String) { imageCommits += screenId }
+        val imageRejections = mutableListOf<String>()
+        override fun rejectVisualObservation(screenId: String) { imageRejections += screenId }
         val opens = mutableListOf<PhoneAppIdentity>()
         var duringOpen: () -> Unit = {}
         var collectBatchGate: ((Set<String>) -> Boolean)? = null
@@ -312,6 +314,24 @@ class PhoneTaskObservationsTest {
         tasks.setPaused(false); tasks.stop("stop"); tasks.clearStop(); tasks.begin()
         assertFalse(admission { claims++; true }); assertEquals(1, claims)
     }
+
+    @Test fun visualRejectionRequiresThisOwnerAndTheSameObservedDriver() {
+        val a = PhoneTasks(); val b = PhoneTasks(); val physical = Driver()
+        val ledger = PhoneTaskObservations(a)
+        val bound = ledger.bind(physical, owner(a))
+        bound.observe(false, true)
+        PhoneTaskObservations(b).bind(physical, owner(b)).rejectVisualObservation("s1")
+        bound.rejectVisualObservation("sOther")
+        assertTrue(physical.imageRejections.isEmpty())
+        val replacement = Driver()
+        ledger.bind(replacement, checkNotNull(a.activeOwner())).rejectVisualObservation("s1")
+        assertTrue(replacement.imageRejections.isEmpty())
+        bound.rejectVisualObservation("s1")
+        assertEquals(listOf("s1"), physical.imageRejections)
+        a.stop("stop"); a.clearStop(); a.begin()
+        assertThrows(InterruptedException::class.java) { bound.rejectVisualObservation("s1") }
+        assertEquals(1, physical.imageRejections.size)
+    }
     @Test fun pauseWhileTheMainDriverResolvesATargetRefusesItsPhysicalDispatch() {
         val tasks = PhoneTasks(); val physical = Driver(); val owner = owner(tasks)
         val bound = PhoneTaskObservations(tasks).bind(physical, owner)
@@ -517,6 +537,7 @@ class PhoneTaskObservationsTest {
             "withRuntimeWait(RuntimeWait,Function0)",
             "awaitRuntime(RuntimeWait)",
             "acceptVisualObservation(String)",
+            "rejectVisualObservation(String)",
             "collect(String,int,int,String)",
             "collect(String,int,int,String,Function0)",
             "collect(String,int,int,String,Function0,Function1)",

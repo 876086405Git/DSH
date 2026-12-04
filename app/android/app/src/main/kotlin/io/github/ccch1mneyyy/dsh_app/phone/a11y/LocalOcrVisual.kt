@@ -1,7 +1,9 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
 import io.github.ccch1mneyyy.dsh_app.phone.Json
+import io.github.ccch1mneyyy.dsh_app.phone.OcrScreenPublication
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
+import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
 import io.github.ccch1mneyyy.dsh_app.phone.SensitiveWords
 import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
 
@@ -111,7 +113,32 @@ internal object LocalOcrVisual {
     data class Output(val text: String, val sensitiveText: Boolean, val hasPoints: Boolean,
         val elements: List<ScreenElement> = emptyList(), private val regions: List<Region> = emptyList(),
         private val truncated: Boolean = false, private val readOnlyTexts: List<String> = emptyList(),
-        val redactedBounds: List<Box> = emptyList(), val secretBounds: List<Box> = emptyList()) {
+        val redactedBounds: List<Box> = emptyList(), val secretBounds: List<Box> = emptyList(),
+        /** Set only after the same recognized frame was masked and encoded successfully. */
+        val redactedImage: ByteArray? = null) {
+
+        /** Withdraw both numbering and coordinate promises without discarding masked text. */
+        fun readOnly(): Output {
+            if (regions.isEmpty()) return copy(hasPoints = false, elements = emptyList())
+            // l10n:keep model OCR result
+            val out = StringBuilder("本机文字区域（只读文字，未提供点击编号或坐标；请重新观察或交给用户）：\n")
+            regions.forEachIndexed { index, region ->
+                out.append("V${index + 1} ").append(Json.write(region.text))
+                if (region.risk) out.append(" [敏感线索，需逐步确认或交用户]") // l10n:keep model OCR result
+                out.append('\n')
+            }
+            if (truncated) out.append(TRUNCATED)
+            return copy(text = out.toString(), hasPoints = false, elements = emptyList(),
+                readOnlyTexts = regions.map { it.text })
+        }
+
+        /** Bind facts before Core's final filter; no permission or candidate is accepted here. */
+        fun publish(snapshot: ScreenSnapshot, nativeText: String): ScreenSnapshot {
+            val readOnly = readOnly()
+            return snapshot.copy(ocrPublication = OcrScreenPublication(snapshot.id, snapshot.text, snapshot.image,
+                nativeText, nativeText + "\n" + readOnly.text, readOnly.readOnlyTexts.toList(), sensitiveText,
+                redactedImage?.takeIf { it.isNotEmpty() && it === snapshot.image }))
+        }
 
         /** Call only after this capture has a coordinate candidate; it does not accept that candidate. */
         fun numbered(firstId: Int, windowId: Int, packageName: String?,

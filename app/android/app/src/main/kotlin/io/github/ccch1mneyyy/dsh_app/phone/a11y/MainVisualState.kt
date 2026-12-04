@@ -67,6 +67,9 @@ internal class MainVisualState(private val driverEpoch: Any) {
         }
     }
     @Synchronized fun accept(id: String) { if (imageId == id && published?.first == id) accepted = true }
+    @Synchronized fun reject(id: String) {
+        if (imageId == id) { imageId = null; accepted = false }
+    }
     @Synchronized fun imageAccepted(id: String): Boolean = accepted && imageId == id && published?.first == id
     @Synchronized fun consume(id: String): Boolean {
         if (!imageAccepted(id)) return false

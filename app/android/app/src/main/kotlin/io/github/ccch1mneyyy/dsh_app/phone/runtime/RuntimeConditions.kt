@@ -63,12 +63,12 @@ internal object RuntimeConditions {
         if (selector is PlanSelector.Literal && (selector.role == "文字区域" || // l10n:keep native role
                 selector.within?.let { ocrSelector(it, frames) } == true)) return true
         return frames.any { frame ->
-            // V lines have no native attributes or ordinal. A text-only index cannot turn
-            // recognized presence into absence; qualified native selectors still use resolve.
-            val readOnly = selector is PlanSelector.Literal && selector.text != null &&
+            // Public V lines and withheld OCR only prevent an absence claim. Neither set
+            // creates a target; qualified native selectors still use resolve.
+            val visualText = selector is PlanSelector.Literal && selector.text != null &&
                 selector.desc == null && selector.viewId == null && selector.role == null && selector.within == null &&
-                selector.text in frame.formatted.readOnlyOcrTexts
-            readOnly || when (val found = resolve(selector, frame)) {
+                (selector.text in frame.formatted.readOnlyOcrTexts || selector.text in frame.unpublishedOcrTexts)
+            visualText || when (val found = resolve(selector, frame)) {
                 is SelectorResolution.Found -> found.element.coordinate != null
                 is SelectorResolution.Ambiguous -> found.candidates.any { frame.formatted.element(it.id)?.coordinate != null }
                 SelectorResolution.NotFound -> false
