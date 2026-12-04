@@ -1787,6 +1787,44 @@ class PhoneRuntimeCoreTest {
         }
     }
 
+    @Test fun revokingOnlyAnInputNameCaptureKeepsIndependentSelectorDigests() {
+        val name = "Query: " + "x".repeat(400)
+        val next = "Continue: " + "y".repeat(400)
+        for (revoke in listOf(false, true)) Fixture().use { f ->
+            f.main.nodes = listOf(input(focused = false, hint = name))
+            // Model submit's existing target capture and the later tap's passive observation.
+            f.main.reportDispatchObservation = false
+            f.main.dispatchCapture = {
+                f.main.additionalReadPackages = if (f.actions.isEmpty()) setOf("capture.app") else emptySet()
+                try { f.main.runtimeBaseline() } finally { f.main.additionalReadPackages = emptySet() }
+            }
+            f.afterAction = {
+                f.main.reportDispatchObservation = true
+                f.main.nodes = if (f.actions.size == 1)
+                    listOf(button(next, viewId = "sample.app:id/continue")) else listOf(button("Done"))
+                if (revoke && f.actions.size == 2)
+                    f.policies = f.policies.copy(denyPackages = listOf("capture.app"))
+            }
+            f.run(mapOf("do" to "type", "on" to mapOf("view_id" to "sample.app:id/query"),
+                "text" to "private input", "submit" to true, "expect" to mapOf("app" to "sample.app")),
+                mapOf("do" to "tap", "on" to mapOf("view_id" to "sample.app:id/continue",
+                    "text" to ScreenFormat.clip(next, ScreenFormat.LABEL_CAP)),
+                    "expect" to mapOf("exists" to mapOf("text" to "Done"))))
+            val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(PlanOutcome.DONE, result.outcome)
+            assertEquals(2, result.steps.size)
+            assertEquals(2, f.actions.size)
+            assertEquals(5, f.main.reads)
+            assertEquals(0, f.background.reads)
+            assertEquals(1034L, f.time.get())
+            println("labelSourceCleanup revoke=$revoke actions=${f.actions.size} reads=${f.main.reads} elapsedMs=${f.time.get() - 1000}")
+            assertEquals(revoke, result.steps.first().inputLabelSources.isEmpty())
+            assertTrue(result.steps.first().clippedSources.isEmpty())
+            assertTrue("the tap only observed sample.app; label source revoked=$revoke", result.steps.last().clippedSources.isNotEmpty())
+            assertFalse(Json.write(result.toJson()).contains("clippedSources"))
+        }
+    }
+
     @Test fun theLastNullInputNameCaptureCannotReuseAnEarlierFrameOrBaseline() {
         for (clear in listOf(false, true)) Fixture().use { f ->
             f.main.nodes = listOf(input(focused = false, hint = "Query: " + "x".repeat(400)))
