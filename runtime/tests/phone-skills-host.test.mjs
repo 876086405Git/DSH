@@ -33,7 +33,7 @@ async function until(check) {
 async function fixture(t, { script = [], skills = [item()], nativeFailure, restricted = false,
   quarantine = [], beforeRequest, suppress = false, guestRoot, mountLate = false, beforeAux,
   auxiliary = 'delta', replaceAdapter = false, omitCaller = false, replacePreStepSignal = false,
-  nativeFinish, nativeOffer } = {}) {
+  nativeFinish, nativeOffer, nativeRead, nativeGet } = {}) {
   const ctx = new Context(), requests = [], calls = [], actions = [], events = [], warnings = [];
   t.after(() => ctx.fiber.dispose());
   for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-llm',
@@ -90,9 +90,9 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
       calls.push(params);
       if (nativeFailure === params.op) throw new Error('synthetic-private-path-must-not-be-logged');
       switch (params.op) {
-        case 'catalog': return { control: true, learn: true, skills, quarantined: quarantine };
-        case 'get': return skills.find(skill => skill.name === params.name);
-        case 'read': return {};
+        case 'catalog': return { control: true, learn: true, skills: structuredClone(skills), quarantined: quarantine };
+        case 'get': return structuredClone(nativeGet ? await nativeGet(params) : skills.find(skill => skill.name === params.name));
+        case 'read': return nativeRead ? nativeRead(params) : {};
         case 'finish': return nativeFinish ?? (params.draft ? { ticket: 'ticket', prompt: 'FIXED_SAFE_ABSTRACT_TRACE' } : {});
         case 'offer': return typeof nativeOffer === 'function' ? nativeOffer(params) : nativeOffer ?? {};
         default: assert.fail('Unexpected native operation');
@@ -268,6 +268,179 @@ test('explicit slash reads can justify an action from the same model request', a
   await until(() => f.calls.some(call => call.op === 'offer'));
   assert.deepEqual(f.actions, [1]);
   assert(f.requests[0].messages.some(message => message.source?.kind === 'skill-invocation'));
+});
+
+for (const source of ['tool', 'slash']) {
+  test(source + ' skill witnesses follow the actual request across turns and content replacements', async t => {
+    const call = tool('skill', { name: 'phone-search' });
+    const script = Array.from({ length: 5 }, () => [
+      [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+    ]).flat();
+    if (source === 'tool') script.unshift([call]);
+    const f = await fixture(t, { script, nativeFinish: {} });
+    await f.send(source === 'slash' ? '/phone-search' : 'Use the phone skill.');
+    await until(() => f.calls.filter(call => call.op === 'finish').length === 1);
+    assert.deepEqual(f.actions, [1]);
+    let current = f.events.find(event => source === 'tool'
+      ? event.type === 'tool/result' && event.data.message.toolCallId === call.id
+      : event.type === 'user/message' && event.data.source?.kind === 'skill-invocation' &&
+        event.data.source.form === 'instructions');
+    assert(current);
+    const original = source === 'tool' ? current.data.message : current.data;
+    const visible = request => request.messages.find(message => source === 'tool'
+      ? message.role === 'tool' && message.toolCallId === call.id
+      : message.role === 'user' && message.id === original.id);
+    assert(f.requests.some(request => visible(request)?.content[0]?.text === original.content[0].text));
+    const nextTurn = async () => {
+      const first = f.requests.length, finishes = f.calls.filter(call => call.op === 'finish').length;
+      await f.send('Continue with the same phone procedure.');
+      await until(() => f.calls.filter(call => call.op === 'finish').length === finishes + 1);
+      assert.equal(f.requests.length - first, 2);
+      return f.requests[first];
+    };
+    assert.deepEqual(visible(await nextTurn()), original);
+    assert.deepEqual(f.actions, [1, 2]);
+
+    // Use the real Session replacement boundary, not a mutation of frozen request options.
+    const replaceContent = content => {
+      const data = source === 'tool'
+        ? { ...current.data, message: { ...current.data.message, content } }
+        : { ...current.data, content };
+      current = f.agent.session.append(current.type, data, {
+        surfaceOp: { op: 'replace', startSeq: current.seq, endSeq: current.seq },
+        sourceEventSeqs: [current.seq],
+      });
+    };
+    replaceContent([{ type: 'text', text: 'Shortened procedure context.' }]);
+    assert.equal(visible(await nextTurn()).content[0].text, 'Shortened procedure context.');
+    assert.deepEqual(f.actions, [1, 2, 2]);
+    replaceContent(original.content);
+    assert.deepEqual(visible(await nextTurn()), original);
+    assert.deepEqual(f.actions, [1, 2, 2, 3]);
+
+    // Remove the paired skill call as well as its result so the remaining tool history is valid.
+    const start = source === 'tool' ? f.events.find(event => event.type === 'assistant/message' &&
+      event.data.message.content.some(block => block.type === 'tool-call' && block.id === call.id)) : current;
+    assert(start);
+    const nodes = f.agent.session.surface.nodes;
+    const shadowed = nodes.slice(nodes.indexOf(start.seq), nodes.indexOf(current.seq) + 1);
+    f.agent.session.append('user/message', createUserMessage({ source: { kind: 'user' },
+      content: [{ type: 'text', text: 'The prior procedure context has been removed.' }] }), {
+      surfaceOp: { op: 'replace', startSeq: start.seq, endSeq: current.seq },
+      sourceEventSeqs: shadowed,
+    });
+    const removed = await nextTurn();
+    assert.equal(visible(removed), undefined);
+    assert(!removed.messages.some(message => message.content.some(block =>
+      block.type === 'tool-call' && block.id === call.id)));
+    assert.deepEqual(f.actions, [1, 2, 2, 3, 3]);
+    assert.equal(f.calls.filter(call => call.op === 'get').length, 1);
+    const reads = f.calls.filter(call => call.op === 'read');
+    assert.equal(reads.length, 3);
+    assert.equal(new Set(reads.map(call => call.runId)).size, 3);
+    for (const read of reads) {
+      assert.equal(read.sessionId, f.agent.session.id);
+      assert.deepEqual(read.reads, [{ name: 'phone-search', fingerprint: 'a'.repeat(64) }]);
+    }
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+    assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+    assert.equal(f.requests.length, source === 'tool' ? 11 : 10);
+    assert(f.calls.filter(call => call.op === 'finish').every(call =>
+      call.completion === 'completed' && call.observationComplete === true));
+    assert.deepEqual(f.warnings, []);
+  });
+}
+
+test('native refusal of a retained witness preserves the later action and disables drafting', async t => {
+  let reads = 0;
+  const f = await fixture(t, { script: [
+    [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+    [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished again.' }],
+  ], nativeFinish: {}, nativeRead() {
+    // Current-version/suspension checks stay native; exercise their existing refusal boundary here.
+    return ++reads === 1 ? {} : { error: 'changed' };
+  } });
+  await f.send('/phone-search');
+  await until(() => f.calls.filter(call => call.op === 'finish').length === 1);
+  await f.send('Continue with the same phone procedure.');
+  await until(() => f.calls.filter(call => call.op === 'finish').length === 2);
+  const instructions = f.requests[0].messages.find(message => message.source?.kind === 'skill-invocation');
+  assert(instructions);
+  assert.deepEqual(f.requests[2].messages.find(message => message.id === instructions.id), instructions);
+  assert.deepEqual(f.actions, [1, 2]);
+  assert.equal(f.calls.filter(call => call.op === 'get').length, 1);
+  const witnesses = f.calls.filter(call => call.op === 'read');
+  assert.equal(witnesses.length, 2);
+  assert.notEqual(witnesses[0].runId, witnesses[1].runId);
+  assert.deepEqual(witnesses[1].reads, [{ name: 'phone-search', fingerprint: 'a'.repeat(64) }]);
+  const finishes = f.calls.filter(call => call.op === 'finish');
+  assert.equal(finishes[0].observationComplete, true);
+  assert.equal(finishes[1].observationComplete, false);
+  assert.equal(finishes[1].completion, 'completed');
+  assert.equal(finishes[1].draft, false);
+  assert.equal(f.requests.length, 4);
+  assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+  assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+  assert.deepEqual(f.warnings, [
+    'phone skills: READ_WITNESS_UNAVAILABLE',
+    'phone skills: DRAFT_SKIPPED: observationIncomplete phase=engine',
+  ]);
+});
+
+test('known invalid historical witnesses do not block a freshly read skill from another app', async t => {
+  for (const change of ['suspended', 'changed', 'deleted']) {
+    const skills = [item('phone-browser'), { ...item('phone-contacts'),
+      apps: ['com.example.contacts'], readFingerprint: 'b'.repeat(64) }];
+    const f = await fixture(t, { skills, script: [
+      [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished.' }],
+      [tool('mcp__phone__tap')], [{ type: 'text', text: 'Finished contacts.' }],
+    ], nativeFinish: {}, nativeGet({ name }) {
+      const index = skills.findIndex(skill => skill.name === name);
+      if (name === 'phone-contacts') {
+        // The slash get follows this step's catalog. Its newer definition must remain eligible.
+        skills[index] = { ...skills[index], readFingerprint: 'c'.repeat(64),
+          body: skills[index].body.replace('Search and verify.', 'Find the contact and verify.') };
+      }
+      return skills[index];
+    }, nativeRead({ reads }) {
+      // Model the existing atomic native refusal boundary, not native usage accounting.
+      const changed = reads.some(read => {
+        const current = skills.find(skill => skill.name === read.name);
+        return !current || current.state === 'suspended' || current.readFingerprint !== read.fingerprint;
+      });
+      return changed ? { error: 'changed' } : {};
+    } });
+    await f.send('/phone-browser');
+    await until(() => f.calls.filter(call => call.op === 'finish').length === 1);
+    const oldInstructions = f.requests[0].messages.find(message => message.source?.kind === 'skill-invocation');
+    assert.equal(oldInstructions.source.name, 'phone-browser');
+    if (change === 'deleted') skills.shift();
+    else skills[0] = { ...skills[0], ...(change === 'suspended'
+      ? { state: 'suspended' } : { readFingerprint: 'd'.repeat(64) }) };
+
+    await f.send('/phone-contacts');
+    await until(() => f.calls.filter(call => call.op === 'finish').length === 2);
+    const next = f.requests[2];
+    assert.deepEqual(next.messages.find(message => message.id === oldInstructions.id), oldInstructions);
+    const fresh = next.messages.find(message => message.source?.kind === 'skill-invocation' &&
+      message.source.name === 'phone-contacts');
+    assert(fresh.content[0].text.includes('Find the contact and verify.'));
+    assert.deepEqual(f.actions, [1, 2]);
+    assert.deepEqual(f.calls.filter(call => call.op === 'get').map(call => call.name),
+      ['phone-browser', 'phone-contacts']);
+    const reads = f.calls.filter(call => call.op === 'read');
+    assert.equal(reads.length, 2);
+    assert.notEqual(reads[0].runId, reads[1].runId);
+    assert.deepEqual(reads[1].reads, [{ name: 'phone-contacts', fingerprint: 'c'.repeat(64) }]);
+    assert.equal(f.requests.length, 4);
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+    assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+    const finish = f.calls.filter(call => call.op === 'finish')[1];
+    assert.equal(finish.completion, 'completed');
+    assert.equal(finish.observationComplete, true);
+    assert.equal(finish.draft, true);
+    assert.deepEqual(f.warnings, []);
+  }
 });
 
 test('model catalog is capped at forty, native suspended and unreviewed entries shadow filesystem skills', async t => {
