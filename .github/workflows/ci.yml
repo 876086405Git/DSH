@@ -398,8 +398,11 @@ jobs:
     steps:
       - *checkout
       - *node
+      # On the local runner npm ci from its own npm cache takes seconds, while saving this
+      # cache to GitHub over its link took three minutes whenever the key changed.
       - name: Restore the patched DSH and pnpm prefixes
         id: runtime-prefixes
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -423,7 +426,7 @@ jobs:
           npm ci --prefix "$pnpm_prefix" --ignore-scripts --no-audit --no-fund
       # Save before tests: some tests deliberately modify their disposable prefix.
       - name: Save the prepared prefixes
-        if: steps.runtime-prefixes.outputs.cache-hit != 'true'
+        if: steps.runtime-prefixes.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
