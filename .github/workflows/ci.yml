@@ -16,10 +16,11 @@ permissions:
   contents: read
 
 concurrency:
-  # A newer push supersedes an older run: a run that never gets a runner (the
-  # queue can stall) must not block every later one on the same ref.
+  # A newer push to a pull request supersedes its older run. On main every run
+  # finishes: cancelling there meant a burst of pushes left main with no result.
+  # A queued main run is still replaced by a newer queued one.
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FLUTTER_VERSION: 3.47.7
@@ -163,28 +164,17 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app_tests == 'true'
     # Compiling a test file is one thread on one frontend_server, so the only
-    # lever left is more shards. This box fits three of those servers in memory;
-    # GitHub-hosted runners take the rest, and they scale out where this machine
-    # stops. 1421 files over twelve shards is about 118 each, where three shards
-    # meant 474 and twelve to fifteen minutes.
-    runs-on: ${{ matrix.github && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    # lever is more shards, and GitHub-hosted runners scale out where the local
+    # box stops. All twelve run there: each starts within a minute or two and has
+    # 16 GiB to itself. On the local box three shards fit in memory at best, waited
+    # behind the other local jobs, and downloaded native libraries over a flaky link.
+    # 1421 files over twelve shards is about 118 each.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { shard: 0, github: false }
-          - { shard: 1, github: false }
-          - { shard: 2, github: false }
-          - { shard: 3, github: true }
-          - { shard: 4, github: true }
-          - { shard: 5, github: true }
-          - { shard: 6, github: true }
-          - { shard: 7, github: true }
-          - { shard: 8, github: true }
-          - { shard: 9, github: true }
-          - { shard: 10, github: true }
-          - { shard: 11, github: true }
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
       NOTO_CJK_VERSION: 1:20230817+repack1-3
@@ -272,26 +262,27 @@ jobs:
       # files that was four fifths of a shard. A pull request runs them as bundles
       # (tool/bundle_tests.py): one compile and one process for a directory's files. A file
       # that fails in its bundle is run again by itself, and that result is the one that counts.
-      # GitHub-hosted runners have four cores and 16 GiB to themselves; the three here have
-      # three testers each to stay out of swap.
+      # A hosted runner has four cores and 16 GiB to itself: four testers at a time.
       - name: Test this shard's bundles
         if: github.event_name == 'pull_request'
         run: |
           python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/12 > "$RUNNER_TEMP/targets.txt"
-          flutter test --no-pub --concurrency=${{ matrix.github && 4 || 3 }} --reporter github --file-reporter "json:$RUNNER_TEMP/bundles.json" $(cat "$RUNNER_TEMP/targets.txt") && exit
+          flutter test --no-pub --concurrency=4 --reporter github --file-reporter "json:$RUNNER_TEMP/bundles.json" $(cat "$RUNNER_TEMP/targets.txt") && exit
+          # No report means flutter test stopped before any test (a build hook, say); its output above says why.
+          test -s "$RUNNER_TEMP/bundles.json" || exit 1
           python3 tool/bundle_tests.py --failed "$RUNNER_TEMP/bundles.json" > "$RUNNER_TEMP/again.txt"
           echo "::group::Failed in a bundle, run again alone"
           cat "$RUNNER_TEMP/again.txt"
           echo "::endgroup::"
           find test -path '*/failures/*.png' -delete
-          flutter test --no-pub --concurrency=${{ matrix.github && 4 || 3 }} --reporter github $(cat "$RUNNER_TEMP/again.txt")
+          flutter test --no-pub --concurrency=4 --reporter github $(cat "$RUNNER_TEMP/again.txt")
           echo "::warning::These passed alone and failed in a bundle; list them in app/test/bundle_solo.txt: $(tr '\n' ' ' < "$RUNNER_TEMP/again.txt")"
       # main runs every file by itself, as a pull request did before the bundles: the result
       # the bundles are held to.
       # Split by file, not with --total-shards: that still compiles every file on every shard.
       - name: Test this shard's files one by one
         if: github.event_name != 'pull_request'
-        run: flutter test --no-pub --concurrency=${{ matrix.github && 4 || 3 }} --reporter github $(find test -name '*_test.dart' | sort | awk 'NR % 12 == ${{ matrix.shard }}')
+        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | sort | awk 'NR % 12 == ${{ matrix.shard }}')
       - name: Keep golden diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -357,14 +348,20 @@ jobs:
           done
           exit "$failed"
 
+  # The memory replay reads the engine report these unit tests write, so it runs in the
+  # same job: no artifact round trip through GitHub (which the local runner's link drops
+  # now and then), and no second checkout and queue.
   runtime:
-    name: Runtime and bridge
+    name: Runtime, bridge and memory replay
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       UV_USE_IO_URING: 0
+      DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
+      NOTO_CJK_VERSION: 1:20230817+repack1-3
+      NOTO_EMOJI_VERSION: v2.051
     steps:
       - *checkout
       - *node
@@ -429,8 +426,10 @@ jobs:
           OHOS_TEST_ZLIB_ADDON="$RUNNER_TEMP/ohos-test-zlib.node" node --test tooling/ohos/tests/lifecycle-host.test.mjs tooling/ohos/tests/transient-task.test.mjs tooling/ohos/tests/runtime-channel.test.mjs
           python3 -I runtime/tests/test_patch_dsh.py
           python3 -I runtime/tests/test_bridge_dependencies.py
+      # Evidence for people, not a check: a dropped upload must not fail the job.
       - name: Keep actual engine replay evidence
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: companion-engine-replay
@@ -447,43 +446,64 @@ jobs:
         run: |
           bash runtime/tests/run-guard-tests.sh "$DSH_PREFIX"
           bash runtime/tests/run-native-tests.sh "$DSH_PREFIX"
-
-  memory-replay:
-    name: Companion memory offline replay
-    needs: [changes, runtime]
-    if: always() && needs.changes.outputs.memory == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 20
-    env:
-      DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
-      NOTO_CJK_VERSION: 1:20230817+repack1-3
-      NOTO_EMOJI_VERSION: v2.051
-    steps:
-      - *checkout
-      - *flutter
-      - *restore-fonts
-      - *download-fonts
-      - *save-fonts
-      - *install-fonts
+      # The replay runs even when a runtime test above failed, as it did as a job of its own.
+      - name: Set up Flutter for the replay
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && !startsWith(runner.name, 'dshgo-arch') }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Restore the fonts the goldens were drawn with
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && !startsWith(runner.name, 'dshgo-arch') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/test-fonts
+          key: test-fonts-${{ env.NOTO_CJK_VERSION }}-${{ env.NOTO_EMOJI_VERSION }}
+      - name: Download and install the fonts
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && !startsWith(runner.name, 'dshgo-arch') }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [ ! -e ~/test-fonts/NotoColorEmoji.ttf ]; then
+            sudo apt-get update -q
+            apt-get download fonts-noto-cjk="$NOTO_CJK_VERSION" fonts-noto-cjk-extra="$NOTO_CJK_VERSION"
+            for deb in fonts-noto-cjk*.deb; do dpkg-deb -x "$deb" unpacked; done
+            mkdir -p ~/test-fonts
+            cp unpacked/usr/share/fonts/opentype/noto/NotoSansCJK-{Regular,Bold,Light}.ttc ~/test-fonts/
+            curl -fsSL --retry 3 -o ~/test-fonts/NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/$NOTO_EMOJI_VERSION/fonts/NotoColorEmoji.ttf"
+            echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
+          fi
+          sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
+          sudo install -Dm644 ~/test-fonts/NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf
+      # checkout cleans .dart_tool, and the sqlite3 build hook would fetch its library from
+      # GitHub again on every run; the local runner's link drops that download now and then.
+      # The hook reuses a file whose hash matches and writes through a temporary file, so a
+      # per-runner directory outside the checkout keeps one good copy.
+      - name: Keep native hook downloads on the local runner
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && startsWith(runner.name, 'dshgo-arch') }}
+        run: |
+          for dir in app packages/dsh_client; do
+            keep="$HOME/.cache/dsh-ci/$RUNNER_NAME/hooks-shared/$dir"
+            mkdir -p "$keep" "$dir/.dart_tool/hooks_runner"
+            rm -rf "$dir/.dart_tool/hooks_runner/shared"
+            ln -s "$keep" "$dir/.dart_tool/hooks_runner/shared"
+          done
       # Package resolution, native hooks and localization generation are explicit
       # preparation. The replay's product HTTP guard starts inside its test bundles.
       - name: Prepare replay dependencies and localization
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' }}
         run: |
           (cd packages/dsh_client && PUB_HOSTED_URL=https://pub.flutter-io.cn dart pub get --enforce-lockfile)
           (cd app && flutter pub get --enforce-lockfile && python3 tool/l10n_merge.py --no-gen && flutter gen-l10n)
-      - name: Read actual engine evidence from this run
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: companion-engine-replay
-          path: ${{ runner.temp }}/companion-engine
       - name: Replay fifteen fixtures without a model service
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' }}
         run: >-
           python3 tooling/companion/replay-memory.py
-          --engine-report "$RUNNER_TEMP/companion-engine/companion-engine.xml"
+          --engine-report "$RUNNER_TEMP/companion-engine.xml"
           --output "$RUNNER_TEMP/companion-memory-replay"
       - name: Keep replay results and raw evidence
-        if: always()
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: companion-memory-replay
@@ -576,13 +596,13 @@ jobs:
     # Skipped together with the rest on a draft; otherwise it fails on the
     # skipped dependencies below.
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    needs: [changes, checks, analyze, flutter, dart, runtime, memory-replay, android, startup-policy, ios-runtime]
+    needs: [changes, checks, analyze, flutter, dart, runtime, android, startup-policy, ios-runtime]
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - if: >-
           needs.changes.result != 'success' || contains(needs.*.result, 'failure') ||
           contains(needs.*.result, 'cancelled') ||
-          (needs.changes.outputs.memory == 'true' && needs.memory-replay.result != 'success') ||
+          (needs.changes.outputs.memory == 'true' && needs.runtime.result != 'success') ||
           (github.event_name == 'pull_request' && needs.changes.outputs.ios_runtime == 'true' && needs.ios-runtime.result != 'success')
         run: exit 1
