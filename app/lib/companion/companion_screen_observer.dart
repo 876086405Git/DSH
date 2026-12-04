@@ -67,7 +67,9 @@ class CompanionScreenObserver {
   num? _nativeMuteUntil;
   int? _failedPause;
   int? _failedMute;
-  ({int? pause, int? mute, Future<void> result})? _quietRead;
+  Timer? _quietRetry;
+  int _quietRetrySeconds = 0;
+  final _quietReads = <({int? pause, int? mute}), Future<void>>{};
 
   void start() {
     if (_disposed || _active) return;
@@ -75,8 +77,12 @@ class CompanionScreenObserver {
     _active = true;
     _subscription ??= _events.receiveBroadcastStream().listen(
       (raw) {
+        final generation = state.value['generation'];
         _acceptState(raw);
-        if (_failedPause != null || _failedMute != null) unawaited(_readState(recovering: true));
+        if ((_failedPause != null || _failedMute != null) &&
+            (state.value['generation'] != generation || (_quietRetry == null && _quietReads.isEmpty))) {
+          unawaited(_readState(recovering: true));
+        }
       },
       onError: (Object error) {
         _cancel();
@@ -85,7 +91,7 @@ class CompanionScreenObserver {
     unawaited(
       _channel
           .invokeMethod<Object?>('companionScreenState', const {'op': 'resident', 'active': true})
-          .then(_acceptState)
+          .then(_stateReply())
           .catchError((Object error) {
             _cancel();
           }),
@@ -127,7 +133,7 @@ class CompanionScreenObserver {
     unawaited(
       _channel
           .invokeMethod<Object?>('companionScreenState', const {'op': 'resident', 'active': false})
-          .then(_acceptState)
+          .then(_stateReply())
           .catchError((Object error) {}),
     );
   }
@@ -136,6 +142,7 @@ class CompanionScreenObserver {
     if (_disposed) return;
     stop();
     _disposed = true;
+    _quietRetry?.cancel();
     _muteEnd?.cancel();
     unawaited(_subscription?.cancel());
     _subscription = null;
@@ -188,7 +195,7 @@ class CompanionScreenObserver {
 
   Future<void> requestProjection() async {
     if (!_disposed) {
-      _acceptState(await _channel.invokeMethod<Object?>('companionScreenState', const {'op': 'request_projection'}));
+      await _channel.invokeMethod<Object?>('companionScreenState', const {'op': 'request_projection'}).then(_stateReply());
     }
   }
 
@@ -202,8 +209,21 @@ class CompanionScreenObserver {
 
   Future<void> requestUsageAccess() async {
     if (!_disposed) {
-      _acceptState(await _channel.invokeMethod<Object?>('companionScreenState', const {'op': 'request_usage_access'}));
+      await _channel.invokeMethod<Object?>('companionScreenState', const {'op': 'request_usage_access'}).then(_stateReply());
     }
+  }
+
+  // Native generations order snapshots. A reply already in flight when a
+  // field got a newer local command cannot acknowledge that field.
+  void Function(Object?) _stateReply({
+    int? enabledCommand, int? muteCommand, bool resume = false, bool orderedRead = false,
+  }) {
+    final enabledAtSend = _enabledCommand;
+    final muteAtSend = _muteCommand;
+    return (raw) => _acceptState(raw,
+        enabledCommand: enabledCommand ?? (enabledAtSend != _enabledCommand ? enabledAtSend : null),
+        muteCommand: muteCommand ?? (muteAtSend != _muteCommand ? muteAtSend : null),
+        resume: resume, orderedRead: orderedRead);
   }
 
   void _acceptState(Object? raw, {int? enabledCommand, int? muteCommand, bool resume = false, bool orderedRead = false}) {
@@ -256,6 +276,7 @@ class CompanionScreenObserver {
         next['muted_until_ms'] = until;
       }
     }
+    _discardSettledRecovery();
     // Switching watching or the resident back on gets a fresh first probe.
     // Other settings/cost events are not evidence that a locked phone woke.
     if ((next['enabled'] == true && state.value['enabled'] != true) ||
@@ -365,7 +386,7 @@ class CompanionScreenObserver {
             'at_ms': at,
             'estimated_cny': estimated,
           })
-          .then(_acceptState)
+          .then(_stateReply())
           .catchError((Object error) {}),
     );
   }
@@ -403,10 +424,12 @@ class CompanionScreenObserver {
   }
 
   Future<void> _sendSetting(Map<String, Object?> args, {int? enabledCommand, int? muteCommand, bool resume = false}) async {
+    _discardSettledRecovery();
+    final accept = _stateReply(enabledCommand: enabledCommand, muteCommand: muteCommand, resume: resume);
     Object? raw;
     try {
       raw = await _channel.invokeMethod<Object?>('companionScreenState', args);
-      _acceptState(raw, enabledCommand: enabledCommand, muteCommand: muteCommand, resume: resume);
+      accept(raw);
     } finally {
       if (!_disposed && (raw is! Map || raw['error'] != null)) {
         final pause = _pendingPause && enabledCommand == _enabledCommand;
@@ -423,14 +446,13 @@ class CompanionScreenObserver {
       final pause = _pendingPause && _failedPause == _enabledCommand ? _failedPause : null;
       final mute = _pendingMuteUntil != null && _failedMute == _muteCommand ? _failedMute : null;
       if (pause == null && mute == null) {
-        if (!recovering) _acceptState(await _channel.invokeMethod<Object?>('companionScreenState'));
+        if (!recovering) await _channel.invokeMethod<Object?>('companionScreenState').then(_stateReply());
         return;
       }
 
-      final pending = _quietRead;
-      final shared = pending != null && pending.pause == pause && pending.mute == mute ? pending.result : null;
-      final read = shared ?? _readQuiet(pause, mute);
-      _quietRead = (pause: pause, mute: mute, result: read);
+      final commands = (pause: pause, mute: mute);
+      final shared = _quietReadFor(pause, mute);
+      final read = shared ?? (_quietReads[commands] = _readQuiet(pause, mute));
       try {
         await read;
         return;
@@ -444,17 +466,55 @@ class CompanionScreenObserver {
           return;
         }
       } finally {
-        if (identical(_quietRead?.result, read)) _quietRead = null;
+        if (shared == null) {
+          _quietReads.remove(commands);
+          _scheduleQuietRetry();
+        }
       }
     }
   }
 
+  // A read issued after both failed writes can also confirm either one
+  // after the other field has been superseded. A newer command needs its own read.
+  Future<void>? _quietReadFor(int? pause, int? mute) {
+    for (final entry in _quietReads.entries) {
+      if ((pause == null || entry.key.pause == pause) && (mute == null || entry.key.mute == mute)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  void _scheduleQuietRetry() {
+    final pause = _failedPause, mute = _failedMute;
+    if (_disposed || _quietRetry != null || (pause == null && mute == null) || _quietReadFor(pause, mute) != null) return;
+    _quietRetrySeconds = (_quietRetrySeconds * 2).clamp(4, 30).toInt();
+    _quietRetry = Timer(Duration(seconds: _quietRetrySeconds), () {
+      _quietRetry = null;
+      unawaited(_readState(recovering: true));
+    });
+  }
+
+  void _discardSettledRecovery() {
+    if (!_pendingPause || _failedPause != _enabledCommand) _failedPause = null;
+    if (_pendingMuteUntil == null || _failedMute != _muteCommand) _failedMute = null;
+    if (_failedPause == null && _failedMute == null) {
+      _quietRetry?.cancel();
+      _quietRetry = null;
+      _quietRetrySeconds = 0;
+    }
+  }
+
   Future<void> _readQuiet(int? pause, int? mute) async {
+    _quietRetry?.cancel();
+    _quietRetry = null;
+    final accept = _stateReply(enabledCommand: pause, muteCommand: mute, orderedRead: true);
     final raw = await _channel.invokeMethod<Object?>('companionScreenState');
-    if (raw is! Map || raw['error'] != null || raw['enabled'] is! bool || raw['muted_until_ms'] is! num) return;
-    _acceptState(raw, enabledCommand: pause, muteCommand: mute, orderedRead: true);
-    if (_failedPause == pause) _failedPause = null;
-    if (_failedMute == mute) _failedMute = null;
+    if (raw is! Map || raw['error'] != null || raw['generation'] is! num ||
+        raw['enabled'] is! bool || raw['muted_until_ms'] is! num || raw['resident_active'] is! bool) {
+      return;
+    }
+    accept(raw);
   }
 
   bool get _enabled =>
@@ -490,23 +550,25 @@ class CompanionScreenObserver {
   }
 
   Future<bool> _permit(String tier, String sample) async {
+    final accept = _stateReply();
     final raw = await _channel.invokeMapMethod<String, Object?>('companionScreenState', {
       'op': 'permit',
       'tier': tier,
       'sample_id': sample,
     });
-    _acceptState(raw);
+    accept(raw);
     return raw?['allowed'] == true;
   }
 
   Future<void> _noteFailure(String reason, int generation) async {
     if (!_enabled || generation != _generation) return;
+    final accept = _stateReply();
     final raw = await _channel.invokeMethod<Object?>('companionScreenState', {
       'op': 'note',
       'generation': state.value['generation'],
       'reason': reason,
     });
-    if (_enabled && generation == _generation) _acceptState(raw);
+    if (_enabled && generation == _generation) accept(raw);
   }
 
   void _setInactive(bool value) {
@@ -666,11 +728,9 @@ class CompanionScreenObserver {
       }
       if (!await _valid(token, generation)) return;
       // This is only a local same-day activity label; no screenshot or source text.
-      _acceptState(
-        await _channel.invokeMethod<Object?>('companionScreenState', {
-          'op': 'note', 'scene': reading.scene, 'generation': state.value['generation'],
-        }),
-      );
+      await _channel.invokeMethod<Object?>('companionScreenState', {
+        'op': 'note', 'scene': reading.scene, 'generation': state.value['generation'],
+      }).then(_stateReply());
       if (!_enabled || generation != _generation) return;
       final historyScope = agent.screenHistoryScope;
       if (_quipHistoryScope != historyScope) {
@@ -767,12 +827,13 @@ class CompanionScreenObserver {
           _lastReadPackage = sampledPackage;
         }
         try {
+          final accept = _stateReply();
           final receipt = await _channel.invokeMapMethod<String, Object?>('companionScreenState', {
             'op': 'finish',
             'sample_id': sampledToken,
             'outcome': outcome,
           });
-          _acceptState(receipt);
+          accept(receipt);
           if (outcome == 'skipped' && receipt?['finished'] == true && _enabled && generation == _generation) {
             _pace.cheapStarted(agent.screenElapsedMs);
             _lastReadPackage = sampledPackage;

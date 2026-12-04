@@ -244,6 +244,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     owner.retainReceipt(request.settled.future);
     var modelAttempted = false;
     var completeReceipt = false;
+    var hostTurnEnded = false;
     try {
       // The image receipt has settled before reserving this text request. A
       // native change during route lookup must still prevent its dispatch.
@@ -272,6 +273,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           owner.store.finishRequest(id, terminal: usage['terminal']! as String);
           request.finalized = true;
           completeReceipt = usage['terminal'] == 'complete';
+          hostTurnEnded = usage['terminal'] == 'provider_error' && usage['stop_reason'] == 'end_turn';
           owner.changed();
           if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
         },
@@ -295,7 +297,15 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       return decoded;
     } on Object catch (error) {
       final reason = _screenFailureReason(error);
-      if (modelAttempted && reason != null && live()) failed(reason);
+      if (modelAttempted && reason != null && live()) {
+        // A Host can finish an empty turn without returning a message. A missing
+        // response body shares its error code but has no provider stop receipt.
+        if (image == null && request.sent && hostTurnEnded && error is CompanionHostError &&
+            error.detail == 'EMPTY_RESPONSE') {
+          onEmptyText?.call();
+        }
+        failed(reason);
+      }
       return null;
     } finally {
       request.client?.close();

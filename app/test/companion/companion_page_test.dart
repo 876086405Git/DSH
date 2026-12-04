@@ -808,6 +808,149 @@ void main() {
       return CompanionPackStore(root);
     }
 
+    testWidgets('an open screen settings sheet refreshes access when returning from system settings', (tester) async {
+      SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
+      _resumeApp(tester);
+      const phone = MethodChannel('dsh/phone');
+      const residency = MethodChannel('dsh/companion/always_on');
+      const phoneEvents = MethodChannel('dsh/phone/events');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Map<String, Object?> status(bool connected) => {
+        'enabled': true, 'bridgeListening': true, 'a11y': {'enabled': true, 'serviceConnected': connected},
+      };
+      messenger.setMockMethodCallHandler(phoneEvents, (_) async => null);
+      var access = false;
+      var openedSettings = 0;
+      var reads = 0;
+      messenger.setMockMethodCallHandler(residency, (call) async => {'enabled': false, 'running': false});
+      messenger.setMockMethodCallHandler(phone, (call) async {
+        if (call.method == 'status') return status(false);
+        if (call.method == 'openAccessibilitySettings') {
+          openedSettings++;
+          return true;
+        }
+        if (call.method == 'companionScreenState') {
+          if (call.arguments == null) reads++;
+          return {
+            'generation': 1,
+            'enabled': true,
+            'resident_active': false,
+            'accessibility': access,
+            'projection_active': false,
+            'usage_access': true,
+            'image_capture_os': true,
+            'image_capture_supported': access,
+          };
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(phone, null);
+        messenger.setMockMethodCallHandler(phoneEvents, null);
+        messenger.setMockMethodCallHandler(residency, null);
+      });
+      CompanionStageEvents? events;
+      final room = CompanionPage(
+        storeOverride: installedStore(),
+        stageBuilder: (_, next) {
+          events = next;
+          return const SizedBox.expand();
+        },
+      );
+      final showRoom = ValueNotifier(true);
+      addTearDown(showRoom.dispose);
+      await tester.pumpWidget(_app(ValueListenableBuilder<bool>(
+        valueListenable: showRoom,
+        builder: (_, present, _) => present
+            ? Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => room))
+            : const SizedBox.shrink(),
+      )));
+      (await _stageUp(tester, () => events)).onReady();
+      await _settle(tester);
+      final l10n = L10n.of(tester.element(find.byType(CompanionPage)));
+      Future<void> openScreen() async {
+        final entry = find.text(l10n.companionScreen);
+        await tester.tap(find.byIcon(AppIcons.more));
+        await _settle(tester);
+        await tester.ensureVisible(entry);
+        await tester.pumpAndSettle();
+        await tester.tap(entry);
+        await _settle(tester);
+      }
+
+      await openScreen();
+      final grant = find.text(l10n.companionScreenOpenAccessibility);
+      final projection = find.text(l10n.companionScreenAllowProjection);
+      await _notesVisible(tester, grant);
+      expect(projection, findsOneWidget);
+      await tester.ensureVisible(grant);
+      await tester.pumpAndSettle();
+      await tester.tap(grant);
+      await tester.pump();
+      expect(openedSettings, 1);
+      final beforeReturn = reads;
+      Future<void> returnFromSettings(bool granted) async {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        access = granted; // Native capability changes outside the companion settings stream.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _settle(tester);
+      }
+
+      await returnFromSettings(true);
+      expect(find.text(l10n.companionScreenSwitch), findsOneWidget);
+      final correctOnReturn = grant.evaluate().isEmpty && projection.evaluate().isEmpty;
+      final readOnReturn = reads > beforeReturn;
+      Navigator.of(tester.element(find.text(l10n.companionScreenSwitch))).pop();
+      await _settle(tester);
+      await openScreen();
+      await _notesVisible(tester, find.text(l10n.companionScreenSwitch));
+      expect(grant, findsNothing);
+      expect(projection, findsNothing);
+      await returnFromSettings(false);
+      final correctOnRevocation = grant.evaluate().isNotEmpty && projection.evaluate().isNotEmpty;
+      Navigator.of(tester.element(find.text(l10n.companionScreenSwitch))).pop();
+      await _settle(tester);
+      final afterDismiss = reads;
+      await returnFromSettings(true);
+      expect(reads, afterDismiss, reason: 'the dismissed sheet releases its listener');
+      expect(
+        [correctOnReturn, readOnReturn, correctOnRevocation],
+        [true, true, true],
+        reason: 'the same open sheet mirrors native grants and revocations',
+      );
+      await openScreen();
+      await returnFromSettings(false);
+      final beforeHint = reads;
+      Future<void> pushStatus(bool connected) async {
+        await messenger.handlePlatformMessage(
+          phoneEvents.name, const StandardMethodCodec().encodeSuccessEnvelope(status(connected)), (_) {},
+        );
+        await tester.pump();
+      }
+      await pushStatus(false);
+      expect(reads, beforeHint, reason: 'ordinary phone status updates do not query screen settings');
+      access = true;
+      await pushStatus(true); // Android bound the service after the resume read.
+      await _settle(tester);
+      final lateBindRefreshed = reads > beforeHint && grant.evaluate().isEmpty && projection.evaluate().isEmpty;
+      final afterHint = reads;
+      await pushStatus(true);
+      expect(reads, afterHint, reason: 'unchanged service status does not trigger another read');
+      showRoom.value = false; // The room's Navigator goes away with its modal route still open.
+      await _settle(tester);
+      expect(find.text(l10n.companionScreenSwitch), findsNothing);
+      final afterNavigatorDisposed = reads;
+      await returnFromSettings(true);
+      expect(reads, afterNavigatorDisposed, reason: 'disposing the navigator releases the sheet observer');
+      expect(lateBindRefreshed, isTrue, reason: 'a later native service connection updates the still-open sheet');
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+    });
+
     testWidgets('without a pack it invites you to bring her home', (tester) async {
       final store = CompanionPackStore(root);
       await tester.pumpWidget(_app(CompanionPage(storeOverride: store)));

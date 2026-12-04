@@ -965,7 +965,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
           key = row.key;
           if (!reveal.afterReply) break;
         }
-      } else if (key != null && row is AssistantRow && row.showActions && row.stable) {
+      } else if (key != null && row is AssistantRow && !row.item.screenLine && row.showActions && row.stable) {
         key = row.key;
       }
     }
@@ -1857,7 +1857,11 @@ class _VersionNavigation extends ConsumerWidget {
       if (afterReply ? item.seq > seq : prompt == seq) break;
       prompt = item.seq;
       reply = null;
-    } else if (item is AssistantChatItem && !item.streaming && !item.interrupted && item.text.trim().isNotEmpty) {
+    } else if (item is AssistantChatItem &&
+        !item.screenLine &&
+        !item.streaming &&
+        !item.interrupted &&
+        item.text.trim().isNotEmpty) {
       reply = item.seq ?? reply;
     }
   }

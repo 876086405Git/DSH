@@ -2799,13 +2799,12 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         afterSeq, host, ref.read(companionSessionsProvider), routes.loaded);
     final previous = _savedScreenLines;
     if (previous != null && previous.key == key) return previous.lines;
-    final archiveId = archive['id'] as String;
     final rows = store.screenMessagesForLog(
       hostSessionId: session, phoneSessionId: phone, characterId: role, phoneAfterSeq: afterSeq,
     );
     final lines = [
       for (final row in bindings.screenSourcesForRoom(
-        host: host, sourceKey: _characterSourceKey, archive: archiveId, role: role, session: session, rows: rows,
+        host: host, sourceKey: _characterSourceKey, store: store, role: role, session: session, rows: rows,
       ))
         (
           id: row['id']! as String,
@@ -3426,11 +3425,31 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _openScreen() {
     final screen = ref.read(companionAlwaysOnOwnerProvider).screen;
     unawaited(screen.refresh());
+    var observingAccess = false;
     // Read only while watching is on; a failure then shows as no memory switch.
     final memory = _openMemory()..ignore();
     unawaited(
       showAppSheet<void>(
         context,
+        onRouteChanged: (route, _) {
+          if (observingAccess) return;
+          observingAccess = true;
+          void refreshAccess() {
+            if (route.isCurrent && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+              unawaited(screen.refresh());
+            }
+          }
+          final lifecycle = AppLifecycleListener(onResume: refreshAccess);
+          final service = ref.listenManual(
+            phoneProvider.select((value) => value.status.a11y.serviceConnected),
+            (_, _) => refreshAccess(),
+          );
+          // A navigator can dispose the route without popping it.
+          unawaited(route.completed.then((_) {
+            lifecycle.dispose();
+            service.close();
+          }));
+        },
         builder: (sheet) => ValueListenableBuilder<Map<String, Object?>>(
           valueListenable: screen.state,
           builder: (sheet, state, _) {

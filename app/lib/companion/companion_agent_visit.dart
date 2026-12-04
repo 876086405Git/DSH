@@ -1229,6 +1229,8 @@ class _CompanionAgentVisit {
       if (!light && client != null && hostSession != null) {
         final host = boundHost;
         final current = captureCurrent();
+        bool bound() => current() && !light && boundHost == host &&
+            identical(boundClient, client) && screenLinePlace.host == hostSession;
         final scope = (epoch: epoch, host: host, client: client, session: hostSession);
         // The next host delivery waits for this one's receipt, not the UI or
         // a user turn. A different binding never waits for the old connection.
@@ -1238,11 +1240,7 @@ class _CompanionAgentVisit {
         }
         screenLineTail = screenLineTail
             .then((_) async {
-              if (!current() ||
-                  light ||
-                  boundHost != host ||
-                  !identical(boundClient, client) ||
-                  screenLinePlace.host != hostSession) {
+              if (!bound()) {
                 debugPrint('Companion screen line $id deferred: session changed');
                 return;
               }
@@ -1255,6 +1253,8 @@ class _CompanionAgentVisit {
                 saidAtUtc: now.wallMs,
                 source: source,
                 saw: saved['screen_saw'] as String?,
+                canRetry: () => bound() &&
+                    (saved['first_seq']! as int) > (owner.store.archive['history_after_seq']! as int),
               );
             })
             .catchError((Object error) {

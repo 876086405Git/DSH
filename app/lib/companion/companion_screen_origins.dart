@@ -119,7 +119,8 @@ class CompanionScreenOrigins {
   bool _unbound(String id) => id.startsWith('screen::') && id.length > 8 && id.lastIndexOf(':') == 7;
 
   List<MemoryRow> select({required String archive, required String? role, required String session,
-      required String host, required Set<String> possibleHosts, bool hadSharedRoom = false, required List<MemoryRow> rows}) {
+      required String host, required Set<String> possibleHosts, bool hadSharedRoom = false,
+      required List<MemoryRow> rows, CompanionMemoryStore? store}) {
     if (rows.every((row) => _unbound(row['id'] as String))) return rows;
     final room = (archive: archive, role: role, session: session);
     final data = _read(room);
@@ -128,11 +129,18 @@ class CompanionScreenOrigins {
     if (data.hosts.length != before || _failed.contains(room)) _save(room, data);
     final legacy = loaded && !hadSharedRoom && !data.uncertain && data.hosts.length == 1 && data.hosts.contains(host);
     final prefix = 'screen:$session:';
+    final matches = store?.screenSourceHostMatches(hostKey: host, sourceIds: rows.map((row) => row['id'] as String));
+    bool belongs(String id) {
+      final proven = matches?[id];
+      if (proven != null) return proven;
+      final saved = data.sources[id];
+      return saved == null ? legacy : saved == host;
+    }
     return [
       for (final row in rows)
         if (_unbound(row['id'] as String) ||
             ((row['id'] as String).startsWith(prefix) && (row['id'] as String).lastIndexOf(':') == prefix.length - 1 &&
-             (data.sources[row['id']] == null ? legacy : data.sources[row['id']] == host))) row,
+             belongs(row['id'] as String))) row,
     ];
   }
 

@@ -146,6 +146,39 @@ void main() {
     await origins.settled;
   });
 
+  for (final room in [(host: a, possible: {a, b}), (host: b, possible: {b})]) {
+    test('a cold room keeps the saved host when the preference receipt is missing: ${room.host}', () async {
+      SharedPreferences.setMockInitialValues({});
+      final directory = Directory.systemTemp.createTempSync('screen-host-receipt');
+      final path = '${directory.path}/memory.sqlite';
+      CompanionMemoryStore open() => CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => 1000);
+      var store = open();
+      addTearDown(() {
+        store.close();
+        directory.deleteSync(recursive: true);
+      });
+      final role = store.ensureCompanionCharacter(sourceKey: 'fixture')['id'] as String;
+      for (final id in [first, legacy, unbound]) {
+        store.submitMessage(id: id, sessionId: store.lightSessionId, role: 'assistant',
+            text: '一条屏幕旁白。', saidAtUtc: 1000, offsetMinutes: 0, characterId: role,
+            sourceHostKey: id == first ? a : null);
+      }
+      store.close();
+      store = open();
+      final origins = CompanionScreenOrigins();
+      await origins.ready;
+      List<String> selected(List<MemoryRow> rows) => [
+        for (final row in origins.select(archive: store.archive['id'] as String, role: role, session: session,
+            host: room.host, possibleHosts: room.possible, rows: rows, store: store)) row['id'] as String,
+      ];
+      final expected = room.host == a ? [first] : [legacy];
+      expect(selected(store.modelMessages(characterId: role, idPrefix: 'screen:$session:')), expected);
+      expect(selected(store.screenMessagesForLog(hostSessionId: session, phoneSessionId: store.lightSessionId,
+          characterId: role)), [...expected, unbound]);
+      await origins.settled;
+    });
+  }
+
   for (final scenario in [(refuse: false, shared: true), (refuse: true, shared: true), (refuse: true, shared: false)]) {
     final (:refuse, :shared) = scenario;
     test('cold source routing after a preference write (refused: $refuse, shared: $shared)', () async {

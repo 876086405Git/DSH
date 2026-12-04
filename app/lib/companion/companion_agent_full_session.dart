@@ -105,6 +105,7 @@ extension on _CompanionAgentVisit {
       screenLineScope = scope;
       screenLineTail = Future.value();
     }
+    bool bound() => current() && screenLinePlace.host == session;
     final delivery = screenLineTail.then((_) async {
       if (!current()) return;
       final present = await received();
@@ -112,7 +113,7 @@ extension on _CompanionAgentVisit {
       for (final row in lines) {
         final id = row['id']! as String;
         if (present.contains(id)) continue;
-        if (!current() || screenLinePlace.host != session) {
+        if (!bound()) {
           debugPrint('Companion screen line $id deferred: session changed');
           return;
         }
@@ -122,6 +123,7 @@ extension on _CompanionAgentVisit {
             id: id,
             text: row['text']! as String,
             saw: row['screen_saw'] as String?,
+            canRetry: bound,
             saidAtUtc: row['said_at_utc']! as int,
             // Phone history has no original route; do not attribute it to today's model.
             source: const ModelSelection(provider: 'unknown', model: 'unknown'),
@@ -452,10 +454,9 @@ class _CompanionFullSession {
           if (snapshot == null) return false;
           bool historyCurrent() => current() && identical(snapshot, controller.followSnapshot);
           final bindings = visit.ref.read(companionSessionsProvider.notifier);
-          final archive = run.memory.store.archive['id'] as String;
           bindings.screenOrigins.prune(run.memory.store);
           final allowed = bindings.screenSourcesForRoom(
-            host: visit.boundHost, sourceKey: visit.characterSourceKey, archive: archive,
+            host: visit.boundHost, sourceKey: visit.characterSourceKey, store: run.memory.store,
             role: run.source['character_id'] as String?, session: id, rows: lines,
           );
           await visit._appendScreenLines(

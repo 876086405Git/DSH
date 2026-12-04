@@ -567,7 +567,8 @@ extension CompanionApi on DshClient {
 
   /// Keep an already spoken screen line in its bound conversation, without
   /// another model request. Only a pre-admission schema refusal permits sending
-  /// the original five fields to an older bridge.
+  /// the original five fields to an older bridge. [canRetry] rechecks that
+  /// the caller still owns this delivery after the refusal arrives.
   Future<void> appendCompanionScreenLine({
     required String sessionId,
     required String id,
@@ -575,6 +576,7 @@ extension CompanionApi on DshClient {
     required int saidAtUtc,
     required ModelSelection source,
     String? saw,
+    bool Function()? canRetry,
   }) async {
     if (saw != null && (saw.runes.length > 20 || saw.contains('\u0000') || !companionScalarText(saw, controls: true))) {
       throw ArgumentError.value(saw, 'saw');
@@ -597,7 +599,8 @@ extension CompanionApi on DshClient {
         await append();
       } on DshRemoteException catch (error) {
         if (!line.containsKey('saw') ||
-            !const {'gateway/arguments-invalid', 'gateway/input-invalid'}.contains(error.code)) {
+            !const {'gateway/arguments-invalid', 'gateway/input-invalid'}.contains(error.code) ||
+            !(canRetry?.call() ?? true)) {
           rethrow;
         }
         line.remove('saw');
@@ -608,7 +611,7 @@ extension CompanionApi on DshClient {
     const path = '$dshGoCompanionPath/screen-lines';
     var response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));
     if (line.containsKey('saw') && response.statusCode == 400 && response.contentType == 'application/json' &&
-        _codeOf(response) == 'companion/invalid-request') {
+        _codeOf(response) == 'companion/invalid-request' && (canRetry?.call() ?? true)) {
       // The old bridge rejects unknown fields before it resolves the Agent or admits the line.
       line.remove('saw');
       response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));

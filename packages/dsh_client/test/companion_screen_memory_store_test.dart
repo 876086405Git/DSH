@@ -176,6 +176,14 @@ void main() {
 
   const timing = '这段用时1.5秒。';
   for (final (fact, detail, retained) in [
+    ('I like tea.', '“I like tea!”', false),
+    ('I like tea.', '“I like tea! ”', false),
+    ('I like tea.', '「I like tea?\u3000」', false),
+    ('I like tea.', '"I like tea!\t"', false),
+    ('I like tea.', '“I like tea!\n”', true),
+    ('I like tea.', '“I like tea!\u2028”', true),
+    ('I like tea.', '《“I like tea! ”》', true),
+    ('I like tea.', '15"I like tea! "', true),
     (timing, '字幕「这段用时1.5秒！」', false),
     (timing, '对白“这段用时1.5秒？”', false),
     (timing, '对白"这段用时1.5秒!"', false),

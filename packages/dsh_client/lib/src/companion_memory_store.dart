@@ -1047,6 +1047,16 @@ class CompanionMemoryStore {
   int get latestMessageDeletion =>
       _db.select('SELECT COALESCE(MAX(rowid),0) AS last FROM memory_deleted_messages').single['last'] as int;
 
+  /// Local routing decisions for these original messages. An absent receipt
+  /// leaves legacy inference to the caller. No host key is added to a message.
+  Map<String, bool> screenSourceHostMatches({required String hostKey, required Iterable<String> sourceIds}) => {
+    for (final row in _db.select('''
+      SELECT message_id,host_key=? AS matches FROM memory_message_hosts
+      WHERE message_id IN (SELECT value FROM json_each(?))
+    ''', [hostKey, jsonEncode(sourceIds.toList())]))
+      row['message_id'] as String: row['matches'] == 1,
+  };
+
   /// Physical bound source IDs for pruning phone-side routing evidence. This
   /// read does not expose spoken content or change the model-history cutoff.
   Set<String> boundScreenSourceIds({required String sessionId, required String? characterId}) {
@@ -1858,8 +1868,12 @@ class CompanionMemoryStore {
   bool _screenDetailContainsFact(MemoryRow source, MemoryRow fact) =>
       [source['screen_saw'], source['screen_app_label']].whereType<String>().any((detail) => _screenDetailHas(detail, fact));
 
+  static const _screenSentenceEnd = r'[。.!！?？][\t\p{Zs}]*';
   static final _quotedScreenSentence = RegExp(
-    r'(?=(“[^“”\r\n]*[。.!！?？]”|「[^「」\r\n]*[。.!！?？]」|"[^"\r\n]*[。.!！?？]"))',
+    '(?=(“[^“”\\r\\n]*$_screenSentenceEnd”|'
+    '「[^「」\\r\\n]*$_screenSentenceEnd」|'
+    '"[^"\\r\\n]*$_screenSentenceEnd"))',
+    unicode: true,
   );
 
   // A straight quote after a display size can close an open quote, but

@@ -13,6 +13,7 @@ import 'package:dsh_app/state/hosts_state.dart' show activeHostProvider;
 import 'package:dsh_app/state/reply_versions_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
+import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_scope.dart';
 import 'package:dsh_app/ui/chat/widgets/assistant_message.dart';
 import 'package:dsh_app/ui/chat/widgets/quote_chip.dart';
 import 'package:dsh_app/ui/chat/widgets/user_bubble.dart';
@@ -146,6 +147,48 @@ void main() {
       await tester.tap(find.text('返回原对话'));
       await pumpFrames(tester);
       expect(_container(tester).read(currentSessionProvider), 's1');
+    });
+
+    testWidgets('an independent screen line keeps the version and resend on the human reply', (tester) async {
+      const screen = AssistantChatItem(
+        id: 'a7', seq: 7, text: '赛道旁的灯亮了。', reasoning: '', screenLine: true,
+      );
+      final time = DateTime.utc(2026, 11, 30);
+      TurnTrace turn(int id, int start, int end) => TurnTrace(
+        turn: id, startSeq: start, endSeq: end, start: time, end: time,
+        spans: const [], endReason: const TurnEndReason('completed'),
+      );
+      final state = ChatState(
+        loading: false, items: [_user(1, _question), _assistant(2, _answer), screen],
+        turns: [turn(1, 0, 4), turn(2, 5, 9)],
+      );
+      final harness = await _pump(tester, state: state);
+      final source = harness.controllers['s1']!;
+      source.branchPoints[7] = 9;
+      source.emit(state.copyWith());
+      await pumpFrames(tester);
+
+      final regen = find.byTooltip('重新回答');
+      final target = tester.widget<AssistantMessage>(find.ancestor(of: regen, matching: find.byType(AssistantMessage)));
+      expect(target.item.seq, 2);
+      await tester.tap(regen);
+      await pumpFrames(tester);
+      expect(source.edited, [1]);
+      expect(harness.controllers['fork-session']!.sent, [_question]);
+      final container = _container(tester);
+      final index = container.read(replyVersionsProvider.notifier);
+      final bind = index.bindChildPrompt(container.read(activeHostProvider), 'fork-session', 10);
+      await pumpFrames(tester);
+      await bind;
+      harness.controllers['fork-session']!.emit(
+        ChatState(items: [_user(10, _question), _assistant(11, '新版回答')], loading: false),
+      );
+      await pumpFrames(tester);
+      await tester.tap(find.byTooltip('上一版回答'));
+      await pumpFrames(tester);
+      final next = find.byTooltip('下一版回答');
+      final reply = tester.widget<DshUiScope>(find.ancestor(of: next, matching: find.byType(DshUiScope)).first);
+      expect(reply.messageId, 'a2');
     });
 
     testWidgets('arrows switch the actual conversation that receives the next prompt', (tester) async {

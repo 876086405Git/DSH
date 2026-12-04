@@ -118,8 +118,9 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
       binding.sessionId == session &&
       (archive == null || binding.memoryArchiveId == null || binding.memoryArchiveId == archive);
 
-  List<MemoryRow> screenSourcesForRoom({required HostRef host, required String? sourceKey, required String archive,
+  List<MemoryRow> screenSourcesForRoom({required HostRef host, required String? sourceKey, required CompanionMemoryStore store,
       required String? role, required String session, required List<MemoryRow> rows}) {
+    final archive = store.archive['id'] as String;
     final hosts = {_hostKey(host)};
     var hadSharedRoom = false;
     for (final entry in state.entries) {
@@ -130,7 +131,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
       if (entry.value.hadSharedScreenRoom) hadSharedRoom = true;
     }
     return screenOrigins.select(archive: archive, role: role, session: session, host: _hostKey(host),
-        possibleHosts: hosts, hadSharedRoom: hadSharedRoom, rows: rows);
+        possibleHosts: hosts, hadSharedRoom: hadSharedRoom, rows: rows, store: store);
   }
 
   Map<String, CompanionBinding> _retireScreenBinding(String key, String? role) {
