@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../runtime/runtime_state.dart';
 import 'phone_state.dart';
 
 /// 手机技能 (docs/design/phone-skills.md §6): the learned skills, the drafts
@@ -13,21 +14,28 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
 
   @override
   Future<PhoneSkillListing> build() async {
+    final owner = ref;
+    // Installation can make a previously unreadable skill home available after
+    // the initial retries are exhausted. Ordinary engine starts do not reread it.
+    owner.watch(localRuntimeProvider.select((s) => s.status.installedVersion));
+    final channel = owner.read(phoneChannelProvider);
     // Without the native side (other platforms, widget tests) the listing fails here and
     // nothing subscribes to the event channel, which has no handler there either.
-    final listing = await _channel.listSkills();
-    if (!ref.mounted) return listing;
-    final sub = _channel.skillEvents.listen(
+    final listing = await channel.listSkills();
+    if (!owner.mounted) return listing;
+    final sub = channel.skillEvents.listen(
       (_) => unawaited(reload()),
       onError: (_) => unawaited(reload()),
     );
-    ref.onDispose(sub.cancel);
+    owner.onDispose(sub.cancel);
     return listing;
   }
 
   Future<void> reload() async {
-    final next = await AsyncValue.guard(_channel.listSkills);
-    if (ref.mounted) state = next;
+    final owner = ref;
+    final channel = owner.read(phoneChannelProvider);
+    final next = await AsyncValue.guard(channel.listSkills);
+    if (owner.mounted) state = next;
   }
 
   Future<void> setLearn(bool on) async {

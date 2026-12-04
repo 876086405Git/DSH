@@ -1,0 +1,365 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:dsh_app/runtime/runtime_bridge.dart';
+import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/onboarding_state.dart';
+import 'package:dsh_app/state/phone_skills_state.dart';
+import 'package:dsh_app/state/phone_state.dart';
+import 'package:dsh_app/state/sessions_state.dart';
+import 'package:dsh_app/ui/chat/widgets/phone_skill_banner.dart';
+import 'package:dsh_app/ui/phone/phone_skills_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../shell/golden_harness.dart';
+import 'harness.dart' show containerOf;
+import 'support.dart';
+
+const _io = <String, Object?>{'error': 'io', 'detail': 'The local skill home is not ready.'};
+const _remoteHost = HostRef.ssh('remote');
+const _remoteSession = 'remote-session';
+const _localSession = 'local-session';
+
+Map<String, Object?> _draft(String id, String display, {String session = _localSession}) => {
+  'id': id,
+  'name': 'phone-$id',
+  'display': display,
+  'description': '在应用里搜索',
+  'whenToUse': '需要搜索时',
+  'apps': <String>[],
+  'kind': 'new',
+  'sections': {
+    'entry': '打开搜索页',
+    'steps': '1. 输入搜索词\n2. 搜索',
+    'pitfalls': '- 等待结果',
+    'success': '出现搜索结果',
+    'handoff': '找不到输入框时',
+  },
+  'body': '# 搜索\n\n打开搜索页，输入搜索词并确认出现结果。',
+  'from': {'sessionId': session, 'taskId': 7},
+  'createdAt': 101,
+};
+
+Map<String, Object?> _listing([List<Map<String, Object?>> drafts = const []]) => {
+  'learn': true,
+  'skills': <Object?>[],
+  'drafts': drafts,
+  'legacy': <Object?>[],
+  'archived': <String>[],
+};
+
+// Native wire replies only. The real PhoneChannel, skill controller and event
+// decoding run; this does not implement the native Store or claim a disk save.
+class _Native extends FakePhoneNative {
+  Map<String, Object?> listing = _listing();
+  final _replies = Queue<Future<Map<String, Object?>>>();
+  final _pending = <Completer<Map<String, Object?>>>[];
+
+  int get reads => callsOf('skills.list').length;
+
+  Completer<Map<String, Object?>> holdRead() {
+    final reply = Completer<Map<String, Object?>>();
+    _pending.add(reply);
+    _replies.add(reply.future);
+    return reply;
+  }
+
+  void releasePending() {
+    for (final reply in _pending) {
+      if (!reply.isCompleted) reply.complete(_io);
+    }
+  }
+
+  @override
+  void install() {
+    super.install();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(phoneMethods, (
+      call,
+    ) async {
+      calls.add(call);
+      return switch (call.method) {
+        'skills.list' => _replies.isEmpty ? listing : await _replies.removeFirst(),
+        'appInfo' => <String, Object?>{},
+        _ => throw MissingPluginException(call.method),
+      };
+    });
+  }
+}
+
+class _Runtime extends RuntimeBridge {
+  _Runtime([this.current = const RuntimeStatus(phase: RuntimePhase.notInstalled)]);
+
+  RuntimeStatus current;
+  final stream = StreamController<RuntimeEvent>.broadcast(sync: true);
+  int installs = 0;
+
+  @override
+  Stream<RuntimeEvent> get events => stream.stream;
+
+  @override
+  Future<RuntimeStatus> status() async => current;
+
+  @override
+  Future<RuntimeLogSnapshot> logSnapshot({int lines = 300}) async => const RuntimeLogSnapshot([], 0);
+
+  @override
+  Future<void> install({bool dropKept = false}) async {
+    installs++;
+    report(RuntimeStatus(phase: RuntimePhase.installing, installedVersion: current.installedVersion));
+  }
+
+  void report(RuntimeStatus status) {
+    current = status;
+    stream.add(RuntimeStatusEvent(status));
+  }
+}
+
+class _ChatBanner extends ConsumerWidget {
+  const _ChatBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(currentSessionProvider);
+    return session == null ? const SizedBox.shrink() : PhoneSkillBanner(sessionId: session);
+  }
+}
+
+Future<void> _flush(WidgetTester tester) async {
+  // Let real channel futures and provider rebuilds settle without advancing a
+  // retry timer. Each default retry interval is advanced separately below.
+  for (var i = 0; i < 4; i++) {
+    await tester.pump();
+  }
+}
+
+class _Harness {
+  _Harness(this.native, this.runtime, this.visible, this.container);
+
+  final _Native native;
+  final _Runtime runtime;
+  final ValueNotifier<bool> visible;
+  final ProviderContainer container;
+
+  Future<void> close(WidgetTester tester) async {
+    native.releasePending();
+    await _flush(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _flush(tester);
+    await runtime.stream.close();
+    visible.dispose();
+  }
+}
+
+Future<_Harness> _pump(
+  WidgetTester tester, {
+  required _Native native,
+  _Runtime? runtime,
+  bool showBanner = true,
+}) async {
+  SharedPreferences.setMockInitialValues({ActiveHostController.prefsKey: _remoteHost.encode()});
+  native.install();
+  final bridge = runtime ?? _Runtime();
+  final visible = ValueNotifier(false);
+  // Keep the real runtime, host/session and skills controllers. The surrounding
+  // host picker/navigation is outside this regression; only its public select
+  // calls and the real Banner are exercised in the same root container.
+  await tester.pumpWidget(
+    goldenApp(
+      brightness: Brightness.light,
+      prefs: const OnboardingPrefs(loaded: true, welcomeSeen: true, localDeclined: true),
+      overrides: [runtimeBridgeProvider.overrideWithValue(bridge)],
+      home: ValueListenableBuilder<bool>(
+        valueListenable: visible,
+        builder: (_, show, _) => Scaffold(body: show ? const _ChatBanner() : const SizedBox.shrink()),
+      ),
+    ),
+  );
+  final container = containerOf(tester);
+  container.read(localRuntimeProvider);
+  container.read(activeHostProvider.notifier).select(_remoteHost);
+  container.read(currentSessionProvider.notifier).select(_remoteSession);
+  await _flush(tester);
+  visible.value = showBanner;
+  await _flush(tester);
+  return _Harness(native, bridge, visible, container);
+}
+
+void main() {
+  testWidgets('installation restores an exhausted initial read, retries and the local chat banner', (tester) async {
+    final native = _Native()..listing = _io;
+    final h = await _pump(tester, native: native);
+    try {
+      expect(native.reads, 1);
+      var expected = 1;
+      // Riverpod 3.4.3 defaultRetry: initial request plus ten real retries.
+      for (final ms in [200, 400, 800, 1600, 3200, 6400, 6400, 6400, 6400, 6400]) {
+        await tester.pump(Duration(milliseconds: ms));
+        await _flush(tester);
+        expect(native.reads, ++expected);
+      }
+      final exhausted = h.container.read(phoneSkillsProvider);
+      expect(exhausted.hasError, isTrue);
+      expect(exhausted.isLoading, isFalse);
+      expect(exhausted.error, isA<PhoneSkillException>());
+      await tester.pump(const Duration(milliseconds: 6400));
+      await _flush(tester);
+      expect(native.reads, 11);
+
+      h.visible.value = false;
+      await _flush(tester);
+      h.visible.value = true;
+      await _flush(tester);
+      expect(containerOf(tester), same(h.container));
+      expect(h.container.read(phoneSkillsProvider).hasError, isTrue);
+      expect(native.reads, 11);
+
+      // The installation page can cover the chat. Leave no active skill
+      // consumer while the version changes, then resume in a new local chat.
+      h.visible.value = false;
+      await _flush(tester);
+      await h.container.read(localRuntimeProvider.notifier).install();
+      await _flush(tester);
+      expect(h.runtime.installs, 1);
+      expect(native.reads, 11); // Installing alone has not changed the version.
+      h.runtime.report(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'v1'));
+      await _flush(tester);
+      h.container.read(activeHostProvider.notifier).select(HostRef.local);
+      expect(h.container.read(currentSessionProvider), isNull);
+      h.container.read(currentSessionProvider.notifier).select(_localSession);
+      h.visible.value = true;
+      await _flush(tester);
+      expect(containerOf(tester), same(h.container));
+      expect(native.reads, 12); // Recovery still encounters one normal IO failure.
+
+      native.listing = _listing();
+      await tester.pump(const Duration(milliseconds: 200));
+      await _flush(tester);
+      expect(native.reads, 13);
+      expect(h.container.read(phoneSkillsProvider).hasError, isFalse);
+      expect(h.container.read(phoneSkillsProvider).value!.drafts, isEmpty);
+
+      final local = _draft('local', '本机草稿');
+      native.listing = _listing([_draft('remote', '远程草稿', session: _remoteSession), local]);
+      native.pushSkill({'type': 'skillDraft', 'draft': local});
+      await _flush(tester);
+      expect(native.reads, 14);
+      expect(find.byType(PhoneSkillDraftCard), findsOneWidget);
+      expect(find.text('本机草稿'), findsOneWidget);
+      expect(find.text('远程草稿'), findsNothing);
+      expect(h.container.read(activeHostProvider), HostRef.local);
+
+      for (final phase in [
+        RuntimePhase.starting,
+        RuntimePhase.running,
+        RuntimePhase.stopping,
+        RuntimePhase.installed,
+      ]) {
+        h.runtime.report(RuntimeStatus(phase: phase, installedVersion: 'v1'));
+        await _flush(tester);
+        expect(native.reads, 14);
+      }
+      expect(tester.takeException(), isNull);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('a retired initial read cannot add another skill event subscription', (tester) async {
+    final native = _Native();
+    final old = native.holdRead();
+    final h = await _pump(
+      tester,
+      native: native,
+      runtime: _Runtime(const RuntimeStatus(phase: RuntimePhase.installing)),
+    );
+    try {
+      expect(native.reads, 1);
+      final current = native.holdRead();
+      h.runtime.report(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'v1'));
+      await _flush(tester);
+      expect(native.reads, 2);
+
+      // Native installation and list reads share a worker. Its version event
+      // can reach Dart before the older queued list response; keep list replies
+      // FIFO, with the replacement build pending when the old response arrives.
+      old.complete(_listing([_draft('old', '旧草稿', session: _remoteSession)]));
+      await _flush(tester);
+      expect(h.container.read(phoneSkillsProvider).isLoading, isTrue);
+      final draft = _draft('current', '当前草稿', session: _remoteSession);
+      native.listing = _listing([draft]);
+      current.complete(native.listing);
+      await _flush(tester);
+      expect(find.text('当前草稿'), findsOneWidget);
+      expect(find.text('旧草稿'), findsNothing);
+
+      native.pushSkill({'type': 'skillDraft', 'draft': draft});
+      await _flush(tester);
+      expect(native.reads, 3); // One event, one live controller subscription.
+      expect(tester.takeException(), isNull);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('a retired event reload cannot replace the new build while it is pending', (tester) async {
+    final native = _Native();
+    final h = await _pump(
+      tester,
+      native: native,
+      runtime: _Runtime(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'v1')),
+    );
+    try {
+      final reads = native.reads;
+      expect(reads, 1);
+      h.runtime.report(const RuntimeStatus(phase: RuntimePhase.installing, installedVersion: 'v1'));
+      final old = native.holdRead();
+      final oldDraft = _draft('old', '旧草稿', session: _remoteSession);
+      native.pushSkill({'type': 'skillDraft', 'draft': oldDraft});
+      await _flush(tester);
+      expect(native.reads, reads + 1);
+
+      final current = native.holdRead();
+      h.runtime.report(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'v2'));
+      await _flush(tester);
+      expect(native.reads, reads + 2);
+      old.complete(_listing([oldDraft])); // The older native reply still arrives first.
+      await _flush(tester);
+      final waiting = h.container.read(phoneSkillsProvider);
+      expect(waiting.isLoading, isTrue);
+      expect(waiting.value?.drafts ?? const [], isEmpty);
+      expect(find.text('旧草稿'), findsNothing);
+
+      final draft = _draft('current', '当前草稿', session: _remoteSession);
+      native.listing = _listing([draft]);
+      current.complete(native.listing);
+      await _flush(tester);
+      expect(find.text('当前草稿'), findsOneWidget);
+      native.pushSkill({'type': 'skillDraft', 'draft': draft});
+      await _flush(tester);
+      expect(native.reads, reads + 3);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
+  testWidgets('installation without a skill consumer does not create its controller', (tester) async {
+    final native = _Native();
+    final h = await _pump(tester, native: native, showBanner: false);
+    try {
+      expect(h.container.exists(phoneSkillsProvider), isFalse);
+      h.runtime.report(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'v1'));
+      await _flush(tester);
+      expect(h.container.exists(phoneSkillsProvider), isFalse);
+      expect(native.reads, 0);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await h.close(tester);
+    }
+  });
+}
