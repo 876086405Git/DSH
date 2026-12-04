@@ -21,7 +21,7 @@ internal class CoordinateDispatch(
     @Volatile private var sent = false
 
     override fun run() {
-        // A window event may require a fresh local tree. Never do that IO under Tasks/ticket locks.
+        // A content or window event may require a fresh tree, outside Tasks/ticket locks.
         if (synchronized(lock) { phase != Phase.QUEUED || caller.isInterrupted }) { cancelQueued(); return }
         val ready = try { revalidate() } catch (_: Throwable) { false }
         if (!ready) { cancelQueued(); return }

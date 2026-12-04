@@ -122,4 +122,41 @@ class CoordinateDispatchTest {
         val ticket = CoordinateDispatch(Thread.currentThread(), { true }, { it() }) { sent++; error("unknown dispatch result") }
         ticket.run(); assertFalse(ticket.awaitStart(0)); ticket.run(); assertEquals(1, sent)
     }
+
+    @Test fun revalidationRunsOutsideTasksLockAndStopStillWinsAdmission() {
+        val tasks = PhoneTasks(); val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        val pool = Executors.newSingleThreadExecutor()
+        val checked = AtomicBoolean(); var sent = 0
+        try {
+            val ticket = CoordinateDispatch(Thread.currentThread(), { true }, { claim ->
+                var accepted = false
+                tasks.runIfCurrent(owner) { if (!tasks.isPaused) accepted = claim() }
+                accepted
+            }, revalidate = {
+                pool.submit { tasks.stop("during native read") }.get(5, TimeUnit.SECONDS)
+                checked.set(true)
+                true
+            }) { sent++; true }
+            ticket.run()
+            // A swallowed get timeout must not look like a successful stop-at-admission check.
+            assertTrue(checked.get()); assertFalse(ticket.awaitStart(0)); assertEquals(0, sent)
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun cancellationDuringNativeRevalidationCannotClaimOrReplay() {
+        val entered = CountDownLatch(1); val finish = CountDownLatch(1)
+        val completed = AtomicBoolean(); val reads = AtomicInteger(); var sent = 0
+        val main = Executors.newSingleThreadExecutor()
+        try {
+            val ticket = CoordinateDispatch(Thread.currentThread(), { true }, { it() }, revalidate = {
+                reads.incrementAndGet(); entered.countDown()
+                check(finish.await(5, TimeUnit.SECONDS)); completed.set(true); true
+            }) { sent++; true }
+            val job = main.submit { ticket.run() }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertTrue(ticket.cancelQueued()); finish.countDown(); job.get(5, TimeUnit.SECONDS)
+            assertTrue(completed.get()); assertFalse(ticket.awaitStart(0)); assertEquals(0, sent)
+            ticket.run(); assertEquals(1, reads.get()); assertEquals(0, sent)
+        } finally { finish.countDown(); main.shutdownNow() }
+    }
 }

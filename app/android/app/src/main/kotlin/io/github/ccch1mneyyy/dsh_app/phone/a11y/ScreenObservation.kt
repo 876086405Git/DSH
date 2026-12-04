@@ -14,8 +14,8 @@ internal class ScreenObservation(
     coordinateOcclusions: List<Box> = emptyList(),
     val imagePackages: Set<String>? = windows.mapNotNull { it.packageName }.toSet(),
 ) {
-    // A masked screenshot does not authorize gestures on a password/code page, even after approval.
-    val hasSecretFields = secretFieldBounds(windows).isNotEmpty()
+    private val secretBounds = secretFieldBounds(windows)
+    val hasSecretFields = secretBounds.isNotEmpty()
     val poorTree = windows.isNotEmpty() && ScreenFormat.textCount(windows) < ScreenFormat.POOR_TREE
     val readableTree = !unavailable && !incomplete && elements.isNotEmpty()
     private data class Window(val id: Int, val kind: WindowKind, val packageName: String?, val title: String?, val bounds: Box)
@@ -91,10 +91,28 @@ internal class ScreenObservation(
             keyboardShown != null && keyboardShown == previous.keyboardShown &&
             sameContext(previous) && elements == previous.elements
 
+    /** The gesture keeps both endpoint neighbourhoods and the full native secret path. */
+    fun reusableCoordinates(previous: ScreenObservation, x: Int, y: Int, x2: Int, y2: Int,
+                            secretFieldsUnlocked: Boolean): Boolean =
+        coordinatePointMatches(previous, x, y) &&
+            (x == x2 && y == y2 || coordinatePointMatches(previous, x2, y2)) &&
+            (secretFieldsUnlocked || !secretFieldsOnPath(previous, x, y, x2, y2))
+
+    fun secretFieldsOnPath(previous: ScreenObservation, x: Int, y: Int, x2: Int, y2: Int): Boolean {
+        // The old image may mask a field that moved; an unreadable extent cannot prove separation.
+        fun intersects(bounds: List<Box>) = bounds.any {
+            it.right <= it.left || it.bottom <= it.top || it.isEmpty || it.intersectsSegment(x, y, x2, y2)
+        }
+        return intersects(secretBounds) || intersects(previous.secretBounds)
+    }
+
+    fun reusableCoordinates(previous: ScreenObservation, x: Int, y: Int): Boolean =
+        reusableCoordinates(previous, x, y, x, y, false)
+
     /** Only a readable tree can ignore changes outside the target neighbourhood. */
-    fun reusableCoordinates(previous: ScreenObservation, x: Int, y: Int): Boolean {
+    private fun coordinatePointMatches(previous: ScreenObservation, x: Int, y: Int): Boolean {
         if (packageName == null || packageName != previous.packageName || screen != previous.screen ||
-            !screen.contains(x, y) || incomplete || previous.incomplete || hasSecretFields || previous.hasSecretFields ||
+            !screen.contains(x, y) || incomplete || previous.incomplete ||
             imagePackages == null || previous.imagePackages == null || !previous.imagePackages.containsAll(imagePackages))
             return false
         if (!readableTree || !previous.readableTree)
@@ -126,9 +144,10 @@ internal class ScreenObservation(
     }
 
     /** A swipe uses both absolute endpoints from the original image mapping. */
-    fun reusableCoordinates(previous: ScreenObservation, start: Pair<Int, Int>, end: Pair<Int, Int>?): Boolean =
-        reusableCoordinates(previous, start.first, start.second) &&
-            (end == null || reusableCoordinates(previous, end.first, end.second))
+    fun reusableCoordinates(previous: ScreenObservation, start: Pair<Int, Int>, end: Pair<Int, Int>?,
+                            secretFieldsUnlocked: Boolean = false): Boolean =
+        reusableCoordinates(previous, start.first, start.second, end?.first ?: start.first,
+            end?.second ?: start.second, secretFieldsUnlocked)
 }
 
 /** The displayed comparison and the physical dispatch observation have different lifetimes. */

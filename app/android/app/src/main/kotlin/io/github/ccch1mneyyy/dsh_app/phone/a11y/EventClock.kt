@@ -16,6 +16,10 @@ internal class EventClock : RuntimeWaitClock {
     @Volatile var count = 0L
         private set
 
+    /** Revision of the latest content/text event, including events without a package name. */
+    @Volatile var contentRevision = 0L
+        private set
+
     @Volatile var lastAt = 0L
         private set
 
@@ -28,6 +32,7 @@ internal class EventClock : RuntimeWaitClock {
     fun tick(packageName: CharSequence?, content: Boolean = false) {
         synchronized(lock) {
             count++
+            if (content) contentRevision = count
             lastAt = SystemClock.uptimeMillis()
             if (packageName != null) {
                 val pkg = packageName.toString()
