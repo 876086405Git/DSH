@@ -6,6 +6,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ElementKind
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.FormattedScreen
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.NativeReadObservation
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.ConditionCheck
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanCandidate
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeFrame
@@ -57,7 +58,8 @@ internal object BackgroundRuntime {
     }
 
     fun frame(snapshot: ScreenSnapshot, facts: List<Fact>, complete: Boolean, hidden: Int,
-              portrait: Boolean?, keyboardUp: Boolean?, singleWindow: Boolean = false): RuntimeFrame {
+              portrait: Boolean?, keyboardUp: Boolean?, singleWindow: Boolean = false,
+              nativeRead: NativeReadObservation? = null): RuntimeFrame {
         val lists = mutableListOf<Element>()
         val elements = facts.map { fact ->
             val e = fact.element
@@ -85,8 +87,15 @@ internal object BackgroundRuntime {
                 clippedSources = fact.clippedSources, selectorName = e.label)
         }
         // The wire selects one application window. Zero groups that window locally; it is not a native window id.
+        val observed = nativeRead?.takeIf { !snapshot.hidden && it.elements.keys == facts.map { fact -> fact.element.id }.toSet() }
+            ?.withValues(facts.associate { fact ->
+                val e = fact.element
+                e.id to NativeReadObservation.Value("background-own-v1", NativeReadObservation.digestFields(
+                    listOf(e.role, e.label, e.isPassword, e.isSecretField, e.isEditable, e.isScrollable,
+                        fact.clickable, fact.longClickable, fact.focused, e.states.size) + e.states))
+            })
         val formatted = FormattedScreen(snapshot.text, elements, elements.count { it.label.isNotEmpty() },
-            snapshot.poorTree, elements.map { it.key }.toSet(), hidden)
+            snapshot.poorTree, elements.map { it.key }.toSet(), hidden, nativeRead = observed)
         val keys = listOf(snapshot.packageName.orEmpty(), portrait.toString(), keyboardUp.toString()) +
             elements.map { it.observationKey }
         return RuntimeFrame(snapshot, formatted, keys,

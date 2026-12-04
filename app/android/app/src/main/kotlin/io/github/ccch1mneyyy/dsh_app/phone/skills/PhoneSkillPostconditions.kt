@@ -23,7 +23,7 @@ internal object PhoneSkillPostconditions {
         }
         fun appeared(condition: PlanCondition.Exists): Boolean = before != null &&
             RuntimeConditions.check(PlanCondition.Gone(condition.selector), before, null,
-                listOf(before, after)) == ConditionCheck.Met
+                listOf(before, after), allowPartial = false) == ConditionCheck.Met
         if (action is PlanAction.Type && !action.submit && target != null) {
             val found = PhoneSelector.resolve(target, after.formatted) as? SelectorResolution.Found
             if (found?.element?.kind == ElementKind.INPUT && found.element.value == action.text)
@@ -51,7 +51,7 @@ internal object PhoneSkillPostconditions {
         }
         // Keep a text-free, independently verified alternative if all visible results echo inputs.
         if (before?.observationMetadataKeys == after.observationMetadataKeys &&
-            RuntimeConditions.check(PlanCondition.Changed, after, before) == ConditionCheck.Met) {
+            RuntimeConditions.check(PlanCondition.Changed, after, before, allowPartial = false) == ConditionCheck.Met) {
             if (facts.size == PhonePlanParser.MAX_CONDITION_ITEMS) facts.remove(facts.last())
             facts += PlanCondition.Changed
         }

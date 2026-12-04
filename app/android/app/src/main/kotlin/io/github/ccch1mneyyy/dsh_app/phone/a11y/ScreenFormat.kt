@@ -118,6 +118,8 @@ class FormattedScreen(
     val hidden: Int,
     /** Same-capture masked V lines; presence only, without target ids, ancestry or OCR coverage. */
     internal val readOnlyOcrTexts: List<String> = emptyList(),
+    /** Private native-region facts from this same tree, never from OCR or public row numbers. */
+    internal val nativeRead: NativeReadObservation? = null,
 ) {
     fun element(id: Int): ScreenElement? = elements.getOrNull(id - 1)?.takeIf { it.id == id } ?: elements.firstOrNull { it.id == id }
 }
@@ -161,7 +163,17 @@ object ScreenFormat {
     fun formatCompanion(input: ScreenInput): FormattedScreen = format(input, 200, toolHints = false)
 
     private fun format(input: ScreenInput, labelCap: Int, toolHints: Boolean): FormattedScreen {
-        val textNodes = input.windows.sumOf { w -> w.root?.let(::countText) ?: 0 }
+        val nativeRead = NativeReadObservation.Builder()
+        val nativeIds = java.util.IdentityHashMap<UiNode, Int>()
+        fun count(node: UiNode, window: UiWindow, parent: Int): Int {
+            val index = nativeRead.add(NativeReadObservation.Key(window.id, window.packageName,
+                node.bounds, node.className, node.viewId), parent, node.subtreeReadComplete)
+            nativeIds[node] = index
+            return (if (!node.text.isNullOrBlank() || !node.desc.isNullOrBlank()) 1 else 0) +
+                node.children.sumOf { count(it, window, index) }
+        }
+        // Reuse the formatter's existing text-count walk over the copied nodes.
+        val textNodes = input.windows.sumOf { w -> w.root?.let { count(it, w, -1) } ?: 0 }
         val lines = mutableListOf<Line>()
         val windows = input.windows.filter { it.root != null }
         for ((index, window) in windows.withIndex()) {
@@ -245,7 +257,18 @@ object ScreenFormat {
             item.toElement(id, listItem?.let { ids[it] }, parentItem?.let { ids[it] }, keyOf[item]!!,
                 identityCounts.getValue(item.dispatchIdentity()), input.captureComplete, labelCap)
         }
-        return FormattedScreen(header.toString(), elements, textNodes, poor, keyOf.values.toSet(), hidden)
+        for (line in lines) for (item in line.items()) {
+            val node = checkNotNull(nativeIds[item.node])
+            val id = ids[item]
+            if (id == null) nativeRead.omitted(node)
+            else {
+                nativeRead.element(id, node, item.observedValue())
+                for (source in item.directSources)
+                    nativeRead.value(checkNotNull(nativeIds[source]), observedOwnValue(source))
+            }
+        }
+        return FormattedScreen(header.toString(), elements, textNodes, poor, keyOf.values.toSet(), hidden,
+            nativeRead = nativeRead.build().takeUnless { input.unreadable })
     }
 
     /** All elements of [windows] (no budget, no ids), for matching a fingerprint or reading a list. */
@@ -310,6 +333,8 @@ object ScreenFormat {
         val checkedState: Boolean?,
         val secret: Boolean,
         val horizontal: Boolean = false,
+        /** Actual nodes supplying this row's aggregated text or absorbed check state. */
+        val directSources: List<UiNode> = emptyList(),
     ) {
         var list: Item? = null
         var parent: Item? = null
@@ -331,6 +356,12 @@ object ScreenFormat {
         fun observationKey(): String {
             val description = clean(node.desc).orEmpty()
             return "${fingerprint()}|${content.orEmpty().length}:${content.orEmpty()}|${description.length}:$description|${states.joinToString("|") { "${it.length}:$it" }}"
+        }
+
+        fun observedValue(): NativeReadObservation.Value {
+            return observedOwnValue(node, secret).copy(subtree =
+                if (node.subtreeReadComplete) NativeReadObservation.digestFields(
+                    listOf(kind, role, label, content, checkedState, states.size) + states) else null)
         }
 
         fun key(labelCap: Int = LABEL_CAP) = "$role|${clip(label, labelCap)}"
@@ -380,6 +411,19 @@ object ScreenFormat {
     }
 
     private fun actionable(n: UiNode) = n.clickable || n.longClickable || n.checkable
+
+    private fun observedOwnValue(node: UiNode, secret: Boolean = false): NativeReadObservation.Value {
+        // Direct facts stay separate from values assembled from a possibly incomplete subtree.
+        // Use the existing masking and exclude secret input contents before computing a digest.
+        val privateText = node.password || secret || SensitiveWords.secretHit(node.hint, node.desc,
+            node.viewId.takeIf { node.editable }) != null
+        return NativeReadObservation.Value("main-own-v1", NativeReadObservation.digestFields(listOf(
+            if (privateText) null else clean(node.text), clean(node.desc), clean(node.hint),
+            node.clickable, node.longClickable, node.editable, node.scrollable, node.checkable,
+            node.checked.takeIf { node.checkable }, node.selected, node.focused, node.enabled,
+            node.password, privateText, node.heading, node.showingHint, node.scroll,
+            node.roleHint, clean(node.stateDesc), node.rangeCurrent, node.rangeMax)))
+    }
 
     private fun isList(n: UiNode) = n.scrollable && n.children.isNotEmpty() && !n.editable
 
@@ -465,13 +509,14 @@ object ScreenFormat {
 
     private fun action(node: UiNode, window: UiWindow, parentClass: String?): List<Item> {
         val texts = mutableListOf<String>()
+        val textSources = mutableListOf<UiNode>()
         val subs = mutableListOf<Item>()
         fun gather(n: UiNode) {
             for (c in n.children) when {
                 c.editable -> subs += input(c, window)
                 isList(c) -> subs += list(c, window)
                 actionable(c) -> subs += action(c, window, n.className)
-                else -> { (clean(c.text) ?: clean(c.desc))?.let { texts += it }; gather(c) }
+                else -> { (clean(c.text) ?: clean(c.desc))?.let { texts += it; textSources += c }; gather(c) }
             }
         }
         gather(node)
@@ -485,7 +530,10 @@ object ScreenFormat {
             subs.remove(check)
             if (checkNode == null) checkNode = check.node
             checkRole = check.role
-            if (check.label.isNotEmpty() && check.label !in texts) texts += check.label
+            if (check.label.isNotEmpty() && check.label !in texts) {
+                texts += check.label
+                textSources += check.directSources
+            }
         }
 
         val own = clean(node.text) ?: clean(node.desc)
@@ -523,7 +571,9 @@ object ScreenFormat {
         }
         // l10n:keep model screen format
         if (!node.enabled) states += "不可用"
-        val item = Item(node, window, ElementKind.ITEM, role, label ?: "", states, null, subs, check?.checked, false)
+        val sources = (if (own == null) textSources else emptyList()) + listOfNotNull(check.takeUnless { it === node })
+        val item = Item(node, window, ElementKind.ITEM, role, label ?: "", states, null, subs, check?.checked, false,
+            directSources = sources)
         return listOf(item)
     }
 

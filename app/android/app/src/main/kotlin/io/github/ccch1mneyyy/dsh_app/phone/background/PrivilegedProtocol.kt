@@ -19,7 +19,7 @@ object Proto {
     const val OP_REPLAY_NAVIGATION = "replayNavigation"
     const val NAVIGATION = "navigation"
     // A running service whose revision differs is refused at connect and replaced (see the starters).
-    const val REVISION = "dsh-vdisplay-7"
+    const val REVISION = "dsh-vdisplay-8"
 
     // request keys
     const val OP = "op"
@@ -228,6 +228,7 @@ object Proto {
     const val A_CHECKED = "nativeChecked"
     const val ELEMENT_OVERFLOW = "elementOverflow" // read primary elements minus emitted prefix
     const val TREE_COMPLETE = "treeComplete" // bounded accessibility/privacy scan only
+    const val NATIVE_READ = "nativeRead" // optional local traversal coverage, not image/coordinate evidence
 
     const val FLAG_PASSWORD = 1
     const val FLAG_SECRET = 1 shl 1

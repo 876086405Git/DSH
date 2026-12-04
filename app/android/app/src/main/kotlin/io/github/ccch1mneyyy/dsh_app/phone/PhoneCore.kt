@@ -909,7 +909,8 @@ class PhoneCore(
             override fun reference(screenId: String): RuntimeFrame? = references[screenId]
             override fun observe(): RuntimeDispatch {
                 val driver = env.driver(plan.screen, owner)
-                fun read() = screen(Args(mapOf("background" to (plan.screen == PhoneScreen.BACKGROUND), "image" to false)), owner)
+                fun read() = screen(Args(mapOf("background" to (plan.screen == PhoneScreen.BACKGROUND),
+                    "detail" to (plan.screen == PhoneScreen.BACKGROUND), "image" to false)), owner)
                 val observation = if (driver == null) RuntimeDriverResult(read())
                     else driver.withRuntimeWait(RuntimeWait(::remaining), ::read)
                 val out = observation.value

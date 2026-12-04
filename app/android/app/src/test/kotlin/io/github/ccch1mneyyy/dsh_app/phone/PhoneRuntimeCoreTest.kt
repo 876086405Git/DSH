@@ -70,6 +70,7 @@ class PhoneRuntimeCoreTest {
             var available = true
             var reads = 0
             var observeCalls = 0
+            val observeDetails = mutableListOf<Boolean>()
             var completeRead = true
             var settleTimedOut = false
             var baselineCalls = 0
@@ -140,6 +141,7 @@ class PhoneRuntimeCoreTest {
             }
             override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot {
                 observeCalls++
+                observeDetails += detail
                 beforeObserve()
                 return if (available) publish() else ScreenSnapshot("${screen.prefix}0", "screen unavailable", null, null)
             }
@@ -1437,6 +1439,63 @@ class PhoneRuntimeCoreTest {
         for (key in listOf("waitEventCount", "treeNodeVisits", "wait_event_count", "tree_node_visits")) {
             assertFalse(Json.write(result.toJson()).contains(key))
             assertFalse(output.text.contains(key))
+        }
+    }
+
+    @Test fun aPlanReadRequestsBackgroundMetadataInItsOnlyObservation() {
+        for (screen in PhoneScreen.entries) Fixture().use { f ->
+            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+            // The background wire requires detailed bounds for a complete runtime frame.
+            // This fixture checks the Core request boundary, not Android serialization.
+            if (screen == PhoneScreen.BACKGROUND) {
+                f.beforeObserve = { driver.completeRead = driver.observeDetails.last() }
+            }
+            val result = f.runOn(screen, mapOf("do" to "read"))
+            println("INITIAL_READ_DETAIL " + Json.write(linkedMapOf(
+                "scenario" to "read", "screen" to screen.name, "outcome" to result["outcome"],
+                "detail_args" to driver.observeDetails, "fixture_reads" to driver.reads,
+                "observe_calls" to driver.observeCalls, "fixture_actions" to f.actions.size,
+                "fake_elapsed_ms" to f.time.get() - 1000, "model_requests" to null,
+                "device_elapsed_ms" to null)))
+            assertEquals("done", result["outcome"])
+            assertEquals(listOf(screen == PhoneScreen.BACKGROUND), driver.observeDetails)
+            assertEquals(1, driver.observeCalls)
+            assertEquals(1, driver.reads)
+            assertTrue(f.actions.isEmpty())
+            assertEquals(2L, f.time.get() - 1000)
+        }
+    }
+
+    @Test fun anInitialBackgroundOrdinalUsesTheDetailedReadWithoutAnExtraCapture() {
+        Fixture().use { f ->
+            val driver = f.background
+            driver.nodes = listOf(button("继续", 10, "sample.app:id/first"),
+                button("继续", 80, "sample.app:id/second"))
+            f.beforeObserve = { driver.completeRead = driver.observeDetails.last() }
+            val result = f.runOn(PhoneScreen.BACKGROUND,
+                mapOf("do" to "tap", "on" to mapOf("text" to "继续", "index" to 1)))
+            println("INITIAL_READ_DETAIL " + Json.write(linkedMapOf(
+                "scenario" to "ordinal", "screen" to PhoneScreen.BACKGROUND.name,
+                "outcome" to result["outcome"], "detail_args" to driver.observeDetails,
+                "fixture_reads" to driver.reads, "observe_calls" to driver.observeCalls,
+                "fixture_actions" to f.actions.size, "fake_elapsed_ms" to f.time.get() - 1000,
+                "model_requests" to null, "device_elapsed_ms" to null)))
+            assertEquals("done", result["outcome"])
+            assertEquals(2, (f.actions.single() as PhoneAction.Tap).elementId)
+            assertEquals(listOf(true), driver.observeDetails)
+            assertEquals(1, driver.observeCalls)
+            assertEquals(2, driver.reads)
+        }
+    }
+
+    @Test fun aStandaloneBackgroundScreenKeepsItsCompactDefault() {
+        Fixture().use { f ->
+            val result = f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to true, "image" to false))
+            assertFalse(result.text, result.isError)
+            assertEquals(listOf(false), f.background.observeDetails)
+            assertEquals(1, f.background.observeCalls)
+            assertEquals(1, f.background.reads)
+            assertTrue(f.actions.isEmpty())
         }
     }
 

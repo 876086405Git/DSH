@@ -163,7 +163,7 @@ internal object LocalOcrVisual {
         fun appendTo(screen: FormattedScreen, renderedText: String = screen.text + "\n" + text): FormattedScreen =
             if (elements.isEmpty() && readOnlyTexts.isEmpty()) screen else FormattedScreen(renderedText, screen.elements + elements,
                 screen.textNodes, screen.poorTree, screen.keys + elements.map { it.key }, screen.hidden,
-                screen.readOnlyOcrTexts + readOnlyTexts)
+                screen.readOnlyOcrTexts + readOnlyTexts, screen.nativeRead)
     }
 
     private const val MAX_BYTES = 16 * 1024

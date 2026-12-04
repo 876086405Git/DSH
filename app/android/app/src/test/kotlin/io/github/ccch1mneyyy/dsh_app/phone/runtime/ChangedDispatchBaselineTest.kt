@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.runtime
 
 import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.FormattedScreen
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenFormat
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenInput
@@ -130,9 +131,13 @@ class ChangedDispatchBaselineTest {
         assertEquals(2, host.reads)
     }
 
-    @Test fun aNullOrIncompleteDispatchBaselineCannotProveChanged() {
+    @Test fun missingDispatchEvidenceCannotProveChanged() {
         val before = frame("s2", "page B")
-        for (baseline in listOf(null, before.copy(complete = false))) {
+        val withoutNativeRead = with(before.formatted) {
+            FormattedScreen(text, elements, textNodes, poorTree, keys, hidden, readOnlyOcrTexts)
+        }
+        val unknown = before.copy(complete = false, formatted = withoutNativeRead)
+        for (baseline in listOf(null, unknown)) {
             val host = Host(frame("s1", "page A"), before, frame("s3", "page C"), reportedBaseline = baseline)
             val result = host.run(PlanCondition.Changed)
             assertEquals(PlanOutcome.EXPECT_FAILED, result.outcome)
@@ -140,6 +145,19 @@ class ChangedDispatchBaselineTest {
             assertNull(result.steps.single().satisfiedExpect)
             assertEquals(3, host.reads)
         }
+    }
+
+    @Test fun aComparableValueInAPartialDispatchBaselineCanProveChanged() {
+        val before = frame("s2", "page B")
+        val response = frame("s3", "page C")
+        val host = Host(frame("s1", "page A"), before, response, reportedBaseline = before.copy(complete = false))
+        val result = host.run(PlanCondition.Changed)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        assertEquals(40L, result.steps.single().waitMs)
+        assertEquals(WaitedFor.EXPECT, result.steps.single().waitedFor)
+        assertEquals(PlanCondition.Changed, result.steps.single().satisfiedExpect)
+        assertEquals(2, host.reads)
+        assertEquals(response.snapshot.text, result.screen)
     }
 
     @Test fun nestedAllAndAnyConditionsUseTheSameDispatchBaseline() {
