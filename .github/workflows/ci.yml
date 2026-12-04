@@ -525,7 +525,7 @@ jobs:
     name: Android startup policy
     needs: changes
     if: needs.changes.outputs.startup_policy == 'true'
-    runs-on: ${{ vars.CI_RUNNER_ANDROID || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04  # needs kotlinc, which the local runner does not have
     timeout-minutes: 10
     steps:
       - *checkout
