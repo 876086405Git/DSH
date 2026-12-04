@@ -35,7 +35,9 @@ env:
 jobs:
   apk:
     name: Build the release and debug APKs
-    runs-on: [self-hosted, dsh-go-local]
+    # The only runner carrying this label, so a release does not wait behind
+    # the CI queue on the other two. It still takes CI jobs when idle.
+    runs-on: [self-hosted, dsh-go-release]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
