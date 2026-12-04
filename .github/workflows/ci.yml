@@ -14,8 +14,10 @@ permissions:
   contents: read
 
 concurrency:
+  # A newer push supersedes an older run: a run that never gets a runner (the
+  # queue can stall) must not block every later one on the same ref.
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   FLUTTER_VERSION: 3.47.7
