@@ -107,6 +107,28 @@ class PhoneSkillServiceTest {
         assertTrue(events.isEmpty())
     }
 
+    @Test fun userInterventionWithoutAmbiguousReadsOrTraceGapReportsOutcome() {
+        val s = store()
+        val epoch = start()
+        repeat(3) { action(traceApp) }
+        trace.userIntervened(owner)
+        val drained = finish(epoch)
+        assertEquals("void", drained.outcome)
+        assertFalse(drained.replayOnly)
+        assertNull(drained.followed)
+        assertNull(drained.repair)
+        assertFalse(drained.ambiguous)
+        assertNull(drained.trace.gap)
+        assertTrue(drained.trace.userIntervened)
+        assertEquals(3, drained.trace.steps.count { it.receipt == PhoneTaskTrace.Receipt.RETURNED_OK })
+        assertFalse(drained.trace.canLearn)
+        assertSkipped("outcome", service.engine(mapOf("op" to "finish", "draft" to true,
+            "observationComplete" to true), s, epoch, drained))
+        assertTrue(s.list().drafts.isEmpty())
+        assertTrue(s.list().skills.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
     @Test fun draftFlagLearningPreferenceAndActionThresholdHaveDifferentReasons() {
         val s = store()
         fun check(reason: String, draft: Boolean = true, learning: Boolean = true, count: Int = 3) {

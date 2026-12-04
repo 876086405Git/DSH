@@ -1223,7 +1223,9 @@ class PhoneSkillCoreTest {
             assertNotNull(PhoneSkillScriptCompiler.compileRepair(drained.trace, repair.original, repair.plans, emptyList()))
             val deviceBefore = listOf(f.device.actions.toLong(), f.device.screenReads.toLong(),
                 f.device.captureNodes, f.clock.waitMs, f.clock.now)
-            assertNull(f.finish(drained)["ticket"])
+            val reply = f.finish(drained)
+            assertEquals(mapOf("draftSkipped" to "repair"), reply)
+            assertNull(reply["ticket"])
             val repaired = f.reopen().get(f.saved.document.name)
             assertEquals(2, PhoneSkillScript.parse(checkNotNull(repaired.script)).revision)
             assertEquals(1, repaired.history.size)
