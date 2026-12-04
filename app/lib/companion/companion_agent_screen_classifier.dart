@@ -63,7 +63,8 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
   }
 
   /// One classification attempt. Screen text/pixels are data, never a user
-  /// source or tool grant; an image failure never retries as a text request.
+  /// source or tool grant. An unusable image reply may use this observation's
+  /// text, with its own physical receipt and another live observation check.
   Future<CompanionScreenClassification?> classifyScreen({
     required Map<String, Object?> context,
     CompanionScreenVisionRoute? vision,
@@ -86,6 +87,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       return null;
     }
     final generation = ++_asideGeneration;
+    final onVisionResult = onScreenVisionResult;
     final visitCurrent = visit.captureCurrent();
     final role = visit.characterId;
     final originalUserTime = visit.lastUserInteractionAt;
@@ -148,7 +150,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     });
     if (image != null) {
       if (vision == null || !vision.available || isCurrentObservation == null) return null;
-      return _classifyScreenImage(
+      final result = await _classifyScreenImage(
         owner: owner,
         vision: vision,
         image: image,
@@ -157,6 +159,14 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         current: current,
         isCurrentObservation: isCurrentObservation,
       );
+      if (!result.attempted || !current()) return null;
+      try {
+        if (!await isCurrentObservation() || !current()) return null;
+      } on Object {
+        return null;
+      }
+      onVisionResult?.call(result.classification != null);
+      if (result.classification != null) return result.classification;
     }
     // The same model route as her screen asides: the Host in Full mode, the
     // phone's model in Light. No usable route is the only reason to skip.
@@ -188,6 +198,9 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     final request = _asideRequest = CompanionAgentModelRequest(id);
     owner.retainReceipt(request.settled.future);
     try {
+      // The image receipt has settled before reserving this text request. A
+      // native change during route lookup must still prevent its dispatch.
+      if (image != null && (!await isCurrentObservation!() || !live())) return null;
       final message = await route.readAgent(
         request: request,
         system: system,
@@ -241,7 +254,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     }
   }
 
-  Future<CompanionScreenClassification?> _classifyScreenImage({
+  Future<({CompanionScreenClassification? classification, bool attempted})> _classifyScreenImage({
     required CompanionMemoryOwner owner,
     required CompanionScreenVisionRoute vision,
     required CompanionScreenImage image,
@@ -250,17 +263,28 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     required bool Function() current,
     required Future<bool> Function() isCurrentObservation,
   }) async {
-    final text = await _visionText(
-      owner: owner,
-      vision: vision,
-      image: image,
-      system: system,
-      input: input,
-      maxTokens: 220,
-      current: current,
-      stillShown: isCurrentObservation,
+    var attempted = false;
+    final String? text;
+    try {
+      text = await _visionText(
+        owner: owner,
+        vision: vision,
+        image: image,
+        system: system,
+        input: input,
+        maxTokens: 220,
+        current: current,
+        stillShown: isCurrentObservation,
+        onAttempt: () => attempted = true,
+      );
+    } on Object {
+      return (classification: null, attempted: attempted);
+    }
+    final decoded = text == null ? null : _screenJson(text, vision.selection);
+    return (
+      classification: decoded != null && CompanionScreenReading.parse(decoded.reading) != null ? decoded : null,
+      attempted: attempted,
     );
-    return text == null ? null : _screenJson(text, vision.selection);
   }
 
   /// The person asked her to look at one of their photos: it goes to the same
@@ -312,6 +336,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     required int maxTokens,
     required bool Function() current,
     Future<bool> Function()? stillShown,
+    void Function()? onAttempt,
     _CompanionAgentRun? turn,
   }) async {
     final aside = turn == null;
@@ -355,6 +380,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     var terminal = 'not_sent';
     try {
       if (!await live()) return null;
+      onAttempt?.call();
       final result = await vision.client.callCompanionScreen(
         capability,
         requestId: id,

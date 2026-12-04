@@ -141,6 +141,7 @@ class CompanionAgent extends ChangeNotifier {
 
   void Function(String)? onScreenUserText;
   void Function(String requestId, int atMs, double? estimatedCny)? onScreenCost;
+  void Function(bool succeeded)? onScreenVisionResult;
   void Function()? onScreenRouteChanged;
   void Function()? onScreenCancelled;
 

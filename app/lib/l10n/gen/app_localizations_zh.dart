@@ -7716,6 +7716,9 @@ class L10nZh extends L10n {
   String get companionFloatFailed => '这一轮没说完，去小屋看看到哪了';
 
   @override
+  String get companionScreenVisionFailed => '最近几次看图没成功：没成功的那次先改看文字，之后还会再试图片';
+
+  @override
   String get automaticDiagnosticsRecover => '恢复本地记录';
 
   @override

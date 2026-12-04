@@ -5429,6 +5429,8 @@ void main() {
       };
       final visionQueries = <Map<String, String>>[];
       final visionRequests = <Map<String, Object?>>[];
+      var visionBehavior = 'ok';
+      Future<void> Function()? beforeVisionResponse;
       final sockets = <WebSocket>[];
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() async {
@@ -5494,7 +5496,19 @@ void main() {
         if (request.method == 'POST' && request.uri.path == '/dsh-go/v1/companion/auxiliary/screen') {
           final body = Map<String, Object?>.from(jsonDecode(await utf8.decoder.bind(request).join()) as Map);
           visionRequests.add(body);
+          final behavior = visionBehavior;
+          await beforeVisionResponse?.call();
+          if (behavior == 'http-error') {
+            request.response
+              ..statusCode = 503
+              ..headers.contentType = ContentType.json
+              ..write(jsonEncode({'error': 'vision temporarily unavailable'}));
+            await request.response.close();
+            return;
+          }
           final id = body['requestId']! as String;
+          final complete = behavior != 'incomplete';
+          final terminal = complete ? 'complete' : 'incomplete';
           final usage = <String, Object?>{
             'provider': selection.provider,
             'model': selection.model,
@@ -5508,8 +5522,8 @@ void main() {
             'input_cache_write': null,
             'output_tokens': 5,
             'stop_reason': 'end_turn',
-            'terminal': 'complete',
-            'complete': true,
+            'terminal': terminal,
+            'complete': complete,
             'http_status': 200,
           };
           final frames = [
@@ -5521,14 +5535,18 @@ void main() {
               'model': selection.model,
             },
             {'type': 'dispatch', 'requestId': id, 'atMs': _now, 'boundary': 'fetch-invoked'},
-            {'type': 'text', 'requestId': id, 'text': jsonEncode(classification)},
+            {'type': 'text', 'requestId': id, 'text': switch (behavior) {
+              'invalid-json' => '这一眼没有返回分类 JSON',
+              'bad-fields' => jsonEncode({'scene': 'reading'}),
+              _ => jsonEncode(classification),
+            }},
             {
               'type': 'finish',
               'requestId': id,
               'dispatched': true,
               'dispatchAtMs': _now,
-              'terminal': 'complete',
-              'complete': true,
+              'terminal': terminal,
+              'complete': complete,
               'stopReason': 'end_turn',
               'httpStatus': 200,
               'usage': usage,
@@ -6024,6 +6042,158 @@ void main() {
         expect(store.cards(), presendCards);
         expect(store.tasks(), presendTasks);
         expect(store.topicControls(), presendControls);
+
+        // Reuse this actual image HTTP route and the resident's real text model.
+        // Native settings/observation validity are ports; no image or model result
+        // is substituted after the production classifier has run.
+        ambient.mounted = true;
+        final observer = CompanionScreenObserver(agent: visit.agent);
+        final nativeState = <String, Object?>{
+          'enabled': true, 'resident_active': true, 'generation': 1,
+          'frequency': 'live', 'vision_enabled': true, 'image_capture_supported': true,
+          'vision_host': companionHostKey(visit.container.read(activeHostProvider)),
+          'vision_selection': selection.toJson(),
+        };
+        const phone = MethodChannel('dsh/phone');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(phone, (call) async {
+          if (call.method != 'companionScreenState') return null;
+          if (call.arguments case {'op': 'configure', 'vision_enabled': final bool enabled}) {
+            nativeState['vision_enabled'] = enabled;
+            nativeState['generation'] = (nativeState['generation']! as int) + 1;
+          }
+          return {...nativeState};
+        });
+        var sampleCurrent = true;
+        final fallbackReading = {...classification, 'quip': '这些文字里还有个细节。'};
+        Future<CompanionScreenClassification?> readImage({Future<bool> Function()? validate}) =>
+            visit.agent.classifyScreen(context: context, image: image, vision: vision,
+                isCurrentObservation: validate ?? () async => sampleCurrent);
+        Future<void> expectTextFallback(String behavior) async {
+          visionBehavior = behavior;
+          final ids = store.requests().map((row) => row['id']).toSet();
+          final textCount = visit.requests.length;
+          final imageCount = visionRequests.length;
+          visit.replies.add(_message(words: jsonEncode(fallbackReading)));
+          final result = await readImage();
+          expect(result?.reading, fallbackReading, reason: 'failed image uses the same observation as text: $behavior');
+          expect((result?.source.provider, result?.source.model), ('deepseek', companionLightModel));
+          expect(visionRequests, hasLength(imageCount + 1));
+          expect(visit.requests, hasLength(textCount + 1));
+          final body = visit.requests.last;
+          final input = jsonDecode(((body['messages']! as List).single as Map)['content']! as String) as Map;
+          expect(input['screen_observation'], context);
+          expect(input['image'], isNull);
+          expect(jsonEncode(body), isNot(contains(imageData)));
+          expect(body.containsKey('tools'), isFalse);
+          final receipts = store.requests().where((row) => !ids.contains(row['id'])).toList();
+          expect(receipts, hasLength(2), reason: 'two physical requests retain separate usage');
+          final picture = receipts.singleWhere((row) => row['provider'] == selection.provider);
+          final text = receipts.singleWhere((row) => row['provider'] == 'deepseek');
+          expect(picture['id'], visionRequests.last['requestId']);
+          expect(picture['terminal'], behavior == 'http-error' ? 'dispatch_unknown' : behavior == 'incomplete' ? 'incomplete' : 'complete');
+          if (behavior == 'http-error') {
+            expect(picture['state'], 'interrupted');
+            expect(picture['sent_at_ms'], isNull);
+            expect(picture['uncertain_at_ms'], isNotNull);
+            final raw = picture['raw_usage']! as Map;
+            expect(raw['terminal'], 'http_error');
+            expect(raw['complete'], isFalse);
+          }
+          expect(text['terminal'], 'complete');
+          expect(text['input_uncached'], 12);
+          expect(text['output_tokens'], 8);
+          if (behavior != 'http-error') {
+            expect(picture['input_uncached'], 7);
+            expect(picture['output_tokens'], 5);
+          }
+          expect(visit.replies, hasLength(visit.requests.length),
+              reason: 'the indexed response list has exactly one reply for each text request');
+          expect(store.messages(), presendMessages);
+          expect(store.cards(), presendCards);
+        }
+        try {
+          await observer.refresh();
+          expect(observer.state.value['vision_status'], 'available');
+          for (final behavior in ['http-error', 'incomplete', 'invalid-json', 'bad-fields']) {
+            await expectTextFallback(behavior);
+            final status = behavior == 'http-error' ? 'available' : 'failed';
+            expect(observer.state.value['vision_status'], status);
+            await observer.refresh();
+            expect(observer.state.value['vision_status'], status,
+                reason: 'a successful capability GET does not erase consecutive image failures');
+          }
+          // Only an actual usable image response clears the failure state.
+          visionBehavior = 'ok';
+          final textsBeforeRecovery = visit.requests.length;
+          expect((await readImage())?.reading, classification);
+          expect(visit.requests, hasLength(textsBeforeRecovery));
+          expect(observer.state.value['vision_status'], 'available');
+          await expectTextFallback('http-error');
+          expect(observer.state.value['vision_status'], 'available', reason: 'success broke the failure sequence');
+          await expectTextFallback('invalid-json');
+          expect(observer.state.value['vision_status'], 'failed');
+          await observer.configure(visionEnabled: false);
+          expect(observer.state.value['vision_status'], 'off');
+          await observer.configure(visionEnabled: true);
+          expect(observer.state.value['vision_status'], 'available');
+          await expectTextFallback('http-error');
+          expect(observer.state.value['vision_status'], 'available', reason: 'a newly enabled route starts fresh');
+
+          visionBehavior = 'ok';
+          expect((await readImage())?.reading, classification);
+          final textsBeforeStale = visit.requests.length;
+          visionBehavior = 'http-error';
+          beforeVisionResponse = () async { sampleCurrent = false; };
+          expect(await readImage(), isNull);
+          expect(visit.requests, hasLength(textsBeforeStale));
+          expect(observer.state.value['vision_status'], 'available');
+          sampleCurrent = true;
+          beforeVisionResponse = null;
+
+          final entered = Completer<void>();
+          final release = Completer<void>();
+          beforeVisionResponse = () async {
+            if (!entered.isCompleted) entered.complete();
+            await release.future;
+          };
+          final waiting = readImage();
+          try {
+            await Future.any<void>([entered.future, waiting.then((_) {})]);
+            expect(entered.isCompleted, isTrue);
+            visit.agent.cancelScreenObservation();
+          } finally {
+            if (!release.isCompleted) release.complete();
+            await waiting;
+          }
+          expect(await waiting, isNull);
+          expect(visit.requests, hasLength(textsBeforeStale));
+          expect(observer.state.value['vision_status'], 'available', reason: 'cancellation is not a route failure');
+          beforeVisionResponse = null;
+
+          // A frame can go stale while the fallback transport is prepared.
+          // Its unsent reservation must be released without sending text.
+          final ids = store.requests().map((row) => row['id']).toSet();
+          var sawTextReservation = false;
+          expect(await readImage(validate: () async {
+            sawTextReservation = store.requests().any((row) =>
+                !ids.contains(row['id']) && row['provider'] == 'deepseek');
+            return !sawTextReservation;
+          }), isNull);
+          expect(sawTextReservation, isTrue);
+          expect(visit.requests, hasLength(textsBeforeStale));
+          final unsent = store.requests().singleWhere((row) =>
+              !ids.contains(row['id']) && row['provider'] == 'deepseek');
+          expect(unsent['state'], 'released');
+          expect(unsent['terminal'], 'not_sent');
+          expect(unsent['sent_at_ms'], isNull);
+          expect(unsent['uncertain_at_ms'], isNull);
+        } finally {
+          beforeVisionResponse = null;
+          observer.dispose();
+          await pumpEventQueue();
+          messenger.setMockMethodCallHandler(phone, null);
+        }
       } finally {
         if (!validationRelease.isCompleted) validationRelease.complete(false);
         final acknowledgement = ambient.acknowledgement;

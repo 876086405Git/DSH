@@ -16,6 +16,8 @@ class CompanionScreenObserver {
     agent.onScreenUserText = _userCallback;
     _costCallback = _recordCost;
     agent.onScreenCost = _costCallback;
+    _visionCallback = _visionResult;
+    agent.onScreenVisionResult = _visionCallback;
     _routeCallback = _routeChanged;
     agent.onScreenRouteChanged = _routeCallback;
     _cancelCallback = _retireSample;
@@ -29,6 +31,7 @@ class CompanionScreenObserver {
   final _pace = CompanionScreenPace();
   late final void Function(String) _userCallback;
   late final void Function(String, int, double?) _costCallback;
+  late final void Function(bool) _visionCallback;
   late final void Function() _routeCallback;
   late final void Function() _cancelCallback;
   StreamSubscription<dynamic>? _subscription;
@@ -44,6 +47,7 @@ class CompanionScreenObserver {
   bool _inactive = false;
   int _generation = 0;
   String? _inFlightSample;
+  int _visionFailures = 0;
 
   void start() {
     if (_disposed || _active) return;
@@ -114,6 +118,7 @@ class CompanionScreenObserver {
     _subscription = null;
     if (agent.onScreenUserText == _userCallback) agent.onScreenUserText = null;
     if (agent.onScreenCost == _costCallback) agent.onScreenCost = null;
+    if (agent.onScreenVisionResult == _visionCallback) agent.onScreenVisionResult = null;
     if (agent.onScreenRouteChanged == _routeCallback) agent.onScreenRouteChanged = null;
     if (agent.onScreenCancelled == _cancelCallback) agent.onScreenCancelled = null;
     state.dispose();
@@ -195,9 +200,18 @@ class CompanionScreenObserver {
         (next['muted_until_ms'] as num? ?? 0) > DateTime.now().millisecondsSinceEpoch) {
       _cancel();
     }
+    final visionChanged = next['vision_enabled'] != state.value['vision_enabled'] ||
+        next['vision_host'] != state.value['vision_host'] ||
+        !mapEquals(
+          ModelSelection.fromJson(next['vision_selection'])?.toJson(),
+          ModelSelection.fromJson(state.value['vision_selection'])?.toJson(),
+        );
+    if (visionChanged) _visionFailures = 0;
     next['vision_status'] = next['vision_enabled'] != true
         ? 'off'
-        : next['generation'] == state.value['generation']
+        : _visionFailures > 1
+        ? 'failed'
+        : !visionChanged && next['generation'] == state.value['generation']
         ? state.value['vision_status'] ?? 'unchecked'
         : 'unchecked';
     _pace.frequency = next['frequency'] as String? ?? 'normal';
@@ -220,6 +234,7 @@ class CompanionScreenObserver {
 
   void _routeChanged() {
     if (_disposed) return;
+    _visionFailures = 0;
     _cancel();
     _visionStatus('unchecked');
     unawaited(_refreshVision());
@@ -228,6 +243,14 @@ class CompanionScreenObserver {
   void _visionStatus(String status) {
     if (_disposed) return;
     state.value = Map<String, Object?>.unmodifiable({...state.value, 'vision_status': status});
+  }
+
+  void _visionResult(bool succeeded) {
+    if (_disposed) return;
+    _visionFailures = succeeded ? 0 : _visionFailures + 1;
+    // Two consecutive unusable picture replies make the failure visible.
+    // This is display state only: it never disables later image attempts.
+    _visionStatus(_visionFailures > 1 ? 'failed' : 'available');
   }
 
   Future<CompanionScreenVisionRoute?> _refreshVision() async {
@@ -242,10 +265,10 @@ class CompanionScreenObserver {
       _visionStatus('unavailable');
       return null;
     }
-    _visionStatus('checking');
+    if (_visionFailures < 2) _visionStatus('checking');
     final route = await agent.prepareScreenVision(settings);
     if (_disposed || generation != _generation || settings['generation'] != state.value['generation']) return null;
-    _visionStatus(route?.available == true ? 'available' : 'unavailable');
+    _visionStatus(route?.available == true ? (_visionFailures > 1 ? 'failed' : 'available') : 'unavailable');
     return route;
   }
 

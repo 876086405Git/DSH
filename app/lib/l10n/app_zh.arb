@@ -4575,6 +4575,7 @@
   "companionFloatNotReady": "她还没准备好，去小屋看看",
   "companionFloatCheckTurn": "没接上，去小屋看看这一轮",
   "companionFloatFailed": "这一轮没说完，去小屋看看到哪了",
+  "companionScreenVisionFailed": "最近几次看图没成功：没成功的那次先改看文字，之后还会再试图片",
   "automaticDiagnosticsRecover": "恢复本地记录",
   "automaticDiagnosticsRecoverHint": "仅恢复本机已有的分析记录，跳过旧故障，不会重新发起请求。",
   "automaticDiagnosticsTitle": "自动故障分析",

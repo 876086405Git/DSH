@@ -3123,6 +3123,7 @@ void main() {
       final initial = begin(old);
       final interview = call(initial, 'first-interview', 'remember', {'text': '面试安排在周四。'}).targetId!;
       store.closeAgentTurn(initial);
+      final unretiredOld = say('unretired-old-interview', '面试原定周四。');
       final beforeEdit = actualCard(interview);
       now += 3600000;
       store.saveManual(
@@ -3133,6 +3134,9 @@ void main() {
       );
       final corrected = actualCard(interview);
       expect(corrected['current_basis_seq'], greaterThan(old['first_seq']! as int));
+      expect(corrected['current_basis_seq'], greaterThan(unretiredOld['first_seq']! as int));
+      expect(store.messages().singleWhere((row) => row['id'] == old['id'])['extraction_reason'], 'history_cutoff');
+      expect(store.messages().singleWhere((row) => row['id'] == unretiredOld['id'])['extraction_state'], 'pending');
       now += 3600000;
       final fresh = say('new-interview', '面试又改成周六了；我也开始学提琴。');
       final later = begin(fresh);
@@ -3149,6 +3153,9 @@ void main() {
       final turn = store.beginAgentMaintenance(kind: 'organize', claimId: claim['id']! as String);
       final turnId = turn['id']! as String;
       grantMaintenance(turn);
+      final availableSources = (turn['sources'] as List<MemoryRow>).map((row) => row['id']);
+      expect(availableSources, isNot(contains(old['id'])), reason: 'a locally retired original stays outside maintenance');
+      expect(availableSources, contains(unretiredOld['id']), reason: 'independent older evidence still reaches the basis guard');
       expect(
         store.isAgentTurnCurrent(turnId),
         isTrue,
@@ -3175,6 +3182,24 @@ void main() {
         'source_not_in_turn',
       );
       expect(actualCard(violin), independent, reason: 'an earlier valid member cannot survive a rejected group');
+      expect(actualCard(interview), corrected);
+      expect(
+        call(turnId, 'unretired-old-again', 'revise', {
+          'card': interview, 'source': unretiredOld['id'], 'text': '面试安排在周四。',
+        }).code,
+        'older_than_current',
+      );
+      expect(actualCard(interview), corrected);
+      expect(
+        call(turnId, 'group-unretired-old', 'revise', {
+          'changes': [
+            {'card': violin, 'source': fresh['id'], 'text': '我在学提琴。'},
+            {'card': interview, 'source': unretiredOld['id'], 'text': '面试安排在周四。'},
+          ],
+        }).code,
+        'older_than_current',
+      );
+      expect(actualCard(violin), independent, reason: 'an earlier valid member cannot survive a rejected stale-evidence group');
       expect(actualCard(interview), corrected);
       expect(store.archive['control_revision'], control);
       expect(store.beginAgentMaintenance(kind: 'organize', claimId: claim['id']! as String)['changed_cards'], isEmpty);

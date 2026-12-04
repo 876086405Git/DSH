@@ -1336,5 +1336,6 @@
   "companionFloatSetup": "Open her room to finish setting her up.",
   "companionFloatNotReady": "She isn’t ready yet—open her room.",
   "companionFloatCheckTurn": "That didn’t go through—open her room to see this turn.",
-  "companionFloatFailed": "This turn didn’t finish. Open her room to see where it stopped."
+  "companionFloatFailed": "This turn didn’t finish. Open her room to see where it stopped.",
+  "companionScreenVisionFailed": "Pictures failed a few times: a failed glance falls back to text, and pictures are tried again next time"
 }

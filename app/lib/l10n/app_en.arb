@@ -2373,6 +2373,7 @@
   "companionFloatNotReady": "She isn’t ready yet—open her room.",
   "companionFloatCheckTurn": "That didn’t go through—open her room to see this turn.",
   "companionFloatFailed": "This turn didn’t finish. Open her room to see where it stopped.",
+  "companionScreenVisionFailed": "Pictures failed a few times: a failed glance falls back to text, and pictures are tried again next time",
   "automaticDiagnosticsRecover": "Recover local records",
   "automaticDiagnosticsRecoverHint": "Restores local analysis records only—skips past failures and won’t resend old requests.",
   "automaticDiagnosticsTitle": "Automatic failure analysis",

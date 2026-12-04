@@ -3528,6 +3528,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                                 ? l10n.companionScreenVisionTextOnly
                                 : switch (state['vision_status']) {
                                     'available' => l10n.companionScreenVisionAvailable,
+                                    'failed' => l10n.companionScreenVisionFailed,
                                     'checking' || 'unchecked' => l10n.companionScreenVisionChecking,
                                     _ => l10n.companionScreenVisionUnavailable,
                                   },
