@@ -19,7 +19,7 @@ class PhoneTargetMatchingBenchmarkTest {
         assertEquals(1, result.actions)
         assertEquals(Box(20, 40, 120, 80), result.targets.single().bounds)
         assertEquals(0, result.targetChangeRefusals)
-        assertEquals(0, result.targetRefreshReads)
+        assertEquals(4, result.callReads)
     }
 
     @Test fun aReorderedRowDoesNotBorrowTheOldPosition() = refused("replaced")
@@ -38,6 +38,7 @@ class PhoneTargetMatchingBenchmarkTest {
         assertEquals(result.output.text, 0, result.actions)
         assertTrue(result.targets.toString(), result.targets.isEmpty())
         assertEquals(1, result.targetChangeRefusals)
+        assertEquals(1, result.callReads)
         assertTrue(result.output.text, "屏幕 s2" in result.output.text)
     }
 
@@ -63,10 +64,11 @@ class PhoneTargetMatchingBenchmarkTest {
                 assertFalse(fixture.core.call("screen", mapOf("image" to false)).isError)
                 // 6 ms reaches target(); 11 ms reaches perform() after the first fresh check.
                 fixture.clock.schedule(refreshMs, accessibility = false) { fixture.driver.afterUser(fresh) }
+                val readsBefore = fixture.driver.screenReads
                 val output = fixture.core.call("run", mapOf("steps" to listOf(mapOf("do" to "tap",
                     "on" to mapOf("text" to "Continue", "role" to "button")))))
                 assertEquals(0, fixture.driver.actions)
-                assertEquals(0, fixture.driver.targetRefreshReads)
+                assertEquals(if (refreshMs == 6L) 2 else 3, fixture.driver.screenReads - readsBefore)
                 checkNotNull(output.nativePlanResult)
             }
         }
@@ -97,10 +99,11 @@ class PhoneTargetMatchingBenchmarkTest {
             PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
                 assertFalse(fixture.core.call("screen", mapOf("image" to false)).isError)
                 fixture.clock.schedule(refreshMs, accessibility = false) { fixture.driver.afterUser(fresh) }
+                val readsBefore = fixture.driver.screenReads
                 val output = fixture.core.call("run", mapOf("steps" to listOf(mapOf("do" to "tap",
                     "on" to mapOf("text" to "Continue", "role" to "button", "index" to 0)))))
                 assertEquals(output.text, 0, fixture.driver.actions)
-                assertEquals(0, fixture.driver.targetRefreshReads)
+                assertEquals(if (refreshMs == 6L) 2 else 3, fixture.driver.screenReads - readsBefore)
                 val result = checkNotNull(output.nativePlanResult)
                 assertEquals(output.text, PlanOutcome.AMBIGUOUS, result.outcome)
                 assertEquals(matches, result.candidates.size)
@@ -153,7 +156,7 @@ class PhoneTargetMatchingBenchmarkTest {
         assertEquals("new-target", result.output.nativePlanResult!!.steps.single().resolved!!.viewId)
         assertEquals(Box(20, 40, 120, 80), result.targets.single().bounds)
         assertEquals(0, result.targetChangeRefusals)
-        assertEquals(0, result.targetRefreshReads)
+        assertEquals(5, result.callReads)
     }
 }
 
@@ -162,7 +165,7 @@ internal object PhoneTargetMatchingBenchmark {
     val cases = listOf("translated", "replaced", "duplicates-moved", "duplicate-left-screen", "hidden-duplicate-left-screen", "missing", "exact-before-duplicates", "literal-refreshed")
 
     data class Result(val name: String, val output: ToolOutput, val actions: Int, val reads: Int,
-                      val targetChangeRefusals: Int, val targetRefreshReads: Int,
+                      val targetChangeRefusals: Int, val callReads: Int,
                       val targets: List<ScreenElement>, val refreshedAtDispatch: Boolean,
                       val waitMs: Long, val elapsedMs: Long) {
         fun report() = linkedMapOf<String, Any?>(
@@ -170,7 +173,7 @@ internal object PhoneTargetMatchingBenchmark {
             "outcome" to output.nativePlanResult?.outcome?.wire,
             "target_change_refusals" to targetChangeRefusals,
             "changed_word_in_public_result" to ("变了" in output.text),
-            "target_refusal_refresh_reads" to targetRefreshReads,
+            "core_call_capture_count" to callReads,
             "fixture_capture_count" to reads, "fixture_actions" to actions,
             "fixture_wait_ms" to waitMs, "fixture_elapsed_ms" to elapsedMs,
             "refreshed_at_dispatch" to refreshedAtDispatch,
@@ -227,7 +230,7 @@ internal object PhoneTargetMatchingBenchmark {
                 check(shown.hidden > 0 && shown.elements.count { it.viewId == "target" } == 1)
             }
             var refreshedAtDispatch = false
-            val output = if (name == "literal-refreshed") {
+            if (name == "literal-refreshed") {
                 // The plan reads once, then target() reads once (5 ms each). Refresh only
                 // during perform()'s separate capture, after the old target passed its gate.
                 fixture.clock.schedule(11, accessibility = false) {
@@ -235,14 +238,13 @@ internal object PhoneTargetMatchingBenchmark {
                     fixture.driver.afterUser(current)
                     refreshedAtDispatch = true
                 }
-                fixture.core.call("run", mapOf("steps" to listOf(mapOf("do" to "tap",
-                    "on" to mapOf("text" to "Continue", "role" to "button")))))
-            } else {
-                fixture.driver.afterUser(current)
-                fixture.core.call("tap", mapOf("screen" to "s1", "id" to 1))
-            }
+            } else fixture.driver.afterUser(current)
+            val readsBefore = fixture.driver.screenReads
+            val output = if (name == "literal-refreshed") fixture.core.call("run",
+                mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue", "role" to "button")))))
+            else fixture.core.call("tap", mapOf("screen" to "s1", "id" to 1))
             return Result(name, output, fixture.driver.actions, fixture.driver.screenReads,
-                fixture.driver.targetChangeRefusals, fixture.driver.targetRefreshReads,
+                fixture.driver.targetChangeRefusals, fixture.driver.screenReads - readsBefore,
                 fixture.driver.dispatchedTargets.toList(), refreshedAtDispatch,
                 fixture.clock.waitMs, fixture.clock.now - 1)
         }

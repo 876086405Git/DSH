@@ -65,9 +65,6 @@ internal class ScriptedPhoneDriver(
         private set
     var targetChangeRefusals = 0
         private set
-    var targetRefreshReads = 0
-        private set
-    private var targetRefreshPending = false
     val dispatchedTargets = mutableListOf<ScreenElement>()
 
     override fun availability() = Availability(true)
@@ -196,10 +193,6 @@ internal class ScriptedPhoneDriver(
     }
 
     override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot {
-        if (targetRefreshPending) {
-            targetRefreshReads++
-            targetRefreshPending = false
-        }
         check(!image) { "Image capture is outside this fixture" }
         val published = publish(capture(), detail)
         val localText = published.frame.localText ?: return snapshot(published)

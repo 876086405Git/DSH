@@ -33,16 +33,20 @@ class PhoneTargetAdmissionBenchmarkTest {
                 assertFalse(fixture.core.call("screen", mapOf("image" to false)).isError)
                 fixture.clock.schedule(changeAfterMs, accessibility = false) { fixture.driver.afterUser(capturedFront) }
                 val selector = if (indexed) mapOf("role" to "button", "index" to 0) else mapOf("view_id" to "front")
+                val readsBefore = fixture.driver.screenReads
                 val output = fixture.core.call("run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to selector))))
                 assertEquals(output.text, indexed, output.isError)
                 assertEquals(if (indexed) PlanOutcome.AMBIGUOUS else PlanOutcome.DONE, output.nativePlanResult!!.outcome)
                 assertEquals(if (indexed) 0 else 1, fixture.driver.actions)
-                assertEquals(0, fixture.driver.targetRefreshReads)
                 if (indexed) {
                     assertTrue(output.text, output.text.contains("不完整"))
                     assertTrue(fixture.driver.dispatchedTargets.isEmpty())
                     assertEquals(if (changeAfterMs == 6L) 3 else 4, fixture.driver.screenReads)
-                } else assertEquals("front", fixture.driver.dispatchedTargets.single().viewId)
+                    assertEquals(if (changeAfterMs == 6L) 2 else 3, fixture.driver.screenReads - readsBefore)
+                } else {
+                    assertEquals("front", fixture.driver.dispatchedTargets.single().viewId)
+                    assertEquals(5, fixture.driver.screenReads - readsBefore)
+                }
                 fixture.finish(2, output.text.length.toLong())
             }
         }
@@ -59,8 +63,10 @@ class PhoneTargetAdmissionBenchmarkTest {
             assertFalse(fixture.core.call("screen", mapOf("image" to false)).isError)
             fixture.clock.schedule(11, accessibility = false) { fixture.driver.afterUser(sensitive) }
             fixture.clock.schedule(20, accessibility = false) { fixture.driver.afterUser(final) }
+            val readsBefore = fixture.driver.screenReads
             val output = fixture.core.call("run", literal)
             assertFalse(output.text, output.isError)
+            assertEquals(6, fixture.driver.screenReads - readsBefore)
             assertEquals("final", fixture.driver.dispatchedTargets.single().viewId)
             assertEquals("final", output.nativePlanResult!!.steps.single().resolved!!.viewId)
             val measured = fixture.finish(2, output.text.length.toLong())
@@ -147,13 +153,14 @@ class PhoneTargetAdmissionBenchmarkTest {
             val core = PhoneCore(env, fixture.tasks, ActionLog(clock = { fixture.clock.now }), fixture.worker)
             assertFalse(core.call("screen", mapOf("image" to false)).isError)
             fixture.clock.schedule(11, accessibility = false) { fixture.driver.afterUser(fresh) }
+            val readsBefore = fixture.driver.screenReads
             val output = core.call("run", mapOf("steps" to listOf(mapOf("do" to "tap",
                 "on" to mapOf("view_id" to "account")))))
             assertEquals(output.text, !unlocked, output.isError)
             assertEquals(output.text, if (unlocked) PlanOutcome.DONE else PlanOutcome.SENSITIVE,
                 output.nativePlanResult!!.outcome)
             assertEquals(if (unlocked) 1 else 0, fixture.driver.actions)
-            assertEquals(0, fixture.driver.targetRefreshReads)
+            assertEquals(if (unlocked) 5 else 3, fixture.driver.screenReads - readsBefore)
             if (unlocked) assertTrue(fixture.driver.dispatchedTargets.single().secret)
             else assertTrue(fixture.driver.dispatchedTargets.isEmpty())
             assertEquals(1, fixture.finish(2, output.text.length.toLong()).confirmations)
@@ -166,11 +173,12 @@ class PhoneTargetAdmissionBenchmarkTest {
         PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
             assertFalse(fixture.core.call("screen", mapOf("image" to false)).isError)
             fixture.driver.afterUser(frame(replacement, "replacement").copy(secure = !hidden, hidden = hidden))
+            val readsBefore = fixture.driver.screenReads
             val output = fixture.core.call("tap", mapOf("screen" to "s1", "id" to 1))
             assertTrue(output.text, output.isError)
             assertEquals(1, fixture.driver.targetChangeRefusals)
             assertEquals(2, fixture.driver.screenReads)
-            assertEquals(0, fixture.driver.targetRefreshReads)
+            assertEquals(1, fixture.driver.screenReads - readsBefore)
             assertEquals(0, fixture.driver.actions)
             assertEquals(output.text, if (hidden) PlanOutcome.SENSITIVE else PlanOutcome.NOT_FOUND,
                 output.nativePlanResult!!.outcome)
