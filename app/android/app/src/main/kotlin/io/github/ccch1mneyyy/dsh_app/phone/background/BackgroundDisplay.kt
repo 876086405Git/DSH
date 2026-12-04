@@ -1125,7 +1125,7 @@ class BackgroundDisplay internal constructor(
         coordinateOcrEpoch = ocrOnlyEpoch
         if (coordinate != null) {
             // l10n:keep agent coordinate protocol
-            text += "\n截图坐标范围：${coordinate.width}×${coordinate.height}像素；${ImageObservation.TTL_MS / 1_000}秒内可单次使用；点击按目标及当前授权判断是否确认，敏感目标、长按和滑动仍按现有规则确认。"
+            text += "\n截图坐标范围：${coordinate.width}×${coordinate.height}像素；仅在本次实际收到这张截图时使用；原图有可读原生控件树时图龄上限为${ImageObservation.TTL_MS / 1_000}秒，否则为${ImageObservation.UNREADABLE_TTL_MS / 1_000}秒，均从原截图采集时刻起算；每张图只供一次坐标手势；点击按目标及当前授权判断是否确认，敏感目标、长按和滑动仍按现有规则确认。"
         } else if (image != null && coordinateSupported) {
             // l10n:keep agent coordinate protocol
             text += "\n本次截图没有可用坐标凭据（窗口、隐私、几何或帧条件未满足）。请用元素操作或交给用户。"
