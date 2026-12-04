@@ -45,15 +45,15 @@ jobs:
       pull-requests: read
     outputs:
       # app gates Flutter analyze, the one job a pro/ PR keeps; every other area is off for it.
-      app: ${{ github.event_name != 'pull_request' || steps.filter.outputs.app == 'true' }}
-      app_tests: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.app == 'true') && !startsWith(github.head_ref, 'pro/') }}
-      android: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.android == 'true') && !startsWith(github.head_ref, 'pro/') }}
-      startup_policy: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.startup_policy == 'true') && !startsWith(github.head_ref, 'pro/') }}
-      packages: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.packages == 'true') && !startsWith(github.head_ref, 'pro/') }}
-      # The packages whose tests a pull request runs; a push runs all four.
-      dart_packages: ${{ github.event_name != 'pull_request' && 'dsh_client dsh_remote dsh_tavern dartssh2' || format('{0} {1} {2} {3}', steps.filter.outputs.pkg_client == 'true' && 'dsh_client' || '', steps.filter.outputs.pkg_remote == 'true' && 'dsh_remote' || '', steps.filter.outputs.pkg_tavern == 'true' && 'dsh_tavern' || '', steps.filter.outputs.pkg_ssh == 'true' && 'dartssh2' || '') }}
-      runtime: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
-      memory: ${{ (github.event_name != 'pull_request' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      app: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.app == 'true' }}
+      app_tests: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.app == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      android: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.android == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      startup_policy: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.startup_policy == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      packages: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.packages == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      # The packages whose tests a pull request runs; a push (or an empty file list) runs all four.
+      dart_packages: ${{ steps.scope.outputs.all == 'true' && 'dsh_client dsh_remote dsh_tavern dartssh2' || format('{0} {1} {2} {3}', steps.filter.outputs.pkg_client == 'true' && 'dsh_client' || '', steps.filter.outputs.pkg_remote == 'true' && 'dsh_remote' || '', steps.filter.outputs.pkg_tavern == 'true' && 'dsh_tavern' || '', steps.filter.outputs.pkg_ssh == 'true' && 'dartssh2' || '') }}
+      runtime: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      memory: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
       ios_runtime: ${{ steps.filter.outputs.ios_runtime == 'true' && !startsWith(github.head_ref, 'pro/') }}
     steps:
       - id: filter
@@ -62,6 +62,7 @@ jobs:
         with:
           # The paths outside each area's own are files its tests read.
           filters: |
+            any: '**'
             ci: &ci .github/workflows/ci.yml
             app: [*ci, 'app/**', 'tooling/companion/**', 'packages/**', 'sdk/plugin-kit/**', 'runtime/tests/direct/**', 'site/share/**', 'docs/guide/**', 'THIRD_PARTY_NOTICES.md', 'tooling/fixtures/diagnostic-redaction.json']
             startup_policy: [*ci, 'app/android/**', 'runtime/tests/direct/**', '**/.gitattributes']
@@ -87,6 +88,11 @@ jobs:
               - 'app/ohos/entry/src/main/ets/runtime/RuntimeCore.ets'
               - 'app/ios/**'
               - 'app/integration_test/ios_engine_check.dart'
+      # A pull request whose file list GitHub has not computed yet (just opened) comes
+      # back with no files, and every filter above false would skip every test while
+      # CI OK still passed. No file list means run everything, as a push does.
+      - id: scope
+        run: echo "all=${{ github.event_name != 'pull_request' || steps.filter.outputs.any != 'true' }}" >> "$GITHUB_OUTPUT"
 
   ios-runtime:
     name: iOS runtime regression
