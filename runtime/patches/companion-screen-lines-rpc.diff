@@ -1,6 +1,6 @@
 --- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js
-@@ -4117,6 +4117,17 @@
+@@ -4117,6 +4117,18 @@
  		*/
  		async prompt(request, signal) {
  			signal.throwIfAborted();
@@ -12,7 +12,8 @@
 +				const screenLines = this.ctx.get("dshGoCompanionScreenLines");
 +				if (screenLines === void 0) throw new RemoteError("gateway/service-unavailable", "Companion screen lines are unavailable", {});
 +				const { kind, ...line } = request;
-+				await screenLines.append(line, () => !signal.aborted && !peer.signal.aborted);
++				const result = await screenLines.append(line, () => !signal.aborted && !peer.signal.aborted);
++				if (result.status === "dropped") throw new RemoteError("companion/screen-line-dropped", "Companion screen line was dropped", {});
 +				return { accepted: true };
 +			}
  			if (!hasPromptContent(request.content)) throw new RemoteError("gateway/bad-request", "prompt content must include non-whitespace text or an attachment", {});

@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import '../l10n/l10n.dart';
 import '../notify/chat_alerts.dart' show companionHostKey;

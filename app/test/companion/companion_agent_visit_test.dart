@@ -1382,6 +1382,85 @@ void main() {
     () => SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': false}),
   );
 
+  test('a completed screen classification keeps its receipt across a short SQLite write lock', () async {
+    final directory = Directory.systemTemp.createTempSync('screen-usage-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final writer = sqlite3.open(path);
+    addTearDown(writer.close);
+    var locked = false;
+    void unlock() {
+      if (locked) writer.execute('ROLLBACK');
+      locked = false;
+    }
+    late _Visit visit;
+    visit = await _Visit.open(
+      [_message(words: '{"scene":"reading"}')],
+      memoryPath: path,
+      beforeReply: (_) async {
+        writer.execute('BEGIN IMMEDIATE');
+        locked = true;
+        visit.database.trace = SqliteTraceCallback((event) {
+          if (event is SqliteTraceStatement && event.sql?.trim().startsWith('BEGIN') == true) {
+            scheduleMicrotask(unlock);
+          }
+          return 0;
+        }, row: false, profile: false);
+      },
+    );
+    addTearDown(unlock);
+    visit.database.execute('PRAGMA busy_timeout=0');
+    _screenStoryResident(visit, _AmbientUi());
+    final result = await visit.agent.classifyScreen(context: {'type': 'screen_observation', 'text': '正在读第八章。'});
+    expect(visit.requests, hasLength(1));
+    final receipt = visit.memory.store.requests().single;
+    expect([receipt['state'], receipt['terminal'], receipt['input_uncached'], receipt['output_tokens']],
+        ['finished', 'complete', 12, 8]);
+    expect(result?.reading['scene'], 'reading');
+  });
+
+  for (final close in [false, true]) {
+    test('a completed screen classification outlives a write lock held through drain (close: $close)', () async {
+      final directory = Directory.systemTemp.createTempSync('screen-receipt-drain-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final writer = sqlite3.open(path);
+      addTearDown(writer.close);
+      var locked = false;
+      void unlock() {
+        if (locked) writer.execute('ROLLBACK');
+        locked = false;
+      }
+      final first = await _Visit.open(
+        [_message(words: '{"scene":"reading"}')],
+        memoryPath: path,
+        beforeReply: (_) async {
+          writer.execute('BEGIN IMMEDIATE');
+          locked = true;
+        },
+      );
+      addTearDown(unlock);
+      first.database.execute('PRAGMA busy_timeout=0');
+      _screenStoryResident(first, _AmbientUi());
+      final context = {'type': 'screen_observation', 'text': '正在读第八章。'};
+      final result = await first.agent.classifyScreen(context: context);
+      expect(result?.reading['scene'], 'reading');
+      expect(first.requests, hasLength(1));
+      final id = first.memory.store.requests().single['id'];
+      unlock();
+      if (close) {
+        await first.close();
+      } else {
+        await first.agent.classifyScreen(context: context, isCurrentObservation: () async => false);
+        expect(first.requests, hasLength(1));
+      }
+      final store = close ? (await _Visit.open([], memoryPath: path)).memory.store : first.memory.store;
+      final receipt = store.requests().singleWhere((r) => r['id'] == id);
+      expect([receipt['state'], receipt['terminal'], receipt['input_uncached'], receipt['output_tokens']],
+          ['finished', 'complete', 12, 8]);
+    });
+  }
+
   for (final heldThroughDrain in [false, true]) {
     test('shared topic retains wording usage across a write lock (held through drain: $heldThroughDrain)', () async {
       final directory = Directory.systemTemp.createTempSync('shared-topic-usage-');

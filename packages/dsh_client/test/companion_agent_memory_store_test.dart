@@ -129,6 +129,61 @@ void main() {
     });
   }
 
+  group('applied extraction evidence', () {
+    String extract() {
+      final claim = store.nextAgentMaintenance(
+        kind: 'extract', offsetMinutes: 0, forceTail: true, estimateTokens: (text) => text.length,
+      )!;
+      return store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String)['id']! as String;
+    }
+
+    for (final legacy in [false, true]) {
+      for (final savedSecond in [false, true]) {
+        test('only the surviving pending source counts (saved second: $savedSecond, v22: $legacy)', () {
+          final first = say('reading', '我的读书笔记写在右边。');
+          final second = say('travel', '我把火车票放在蓝色信封里。');
+          final old = extract();
+          final saved = call(old, 'reading-note', 'remember', {'source': first['id'], 'text': first['text']});
+          expect(saved.targetId, isNotNull);
+          if (savedSecond) {
+            expect(call(old, 'travel-note', 'remember', {'source': second['id'], 'text': second['text']}).targetId,
+                isNotNull);
+          }
+          reopen();
+          store.deleteCard(id: saved.targetId!, expectedRowRev: 1);
+          if (legacy) restoreOldMemorySchema(database, 22);
+          reopen();
+          final retry = extract();
+          expect(store.messages().map((row) => (row['id'], row['extraction_state'])).toSet(),
+              {('reading', 'skipped'), ('travel', 'pending')});
+          expect(store.extractionAlreadyChangedMemory(retry), savedSecond);
+          if (!savedSecond) {
+            expect(call(retry, 'travel-note', 'remember', {'source': second['id'], 'text': second['text']}).targetId,
+                isNotNull);
+            expect(store.extractionAlreadyChangedMemory(retry), isTrue);
+          }
+        });
+      }
+
+      test('a later chat revision cannot lend its proof to an old extraction (v22: $legacy)', () {
+        final first = say('reading', '我每周跑十公里。');
+        final second = say('cycling', '我喜欢骑自行车。');
+        final old = extract();
+        final saved = call(old, 'reading-note', 'remember', {'source': first['id'], 'text': first['text']});
+        reopen();
+        final chat = begin(second, [actualCard(saved.targetId!)]);
+        final revised = call(chat, 'change-note', 'revise', {'card': saved.targetId, 'text': second['text']});
+        expect(revised.applied, isTrue, reason: revised.code);
+        store.closeAgentTurn(chat);
+        if (legacy) restoreOldMemorySchema(database, 22);
+        reopen();
+        final retry = extract();
+        expect((actualCard(saved.targetId!)['evidence'] as List).single['message_id'], second['id']);
+        expect(store.extractionAlreadyChangedMemory(retry), isFalse);
+      });
+    }
+  });
+
   for (final action in ['delete_source', 'delete_card', 'forget', 'never', 'agent_forget', 'agent_never']) {
     test('a local $action keeps unrelated pending sources extractable across reopen and edit', () {
       final original = say('target', '我喝咖啡不加糖。');
@@ -5200,7 +5255,7 @@ void main() {
     final before = store.archive;
     restoreOldMemorySchema(database, 14);
     reopen();
-    expect(database.select('PRAGMA user_version').single['user_version'], 22);
+    expect(database.select('PRAGMA user_version').single['user_version'], 23);
     expect(store.cards(), [card]);
     expect(store.archive, before);
     expect(database.select('SELECT * FROM memory_agent_turns'), isEmpty);
@@ -6900,7 +6955,7 @@ void main() {
       if (correction == 'years') {
         restoreOldMemorySchema(database, 20);
         reopen();
-        expect(database.select('PRAGMA user_version').single['user_version'], 22);
+        expect(database.select('PRAGMA user_version').single['user_version'], 23);
       }
       now = corrected - day;
       say('corrected-yesterday', '昨天一起练了吉他。');
@@ -7791,7 +7846,7 @@ void main() {
       expect(database.select('PRAGMA user_version').single['user_version'], 15);
       expect(database.select('PRAGMA foreign_key_check'), isEmpty);
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 22);
+      expect(database.select('PRAGMA user_version').single['user_version'], 23);
       expect(database.select('PRAGMA foreign_key_check'), isEmpty);
       expect(store.archive, archive);
       expect(store.cards(), beforeCard);
@@ -7978,11 +8033,13 @@ void main() {
     const message = '我把读书笔记写在右侧，也会标上日期。';
     const fact = '我把读书笔记写在右侧。';
 
-    String extract() {
+    String extract([String? characterId]) {
       final claim = store.nextAgentMaintenance(
         kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
       )!;
-      return store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String)['id']! as String;
+      return store.beginAgentMaintenance(
+        kind: 'extract', claimId: claim['id']! as String, characterId: characterId,
+      )['id']! as String;
     }
 
     for (final pinned in [false, true]) {
@@ -8050,8 +8107,9 @@ void main() {
           final name = (index['name'] as String).replaceAll('"', '""');
           database.execute('DROP INDEX "$name"');
         }
+        restoreOldMemorySchema(database, 22);
         reopen();
-        expect(database.userVersion, 22);
+        expect(database.userVersion, 23);
         final retry = claim();
         database.execute('PRAGMA cache_size=8');
         database.execute('PRAGMA shrink_memory');
@@ -8150,6 +8208,33 @@ void main() {
       expect(actualCard(otherKind.targetId!)['kind'], 'preference');
     });
 
+    test('a character resumes its pending creation while another character keeps its own evidence', () {
+      final reader = character('local:reader');
+      final friend = character('local:friend');
+      sayAs('reading', message, reader);
+      final first = extract(reader);
+      final original = call(first, 'first-response', 'remember', {'source': 'reading', 'text': fact});
+      expect(original.targetId, isNotNull);
+      reopen();
+
+      final retry = extract(reader);
+      final repeated = call(retry, 'new-response', 'remember', {'sources': ['reading'], 'text': fact});
+      expect(repeated.applied, isTrue, reason: repeated.code);
+      expect(repeated.changedCardIds, isEmpty);
+      expect(repeated.targetId, isNull);
+      expect(store.cards().single['id'], original.targetId);
+      store.finishAgentMaintenance(turnId: retry, complete: true);
+
+      sayAs('friends-note', message, friend);
+      final independent = extract(friend);
+      expect(call(independent, 'wrong-source', 'remember', {'source': 'reading', 'text': fact}).code,
+          'source_not_in_turn');
+      final own = call(independent, 'same-fact', 'remember', {'source': 'friends-note', 'text': fact});
+      expect(own.changedCardIds, hasLength(1));
+      expect((actualCard(own.targetId!)['evidence'] as List).single['message_id'], 'friends-note');
+      expect(store.cards(), hasLength(2));
+    });
+
     test('a new source revision can substantiate the same wording after a cold restart', () {
       say('reading', message);
       final first = extract();
@@ -8162,6 +8247,31 @@ void main() {
       expect((actualCard(changed.targetId!)['evidence'] as List).single['source_rev'], 2);
       store.finishAgentMaintenance(turnId: retry, complete: true);
     });
+
+    for (final (label, original, resumed) in <(String, MemoryRow, MemoryRow)>[
+      ('explicit null kind', {'kind': null}, {'kind': null}),
+      ('null kind to default', {'kind': null}, {'kind': 'fact'}),
+      ('explicit keywords', {'keywords': ['笔记']}, {'keywords': ['笔记']}),
+      ('original default keyword list', {'keywords': [fact]}, {}),
+      ('resumed default keyword list', {}, {'keywords': [fact]}),
+      ('original null keywords', {'keywords': null}, {}),
+    ]) {
+      test('a resumed creation keeps its original card with $label', () {
+        say('reading', message);
+        final input = {'source': 'reading', 'text': fact};
+        final saved = call(extract(), 'first-save', 'remember', {...input, ...original});
+        expect(saved.changedCardIds, hasLength(1));
+        reopen();
+        final retry = extract();
+        final repeated = call(retry, 'second-save', 'remember', {...input, ...resumed});
+        expect(repeated.applied, isTrue, reason: repeated.code);
+        expect(repeated.changedCardIds, isEmpty);
+        expect(store.cards().single['id'], saved.targetId);
+        final different = call(retry, 'different-keywords', 'remember', {...input, 'keywords': ['日期']});
+        expect(different.changedCardIds, hasLength(1));
+        expect(store.cards(), hasLength(2));
+      });
+    }
   });
 
   test(

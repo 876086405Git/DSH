@@ -3,6 +3,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 void main() {
+  late Database database;
   late CompanionMemoryStore store;
   late String character;
   var serial = 0;
@@ -33,8 +34,9 @@ void main() {
 
   setUp(() {
     serial = 0;
+    database = sqlite3.openInMemory();
     store = CompanionMemoryStore(
-      sqlite3.openInMemory(),
+      database,
       nowMilliseconds: () => 1796140800000,
       createId: () => 'history-${++serial}',
     );
@@ -64,6 +66,33 @@ void main() {
     ]);
     expect(store.messages(sessionId: session), hasLength(25));
   });
+
+  for (final oldScreen in [false, true]) {
+    test('chat history skips unrelated rows when reading screen speech (old screen: $oldScreen)', () {
+      if (oldScreen) say('screen::first');
+      var count = 0;
+      void addChat(int lines) {
+        for (var i = 0; i < lines; i++) {
+          say('ordinary-${count++}', role: i.isEven ? 'user' : 'assistant');
+        }
+      }
+
+      int pageReads() =>
+          database.status(StatusParameter.cacheHit).current + database.status(StatusParameter.cacheMiss).current;
+      int measure() {
+        final before = pageReads();
+        final rows = history(limit: 4);
+        final reads = pageReads() - before;
+        expect(ids(rows), [if (oldScreen) 'screen::first', for (var i = count - 4; i < count; i++) 'ordinary-$i']);
+        return reads;
+      }
+
+      addChat(32);
+      final short = measure();
+      addChat(512);
+      expect(measure(), lessThanOrEqualTo(short * 2));
+    });
+  }
 
   test('bound screen replay finds the same Unicode host line as the room log', () {
     const host = '屋🚀_%';
@@ -113,6 +142,56 @@ void main() {
     say('screen:legacy', legacy: true);
     expect(ids(history(limit: 2, screenLimit: 1)), ['own-user', 'own-reply', 'screen:own']);
     expect(ids(store.modelMessages(sessionId: session, characterId: null, limit: 24, screenLimit: 8)), ['legacy-user']);
+  });
+
+  test('the recent screen window skips old speech and other characters before reading', () {
+    const after = 1796140800000;
+    final other = store.ensureCompanionCharacter(sourceKey: 'other')['id']! as String;
+    void add(String id, int at, String owner, {String role = 'assistant'}) {
+      store.submitMessage(
+        id: id,
+        sessionId: session,
+        characterId: owner,
+        role: role,
+        text: id,
+        saidAtUtc: at,
+        offsetMinutes: 0,
+      );
+    }
+
+    add('screen::newer', after + 1000, character);
+    add('screen::boundary', after, character);
+    // The generic prefix reader also serves matching user rows.
+    add('screen::user', after, character, role: 'user');
+    int pages() =>
+        database.status(StatusParameter.cacheHit).current + database.status(StatusParameter.cacheMiss).current;
+    int measure() {
+      final before = pages();
+      final rows = store.modelMessages(
+        sessionId: session,
+        characterId: character,
+        idPrefix: 'screen:',
+        sinceUtcMs: after,
+      );
+      final reads = pages() - before;
+      expect(ids(rows), ['screen::newer', 'screen::boundary', 'screen::user']);
+      return reads;
+    }
+
+    var count = 0;
+    void grow(int n) {
+      while (count < n) {
+        final i = count++;
+        add('screen::stale-$i', after - 1, character);
+        add('screen::other-$i', after + 1, other);
+        add('chat-$i', after + 1, character);
+      }
+    }
+
+    grow(32);
+    final short = measure();
+    grow(512);
+    expect(measure(), lessThanOrEqualTo(short * 2));
   });
 
   test('model history applies the explicit forgetting cutoff to both allowances', () {

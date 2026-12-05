@@ -1103,9 +1103,9 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
   }
 
   bool _appliedOrdinaryExtraction(Row turn, _AgentEntryWrite write, MemoryRow input) {
-    if (turn['character_id'] != null || write.collection != 'about_you' || write.references.isNotEmpty ||
+    if (write.collection != 'about_you' || write.references.isNotEmpty ||
         write.proofSources.length != 1 ||
-        input.keys.any((key) => !const {'collection', 'kind', 'source', 'sources', 'text'}.contains(key))) {
+        input.keys.any((key) => !const {'collection', 'kind', 'keywords', 'source', 'sources', 'text'}.contains(key))) {
       return false;
     }
     final source = write.proofSources.single;
@@ -1114,20 +1114,31 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       (final String one, null) || (null, [final String one]) => one,
       _ => null,
     };
-    if (source['role'] != 'user' || source['character_id'] != null || named != id) return false;
+    if (source['role'] != 'user' || source['character_id'] != turn['character_id'] || named != id) return false;
     final claim = _agentClaim(turn['claim_id'] as String);
     final event = _agentRevisions(claim['event_sequences'] as String)[id];
     if (event == null || event != source['event_seq']) return false;
     // Compare what was created even if the owner has since pinned or edited it.
-    final digests = <String>[];
-    for (final proof in [{'source': id}, {'sources': [id]}]) {
-      for (final collection in [null, 'about_you']) {
-        for (final kind in [if (write.kind == 'fact') null, write.kind]) {
-          final spelling = {...proof, 'text': write.text, 'collection': ?collection, 'kind': ?kind};
-          digests.add(sha256.convert(utf8.encode(_canonicalJson(spelling))).toString());
-        }
-      }
+    String digest(MemoryRow value) => sha256.convert(utf8.encode(_canonicalJson(value))).toString();
+    var spellings = <MemoryRow>[
+      {'source': id, 'text': write.text},
+      {'sources': [id], 'text': write.text},
+    ];
+    // An omitted or null field takes its creation default. An explicit keyword
+    // list only shares that default when it contains exactly the original text.
+    for (final (key, value, isDefault) in [
+      ('collection', write.collection, true),
+      ('kind', write.kind, write.kind == 'fact'),
+      ('keywords', write.keywords, write.keywords.length == 1 && write.keywords.single == write.text),
+    ]) {
+      spellings = [
+        for (final spelling in spellings) ...[
+          if (isDefault) ...[spelling, {...spelling, key: null}],
+          {...spelling, key: value},
+        ],
+      ];
     }
+    final digests = [digest(input), ...spellings.map(digest)];
     // Both claims must own this exact queued revision. Another pending member
     // of either claim cannot make completed context an interrupted creation.
     // A failed continuation can close the parent as finished with this event
@@ -1138,11 +1149,11 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
       JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
       JOIN json_each(p.event_sequences) old ON old.key=? AND old.value=?
       JOIN memory_events e ON e.seq=old.value AND e.message_id=old.key
-      WHERE t.origin_kind='extract' AND t.closed=1 AND t.character_id IS NULL
+      WHERE t.origin_kind='extract' AND t.closed=1 AND t.character_id IS ?
         AND t.archive_id=? AND p.state IN ('interrupted','finished') AND e.state='pending' AND e.source_rev=?
         AND c.tool_name='remember' AND c.state='applied' AND c.changed_cards!='[]' AND c.target_id IS NOT NULL
         AND c.input_sha256 IN (SELECT value FROM json_each(?)) LIMIT 1
-    ''', [id, event, turn['archive_id'], source['source_rev'], jsonEncode(digests)]).isNotEmpty;
+    ''', [id, event, turn['character_id'], turn['archive_id'], source['source_rev'], jsonEncode(digests)]).isNotEmpty;
   }
 
   // Alternate source spellings, argument defaults and evidence ordering can
@@ -1186,6 +1197,10 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
     final ordinary = _agentPlanControlGroup(turn, input, forgetting: forgetting, deleteChat: false);
     final pending = raw == null || raw.rawMessages.isEmpty ? null : _RawErasePlan(raw, ordinary);
     if (ordinary.deleted.isNotEmpty) {
+      if (turn['origin_kind'] == 'extract') {
+        final claim = _agentClaim(turn['claim_id'] as String);
+        _recordExtractionWrites(turn, claim['event_sequences'] as String, ordinary.deleted);
+      }
       final roots = _agentForgottenRoots(turn, ordinary);
       final current = _memoryDomainCards(turn['character_id'] as String?)
           .where((card) => _memoryReferencesCurrent(card['id'] as String))

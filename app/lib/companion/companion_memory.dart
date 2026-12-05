@@ -93,6 +93,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
   Future<bool>? _widgetClear;
   final Map<DshClient, Future<bool>> _hostMigrations = {};
   final Set<Future<void>> _receipts = {};
+  final Map<String, void Function()> _drainedScreenReceipts = {};
   final Map<String, Future<void>> _usageReads = {};
   final Map<String, ({int at, int delay})> _usageAttempts = {};
   CompanionMemoryWorker? _worker;
@@ -348,6 +349,27 @@ class CompanionMemoryOwner extends ChangeNotifier {
   }
 
   void cancelWork() => _worker?.cancel();
+
+  /// A physical screen request can finish while another connection holds the archive.
+  /// Replaying the receipt updates local accounting without sending another request.
+  void settleScreenReceipt(String id, void Function() settle) {
+    _drainedScreenReceipts[id] = settle;
+    retryScreenReceipts();
+  }
+
+  void retryScreenReceipts() {
+    for (final id in _drainedScreenReceipts.keys.toList()) {
+      final settle = _drainedScreenReceipts.remove(id);
+      if (settle == null) continue;
+      try {
+        settle();
+      } on SqliteException catch (error) {
+        if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+        _drainedScreenReceipts[id] = settle;
+        return;
+      }
+    }
+  }
 
   /// Chat usage and explicit task commands can finish after leaving the
   /// room. Register their drain before dispatch so disposal cannot close
@@ -668,11 +690,20 @@ class CompanionMemoryOwner extends ChangeNotifier {
       for (final task in _hostMigrations.values) task.then<void>((_) {}),
       if (_worker != null) _worker!.stop(),
     ];
+    void closeStore() {
+      try {
+        retryScreenReceipts();
+      } finally {
+        _drainedScreenReceipts.clear();
+        store.close();
+      }
+    }
+
     if (pending.isEmpty) {
-      store.close();
+      closeStore();
     } else {
       // Receipts from a cancelled request finish before its connection closes.
-      unawaited(Future.wait([for (final task in pending) task.catchError((Object _) {})]).then((_) => store.close()));
+      unawaited(Future.wait([for (final task in pending) task.catchError((Object _) {})]).then((_) => closeStore()));
     }
     super.dispose();
   }

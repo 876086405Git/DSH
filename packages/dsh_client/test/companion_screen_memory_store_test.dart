@@ -432,7 +432,9 @@ void main() {
           }
         }
 
-        int measure() {
+        int pageReads() =>
+            database.status(StatusParameter.cacheHit).current + database.status(StatusParameter.cacheMiss).current;
+        ({int statements, int pages}) measure() {
           store.close();
           open();
           final pending = say(companionUserMessageId('host', 'pending-$round'), '刚刚说到哪儿了？', role: 'user');
@@ -442,22 +444,26 @@ void main() {
             if (event is SqliteTraceStatement) statements++;
             return 0;
           });
+          final before = pageReads();
           try {
             parent = claim();
           } finally {
             database.trace = null;
           }
+          final pages = pageReads() - before;
           final turn = begin(parent, role: character);
           expect((turn['sources'] as List).map((source) => source['id']), [pending['id']]);
           finish(turn);
-          return statements;
+          return (statements: statements, pages: pages);
         }
 
         addRounds(8);
         final short = measure();
         addRounds(120);
-        // Compare the complete claim's database calls, independent of SQL spelling or elapsed time.
-        expect(measure(), lessThanOrEqualTo(short * 2));
+        final long = measure();
+        // A fixed number of statements can still visit every ordinary message.
+        expect(long.statements, lessThanOrEqualTo(short.statements * 2));
+        expect(long.pages, lessThanOrEqualTo(short.pages * 2));
       });
     }
 

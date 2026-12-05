@@ -3,6 +3,10 @@ import 'package:sqlite3/sqlite3.dart';
 /// Reconstruct a real previous schema before exercising the production upgrade.
 /// Changing only user_version would leave new columns and hide migration bugs.
 void restoreOldMemorySchema(Database database, int version) {
+  if (version < 23 &&
+      database.select('PRAGMA table_info(memory_events)').any((row) => row['name'] == 'applied_extraction_turn')) {
+    database.execute('ALTER TABLE memory_events DROP COLUMN applied_extraction_turn');
+  }
   if (version < 22) database.execute('DROP TABLE IF EXISTS memory_message_hosts');
   if (version < 21) {
     database.execute('DROP TABLE IF EXISTS memory_organize_clock');
@@ -119,6 +123,7 @@ CREATE TABLE memory_agent_calls (
     ]) {
       database.execute('DROP TABLE $table');
     }
+    database.execute('DROP INDEX IF EXISTS memory_messages_screen_history');
     for (final index in [
       'memory_cards_domain',
       'memory_messages_character',
@@ -132,6 +137,7 @@ CREATE TABLE memory_agent_calls (
       database.execute('ALTER TABLE memory_cards DROP COLUMN $column');
     }
     database.execute('ALTER TABLE memory_topics DROP COLUMN character_id');
+    database.execute('DROP INDEX IF EXISTS memory_messages_recent_screen');
     database.execute('ALTER TABLE memory_messages DROP COLUMN character_id');
     database.execute('DROP TABLE memory_characters');
   }

@@ -259,6 +259,30 @@ void main() {
     expect(steps, isEmpty);
   });
 
+  test('a long phone progress line ends on a complete character', () async {
+    final prefix = '字' * 159;
+    final line = '$prefix𠮷看到了';
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async => switch (call.method) {
+      'companionPhoneTools' => _catalog,
+      'companionPhoneBegin' => {'decision': 'allowed-once'},
+      'companionPhoneCall' => jsonEncode({
+        'result': {
+          'content': [
+            {'type': 'text', 'text': line},
+          ],
+        },
+      }),
+      _ => null,
+    });
+    await phone.prepare();
+    final reply = await phone.execute(
+      const CompanionAgentToolCall(id: 'progress', name: 'phone_open', input: {'app': '日历'}),
+    );
+    expect((jsonDecode(reply.content) as Map)['nativeResult'], line);
+    expect(steps, ['$prefix…']);
+  });
+
   test('phone tools preserve native text without claiming image sight; a reused model id is a new step', () async {
     final dispatched = <Map>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {

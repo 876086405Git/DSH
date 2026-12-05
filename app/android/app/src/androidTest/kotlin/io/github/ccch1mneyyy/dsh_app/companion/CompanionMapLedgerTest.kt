@@ -273,13 +273,13 @@ class CompanionMapLedgerTest : AndroidTestCase() {
         assertEquals(0L, f.count("1=1"))
     }
 
-    fun testVersion22OpensTheExistingMapWithoutChangingItsState() {
+    fun testVersion23OpensTheExistingMapWithoutChangingItsState() {
         f.revision(1)
-        f.sql.version = 22
+        f.sql.version = 23
         val opened = checkNotNull(f.probe())
         assertEquals("queued", opened.state)
         assertEquals(ADDRESS, opened.argument.address)
-        assertEquals(22, f.sql.version)
+        assertEquals(23, f.sql.version)
         assertEquals(1L, f.currentRevision())
         assertEquals(0L, f.count("1=1"))
     }
@@ -287,7 +287,7 @@ class CompanionMapLedgerTest : AndroidTestCase() {
     fun testSchemaGateRejectsUnmigratedAndUnknownFutureStoresWithoutChangingTheTask() {
         f.revision(1)
         try {
-            for (version in listOf(13, 23)) {
+            for (version in listOf(13, 24)) {
                 f.sql.version = version
                 try { f.probe(); fail("Unsupported version $version was opened") }
                 catch (_: IllegalStateException) { }

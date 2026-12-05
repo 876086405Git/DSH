@@ -191,8 +191,12 @@
     "companion-screen-empty-piai.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "f6ad481009eea5a11e905ada04d7ba21054a9259539db1dfcd90d53b42ca6c73",
+          "after": "cae715b6c32d7eb07b1ff9b3a0159330534169911a1c7e7494794b2b5ec30b82",
           "before": "b7e849023dcc8a6c278e5de11fcc18cdfc570d4d1f0585eb3aa4c25c27772fd9"
+        },
+        "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
+          "after": "7d4529944f162f9b827a816f0a998f2a2df04158c98e6f0f98628b54fdc57c48",
+          "before": "ace2054cd46ed48685302943df1296fe7aa495762d6c4c050cf7ec0311c7ada8"
         }
       }
     },
@@ -219,7 +223,7 @@
     "companion-screen-lines-rpc.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
-          "after": "659de0bd5b83ca28029d0c780fe52a2aac13f01df7e0980d06026722cca06481",
+          "after": "b7ea5ddf85cb9d1a9477365a635d206cf0e0f3608c016a3f4733c1fac793886f",
           "before": "5e14c333b6e401448f17205b5afc4abfcd52b8ed706ff9253a43215a061c73cd"
         },
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js": {
@@ -607,8 +611,8 @@
     "ohos-attachment-diagnostic.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "f3cd96066dbbefd9462c5f04689aebd7502950f597e03c529e25329552109dd1",
-          "before": "f6ad481009eea5a11e905ada04d7ba21054a9259539db1dfcd90d53b42ca6c73"
+          "after": "f39a7682fd602b951c8dce67745ca267df17f7e842da1d437743bf22972e8a5a",
+          "before": "cae715b6c32d7eb07b1ff9b3a0159330534169911a1c7e7494794b2b5ec30b82"
         }
       }
     },
@@ -755,8 +759,8 @@
     "ohos-piai-text-preabort.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "d6bc05e8b4af632a2ebcd4f1401ddc17b71bad73ae78ea4b830fc505d2a244ef",
-          "before": "f3cd96066dbbefd9462c5f04689aebd7502950f597e03c529e25329552109dd1"
+          "after": "9e723d3b379f9c870633e00d76bebe0e72370f79915483848f6328357c62f9b0",
+          "before": "f39a7682fd602b951c8dce67745ca267df17f7e842da1d437743bf22972e8a5a"
         }
       }
     },
@@ -819,8 +823,8 @@
     "ohos-provider-stream-body-timeout.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
-          "after": "35b5b4ca8a844ff7534ea733a9e105f257548403d3efe26557f2f0da568c4698",
-          "before": "ace2054cd46ed48685302943df1296fe7aa495762d6c4c050cf7ec0311c7ada8"
+          "after": "49b7b31ff128077c04e3ac532e108e0571146816820b956d2c6494f22f57128c",
+          "before": "7d4529944f162f9b827a816f0a998f2a2df04158c98e6f0f98628b54fdc57c48"
         },
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js": {
           "after": "d169e03e6f98dbb461d029ec4dd92e18e4e8306a0856e84733559bd61fbf180b",
@@ -939,8 +943,8 @@
           "before": "5545b645c42e7b7387f7153552317cc94e323133d9857e17edf4fba3efa3a411"
         },
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
-          "after": "ba22292162c920d5796232b28bcd18029675b6872941b398f7135efa9792b4a9",
-          "before": "659de0bd5b83ca28029d0c780fe52a2aac13f01df7e0980d06026722cca06481"
+          "after": "e809bd1cbc338ad89d9c9be98b87d565d5028ebd4f4c308b91b224743a283128",
+          "before": "b7ea5ddf85cb9d1a9477365a635d206cf0e0f3608c016a3f4733c1fac793886f"
         },
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js": {
           "after": "a00e2c7307843e3298ae6007267c2fc9baa7d93b58cb68da376fda8561666ed1",
@@ -1081,6 +1085,14 @@
         "node_modules/@earendil-works/pi-ai/dist/utils/overflow.js": {
           "after": "9607498e3da8815d4f52ae1193d4f1d70cb2708930233903f2b4db3c7088e0e4",
           "before": "bc0b743fdbf33fe3dd2bb69b1838166ac0b6957f74051213fcaf336c11d041a3"
+        }
+      }
+    },
+    "piai-responses-final-text.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
+          "after": "1007e605b754769ee3e0ec9660198aee162d52a4a59c7f40a84c3107018da83c",
+          "before": "00796997da00cd4cb77ae8c1c4bb92a3d4a4a4dd5bea18524de7173e4f877e4c"
         }
       }
     },
@@ -3152,6 +3164,7 @@
       "piai-anthropic-opus55-thinking.diff",
       "piai-google-openai-store.diff",
       "piai-mistral-openai-store.diff",
+      "piai-responses-final-text.diff",
       "plugin-manager-active-run-guard.diff",
       "plugin-manager-cancel-tree-confirmation.diff",
       "preset-legacy-delegation.diff",
@@ -3392,6 +3405,7 @@
       "piai-anthropic-opus55-thinking.diff",
       "piai-google-openai-store.diff",
       "piai-mistral-openai-store.diff",
+      "piai-responses-final-text.diff",
       "plugin-manager-active-run-guard.diff",
       "plugin-manager-cancel-tree-confirmation.diff",
       "preset-legacy-delegation.diff",

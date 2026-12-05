@@ -135,7 +135,7 @@ class CompanionMemoryStore {
       _db.execute('PRAGMA foreign_keys = ON');
       _db.execute('PRAGMA busy_timeout = 1000');
       final version = _db.select('PRAGMA user_version').single['user_version'] as int;
-      if (version > 22) {
+      if (version > 23) {
         throw const DshRemoteException('companion/newer-store', 'This memory store needs a newer app', {'status': 409});
       }
       if (version == 0) {
@@ -417,7 +417,19 @@ class CompanionMemoryStore {
           _db.execute('PRAGMA user_version = 22');
         });
       }
+      if (version < 23) {
+        _transaction(() {
+          _db.execute('ALTER TABLE memory_events ADD COLUMN applied_extraction_turn TEXT '
+              'REFERENCES memory_agent_turns(id) ON DELETE SET NULL');
+          _backfillExtractionWrites();
+          _db.execute('PRAGMA user_version = 23');
+        });
+      }
       _transaction(() {
+        // Chat reads a separate window of screen speech, even when the room has none.
+        _db.execute('''CREATE INDEX IF NOT EXISTS memory_messages_screen_history
+          ON memory_messages(character_id,session_id,first_seq)
+          WHERE scope='real' AND role='assistant' AND substr(id,1,7)='screen:' ''');
         // Existing v21 files also need the lookup for sent, unfinished requests.
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_organize_inflight_clock ON memory_requests(sent_at_ms)
           WHERE category='organize' AND terminal IS NULL''');
@@ -428,6 +440,11 @@ class CompanionMemoryStore {
         // request receipts and committed cards survive the next extraction.
         _retireAgentMaintenanceOnOpen();
         _db.execute('UPDATE memory_agent_turns SET closed=1 WHERE closed=0');
+        // Screen replay compares a character's recent speech by wall time.
+        _db.execute('''CREATE INDEX IF NOT EXISTS memory_messages_recent_screen
+          ON memory_messages(character_id,session_id,said_at_utc)
+          WHERE scope='real' AND substr(id,1,7)='screen:'
+        ''');
         // A response captured by the previous process cannot own a new batch.
         // Its sent/uncertain request receipt keeps the existing budget hold.
         _db.execute('DELETE FROM memory_merge_batches');
@@ -1147,7 +1164,11 @@ class CompanionMemoryStore {
       where.add('m.session_id=?');
       values.add(sessionId);
     }
-    if (idPrefix != null) {
+    final recentScreen =
+        sessionId != null && idPrefix == 'screen:' && sinceUtcMs != null && limit == null && screenLimit == null;
+    if (recentScreen) {
+      where.add("substr(m.id,1,7)='screen:'");
+    } else if (idPrefix != null) {
       where.add('substr(m.id,1,?)=?');
       values.addAll([idPrefix.runes.length, idPrefix]);
     }
@@ -1168,12 +1189,14 @@ class CompanionMemoryStore {
       where.add("m.scope='real' AND m.first_seq>?");
       values.add(archive['history_after_seq']);
     }
+    // The chronological index would scan old chat just to avoid sorting this short time window.
+    final messages = recentScreen ? 'memory_messages m INDEXED BY memory_messages_recent_screen' : 'memory_messages m';
     List<MemoryRow> read(int? count, {String? kind}) {
       final selected = [...where, ?kind];
       final rows = _db.select(
         '''
       SELECT m.*, e.state AS extraction_state, e.reason AS extraction_reason, e.format_failures
-      FROM memory_messages m JOIN memory_events e ON e.seq=m.event_seq
+      FROM $messages JOIN memory_events e ON e.seq=m.event_seq
       ${selected.isEmpty ? '' : 'WHERE ${selected.join(' AND ')}'}
       ORDER BY m.first_seq ${count == null ? 'ASC' : 'DESC LIMIT ?'}
     ''',

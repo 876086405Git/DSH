@@ -341,13 +341,13 @@ test('screen RPC uses the existing Agent queue and drops a peer retired during r
   const pending = f.call({ kind: 'companion-screen-line', ...line(f.agent.id) });
   await reached.promise;
   await f.owner.dispose(); releaseResolve.resolve();
-  assert.deepEqual(await pending, { accepted: true });
+  await assert.rejects(pending, error => error.code === 'companion/screen-line-dropped');
   assert.equal(screenEvents(f.agent.session).length, 1);
   assert.deepEqual(f.prompts, []);
   assert.equal(f.requests.length, 0);
 });
 
-test('a replaced Agent cannot receive a screen line even when its connected peer receives a handled receipt', options, async t => {
+test('a connected peer can replay a screen line after its resolved Agent was replaced', options, async t => {
   const reached = Promise.withResolvers(), release = Promise.withResolvers();
   let held = false;
   const f = await rpcFixture(t, { resolveAgent: async (_id, { agent }) => {
@@ -369,9 +369,14 @@ test('a replaced Agent cannot receive a screen line even when its connected peer
   assert.equal(f.ctx.agents.get(pending.sessionId), resumed.agent);
   assert.equal(f.owner.signal.aborted, false);
   release.resolve();
-  assert.deepEqual(await receipt, { accepted: true });
+  await assert.rejects(receipt, error => error.code === 'companion/screen-line-dropped');
   assert.deepEqual(screenEvents(f.agent.session).map(event => event.data.message.id), [saved.id]);
   assert.deepEqual(screenEvents(resumed.agent.session).map(event => event.data.message.id), [saved.id]);
+  held = false;
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await f.call({ kind: 'companion-screen-line', ...pending }), { accepted: true });
+  }
+  assert.deepEqual(screenEvents(resumed.agent.session).map(event => event.data.message.id), [saved.id, pending.id]);
   assert.deepEqual(f.prompts, []);
   assert.equal(f.requests.length, 0);
 });
