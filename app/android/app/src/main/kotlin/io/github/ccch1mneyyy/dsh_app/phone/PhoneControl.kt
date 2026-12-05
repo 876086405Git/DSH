@@ -925,8 +925,12 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         return takeOverCandidate(owner)
     }
 
-    /** [owner]'s task id while it still holds its background screen. */
-    fun takeOverCandidate(owner: PhoneTasks.Owner): Long? = owner.taskId.takeIf { background.ownsTask(owner) }
+    /** Tasks whose latest handoff was opened on the background screen (set by [beforeHandoff]). */
+    private val backgroundHandoffs: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** [owner]'s task id while its handoff is on the background screen it still holds. */
+    fun takeOverCandidate(owner: PhoneTasks.Owner): Long? =
+        owner.taskId.takeIf { it in backgroundHandoffs && background.ownsTask(owner) }
 
     fun foregroundLine(): String? = liveTask()?.let { foregroundLine(it) }
 
@@ -1311,8 +1315,10 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
 
     override fun beforeHandoff(screen: PhoneScreen, owner: PhoneTasks.Owner): String? {
-        if (screen != PhoneScreen.BACKGROUND) return null
+        // The card offers Take over only for a handoff on the background screen, never over a main-screen one.
+        if (screen != PhoneScreen.BACKGROUND) { backgroundHandoffs.remove(owner.taskId); return null }
         check(background.hasTask(owner)) { "原后台屏当前不可用，请核对任务状态。" } // l10n:keep agent handoff result
+        backgroundHandoffs.add(owner.taskId)
         return "后台屏和应用已保留，停在刚才的页面。需要亲自操作时可点「在主屏接手」。操作完点「继续」，将先重新读取主屏。" // l10n:keep agent handoff result
     }
 

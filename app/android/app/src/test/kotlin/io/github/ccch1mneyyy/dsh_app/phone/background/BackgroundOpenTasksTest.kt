@@ -37,7 +37,9 @@ class BackgroundOpenTasksTest {
         assertEquals(BackgroundOpenTasks.Absent, select(copy, users = mapOf(31 to 10)))
         assertEquals(BackgroundOpenTasks.Found(12, false, "own"), select(copy, own, users = mapOf(31 to 10, 12 to 0)))
         assertEquals(BackgroundOpenTasks.IdentityChanged, select(own.copy(uid = 10124)))
-        assertEquals(BackgroundOpenTasks.IdentityChanged, select(own.copy(uid = null)))
+        // An unreadable uid is not compared; package, user, display and token still are.
+        assertEquals(BackgroundOpenTasks.Found(12, true, "own"), select(own.copy(uid = null)))
+        assertEquals(BackgroundOpenTasks.Unconfirmed, select(own.copy(uid = null, token = null)))
         assertEquals(BackgroundOpenTasks.IdentityChanged, select(own.copy(basePackage = "other.app")))
         assertEquals(BackgroundOpenTasks.IdentityChanged, select(own.copy(topPackage = "other.app")))
     }

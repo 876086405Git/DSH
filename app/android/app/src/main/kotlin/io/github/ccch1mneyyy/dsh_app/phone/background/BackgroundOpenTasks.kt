@@ -20,7 +20,8 @@ internal sealed interface BackgroundOpenTasks {
                 if (user != targetUser) continue
                 if (row.basePackage == null || row.topPackage == null) return Unconfirmed
                 if (row.basePackage != pkg && row.topPackage != pkg) continue
-                if (row.basePackage != pkg || row.topPackage != pkg || row.uid != uid)
+                // As for a shown app, a uid that cannot be read is not compared.
+                if (row.basePackage != pkg || row.topPackage != pkg || row.uid != null && row.uid != uid)
                     return IdentityChanged
                 if (row.token == null) return Unconfirmed
                 if (selected == null) selected = Found(row.id, i == 0 && row.focused && row.visible, row.token)
