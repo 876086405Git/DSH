@@ -270,13 +270,13 @@ class CompanionAlwaysOnOwner {
     final moves = _resident!.moves;
     final parsed = !agent.hasSessionReply ? null : parseCompanionReply(
       raw,
-      streaming: agent.running,
+      streaming: agent.replyRunning,
       emotions: moves.emotionLabels,
       actions: moves.actionLabels,
     );
     final activity = agent.sessionActivity;
     final visible = parsed == null ? raw.trim() : activity ??
-        (parsed.words.isEmpty && !agent.running && _sentText != null
+        (parsed.words.isEmpty && !agent.replyRunning && _sentText != null
             ? agent.error == null ? appL10n.stateAlertPublicDone : appL10n.stateAlertPublicFailed
             : parsed.words);
     final words = parsed?.words;
@@ -284,11 +284,11 @@ class CompanionAlwaysOnOwner {
     _watchPhoneStops(_onPhone);
     if (reply == null || visible.isEmpty) return;
     // Her status can stay put while her words go on: those are still heard.
-    final fresh = visible != _sentText || _sentRunning != agent.running || steps != _sentSteps;
+    final fresh = visible != _sentText || _sentRunning != agent.replyRunning || steps != _sentSteps;
     if (!fresh && words == _sentWords) return;
     _sentText = visible;
     _sentWords = words;
-    _sentRunning = agent.running;
+    _sentRunning = agent.replyRunning;
     _sentSteps = steps;
     final resident = _resident;
     // While her room is open, even behind another app, it reads her words aloud.
@@ -298,9 +298,9 @@ class CompanionAlwaysOnOwner {
     if (steps > 0) {
       // On the phone: her latest line in the bubble, and heard as she goes.
       final read = _phoneLines.read(
-        words ?? companionWithoutMarks(visible, streaming: agent.running),
+        words ?? companionWithoutMarks(visible, streaming: agent.replyRunning),
         steps: steps,
-        running: agent.running,
+        running: agent.replyRunning,
       );
       // No new words since her last step: her status (waiting for you to
       // confirm) holds the bubble instead.
@@ -310,7 +310,7 @@ class CompanionAlwaysOnOwner {
     final speak = steps == 0 &&
         voiced &&
         (parsed?.words ?? raw.trim()).isNotEmpty &&
-        !agent.running &&
+        !agent.replyRunning &&
         _fromFloat &&
         resident.ownsCurrentRun &&
         _spokenReplies.add(reply);
@@ -337,7 +337,7 @@ class CompanionAlwaysOnOwner {
     if (fresh) _postReply(reply, raw, visible);
   }
 
-  bool get _onPhone => agent.running && agent.phoneSteps > 0;
+  bool get _onPhone => agent.replyRunning && agent.phoneSteps > 0;
 
   /// While she works on the phone, the person stopping it from the island or
   /// pill stops her voice too.
