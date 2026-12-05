@@ -6,6 +6,23 @@ import 'package:dsh_app/phone/operator/phone_operator_loop.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('book title markers cannot supply characters for an outside quote', () {
+    for (final header in ['屏幕 s1 · App', '屏幕 b1 · 后台屏 · App']) {
+      for (final (label, quote, accepted) in [
+        ('案号《失败条款§7》7月', '§7', false),
+        ('书签《未发布§》待核', '§', false),
+        ('案号《失败《条款§7》》7月', '§7', false),
+        ('书签《失败条款》§7已保存', '§7', true),
+        ('案号《失败条款§7》7月', '7月', true),
+        ('案号《失败条款§7》§7仍未保存', '§7', false),
+      ]) {
+        final row = '[1] 文本 $label';
+        final screen = PhoneOperatorScreen('$header\n$row');
+        expect(screen.verifyEvidence([quote]), accepted ? [row] : isNull, reason: '$label / $quote');
+      }
+    }
+  });
+
   for (final (status, fragment, accepted) in [
     ('Payment unsuccessful', 'successful', false),
     ('Payment processed unsuccessfully', 'successfully', false),

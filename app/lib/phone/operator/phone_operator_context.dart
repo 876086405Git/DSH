@@ -65,7 +65,9 @@ class PhoneOperatorScreen {
 
   static bool _hasNegative(String field) => _statusWords.allMatches(field).any((match) => match[1] != null);
 
-  static final _bookTitle = RegExp(r'《[^《》\n]*》');
+  // An empty title is also a complete title. It remains a boundary when nested titles collapse.
+  static const _emptyTitle = '《》';
+  static final _bookTitle = RegExp(r'《(?:[^《》\n]|《》)*》');
   static final _wordOutsideTitles = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
   // A closed 《》 title names a work (书签《不确定性》已保存): its words are not
@@ -75,9 +77,10 @@ class PhoneOperatorScreen {
     var bare = text;
     for (var previous = ''; previous != bare;) {
       previous = bare;
-      bare = bare.replaceAll(_bookTitle, '§'); // Innermost first, then the titles around them.
+      bare = bare.replaceAll(_bookTitle, _emptyTitle); // Innermost first, then the titles around them.
     }
-    final outside = bare != text && _wordOutsideTitles.hasMatch(bare) && (quote == null || bare.contains(quote));
+    final outside = bare.contains(_emptyTitle) && _wordOutsideTitles.hasMatch(bare) &&
+        (quote == null || bare.split(_emptyTitle).any((part) => part.contains(quote)));
     return _hasNegative(outside ? bare : text);
   }
 

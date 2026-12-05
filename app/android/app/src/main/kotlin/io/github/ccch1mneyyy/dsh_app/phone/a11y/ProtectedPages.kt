@@ -119,13 +119,15 @@ object ProtectedPages {
      */
     fun titleTexts(root: UiNode?, screenHeight: Int, limit: Int = 8): List<String> {
         val out = mutableListOf<String>()
-        fun walk(n: UiNode, inScroll: Boolean) {
-            if (out.size >= limit) return
+        fun walk(n: UiNode, inScroll: Boolean): Boolean {
             val text = (n.text ?: n.desc)?.takeIf { it.isNotBlank() && !n.editable }
-            if (text != null && ((n.heading && n.bounds.centerY < screenHeight * 0.3) || (!inScroll && n.bounds.centerY < screenHeight * 0.2))) out += text
-            n.children.forEach { walk(it, inScroll || n.scrollable) }
+            if (text != null && ((n.heading && n.bounds.centerY < screenHeight * 0.3) || (!inScroll && n.bounds.centerY < screenHeight * 0.2))) {
+                out += text
+                if (out.size == limit) return true
+            }
+            return n.children.any { walk(it, inScroll || n.scrollable) }
         }
-        root?.let { walk(it, false) }
+        if (limit > 0) root?.let { walk(it, false) }
         return out
     }
 }

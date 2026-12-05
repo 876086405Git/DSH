@@ -124,6 +124,10 @@ class ReportTest(unittest.TestCase):
             "single": self.accounting["single"][self.complete], "run": self.accounting["run"][self.complete],
             "task": self.tasks[self.complete]["native"]["time_accounting_ms"]})
 
+    def test_known_task_elapsed_must_match_the_recorded_device_clock(self):
+        self.tasks[self.complete]["counts"]["elapsed_ms"] = 304
+        self.assertIn("elapsed time and device clock disagree", self.assert_rejected())
+
     def test_null_task_ledger_requires_unverified_and_unknown_elapsed(self):
         original = copy.deepcopy(self.tasks)
         for condition in ("verified", "known_elapsed"):

@@ -1914,6 +1914,32 @@ void main() {
     expect(r.screen.text, detail);
   });
 
+  test('legacy and run keep both native protected notices separate from an ordinary page', () async {
+    const oldNotice = '提示：这是系统权限 / 安全相关页面，DSH 只看不操作；需要的话用 handoff 交给用户。';
+    const newNotice = '提示：可继续读屏，列表可尝试 scroll。需点击或输入时用 handoff 交给用户。';
+    for (final notice in [oldNotice, newNotice, null]) {
+      final post = notice == null ? detail : '$detail\n$notice';
+      final expected = notice == null ? PhoneOperatorOutcome.done : PhoneOperatorOutcome.sensitive;
+      for (final supportsRun in [false, true]) {
+        final calls = <String>[];
+        final adapter = PhoneOperatorLegacy(
+          supportsRun: supportsRun,
+          call: (name, _) async {
+            calls.add(name);
+            return supportsRun ? result('read', post) : PhoneOperatorToolOutput(post);
+          },
+        );
+        final cancel = PhoneOperatorCancellation();
+        final initial = await adapter.initial(PhoneOperatorToolOutput(post), cancel);
+        expect(initial.outcome, expected);
+        final read = await adapter.execute(step({'do': 'read'}), PhoneOperatorScreen(start), cancel);
+        expect(read.outcome, expected);
+        expect(calls, [supportsRun ? 'run' : 'screen']);
+        if (supportsRun && notice != null) expect(read.screen.text, isEmpty);
+        if (notice == null) expect(read.screen.text, post);
+      }
+    }
+  });
   test(
     'missing native collect output never recovers data from wrapper text; protected frame stops the session',
     () async {

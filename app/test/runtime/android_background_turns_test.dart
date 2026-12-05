@@ -57,6 +57,8 @@ List<SessionSummary> _running(String id) => [
 ];
 
 void main() {
+  // The session lifecycle reads the phone channel; without a native host it reports not ready.
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('keeps only current local work, never restoring a finished turn from a late snapshot', () async {
     final host = await CompanionSignalTestHost.start();
     addTearDown(host.close);

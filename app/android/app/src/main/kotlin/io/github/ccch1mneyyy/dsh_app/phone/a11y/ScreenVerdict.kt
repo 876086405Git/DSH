@@ -41,6 +41,21 @@ internal object ScreenVerdict {
         else -> UNCHANGED
     }
 
+    data class Effect(val note: String, val screenChanged: Boolean?)
+
+    fun effect(observations: ActionObservations, current: ScreenObservation, numberedTap: Boolean,
+               ok: Boolean, scrolled: Boolean, appReported: Boolean,
+               admittedTap: ScreenObservation? = observations.beforeDispatch): Effect {
+        // A retained number binds the target; its page may have changed before the tap.
+        val before = if (numberedTap) admittedTap else observations.published
+        val comparable = before != null && current.comparableTo(before)
+        val changed = before != null && current.changedFrom(before)
+        val keyboard = before?.let(current::keyboardChange)
+        val note = if (ok) note(comparable, changed, keyboard, scrolled, appReported)
+            else unconfirmedActionNote(comparable, changed, keyboard)
+        return Effect(note, screenChanged(comparable, changed, appReported))
+    }
+
     /** What the step trace may record: an unseen change is neither "changed" nor "unchanged". */
     fun screenChanged(comparable: Boolean, changed: Boolean, appReported: Boolean): Boolean? = when {
         !comparable -> null
@@ -49,3 +64,8 @@ internal object ScreenVerdict {
         else -> false
     }
 }
+
+/** No completed-request receipt: unchanged content is not evidence that scrolling reached its end. */
+internal fun unconfirmedActionNote(comparable: Boolean, changed: Boolean, keyboard: String?): String =
+    keyboard ?: if (comparable && changed) "" else
+        "（本次结果仍未确认，请先核对屏幕，不要自动重试。）" // l10n:keep agent result

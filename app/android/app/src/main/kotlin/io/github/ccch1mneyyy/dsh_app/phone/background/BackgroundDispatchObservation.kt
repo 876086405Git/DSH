@@ -50,8 +50,13 @@ internal object BackgroundDispatchObservation {
     fun valid(expected: PhoneAppIdentity, value: (String) -> Any?): Boolean {
         if (value(Proto.DISPATCH_OBSERVATION_VERSION) != 1 ||
             !TargetIdentity.receipt(expected, value(Proto.TARGET_IDENTITY_VERSION), value(Proto.PKG), value(Proto.TARGET_UID)) ||
-            value(Proto.TREE_COMPLETE) !is Boolean || value(Proto.POOR) !is Boolean ||
-            value(Proto.DISPATCH_HAS_SECRETS) !is Boolean ||
+            value(Proto.POOR) !is Boolean || value(Proto.DISPATCH_HAS_SECRETS) !is Boolean) return false
+        return readableTree(expected.packageName, value)
+    }
+
+    /** The same bounded, typed native rows and their read sources also accompany target refusals. */
+    fun readableTree(expectedPackage: String, value: (String) -> Any?): Boolean {
+        if (value(Proto.TREE_COMPLETE) !is Boolean ||
             value(Proto.SECURE)?.let { it != false } == true ||
             value(Proto.FRAME_NOT_READY)?.let { it != false } == true ||
             value(Proto.PORTRAIT)?.let { it !is Boolean } == true ||
@@ -60,7 +65,7 @@ internal object BackgroundDispatchObservation {
         if (overflow !in 0..600) return false
         val count = (value(Proto.COUNT) as? Int)?.takeIf { it in 0..600 } ?: return false
         if (count + overflow > 600) return false
-        if (readPackages(expected.packageName, value(Proto.DISPATCH_READ_PACKAGES)) == null) return false
+        if (readPackages(expectedPackage, value(Proto.DISPATCH_READ_PACKAGES)) == null) return false
         for (key in listOf(Proto.A_ROLE, Proto.A_LABEL, Proto.A_STATES, Proto.A_VIEW_ID, Proto.A_INPUT_LABEL)) {
             val array = value(key) as? Array<*> ?: return false
             val required = key == Proto.A_ROLE || key == Proto.A_LABEL || key == Proto.A_STATES

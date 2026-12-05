@@ -75,6 +75,12 @@
     <string name="overlay_timeout_hint">30 秒内不选，按「取消」处理</string>
     <string name="overlay_handoff_title">需要你来操作</string>
     <string name="overlay_handoff_hint">完成后点「继续」，DSH 接着做。</string>
+    <string name="overlay_handoff_hint_background">应用还停在后台屏，进度都在。要亲自操作就点「在主屏接手」。</string>
+    <string name="overlay_take_over">在主屏接手</string>
+    <string name="overlay_taking_over">正在搬过来…</string>
+    <string name="overlay_took_over">%1$s 已在主屏打开，操作完点「继续」。</string>
+    <string name="overlay_took_over_unconfirmed">已搬到主屏，操作完点「继续」。</string>
+    <string name="overlay_take_over_failed">没能搬到主屏，可以再试一次。</string>
     <string name="overlay_handoff_secret">密码和验证码需要你来输入</string>
     <string name="overlay_handoff_system">系统设置需要你来操作</string>
     <string name="overlay_handoff_deny_list">不碰名单里的 App 需要你来操作</string>

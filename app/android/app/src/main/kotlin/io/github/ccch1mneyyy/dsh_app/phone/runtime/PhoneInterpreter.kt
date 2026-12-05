@@ -36,14 +36,35 @@ internal class PhoneInterpreter(
         fun check() = host.check() ?: if (remainingMs() <= 0) RuntimeStop(PlanOutcome.TIMEOUT) else null
 
         val nativeEvidence = NativeGoneConditions.Evidence()
+        fun rememberReference(selector: PlanSelector.Literal, reference: RuntimeFrame) =
+            nativeEvidence.remember(selector, reference, replaceComplete = false)
         checkpoint()
         // Bind before dispatch changes the latest screen. Failed bindings stop only at their own step.
         val prepared = try {
             plan.steps.map { step ->
                 val start = host.nowMs()
-                Prepared(if (legacy) Bound.Value(step) else bindStep(step) { selector, reference ->
-                    nativeEvidence.remember(selector, reference, replaceComplete = false)
-                }, host.nowMs() - start)
+                var native: NativeBinding? = null
+                val requested = selector(step.action) as? PlanSelector.Id
+                val bound = if (legacy) Bound.Value(step) else if (requested != null) {
+                    val reference = host.reference(requested.screen)
+                    val target = reference?.formatted?.element(requested.id)
+                    if (reference == null) Bound.Failed(PlanOutcome.NOT_FOUND)
+                    else if (target == null) Bound.Failed(PlanOutcome.NOT_FOUND,
+                        target = requested.id > reference.lastReturnedElementId && reference.complete &&
+                            reference.targetComplete && reference.formatted.hidden == 0)
+                    else if (target.coordinate != null) bindStep(step, ::rememberReference) // Existing latest OCR path; no retained native grant.
+                    else {
+                        val issued = host.nativeReference(requested.screen)
+                        if (issued == null) Bound.Failed(PlanOutcome.DENIED,
+                            message = "原屏幕的编号授权已不可用，没有执行这一步；请重新 screen 后再选择。") // l10n:keep
+                        else {
+                            native = NativeBinding(reference, target, issued)
+                            val expected = step.expect?.let { bindCondition(it, ::rememberReference) } ?: Bound.Value(null)
+                            expected.map { step.copy(expect = it) }
+                        }
+                    }
+                } else bindStep(step, ::rememberReference)
+                Prepared(bound, host.nowMs() - start, native)
             }
         } catch (error: InterruptedException) {
             if (legacy) throw error
@@ -129,7 +150,7 @@ internal class PhoneInterpreter(
                         }
                         record(item.bindMs + host.nowMs() - started, skipped = skip)
                         if (skip) continue
-                        return finish(bound.outcome, number, bound.candidates)
+                        return finish(bound.outcome, number, bound.candidates, bound.message ?: message)
                     }
                 }
                 var action = step.action
@@ -180,8 +201,9 @@ internal class PhoneInterpreter(
                     record(item.bindMs + host.nowMs() - started, skipped = step.optional)
                     return if (step.optional) null else finish(PlanOutcome.NOT_FOUND, number)
                 }
-                var target: ScreenElement? = null
-                if (!legacy && selector != null) {
+                var target: ScreenElement? = item.native?.target
+                if (item.native != null) targetRecordable = false
+                if (!legacy && selector != null && item.native == null) {
                     when (val found = PhoneSelector.resolve(selector, frame!!.formatted,
                         complete = targetCoverage)) {
                         is SelectorResolution.Found -> {
@@ -277,6 +299,7 @@ internal class PhoneInterpreter(
                         targetRecordable = false
                     }
                 }
+                var nativeTargetMissing = false
                 val wait = RuntimeWait(remainingMs, step.timeoutMs,
                     condition?.let { expected -> { current: RuntimeFrame ->
                         rememberConditions(current)
@@ -311,7 +334,16 @@ internal class PhoneInterpreter(
                         rememberDispatchSelection(fresh)
                     } else null,
                     dispatchSelector = dispatchSelector,
-                    onDispatchTargetObserved = if (dispatchSelector != null) { actual ->
+                    nativeReference = item.native?.reference,
+                    onNativeTargetMissing = if (item.native != null && step.optional)
+                        ({ nativeTargetMissing = true }) else null,
+                    onDispatchTargetObserved = if (item.native != null) { actual ->
+                        // Only the actual native selection may produce a new public canonical target.
+                        dispatchRecordable = actual.selectorResolvedRecordable == true
+                        targetRecordable = dispatchRecordable == true && actual.selectorResolved != null
+                        resolved = actual.selectorResolved.takeIf { targetRecordable }
+                        resolvedReadPackages = actual.selectorReadPackages.takeIf { targetRecordable }
+                    } else if (dispatchSelector != null) { actual ->
                         actual.selectorRecordable?.let { recordable ->
                             dispatchRecordable = recordable
                             if (!recordable) {
@@ -358,24 +390,29 @@ internal class PhoneInterpreter(
                     else -> when (action) {
                         PlanAction.Read -> if (condition == null) RuntimeDispatch(frame = frame, waitEventCount = 0, treeNodeVisits = 0) else host.await(frame!!, wait)
                         is PlanAction.Wait -> host.await(frame!!, wait)
-                        else -> host.dispatch(action, dispatchFrame, target, wait)
+                        else -> host.dispatch(action, item.native?.frame ?: dispatchFrame, target, wait)
                     }
                 }
                 frame = dispatch.frame ?: frame
                 frameCurrent = dispatch.frame != null
                 rememberConditions(dispatch.frame)
-                message = dispatch.message
-                if (action !is PlanAction.Read && action !is PlanAction.Wait && action !is PlanAction.Collect)
-                    lastWriteReceipt = message
+                val skipped = item.native != null && step.optional && nativeTargetMissing &&
+                    dispatch.outcome == PlanOutcome.NOT_FOUND
+                if (!skipped) {
+                    message = dispatch.message
+                    if (action !is PlanAction.Read && action !is PlanAction.Wait && action !is PlanAction.Collect)
+                        lastWriteReceipt = message
+                }
                 if (!dispatch.targetRecordable) {
                     resolved = null
                     targetRecordable = false
                     projectionConflicts = emptyList()
                     clippedSources = emptyList()
                 }
-                record(resolveMs, dispatch, host.nowMs() - dispatchedAt)
-                if (dispatch.outcome != PlanOutcome.DONE) return finish(dispatch.outcome, number, dispatch.candidates, dispatchExpect = expectMetAtDispatch)
+                record(resolveMs, dispatch, host.nowMs() - dispatchedAt, skipped = skipped)
+                if (!skipped && dispatch.outcome != PlanOutcome.DONE) return finish(dispatch.outcome, number, dispatch.candidates, dispatchExpect = expectMetAtDispatch)
                 check()?.let { return finish(it.outcome, number, reason = it.message, dispatchExpect = expectMetAtDispatch) }
+                if (skipped) continue
                 if (dispatch.waitedFor == WaitedFor.TIMEOUT && condition != null) {
                     return finish(PlanOutcome.EXPECT_FAILED, number, dispatchExpect = expectMetAtDispatch)
                 }
@@ -412,7 +449,7 @@ internal class PhoneInterpreter(
                 val satisfiedExpect = publishedCondition(step.expect)
                 results[results.lastIndex] = results.last().copy(
                     packageAfter = afterFrame?.snapshot?.packageName,
-                    pageFeaturesInPackage = PhoneSkillPageKnowledge.attributable(afterFrame, satisfiedExpect, postconditions),
+                    pageCandidateOwners = PhoneSkillPageKnowledge.candidateOwners(afterFrame, satisfiedExpect, postconditions),
                     verifiedRecoveryRows = verificationOnly && afterFrame != null &&
                         listOfNotNull(step.expect, (action as? PlanAction.Wait)?.until)
                             .filter { it is PlanCondition.Exists || it is PlanCondition.Gone }
@@ -462,23 +499,32 @@ internal class PhoneInterpreter(
     }
 
     private fun bindAction(action: PlanAction, onReference: (PlanSelector.Literal, RuntimeFrame) -> Unit): Bound<PlanAction> = when (action) {
-        is PlanAction.Tap -> bindSelector(action.on, onReference).target().map { action.copy(on = it) }
-        is PlanAction.Type -> if (action.on == null) Bound.Value(action) else bindSelector(action.on, onReference).target().map { action.copy(on = it) }
-        is PlanAction.Scroll -> if (action.on == null) Bound.Value(action) else bindSelector(action.on, onReference).target().map { action.copy(on = it) }
-        is PlanAction.Collect -> bindSelector(action.on, onReference).target().map { action.copy(on = it) }
+        is PlanAction.Tap -> bindSelector(action.on, onReference, actionScope = true).map { action.copy(on = it) }
+        is PlanAction.Type -> if (action.on == null) Bound.Value(action) else bindSelector(action.on, onReference, actionScope = true).map { action.copy(on = it) }
+        is PlanAction.Scroll -> if (action.on == null) Bound.Value(action) else bindSelector(action.on, onReference, actionScope = true).map { action.copy(on = it) }
+        is PlanAction.Collect -> bindSelector(action.on, onReference, actionScope = true).map { action.copy(on = it) }
         is PlanAction.Wait -> bindCondition(action.until, onReference).map { action.copy(until = it) }
         else -> Bound.Value(action)
     }
 
-    private fun bindSelector(selector: PlanSelector, onReference: (PlanSelector.Literal, RuntimeFrame) -> Unit): Bound<PlanSelector.Literal> {
-        fun referenceId(value: PlanSelector): String? = when (value) {
-            is PlanSelector.Id -> value.screen
+    private fun bindSelector(selector: PlanSelector, onReference: (PlanSelector.Literal, RuntimeFrame) -> Unit,
+                             actionScope: Boolean = false): Bound<PlanSelector.Literal> {
+        fun referenceId(value: PlanSelector): PlanSelector.Id? = when (value) {
+            is PlanSelector.Id -> value
             is PlanSelector.Literal -> value.within?.let(::referenceId)
         }
         val id = referenceId(selector) ?: return Bound.Value(selector as PlanSelector.Literal)
-        val reference = host.reference(id) ?: return Bound.Failed(PlanOutcome.NOT_FOUND)
+        val reference = (if (actionScope && selector is PlanSelector.Literal) host.latestReference(id.screen)
+            else host.reference(id.screen)) ?: return Bound.Failed(PlanOutcome.NOT_FOUND)
+        val complete = reference.complete && reference.targetComplete && reference.formatted.hidden == 0
+        if (!complete) {
+            // Only the source id must be eligible; an outer literal may appear in a later frame.
+            if (PhoneSelector.resolve(id, reference.formatted, reference.snapshot.id,
+                    complete = false) is SelectorResolution.Ambiguous)
+                return Bound.Failed(PlanOutcome.AMBIGUOUS)
+        }
         val literal = PhoneSelector.bind(selector, reference.snapshot.id, reference.formatted)
-            ?: return Bound.Failed(PlanOutcome.NOT_FOUND)
+            ?: return Bound.Failed(PlanOutcome.NOT_FOUND, target = actionScope && complete && id.id > reference.lastReturnedElementId && reference.formatted.element(id.id) == null)
         onReference(literal, reference)
         return Bound.Value(literal)
     }
@@ -525,11 +571,13 @@ internal class PhoneInterpreter(
         else -> emptyList()
     }
 
-    private data class Prepared(val bound: Bound<PlanStep>, val bindMs: Long)
+    private data class NativeBinding(val frame: RuntimeFrame, val target: ScreenElement,
+                                     val reference: io.github.ccch1mneyyy.dsh_app.phone.NativeReference)
+    private data class Prepared(val bound: Bound<PlanStep>, val bindMs: Long, val native: NativeBinding? = null)
     private sealed interface Bound<out T> {
         data class Value<T>(val value: T) : Bound<T>
         data class Failed(val outcome: PlanOutcome, val candidates: List<PlanCandidate> = emptyList(),
-                          val target: Boolean = false) : Bound<Nothing>
+                          val target: Boolean = false, val message: String? = null) : Bound<Nothing>
     }
     private inline fun <T, R> Bound<T>.map(transform: (T) -> R): Bound<R> = when (this) {
         is Bound.Value -> Bound.Value(transform(value))
@@ -538,9 +586,5 @@ internal class PhoneInterpreter(
     private inline fun <T, R> Bound<T>.flatMap(transform: (T) -> Bound<R>): Bound<R> = when (this) {
         is Bound.Value -> transform(value)
         is Bound.Failed -> this
-    }
-    private fun <T> Bound<T>.target(): Bound<T> = when (this) {
-        is Bound.Value -> this
-        is Bound.Failed -> copy(target = true)
     }
 }

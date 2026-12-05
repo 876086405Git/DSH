@@ -78,6 +78,12 @@
     <string name="overlay_timeout_hint">No choice in 30 seconds means Cancel</string>
     <string name="overlay_handoff_title">Your turn</string>
     <string name="overlay_handoff_hint">Tap Continue when you’re done. DSH will take over.</string>
+    <string name="overlay_handoff_hint_background">The app is still on the background screen, right where it was. Take it over on the main screen if you need to.</string>
+    <string name="overlay_take_over">Take over</string>
+    <string name="overlay_taking_over">Moving…</string>
+    <string name="overlay_took_over">%1$s is on the main screen. Tap Continue when you’re done.</string>
+    <string name="overlay_took_over_unconfirmed">Moved to the main screen. Tap Continue when you’re done.</string>
+    <string name="overlay_take_over_failed">Couldn’t move it to the main screen. Try again.</string>
     <string name="overlay_handoff_secret">Passwords and codes are yours to enter</string>
     <string name="overlay_handoff_system">System settings are yours to change</string>
     <string name="overlay_handoff_deny_list">Apps on your hands-off list are yours to use</string>

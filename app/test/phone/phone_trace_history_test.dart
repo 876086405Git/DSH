@@ -10,7 +10,7 @@ import 'package:dsh_app/phone/trace/phone_trace_channel.dart';
 
 const _id = 'ac079df0-aab0-4a9b-95f7-85628e82d333-7';
 
-PhoneTrace _trace() => PhoneTrace.fromMap({
+PhoneTrace _trace({bool callsTruncated = false}) => PhoneTrace.fromMap({
   'schema_version': 1,
   'source': 'runtime_counter',
   'trace_id': _id,
@@ -20,8 +20,8 @@ PhoneTrace _trace() => PhoneTrace.fromMap({
   'start_ms': 100,
   'end_ms': 500,
   'completed': true,
-  'call_count': 1,
-  'calls_truncated': false,
+  'call_count': callsTruncated ? 2 : 1,
+  'calls_truncated': callsTruncated,
   'waits_truncated': false,
   'user_waits': [],
   'calls': [
@@ -39,6 +39,9 @@ PhoneTrace _trace() => PhoneTrace.fromMap({
     },
   ],
 });
+
+// Any attempt to consult the engine fails this export.
+class _UnexpectedHistory extends Fake implements DshClient {}
 
 class _NativeRead extends PhoneTraceChannel {
   _NativeRead(this.record);
@@ -88,6 +91,12 @@ class _CloseAfterPage extends DshClient {
 }
 
 void main() {
+  test('truncated native calls export without querying the engine', () async {
+    final trace = _trace(callsTruncated: true);
+    final exported = await _NativeRead(Future.value(trace)).exportJson(_id, localClient: _UnexpectedHistory());
+    expect(jsonDecode(exported!), PhoneTraceSummary(trace).toJson());
+  });
+
   test(
     'client close during native read preserves the native export',
     () => _withHttp(() async {

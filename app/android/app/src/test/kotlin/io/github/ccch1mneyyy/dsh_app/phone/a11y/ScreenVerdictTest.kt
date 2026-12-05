@@ -7,6 +7,92 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenVerdictTest {
+    private fun observation(text: String, keyboard: Boolean = false, incomplete: Boolean = false): ScreenObservation {
+        val frame = Box(0, 0, 400, 800)
+        val windows = listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame, null))
+        return ScreenObservation("example.app", windows, frame, keyboard, false, incomplete, listOf(text))
+    }
+
+    @Test fun anEarlierPageOrKeyboardChangeIsNotTheEffectOfANumberedTap() {
+        val retained = observation("old row", keyboard = true)
+        val dispatch = observation("updated row")
+        val observations = ActionObservations(retained, dispatch)
+        val post = observation("updated row")
+        val effect = ScreenVerdict.effect(observations, post, numberedTap = true,
+            ok = true, scrolled = false, appReported = false)
+        assertEquals(false, effect.screenChanged)
+        assertEquals(ScreenVerdict.UNCHANGED, effect.note)
+
+        val unseen = ScreenVerdict.effect(observations, post, numberedTap = true,
+            ok = true, scrolled = false, appReported = true)
+        assertNull(unseen.screenChanged)
+        assertEquals(ScreenVerdict.UNSEEN_CHANGE, unseen.note)
+        val unconfirmed = ScreenVerdict.effect(observations, post, numberedTap = true,
+            ok = false, scrolled = false, appReported = false)
+        assertEquals(false, unconfirmed.screenChanged)
+        assertTrue(unconfirmed.note, unconfirmed.note.contains("未确认"))
+
+        val other = ScreenVerdict.effect(observations, post, numberedTap = false,
+            ok = true, scrolled = false, appReported = false)
+        assertEquals(true, other.screenChanged)
+        assertEquals(ScreenVerdict.KEYBOARD_HIDDEN, other.note)
+    }
+
+    @Test fun aLocalDismissalComparesItsEffectWithTheCaptureThatActuallyPermittedIt() {
+        val retained = observation("retained")
+        val resolved = observation("resolved")
+        val admitted = observation("updated before admission", keyboard = true)
+        val observations = ActionObservations(retained, resolved)
+
+        val unchanged = ScreenVerdict.effect(observations, observation("updated before admission", keyboard = true),
+            numberedTap = true, ok = true, scrolled = false, appReported = false, admittedTap = admitted)
+        assertEquals(false, unchanged.screenChanged)
+        assertEquals(ScreenVerdict.UNCHANGED, unchanged.note)
+
+        val returned = ScreenVerdict.effect(observations, observation("resolved"),
+            numberedTap = true, ok = true, scrolled = false, appReported = false, admittedTap = admitted)
+        assertEquals(true, returned.screenChanged)
+        assertEquals(ScreenVerdict.KEYBOARD_HIDDEN, returned.note)
+
+        val ordinary = ScreenVerdict.effect(observations, observation("resolved"),
+            numberedTap = true, ok = true, scrolled = false, appReported = false)
+        assertEquals(false, ordinary.screenChanged)
+        assertEquals(ScreenVerdict.UNCHANGED, ordinary.note)
+        assertTrue(observations.waitBaseline!!.sameState(resolved))
+        assertFalse(observations.waitBaseline!!.sameState(admitted))
+
+        val refused = ScreenVerdict.effect(observations, admitted, numberedTap = true,
+            ok = false, scrolled = false, appReported = false, admittedTap = null)
+        assertNull(refused.screenChanged)
+        assertTrue(refused.note, refused.note.contains("未确认"))
+    }
+
+    @Test fun returningToTheRetainedPageCanBeARealChangeAfterDispatch() {
+        val retained = observation("old row", keyboard = true)
+        val dispatch = observation("updated row")
+        val post = observation("old row", keyboard = true)
+        val effect = ScreenVerdict.effect(ActionObservations(retained, dispatch), post,
+            numberedTap = true, ok = true, scrolled = false, appReported = false)
+        assertEquals(true, effect.screenChanged)
+        assertEquals(ScreenVerdict.KEYBOARD_SHOWN, effect.note)
+    }
+
+    @Test fun aRetainedPageCannotFillInMissingTapEvidence() {
+        val retained = observation("old row")
+        val post = observation("updated row")
+        for (dispatch in listOf(null, observation("updated row", incomplete = true))) {
+            val effect = ScreenVerdict.effect(ActionObservations(retained, dispatch), post,
+                numberedTap = true, ok = true, scrolled = false, appReported = false)
+            assertNull(effect.screenChanged)
+            assertEquals(ScreenVerdict.UNVERIFIABLE, effect.note)
+        }
+        val partialPost = observation("updated row", incomplete = true)
+        val effect = ScreenVerdict.effect(ActionObservations(retained, post), partialPost,
+            numberedTap = true, ok = true, scrolled = false, appReported = false)
+        assertNull(effect.screenChanged)
+        assertEquals(ScreenVerdict.UNVERIFIABLE, effect.note)
+    }
+
     @Test fun failedOrUnconfirmedActionCannotAcquireACompletedOrEndOfListClaim() {
         for (comparable in listOf(false, true)) for (changed in listOf(false, true)) {
             val note = unconfirmedActionNote(comparable, changed, null)

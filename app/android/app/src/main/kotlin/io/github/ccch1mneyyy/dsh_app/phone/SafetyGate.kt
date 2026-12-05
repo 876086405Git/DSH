@@ -244,7 +244,7 @@ class SafetyGate(
         packages.firstNotNullOfOrNull { checkRead(p, it, null) }
 
     private fun checkRead(p: PhonePolicies, pkg: String?, appLabel: String?): Verdict.Refuse? {
-        if (pkg == ownPackage && !p.unlocks.ownApp) return Verdict.Refuse(OWN_APP, "own-app")
+        if (isOwnPackage(pkg) && !p.unlocks.ownApp) return Verdict.Refuse(OWN_APP, "own-app")
         if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(labelOf(pkg, appLabel)), "deny-list")
         return null
     }
@@ -253,12 +253,12 @@ class SafetyGate(
     fun checkOpen(pkg: String, appLabel: String?): Verdict.Refuse? {
         val p = policies()
         // l10n:keep agent safety result
-        if (pkg == ownPackage && !p.unlocks.ownApp) return Verdict.Refuse("DSH 自己不需要用 open 打开。", "own-app")
+        if (isOwnPackage(pkg) && !p.unlocks.ownApp) return Verdict.Refuse("DSH 自己不需要用 open 打开。", "own-app")
         if (pkg in p.denyPackages) return Verdict.Refuse(denied(labelOf(pkg, appLabel)), "deny-list")
         return null
     }
 
-    private fun isOwnWritePackage(pkg: String?): Boolean = pkg == ownPackage || pkg == installedPackage
+    private fun isOwnPackage(pkg: String?): Boolean = pkg == ownPackage || pkg == installedPackage
 
     /** Moves only known first-in-app questions before a plan; action-specific checks stay live. */
     internal fun checkPlanApps(apps: Map<String, String?>): Verdict {
@@ -267,7 +267,7 @@ class SafetyGate(
         val pending = apps.filterKeys { pkg ->
             !tasks.isApproved(pkg) && !roundGranted(p, pkg, "first-in-app") &&
                 pkg !in p.confirmEveryWritePackages && pkg !in p.denyPackages &&
-                !isOwnWritePackage(pkg) &&
+                !isOwnPackage(pkg) &&
                 (!SafetyRules.isSystemPackage(pkg) || p.unlocks.systemPages)
         }
         if (pending.isEmpty()) return Verdict.Allow
@@ -301,19 +301,19 @@ class SafetyGate(
         if (kind == WriteKind.KEY) return Verdict.Allow // back / home / recents / shade: always a way out
         val p = policies()
         val lifted = p.unlocks
-        if (isOwnWritePackage(pkg) || isOwnWritePackage(target?.packageName))
+        if (isOwnPackage(pkg) || isOwnPackage(target?.packageName))
             return Verdict.Refuse(OWN_WRITE, "own-app")
         if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(app), "deny-list")
         // A known background window can veto a coordinate action even if the node's app is unknown.
         val window = visual?.scope
         if (kind == WriteKind.TAP_XY && window is VisualScope.Background) {
-            if (isOwnWritePackage(window.packageName)) return Verdict.Refuse(OWN_WRITE, "own-app")
+            if (isOwnPackage(window.packageName)) return Verdict.Refuse(OWN_WRITE, "own-app")
             checkRead(p, window.packageName, null)?.let { return it }
         }
         if (kind == WriteKind.SCROLL) return Verdict.Allow
         if (SafetyRules.isSystemPackage(pkg) && !lifted.systemPages) {
             // l10n:keep agent safety result
-            return Verdict.Refuse("系统设置 / 权限 / 安装页（「$app」）只看不动。请 handoff 让用户自己完成。", "system-page")
+            return Verdict.Refuse("「$app」限制此操作。可继续读屏，列表可尝试 scroll。需点击或输入时用 handoff 交给用户。", "system-page")
         }
         val secret = SafetyRules.isSecretTarget(target)
         if (secret && !lifted.secretFields) {
@@ -486,7 +486,7 @@ class SafetyGate(
         val sourceRefusal = s.readPackages.firstNotNullOfOrNull { checkRead(p, it, null) }
         val imageText = s.ocrPublication?.takeIf { it.imageRedacted(s) }?.nativeText ?: s.text
         val refusal = when {
-            s.packageName == ownPackage && !p.unlocks.ownApp -> OWN_APP
+            isOwnPackage(s.packageName) && !p.unlocks.ownApp -> OWN_APP
             s.packageName != null && s.packageName in p.denyPackages -> denied(labelOf(s.packageName, s.appLabel))
             sourceRefusal != null -> sourceRefusal.message
             // l10n:keep agent safety result

@@ -27,26 +27,27 @@ internal object ScreenDigest {
         // OCR can also contain unnumbered, read-only lines. Its ids and text are replaced together.
         if (previous.elements.any { it.coordinate != null } || current.elements.any { it.coordinate != null }) return full
         if (previous.elements.size != current.elements.size) return appended(previousId, previous, current) ?: full
-        if (previous.elements.map { it.packageName to it.windowId } != current.elements.map { it.packageName to it.windowId }) return full
-        // Changed ancestry needs the current parent/list context, even when node keys stay equal.
-        if (current.elements.indices.any { index ->
-            previous.elements[index].parentId != current.elements[index].parentId ||
-                previous.elements[index].listId != current.elements[index].listId
-        }) return full
-        val before = previous.elements.map { it.observationKey }
-        val now = current.elements.map { it.observationKey }
-        val changed = now.indices.filter {
-            before[it] != now[it] || previous.elements[it].sensitiveWord != current.elements[it].sensitiveWord
+        val elements = current.elements
+        val changed = ArrayList<Int>()
+        for (index in elements.indices) {
+            val old = previous.elements[index]
+            val now = elements[index]
+            // A different window or ancestor needs the full current context.
+            if (old.packageName != now.packageName || old.windowId != now.windowId ||
+                old.parentId != now.parentId || old.listId != now.listId) return full
+            if (old.observationKey != now.observationKey || old.sensitiveWord != now.sensitiveWord) {
+                changed += index + 1
+                if (changed.size > elements.size / 3) return full
+            }
         }
         // The text budget may have hidden the only changed element.
         if (changed.isEmpty() && observationChanged) return full
         // l10n:keep agent screen format
         if (changed.isEmpty()) return "${headAndNotes(current)}\n（与 $previousId 相同，编号不变）"
-        if (changed.size * 3 > now.size) return full
-        val keep = keepWithAncestors(current, changed.map { it + 1 })
+        val keep = keepWithAncestors(current, changed)
         val out = changedLines(current, keep)
         // l10n:keep agent screen format
-        out.append("（变化摘要：其余 ${now.size - changed.size} 项与 $previousId 相同，编号不变）")
+        out.append("（变化摘要：其余 ${elements.size - changed.size} 项与 $previousId 相同，编号不变）")
         return out.toString().takeIf { it.length < full.length } ?: full
     }
 

@@ -127,7 +127,8 @@ class PhoneTaskTrace {
         val old = entry.steps[ticket.index]
         if (old.action == Action.TAP_XY) return
         val pkg = safePackage(packageName)
-        if (reservedBytes() - (old.packageName?.length ?: 0) + (pkg?.length ?: 0) > MAX_BYTES) {
+        val growth = (pkg?.length ?: 0) - (old.packageName?.length ?: 0)
+        if (growth > 0 && reservedBytes() + growth > MAX_BYTES) {
             entry.noteGap(Gap.LIMIT)
             return
         }
@@ -252,6 +253,8 @@ class PhoneTaskTrace {
         entry.eligible = eligible
         if (entry.steps.any { it.receipt == Receipt.CALLED }) entry.noteGap(Gap.UNCERTAIN_RESULT)
     }
+
+    @Synchronized internal fun actionCount(owner: PhoneTasks.Owner): Int? = entries[key(owner)]?.steps?.size
 
     @Synchronized fun snapshot(owner: PhoneTasks.Owner): Snapshot? = snapshot(key(owner))
     @Synchronized fun snapshot(owner: OwnerKey): Snapshot? = entries[owner]?.let {

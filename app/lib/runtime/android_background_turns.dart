@@ -7,11 +7,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/android_features.dart';
 import '../state/connection_state.dart';
 import '../state/hosts_state.dart';
+import '../state/phone_state.dart';
+import 'phone_session_lifecycle.dart';
 import 'runtime_state.dart';
 
 /// Follow the local engine in both shells, but only after an opt-in.
 final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
-  if (ref.watch(operatingSystemProvider) != 'android' || !ref.watch(activeHostProvider).isLocal) return;
+  if (ref.watch(operatingSystemProvider) != 'android') return;
+  // A local parked screen can outlive the user's selection of a different host in the shell.
+  ref.watch(_phoneSessionLifecycleProvider);
+  if (!ref.watch(activeHostProvider).isLocal) return;
   final enabled = ref.watch(
     backgroundProtectionProvider.select((value) {
       final protection = value.value;
@@ -95,4 +100,26 @@ final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
     if (reported) unawaited(report(false));
   });
   syncGeneration();
+});
+
+/// Consume only deletion receipts from the current local mux, including when background audio is off.
+final _phoneSessionLifecycleProvider = Provider.autoDispose<void>((ref) {
+  final client = ref.watch(localConnectionProvider.select((value) => value.value?.client));
+  if (client == null) return;
+  final channel = ref.watch(phoneChannelProvider);
+  Future<void> signal(int launch, String session, bool removed) async {
+    try {
+      if (removed) {
+        await channel.localSessionRemoved(launch, session);
+      } else {
+        await channel.localTurnStarted(launch, session);
+      }
+    } on MissingPluginException {
+      // An older native host has no parked displays.
+    } on PlatformException {
+      // The native idle timer remains armed.
+    }
+  }
+  ref.onDispose(observePhoneSessionLifecycle(client.mux,
+      () async => (await channel.status()).callerCapability?.launch, signal));
 });

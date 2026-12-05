@@ -30,9 +30,7 @@ class PhonePrompts(
 
     fun attachActivity(owner: Any, next: Activity?) {
         if (next == null && activityOwner !== owner) return
-        if (activity !== next && arbiter.current()?.let { it.presentationSurfaceIsApp() } == true) {
-            arbiter.current()?.stop("stale")
-        }
+        if (activity !== next) display?.first?.activityDetached()
         activityOwner = if (next == null) null else owner
         activity = next
     }
@@ -110,7 +108,8 @@ class PhonePrompts(
         if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.UNAVAILABLE
         val taskOwner = owner ?: return HandoffResult.UNAVAILABLE
         if (!task.isCurrent(taskOwner)) return HandoffResult.UNAVAILABLE
-        val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId),
+        val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId,
+                takeOverTaskId = PhoneControl.peek()?.takeOverCandidate(taskOwner)),
             timeoutMs.coerceIn(1, 600_000), { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return HandoffResult.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
@@ -251,10 +250,6 @@ class PhonePrompts(
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
-
-    private fun PromptTicket.presentationSurfaceIsApp(): Boolean = display?.let { (t, _) ->
-        t === this && finalPresentationSurface() == PromptSurface.APP
-    } == true
 
     companion object {
         private const val ACTION_OPEN = "io.github.ccch1mneyyy.dsh_app.phone.OPEN_PROMPT"

@@ -86,7 +86,7 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
   }
 
   Future<PhoneSkill> accept(String draftId, {PhoneSkillSections? edited}) =>
-      _then(_channel.acceptSkill(draftId, edited: edited));
+      _then(_channel.acceptSkill(draftId, edited: edited), reloadOnChanged: true);
 
   Future<void> discard(String draftId) => _then(_channel.discardSkill(draftId));
 
@@ -104,7 +104,8 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
 
   Future<PhoneSkill> setEnabled(String name, bool on) => _then(_channel.setSkillEnabled(name, on));
 
-  Future<PhoneSkill> restore(String name) => _then(_channel.restoreSkill(name));
+  Future<PhoneSkill> restore(String name, {int? expectedVersion}) =>
+      _then(_channel.restoreSkill(name, expectedVersion: expectedVersion));
 
   Future<PhoneSkill> removeScript(String name) => _then(_channel.removeScript(name));
 
@@ -113,14 +114,15 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
 
   Future<void> delete(String name) => _then(_channel.deleteSkill(name));
 
-  Future<T> _then<T>(Future<T> action) async {
+  Future<T> _then<T>(Future<T> action, {bool reloadOnChanged = false}) async {
     final owner = ref;
     final T result;
     try {
       result = await action;
     } on PhoneSkillException catch (e) {
       // A guest state mirror can report IO after the authoritative record is committed.
-      if (e.code == 'io' && owner.mounted) await reload();
+      // Accept can prune an expired draft before reporting a conflict.
+      if (owner.mounted && (e.code == 'io' || (reloadOnChanged && e.code == 'changed'))) await reload();
       rethrow;
     }
     if (owner.mounted) await reload();

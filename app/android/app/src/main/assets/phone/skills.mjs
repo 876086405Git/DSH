@@ -350,9 +350,12 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
       const run = turn(state, number);
       run.step = step;
       run.signal = signal;
-      for (const message of messages) if (message.role === 'user' && message.source.kind === 'user')
-        run.goalCandidates.set(message.id, plainText(message));
-      const hint = userHint(messages);
+      let lastUserText;
+      for (const message of messages) if (message.role === 'user' && message.source.kind === 'user') {
+        lastUserText = plainText(message);
+        run.goalCandidates.set(message.id, lastUserText);
+      }
+      const hint = lastUserText?.toLowerCase();
       if (hint) select(state, hint);
     }
     return next();
@@ -381,9 +384,10 @@ export function attachPhoneSkills(ctx, bridge, renderSkillContent, guestNames = 
           current.readFingerprint === proof.fingerprint;
       };
       for (const message of options.messages) {
-        if (message.role === 'user' && message.source?.kind === 'user' &&
-          run.goalCandidates.get(message.id) === plainText(message))
-          run.goals.set(message.id, plainText(message));
+        if (message.role === 'user' && message.source?.kind === 'user') {
+          const goal = run.goalCandidates.get(message.id);
+          if (goal !== undefined && goal === plainText(message)) run.goals.set(message.id, goal);
+        }
         if (message.role === 'tool') {
           const proof = state.proofs.get(message.id);
           if (proof) {

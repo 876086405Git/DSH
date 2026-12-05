@@ -125,6 +125,18 @@ void main() {
       expect(summary['model_engine_ms'], 100);
     });
 
+    test('a user wait spanning two calls accounts for the gap once', () {
+      final native = _native()
+        ..['calls'] = [_call('call-1', 'tap', 120, 200, 20), _call('call-2', 'screen', 300, 360, 30)]
+        ..['user_waits'] = [
+          {'start_ms': 180, 'end_ms': 330, 'kind': 'pause'},
+        ];
+      final summary = PhoneTraceSummary(PhoneTrace.fromMap(native)).toJson();
+      expect(summary['phone_ms'], 90);
+      expect(summary['user_wait_ms'], 150);
+      expect(summary['model_engine_ms'], 160);
+    });
+
     test('a bounded trace never reports a retained prefix as complete timing', () {
       final native = _native()
         ..['call_count'] = 1001
@@ -227,6 +239,24 @@ void main() {
         ..['call_count'] = 1
         ..['calls'] = [_call('call-1', 'tap', 100, 180, 40)];
       expect(phoneEngineAttempts(PhoneTrace.fromMap(split), _history()), isNull);
+    });
+
+    test('unrelated engine tools can share the turn but cannot reuse a native call ID', () {
+      final trace = PhoneTrace.fromMap(_native());
+      final history = _history();
+      final extra = history[4];
+      void replaceExtra(String id, String name) {
+        history[4] = _replace(extra, type: 'tool/call', data: {'turn': 1, 'step': 1, 'callId': id, 'name': name});
+      }
+
+      replaceExtra('other-id', 'search');
+      expect(phoneEngineAttempts(trace, history), hasLength(3));
+      replaceExtra('call-1', 'search');
+      expect(phoneEngineAttempts(trace, history), isNull);
+      replaceExtra('call-1', 'mcp__phone__tap');
+      expect(phoneEngineAttempts(trace, history), isNull);
+      replaceExtra('other-id', 'mcp__phone__tap');
+      expect(phoneEngineAttempts(trace, history), isNull);
     });
 
     test('absent reported fields remain unknown while explicit zeros count', () {

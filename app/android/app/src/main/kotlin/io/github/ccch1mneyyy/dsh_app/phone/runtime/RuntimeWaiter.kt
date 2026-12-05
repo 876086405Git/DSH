@@ -28,8 +28,8 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
         fixedFallback: Boolean = false,
         yieldForLocalAction: ((T) -> Boolean)? = null,
         refreshIncomplete: Boolean = false,
+        start: Long = clock.nowMs(),
     ): RuntimeWaitResult<T> {
-        val start = clock.nowMs()
         val settleDeadline = start + timeoutMs
         var deadline = settleDeadline
         var unfinished = false
@@ -72,7 +72,8 @@ internal class RuntimeWaiter(private val clock: RuntimeWaitClock) {
             if (expect == null && !usable && !unfinished && now >= legacyAt) {
                 if (unfinishedMs == 0L) return timedOut()
                 unfinished = true
-                deadline = now + unfinishedMs
+                // Slow captures can return after the settle limit. Only the unused allowance remains.
+                deadline = minOf(now, settleDeadline) + unfinishedMs
             }
             if (clock.nowMs() >= deadline) return timedOut()
             if (expect == null && usable) {

@@ -55,6 +55,11 @@ internal object BackgroundDispatchTarget {
         }
     }.getOrDefault(emptyList())
 
+    /** Only an explicit native absence before any input can skip an optional numbered step. */
+    fun missing(value: (String) -> Any?): Boolean = value(Proto.OK) == false &&
+        value(Proto.ERROR) == "targetMatchRefused" && value(Proto.DISPATCH_TARGET_MISSING) == true &&
+        value(Proto.ACTION_ATTEMPTED) == false && value(Proto.ACCEPTED) == null
+
     /** Only the explicit pre-input reply may return to the host's existing confirmation path. */
     fun recheck(value: (String) -> Any?): Boolean = value(Proto.OK) == false &&
         value(Proto.ERROR) == "dispatchTargetRecheck" && value(Proto.DISPATCH_TARGET_RECHECK) == 1 &&

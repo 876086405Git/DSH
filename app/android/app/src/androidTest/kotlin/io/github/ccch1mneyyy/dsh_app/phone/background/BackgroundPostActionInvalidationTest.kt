@@ -21,6 +21,8 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
         var replyPackage: String? = "example.app"
         var replyUid = 10123
         var replyError: String? = null
+        var replyAttempted: Boolean? = null
+        var replyAccepted: Boolean? = null
         var replyNote: String? = null
         val sends = AtomicInteger()
         val peer = object : PrivilegedChannel {
@@ -37,7 +39,8 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
                     val error = replyError
                     putBoolean(Proto.OK, error == null)
                     if (error != null) {
-                        // A refused action names only what is on top now.
+                        replyAttempted?.let { putBoolean(Proto.ACTION_ATTEMPTED, it) }
+                        replyAccepted?.let { putBoolean(Proto.ACCEPTED, it) }
                         putString(Proto.ERROR, error); replyPackage?.let { putString(Proto.FG_PKG, it) }
                         return@apply
                     }
@@ -73,6 +76,24 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
             driver.acceptVisualObservation("b-old")
         }
         fun finish() { check(io.release { true }) }
+    }
+
+    fun testParkedDisplayDiscardsOldObservationAndNeverContactsPeerUntilCleanup() {
+        val f = Fixture()
+        try {
+            assertFalse(f.driver.parkSealed())
+            f.driver.seal()
+            assertTrue(f.driver.parkSealed())
+            assertNull(f.driver.foregroundPackage())
+            assertNull(f.driver.runtimeFrame("b-old"))
+            assertNull(f.driver.observe(false, false).packageName)
+            assertFalse(f.driver.perform(PhoneAction.Key("b-old", PhoneAction.GlobalKey.BACK)).ok)
+            f.driver.acceptVisualObservation("b-old")
+            assertNull(f.coordinates.take("b-old"))
+            assertEquals(0, f.sends.get())
+            assertTrue(f.driver.release())
+            assertEquals(1, f.sends.get())
+        } finally { f.finish() }
     }
 
     fun testSuccessfulBackWithNoPostSnapshotRevokesTheOldAcceptedReceipt() {
@@ -125,7 +146,7 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
             assertFalse(reader.isAlive)
             assertNull(result.get())
             assertTrue(failure.get() is IllegalStateException)
-            assertNull(f.field("lastScreenId").get(f.driver))
+            assertNull(f.field("latest").get(f.driver))
             assertNull(f.coordinates.take("b-old"))
         } finally { answer.countDown(); reader.join(5_000); f.finish() }
     }
@@ -147,7 +168,7 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
             val result = f.driver.perform(PhoneAction.Key("b-old", PhoneAction.GlobalKey.BACK))
             assertTrue(result.ok)
             assertNull(result.screen)
-            assertNull(f.field("lastScreenId").get(f.driver))
+            assertNull(f.field("latest").get(f.driver))
             assertNull(f.coordinates.take("b-old"))
             assertEquals(1, f.sends.get())
         } finally { f.beforeReply = {}; f.finish() }
@@ -160,7 +181,7 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
             var failure: Throwable? = null
             try { f.driver.observe(false, false) } catch (e: Throwable) { failure = e }
             assertTrue(failure is IllegalStateException)
-            assertNull(f.field("lastScreenId").get(f.driver))
+            assertNull(f.field("latest").get(f.driver))
         } finally { f.finish() }
     }
 
@@ -230,7 +251,7 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
     fun testAnActionForAnAppNoLongerOnTopIsRefusedOnceAsStale() {
         val f = Fixture()
         try {
-            f.replyError = "foregroundChanged"; f.replyPackage = "other.app"
+            f.replyError = "foregroundChanged"; f.replyPackage = "other.app"; f.replyAttempted = false
             val result = f.driver.perform(PhoneAction.Key("b-old", PhoneAction.GlobalKey.BACK))
             assertFalse(result.ok)
             assertTrue(result.staleSnapshot) // The caller re-reads the screen and shows it.
@@ -240,5 +261,40 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
             assertTrue(f.driver.perform(PhoneAction.Key("b-old", PhoneAction.GlobalKey.BACK)).ok)
             assertEquals(2, f.sends.get())
         } finally { f.finish() }
+    }
+
+    fun testNoTaskAtKeyPreflightProducesAnExplicitNoInputReceipt() {
+        // No display or task. No Context service is needed to execute the real foreground check.
+        val core = PrivilegedDisplayCore(context, PrivilegedTreeAccess(context))
+        val check = PrivilegedDisplayCore::class.java.getDeclaredMethod("requireShown",
+            String::class.java, Int::class.javaObjectType, Boolean::class.javaPrimitiveType, Bundle::class.java)
+            .apply { isAccessible = true }
+        val reply = Bundle()
+        try {
+            check.invoke(core, "example.app", 10123, false, reply)
+            fail("An empty display must reject the foreground check")
+        } catch (error: java.lang.reflect.InvocationTargetException) {
+            assertEquals("foregroundChanged", error.targetException.javaClass.getDeclaredMethod("getCode")
+                .apply { isAccessible = true }.invoke(error.targetException))
+        }
+        assertEquals(false, reply.get(Proto.ACTION_ATTEMPTED))
+    }
+
+    fun testForegroundChangeWithoutProofOfNoInputDoesNotInviteRepeatingTheKey() {
+        for ((attempted, accepted) in listOf(null to null, true to null, false to true)) {
+            val f = Fixture()
+            try {
+                f.replyError = "foregroundChanged"
+                f.replyPackage = "other.app"
+                f.replyAttempted = attempted
+                f.replyAccepted = accepted
+                val result = f.driver.perform(PhoneAction.Key("b-old", PhoneAction.GlobalKey.BACK))
+                assertFalse(result.ok)
+                assertFalse(result.staleSnapshot)
+                assertTrue(result.message, result.message.contains("不要重复动作"))
+                assertTrue(result.message, result.message.contains("other.app"))
+                assertEquals(1, f.sends.get())
+            } finally { f.finish() }
+        }
     }
 }

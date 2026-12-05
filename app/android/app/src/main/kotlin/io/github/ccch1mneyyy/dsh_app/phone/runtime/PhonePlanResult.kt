@@ -75,8 +75,10 @@ data class PlanStepResult(
     internal val resolvedReadPackages: Set<String>? = null,
     /** Resolution finished without entering the action's native dispatch. Timing is not a dispatch witness. */
     internal val stoppedBeforeDispatch: Boolean = false,
-    /** Every positive page feature eligible for the knowledge group had a native witness in packageAfter. */
-    internal val pageFeaturesInPackage: Boolean = false,
+    /** Call-local attribution for observedPostconditions; null when the required page facts lack a witness. */
+    internal val pageCandidateOwners: List<Boolean>? = null,
+    /** Prepared receipt bound on positive exists leaves from this package, including any later rollback. */
+    internal val witnessedPageLeaves: Int = 0,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "step" to step, "do" to action, "resolved" to resolved?.toJson(),

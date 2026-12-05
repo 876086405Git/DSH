@@ -21,6 +21,8 @@ data class RuntimeFrame(
     val targetComplete: Boolean = complete,
     /** Withheld OCR only prevents a disappearance claim; it is not public presence evidence. */
     internal val unpublishedOcrTexts: Set<String> = emptySet(),
+    /** Last displayed element number. A native-only copy can drop an issued OCR number. */
+    internal val lastReturnedElementId: Int = 0,
     /** Main-display enumeration did not establish that every eligible window was visited. */
     internal val mayOmitTargetWindows: Boolean = false,
 ) {
@@ -82,6 +84,8 @@ data class RuntimeWait(
     val onLocalAction: ((RuntimeFrame) -> Boolean)? = null,
     /** Earlier captures may stay inside this call; render the returned capture without a screen delta. */
     val fullResultScreen: Boolean = false,
+    /** Only host-selected targets from this invocation may use its current private capture. */
+    internal val allowPrivateTargets: Boolean = false,
     /** Consume an existing action capture only; never request a read or change admission. */
     val onDispatchObservation: ((RuntimeFrame?) -> Unit)? = null,
     /** Only this auxiliary tap must revalidate the dismissal rules on its normal fresh capture. */
@@ -90,6 +94,10 @@ data class RuntimeWait(
     val deadlineElapsedMs: Long? = null,
     /** Reuse an existing native target capture; never request a read, focus action or wait. */
     internal val onExistingDispatchCapture: ((RuntimeFrame?) -> Unit)? = null,
+    /** This plan's previously owned native identity; its driver still performs the normal fresh G1 check. */
+    internal val nativeReference: io.github.ccch1mneyyy.dsh_app.phone.NativeReference? = null,
+    /** A complete native match found no original target before any input; carries no page content. */
+    internal val onNativeTargetMissing: (() -> Unit)? = null,
     /** Only an explicitly literal action may select again on its final native capture. */
     internal val dispatchSelector: PlanSelector.Literal? = null,
     /** Apply the existing host policy to the actual native target, before input. */
@@ -143,6 +151,10 @@ internal interface RuntimeHost {
     fun observe(): RuntimeDispatch
     /** Memory only. All numbered selectors are bound before the first action. */
     fun reference(screenId: String): RuntimeFrame?
+    /** An action's nested scope id keeps its original latest-observation limit. */
+    fun latestReference(screenId: String): RuntimeFrame? = reference(screenId)
+    /** Freezes an owned native screen for this invocation before its first observation advances ids. */
+    fun nativeReference(screenId: String): io.github.ccch1mneyyy.dsh_app.phone.NativeReference? = null
     /** Must use the normal action policy and confirmation path, including the physical dispatch gate. */
     fun dispatch(action: PlanAction, frame: RuntimeFrame?, target: ScreenElement?, wait: RuntimeWait): RuntimeDispatch
     fun await(frame: RuntimeFrame, wait: RuntimeWait): RuntimeDispatch

@@ -58,6 +58,8 @@ data class PromptContent(
     val host: String? = null,
     /** [PromptKind.HANDOFF] only: the hard rule behind it, named in the title. */
     val cause: HandoffCause? = null,
+    /** [PromptKind.HANDOFF] only: the task whose app is kept on the background screen and may be taken over. */
+    val takeOverTaskId: Long? = null,
 ) {
     /** Exact permitted actions. Neither engine kind can inherit native task/app waivers. */
     val choices: List<PromptChoice> get() = when (kind) {
@@ -114,7 +116,9 @@ class PromptArbiter(
 
     fun begin(requestId: String?, owner: Any, content: PromptContent, timeoutMs: Long,
               current: () -> Boolean): PromptTicket? = synchronized(lock) {
-        active?.check()
+        val previous = active
+        // Its waiter may have returned before its slot-release callback acquired this lock.
+        if (previous != null && !previous.live && active === previous) active = null
         if (active != null || (requestId != null && requestId in recent) || !runCatching(current).getOrDefault(false)) return null
         val revoked = PromptRevocation()
         if (requestId != null) {
@@ -216,6 +220,12 @@ class PromptTicket internal constructor(
         return finish(outcome, expected = p)
     }
 
+    /** Activity replacement retires only the unfinished dialog that was actually shown. */
+    internal fun activityDetached() {
+        val dialog = synchronized(lock) { presentation?.takeIf { it.shown && it.surface == PromptSurface.APP } } ?: return
+        finish(PromptOutcome.STOPPED, "stale", expected = dialog)
+    }
+
     fun unavailable() = finish(PromptOutcome.UNAVAILABLE, "unavailable")
     fun stop(reason: String = "stale") = revoked.retire(reason)
     internal fun dismiss(p: PromptPresentation): Boolean =
@@ -228,7 +238,9 @@ class PromptTicket internal constructor(
             if (result != null || (expected != null && presentation !== expected)) return false
             // Recheck at the action's linearization point, not just when the view received DOWN.
             val retired = expected != null && (!ownerValid() || revoked.reason != null)
-            val expired = expected != null && clock() >= deadline
+            // A failed fallback cannot extend a question already shown on its previous surface.
+            val failedAfterShowing = outcome == PromptOutcome.UNAVAILABLE && surface != PromptSurface.NONE
+            val expired = (expected != null || failedAfterShowing) && clock() >= deadline
             finished = when {
                 retired -> PromptResult(PromptOutcome.STOPPED, surface, "stale")
                 expired -> PromptResult(PromptOutcome.TIMEOUT, surface)

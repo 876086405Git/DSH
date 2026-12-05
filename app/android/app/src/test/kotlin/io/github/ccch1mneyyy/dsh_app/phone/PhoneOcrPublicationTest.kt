@@ -20,7 +20,8 @@ class PhoneOcrPublicationTest {
     private class Fixture(val which: PhoneScreen, value: String = CARD,
                           val publicImage: Boolean = true, nativeValue: String = "Native",
                           redactionSucceeded: Boolean = true, val candidate: Boolean = true,
-                          val nativeComplete: Boolean = false, val freshReadIds: Boolean = false) : AutoCloseable {
+                          val nativeComplete: Boolean = false, val freshReadIds: Boolean = false,
+                          val returnPreviousRaw: Boolean = false) : AutoCloseable {
         var id = "${which.prefix}1"
             private set
         val tasks = PhoneTasks()
@@ -52,11 +53,13 @@ class PhoneOcrPublicationTest {
         var rejects = 0
         var acquisitions = 0
         var waits = 0
+        private var previousRaw: RuntimeFrame? = null
         val physical = object : PhoneDriver {
             override val screen = which
             override fun availability() = Availability(true)
             override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot {
                 if (freshReadIds && reads > 0) {
+                    if (returnPreviousRaw) previousRaw = runtimeFrame(id)
                     id = "${which.prefix}${reads + 1}"
                     val nativeText = native.text.replaceFirst("屏幕 ${which.prefix}1", "屏幕 $id")
                     next = ocr.publish(next.copy(id = id, text = nativeText + "\n" + ocr.text), nativeText)
@@ -73,7 +76,7 @@ class PhoneOcrPublicationTest {
                 return next
             }
             override fun runtimeFrame(screenId: String): RuntimeFrame? {
-                if (screenId != id) return null
+                if (screenId != id) return previousRaw?.takeIf { it.snapshot.id == screenId }
                 onFrame()
                 return RuntimeFrame(next, ocr.appendTo(native, next.text), emptyList(), nativeComplete)
             }
@@ -139,9 +142,9 @@ class PhoneOcrPublicationTest {
             mapOf("screen" to which.name.lowercase(), "steps" to listOf(
                 mapOf("do" to "read", "expect" to condition, "timeout_ms" to 1),
                 mapOf("do" to "read"))))
-        fun cachedFrame(): RuntimeFrame? = PhoneCore::class.java.getDeclaredMethod(
+        fun cachedFrame(screenId: String = id): RuntimeFrame? = PhoneCore::class.java.getDeclaredMethod(
             "cachedFrame", PhoneTasks.Owner::class.java, String::class.java).apply { isAccessible = true }
-            .invoke(core, checkNotNull(tasks.activeOwner()), id) as RuntimeFrame?
+            .invoke(core, checkNotNull(tasks.activeOwner()), screenId) as RuntimeFrame?
         override fun close() { core.worker.shutdown() }
     }
 
@@ -167,6 +170,35 @@ class PhoneOcrPublicationTest {
 
     @Test fun sameFrameMaskedCardKeepsImageNumberAndAcceptance() = retained(CARD, "«银行卡")
     @Test fun sameFrameMaskedIdKeepsImageNumberAndAcceptance() = retained(ID, "«身份证")
+
+    @Test fun advancingThePublicWindowKeepsOnlyNativeFactsFromTheEarlierOcrScreen() {
+        for (which in PhoneScreen.entries) for (driverRetainsRaw in listOf(false, true)) {
+            Fixture(which, freshReadIds = true, returnPreviousRaw = driverRetainsRaw).use { f ->
+                assertFalse(f.read().isError)
+                val first = f.id
+                assertSame(f.bytes, checkNotNull(f.cachedFrame()).snapshot.image)
+                assertNotNull(checkNotNull(f.cachedFrame()).snapshot.ocrPublication)
+                assertFalse(f.read().isError)
+                val old = checkNotNull(f.cachedFrame(first))
+                assertEquals(first, old.snapshot.id)
+                assertEquals("Native", old.formatted.element(1)?.label)
+                assertNull(old.formatted.element(2))
+                assertTrue(old.formatted.readOnlyOcrTexts.isEmpty())
+                assertTrue(old.unpublishedOcrTexts.isEmpty())
+                assertNull(old.snapshot.ocrPublication)
+                assertNull(old.snapshot.image)
+                assertNull(old.snapshot.focus)
+                assertTrue(old.snapshot.imageReadPackages.isEmpty())
+                assertFalse("Continue" in old.snapshot.text)
+                val now = checkNotNull(f.cachedFrame())
+                assertNotEquals(first, now.snapshot.id)
+                assertSame(f.bytes, now.snapshot.image)
+                assertNotNull(now.snapshot.ocrPublication)
+                assertNotNull(now.formatted.element(2)?.coordinate)
+                assertEquals(2, f.reads)
+            }
+        }
+    }
 
     @Test fun deliberateTextOnlyCandidateRetainsItsOriginalAuthority() {
         for (which in PhoneScreen.entries) Fixture(which, publicImage = false).use { f ->

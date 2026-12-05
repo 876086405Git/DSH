@@ -65,6 +65,8 @@ internal class Capture(
     val imageTransitions: Long? = null,
     /** Every on-screen content window was scanned, including windows below an opaque front. */
     val targetComplete: Boolean = false,
+    /** Main driver's abort generation sampled before the enumeration. */
+    val driverGeneration: Long? = null,
     /** A content window could be missing entirely, independently of child traversal limits. */
     val mayOmitTargetWindows: Boolean = !targetComplete,
 ) {
@@ -110,7 +112,7 @@ internal object TreeCapture {
     }
 
     fun capture(service: AccessibilityService, screen: Box, ownPackage: String, budgetMs: Long, typedTransitions: Long? = null,
-                typedEvents: Long? = null, imageTransitions: Long? = null): Capture {
+                typedEvents: Long? = null, imageTransitions: Long? = null, driverGeneration: Long? = null): Capture {
         val st = State(SystemClock.uptimeMillis() + budgetMs, typedTransitions, typedEvents, (service as? PhoneA11yService)?.eventTexts)
         val all = try { service.windows } catch (_: Throwable) { null }
         val sorted = all.orEmpty().sortedByDescending { it.layer }
@@ -233,6 +235,7 @@ internal object TreeCapture {
             typedEvents = st.typedEvents.takeIf { st.typedFresh },
             visitedNodes = st.visitedNodes,
             imageTransitions = imageTransitions,
+            driverGeneration = driverGeneration,
             targetComplete = allTargetWindowsRead &&
                 !st.truncated && !st.partial && hidden == null && unreadable == null,
             mayOmitTargetWindows = !allTargetWindowsRead,

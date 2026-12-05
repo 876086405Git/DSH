@@ -3,6 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.benchmark
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import io.github.ccch1mneyyy.dsh_app.phone.ToolOutput
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.Scroll
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenElement
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.UiNode
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.UiWindow
@@ -13,6 +14,37 @@ import org.junit.Test
 
 /** Existing device timeline, with real Core/Interpreter/formatter and an explicit dispatch refresh. */
 class PhoneTargetMatchingBenchmarkTest {
+    @Test fun collectionStopsBeforeUsingAnotherListAsAnUntilMatch() {
+        fun page(vararg rows: Pair<Int, String>): DeviceFrame {
+            val frame = DeviceFrame.DISPLAY
+            val lists = rows.mapIndexed { index, (top, row) ->
+                UiNode(ref = index + 1, className = "android.widget.ScrollView", desc = "Results", viewId = "results",
+                    scrollable = true, scroll = Scroll.FORWARD, bounds = Box(0, top, 400, top + 300), children = listOf(
+                        UiNode(text = row, bounds = Box(0, top + 10, 100, top + 40))))
+            }
+            return DeviceFrame(listOf(UiWindow(1, WindowKind.APP, DeviceFrame.PACKAGE, null, frame,
+                UiNode(bounds = frame, children = lists))))
+        }
+        val read = ModelStep("screen")
+        val collect = ModelStep("collect", "可下滑", args = mapOf("max_pages" to 3, "until" to "B-only"))
+        val scenario = BenchmarkScenario("repeated-list", page(20 to "A-first"), listOf(
+            DeviceTransition("scroll", "results", page(20 to "A-second", 180 to "B-middle")),
+            DeviceTransition("scroll", "results", page(180 to "B-only"))), listOf(read, collect))
+        PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
+            val model = ScriptedPhoneModel()
+            model.receive(fixture.core.call(read.tool, model.request(read)), read)
+            val output = fixture.core.call(collect.tool, model.request(collect))
+            assertFalse(output.text, output.isError)
+            // A later public screen can truthfully show B. It must never supply a collected row or until match.
+            val body = output.text.substringBefore("\n\n屏幕 ")
+            assertEquals(listOf("1. A-first", "2. A-second"), body.lineSequence().filter { ". " in it }.toList())
+            assertTrue(body, "读取 2 页" in body)
+            assertFalse(body, "B-only" in body)
+            assertEquals(2, fixture.driver.actions)
+            fixture.driver.assertFinished()
+        }
+    }
+
     @Test fun aNumberedTargetCanMoveWithoutAnotherModelRead() {
         val result = PhoneTargetMatchingBenchmark.run("translated")
         assertFalse(result.output.text, result.output.isError)

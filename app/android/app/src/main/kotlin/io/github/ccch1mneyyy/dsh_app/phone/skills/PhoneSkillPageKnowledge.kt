@@ -18,15 +18,15 @@ internal object PhoneSkillPageKnowledge {
     data class Knowledge(val apps: Map<String, List<Group>> = emptyMap(),
         val closedControls: Map<String, List<String>> = emptyMap())
 
-    /** The interpreter already verified the public expectation and observed its alternatives on this frame.
-     * The compiler can conjoin them. Keep their package attribution without retaining labels or element ids. */
-    fun attributable(frame: RuntimeFrame?, required: PlanCondition?, alternatives: List<PlanCondition>): Boolean {
+    /** Null lacks a witness for the required positive leaves. An empty list certifies all candidates.
+     * Mixed captures keep one ownership bit per candidate in observation order, without labels or ids. */
+    fun candidateOwners(frame: RuntimeFrame?, required: PlanCondition?, alternatives: List<PlanCondition>): List<Boolean>? {
         if (required !is PlanCondition.AllOf &&
-            !(required is PlanCondition.Exists && alternatives.any { it is PlanCondition.Exists })) return false
-        val pkg = frame?.snapshot?.packageName ?: return false
+            !(required is PlanCondition.Exists && alternatives.any { it is PlanCondition.Exists })) return null
+        val pkg = frame?.snapshot?.packageName ?: return null
         val screen = frame.formatted
-        if (screen.elements.isEmpty()) return false
-        if (screen.nativeWindowPackage == pkg) return true
+        if (screen.elements.isEmpty()) return null
+        if (screen.nativeWindowPackage == pkg) return emptyList()
         val read = screen.nativeRead
         fun witnessed(element: ScreenElement): Boolean {
             if (element.coordinate != null) return false
@@ -37,7 +37,7 @@ internal object PhoneSkillPageKnowledge {
         }
         // Flat background rows carry their selected window's owner in the same-capture native read.
         if (read != null && read.elements.size == screen.elements.size &&
-            screen.elements.first().packageName == null && screen.elements.all(::witnessed)) return true
+            screen.elements.first().packageName == null && screen.elements.all(::witnessed)) return emptyList()
         fun belongs(condition: PlanCondition): Boolean = when (condition) {
             is PlanCondition.AllOf -> condition.conditions.all(::belongs)
             is PlanCondition.Exists -> when (val match = PhoneSelector.resolve(condition.selector, screen,
@@ -50,20 +50,31 @@ internal object PhoneSkillPageKnowledge {
             }
             else -> true // project() only keeps positive exists leaves outside any.
         }
-        return belongs(required) && alternatives.all(::belongs)
+        if (!belongs(required)) return null
+        val owners = alternatives.map(::belongs)
+        return if (false in owners) owners else emptyList()
+    }
+
+    fun requiredPositiveLeaves(condition: PlanCondition?): Int = when (condition) {
+        is PlanCondition.AllOf -> condition.conditions.sumOf(::requiredPositiveLeaves)
+        is PlanCondition.Exists -> 1
+        else -> 0
     }
 
     /** Only call for one admitted, finally sanitized step's native satisfied expectation.
      * Dropping input references, scope and index weakens existence; ancestor attributes stay out. */
-    fun project(screen: String, expect: Any?): Group? {
+    fun project(screen: String, expect: Any?, maxPositiveLeaves: Int = Int.MAX_VALUE): Group? {
+        if (maxPositiveLeaves < 2) return null
         val root = expect as? Map<*, *> ?: return null
         if (root["all"] !is List<*>) return null
         val selectors = mutableListOf<Map<String, String>>()
+        var positiveLeaves = 0
         fun positive(value: Any?) {
             val condition = value as? Map<*, *> ?: return
             when {
                 condition["all"] is List<*> -> (condition["all"] as List<*>).forEach(::positive)
                 condition["exists"] is Map<*, *> -> {
+                    positiveLeaves++
                     val selector = condition["exists"] as Map<*, *>
                     val flat = fields.mapNotNull { field -> (selector[field] as? String)?.let { field to it } }.toMap()
                     if (flat.isNotEmpty()) selectors += flat
@@ -73,6 +84,7 @@ internal object PhoneSkillPageKnowledge {
             }
         }
         positive(root)
+        if (positiveLeaves > maxPositiveLeaves) return null
         val unique = selectors.distinct().sortedBy(Json::write)
         return if (unique.size < 2) null else Group(screen, unique)
     }

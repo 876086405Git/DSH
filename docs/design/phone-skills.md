@@ -154,7 +154,7 @@ learned-from: "session-example/7"
 | `skills.discard` | `{draftId}` | `{}` |
 | `skills.save` | `{name, display?, description?, whenToUse?, sections?}` | `Skill` 或 error 同上 |
 | `skills.setEnabled` | `{name, on}` | `Skill` |
-| `skills.restore` | `{name}` | `Skill`（恢复上一版） |
+| `skills.restore` | `{name, expectedVersion?}` | `Skill`（恢复上一版）。详情页传所见 `history.first` 的毫秒值；该技能已删除或首个归档版本改变时返回 `changed`。只传名字时仍恢复当前上一版。 |
 | `skills.delete` | `{name}` | `{}` |
 
 ```

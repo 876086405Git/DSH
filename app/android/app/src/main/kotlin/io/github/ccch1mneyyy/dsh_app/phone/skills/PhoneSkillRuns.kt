@@ -78,7 +78,7 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         if (skills.isEmpty()) return
         val run = reserve(key)
         if (run.claimed || run.drained.isDone) return
-        val cursor = run.owner?.let { trace.snapshot(it)?.steps?.size } ?: 0
+        val cursor = run.owner?.let(trace::actionCount) ?: 0
         for (skill in skills) {
             val fingerprint = skill.readFingerprint
             val suspended = skill.status.state == "suspended"
@@ -94,7 +94,7 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         val identity = PhoneTaskTrace.key(owner)
         val (key, run) = runs.entries.firstOrNull { it.value.owner?.let(PhoneTaskTrace::key) == identity } ?: return null
         if (run.drained.isDone) return null
-        val cursor = trace.snapshot(owner)?.steps?.size ?: return null
+        val cursor = trace.actionCount(owner) ?: return null
         if (run.scriptStarts < 2) run.scriptStarts++
         if (run.scriptStarts != 1) run.repair = null
         return ScriptUse(key, generation, identity, cursor, read).also { run.lastScript = it }
@@ -106,7 +106,7 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
         val run = runs[use.key] ?: return
         val owner = run.owner ?: return
         if (PhoneTaskTrace.key(owner) != use.owner || run.drained.isDone || run.covered.any { it.use === use }) return
-        val end = trace.snapshot(owner)?.steps?.size ?: return
+        val end = trace.actionCount(owner) ?: return
         use.end = end
         if (end > use.start) run.covered += Covered(use, end)
     }

@@ -1437,7 +1437,9 @@ class PhoneChannel {
   Future<PhoneSkill> setSkillEnabled(String name, bool on) =>
       _skill('skills.setEnabled', PhoneSkill.fromMap, {'name': name, 'on': on});
 
-  Future<PhoneSkill> restoreSkill(String name) => _skill('skills.restore', PhoneSkill.fromMap, {'name': name});
+  Future<PhoneSkill> restoreSkill(String name, {int? expectedVersion}) => _skill('skills.restore', PhoneSkill.fromMap, {
+    'name': name, 'expectedVersion': ?expectedVersion,
+  });
 
   Future<PhoneSkill> removeScript(String name) => _skill('skills.removeScript', PhoneSkill.fromMap, {'name': name});
 
@@ -1582,6 +1584,22 @@ class PhoneChannel {
   }
 
   Future<bool> stopTask({int? taskId}) => _bool('stopTask', taskId == null ? null : {'taskId': taskId});
+
+  Future<Map<String, Object?>?> parkedBackgroundDisplay(int taskId) async {
+    try {
+      return await _methods.invokeMapMethod<String, Object?>('parkedBackgroundDisplay', {'taskId': taskId});
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<bool> localTurnStarted(int launch, String sessionId) =>
+      _bool('localTurnStarted', {'launch': launch, 'sessionId': sessionId});
+
+  Future<bool> localSessionRemoved(int launch, String sessionId) =>
+      _bool('localSessionRemoved', {'launch': launch, 'sessionId': sessionId});
 
   Future<bool> retryTaskCleanup(int taskId) => _bool('retryTaskCleanup', {'taskId': taskId});
 

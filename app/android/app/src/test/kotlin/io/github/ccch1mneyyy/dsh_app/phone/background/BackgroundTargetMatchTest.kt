@@ -1,6 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.DispatchTargetMatch
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanSelector
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -183,6 +184,53 @@ class BackgroundTargetMatchTest {
             Proto.A_CHECKED to intArrayOf(2))
         assertNull(BackgroundTargetMatch.native(1, invalid::get))
         assertNull(BackgroundTargetMatch.native(2, invalid::get))
+    }
+
+    private fun facts(elements: List<Element>) = elements.map { BackgroundRuntime.Fact(it, true, false, false) }
+
+    @Test fun aMovedNativeMatchRecordsTheActualCurrentTarget() {
+        val current = listOf(element(label = "别的", bounds = third), element(2, bounds = right))
+        val selected = (match(element(), current) as DispatchTargetMatch.Result.Found<Element>).target
+        val recorded = BackgroundTargetMatch.canonical(selected, facts(current), "example.app", true, 0)
+        assertEquals(2, recorded.id)
+        assertEquals("目标", recorded.selectorResolved?.text)
+        assertEquals(true, recorded.selectorResolvedRecordable)
+        assertEquals(selected.copy(selectorRecordable = true, selectorResolved = recorded.selectorResolved,
+            selectorResolvedRecordable = true), recorded)
+    }
+
+    @Test fun canonicalMetadataCannotTurnAnOldIndexIntoACurrentTarget() {
+        val previous = element()
+        val current = listOf(element(label = "别的", bounds = third), element(2, bounds = right))
+        assertSame(previous, BackgroundTargetMatch.canonical(previous, facts(current), "example.app", true, 0))
+        assertNull(previous.selectorResolved)
+    }
+
+    @Test fun anExactPartialMatchStillExecutesWithoutARecordableCanonical() {
+        val actual = element()
+        assertSame(actual, (match(element(), listOf(actual), complete = false) as DispatchTargetMatch.Result.Found<Element>).target)
+        assertSame(actual, BackgroundTargetMatch.canonical(actual, facts(listOf(actual)), "example.app", false, 0))
+        assertNull(actual.selectorResolved)
+    }
+
+    @Test fun hiddenOrOmittedFactsDoNotBecomeCanonicalEvidence() {
+        val actual = element(2, bounds = right)
+        val current = listOf(element(label = "别的", bounds = third), actual)
+        assertSame(actual, BackgroundTargetMatch.canonical(actual, facts(current), "example.app", true, 1))
+        assertSame(actual, BackgroundTargetMatch.canonical(actual, facts(current.take(1)), "example.app", true, 1))
+    }
+
+    @Test fun canonicalMetadataUsesTheCurrentParentScope() {
+        val leftList = element(label = "左栏").copy(role = "列表", isScrollable = true, viewId = null)
+        val rightList = element(3, label = "右栏", bounds = third).copy(role = "列表", isScrollable = true, viewId = null)
+        val leftButton = element(2, label = "进入").copy(indent = 1)
+        val actual = element(4, label = "进入", bounds = right).copy(indent = 1)
+        val current = listOf(leftList, leftButton, rightList, actual)
+        val recorded = BackgroundTargetMatch.canonical(actual, facts(current), "example.app", true, 0)
+        assertEquals("进入", recorded.selectorResolved?.text)
+        assertEquals("右栏", (recorded.selectorResolved?.within as? PlanSelector.Literal)?.text)
+        assertNull(recorded.selectorResolved?.index)
+        assertEquals(true, recorded.selectorResolvedRecordable)
     }
 
     private fun list(className: String = "android.widget.ListView", id: Int = 1, bounds: ElementBounds = left) =

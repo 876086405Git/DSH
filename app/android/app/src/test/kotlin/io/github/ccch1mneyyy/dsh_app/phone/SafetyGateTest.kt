@@ -218,6 +218,43 @@ class SafetyGateTest {
         }
     }
 
+    @Test fun ownReadUnlockCoversBothPackageIdentitiesAndKeepsExplicitDenials() {
+        val canonical = "example.reader"
+        val installed = "example.reader.staging"
+        val ordinary = "example.reader.other"
+        var policy = PhonePolicies()
+        val gate = SafetyGate({ policy }, PhoneTasks(), { null }, ownPackage = canonical, installedPackage = installed)
+        val page = ScreenSnapshot("s1", "test fixture", null, ordinary)
+
+        for (pkg in listOf(canonical, installed)) {
+            policy = PhonePolicies()
+            assertEquals("own-app", gate.checkRead(pkg, null)?.rule)
+            assertEquals("own-app", gate.checkOpen(pkg, null)?.rule)
+            assertEquals(SafetyGate.OWN_APP, gate.filterScreen(page.copy(packageName = pkg)).text.lineSequence().last())
+            assertEquals(SafetyGate.OWN_APP, gate.filterScreen(page.copy(readPackages = setOf(pkg))).text.lineSequence().last())
+            assertSame(page, gate.filterScreen(page))
+
+            val withImage = page.copy(image = byteArrayOf(1), imageReadPackages = setOf(pkg))
+            val filtered = gate.filterScreen(withImage)
+            assertNull(filtered.image)
+            assertTrue(filtered.text.startsWith(page.text))
+
+            policy = policy.copy(denyPackages = listOf(pkg))
+            assertEquals("own-app", gate.checkRead(pkg, null)?.rule)
+            assertEquals("own-app", gate.checkOpen(pkg, null)?.rule)
+            policy = policy.copy(unlocks = PhoneUnlocks(ownApp = true))
+            assertEquals("deny-list", gate.checkRead(pkg, null)?.rule)
+            assertEquals("deny-list", gate.checkOpen(pkg, null)?.rule)
+            assertEquals(SafetyGate.denied(pkg), gate.filterScreen(page.copy(readPackages = setOf(pkg))).text.lineSequence().last())
+
+            policy = policy.copy(denyPackages = emptyList())
+            assertNull(gate.checkRead(pkg, null))
+            assertNull(gate.checkOpen(pkg, null))
+            val ownPage = page.copy(packageName = pkg, readPackages = setOf(pkg))
+            assertSame(ownPage, gate.filterScreen(ownPage))
+        }
+    }
+
     @Test fun aSecretTypedOnceAllowedIsMaskedInItsConfirmation() {
         val tasks = PhoneTasks()
         tasks.begin()

@@ -13,6 +13,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BackgroundDispatchTargetTest {
+    @Test fun onlyAnExplicitNativeMissingReplyBeforeAnyInputCanSkipAnOptionalStep() {
+        val response = mapOf<String, Any?>(Proto.OK to false, Proto.ERROR to "targetMatchRefused",
+            Proto.DISPATCH_TARGET_MISSING to true, Proto.ACTION_ATTEMPTED to false)
+        assertTrue(BackgroundDispatchTarget.missing(response::get))
+        val invalid = listOf(Proto.OK to null, Proto.OK to true, Proto.OK to 0,
+            Proto.ERROR to null, Proto.ERROR to "dispatchTargetRecheck", Proto.ERROR to "elementMissing",
+            Proto.DISPATCH_TARGET_MISSING to null, Proto.DISPATCH_TARGET_MISSING to false,
+            Proto.DISPATCH_TARGET_MISSING to 1, Proto.DISPATCH_TARGET_MISSING to "true",
+            Proto.ACTION_ATTEMPTED to null, Proto.ACTION_ATTEMPTED to true, Proto.ACTION_ATTEMPTED to 0,
+            Proto.ACCEPTED to true, Proto.ACCEPTED to false)
+        for ((key, value) in invalid)
+            assertFalse(key, BackgroundDispatchTarget.missing((response + (key to value))::get))
+        assertFalse(BackgroundDispatchTarget.missing(emptyMap<String, Any?>()::get))
+    }
+
     private fun target(label: String = "打开", viewId: String? = "example:id/open", pkg: String = "example.app") =
         TargetInfo("b1", 1, "按钮", label, pkg, null, false, false, false, viewId)
     private fun facts(vararg values: Element) = values.map { BackgroundRuntime.Fact(it, true, false, false) }

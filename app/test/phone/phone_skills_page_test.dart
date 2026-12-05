@@ -3,7 +3,9 @@
 import 'dart:async';
 
 import 'package:dsh_app/phone/phone_skill.dart';
+import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/phone_skills_state.dart';
+import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/widgets/phone_skill_banner.dart';
 import 'package:dsh_app/ui/phone/phone_skill_detail_page.dart';
 import 'package:dsh_app/ui/phone/phone_skills_page.dart';
@@ -87,6 +89,80 @@ void main() {
     expect(native.callsOf('skills.save'), isEmpty);
   });
 
+  for (final (saved, timing, fails) in [
+    (false, 'current', false), (false, 'current', true),
+    (false, 'leaving', false), (false, 'leaving', true),
+    (false, 'left', false), (false, 'left', true),
+    (true, 'current', false), (true, 'leaving', false),
+  ]) {
+    testWidgets('an edit reply acts on its own route (saved=$saved, $timing, fails=$fails)', (tester) async {
+      final native = FakePhoneNative()
+        ..drafts['d1'] = _draft()
+        ..skills['phone-wechat-voice'] = _skill();
+      await pumpPhone(
+        tester,
+        Scaffold(body: Builder(builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => PhoneSkillsPage(drafts: !saved)),
+          ),
+          child: const Text('Open skills'),
+        ))),
+        native: native,
+      );
+      await tester.tap(find.text('Open skills'));
+      await tester.pumpAndSettle();
+      if (saved) {
+        await tester.tap(find.text('微信发语音'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(ValueKey(saved ? 'phone-skill-edit' : 'phone-skill-draft-edit')));
+      await tester.pumpAndSettle();
+      final editor = tester.state(find.byType(PhoneSkillEditPage));
+      final write = Completer<Map<String, Object?>>();
+      final changes = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(phoneMethods, (call) async {
+        if (call.method == 'skills.save' || call.method == 'skills.accept') {
+          changes.add(call);
+          return write.future;
+        }
+        if (call.method == 'skills.list') {
+          return {'learn': true, 'skills': [_skill()], 'drafts': [if (fails) _draft()], 'legacy': [], 'archived': []};
+        }
+        if (call.method == 'skills.get') return _skill();
+        if (call.method == 'appInfo') return <String, Object?>{};
+        throw MissingPluginException(call.method);
+      });
+      await tester.tap(find.byKey(const ValueKey('phone-skill-save')));
+      await tester.pump();
+      expect(changes.single.method, saved ? 'skills.save' : 'skills.accept');
+      if (timing != 'current') {
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        if (timing == 'leaving') {
+          expect(editor.mounted, isTrue);
+          expect(ModalRoute.of(editor.context)!.isCurrent, isFalse);
+        } else {
+          await tester.pumpAndSettle();
+          expect(editor.mounted, isFalse);
+        }
+      }
+      write.complete(fails ? {'error': 'changed', 'detail': 'The skill changed.'} : _skill());
+      await tester.pump(const Duration(milliseconds: 25));
+      await tester.pumpAndSettle();
+
+      final staysInEditor = timing == 'current' && fails;
+      expect(find.byType(PhoneSkillEditPage), staysInEditor ? findsOneWidget : findsNothing);
+      if (!staysInEditor) {
+        expect(find.byType(saved ? PhoneSkillDetailPage : PhoneSkillsPage), findsOneWidget);
+      }
+      final notice = fails ? '这项技能在你改的时候变了，这次修改没有覆盖它。回去重新看看。' :
+          saved ? '已保存' : '已收下「微信发语音」，先试用';
+      expect(find.text(notice), timing == 'current' ? findsOneWidget : findsNothing);
+      expect(changes, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('the page: 从做过的事里学 on by default, a learned skill with its state, turning learning off', (tester) async {
     final native = FakePhoneNative()..skills['phone-wechat-voice'] = _skill(state: 'active', uses: 12);
     await pumpPhone(tester, const PhoneSkillsPage(), native: native);
@@ -119,6 +195,30 @@ void main() {
     expect(find.text('手机技能暂时用不了，稍后再试。'), findsOneWidget);
   });
 
+  for (final (host, selected) in [
+    (HostRef.local, 'prior-session'),
+    (const HostRef.ssh('lab'), 'prior-session'),
+    (const HostRef.ssh('lab'), 'session-A'),
+    (const HostRef.relay('other-device'), 'prior-session'),
+  ]) {
+    testWidgets('a native draft opens its source chat on this phone from ${host.kind} with $selected', (tester) async {
+      final native = FakePhoneNative()..drafts['d1'] = _draft();
+      await pumpPhone(tester, Builder(builder: (context) => Scaffold(body: TextButton(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PhoneSkillsPage(drafts: true))),
+        child: const Text('Review drafts'),
+      ))), native: native, host: host);
+      final container = containerOf(tester);
+      container.read(currentSessionProvider.notifier).select(selected);
+      await tester.tap(find.text('Review drafts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-skill-draft-source')));
+      await tester.pumpAndSettle();
+      expect(find.text('Review drafts'), findsOneWidget);
+      expect(container.read(activeHostProvider), HostRef.local);
+      expect(container.read(currentSessionProvider), 'session-A');
+    });
+  }
+
   testWidgets('待确认: 收下 accepts the draft natively', (tester) async {
     final native = FakePhoneNative()
       ..drafts['d1'] = _draft()
@@ -132,6 +232,23 @@ void main() {
     expect(native.drafts, isEmpty);
     expect(find.text('没有要确认的草稿'), findsOneWidget);
   });
+
+  for (final (error, expired, extraReads) in [('changed', true, 1), ('changed', false, 1), ('sensitive', false, 0)]) {
+    testWidgets('accepting a draft reloads its actual presence on conflict ($error, expired=$expired)', (tester) async {
+      final native = FakePhoneNative()..drafts['d1'] = _draft();
+      await pumpPhone(tester, const Scaffold(body: PhoneSkillBanner(sessionId: 'session-A')), native: native);
+      final reads = native.callsOf('skills.list').length;
+      expect(find.byType(PhoneSkillDraftCard), findsOneWidget);
+      if (expired) native.drafts.remove('d1');
+      native.results['skills.accept'] = {'error': error, 'detail': 'Draft could not be accepted.'};
+
+      await tester.tap(find.byKey(const ValueKey('phone-skill-draft-accept')));
+      await settlePhone(tester);
+      expect(native.callsOf('skills.accept'), hasLength(1));
+      expect(find.byType(PhoneSkillDraftCard), expired ? findsNothing : findsOneWidget);
+      expect(native.callsOf('skills.list'), hasLength(reads + extraReads));
+    });
+  }
 
   testWidgets('discard keeps the draft hidden until native confirms its absence, even after a failed refresh', (tester) async {
     final native = FakePhoneNative()..drafts['d1'] = _draft();
@@ -199,6 +316,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('在微信里给某人发语音消息'), findsOneWidget);
   });
+
+  for (final (presses, undo) in [(1, false), (1, true), (2, false), (2, true)]) {
+    testWidgets('one discard decision per displayed draft (presses=$presses, undo=$undo)', (tester) async {
+      final native = FakePhoneNative()
+        ..drafts['d1'] = _draft()
+        ..drafts['d2'] = {..._draft(session: 'session-B'), 'id': 'd2', 'name': 'phone-read-calendar', 'display': '另一份草稿'};
+      final session = ValueNotifier('session-A');
+      addTearDown(session.dispose);
+      await pumpPhone(
+        tester,
+        Scaffold(body: ValueListenableBuilder<String>(
+          valueListenable: session,
+          builder: (_, value, _) => PhoneSkillBanner(sessionId: value),
+        )),
+        native: native,
+      );
+      final discard = find.byKey(const ValueKey('phone-skill-draft-discard'));
+      for (var i = 0; i < presses; i++) {
+        // The same enabled row can receive another pointer event before its next frame.
+        await tester.tap(discard);
+      }
+      await tester.pumpAndSettle();
+      expect(native.callsOf('skills.discard'), isEmpty);
+      session.value = 'session-B';
+      await settlePhone(tester);
+      expect(find.text('另一份草稿'), findsOneWidget);
+      if (undo) {
+        await tester.tap(find.text('撤销'));
+        await tester.pumpAndSettle();
+      }
+      // Drive both potential windows, including their enter and exit animations.
+      for (var i = 0; i < 2; i++) {
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+      }
+      expect([for (final call in native.callsOf('skills.discard')) call.arguments], undo ? [] : [{'draftId': 'd1'}]);
+      expect(native.drafts.keys, unorderedEquals(undo ? ['d1', 'd2'] : ['d2']));
+      expect(find.text('另一份草稿'), findsOneWidget);
+      session.value = 'session-A';
+      await settlePhone(tester);
+      expect(find.byType(PhoneSkillDraftCard), undo ? findsOneWidget : findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a malformed skill event refreshes the listing and later outcomes still reach the banner', (tester) async {
     final native = FakePhoneNative();

@@ -286,11 +286,16 @@ class PhoneTraceSummary {
     if (elapsed != null && !entry.callsTruncated && !entry.waitsTruncated) {
       final active = _merge([for (final call in trace.calls) (start: call.startMs, end: call.endMs)]);
       var waitingInsideCalls = 0;
-      for (final call in active) {
-        for (final wait in waits) {
-          final start = call.start > wait.start ? call.start : wait.start;
-          final end = call.end < wait.end ? call.end : wait.end;
-          if (end > start) waitingInsideCalls += end - start;
+      var callIndex = 0, waitIndex = 0;
+      while (callIndex < active.length && waitIndex < waits.length) {
+        final call = active[callIndex], wait = waits[waitIndex];
+        final start = call.start > wait.start ? call.start : wait.start;
+        final end = call.end < wait.end ? call.end : wait.end;
+        if (end > start) waitingInsideCalls += end - start;
+        if (call.end <= wait.end) {
+          callIndex++;
+        } else {
+          waitIndex++;
         }
       }
       phoneMs = _length(active) - waitingInsideCalls;

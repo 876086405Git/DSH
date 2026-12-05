@@ -98,6 +98,19 @@ internal object BackgroundTargetMatch {
         else DispatchTargetMatch.Result.Missing
     }
 
+    /** Record only the actual matched fact in this complete output, never the request's old index. */
+    fun canonical(selected: Element, facts: List<BackgroundRuntime.Fact>, packageName: String,
+                  complete: Boolean, omitted: Int): Element {
+        if (facts.getOrNull(selected.id - 1)?.element != selected) return selected
+        val frame = BackgroundRuntime.frame(ScreenSnapshot("b0", "", null, packageName), facts, complete, omitted, null, null)
+        if (!frame.complete || !frame.targetComplete || frame.formatted.hidden != 0) return selected
+        val bound = PhoneSelector.resolve(PlanSelector.Id(frame.snapshot.id, selected.id),
+            frame.formatted, frame.snapshot.id) as? SelectorResolution.Found ?: return selected
+        if (bound.element.id != selected.id) return selected
+        return selected.copy(selectorRecordable = bound.recordable, selectorResolved = bound.resolved,
+            selectorResolvedRecordable = bound.recordable)
+    }
+
     fun literal(selector: PlanSelector.Literal, facts: List<BackgroundRuntime.Fact>, packageName: String,
                 complete: Boolean, omitted: Int): DispatchTargetMatch.Result<Element> {
         val frame = BackgroundRuntime.frame(ScreenSnapshot("b0", "", null, packageName), facts, complete, omitted, null, null)

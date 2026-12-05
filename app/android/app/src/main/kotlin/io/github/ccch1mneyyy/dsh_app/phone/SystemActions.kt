@@ -84,6 +84,14 @@ class SystemActions(private val app: Context) : SystemApi {
         return list
     }
 
+    override fun notificationSettingsPackage(pkg: String): AppEntry? = try {
+        AppEntry(pkg, PhoneAppIdentity(pkg, pm.getPackageUid(pkg, 0)))
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+
     override fun isInstalled(pkg: String): Boolean = try {
         pm.getPackageInfo(pkg, 0)
         true

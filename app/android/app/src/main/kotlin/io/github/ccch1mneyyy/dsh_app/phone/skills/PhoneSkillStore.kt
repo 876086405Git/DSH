@@ -278,9 +278,14 @@ internal class PhoneSkillStore(
             status = next, updated = now(), legacyScoring = false), current.fingerprint, statusOnly = true))
     }
 
-    fun restore(name: String): PhoneSkillSaved {
+    fun restore(name: String): PhoneSkillSaved = restore(name, null)
+
+    fun restore(name: String, expectedVersion: Long?): PhoneSkillSaved {
         val old = load(name) ?: changedSkill()
-        val version = old.versions.firstOrNull() ?: invalidSkill("There is no previous version.")
+        val head = old.versions.firstOrNull()
+        // A detail row refers to the live skill and the archive it displayed before this request.
+        if (expectedVersion != null && (old.body == null || head?.at != expectedVersion)) changedSkill()
+        val version = head ?: invalidSkill("There is no previous version.")
         val (doc, source, from) = unpack(version.body)
         val body = checked(doc).render(old.status.state, source, from)
         val rest = old.copy(versions = old.versions.drop(1))

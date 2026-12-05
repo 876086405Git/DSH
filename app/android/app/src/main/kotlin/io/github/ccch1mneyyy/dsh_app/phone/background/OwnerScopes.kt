@@ -17,7 +17,7 @@ internal class OwnerScopes<C : Any, R : Any>(private val limit: Int = 3, private
     private var global = false
     private var mode: Boolean? = null
 
-    fun enter(owner: String, opening: Boolean, maintenance: Boolean, release: Boolean,
+    fun enter(owner: String, opening: Boolean, maintenance: Boolean, release: Boolean, handoff: Boolean = false,
               create: () -> C): Entry<C, R> = synchronized(lock) {
         val known = active.containsKey(owner) || completed.containsKey(owner)
         fun no(code: String) = Entry.Refused<C, R>(code, !known)
@@ -34,9 +34,10 @@ internal class OwnerScopes<C : Any, R : Any>(private val limit: Int = 3, private
             active[owner] = record
             mode = true
         }
-        if (release) record.closing = true
+        if (handoff && record.maintenance) return no("identityChanged")
+        if (release || handoff) record.closing = true
         if (record.busy) return no(if (release) "releasePending" else "scopeBusy")
-        if (record.closing && !release) return no("releasePending")
+        if (record.closing && !release && !handoff) return no("releasePending")
         record.busy = true
         Entry.Acquired(record)
     }

@@ -69,7 +69,8 @@ class PhoneSkillKnowledgeServiceTest {
             ScreenFormat.observationKeys(windows), true)
     }
 
-    private fun splitFrame(secondPackage: String, secondMarker: String = "Event list"): RuntimeFrame {
+    private fun splitFrame(secondPackage: String, secondMarker: String = "Event list",
+                           firstMarker: String = "Memo list", otherFirst: Boolean = false): RuntimeFrame {
         fun pane(id: Int, pkg: String, top: Int, marker: String): UiWindow {
             val bounds = Box(0, top, 400, top + 400)
             val nodes = mutableListOf(
@@ -79,7 +80,8 @@ class PhoneSkillKnowledgeServiceTest {
                 bounds = Box(20, top + 110, 380, top + 160))
             return UiWindow(id, WindowKind.APP, pkg, "Today", bounds, UiNode(bounds = bounds, children = nodes))
         }
-        val windows = listOf(pane(1, app, 0, "Memo list"), pane(2, secondPackage, 400, secondMarker))
+        val panes = listOf(pane(1, app, 0, firstMarker), pane(2, secondPackage, 400, secondMarker))
+        val windows = if (otherFirst) panes.reversed() else panes
         val screen = ScreenFormat.format(ScreenInput("s1", "Today", app, 400, 800, false, windows))
         return RuntimeFrame(ScreenSnapshot("s1", screen.text, "Today", app), screen,
             ScreenFormat.observationKeys(windows), true)
@@ -203,6 +205,75 @@ class PhoneSkillKnowledgeServiceTest {
         val group = requireNotNull(PhoneSkillPageKnowledge.project("main", last["expect"]))
         assertEquals(setOf("Today", "Event list"), group.selectors.map { it["text"] }.toSet())
         assertEquals(emptyList<Any>(), read(store())["groups"])
+        assertEquals(emptyList<Any>(), read(store(), other)["groups"])
+    }
+
+    private fun simultaneousPaneUpdates(otherFirst: Boolean, sameApp: Boolean = false) {
+        val s = store()
+        val other = if (sameApp) app else "example.calendar"
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val before = splitFrame(other, "Upcoming", "Loading notes", otherFirst)
+        val after = splitFrame(other, "Event list", "Memo list", otherFirst)
+        val title = PlanCondition.Exists(PlanSelector.Literal(text = "Today"))
+        val result = execute(listOf(PlanCondition.App(app), PlanCondition.App(app), title),
+            listOf(before, before, after), observeDispatch = true, initial = before)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        val (_, reply) = finish(s, epoch)
+        val offered = runs.take(reply["ticket"] as String, epoch)!!
+        val last = (offered.script!!["steps"] as List<*>).last() as Map<*, *>
+        val group = checkNotNull(PhoneSkillPageKnowledge.project("main", last["expect"]))
+        val chosen = if (otherFirst) "Event list" else "Memo list"
+        assertEquals(setOf("Today", chosen), group.selectors.map { it["text"] }.toSet())
+        val expected = if (sameApp || !otherFirst) listOf(group.toMap()) else emptyList()
+        assertEquals(expected, read(store())["groups"])
+        if (!sameApp) assertEquals(emptyList<Any>(), read(store(), other)["groups"])
+    }
+
+    @Test fun aRefreshingForeignPaneDoesNotEraseTheSelectedForegroundGroup() = simultaneousPaneUpdates(false)
+    @Test fun choosingTheOtherPanesMarkerStillRequiresThatPanesPackage() = simultaneousPaneUpdates(true)
+    @Test fun eitherPaneOfTheSamePackageCanSupplyTheChosenMarker() = simultaneousPaneUpdates(true, sameApp = true)
+
+    @Test fun aSkippedPrivateAlternativeDoesNotDisplaceTheNextWitnessedMarker() {
+        val s = store()
+        val other = "example.calendar"
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val before = splitFrame(other, "Upcoming", "Loading notes", otherFirst = true)
+        val after = splitFrame(other, "Event for meeting-title", "Memo list", otherFirst = true)
+        val title = PlanCondition.Exists(PlanSelector.Literal(text = "Today"))
+        val result = execute(listOf(PlanCondition.App(app), PlanCondition.App(app), title),
+            listOf(before, before, after), listOf(PlanAction.Type("meeting-title", input), PlanAction.Tap(next),
+                PlanAction.Tap(next)), observeDispatch = true)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        val (_, reply) = finish(s, epoch)
+        val offered = runs.take(reply["ticket"] as String, epoch)!!
+        val step = (offered.script!!["steps"] as List<*>).last() as Map<*, *>
+        val group = checkNotNull(PhoneSkillPageKnowledge.project("main", step["expect"]))
+        assertEquals(setOf("Today", "Memo list"), group.selectors.map { it["text"] }.toSet())
+        assertEquals(listOf(group.toMap()), read(store())["groups"])
+        assertEquals(emptyList<Any>(), read(store(), other)["groups"])
+    }
+
+    @Test fun aLaterInputRollsBackTheForeignMarkerWhileKeepingBothRequiredFeatures() {
+        val s = store()
+        val other = "example.calendar"
+        val epoch = runs.start(owner, key.session, key.run)!!
+        val before = splitFrame(other, "Upcoming")
+        val after = splitFrame(other, "Event for meeting-title")
+        val expected = PlanCondition.AllOf(listOf("Today", "Memo list").map {
+            PlanCondition.Exists(PlanSelector.Literal(text = it))
+        })
+        val result = execute(listOf(PlanCondition.App(app), PlanCondition.App(app), expected),
+            listOf(before, before, after), initial = before, observeDispatch = true)
+        assertEquals(PlanOutcome.DONE, result.outcome)
+        execute(listOf(PlanCondition.App(app)), actions = listOf(PlanAction.Type("meeting-title", input)))
+        val (_, reply) = finish(s, epoch)
+        val offered = runs.take(reply["ticket"] as String, epoch)!!
+        val step = (offered.script!!["steps"] as List<*>)[2] as Map<*, *>
+        val conditions = (step["expect"] as Map<*, *>)["all"] as List<*>
+        assertTrue(mapOf("changed" to true) in conditions)
+        val group = checkNotNull(PhoneSkillPageKnowledge.project("main", step["expect"]))
+        assertEquals(setOf("Today", "Memo list"), group.selectors.map { it["text"] }.toSet())
+        assertEquals(listOf(group.toMap()), read(store())["groups"])
         assertEquals(emptyList<Any>(), read(store(), other)["groups"])
     }
 

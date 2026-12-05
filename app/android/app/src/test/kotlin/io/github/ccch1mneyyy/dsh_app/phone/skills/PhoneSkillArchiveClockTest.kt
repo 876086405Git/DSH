@@ -139,4 +139,78 @@ class PhoneSkillArchiveClockTest {
         assertEquals(restored, store().get(name))
         assertArrayEquals(committedRecord, record.readBytes())
     }
+
+    private val service = PhoneSkillService(PhoneSkillRuns(PhoneTaskTrace()), { true }, {}, { true }, { "" }, {})
+    private fun restoreVersion(at: Any?) = service.ui("skills.restore",
+        mapOf("name" to name, "expectedVersion" to at), store())
+
+    @Test fun onlyTheDisplayedActiveArchiveCanBeRestoredAfterClockRollback() {
+        val a = accept("A", 1)
+        val b = accept("B", 2, a)
+        now = 500L
+        val c = accept("C", 3, b)
+        val selected = c.history.first()
+        assertEquals(b.body, restoreVersion(selected.toInt())["body"])
+        assertEquals(b.script, store().get(name).script)
+        val committed = record.readBytes()
+        assertEquals("changed", assertThrows(PhoneSkillProblem::class.java) { restoreVersion(selected) }.code)
+        assertArrayEquals(committed, record.readBytes())
+        assertEquals(b.body, File(live, "SKILL.md").readText())
+
+        val undo = store().get(name).history.first()
+        assertEquals(c.body, restoreVersion(undo)["body"])
+        assertEquals(c.script, store().get(name).script)
+        // Legacy name-only requests retain the original explicit undo.
+        assertEquals(b.body, service.ui("skills.restore", mapOf("name" to name), store())["body"])
+    }
+
+    @Test fun deletingAndRecreatingTheNameCannotRedirectAnOpenActiveArchiveRow() {
+        val a = accept("A", 1)
+        val b = accept("B", 2, a)
+        val selected = b.history.first()
+        store().delete(name)
+        val deleted = record.readBytes()
+        assertEquals("changed", assertThrows(PhoneSkillProblem::class.java) { restoreVersion(selected) }.code)
+        assertArrayEquals(deleted, record.readBytes())
+        val restored = store().restore(name)
+        assertEquals(selected, restored.history.first())
+        assertPair(selected, a.body, a.script)
+
+        store().delete(name)
+        now = 500L
+        val fresh = accept("Fresh", 4)
+        assertTrue(fresh.history.first() > selected)
+        val committed = record.readBytes()
+        for (bad in listOf(null, selected.toString(), selected.toDouble(), -1L)) {
+            assertEquals("invalid", assertThrows(PhoneSkillProblem::class.java) { restoreVersion(bad) }.code)
+        }
+        assertEquals("changed", assertThrows(PhoneSkillProblem::class.java) { restoreVersion(selected) }.code)
+        assertArrayEquals(committed, record.readBytes())
+        assertEquals(fresh, store().get(name))
+    }
+
+    @Test fun recoveringAnInterruptedRestoreCannotReverseItOnRetry() {
+        val a = accept("A", 1)
+        val b = accept("B", 2, a)
+        val c = accept("C", 3, b)
+        val selected = c.history.first()
+        // Interrupt archive preparation after the recovery record is written.
+        val staging = File(archive, "1002.md")
+        assertTrue(staging.mkdir())
+        File(staging, "keep").writeText("temporary file-system obstacle")
+        assertThrows(IOException::class.java) { restoreVersion(selected) }
+        assertTrue(pending.isFile)
+        assertEquals(c.body, File(live, "SKILL.md").readText())
+        assertTrue(staging.deleteRecursively())
+
+        now = 500L
+        assertEquals("changed", assertThrows(PhoneSkillProblem::class.java) { restoreVersion(selected) }.code)
+        val recovered = store().get(name)
+        assertEquals(b.body, recovered.body)
+        assertEquals(b.script, recovered.script)
+        assertEquals(listOf(1002L, 1000L), recovered.history)
+        assertFalse(pending.exists())
+        assertEquals(b.body, File(live, "SKILL.md").readText())
+        assertEquals(Json.write(b.script), File(live, "script.json").readText())
+    }
 }

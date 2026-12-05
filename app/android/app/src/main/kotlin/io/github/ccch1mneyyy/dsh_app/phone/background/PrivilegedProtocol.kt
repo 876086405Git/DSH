@@ -21,7 +21,7 @@ object Proto {
     const val OP_REPLAY_NAVIGATION = "replayNavigation"
     const val NAVIGATION = "navigation"
     // A running service whose revision differs is refused at connect and replaced (see the starters).
-    const val REVISION = "dsh-vdisplay-10"
+    const val REVISION = "dsh-vdisplay-12"
 
     // request keys
     const val OP = "op"
@@ -57,6 +57,14 @@ object Proto {
     const val EXPECT_MATCH_COUNT = "expectMatchCount"
     const val EXPECT_CAPTURE_COMPLETE = "expectCaptureComplete"
     const val EXPECT_LABEL_HASH = "expectLabelHash"
+    /** OP_OBSERVE only: match this native reference on the same read, without input authorization. */
+    const val OBSERVE_TARGET_VERSION = "observeTargetVersion"
+    const val OBSERVE_TARGET_RESULT = "observeTargetResult"
+    const val OBSERVE_TARGET_INDEX = "observeTargetIndex"
+    const val OBSERVE_TARGET_COUNT = "observeTargetCount"
+    const val OBSERVE_TARGET_INCOMPLETE = "observeTargetIncomplete"
+    const val OBSERVE_TARGET_PREVIOUS_COUNT = "observeTargetPreviousCount"
+    const val OBSERVE_TARGET_REPLACED_LABEL = "observeTargetReplacedLabel"
     const val DISPATCH_SELECTOR = "dispatchSelector"
     const val DISPATCH_TARGET_AUTHORIZATION = "dispatchTargetAuthorization"
     /** The peer has selected this current target but has not dispatched any input. */
@@ -65,6 +73,7 @@ object Proto {
     const val DISPATCH_TARGET_FACTS = "dispatchTargetFacts"
     const val DISPATCH_TARGET_CANDIDATES = "dispatchTargetCandidates"
     const val DISPATCH_TARGET_AMBIGUOUS = "dispatchTargetAmbiguous"
+    const val DISPATCH_TARGET_MISSING = "dispatchTargetMissing"
     const val TEXT = "text"
     const val SUBMIT = "submit"
     /** `text` only: submit consent depended on this same field remaining search. */
@@ -174,6 +183,8 @@ object Proto {
     const val RELEASE_RECEIPT = "releaseReceipt"
     const val TASK_SCOPE_EMPTY = "taskScopeEmpty"
     const val OP_RELEASE = "release"
+    const val OP_HANDOFF_TO_MAIN = "handoffToMain"
+    const val HANDOFF_STATE = "handoffState"
     const val OP_DESTROY = "destroy"
     const val OP_COLLECT_SYSTEM_IME = "collectSystemIme"
     const val IME_PID = "imePid"
@@ -318,6 +329,8 @@ object Reasons {
         "launchUnconfirmed" -> "已请求在后台屏打开，但 4 秒内后台屏上没有出现应用界面；可以重新读后台屏确认，或再打开一次"
         // l10n:keep privileged protocol
         "displayUnsupported" -> "此系统不支持所需的独立焦点虚拟屏，未改用主屏"
+        // l10n:keep privileged protocol
+        "taskScreenRetained" -> "后台屏已保留，尚未释放；用户可以在主屏接手。"
         // l10n:keep privileged protocol
         "displayReleaseFailed" -> "未收到后台屏资源释放的完整回执"
         // l10n:keep privileged protocol

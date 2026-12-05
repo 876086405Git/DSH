@@ -70,8 +70,17 @@ class NativeReadObservation internal constructor(
     }
 
     private val unique by lazy {
-        nodes.asSequence().filter { it.key.usable }.groupBy { it.key }
-            .mapNotNull { (key, matches) -> matches.singleOrNull()?.let { key to it } }.toMap()
+        val singletons = LinkedHashMap<Key, Node>()
+        val duplicates = HashSet<Key>()
+        for (node in nodes) {
+            val key = node.key
+            if (!key.usable || key in duplicates) continue
+            if (singletons.put(key, node) != null) {
+                singletons.remove(key)
+                duplicates.add(key)
+            }
+        }
+        singletons
     }
 
     internal fun uniqueNodes(): Map<Key, Node> = unique

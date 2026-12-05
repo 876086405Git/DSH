@@ -17,6 +17,23 @@ class ScreenObservationFormatTest {
     private fun format(windows: List<UiWindow>, id: String, keyboard: Boolean? = false) =
         ScreenFormat.format(ScreenInput(id, "Example", "example.app", 400, 800, keyboard, windows))
 
+    @Test fun originalListNeedsItsOwnWindowAndPackageOnTheFreshFirstPage() {
+        val box = Box(0, 0, 320, 640)
+        fun window(id: Int, pkg: String?) = UiWindow(id, WindowKind.APP, pkg, null, box,
+            UiNode(className = "ScrollView", viewId = "list", scrollable = true, bounds = box,
+                children = listOf(UiNode(text = "row", bounds = box))))
+        fun original(pkg: String?) = ScreenFormat.index(listOf(window(7, pkg))).first().element
+        val list = original("one.app")
+        assertTrue(ScreenFormat.hasListSource(listOf(window(9, "two.app"), window(7, "one.app")), list))
+        assertFalse(ScreenFormat.hasListSource(listOf(window(9, "one.app"), window(7, "two.app")), list))
+        assertFalse(ScreenFormat.hasListSource(listOf(window(7, "one.app"), window(7, "two.app")), list))
+        assertFalse(ScreenFormat.hasListSource(listOf(window(7, null)), list))
+        for (pkg in listOf(null, "")) {
+            assertFalse(ScreenFormat.hasListSource(listOf(window(7, pkg)), original(pkg)))
+            assertFalse(ScreenFormat.hasListSource(listOf(window(7, "one.app")), original(pkg)))
+        }
+    }
+
     @Test fun inputTextChangesTheObservationButNotTheTargetIdentity() {
         val beforeWindows = windows("old value")
         val afterWindows = windows("new value")
@@ -190,14 +207,69 @@ class ScreenObservationFormatTest {
     }
 
     @Test fun aListCanStillBeFollowedWhenOnlyItsBoundsMove() {
-        val before = format(identityWindows(ElementKind.LIST, "北", "card|门"), "s1").elements.first()
+        val original = ScreenFormat.index(identityWindows(ElementKind.LIST, "北", "card|门"))
+        val before = original.first()
         val movedBounds = Box(0, 60, 400, 800)
         val fresh = ScreenFormat.index(identityWindows(ElementKind.LIST, "北", "card|门", movedBounds))
         assertNull(fresh.firstOrNull { it.fingerprint == before.fingerprint })
-        val followed = ScreenFormat.followList(fresh, before.fingerprint, before.bounds)
+        val followed = ScreenFormat.ListFollower(before, original, true).follow(fresh, true)
         assertNotNull(followed)
         assertEquals(ElementKind.LIST, followed!!.kind)
         assertEquals(movedBounds, followed.bounds)
+    }
+
+    private fun listWindows(vararg tops: Int, packageName: String? = "example.app",
+                            descriptions: List<String> = emptyList()): List<UiWindow> {
+        val nodes = tops.mapIndexed { index, top ->
+            UiNode(ref = index + 1, className = "android.widget.ScrollView", desc = descriptions.getOrElse(index) { "Results" },
+                viewId = "results", scrollable = true, bounds = Box(0, top, 400, top + 300),
+                children = listOf(UiNode(text = "Row $index", bounds = Box(0, top + 10, 100, top + 40))))
+        }
+        return listOf(UiWindow(1, WindowKind.APP, packageName, null, frame, UiNode(bounds = frame, children = nodes)))
+    }
+
+    private fun listFollower(windows: List<UiWindow>, complete: Boolean = true): ScreenFormat.ListFollower {
+        val index = ScreenFormat.index(windows)
+        return ScreenFormat.ListFollower(index.first { it.kind == ElementKind.LIST }, index, complete)
+    }
+
+    @Test fun movingAListNeedsUniqueCompleteIdentityOnBothPagesAndActualOverlap() {
+        fun match(original: List<UiWindow>, current: List<UiWindow>, oldComplete: Boolean = true,
+                  newComplete: Boolean = true): IndexedElement? {
+            val target = listFollower(original, oldComplete)
+            return target.follow(ScreenFormat.index(current), newComplete)
+        }
+        val initial = listWindows(20)
+        assertEquals(1, match(initial, listWindows(80))?.ref)
+        assertEquals(2, match(initial, listWindows(20, 80, descriptions = listOf("Promotions", "Results")))?.ref)
+        assertNull(match(initial, listWindows(20, 420, descriptions = listOf("Promotions", "Results"))))
+        assertNull(match(initial, listWindows(80, 120)))
+        assertNull(match(initial, listWindows(80, 500)))
+        assertNull(match(listWindows(20, 500), listWindows(80)))
+        assertNull(match(initial, listWindows(80), oldComplete = false))
+        assertNull(match(initial, listWindows(80), newComplete = false))
+        assertNull(match(initial, listWindows(320)))
+        assertNull(match(initial, listWindows(20, 20)))
+        assertNull(match(initial, listWindows(20, packageName = "other.example")))
+        assertNull(match(initial, listWindows(80, packageName = "other.example")))
+        assertNull(match(listWindows(20, packageName = null), listWindows(20, packageName = null)))
+        assertNull(match(initial, listWindows(80, packageName = null)))
+        assertEquals(1, match(initial, listWindows(20), oldComplete = false, newComplete = false)?.ref)
+    }
+
+    @Test fun followingAListUsesTheLastMatchedPositionAndCannotBorrowASiblingsIdentity() {
+        fun follow(vararg pages: List<UiWindow>, middleComplete: Boolean = true): List<Int?> {
+            val target = listFollower(listWindows(20))
+            return pages.mapIndexed { index, windows ->
+                target.follow(ScreenFormat.index(windows), index != 0 || middleComplete)?.ref
+            }
+        }
+        // A stays at 20 while B appears at 180; only B remains on the next page.
+        assertEquals(listOf(1, null), follow(listWindows(20, 180), listWindows(180)))
+        // A moved to 80; B now occupies its old position. Only A at 80 is the last exact match.
+        assertEquals(listOf(1, 2), follow(listWindows(80), listWindows(20, 80)))
+        assertEquals(listOf(1, null), follow(listWindows(20), listWindows(80), middleComplete = false))
+        assertEquals(listOf(1, 1), follow(listWindows(80), listWindows(130)))
     }
 
     private fun assertIdentityBoundaryChanged(kind: ElementKind, beforeName: String, beforeViewId: String,

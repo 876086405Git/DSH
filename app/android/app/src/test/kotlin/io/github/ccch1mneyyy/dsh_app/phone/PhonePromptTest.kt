@@ -113,6 +113,50 @@ class PhonePromptTest {
         assertNotNull(arbiter.begin("engine", source, content(), 30_000) { true })
     }
 
+    @Test fun aCompletedQuestionDoesNotBlockAdmissionWhileItsReleaseCallbackWaits() {
+        val release = CountDownLatch(1)
+        var duringCheck: (() -> Unit)? = null
+        var firstOutcome: PromptOutcome? = null
+        val first = begin("first") { duringCheck?.invoke(); true }
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val completed = worker.submit {
+                check(release.await(2, TimeUnit.SECONDS))
+                first.unavailable()
+            }
+            duringCheck = {
+                duringCheck = null
+                release.countDown()
+                // The result is committed before completion callbacks reacquire the slot lock.
+                firstOutcome = first.await().outcome
+            }
+            val second = arbiter.begin("second", Any(), content(), 30_000) { true }
+            completed.get(2, TimeUnit.SECONDS)
+            assertEquals(PromptOutcome.UNAVAILABLE, firstOutcome)
+            assertNotNull(second)
+            assertSame(second, arbiter.current())
+            assertTrue(second!!.live)
+            assertNull(arbiter.begin("third", source, content(), 30_000) { true })
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+        }
+    }
+
+    @Test fun expiringAnOldQuestionDoesNotRemoveItsReentrantSuccessor() {
+        val first = begin("first")
+        var successor: PromptTicket? = null
+        first.onFinished {
+            successor = arbiter.begin("from-callback", Any(), content(), 30_000) { true }
+        }
+        now = first.deadline
+        assertNull(arbiter.begin("competing", source, content(), 30_000) { true })
+        assertEquals(PromptOutcome.TIMEOUT, first.finalResult().outcome)
+        assertNotNull(successor)
+        assertSame(successor, arbiter.current())
+        assertTrue(successor!!.live)
+    }
+
     @Test fun concurrentRequestsStillHaveOneWinner() {
         val pool = Executors.newFixedThreadPool(4)
         val start = CountDownLatch(1)
@@ -249,11 +293,60 @@ class PhonePromptTest {
         assertEquals(PromptSurface.NONE, t.finalResult().presented)
     }
 
+    @Test fun failedAppFallbackUsesTheOriginalDeadlineOnlyForAPreviouslyShownTicket() {
+        for (wasShown in listOf(false, true)) for (offset in listOf(-1L, 0L, 1L)) {
+            val ticket = begin("request-$wasShown-$offset")
+            val notice = ticket.attempt(PromptSurface.NOTIFICATION)!!
+            if (wasShown) assertTrue(notice.markShown())
+            notice.retire()
+            val app = ticket.attempt(PromptSurface.APP)!!
+            now = ticket.deadline + offset
+            app.retire()
+            ticket.unavailable()
+            val presented = if (wasShown) PromptSurface.NOTIFICATION else PromptSurface.NONE
+            val expected = if (wasShown && offset >= 0) PromptResult(PromptOutcome.TIMEOUT, presented)
+                else PromptResult(PromptOutcome.UNAVAILABLE, presented, "unavailable")
+            assertEquals(expected, ticket.finalResult())
+        }
+    }
+
     @Test fun callbacksAndRemovalRunOnceDespiteMultipleRetirements() {
         val t = begin(); val p = shown(t); var count = 0; t.onFinished { count++ }
         t.stop(); t.unavailable(); p.dismiss(); now += 60_000; t.check()
         assertEquals(1, count)
         var late = 0; t.onFinished { late++ }; assertEquals(1, late)
+    }
+
+    @Test fun activityDetachRetiresOnlyTheStillShownAppDialog() {
+        val first = begin("first")
+        val overlay = shown(first)
+        first.activityDetached()
+        assertTrue(overlay.live)
+        val pendingApp = first.attempt(PromptSurface.APP)!!
+        first.activityDetached()
+        assertTrue(pendingApp.markShown())
+        first.activityDetached()
+        assertEquals(PromptResult(PromptOutcome.STOPPED, PromptSurface.APP, "stale"), first.finalResult())
+
+        val second = begin("second")
+        val notice = shown(second, PromptSurface.NOTIFICATION)
+        first.activityDetached()
+        second.activityDetached()
+        assertTrue(notice.live)
+    }
+
+    @Test fun expiredDialogDetachKeepsItsTimeoutAndLeavesTheNextTicketAlone() {
+        val old = begin("old")
+        shown(old, PromptSurface.APP)
+        now = old.deadline
+        val next = begin("new")
+        val dialog = shown(next, PromptSurface.APP)
+        old.activityDetached()
+        assertEquals(PromptResult(PromptOutcome.TIMEOUT, PromptSurface.APP), old.finalResult())
+        assertTrue(dialog.live)
+        now = next.deadline
+        next.activityDetached()
+        assertEquals(PromptResult(PromptOutcome.TIMEOUT, PromptSurface.APP), next.finalResult())
     }
 
     @Test fun exactPluginOwnerDetachDoesNotCancelAnotherOwner() {
@@ -268,6 +361,53 @@ class PhonePromptTest {
         assertFalse(p.choose(PromptChoice.ALLOW_ONCE))
         assertEquals(PromptOutcome.STOPPED, t.finalResult().outcome)
         assertNull(tasks.beforeTaskOwner())
+    }
+
+    @Test fun preToolPromptCanBindWhenTheStatusReportsIdleBeforeTheSweep() {
+        var time = 1_000L
+        val tasks = PhoneTasks(clock = { time })
+        val old = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        assertTrue(tasks.confirmIfCurrent(old, "example.app", waiveTask = true))
+        val ended = mutableListOf<PhoneTasks.Snapshot>()
+        tasks.addListener { ended += it }
+
+        time += tasks.idleMs
+        assertTrue(tasks.snapshot().active)
+        assertNull(tasks.beforeTaskOwner())
+        time++
+        assertFalse(tasks.snapshot().active)
+        val owner = checkNotNull(tasks.beforeTaskOwner())
+        assertEquals(listOf(old.taskId), ended.map { it.id })
+        assertFalse(ended.single().active)
+        assertFalse(tasks.expireIdle())
+        assertTrue(tasks.isCurrent(owner))
+        assertFalse(tasks.isCurrent(old))
+        assertFalse(tasks.isApproved("example.app"))
+        assertFalse(tasks.isWaived)
+
+        val ticket = begin { tasks.isCurrent(owner) }
+        assertTrue(shown(ticket).choose(PromptChoice.ALLOW_ONCE))
+        assertEquals(PromptOutcome.ALLOW_ONCE, ticket.finalResult().outcome)
+        assertFalse(tasks.isApproved("example.app"))
+        tasks.begin()
+        assertEquals(PromptOutcome.STOPPED, ticket.finalResult().outcome)
+    }
+
+    @Test fun preToolPromptCannotAdoptANewLifetimeCreatedByAnIdleListener() {
+        var time = 1_000L
+        val tasks = PhoneTasks(clock = { time })
+        val old = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        tasks.addListener { state ->
+            if (!state.active && state.id == old.taskId) {
+                tasks.begin()
+                assertTrue(tasks.finish())
+            }
+        }
+        time += tasks.idleMs + 1
+        assertNull(tasks.beforeTaskOwner())
+        assertFalse(tasks.snapshot().active)
+        assertNotEquals(old.taskId, tasks.snapshot().id)
+        assertNotNull(tasks.beforeTaskOwner())
     }
 
     @Test fun preToolPromptRetiresOnEngineLossEvenWithNoActiveTask() {

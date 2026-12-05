@@ -82,6 +82,11 @@ def main():
             counts = result["counts"]
             for field in METRICS:
                 integer(counts[field], f"{key}/{field}", unknown=field == "elapsed_ms")
+            elapsed = counts["elapsed_ms"]
+            if elapsed is not None and "device_clock_ms" in result["native"]:
+                clock = integer(result["native"]["device_clock_ms"], f"{key}/device_clock_ms")
+                if elapsed != clock:
+                    raise ValueError(f"Task elapsed time and device clock disagree: {key}")
             if type(result["native"]["goal_verified"]) is not bool:
                 raise ValueError(f"Missing goal verification: {key}")
             if result["native"]["goal_verified"] and result["native"]["assertion_failures"]:

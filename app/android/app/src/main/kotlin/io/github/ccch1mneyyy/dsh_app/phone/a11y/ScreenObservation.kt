@@ -20,12 +20,13 @@ internal class ScreenObservation(
     val readableTree = !unavailable && !incomplete && elements.isNotEmpty()
     private data class Window(val id: Int, val kind: WindowKind, val packageName: String?, val title: String?, val bounds: Box)
     // The index and observation keys use the same flatten order. Retain masked keys/bounds, not the raw tree.
-    private val indexed = ScreenFormat.index(windows)
+    private val indexed = if (readableTree) ScreenFormat.index(windows) else emptyList()
     private val coordinateElements = indexed.map { it.bounds }.zip(elements)
     private data class CoordinateDescription(val windowId: Int, val bounds: Box, val description: String)
     // Description is an independent identity field even when the displayed text takes precedence.
     // These private values are never returned as model text or included in an observation key.
     private val coordinateDescriptions = buildList {
+        if (indexed.isEmpty()) return@buildList
         val indexedBounds = indexed.map { it.windowId to it.bounds }.toSet()
         fun visit(node: UiNode, windowId: Int) {
             if ((windowId to node.bounds) in indexedBounds)
@@ -38,8 +39,9 @@ internal class ScreenObservation(
     // A displayed label can hide description/hint facts, including on folded ancestors.
     // Keep only shared-classifier facts, never the raw fields or a whole-screen eligibility gate.
     private val coordinateRisks = buildList {
+        if (!readableTree) return@buildList
         fun visit(node: UiNode, windowId: Int) {
-            val fields = listOf(node.text, node.desc, node.hint, node.viewId)
+            val fields = listOfNotNull(node.text, node.desc, node.hint, node.viewId)
             val words = fields.mapNotNull { SafetyRules.sensitiveWord(it) }.toSet() +
                 listOfNotNull(SafetyRules.sensitiveWord(null, node.viewId))
             val secret = node.password || fields.any { SafetyRules.isSecret(it) } || SafetyRules.isSecret(null, node.viewId)

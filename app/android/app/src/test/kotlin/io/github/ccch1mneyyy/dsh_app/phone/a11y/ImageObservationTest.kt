@@ -119,6 +119,17 @@ class ImageObservationTest {
         assertEquals(VisualFrame.Change.UNCHANGED, before.changeFrom(frame()))
     }
 
+    @Test fun onePercentChangeIncludesExactlyThresholdBrightnessDifferences() {
+        val before = frame(48, 48) { _, _ -> 0xff202020.toInt() }
+        fun changed(count: Int, gray: Int) = frame(48, 48) { x, y ->
+            if (y * 48 + x < count) 0xff000000.toInt() or (gray * 0x010101) else 0xff202020.toInt()
+        }.changeFrom(before)
+        assertEquals(VisualFrame.Change.UNCHANGED, changed(23, 48))
+        assertEquals(VisualFrame.Change.CHANGED, changed(24, 48))
+        assertEquals(VisualFrame.Change.CHANGED, changed(24, 16))
+        assertEquals(VisualFrame.Change.UNCHANGED, changed(24, 47))
+    }
+
     @Test fun capturesOwnTheirSamplesAndHandleScreensSmallerThanTheSamplingGrid() {
         val rowSource = IntArray(8) { 0xff202020.toInt() }
         val before = VisualFrame.capture(8, 8) { _, row -> rowSource.copyInto(row) }

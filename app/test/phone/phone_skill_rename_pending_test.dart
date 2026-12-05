@@ -131,6 +131,72 @@ void _release(Completer<Map<String, Object?>> reply) {
 }
 
 void main() {
+  testWidgets('one displayed archive row restores once through detail readback, then permits undo', (tester) async {
+    final native = _RenameNative();
+    final result = Completer<Map<String, Object?>>();
+    final listing = Completer<Map<String, Object?>>();
+    final detail = Completer<Map<String, Object?>>();
+    final row = find.byKey(const ValueKey('phone-skill-restore'));
+    List<Object?> requests() => [for (final call in native.callsOf('skills.restore')) call.arguments];
+    Map<String, Object?> expected(int at) => {'name': _name, 'expectedVersion': at};
+    await pumpPhone(tester, const PhoneSkillDetailPage(name: _name), native: native);
+    native.restoreReply = result.future;
+    native.listReply = listing.future;
+    native.detailReply = detail.future;
+    try {
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.tap(row);
+      await settlePhone(tester);
+      expect(requests(), [expected(99)]);
+
+      native.current = {..._skill('query'), 'history': [100]};
+      result.complete(native.current);
+      await settlePhone(tester);
+      await tester.tap(row);
+      expect(requests(), [expected(99)]);
+      listing.complete(_listing(native.current));
+      await settlePhone(tester);
+      await tester.tap(row);
+      expect(requests(), [expected(99)]);
+      detail.complete(native.current);
+      await settlePhone(tester);
+
+      native.restoreReply = Future.value({..._skill('query'), 'history': [101]});
+      await tester.tap(row);
+      await settlePhone(tester);
+      expect(requests(), [expected(99), expected(100)]);
+      expect(tester.takeException(), isNull);
+    } finally {
+      _release(result);
+      if (!listing.isCompleted) listing.complete(_listing(native.current));
+      if (!detail.isCompleted) detail.complete(native.current);
+      await settlePhone(tester);
+    }
+  });
+
+  testWidgets('a changed archive refreshes the displayed target before another restore', (tester) async {
+    final native = _RenameNative();
+    final result = Completer<Map<String, Object?>>();
+    native.restoreReply = result.future;
+    await pumpPhone(tester, const PhoneSkillDetailPage(name: _name), native: native);
+    final row = find.byKey(const ValueKey('phone-skill-restore'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await settlePhone(tester);
+    native.current = {..._skill('query'), 'history': [120]};
+    result.complete({'error': 'changed', 'detail': 'Archive changed.'});
+    await settlePhone(tester);
+    native.restoreReply = Future.value(native.current);
+    await tester.tap(row);
+    await settlePhone(tester);
+    expect([for (final call in native.callsOf('skills.restore')) call.arguments], [
+      {'name': _name, 'expectedVersion': 99},
+      {'name': _name, 'expectedVersion': 120},
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an open rename sheet submits the selected field across a pending restore', (tester) async {
     final native = _RenameNative();
     final restore = Completer<Map<String, Object?>>();

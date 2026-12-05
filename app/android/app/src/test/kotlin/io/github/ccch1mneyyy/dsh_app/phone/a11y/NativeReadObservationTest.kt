@@ -48,6 +48,21 @@ class NativeReadObservationTest {
         assertEquals(digest("same", true), digest("same", true))
     }
 
+    @Test fun onlyUsableKeysSeenOnceRetainTheirOriginalNodesAndOrder() {
+        val first = NativeReadObservation.Key(1, "example.app", box, "Button", "first")
+        val second = first.copy(window = 2)
+        val duplicate = first.copy(viewId = "duplicate")
+        val triple = first.copy(viewId = "triple")
+        val keys = listOf(triple, first, duplicate, first.copy(packageName = " "),
+            triple.copy(), second, duplicate.copy(), first.copy(bounds = Box(0, 0, 0, 1)), triple.copy())
+        val nodes = keys.map { NativeReadObservation.Node(it, -1, true) }
+        val observed = NativeReadObservation(nodes, emptyMap())
+        val unique = observed.uniqueNodes()
+        assertEquals(listOf(first, second), unique.keys.toList())
+        assertSame(nodes[1], unique[first])
+        assertSame(nodes[5], unique[second])
+    }
+
     @Test fun onlyProcessedChildSlotsCloseASubtree() {
         assertTrue(SubtreeRead(0).complete)
         assertFalse(SubtreeRead(1).complete)

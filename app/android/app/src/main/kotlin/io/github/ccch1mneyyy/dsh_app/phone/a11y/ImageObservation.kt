@@ -28,8 +28,14 @@ internal class VisualFrame private constructor(
     /** Small animation/caret changes do not establish a visible page change or task success. */
     fun changeFrom(other: VisualFrame): Change {
         if (width != other.width || height != other.height) return Change.UNAVAILABLE
-        val changed = samples.indices.count { abs(samples[it] - other.samples[it]) >= 16 }
-        return if (changed * 100 >= samples.size) Change.CHANGED else Change.UNCHANGED
+        var changed = 0
+        for (i in samples.indices) {
+            if (abs(samples[i] - other.samples[i]) >= 16) {
+                changed++
+                if (changed * 100 >= samples.size) return Change.CHANGED
+            }
+        }
+        return Change.UNCHANGED
     }
 
     companion object {
