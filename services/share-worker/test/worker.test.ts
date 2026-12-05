@@ -420,7 +420,7 @@ describe('home page', () => {
     }
     const body = await (await serve(get('/?from=qr'), ctx.env)).text();
     expect(body).toContain('<title>DSH Go · 万物皆插件，随身而行</title>');
-    expect(body).toContain('<link rel="canonical" href="https://go.dshtui.com/">');
+    expect(body).toContain('<link rel="canonical" href="https://go.chimneys.ai/">');
     expect(body).toContain('<script src="app.js" defer></script>');
   });
 
@@ -428,7 +428,7 @@ describe('home page', () => {
     const ctx = makeEnv();
     for (const [path, type] of [
       ['/assets/features/01-local-engine.webp', 'image/webp'],
-      ['/assets/author/download-qr-v2.png', 'image/png'],
+      ['/assets/author/download-qr-chimneys.png', 'image/png'],
       ['/assets/dsh-go.svg', 'image/svg+xml'],
       ['/app.js', 'text/javascript'],
       ['/site-config.js', 'text/javascript'],
@@ -458,10 +458,10 @@ describe('home page', () => {
       ...[...page.matchAll(/<link\b[^>]*\srel="(?:stylesheet|icon|apple-touch-icon)"[^>]*\shref="([^"#][^"]*)"/gi)].map((m) => m[1]!),
     ];
     expect(refs.filter((u) => /^[a-z]+:|^\/\//i.test(u))).toEqual([]);
-    expect(page).toContain('href="https://dshtui.com/"');
+    expect(page).toContain('href="https://tui.chimneys.ai/"');
     expect(page).toContain('href="https://github.com/ccch1mneyyy/dsh-TUI"');
     const images = [...site('site-config.js').matchAll(/(?:avatar|qrImage):\s*"([^"]+)"/g)].map((m) => m[1]!);
-    expect(images).toEqual(['assets/dsh-go.svg', 'assets/author/download-qr-v2.png']);
+    expect(images).toEqual(['assets/dsh-go.svg', 'assets/author/download-qr-chimneys.png']);
     const ctx = makeEnv();
     for (const ref of new Set([...refs, ...images])) {
       expect((await serve(get('/' + ref), ctx.env)).status, ref).toBe(200);

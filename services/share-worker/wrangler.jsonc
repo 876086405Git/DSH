@@ -18,7 +18,10 @@
   // Only the custom domain: *.workers.dev is unreliable from mainland China.
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "go.dshtui.com", "custom_domain": true }],
+  "routes": [
+    { "pattern": "go.chimneys.ai", "custom_domain": true },
+    { "pattern": "go.dshtui.com", "custom_domain": true }
+  ],
   // Copies the site pages (site/build/share) into public/ before every dev / deploy.
   "build": { "command": "node scripts/build-site.mjs" },
   "assets": {
@@ -95,7 +98,7 @@
     // <base>download/<version>/<file>, the latest manifest at <base>update.json.
     // The Global button points there once a release's `routes` has dl (else at
     // /download/<version>/<file>). publish-release.sh reads it too; empty: off.
-    "DL_BASE_URL": "https://dl.dshtui.com/",
+    "DL_BASE_URL": "https://dl.chimneys.ai/",
     // The China route: public base URL of the Hong Kong bucket, files at
     // <base><version>/<file>. Empty: not offered. publish-release.sh reads it too.
     "CN_BASE_URL": ""

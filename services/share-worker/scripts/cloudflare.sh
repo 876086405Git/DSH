@@ -49,7 +49,7 @@ wrangler_config() { # [HOST]
   wrangler_json | jq --arg account "$ACCOUNT" --arg kv "$KV_ID" --arg host "${1:-}" --arg analytics "${ANALYTICS:-1}" '
     .account_id = $account
     | (.kv_namespaces[] | select(.binding == "QUOTA")).id = $kv
-    | if $host == "" then . else .routes = [{pattern: $host, custom_domain: true}] end
+    | if $host == "" or .routes[0].pattern == $host then . else .routes = [{pattern: $host, custom_domain: true}] end
     | if $analytics == "0" then del(.analytics_engine_datasets) else . end' >"$WRANGLER_CONFIG"
 }
 

@@ -104,7 +104,7 @@ class HostedShareClient {
   Future<void> delete(HostedLink link) async {
     final res = await _send(
       'DELETE',
-      Uri.parse('${link.origin}/api/v1/c/${link.id}'),
+      Uri.parse('${currentShareHostOrigin(link.origin)}/api/v1/c/${link.id}'),
       headers: {'Authorization': 'Bearer ${link.deleteToken}'},
     );
     if (res.statusCode == 204 || res.statusCode == 404) return;
@@ -118,7 +118,7 @@ class HostedShareClient {
     if (ref == null || (ref.origin != origin && !hostedOrigins.contains(ref.origin))) {
       throw const HostedShareException(HostedShareError.broken);
     }
-    final res = await _send('GET', Uri.parse('${ref.origin}/api/v1/c/${ref.id}'));
+    final res = await _send('GET', Uri.parse('${currentShareHostOrigin(ref.origin)}/api/v1/c/${ref.id}'));
     if (res.statusCode != 200) throw _failure(res);
     final key = decodeHostedKey(ref.key)!;
     final blob = res.bodyBytes;

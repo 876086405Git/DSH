@@ -2,7 +2,7 @@
 /// configured here; the conventions and trade-offs are in `docs/release.md`.
 ///
 /// Checks compare our own release feed and GitHub's manifest. Beta builds
-/// also compare their channel ([UpdateChannel], `go.dshtui.com/beta/update.json`).
+/// also compare their channel ([UpdateChannel], `go.chimneys.ai/beta/update.json`).
 /// The GitHub API backs up its manifest; public accelerators are a last resort.
 ///
 /// Build-time overrides (no code change needed):
@@ -36,12 +36,12 @@ Uri githubReleaseAsset(String tag, String name) =>
 
 /// The share host (services/share-worker). It serves the beta channel under
 /// `/beta/`; public files come from [updateDownloadOrigin].
-const updateMirrorOrigin = 'https://go.dshtui.com';
+const updateMirrorOrigin = 'https://go.chimneys.ai';
 
 /// Our public copy of the release files (an R2 bucket): `/update.json`, the
 /// latest public manifest with absolute asset URLs, and
 /// `/download/<version>/<file>` for every file of every release.
-const updateDownloadOrigin = 'https://dl.dshtui.com';
+const updateDownloadOrigin = 'https://dl.chimneys.ai';
 
 /// The beta channel: `<origin>/beta/update.json` and `<origin>/beta/<version>/<file>`,
 /// both behind `Authorization: Bearer <token>`. The token is compiled into beta

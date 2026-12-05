@@ -36,7 +36,7 @@ source scripts/cloudflare.sh
 real_id "$ACCOUNT" || die "no Cloudflare account id: set CF_ACCOUNT_ID or write it to $ACCOUNT_FILE (wrangler.jsonc has only a placeholder in the public tree)"
 real_id "$KV_ID" || KV_ID=
 [[ -n "$KV_ID" || "$mode" != deploy ]] || die "no KV namespace id: set CF_KV_QUOTA_ID or write it to $KV_ID_FILE (provision.sh apply does)"
-ZONE_NAME=${ZONE_NAME:-dshtui.com}
+ZONE_NAME=${ZONE_NAME:-chimneys.ai}
 WORKER=dshgo-share
 BUCKET=dshgo-share
 KV_TITLE=dshgo-share-quota

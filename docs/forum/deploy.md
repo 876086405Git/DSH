@@ -238,13 +238,13 @@ sudo /opt/dsh-app/infra/forum/scripts/install_theme.sh
 
 - [ ] 后台 → 外观 → 主题 → 组件 →「dsh-go 分享码卡片」→ 设置：
   - `download_url`：`<<FILL: dsh-go 下载页，https 开头>>`（留空则不显示「下载 dsh-go」按钮）；
-  - `landing_urls`：分享码落地页地址，默认 `https://go.dshtui.com/share/|https://ccch1mneyyy.github.io/dsh-go/share/`（新域名在前，旧的 github.io 地址保留，老链接照样认）。要与 App 里 `app/lib/share_code/share_link.dart` 的 `shareLandingUrl` 一致，换域名时两边一起改。
+  - `landing_urls`：分享码落地页地址，默认 `https://go.chimneys.ai/share/|https://go.dshtui.com/share/|https://ccch1mneyyy.github.io/dsh-go/share/`（新域名在前，旧的 github.io 地址保留，老链接照样认）。要与 App 里 `app/lib/share_code/share_link.dart` 的 `shareLandingUrl` 一致，换域名时两边一起改。
 - [ ] 发一个带分享链接的测试帖，确认显示成卡片，「用 dsh-go 安装」能拉起 App。
 - [ ] 以后改了组件，重新执行上面的脚本即可更新。
 
 ## 8. App 侧
 
-- [ ] dsh-go 里论坛地址的常量是 `https://<论坛域名>`（`app/lib/forum/forum_config.dart` 的 `forumDefaultBaseUrl`，当前 `https://forum.dshtui.com`；App 里「论坛设置」也能临时改）。
+- [ ] dsh-go 里论坛地址的常量是 `https://<论坛域名>`（`app/lib/forum/forum_config.dart` 的 `forumDefaultBaseUrl`，当前 `https://forum.chimneys.ai`；App 里「论坛设置」也能临时改）。
 - [ ] 在 App 里走一遍：浏览 → 登录（会打开浏览器授权页，确认后回到 App）→ 发帖 → 退出登录。
 
 ## 9. 备份

@@ -9,7 +9,7 @@
 // server. `<code>` is `<data>.<sum>` (share_codec.dart).
 
 import '../links/app_links.dart' show appLinkScheme;
-import '../share_hosted/hosted_config.dart' show shareHostOrigin;
+import '../share_hosted/hosted_config.dart' show legacyShareHostOrigin, shareHostOrigin;
 import 'share_models.dart';
 
 /// The static landing page (site/share/), served by the share host next to
@@ -17,9 +17,8 @@ import 'share_models.dart';
 /// also need the manifest and an assetlinks.json on that domain.
 const shareLandingUrl = '$shareHostOrigin/share/';
 
-/// Where the landing page used to live. That site stays up, so links made
-/// there keep opening in browsers, and the app still reads them.
-const legacyShareLandingUrls = ['https://ccch1mneyyy.github.io/dsh-go/share/'];
+/// Previous landing addresses that the app still reads.
+const legacyShareLandingUrls = ['$legacyShareHostOrigin/share/', 'https://ccch1mneyyy.github.io/dsh-go/share/'];
 
 /// The current landing page first, then the old ones.
 const _landingUrls = [shareLandingUrl, ...legacyShareLandingUrls];
@@ -113,12 +112,12 @@ class ShareLink {
   }
 }
 
-/// Host + path of the landing page, as LinkRouter keys https links.
-String get shareLandingRoute {
-  final uri = Uri.parse(shareLandingUrl);
+/// Host + path of each landing page, as LinkRouter keys https links.
+Iterable<String> get shareLandingRoutes => _landingUrls.map((url) {
+  final uri = Uri.parse(url);
   final path = uri.path.endsWith('/') ? uri.path.substring(0, uri.path.length - 1) : uri.path;
   return '${uri.host}$path';
-}
+});
 
 /// Whether [uri] points at the landing page, current or old (with or without
 /// the trailing slash, or `index.html`).

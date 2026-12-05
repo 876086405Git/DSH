@@ -8,7 +8,7 @@ window.DSH_GO_CONFIG = {
   metadata: {
     title: "DSH Go · 万物皆插件，随身而行",
     description: "DSH Go，由 DSH-TUI 作者 ccchimneyyy 精心打造的非官方 DeepSeek Harness 移动应用。万物皆插件，现在随身而行。",
-    siteUrl: "https://go.dshtui.com/",
+    siteUrl: "https://go.chimneys.ai/",
     shareImage: "assets/author/share.png", // 可选：本站图片或完整 HTTPS 图片地址，推荐 1200×630 PNG/JPEG
     shareImageAlt: "DSH Go 的手机和平板界面：把 DeepSeek Harness 装进口袋"
   },
@@ -22,9 +22,9 @@ window.DSH_GO_CONFIG = {
     platform: "Android 8.0+",
     title: "获取 DSH Go",
     description: "DSH Go 1.0 已发布，支持 Android 8.0 及以上的手机。下载页列出了当前可用的下载线路。",
-    qrImage: "assets/author/download-qr-v2.png", // 内容是下面的 url；改 url 时要重新生成并换文件名
+    qrImage: "assets/author/download-qr-chimneys.png", // 内容是下面的 url；改 url 时要重新生成并换文件名
     qrNote: "扫码打开下载页",
-    url: "https://go.dshtui.com/download", // 下载入口：下载页，在微信、QQ 里会提示换浏览器
+    url: "https://go.chimneys.ai/download", // 下载入口：下载页，在微信、QQ 里会提示换浏览器
     urlLabel: "打开下载页",
     altUrl: "https://github.com/ccch1mneyyy/dsh-go/releases/latest", // 第二个入口：GitHub Releases 最新版本，空值隐藏
     altLabel: "从 GitHub 下载"

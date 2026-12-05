@@ -48,7 +48,7 @@
 #   DL_BASE_URL                default: wrangler.jsonc's; its public URL. Either empty: dl is off
 #   GH_TOKEN_FILE              optional; otherwise gh's own login
 #   CHANGELOG                  default ../../docs/changelog.md
-#   BETA_ORIGIN                default https://go.dshtui.com
+#   BETA_ORIGIN                default https://go.chimneys.ai
 #   R2_LOCAL_PERSIST           local testing: write R2 into this `wrangler dev --persist-to` dir
 #   DL_LOCAL_ROOT              local testing: the dl bucket is this directory (served at DL_BASE_URL)
 #   GITHUB_DOWNLOAD_BASE       local testing: where the release's public files are
@@ -105,7 +105,7 @@ source scripts/cloudflare.sh
 # The Worker's own settings, so the script and the page agree on the routes.
 wrangler_var() { wrangler_json | jq -r --arg k "$1" '.vars[$k] // ""'; }
 
-ORIGIN=${BETA_ORIGIN:-https://go.dshtui.com}
+ORIGIN=${BETA_ORIGIN:-https://go.chimneys.ai}
 BUCKET=dshgo-share
 REPO=ccch1mneyyy/dsh-go
 GITHUB_DOWNLOAD_BASE=${GITHUB_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download}
@@ -276,9 +276,9 @@ Most phones should use \`$ARM64\` from the Assets below. The x86_64 build is onl
 NOTES
 fi
 
-# R2's manifest: downloads through /beta/<version>/ (the app's channel), the
-# routes the files are on. GitHub's: the app derives GitHub URLs itself.
-jq --arg base "$ORIGIN/beta/$VERSION/" --arg page "$ORIGIN/beta" --slurpfile n "$TMP/notes.json" \
+# Beta APK paths resolve against the manifest's host, so the app can keep
+# its channel token on that host. GitHub's manifest derives its own URLs.
+jq --arg base "/beta/$VERSION/" --arg page "$ORIGIN/beta" --slurpfile n "$TMP/notes.json" \
   --argjson routes "$(printf '%s\n' "${ROUTES[@]}" | jq -R . | jq -sc .)" '
   .assets |= with_entries(.value.url = $base + .value.name)
   | .page = $page

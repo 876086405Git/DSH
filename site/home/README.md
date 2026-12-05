@@ -1,6 +1,6 @@
-# go.dshtui.com 首页
+# go.chimneys.ai 首页
 
-`https://go.dshtui.com/` 的展示网站。网页由社区开发者 **ClayGao233 / 采云师烧饼**（[GitHub](https://github.com/ClayGao233)、[B站](https://space.bilibili.com/28879571)）制作，作者交付用于 go.dshtui.com；交付包没有附许可证声明，所以这部分不在本仓库的 AGPL-3.0 授权范围内，见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。页底的「网页开发」署名保留。
+`https://go.chimneys.ai/` 的展示网站。网页由社区开发者 **ClayGao233 / 采云师烧饼**（[GitHub](https://github.com/ClayGao233)、[B站](https://space.bilibili.com/28879571)）制作，作者交付用于 go.chimneys.ai；交付包没有附许可证声明，所以这部分不在本仓库的 AGPL-3.0 授权范围内，见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。页底的「网页开发」署名保留。
 
 纯 HTML、CSS、JavaScript，没有第三方依赖，也不从别的网站加载任何东西。
 
@@ -21,7 +21,7 @@
 
 以上命令都只用 Node，不联网，不需要 `npm install`。`npm run dev` 在 http://127.0.0.1:4173/ 本地预览（没有 Star 数）。
 
-下载二维码 `dist/assets/author/download-qr-v2.png` 的内容和 `download.url` 相同，纠错级别 M、每格 10 像素、留白 4 格（`qrencode -t PNG -l M -s 10 -m 4` 或同等工具）。改了 `download.url` 就要重新生成并扫码核对。
+下载二维码 `dist/assets/author/download-qr-chimneys.png` 的内容和 `download.url` 相同，纠错级别 M、每格 10 像素、留白 4 格（`qrencode -t PNG -l M -s 10 -m 4` 或同等工具）。改了 `download.url` 就要重新生成并扫码核对。
 
 分享封面 `dist/assets/author/share.png` 是 `docs/assets/social-preview.png` 的副本。
 

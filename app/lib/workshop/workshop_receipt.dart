@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../share_hosted/hosted_config.dart' show currentShareHostOrigin;
 import 'workshop_models.dart';
 
 /// Kept beside the installed pack, never inside an exported archive.
@@ -27,6 +28,11 @@ class WorkshopReceipt {
   final String kind, id, version, sha256;
   final Uri origin;
   String get identity => '$kind/$id';
+
+  /// Both official hosts resolve to the same catalog and installed packages.
+  bool matchesOrigin(Uri other) =>
+      currentShareHostOrigin(origin.toString()) == currentShareHostOrigin(other.toString());
+
   bool same(WorkshopReceipt other) => identity == other.identity && version == other.version && sha256 == other.sha256 && origin == other.origin;
   Map<String, Object?> toJson() => {'schema': 1, 'kind': kind, 'id': id, 'version': version, 'sha256': sha256, 'origin': origin.toString()};
 
@@ -47,7 +53,7 @@ class WorkshopReceipt {
 Future<void> workshopCheckReplacement(Directory live, WorkshopReceipt next, {required bool replaceExisting}) async {
   if (!await live.exists()) return;
   final old = await WorkshopReceipt.read(live);
-  if (old == null || old.identity != next.identity || old.origin != next.origin) {
+  if (old == null || old.identity != next.identity || !old.matchesOrigin(next.origin)) {
     if (!replaceExisting) workshopInvalid('workshop_install_conflict');
     return;
   }

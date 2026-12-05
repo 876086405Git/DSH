@@ -1,5 +1,5 @@
 // Update sources without a beta channel token: compare our release feed and
-// GitHub, with accelerators as a last resort. Never use go.dshtui.com here.
+// GitHub, with accelerators as a last resort. Never use go.chimneys.ai here.
 // The copy can be moved or dropped at build time
 // (DSH_UPDATE_MIRROR).
 
@@ -16,8 +16,8 @@ const _api = 'https://api.github.com/repos/ccch1mneyyy/dsh-go/releases/latest';
 const _apk = 'dsh-go-0.9.0-arm64.apk';
 const _githubApk = 'https://github.com/ccch1mneyyy/dsh-go/releases/download/v0.9.0/$_apk';
 const _manifest = 'https://github.com/ccch1mneyyy/dsh-go/releases/latest/download/update.json';
-const _dlFeed = 'https://dl.dshtui.com/update.json';
-const _dlApk = 'https://dl.dshtui.com/download/0.9.0/$_apk';
+const _dlFeed = 'https://dl.chimneys.ai/update.json';
+const _dlApk = 'https://dl.chimneys.ai/download/0.9.0/$_apk';
 const _mirror = 'https://dl.example.com';
 const _mirrorFeed = '$_mirror/update.json';
 const _mirrorApk = '$_mirror/download/0.9.0/$_apk';
@@ -26,7 +26,7 @@ void main() {
   group('defaults', () {
     final sources = buildUpdateSources();
 
-    test('dl.dshtui.com and GitHub first; nothing on go.dshtui.com', () {
+    test('dl.chimneys.ai and GitHub first; nothing on go.chimneys.ai', () {
       expect(sources.channel, isNull);
       expect(sources.feed.toString(), _dlFeed);
       expect(sources.mirrors.map((m) => m.id), ['dshgo', 'github', 'ghfast', 'gh-proxy']);
@@ -41,9 +41,9 @@ void main() {
         'https://ghfast.top/$_githubApk',
         'https://gh-proxy.com/$_githubApk',
       ]);
-      expect(urls.first.label, 'dl.dshtui.com');
+      expect(urls.first.label, 'dl.chimneys.ai');
       expect(urls.every((u) => u.headers.isEmpty), isTrue);
-      expect([for (final e in endpoints) e.url.host], isNot(contains('go.dshtui.com')));
+      expect([for (final e in endpoints) e.url.host], isNot(contains('go.chimneys.ai')));
     });
 
     test('the shipped configuration (no token in tests) is the same', () {

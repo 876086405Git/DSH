@@ -6,7 +6,7 @@ download_url:
 landing_urls:
   type: list
   list_type: simple
-  default: "https://go.dshtui.com/share/|https://ccch1mneyyy.github.io/dsh-go/share/"
+  default: "https://go.chimneys.ai/share/|https://go.dshtui.com/share/|https://ccch1mneyyy.github.io/dsh-go/share/"
   description: "分享码网页落地页的地址（与 App 里 share_link.dart 的 shareLandingUrl 保持一致）。可填多个。"
 
 decorate_plain_text:

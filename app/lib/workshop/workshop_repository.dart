@@ -243,7 +243,7 @@ class WorkshopRepository {
     return installed.map((item) {
       if (item is! WorkshopInstalled) return WorkshopInstalledState(installed: item, unavailable: item.issue);
       final receipt = item.receipt;
-      if (receipt.origin != client.origin) return WorkshopInstalledState(installed: item, unavailable: 'workshop_other_origin');
+      if (!receipt.matchesOrigin(client.origin)) return WorkshopInstalledState(installed: item, unavailable: 'workshop_other_origin');
       final entry = catalog.find(receipt.kind, receipt.id);
       final withdrawn = catalog.blocked(receipt.kind, receipt.id, receipt.version);
       if (receipt.kind == 'companion' && !catalog.features.companion) {
@@ -262,7 +262,7 @@ class WorkshopRepository {
 
   WorkshopItemState _state(WorkshopCatalog catalog, WorkshopEntry entry, List<WorkshopLocalEntry> installed) {
     final meta = entry.metadata;
-    final old = installed.whereType<WorkshopInstalled>().where((item) => item.receipt.origin == client.origin && item.receipt.identity == meta.identity).firstOrNull;
+    final old = installed.whereType<WorkshopInstalled>().where((item) => item.receipt.matchesOrigin(client.origin) && item.receipt.identity == meta.identity).firstOrNull;
     var unavailable = catalog.unavailable(entry, appVersion);
     var update = false;
     if (old != null) {
