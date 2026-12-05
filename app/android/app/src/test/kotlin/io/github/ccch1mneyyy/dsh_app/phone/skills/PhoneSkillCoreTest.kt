@@ -995,6 +995,58 @@ class PhoneSkillCoreTest {
         }
     }
 
+    @Test fun repairKeepsTheOutsideResultWhenTheListShowsADifferentPageOnReplay() {
+        RepairFixture(completionRows = "Page 2" to "Page 3").use { f ->
+            val miss = f.invoke(mapOf("skill" to f.saved.document.name))
+            assertEquals(PlanOutcome.NOT_FOUND, miss.outcome)
+            val corrected = f.invoke(mapOf("steps" to f.numberedRecovery(miss)))
+            assertEquals(PlanOutcome.DONE, corrected.outcome)
+            val receipt = corrected.steps.last()
+            val ordinary = receipt.observedPostconditions.filterIsInstance<PlanCondition.Exists>()
+            val row = ordinary.single { (it.selector as? PlanSelector.Literal)?.text == "Page 2" }
+            assertNull((row.selector as PlanSelector.Literal).within)
+            val savedStatus = ordinary.single { (it.selector as? PlanSelector.Literal)?.text == "Saved" }
+            val drained = f.drain()
+            assertEquals(mapOf("draftSkipped" to "followed"), f.finish(drained))
+            val repaired = PhoneSkillScript.parse(checkNotNull(f.reopen().get(f.saved.document.name).script))
+            assertEquals(PlanCondition.AllOf(listOf(PlanCondition.App(DeviceFrame.PACKAGE), savedStatus)),
+                repaired.bind(emptyMap()).steps.last().expect)
+
+            f.device.afterUser(f.replayInitial)
+            val owner = (f.fixture.tasks.begin() as PhoneTasks.Begin.Go).owner
+            f.runs.start(owner, "chat", "changed-page-replay")
+            assertEquals(PlanOutcome.DONE, f.invoke(mapOf("skill" to f.saved.document.name), owner).outcome)
+            f.worker.drained()
+            f.device.assertFinished()
+            assertEquals(6, f.device.actions)
+            assertEquals(6, f.fixture.confirmations)
+        }
+    }
+
+    @Test fun anAmbiguousOrMissingAfterRegionKeepsIndependentEvidence() {
+        RepairFixture().use { f ->
+            fun capture(frame: DeviceFrame): RuntimeFrame {
+                f.device.afterUser(frame)
+                return checkNotNull(f.device.runtimeFrame(f.device.observe(false, false).id))
+            }
+            val before = capture(f.initial)
+            val after = capture(f.frame("Complete", duplicateRegion = true, completionRow = "Page 2"))
+            val region = PlanSelector.Literal(viewId = f.id("main_actions"))
+            assertTrue(PhoneSelector.resolve(region, after.formatted) is SelectorResolution.Ambiguous)
+            fun retained(anchor: PlanSelector.Literal) = PhoneSkillPostconditions.observe(
+                PlanAction.Tap(region), null, null, before, after, anchor).let { observed ->
+                observed.facts.filterIndexed { i, _ -> i !in observed.repairRegionFacts }
+            }
+            val all = PhoneSkillPostconditions.observe(PlanAction.Tap(region), null, null, before, after)
+            val outside = retained(region)
+            assertTrue(all.any { it is PlanCondition.Exists && (it.selector as? PlanSelector.Literal)?.text == "Page 2" })
+            assertTrue(outside.any { it is PlanCondition.Exists && (it.selector as? PlanSelector.Literal)?.text == "Saved" })
+            assertFalse(outside.any { it is PlanCondition.Exists && (it.selector as? PlanSelector.Literal)?.text in setOf("Page 2", "Continue") })
+            assertTrue(PlanCondition.Changed in outside)
+            assertEquals(all, retained(region.copy(viewId = f.id("missing_region"))))
+        }
+    }
+
     @Test fun successfulRecoveryTapsStillQualifyWhenFollowedByARead() {
         RepairFixture().use { f ->
             assertEquals(PlanOutcome.NOT_FOUND, f.invoke(mapOf("skill" to f.saved.document.name)).outcome)
@@ -1624,7 +1676,8 @@ class PhoneSkillCoreTest {
                                 registerRead: Boolean = true, coordinateNavigation: Boolean = false,
                                 regionRole: String? = "list", private val regionLabel: String? = null,
                                 private val ambiguousRecoveryRegion: Boolean = false,
-                                private val replayRegionLabel: String? = regionLabel) : AutoCloseable {
+                                private val replayRegionLabel: String? = regionLabel,
+                                private val completionRows: Pair<String, String>? = null) : AutoCloseable {
         private val folder = TemporaryFolder().apply { create() }
         val root = folder.newFolder("rootfs").also { File(it, "root/.dsh").mkdirs() }
         private val native = folder.newFolder("native")
@@ -1647,10 +1700,11 @@ class PhoneSkillCoreTest {
             }
             else -> PlanSelector.Literal(viewId = id(label))
         }
-        fun frame(label: String, regionLabel: String? = this.regionLabel, duplicateRegion: Boolean = false): DeviceFrame {
+        fun frame(label: String, regionLabel: String? = this.regionLabel, duplicateRegion: Boolean = false,
+                  completionRow: String? = null): DeviceFrame {
             val selected = selector(label)
             val secondary = (selected.within as? PlanSelector.Literal)?.viewId == id("secondary_actions")
-            val button = UiNode(ref = 1, className = "android.widget.Button", text = selected.text ?: label,
+            val button = UiNode(ref = 1, className = "android.widget.Button", text = completionRow ?: selected.text ?: label,
                 viewId = selected.viewId, bounds = if (secondary) Box(0, 520, 300, 580) else Box(0, 20, 300, 80),
                 clickable = true)
             val navigation = listOf("Navigation", "Overview", "Options", "Help").mapIndexed { index, text ->
@@ -1670,20 +1724,25 @@ class PhoneSkillCoreTest {
                     UiNode(ref = 200, className = "android.widget.ListView", viewId = id("secondary_actions"),
                         bounds = Box(0, 500, 400, 800), scrollable = true, children = listOf(button)))
             }
+            val outside = if (completionRow == null) emptyList() else listOf(
+                UiNode(ref = 300, className = "android.widget.TextView", text = "Saved",
+                    bounds = Box(0, 600, 300, 650)))
             return DeviceFrame(listOf(UiWindow(1, WindowKind.APP, DeviceFrame.PACKAGE,
-                null, DeviceFrame.DISPLAY, UiNode(bounds = DeviceFrame.DISPLAY, children = children))))
+                null, DeviceFrame.DISPLAY, UiNode(bounds = DeviceFrame.DISPLAY, children = children + outside))))
         }
         fun tap(label: String, expect: Map<String, Any?> = mapOf("app" to DeviceFrame.PACKAGE)) =
             mapOf("do" to "tap", "on" to selector(label).toJson(), "expect" to expect)
         private val prefixLabels = List(prefixCount) { if (it == 0) "Start" else "Start${it + 1}" }
+        private val terminalExpect = if (completionRows == null) mapOf("exists" to mapOf("view_id" to id("Complete")))
+            else mapOf("app" to DeviceFrame.PACKAGE)
         val recovery = (if (prefix) listOf("First", "Second") else listOf("First", "Second", "Third")).mapIndexed { i, label ->
-            tap(label, if (i == (if (prefix) 1 else 2)) mapOf("exists" to mapOf("view_id" to id("Complete")))
+            tap(label, if (i == (if (prefix) 1 else 2)) terminalExpect
                 else mapOf("app" to DeviceFrame.PACKAGE))
         }
         val script = PhoneSkillScript.parse(mapOf("version" to 1, "revision" to 1,
             "parameters" to emptyList<Any>(), "apps" to listOf(mapOf("package" to DeviceFrame.PACKAGE)),
             "steps" to prefixLabels.map { tap(it) } + tap("Missing", if (targetMatch == TargetMatch.UNANCHORED)
-                mapOf("app" to DeviceFrame.PACKAGE) else mapOf("exists" to mapOf("view_id" to id("Complete"))))))
+                mapOf("app" to DeviceFrame.PACKAGE) else terminalExpect)))
         val saved = store.accept(store.putDraft(PhoneSkillDocument("phone-navigation", "Navigation", "Open the destination",
             "When navigating", listOf(DeviceFrame.PACKAGE),
             PhoneSkillDocument.englishHeadings.mapValues { "Open the destination and check its page." }, true),
@@ -1693,10 +1752,12 @@ class PhoneSkillCoreTest {
         val replayInitial = frame(prefixLabels.firstOrNull() ?: "First", replayRegionLabel)
         private val route = prefixLabels + if (prefix) listOf("First", "Second", "Complete")
             else listOf("First", "Second", "Third", "Complete")
-        private fun transitions(regionLabel: String?) = route.zipWithNext().map { (from, to) ->
-            DeviceTransition(PhoneToolCatalog.TAP, selector(from).viewId, frame(to, regionLabel), readyMs = 0, eventsMs = listOf(0))
+        private fun transitions(regionLabel: String?, completionRow: String?) = route.zipWithNext().map { (from, to) ->
+            DeviceTransition(PhoneToolCatalog.TAP, selector(from).viewId,
+                frame(to, regionLabel, completionRow = completionRow.takeIf { to == "Complete" }), readyMs = 0, eventsMs = listOf(0))
         }
-        val device = ScriptedPhoneDriver(clock, initial, transitions(regionLabel) + transitions(replayRegionLabel), BenchmarkWaitPolicy.RUNTIME)
+        val device = ScriptedPhoneDriver(clock, initial,
+            transitions(regionLabel, completionRows?.first) + transitions(replayRegionLabel, completionRows?.second), BenchmarkWaitPolicy.RUNTIME)
         val coordinateDispatches = mutableListOf<PhoneAction>()
         val coordinateAdmissions = mutableListOf<Boolean>()
         var coordinateClaims = 0

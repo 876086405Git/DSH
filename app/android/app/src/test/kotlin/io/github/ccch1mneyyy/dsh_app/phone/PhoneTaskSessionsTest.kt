@@ -418,19 +418,48 @@ class PhoneTaskSessionsTest {
     }
 
     @Test fun screenRecoveryWaitsForTheActualRunningPreparationToReturn() {
-        val entered = CountDownLatch(1); val release = CountDownLatch(1)
-        lookup = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        lookup = { entered.countDown(); release.await() }
+        val running = pool.submit<ToolOutput> {
+            sessions.run(admit("A"), PhoneToolCatalog.OPEN, mapOf("app" to "example.app"))
+        }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertNull(task("A").activeWorker) // OPEN resolves its app before selecting a worker.
+            sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
+            assertEquals(PhoneTasks.STOPPED_MESSAGE, admit("A", "2").refusal)
+        } finally { release.countDown() }
+        assertTrue(running.get(5, TimeUnit.SECONDS).isError)
+        lookup = {}
+        assertFalse(invoke("A", "2").isError)
+    }
+
+    @Test fun screenRecoveryWaitsForAnInterruptedWorkerBodyToExit() {
+        val entered = CountDownLatch(1)
+        val interrupted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        lookup = {
+            entered.countDown()
+            try {
+                release.await()
+            } catch (stop: InterruptedException) {
+                interrupted.countDown()
+                release.await()
+                throw stop
+            }
+        }
         val running = pool.submit<ToolOutput> { invoke("A") }
         try {
             assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertSame(worker, task("A").activeWorker)
             sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
-            assertTrue(task("A").running); assertEquals(1, task("A").pending)
-            assertTrue(invoke("A", "2").isError)
-            release.countDown()
-            assertTrue(running.get(5, TimeUnit.SECONDS).isError)
-            lookup = {}
-            assertFalse(invoke("A", "2").isError)
+            assertTrue(interrupted.await(5, TimeUnit.SECONDS))
+            assertEquals(PhoneTasks.STOPPED_MESSAGE, admit("A", "2").refusal)
         } finally { release.countDown() }
+        assertTrue(running.get(5, TimeUnit.SECONDS).isError)
+        lookup = {}
+        assertFalse(invoke("A", "2").isError)
     }
 
     @Test fun screenRecoveryWaitsForCancellationSideEffectsToFinish() {

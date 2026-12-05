@@ -96,6 +96,11 @@ def load_cases(path):
     return result
 
 
+def check_cached_input(total, cached):
+    if total is not None and cached is not None:
+        require(cached <= total, "cached_input_exceeds_input")
+
+
 def validate(events, cases):
     runs = {}
     for event in events:
@@ -162,12 +167,16 @@ def validate(events, cases):
         run["seq"] = event["seq"]
         if at is not None:
             run["last_at"] = at
+    for run in runs.values():
+        metrics = run["metrics"]
+        check_cached_input(metrics.get("input_tokens", {}).get("value"), metrics.get("cached_input_tokens", {}).get("value"))
     return runs
 
 
-def read_events(path):
+def _read_history(path):
+    """Return the original JSONL bytes and the events parsed from them."""
     if not path.exists():
-        return []
+        return b"", []
     require(path.stat().st_size <= MAX_FILE, "log_too_large")
     data = path.read_bytes()
     require(not data or data.endswith(b"\n"), "incomplete_last_line")
@@ -178,6 +187,11 @@ def read_events(path):
             events.append(parse(line))
         except Invalid as error:
             raise Invalid(f"line_{number}:{error}") from None
+    return data, events
+
+
+def read_events(path):
+    _, events = _read_history(path)
     return events
 
 
@@ -186,6 +200,18 @@ def record(path, event, cases):
 
 
 def record_many(path, additions, cases):
+    # Replace the log at its target so stable symlink aliases keep sharing one writer lock.
+    if path.is_symlink():
+        try:
+            path.stat()  # Keep filesystem errors such as a symlink loop.
+        except FileNotFoundError:
+            pass  # A dangling link may name a new log.
+        while path.is_symlink():
+            target = os.readlink(path)
+            # Path would discard a trailing separator or dot and turn a directory target into a file.
+            if os.path.basename(target) in ("", ".", ".."):
+                raise IsADirectoryError(target)
+            path = path.parent / target
     # One lock covers validation and atomic replacement; no stale-lock auto-recovery.
     lock = path.with_name(path.name + ".lock")
     staged = None
@@ -194,13 +220,12 @@ def record_many(path, additions, cases):
     except FileExistsError:
         raise Invalid("writer_locked") from None
     try:
-        events = read_events(path)
+        previous, events = _read_history(path)
         validate(events + additions, cases)
         lines = [json.dumps(event, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
                  for event in additions]
         require(all(0 < len(line) <= MAX_LINE for line in lines), "invalid_line_size")
         data = b"".join(line + b"\n" for line in lines)
-        previous = path.read_bytes() if path.exists() else b""
         require(len(previous) + len(data) <= MAX_FILE, "log_too_large")
         # Keep history byte-for-byte. A short write or failed flush only damages the staging file.
         with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent, prefix="." + path.name + ".",
@@ -249,8 +274,7 @@ def load_runtime_counters(path):
             "runtime_safety_requires_manual_evidence")
     if data["model_scope"] == "unknown":
         require(all(metrics[name] is None for name in RUNTIME_METRICS), "unknown_model_scope_has_counters")
-    if metrics["input_tokens"] is not None and metrics["cached_input_tokens"] is not None:
-        require(metrics["cached_input_tokens"] <= metrics["input_tokens"], "cached_input_exceeds_input")
+    check_cached_input(metrics["input_tokens"], metrics["cached_input_tokens"])
     # Project only counters. Native timing, selectors and other details never enter this log.
     return {name: metrics[name] for name in RUNTIME_METRICS}
 

@@ -144,11 +144,17 @@ class PhoneTaskObservations(private val tasks: PhoneTasks) {
             current()
             return try { if (owns(screenId)) driver.target(screenId, elementId) else null } finally { syncCurrentScope() }
         }
-        override fun resolveTarget(screenId: String, elementId: Int): Either<ActionResult, TargetInfo> {
+        override fun resolveTarget(screenId: String, elementId: Int): Either<ActionResult, TargetInfo> =
+            resolveOwnedTarget(screenId) { driver.resolveTarget(screenId, elementId) }
+
+        override fun resolveTarget(screenId: String, elementId: Int, direction: PhoneAction.Direction): Either<ActionResult, TargetInfo> =
+            resolveOwnedTarget(screenId) { driver.resolveTarget(screenId, elementId, direction) }
+
+        private fun resolveOwnedTarget(screenId: String, lookup: () -> Either<ActionResult, TargetInfo>): Either<ActionResult, TargetInfo> {
             current()
             return try {
                 if (!owns(screenId)) Either.Left(ActionResult(false, "", staleSnapshot = true))
-                else when (val resolved = driver.resolveTarget(screenId, elementId)) {
+                else when (val resolved = lookup()) {
                     is Either.Left -> Either.Left(result(resolved.value))
                     is Either.Right -> resolved.also { current() }
                 }

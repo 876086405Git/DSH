@@ -138,7 +138,7 @@ async def scenario_run(scenario, args):
         raise
     finally:
         try:
-            (folder / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            (folder / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         finally:
             try:
                 if dart is not None:

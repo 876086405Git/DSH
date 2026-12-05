@@ -171,7 +171,7 @@ internal class PhoneSkillStore(
         val original = old?.body
         val hash = guestHash(document.name)
         if (draft.baseFingerprint == null) {
-            if (original != null || occupied(document.name)) changedSkill()
+            if (original != null || occupied(document.name, old)) changedSkill()
         } else if (original == null || skillContentFingerprint(original, old.script) != draft.baseFingerprint ||
             hash != skillFingerprint(original) || (old.script != null || draft.script != null) &&
                 guestHash(document.name, "script.json") != scriptHash(old.script)) {
@@ -368,8 +368,7 @@ internal class PhoneSkillStore(
         return (listOf(Version(at, old.body, old.script)) + old.versions).take(5)
     }
 
-    private fun occupied(name: String): Boolean {
-        val old = load(name)
+    private fun occupied(name: String, old: Record? = load(name)): Boolean {
         if (old?.body != null) return true
         val dir = skillDir(name)
         // Reclaim only the exact derived mirror of this confirmed deletion.

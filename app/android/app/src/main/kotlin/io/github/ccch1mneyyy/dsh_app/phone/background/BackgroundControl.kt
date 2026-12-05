@@ -720,6 +720,7 @@ class BackgroundControl private constructor(context: Context) {
                 record = taskResource.acquire(owner, peer, peer.backgroundLimit, ::allowed) {
                     BackgroundDisplay(
                         channelProvider = { peer },
+                        installedPackage = app.packageName,
                         mayUse = { currentOwner() && !interruptRequested },
                         admitUse = { action -> admitOwner { check(!interruptRequested); action() } },
                         viewport = viewport,

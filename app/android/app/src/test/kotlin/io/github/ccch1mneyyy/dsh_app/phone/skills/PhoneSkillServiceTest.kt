@@ -46,10 +46,10 @@ class PhoneSkillServiceTest {
     }
     private fun install(store: PhoneSkillStore): PhoneSkillSaved =
         store.accept(store.putDraft(document, PhoneSkillOrigin(key.session, owner.taskId)).id)
-    private fun follow(s: PhoneSkillStore, skill: PhoneSkillSaved) {
+    private fun follow(s: PhoneSkillStore, vararg skills: PhoneSkillSaved) =
         service.engine(mapOf("op" to "read", "runLifecycle" to 1L, "sessionId" to key.session, "runId" to key.run,
-            "reads" to listOf(mapOf("name" to skill.document.name, "fingerprint" to skill.readFingerprint))), s, runs.epoch(), null)
-    }
+            "reads" to skills.map { mapOf("name" to it.document.name, "fingerprint" to it.readFingerprint) }), s, runs.epoch(), null)
+
     private fun assertSkipped(reason: String, reply: Map<String, Any?>) =
         assertEquals(mapOf("draftSkipped" to reason), reply)
 
@@ -70,6 +70,116 @@ class PhoneSkillServiceTest {
         assertEquals(PhoneSkillOrigin(key.session, owner.taskId).toMap(), events.single()["from"])
         assertNull(runs.awaitFinish(key, epoch))
         assertTrue(s.list().drafts.isEmpty())
+    }
+
+    @Test fun suspensionAfterTheCatalogKeepsAnUnrelatedUseInTheSameReadBatch() {
+        val s = store()
+        val notes = install(s)
+        val browser = s.accept(s.putDraft(document.copy(name = "phone-browser", apps = listOf("example.browser")),
+            PhoneSkillOrigin(key.session, owner.taskId)).id)
+        service.ui("skills.setEnabled", mapOf("name" to browser.document.name, "on" to false), s)
+        repeat(2) { follow(s, browser, notes) }
+        val epoch = start()
+        repeat(3) { action(traceApp) }
+        assertSkipped("followed", service.engine(mapOf("op" to "finish", "draft" to true,
+            "observationComplete" to true), s, epoch, finish(epoch)))
+        assertEquals(1L, s.get(notes.document.name).status.uses)
+        assertEquals("promoted", events.single()["change"])
+        assertEquals(0L, s.get(browser.document.name).status.uses)
+        assertTrue(s.list().drafts.isEmpty())
+    }
+
+    @Test fun aSuspendedReadCannotExplainSharedActionsOrStartANewDraft() {
+        val s = store()
+        val notes = install(s)
+        val other = s.accept(s.putDraft(document.copy(name = "phone-other"), PhoneSkillOrigin(key.session, owner.taskId)).id)
+        for (app in listOf(traceApp, "example.unrelated")) {
+            s.setEnabled(other.document.name, false)
+            follow(s, notes, other)
+            // Enabling it again cannot retroactively approve the earlier read.
+            s.setEnabled(other.document.name, true)
+            val epoch = start()
+            repeat(3) { action(app) }
+            assertSkipped("observationIncomplete", service.engine(mapOf("op" to "finish", "draft" to true,
+                "observationComplete" to true), s, epoch, finish(epoch)))
+        }
+        assertEquals(0L, s.get(notes.document.name).status.uses)
+        assertEquals(0L, s.get(other.document.name).status.uses)
+        assertTrue(events.isEmpty())
+        assertTrue(s.list().drafts.isEmpty())
+    }
+
+    @Test fun aLaterSuspensionDoesNotEraseAnUnrelatedReceiptFromAnEarlierStep() {
+        val s = store()
+        val notes = install(s)
+        val other = s.accept(s.putDraft(document.copy(name = "phone-other", apps = listOf("example.other")),
+            PhoneSkillOrigin(key.session, owner.taskId)).id)
+        follow(s, notes)
+        val epoch = start()
+        action(traceApp)
+        s.setEnabled(other.document.name, false)
+        // The host already reported notes. Only the newly observed body is sent on this step.
+        follow(s, other)
+        action(traceApp)
+        assertSkipped("followed", service.engine(mapOf("op" to "finish", "draft" to true,
+            "observationComplete" to true), s, epoch, finish(epoch)))
+        assertEquals(1L, s.get(notes.document.name).status.uses)
+        assertEquals(0L, s.get(other.document.name).status.uses)
+        assertEquals("promoted", events.single()["change"])
+        assertTrue(s.list().drafts.isEmpty())
+    }
+
+    @Test fun anEntirelySuspendedReadCannotEarnCreditOrProposeADraft() {
+        val s = store()
+        val notes = install(s)
+        s.setEnabled(notes.document.name, false)
+        for (app in listOf(traceApp, "example.unrelated")) {
+            follow(s, notes)
+            val epoch = start()
+            repeat(3) { action(app) }
+            assertSkipped("observationIncomplete", service.engine(mapOf("op" to "finish", "draft" to true,
+                "observationComplete" to true), s, epoch, finish(epoch)))
+        }
+        assertEquals(0L, s.get(notes.document.name).status.uses)
+        assertTrue(events.isEmpty())
+        assertTrue(s.list().drafts.isEmpty())
+    }
+
+    @Test fun revalidatedReadsUseOnlyTheActionsInTheirEnabledInterval() {
+        val s = store()
+        val notes = install(s)
+        fun exercise(before: String, after: String, expected: Long) {
+            s.setEnabled(notes.document.name, false)
+            assertEquals(mapOf("suspended" to listOf(notes.document.name)), follow(s, notes))
+            val epoch = start()
+            action(before)
+            s.setEnabled(notes.document.name, true)
+            assertTrue(follow(s, notes).isEmpty())
+            action(after)
+            val uses = s.get(notes.document.name).status.uses
+            val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true),
+                s, epoch, finish(epoch))
+            assertSkipped(if (expected == 0L) "observationIncomplete" else "followed", reply)
+            assertEquals(uses + expected, s.get(notes.document.name).status.uses)
+            assertTrue(s.list().drafts.isEmpty())
+        }
+        exercise("example.other", traceApp, 1)
+        exercise(traceApp, "example.other", 0)
+        exercise(traceApp, traceApp, 1)
+    }
+
+    @Test fun anEditedOrDeletedBodyStillRefusesTheWholeBatch() {
+        val s = store()
+        val notes = install(s)
+        s.setEnabled(notes.document.name, false)
+        val active = s.accept(s.putDraft(document.copy(name = "phone-active"), PhoneSkillOrigin(key.session, owner.taskId)).id)
+        s.save(notes.document.name, display = "Edited")
+        assertEquals("changed", assertThrows(PhoneSkillProblem::class.java) { follow(s, active, notes) }.code)
+        s.delete(notes.document.name)
+        assertEquals("changed", assertThrows(PhoneSkillProblem::class.java) { follow(s, active, notes) }.code)
+        val epoch = start()
+        action(traceApp)
+        assertNull(finish(epoch).followed)
     }
 
     @Test fun incompleteReadObservationNeitherScoresNorDrafts() {
@@ -307,7 +417,9 @@ class PhoneSkillServiceTest {
 
     @Test fun ambiguousReadsAndUserInterventionHaveSeparateEffects() {
         val epoch = start()
-        runs.read(key, listOf(document, document.copy(name = "phone-other")), epoch)
+        val s = store()
+        val other = s.accept(s.putDraft(document.copy(name = "phone-other"), PhoneSkillOrigin(key.session, owner.taskId)).id)
+        follow(s, install(s), other)
         action(traceApp)
         trace.userIntervened(owner)
         val drained = finish(epoch)

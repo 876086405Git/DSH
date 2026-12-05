@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../runtime/runtime_state.dart';
 import '../../../state/phone_skills_state.dart';
 import '../../../state/phone_state.dart';
 import '../../common/brief_notice.dart';
@@ -27,9 +28,31 @@ class PhoneSkillBanner extends ConsumerStatefulWidget {
 }
 
 class _PhoneSkillBannerState extends ConsumerState<PhoneSkillBanner> {
+  AppLifecycleListener? _lifecycle;
   Stream<PhoneSkillOutcomeEvent>? _earlyOutcomes;
   Stream<PhoneSkillEvent>? _source;
   StreamSubscription<PhoneSkillEvent>? _outcomes;
+
+  @override
+  void initState() {
+    super.initState();
+    if (PhoneSkillBanner.supported) {
+      _lifecycle = AppLifecycleListener(
+        onResume: () {
+          if (ModalRoute.isCurrentOf(context) == false) return;
+          final listing = ref.read(phoneSkillsProvider);
+          if (listing.hasError &&
+              !listing.hasValue &&
+              !listing.isLoading &&
+              !listing.retrying &&
+              ref.read(localRuntimeProvider).status.installedVersion != null) {
+            // A failed first list released its subscription. Rebuilding reinstates both.
+            ref.invalidate(phoneSkillsProvider);
+          }
+        },
+      );
+    }
+  }
 
   void _listen({required bool listed}) {
     final early = ref.read(phoneSkillsProvider.notifier).outcomes;
@@ -48,6 +71,7 @@ class _PhoneSkillBannerState extends ConsumerState<PhoneSkillBanner> {
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     unawaited(_outcomes?.cancel());
     super.dispose();
   }

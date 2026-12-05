@@ -309,6 +309,60 @@ void main() {
     }
   });
 
+  testWidgets('an exhausted installed chat lists its saved draft when the app returns', (tester) async {
+    final native = _Native()..listing = _io;
+    final h = await _pump(
+      tester,
+      native: native,
+      runtime: _Runtime(const RuntimeStatus(phase: RuntimePhase.installed, installedVersion: 'v1')),
+    );
+    Future<void> background() async {
+      for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await _flush(tester);
+    }
+
+    Future<void> foreground() async {
+      for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await _flush(tester);
+    }
+
+    try {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      h.container.read(activeHostProvider.notifier).select(HostRef.local);
+      await _flush(tester);
+      h.container.read(currentSessionProvider.notifier).select(_localSession);
+      await _flush(tester);
+      await background();
+      await foreground();
+      expect(native.reads, 1); // The scheduled first retry still owns this read.
+      for (final ms in [200, 400, 800, 1600, 3200, 6400, 6400, 6400, 6400, 6400]) {
+        await tester.pump(Duration(milliseconds: ms));
+        await _flush(tester);
+      }
+      expect(native.reads, 11);
+      expect(native.listening, isFalse);
+      await background();
+      final memo = _draft('memo', 'Weekly notes');
+      native.listing = _listing([memo]);
+      native.pushSkill({'type': 'skillDraft', 'draft': memo});
+      await _flush(tester);
+      expect(native.reads, 11);
+      await foreground();
+      expect(native.reads, 12);
+      expect(native.listening, isTrue);
+      expect(find.byKey(const ValueKey('phone-skill-banner-memo')), findsOneWidget);
+      await background();
+      await foreground();
+      expect(native.reads, 12);
+    } finally {
+      await h.close(tester);
+    }
+  });
+
   testWidgets('drafts saved during the initial list request refresh the chat banner once', (tester) async {
     final native = _Native();
     final snapshot = native.holdRead();

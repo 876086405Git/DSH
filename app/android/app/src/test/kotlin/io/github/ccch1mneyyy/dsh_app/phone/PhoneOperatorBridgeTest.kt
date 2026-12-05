@@ -2373,17 +2373,23 @@ class PhoneOperatorBridgeTest {
     @Test fun deadlineBeforeTheCollectionReturnsDoesNotGuessItsRows() {
         val (work, reply) = startRun()
         val id = invocation()
-        var expired: String? = null
+        val collecting = CountDownLatch(1)
+        val release = CompletableFuture<Unit>()
         beforeCollectReturns = {
-            clock.addAndGet(PhoneCore.MAX_TOTAL_MS)
-            expired = work.expire()
+            collecting.countDown()
+            release.join() // The driver can still return rows after it receives an interrupt.
         }
-        val child = step(id, "collect", mapOf("screen" to "s1", "list" to 1))
-        val parent = toolResult(expired)
-        assertTrue(parent.isError)
-        assertTrue(child.isError)
-        assertTrue(parent.text, "在途步骤（结果未确认）：collect" in parent.text)
-        assertFalse(parent.text, "采集数据（资料）" in parent.text || "第一项" in parent.text)
+        val child = CompletableFuture<ToolOutput>()
+        try {
+            bridge.step(host, id, "collect", mapOf("screen" to "s1", "list" to 1)) { child.complete(it) }
+            assertTrue(collecting.await(3, TimeUnit.SECONDS))
+            clock.addAndGet(PhoneCore.MAX_TOTAL_MS)
+            val parent = toolResult(work.expire())
+            assertTrue(parent.isError)
+            assertTrue(parent.text, "在途步骤（结果未确认）：collect" in parent.text)
+            assertFalse(parent.text, "采集数据（资料）" in parent.text || "第一项" in parent.text)
+        } finally { release.complete(Unit) }
+        assertTrue(child.get(3, TimeUnit.SECONDS).isError)
         assertNull(reply.get(3, TimeUnit.SECONDS))
         assertEquals(1, collections.get())
     }

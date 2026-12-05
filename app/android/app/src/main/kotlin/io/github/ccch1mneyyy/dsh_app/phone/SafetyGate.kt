@@ -118,6 +118,9 @@ enum class ConfirmMode(val wire: String) {
  */
 object SafetyRules {
     const val OWN_PACKAGE = "io.github.ccch1mneyyy.dsh_app"
+    internal const val OWN_APP_NO_PAGING = "这是 DSH 自己的界面，只读当前这一页，不翻页。" // l10n:keep agent result
+    internal fun isOwnCollectPackage(pkg: String?, installedPackage: String): Boolean =
+        pkg == OWN_PACKAGE || pkg == installedPackage
 
     /**
      * The word that makes tapping [label] sensitive, or null. Delegates to [SensitiveWords] (shared

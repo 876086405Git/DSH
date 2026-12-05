@@ -265,6 +265,22 @@ void main() {
     expect(PhoneOperatorScreen('$header\n$joined').verifyEvidence([r'Saved \"Trip\"']), isNull);
   });
 
+  test('a quoted status outside a book title supports its printed and decoded spellings', () {
+    const header = '屏幕 s1 · App（歧义原文加引号）';
+    for (final (row, accepted) in [
+      (r'[1] 文本 "书签《不确定性》已保存 \"Trip\""', true),
+      (r'[1] 输入框 Name = "书签《不确定性》已保存 \"Trip\""', true),
+      (r'[1] 文本 "书签《不确定性》已保存 \"Trip\"，同步失败"', false),
+      (r'[1] 文本 "《不确定性：已保存 \"Trip\"》书签"', false),
+      (r'[1] 文本 "书签《不确定性》" · 已保存 \"Trip\"', false),
+    ]) {
+      final screen = PhoneOperatorScreen('$header\n$row');
+      for (final fragment in [r'已保存 \"Trip\"', '已保存 "Trip"']) {
+        expect(screen.verifyEvidence([fragment]), accepted ? [row] : isNull, reason: '$row / $fragment');
+      }
+    }
+  });
+
   test('background state words cannot supply a completion quote', () {
     const row = '[1] 列表 Orders（已选，可滚动） @[12,34,56,78]';
     final screen = PhoneOperatorScreen('屏幕 b1 · 后台屏 · App\n$row');

@@ -101,7 +101,9 @@ class PhoneOperatorScreen {
   }
 
   bool _supportsQuote(String row, String? quote) {
-    final quotedFields = quote != null && quote.contains('\\') ? <(String, String)>[] : null;
+    final quotedFields = quote != null && (quote.contains('\\') || (_quoted && quote.contains('"')))
+        ? <(String, String)>[]
+        : null;
     final fields = PhoneOperatorElement.visibleFields(
       row,
       background: text.startsWith('屏幕 b'),
@@ -114,16 +116,25 @@ class PhoneOperatorScreen {
     final region = PhoneOperatorElement.ocrRow.firstMatch(source);
     final ocr = region ?? PhoneOperatorElement.visualLine.firstMatch(source);
     // OCR annotations describe the capture. Only the quoted app text carries a status.
-    if ((ocr == null && _negativeStatus(row, quote)) || fields.any((field) => _negativeStatus(field, quote))) {
-      return false;
+    bool supportsStatus(String? printed, String? decoded) =>
+        (ocr != null || !_negativeStatus(row, printed)) && !fields.any((field) => _negativeStatus(field, decoded));
+    // Both spellings must belong to the same native token, starting at a character boundary.
+    bool supportsSpelling(String printed, String decoded) =>
+        quotedFields!.any((field) => field.$2.contains(decoded) && _containsQuotedFragment(field.$1, printed)) &&
+        supportsStatus(printed, _quoted ? decoded : printed);
+
+    if (fields.any((field) => field.isNotEmpty && (quote == null || field.contains(quote)))) {
+      if (supportsStatus(quote, quote)) return true;
+      if (_quoted && quote != null && quotedFields != null) {
+        final token = jsonEncode(quote);
+        final printed = token.substring(1, token.length - 1);
+        if (supportsSpelling(printed, quote)) return true;
+      }
     }
-    if (fields.any((field) => field.isNotEmpty && (quote == null || field.contains(quote)))) return true;
     if (quote == null || quotedFields == null || quotedFields.isEmpty) return false;
-    // A copied spelling must fit one actual JSON label or value from a character boundary.
     try {
       final decoded = jsonDecode('"$quote"') as String;
-      return decoded.isNotEmpty &&
-          quotedFields.any((field) => field.$2.contains(decoded) && _containsQuotedFragment(field.$1, quote));
+      return decoded.isNotEmpty && supportsSpelling(quote, decoded);
     } on FormatException {
       return false;
     }

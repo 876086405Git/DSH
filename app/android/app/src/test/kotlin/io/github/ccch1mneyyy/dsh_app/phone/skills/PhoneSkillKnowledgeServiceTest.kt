@@ -493,7 +493,10 @@ class PhoneSkillKnowledgeServiceTest {
         val store = store()
         var epoch = runs.start(owner, key.session, key.run)!!
         execute(List(2) { conjunction })
-        assertNull(finish(store, epoch).second["ticket"])
+        // Two taps can suggest a text draft; replay still needs three accepted calls.
+        val (short, shortReply) = finish(store, epoch)
+        assertNotNull(shortReply["ticket"])
+        assertFalse(short.trace.canLearn)
         epoch = runs.start(owner, key.session, key.run)!!
         execute()
         trace.userIntervened(owner)

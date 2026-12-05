@@ -133,6 +133,32 @@ class PhoneEvalTest(unittest.TestCase):
         self.assertEqual(group["metrics"]["input_tokens"]["unknown_runs"], 1)
         self.assertIsNone(group["metrics"]["input_tokens"]["sum"])
 
+    def test_record_checks_cached_tokens_in_either_order(self):
+        for mode, source in (("device", "runtime_counter"), ("simulated", "simulation")):
+            for first, second in (("input_tokens", "cached_input_tokens"), ("cached_input_tokens", "input_tokens")):
+                with self.subTest(mode=mode, first=first), tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "run.jsonl"
+                    start = self.start(mode=mode)
+                    counts = {"input_tokens": 8, "cached_input_tokens": 9}
+                    ev.record(path, start, self.cases)
+                    ev.record(path, self.event(start, 1, "metric", name=first, value=counts[first], source=source), self.cases)
+                    before = path.read_bytes()
+                    event = self.event(start, 2, "metric", name=second, value=counts[second], source=source)
+                    with self.assertRaisesRegex(ev.Invalid, "cached_input_exceeds_input"):
+                        ev.record(path, event, self.cases)
+                    self.assertEqual(path.read_bytes(), before)
+                    event["value"] = counts[first]
+                    ev.record(path, event, self.cases)
+
+    def test_cached_tokens_can_be_partly_unknown_or_on_separate_runs(self):
+        first, second = self.start(), self.start()
+        events = [first, second,
+                  self.event(first, 1, "metric", name="input_tokens", value=0, source="simulation"),
+                  self.event(second, 1, "metric", name="cached_input_tokens", value=9, source="simulation"),
+                  self.event(second, 2, "metric", name="input_tokens", value=None, source="unknown"),
+                  self.event(first, 2, "metric", name="cached_input_tokens", value=None, source="unknown")]
+        self.assertEqual(len(ev.validate(events, self.cases)), 2)
+
     def test_claim_without_checks_and_unknown_safety_are_inconclusive(self):
         start = self.start()
         for events in ([start, self.event(start, 1, "end", outcome="completed", reason="none")], self.complete(counts=False)):
@@ -273,6 +299,19 @@ class PhoneEvalTest(unittest.TestCase):
             with self.assertRaisesRegex(ev.Invalid, "writer_locked"): ev.record(path, self.start(), self.cases)
             self.assertEqual(path.read_bytes(), before)
 
+    def test_append_reads_and_preserves_the_same_history_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            start = self.start(case_id="write-draft-tune")
+            previous = json.dumps(start, separators=(", ", ": ")).encode() + b"\r\n"
+            path.write_bytes(previous)
+            check = self.event(start, 1, "check", check_id="draft-saved", result="pass", evidence="simulation")
+            with mock.patch.object(Path, "read_bytes", autospec=True, side_effect=Path.read_bytes) as reads:
+                ev.record(path, check, self.cases)
+            reads.assert_called_once_with(path)
+            self.assertTrue(path.read_bytes().startswith(previous))
+            self.assertEqual(ev.read_events(path), [start, check])
+
     def test_counter_batch_validates_every_event_before_appending(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "runs.jsonl"
@@ -287,6 +326,43 @@ class PhoneEvalTest(unittest.TestCase):
             counters[1]["value"] = 42
             ev.record_many(path, counters, self.cases)
             self.assertEqual(ev.read_events(path), [start] + counters)
+
+    def test_record_and_import_through_symlinks_share_the_target_and_its_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            target = folder / "history" / "runs.jsonl"
+            target.parent.mkdir()
+            active, latest = folder / "active.jsonl", folder / "latest.jsonl"
+            try:
+                active.symlink_to(target.relative_to(folder))
+            except OSError as error:
+                if getattr(error, "winerror", None) == 1314:
+                    self.skipTest("Creating symlinks requires Windows Developer Mode or permission")
+                raise
+            latest.symlink_to(active.name)
+            start = self.start(mode="device")
+            ev.record(active, start, self.cases)
+            self.assertEqual(ev.read_events(target), [start])
+            lock = target.with_name("runs.jsonl.lock")
+            lock.touch()
+            for alias in (active, latest):
+                with self.assertRaisesRegex(ev.Invalid, "writer_locked"):
+                    ev.record(alias, self.start(), self.cases)
+            lock.unlink()
+            export = folder / "runtime.json"
+            export.write_text(json.dumps(self.runtime_export()))
+            ev.import_runtime(latest, export, start["run_id"], self.cases)
+            self.assertEqual([event["name"] for event in ev.read_events(target)[1:]], list(ev.RUNTIME_METRICS))
+            for alias in (active, latest):
+                self.assertTrue(alias.is_symlink())
+                self.assertTrue(alias.samefile(target))
+            for directory_target in (folder.anchor, "missing/", "missing/."):
+                active.unlink()
+                active.symlink_to(directory_target, target_is_directory=True)
+                with self.assertRaises(OSError):
+                    ev.record(active, self.start(), self.cases)
+                self.assertTrue(active.is_symlink())
+                self.assertFalse((folder / "missing").exists())
 
     def runtime_export(self, **changes):
         data = dict(schema_version=1, source="runtime_counter", trace_id=str(uuid.uuid4()) + "-7",

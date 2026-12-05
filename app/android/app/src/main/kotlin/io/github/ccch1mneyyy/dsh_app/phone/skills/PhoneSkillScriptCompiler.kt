@@ -450,7 +450,7 @@ internal object PhoneSkillScriptCompiler {
         val prefix = plan.copy(steps = plan.steps.dropLast(1))
         // Repair preserves the accepted prefix exactly; new facts apply to the recovery suffix.
         val prepared = prepareRun(prefix, result.copy(outcome = PlanOutcome.DONE, stoppedAt = null,
-            steps = result.steps.dropLast(1).map { it.copy(observedPostconditions = emptyList(), postconditionClippedSources = emptyList()) }))
+            steps = result.steps.dropLast(1).map { it.copy(observedPostconditions = emptyList(), repairRegionFacts = emptySet(), postconditionClippedSources = emptyList()) }))
         if (prepared.record.rejection != null || prepared.inputs.isNotEmpty() ||
             prepared.record.script?.bind(emptyMap()) != prefix) return null
         return appendPrepared(emptyList(), prepared).takeIf { it.all { row -> row.record.rejection == null } }
@@ -489,7 +489,7 @@ internal object PhoneSkillScriptCompiler {
             action = step.action.takeIf { it in ACTIONS } ?: "unknown", resolved = null, resolvedReadPackages = null,
             textParameter = if (plan.steps.getOrNull(step.step - 1)?.action is PlanAction.Type) "input_${step.step}" else null,
             output = null, packageAfter = PhoneTaskTrace.safePackage(step.packageAfter), satisfiedExpect = null, inputLabel = null,
-            satisfiedUntil = null, localActions = emptyList(), observedPostconditions = emptyList(), postconditionClippedSources = emptyList(),
+            satisfiedUntil = null, localActions = emptyList(), observedPostconditions = emptyList(), repairRegionFacts = emptySet(), postconditionClippedSources = emptyList(),
             projectionConflicts = immutable(step.projectionConflicts), clippedSources = emptyList(), inputLabelSources = emptyList(),
             repairRegionAtDispatch = null,
         ) }))
@@ -1024,23 +1024,29 @@ internal object PhoneSkillScriptCompiler {
                 .map { mapOf("name" to it.name, "label" to it.label) }, "apps" to apps.map { it.toMap() }))
     }
 
+    /** An in-region witness for the requested condition adds no list text to the saved plan. */
+    fun repairPostconditions(step: PlanStepResult): List<PlanCondition> =
+        step.observedPostconditions.filterIndexed { index, fact ->
+            index !in step.repairRegionFacts || alreadyRequired(step.satisfiedExpect, fact)
+        }
+
+    private fun alreadyRequired(condition: PlanCondition?, candidate: PlanCondition): Boolean {
+        if (condition == candidate) return true
+        if (condition is PlanCondition.AllOf) return condition.conditions.any { alreadyRequired(it, candidate) }
+        val wanted = (condition as? PlanCondition.Exists)?.selector as? PlanSelector.Literal ?: return false
+        val observed = (candidate as? PlanCondition.Exists)?.selector as? PlanSelector.Literal ?: return false
+        return wanted.viewId != null && wanted.viewId == observed.viewId &&
+            wanted.index == null && observed.index == null && wanted.within == observed.within &&
+            (wanted.text == null || wanted.text == observed.text) &&
+            (wanted.desc == null || wanted.desc == observed.desc) &&
+            (wanted.role == null || wanted.role == observed.role)
+    }
+
     private fun observedCondition(facts: Observation, alternatives: List<PlanCondition>,
                                   retainBase: ((Map<String, Any?>) -> Unit)? = null,
                                   project: (PlanCondition) -> Map<String, Any?>): Map<String, Any?> {
         // A requested condition is never weakened, even if a derived alternative is private.
         val required = facts.observedExpect?.let(project)
-        fun sameStableTarget(required: PlanCondition, candidate: PlanCondition): Boolean {
-            val wanted = (required as? PlanCondition.Exists)?.selector as? PlanSelector.Literal ?: return false
-            val observed = (candidate as? PlanCondition.Exists)?.selector as? PlanSelector.Literal ?: return false
-            return wanted.viewId != null && wanted.viewId == observed.viewId &&
-                wanted.index == null && observed.index == null && wanted.within == observed.within &&
-                (wanted.text == null || wanted.text == observed.text) &&
-                (wanted.desc == null || wanted.desc == observed.desc) &&
-                (wanted.role == null || wanted.role == observed.role)
-        }
-        fun alreadyRequired(condition: PlanCondition?, candidate: PlanCondition): Boolean = condition == candidate ||
-            condition != null && sameStableTarget(condition, candidate) ||
-            condition is PlanCondition.AllOf && condition.conditions.any { alreadyRequired(it, candidate) }
         var unsafe: CannotCompile? = null
         for (candidate in alternatives) {
             // A verified stable required locator does not acquire incidental result labels.

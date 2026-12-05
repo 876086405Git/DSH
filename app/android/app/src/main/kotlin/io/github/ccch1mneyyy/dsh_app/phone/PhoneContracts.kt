@@ -280,6 +280,10 @@ interface PhoneDriver {
         target(screenId, elementId)?.let { Either.Right(it) }
             ?: Either.Left(ActionResult(false, "", staleSnapshot = true))
 
+    /** A numbered scroll may act on a native list even when a row covers its centre. */
+    fun resolveTarget(screenId: String, elementId: Int, direction: PhoneAction.Direction): Either<ActionResult, TargetInfo> =
+        resolveTarget(screenId, elementId)
+
     /** Captures only the original committed observation's editor. */
     fun prepareFocusInput(screenId: String): Either<String, FocusInput> =
         Either.Left("当前屏幕不能核实原焦点输入连接；请 handoff，不要改用全文替换或重复输入。") // l10n:keep agent focus result

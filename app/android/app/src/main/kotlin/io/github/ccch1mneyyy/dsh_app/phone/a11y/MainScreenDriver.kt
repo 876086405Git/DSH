@@ -793,7 +793,13 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
     override fun target(screenId: String, elementId: Int): TargetInfo? =
         (resolveTarget(screenId, elementId) as? Either.Right)?.value
 
-    override fun resolveTarget(screenId: String, elementId: Int): Either<ActionResult, TargetInfo> = synchronized(lock) {
+    override fun resolveTarget(screenId: String, elementId: Int): Either<ActionResult, TargetInfo> =
+        resolveNumberedTarget(screenId, elementId, null)
+
+    override fun resolveTarget(screenId: String, elementId: Int, direction: PhoneAction.Direction): Either<ActionResult, TargetInfo> =
+        resolveNumberedTarget(screenId, elementId, direction)
+
+    private fun resolveNumberedTarget(screenId: String, elementId: Int, direction: PhoneAction.Direction?): Either<ActionResult, TargetInfo> = synchronized(lock) {
         fun stale() = Either.Left(ActionResult(false, "", staleSnapshot = true))
         val snap = latest ?: return stale()
         if (snap.id != screenId) return stale()
@@ -808,10 +814,15 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         try {
             when (val matched = selectTarget(cap, el)) {
                 is DispatchTargetMatch.Result.Found -> {
-                    if (ownNotification(cap, matched.target.indexed.bounds))
+                    val hit = matched.target.indexed
+                    val element = matched.target.element
+                    val node = cap.native(hit.ref)
+                    val nativeListScroll = direction != null && runtimeWaits.current()?.request?.dispatchSelector == null &&
+                        el.kind == ElementKind.LIST && hit.kind == ElementKind.LIST && node != null &&
+                        actuator.hasNativeScroll(element.scroll, element.horizontal, direction)
+                    if (ProtectedPages.ownNotificationBlocksTarget(cap.windows, ownPackage, hit.ref, hit.bounds, nativeListScroll))
                         return Either.Left(ActionResult(false, OWN_NOTIFICATION).beforeWrite())
-                    val target = info(screenId, matched.target.element).copy(elementId = elementId)
-                    val node = cap.native(matched.target.indexed.ref)
+                    val target = info(screenId, element).copy(elementId = elementId)
                     Either.Right(if (target.isEditable && node != null)
                         target.copy(isSearchField = isSearchInput(node, target.packageName)) else target)
                 }
@@ -1080,8 +1091,9 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                     // Without a node action, scrolling can use a gesture across another known window.
                     val scrollSources = cap.windows.mapNotNull { it.packageName }.toSet()
                     // Reading DSH's own screens may be allowed; paging them is a gesture on DSH and never is.
-                    if (cap.ownAppInFront || ownPackage in scrollSources) {
-                        stop = OWN_APP_NO_PAGING
+                    if (cap.ownAppInFront || ownPackage in scrollSources || source == SafetyRules.OWN_PACKAGE ||
+                        SafetyRules.isOwnCollectPackage(node.packageName?.toString(), ownPackage)) {
+                        stop = SafetyRules.OWN_APP_NO_PAGING
                         break
                     }
                     val overlapsOwnRow = ProtectedPages.ownNotificationIn(cap.windows, ownPackage, list.bounds)
@@ -1354,7 +1366,9 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
 
     private fun nativeNotificationListAllowsScroll(cap: Capture, native: AccessibilityNodeInfo?, area: Box): Boolean {
-        if (native == null || !cap.targetComplete || cap.partial || cap.truncated) return false
+        if (native == null || cap.partial || cap.truncated) return false
+        val covered = !cap.targetComplete
+        if (covered && !ProtectedPages.completeFullScreenShade(cap.windows, native.windowId, cap.screen)) return false
         val ref = cap.natives.indexOf(native)
         if (ref < 0 || cap.natives.lastIndexOf(native) != ref) return false
         if (!ProtectedPages.nativeNotificationListAllowsScroll(cap.windows, ownPackage, ref, area)) return false
@@ -1364,12 +1378,17 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             val windows = service.windows
             val receiver = windows.singleOrNull { it.id == native.windowId && it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
                 ?: return false
+            val bounds = Rect()
+            if (covered) {
+                receiver.getBoundsInScreen(bounds)
+                if (!bounds.contains(cap.screen.left, cap.screen.top, cap.screen.right, cap.screen.bottom)) return false
+            }
             val areaOnScreen = Rect()
             cap.natives[ref].getBoundsInScreen(areaOnScreen)
             if (areaOnScreen.isEmpty) return false
-            val bounds = Rect()
             windows.none { window ->
-                window.id != receiver.id && window.type == AccessibilityWindowInfo.TYPE_SYSTEM && window.layer >= receiver.layer &&
+                window.id != receiver.id && (covered || window.type == AccessibilityWindowInfo.TYPE_SYSTEM) &&
+                    window.layer >= receiver.layer &&
                     run {
                         window.getBoundsInScreen(bounds)
                         Rect.intersects(bounds, areaOnScreen) && cap.windows.none { it.id == window.id && it.packageName != null && it.root != null }
@@ -1402,7 +1421,8 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             // Notifications live in System UI. An incomplete read there may have missed one, also
             // when its root could not be read at all; an app's own truncated tree cannot hide one.
             return fresh.targetComplete ||
-                !systemOver && fresh.windows.none { it.packageName == ProtectedPages.SYSTEM_UI }
+                !systemOver && fresh.windows.none { it.packageName == ProtectedPages.SYSTEM_UI } ||
+                liveWindows && treeCacheCleared && nativeNotificationListAllowsScroll(fresh, native, area)
         } finally { fresh.recycle() }
     }
 
@@ -2391,7 +2411,6 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
 
     companion object {
         private const val OWN_NOTIFICATION = "这是 DSH 自己的通知或回复框，请由用户操作。" // l10n:keep agent result
-        private const val OWN_APP_NO_PAGING = "这是 DSH 自己的界面，只读当前这一页，不翻页。" // l10n:keep agent result
         private const val TAG = "DshA11y"
         // l10n:keep agent screen result
         private const val ACTION_DEADLINE = "本次操作已到截止时间，没有继续派发新的动作。"

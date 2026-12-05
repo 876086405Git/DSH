@@ -282,7 +282,7 @@ def main():
                 errors.append(f"task/{name}/{key}: missing result")
                 rows[key] = incomplete(key, "No task result; see command log")
                 continue
-            raw = json.loads(path.read_text())
+            raw = json.loads(path.read_text(encoding="utf-8"))
             if raw["scenario"] != key or raw["control"] != "original_scenario":
                 raise ValueError("Task identity/control mismatch")
             delay = raw["model_delay"]
@@ -334,7 +334,7 @@ def main():
         negative_command += ["--native-classpath", str(args.native_classpath)]
     execute("persistent-loading", negative_command, args.out / "logs" / "negative-loading")
     negative_path = args.out / "negative-loading" / "slow-navigation" / "result.json"
-    negative = json.loads(negative_path.read_text()) if negative_path.exists() else {}
+    negative = json.loads(negative_path.read_text(encoding="utf-8")) if negative_path.exists() else {}
     if (negative.get("native", {}).get("goal_verified") is not False or
             not any(call["request"]["params"]["name"] == "task" for call in negative.get("main_mcp", []))):
         errors.append("persistent-loading did not demonstrate a failed goal after an actual task")

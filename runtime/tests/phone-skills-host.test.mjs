@@ -453,6 +453,24 @@ test('separate tool results remain attributable when two turns reuse a tool call
   assert.deepEqual(f.warnings, []);
 });
 
+test('a suspended receipt needs a newly delivered read before it can be accepted', async t => {
+  const skill = item();
+  const tap = () => [tool('mcp__phone__tap')];
+  const get = () => [tool('skill', { name: skill.name })];
+  let reads = 0;
+  const f = await fixture(t, { skills: [skill], script: [tap(), tap(), get(), tap(), get(), tap(),
+    [{ type: 'text', text: 'Finished.' }]], nativeFinish: {}, nativeRead() {
+    return ++reads === 1 ? { suspended: [skill.name] } : {};
+  } });
+  await f.send('/phone-search');
+  await until(() => f.calls.some(call => call.op === 'finish'));
+  assert.deepEqual(f.actions, [1, 1, 2, 2]);
+  const witness = { name: skill.name, fingerprint: skill.readFingerprint };
+  assert.deepEqual(f.calls.filter(call => call.op === 'read').map(call => call.reads), [[witness], [witness]]);
+  assert.equal(f.calls.filter(call => call.op === 'get').length, 3);
+  assert.deepEqual(f.warnings, []);
+});
+
 test('native refusal of a retained witness preserves the later action and disables drafting', async t => {
   let reads = 0;
   const f = await fixture(t, { script: [

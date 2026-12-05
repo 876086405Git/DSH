@@ -3,6 +3,8 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 import android.os.Bundle
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
+import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -152,6 +154,42 @@ class BackgroundDisplayTest {
         assertEquals("pageLimit", empty.stopReason)
     }
 
+    @Test fun internalCollectionScrollOnTheHostNeverReachesTheChannel() {
+        val installed = "${SafetyRules.OWN_PACKAGE}.side"
+        for (pkg in listOf(SafetyRules.OWN_PACKAGE, installed)) {
+            val display = withLists(pkg, installed)
+            @Suppress("UNCHECKED_CAST")
+            val collecting = BackgroundDisplay::class.java.getDeclaredField("collecting")
+                .apply { isAccessible = true }.get(display) as ThreadLocal<Boolean>
+            collecting.set(true)
+            try {
+                val scroll = PhoneAction.Scroll("b7", null, PhoneAction.Direction.DOWN)
+                val result = display.perform(scroll)
+                assertFalse(result.ok)
+                assertTrue(result.stoppedBeforeWrite)
+                assertEquals(SafetyRules.OWN_APP_NO_PAGING, result.message)
+                assertEquals(PhoneTasks.STOPPED_MESSAGE, display.perform(scroll) { false }.message)
+                assertTrue(display.perform(scroll.copy(screenId = "b6")).staleSnapshot)
+            } finally { collecting.remove() }
+        }
+    }
+
+    @Test fun ownPackageCollectionKeepsTheNamedPageAndHonorsReadRevocation() {
+        val canonical = SafetyRules.OWN_PACKAGE
+        val installed = "$canonical.side"
+        for (pkg in listOf(canonical, installed)) {
+            val display = withLists(pkg, installed)
+            val page = display.collect("b7", 2, 1, "nested")
+            assertEquals(listOf("left", "nested"), page.items)
+            assertEquals(setOf(pkg), page.readPackages)
+            assertEquals(1, page.pages)
+            assertEquals("untilMatched", page.stopReason)
+            val denied = display.collect("b7", 2, 1, null, { true }, { false })
+            assertEquals(0, denied.pages)
+            assertTrue(denied.items.isEmpty())
+        }
+    }
+
     @Test fun onePageCollectRejectsMissingAndNonScrollableTargets() {
         val display = withLists()
         for ((id, reason) in listOf(0 to "elementMissing", 99 to "elementMissing", 1 to "inputRejected", 8 to "inputRejected")) {
@@ -163,11 +201,11 @@ class BackgroundDisplayTest {
         assertNotNull(display.target("b7", 2))
     }
 
-    private fun withLists(): BackgroundDisplay {
-        val display = withLastElement()
+    private fun withLists(pkg: String = "example.opened", installed: String = SafetyRules.OWN_PACKAGE): BackgroundDisplay {
+        val display = withLastElement(installed)
         BackgroundDisplay::class.java.getDeclaredField("currentTarget").apply {
             isAccessible = true
-            set(display, PhoneAppIdentity("example.opened", 10123))
+            set(display, PhoneAppIdentity(pkg, 10123))
         }
         val elements = listOf(
             Element(1, "文本", "header", Region.MIDDLE),
@@ -187,8 +225,9 @@ class BackgroundDisplayTest {
         return display
     }
 
-    private fun withLastElement(): BackgroundDisplay {
+    private fun withLastElement(installed: String = SafetyRules.OWN_PACKAGE): BackgroundDisplay {
         val display = BackgroundDisplay(
+            installedPackage = installed,
             mayUse = { true },
             admitUse = { action -> action(); true },
             channelProvider = { error("response validation must not start a connection") },

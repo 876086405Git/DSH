@@ -405,9 +405,10 @@ internal class PhoneInterpreter(
                     resolved != null && target != null) PhoneSkillClippedSources.observeInputLabel(resolved!!, target!!,
                         inputLabelFrame, dispatch.inputLabel) else emptyList()
                 val afterFrame = frame.takeIf { frameCurrent }
-                val postconditions = if (legacy || !targetRecordable) emptyList() else PhoneSkillPostconditions.observe(action, resolved,
+                val observed = if (legacy || !targetRecordable) PhoneSkillPostconditions.none else PhoneSkillPostconditions.observe(action, resolved,
                     (prepared.getOrNull(index + 1)?.bound as? Bound.Value<PlanStep>)?.value?.action?.let(::selector),
-                    observedBefore, afterFrame)
+                    observedBefore, afterFrame, dispatch.repairRegionAtDispatch)
+                val postconditions = observed.facts
                 val satisfiedExpect = publishedCondition(step.expect)
                 results[results.lastIndex] = results.last().copy(
                     packageAfter = afterFrame?.snapshot?.packageName,
@@ -424,6 +425,7 @@ internal class PhoneInterpreter(
                     projectionConflicts = projectionConflicts, clippedSources = clippedSources,
                     inputLabelSources = inputLabelSources,
                     observedPostconditions = postconditions,
+                    repairRegionFacts = observed.repairRegionFacts,
                     postconditionClippedSources = PhoneSkillClippedSources.observePostconditions(postconditions, afterFrame))
                 checkpoint()
             } catch (error: InterruptedException) {

@@ -544,6 +544,7 @@ class PhoneTaskObservationsTest {
             "collect(String,int,int,String,Function0,Function1,Function1)",
             "target(String,int)",
             "resolveTarget(String,int)",
+            "resolveTarget(String,int,Direction)",
             "prepareFocusInput(String)",
             "prepareSkillReplayStep(SkillReplayStep)",
             "visualScope(String)",

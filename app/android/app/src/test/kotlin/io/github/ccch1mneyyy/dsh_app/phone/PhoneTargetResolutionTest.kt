@@ -10,6 +10,7 @@ class PhoneTargetResolutionTest {
     private class Driver : PhoneDriver {
         override val screen = PhoneScreen.MAIN
         var resolutions = 0
+        var lastDirection: PhoneAction.Direction? = null
         var duringResolve: () -> Unit = {}
         var next: Either<ActionResult, TargetInfo>? = null
         var frame: RuntimeFrame? = null
@@ -23,6 +24,10 @@ class PhoneTargetResolutionTest {
             resolutions++
             duringResolve()
             return next ?: Either.Right(target(screenId, elementId))
+        }
+        override fun resolveTarget(screenId: String, elementId: Int, direction: PhoneAction.Direction): Either<ActionResult, TargetInfo> {
+            lastDirection = direction
+            return resolveTarget(screenId, elementId)
         }
         override fun perform(action: PhoneAction): ActionResult = error("target lookup must not dispatch")
         override fun open(target: PhoneAppIdentity): ActionResult = error("unused")
@@ -49,6 +54,20 @@ class PhoneTargetResolutionTest {
         val replacement = Driver()
         assertTrue(ledger.bind(replacement, original).resolveTarget("s1", 1) is Either.Left)
         assertEquals(0, replacement.resolutions)
+    }
+
+    @Test fun numberedScrollLooksUpItsDirectionOnlyOnTheCurrentOwnedFrame() {
+        val tasks = PhoneTasks()
+        val physical = Driver()
+        val bound = PhoneTaskObservations(tasks).bind(physical, owner(tasks))
+        bound.observe(false, false)
+        assertTrue(bound.resolveTarget("old", 1, PhoneAction.Direction.DOWN) is Either.Left)
+        assertNull(physical.lastDirection)
+        assertTrue(bound.resolveTarget("s1", 1, PhoneAction.Direction.UP) is Either.Right)
+        assertEquals(PhoneAction.Direction.UP, physical.lastDirection)
+        physical.duringResolve = { tasks.stop("retired"); tasks.clearStop(); owner(tasks) }
+        assertThrows(InterruptedException::class.java) { bound.resolveTarget("s1", 1, PhoneAction.Direction.DOWN) }
+        assertEquals(2, physical.resolutions)
     }
 
     @Test fun aFreshMatchingRefusalRegistersOnlyItsReturnedScreenForTheSameOwner() {

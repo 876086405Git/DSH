@@ -4,7 +4,9 @@ import asyncio
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,7 +16,7 @@ import run
 
 
 class ScenarioReportTest(unittest.IsolatedAsyncioTestCase):
-    async def exercise(self, mode):
+    async def exercise(self, mode, goal="Synthetic task"):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         out = Path(directory.name) / "results"
@@ -35,7 +37,7 @@ class ScenarioReportTest(unittest.IsolatedAsyncioTestCase):
             async def request(self, method, arguments=None):
                 if self.kind == "dart":
                     if method == "info":
-                        return {"goal": "Synthetic task"}
+                        return {"goal": goal}
                     if method == "report":
                         return dart_report
                 elif method == "operatorReady":
@@ -105,7 +107,7 @@ class ScenarioReportTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(SystemExit, "Benchmark fixture errors: search-results"):
                     await run.main()
 
-        saved = json.loads((out / "search-results/result.json").read_text())
+        saved = json.loads((out / "search-results/result.json").read_text(encoding="utf-8"))
         outer = json.loads(stdout.getvalue())
         self.assertEqual(guards, [90])
         self.assertEqual(closed, ["dart", "native"])
@@ -134,12 +136,21 @@ class ScenarioReportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outer["fixture_error"], saved["fixture_error"])
 
     async def test_complete_success_keeps_peer_counts_and_cleanup(self):
-        saved, outer = await self.exercise("success")
+        saved, outer = await self.exercise("success", goal="Read the value shown for 仓格 P.")
         expected = {"main_model_calls": 1, "fast_model_calls": 1, "main_tool_output_chars": 15,
                     "fast_observation_chars": 4, "native_internal_output_chars": 11, "elapsed_ms": 77}
         self.assertEqual(saved["counts"], expected)
         self.assertEqual(outer, {"scenario": "search-results", "goal_verified": True, **expected})
         self.assertNotIn("fixture_error", saved)
+
+    def test_non_ascii_goal_round_trips_under_the_c_locale(self):
+        child = subprocess.run(
+            [sys.executable, "-X", "utf8=0", "-m", "unittest",
+             "test_run.ScenarioReportTest.test_complete_success_keeps_peer_counts_and_cleanup"],
+            cwd=Path(__file__).resolve().parent, capture_output=True,
+            env={**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0"},
+        )
+        self.assertEqual(child.returncode, 0, child.stderr.decode("ascii", errors="backslashreplace"))
 
 
 if __name__ == "__main__":
