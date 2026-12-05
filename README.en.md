@@ -330,7 +330,7 @@ Report security issues through [SECURITY.en.md](SECURITY.en.md). Keep vulnerabil
 
 ## Friends' Links
 
-- **[DSH-TUI](https://dshtui.com/)**: the interactive terminal UI for DeepSeek Harness by the same author — the desktop counterpart to DSH Go, with a pixel whale, live status and time travel ([GitHub](https://github.com/ccch1mneyyy/dsh-TUI)).
+- **[DSH-TUI](https://tui.chimneys.ai/)**: the interactive terminal UI for DeepSeek Harness by the same author — the desktop counterpart to DSH Go, with a pixel whale, live status and time travel ([GitHub](https://github.com/ccch1mneyyy/dsh-TUI)).
 
 ## License scope and redistribution
 

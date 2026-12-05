@@ -216,5 +216,5 @@ dialog h2{overflow-wrap:anywhere}
 .friend-link{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:216px;max-width:100%;padding:12px 18px;border-radius:14px;background:#edf0f7;color:#56637b;transition:background .2s,color .2s}
 .friend-link:hover{background:#e3e9f6;color:#425dc7}.friend-link strong{font-size:13px;font-weight:600}.friend-link span{font-size:11px;color:#8490a4;transition:color .2s}.friend-link:hover span{color:#69779f}
 @media(max-width:700px){.friend-links{margin-top:46px}.friend-links-row{flex-direction:column;align-items:center}.friend-link{min-width:0;width:100%;max-width:300px;align-items:center;text-align:center}}
-/* go.dshtui.com: the star bubble links to the repository and shows its star count; a second download link. */
+/* go.chimneys.ai: the star bubble links to the repository and shows its star count; a second download link. */
 .star-callout[href]{pointer-events:auto;cursor:pointer}.star-callout[href]:hover .callout-shape{stroke:#a9b7de}.star-callout:focus-visible{outline-offset:-4px;border-radius:48px}.callout-count{margin-left:3px;font-weight:650;color:#3d4a70;font-variant-numeric:tabular-nums}#download-alt-link{display:block;margin-top:14px;font-size:13px;color:#536dd1;text-decoration:underline;text-underline-offset:3px}#download-alt-link:hover{color:#425bc2}#download-alt-link[hidden]{display:none}

@@ -5,9 +5,12 @@
 #
 #   R2       beta/<version>/ in the dshgo-share bucket (the app's channel)
 #   dl       download/<version>/ in the public dshgo-dl bucket at DL_BASE_URL
-#            (wrangler.jsonc; https://dl.dshtui.com/): the page's Global route, and
+#            (wrangler.jsonc; https://dl.chimneys.ai/): the page's Global route, and
 #            update.json at its root for the app (releases only, not prereleases).
 #            --no-dl to leave it out
+#   run      with --run: publishes a standalone DSH Run preview build ONLY to
+#            dshgo-dl's run/<version>/ and run/update.json (never touches beta/,
+#            download/, root update.json, or GitHub Releases)
 #   China    <version>/ in the Hong Kong bucket, with ossutil or coscli; on when
 #            CN_BASE_URL (wrangler.jsonc) is set, --no-cn to leave it out
 #   GitHub   a release v<version> on ccch1mneyyy/dsh-go, with update.json, notes from
@@ -23,6 +26,7 @@
 #
 #   CF_TOKEN_FILE=<file> scripts/publish-release.sh ../../dist --dry-run         print every step, touch nothing
 #   CF_TOKEN_FILE=<file> CN_…=… scripts/publish-release.sh ../../dist --github   the real thing
+#   CF_TOKEN_FILE=<file> scripts/publish-release.sh ../../dist-run --run         standalone DSH Run preview channel
 #   … --no-latest     upload and check, but leave the page and the app on the current version
 #   … --no-dl         skip the public download bucket
 #   … --no-cn         skip the Hong Kong bucket even when it's configured
@@ -64,9 +68,11 @@
 set -euo pipefail
 # Python's stdio defaults to the ANSI code page on Windows (GBK here); 1.1.0's Chinese notes came out garbled.
 export PYTHONUTF8=1
+# Native Windows jq.exe writes CRLF, which breaks bash `read` and exact string checks.
+case "$(uname -s)" in MINGW*|MSYS*) jq() { command jq "$@" | tr -d '\r'; } ;; esac
 
 usage() {
-  echo "usage: CF_TOKEN_FILE=<file> $0 <dist dir> [--dry-run] [--github] [--no-dl] [--no-cn] [--no-latest] [--skip-verify]" >&2
+  echo "usage: CF_TOKEN_FILE=<file> $0 <dist dir> [--run] [--dry-run] [--github] [--no-dl] [--no-cn] [--no-latest] [--skip-verify]" >&2
   exit 2
 }
 [[ $# -ge 1 ]] || usage
@@ -78,8 +84,10 @@ DL_ON=1
 CN_ON=1
 LATEST=1
 VERIFY=1
+RUN_MODE=0
 for arg in "$@"; do
   case "$arg" in
+    --run) RUN_MODE=1 ;;
     --dry-run) DRY=1 ;;
     --github) GITHUB=1 ;;
     --no-dl) DL_ON=0 ;;
@@ -100,6 +108,10 @@ run() { if [[ $DRY == 1 ]]; then printf '  [dry-run] %s\n' "$(quote "$@")"; else
 plan() { printf '  [dry-run] %s\n' "$*"; }
 
 [[ $VERIFY == 1 || $LATEST == 0 ]] || die "--skip-verify needs --no-latest: nothing goes live without being downloaded back"
+if [[ $RUN_MODE == 1 ]]; then
+  [[ $GITHUB == 0 ]] || die "--run publishes only to the run channel on dl, not GitHub"
+  CN_ON=0
+fi
 
 source scripts/cloudflare.sh
 # The Worker's own settings, so the script and the page agree on the routes.
@@ -129,7 +141,10 @@ if [[ -z "${R2_LOCAL_PERSIST:-}" ]]; then
   real_id "$ACCOUNT" ||
     problems+=("no Cloudflare account id: set CF_ACCOUNT_ID or write it to $ACCOUNT_FILE (wrangler.jsonc has only a placeholder in the public tree)")
 fi
-if [[ $VERIFY == 1 ]]; then
+if [[ $RUN_MODE == 1 && $DL_ON == 0 ]]; then
+  problems+=("--run requires DL_BUCKET and DL_BASE_URL (do not pass --no-dl)")
+fi
+if [[ $VERIFY == 1 && $RUN_MODE == 0 ]]; then
   [[ -s "$TOKEN_FILE" ]] || problems+=("no channel token at $TOKEN_FILE (BETA_TOKEN_FILE; scripts/beta-keys.sh channel-add): R2 is read back with it")
 fi
 if [[ $DL_ON == 1 ]]; then
@@ -170,6 +185,14 @@ VERSION=${FULL%%+*}
 TAG="v$VERSION"
 ARM64=$(jq -r '.assets.arm64.name // empty' "$MANIFEST")
 [[ -n "$ARM64" ]] || die "update.json has no arm64 APK (the page offers arm64)"
+MANIFEST_CHANNEL=$(jq -r '.channel // empty' "$MANIFEST")
+if [[ $RUN_MODE == 1 ]]; then
+  [[ "$MANIFEST_CHANNEL" == "run" && "$ARM64" == dsh-run-* ]] ||
+    die "--run needs a DSH Run dist built with release_assets.py --channel run (got channel='${MANIFEST_CHANNEL:-release}', arm64='$ARM64')"
+else
+  [[ "$MANIFEST_CHANNEL" != "run" && "$ARM64" != dsh-run-* ]] ||
+    die "$DIST is a DSH Run build; pass --run so it cannot overwrite the DSH Go release channel"
+fi
 
 # Every file SHA256SUMS lists (the APKs, the patches): there, with that SHA-256 …
 declare -A SHA SIZE TYPE CACHE
@@ -202,6 +225,171 @@ DL_LATEST=$([[ $DL_ON == 1 && $LATEST == 1 && "$VERSION" != *-* ]] && echo 1 || 
 X64=$(jq -r '.assets.x64.name // empty' "$MANIFEST")
 GH_FILES=()
 for name in "${FILES[@]}"; do [[ "$name" == "$X64" ]] || GH_FILES+=("$name"); done
+
+# ── Standalone DSH Run channel (dshgo-dl/run/ only; never touches beta/download/GitHub) ──
+if [[ $RUN_MODE == 1 ]]; then
+  echo "DSH Run $VERSION ($FULL): ${FILES[*]}"
+  echo "routes: run (dl: $DL_BUCKET, ${DL_BASE_URL}run/)"
+  [[ $DRY == 1 ]] && echo "dry run: nothing is uploaded, downloaded or changed"
+
+  TMP=$(mktemp -d)
+  cleanup() { rm -rf "$TMP"; }
+  trap cleanup EXIT
+
+  # Keep notes from update.json if present; otherwise optionally look up CHANGELOG (not required for preview builds).
+  EXISTING_NOTES=$(jq -r '.notes // empty' "$MANIFEST")
+  mkdir -p "$TMP/run"
+  if [[ -n "$EXISTING_NOTES" ]]; then
+    jq --arg base "${DL_BASE_URL}run/$VERSION/" --arg page "${DL_BASE_URL}run/$VERSION/$ARM64" '
+      .channel = "run"
+      | .assets |= with_entries(.value.url = $base + .value.name)
+      | .page = $page' "$MANIFEST" >"$TMP/run/update.json"
+  elif [[ -f "$CHANGELOG" ]] && python3 - "$CHANGELOG" "$VERSION" >"$TMP/notes.json" 2>/dev/null <<'PY'
+import json, re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+version = re.escape(sys.argv[2])
+m = re.search(rf"^## {version}(?:[ \t][^\n]*)?\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+if not m:
+    sys.exit(1)
+body = m.group(1)
+parts = {}
+for lang, title in (("zh", "中文"), ("en", "English")):
+    s = re.search(rf"^### {title}[ \t]*\n(.*?)(?=^### |\Z)", body, re.M | re.S)
+    if not s or not s.group(1).strip():
+        sys.exit(1)
+    parts[lang] = s.group(1).strip()
+print(json.dumps({"zh": parts["zh"], "en": parts["en"],
+                  "all": f"### 中文\n\n{parts['zh']}\n\n### English\n\n{parts['en']}"}, ensure_ascii=False))
+PY
+  then
+    jq --arg base "${DL_BASE_URL}run/$VERSION/" --arg page "${DL_BASE_URL}run/$VERSION/$ARM64" --slurpfile n "$TMP/notes.json" '
+      .channel = "run"
+      | .assets |= with_entries(.value.url = $base + .value.name)
+      | .page = $page
+      | .notes = $n[0].all
+      | .notesByLocale = {zh: $n[0].zh, en: $n[0].en}' "$MANIFEST" >"$TMP/run/update.json"
+  else
+    jq --arg base "${DL_BASE_URL}run/$VERSION/" --arg page "${DL_BASE_URL}run/$VERSION/$ARM64" '
+      .channel = "run"
+      | .assets |= with_entries(.value.url = $base + .value.name)
+      | .page = $page' "$MANIFEST" >"$TMP/run/update.json"
+  fi
+
+  up() {
+    local code length
+    read -r code length < <({ curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" || echo "000 -"; } | tr -d '\r')
+    [[ "$code" == 200 ]] || return 1
+    [[ "$length" == "${SIZE[$2]}" ]] || die "$1 is already up with another size; publish a new version"
+    note "already there: $2"
+  }
+
+  R2_ID=''
+  r2_put() {
+    local headers=(--header-upload "Content-Type: $4") meta=(--content-type "$4")
+    [[ -z "${5:-}" ]] || { headers+=(--header-upload "Cache-Control: $5"); meta+=(--cache-control "$5"); }
+    if [[ $1 == "$DL_BUCKET" && -n "${DL_LOCAL_ROOT:-}" ]]; then
+      run install -D -m 644 "$3" "$DL_LOCAL_ROOT/$2"
+    elif [[ -n "${R2_LOCAL_PERSIST:-}" ]]; then
+      if [[ $DRY == 1 ]]; then plan "$(quote npx wrangler r2 object put "$1/$2" --file "$3" "${meta[@]}" --local --persist-to "$R2_LOCAL_PERSIST")"; return; fi
+      WRANGLER_SEND_METRICS=false npx --no-update-notifier wrangler r2 object put "$1/$2" --file "$3" "${meta[@]}" \
+        --local --persist-to "$R2_LOCAL_PERSIST" >"$TMP/wrangler.log" 2>&1 || { cat "$TMP/wrangler.log" >&2; die "upload of $2 failed"; }
+    elif command -v rclone >/dev/null; then
+      if [[ $DRY == 1 ]]; then
+        plan "$(quote rclone copyto "$3" "r2:$1/$2" "${headers[@]}" --s3-chunk-size 8M --retries 5) (S3 keys from CF_TOKEN_FILE)"
+        return
+      fi
+      if [[ -z "$R2_ID" ]]; then
+        local verify
+        for verify in user "accounts/$ACCOUNT"; do
+          R2_ID=$(printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '[:space:]' <"$CF_TOKEN_FILE")" |
+            curl -sS --retry 3 -K - "https://api.cloudflare.com/client/v4/$verify/tokens/verify" | jq -r '.result.id // empty')
+          [[ -n "$R2_ID" ]] && break
+        done
+        [[ -n "$R2_ID" ]] || die "can't derive R2 S3 credentials from the token"
+      fi
+      RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
+        RCLONE_CONFIG_R2_ENDPOINT="https://$ACCOUNT.r2.cloudflarestorage.com" \
+        RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ID" \
+        RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(tr -d '[:space:]' <"$CF_TOKEN_FILE" | sha256sum | cut -d' ' -f1)" \
+        rclone copyto "$3" "r2:$1/$2" --ignore-times "${headers[@]}" \
+          --s3-chunk-size 8M --s3-upload-concurrency 4 --retries 5 --low-level-retries 30 \
+          --stats 60s --stats-one-line --stats-log-level NOTICE || die "upload of $2 failed"
+    else
+      if [[ $DRY == 1 ]]; then
+        plan "$(quote npx wrangler r2 object put "$1/$2" --file "$3" "${meta[@]}" --remote) (token from CF_TOKEN_FILE)"
+        return
+      fi
+      local try
+      for try in 1 2 3; do
+        CLOUDFLARE_API_TOKEN="$(cat "$CF_TOKEN_FILE")" CLOUDFLARE_ACCOUNT_ID="$ACCOUNT" WRANGLER_SEND_METRICS=false \
+          npx wrangler r2 object put "$1/$2" --file "$3" "${meta[@]}" --remote >/dev/null && break
+        [[ $try == 3 ]] && die "upload of $2 failed"
+      done
+    fi
+    [[ $DRY == 1 ]] || note "uploaded $1/$2"
+  }
+
+  hash_stream() { python3 -c '
+import hashlib, sys
+h, n = hashlib.sha256(), 0
+for block in iter(lambda: sys.stdin.buffer.read(1 << 20), b""):
+    h.update(block)
+    n += len(block)
+sys.stdout.buffer.write(f"{h.hexdigest()} {n}\n".encode())'; }
+
+  check() {
+    local label=$1 name=$2 got got_size attempt
+    shift 2
+    if [[ $DRY == 1 ]]; then plan "download $label $name, expect ${SIZE[$name]} bytes, sha256 ${SHA[$name]:0:12}…"; return; fi
+    local part="$TMP/check.part"
+    rm -f "$part"
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+      curl -fsS --http1.1 -C - --speed-time 60 --speed-limit 1000 -o "$part" "$@" || true
+      read -r got got_size < <(hash_stream <"$part" 2>/dev/null || echo "- -")
+      [[ "$got" == "${SHA[$name]}" && "$got_size" == "${SIZE[$name]}" ]] && break
+      [[ $attempt == 10 ]] && die "$label $name doesn't match ($got_size bytes, sha256 $got)"
+      [[ "$got_size" =~ ^[0-9]+$ ]] && ((got_size >= SIZE[$name])) && rm -f "$part"
+      echo "  $label $name: got $got_size bytes, downloading again"
+      sleep 5
+    done
+    echo "ok - $label $name: $got_size bytes, sha256 matches"
+  }
+
+  step "1/3 R2 $DL_BUCKET/run/$VERSION/"
+  [[ $DRY == 0 ]] || plan "HEAD ${DL_BASE_URL}run/$VERSION/<file>: same size → skip, other size → stop"
+  for name in "${FILES[@]}"; do
+    [[ $DRY == 0 ]] && up "${DL_BASE_URL}run/$VERSION/$name?publish=$EPOCHSECONDS" "$name" && continue
+    r2_put "$DL_BUCKET" "run/$VERSION/$name" "$DIST/$name" "${TYPE[$name]}" "${CACHE[$name]}"
+  done
+
+  step "2/3 check: every file from run, size and SHA-256"
+  if [[ $VERIFY == 0 ]]; then
+    note "skipped (--skip-verify)"
+  else
+    for name in "${FILES[@]}"; do check run "$name" "${DL_BASE_URL}run/$VERSION/$name"; done
+  fi
+
+  step "3/3 go live: $([[ $LATEST == 1 ]] && echo "run/$VERSION/update.json, run/update.json" || echo "run/$VERSION/update.json only (--no-latest)")"
+  r2_put "$DL_BUCKET" "run/$VERSION/update.json" "$TMP/run/update.json" 'application/json; charset=utf-8' "$IMMUTABLE"
+  if [[ $LATEST == 1 ]]; then
+    r2_put "$DL_BUCKET" "run/update.json" "$TMP/run/update.json" 'application/json; charset=utf-8' 'public, max-age=300'
+  fi
+
+  if [[ $DRY == 1 ]]; then
+    echo
+    echo "run/update.json would be:"
+    jq '{channel, version, page, assets: (.assets | map_values({name, size, url})), patches}' "$TMP/run/update.json"
+    echo "dry run done: DSH Run $VERSION"
+    exit 0
+  fi
+  [[ $VERIFY == 1 && $LATEST == 1 ]] || { echo "uploaded DSH Run $VERSION (not live)"; exit 0; }
+
+  got=$(curl -fsS --retry 3 --retry-all-errors "${DL_BASE_URL}run/update.json?publish=$EPOCHSECONDS" | jq -r .version)
+  [[ "$got" == "$FULL" ]] || die "${DL_BASE_URL}run/update.json is '$got', not $FULL"
+  echo "ok - ${DL_BASE_URL}run/update.json is $FULL"
+  echo "published DSH Run $VERSION: ${DL_BASE_URL}run/update.json"
+  exit 0
+fi
 
 ROUTES=(global)
 [[ $DL_ON == 1 ]] && ROUTES+=(dl)

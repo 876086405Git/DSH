@@ -37,7 +37,7 @@ export async function upstream(base: string, relative: string, cap: number, size
     throw new PetMarketError('invalid-path');
   const response = await fetch(base + relative, {
     redirect: 'manual', signal: AbortSignal.timeout(30_000),
-    headers: { Accept: 'application/octet-stream', 'User-Agent': 'dshgo-share (+https://go.dshtui.com)' },
+    headers: { Accept: 'application/octet-stream', 'User-Agent': 'dshgo-share (+https://go.chimneys.ai)' },
   });
   const length = response.headers.get('Content-Length');
   if (response.status !== 200) {

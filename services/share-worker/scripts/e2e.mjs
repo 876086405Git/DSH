@@ -6,7 +6,7 @@
 //   with site/share/viewer.js) → /c/<id> serves the viewer → /share/ is up →
 //   / is the home page → delete with the token → the blob is 404.
 //
-//   node scripts/e2e.mjs https://go.dshtui.com
+//   node scripts/e2e.mjs https://go.chimneys.ai
 //   node scripts/e2e.mjs http://127.0.0.1:8787 --admin-key-file <file>   (also checks admin delete)
 
 import assert from 'node:assert/strict';

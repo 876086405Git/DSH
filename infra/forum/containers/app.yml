@@ -55,7 +55,7 @@ env:
   UNICORN_WORKERS: 2
 
   ## 论坛域名，必须是域名，不能是 IP。上线后不要再改（改了要重建并迁移）
-  DISCOURSE_HOSTNAME: "<<FILL: 论坛域名，如 forum.dshtui.com>>"
+  DISCOURSE_HOSTNAME: "<<FILL: 论坛域名，如 forum.chimneys.ai>>"
 
   ## 管理员邮箱（逗号分隔）。用这些邮箱注册的账号自动成为管理员
   DISCOURSE_DEVELOPER_EMAILS: "<<FILL: 你的邮箱>>"
@@ -75,7 +75,7 @@ env:
   ## 用 465 端口时改成 465 并取消下一行注释
   #DISCOURSE_SMTP_FORCE_TLS: true
   ## 发件地址，域名要在邮件服务商那里验证过（SPF / DKIM）
-  DISCOURSE_NOTIFICATION_EMAIL: "<<FILL: 发件地址，如 noreply@forum.dshtui.com>>"
+  DISCOURSE_NOTIFICATION_EMAIL: "<<FILL: 发件地址，如 noreply@forum.chimneys.ai>>"
   ## 只在服务商要求时设置 HELO 域名
   #DISCOURSE_SMTP_DOMAIN: "<<FILL: 发件域名>>"
 

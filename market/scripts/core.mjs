@@ -12,7 +12,7 @@ import { scanOhos, ohosSummary } from './ohos-scan.mjs';
 
 export const MAX_BYTES = 50 * 1024 * 1024;
 export const REGISTRY = 'https://registry.npmjs.org/';
-export const INDEX_URL = 'https://go.dshtui.com/market/index.json';
+export const INDEX_URL = 'https://go.chimneys.ai/market/index.json';
 export const LEVELS = {
   'install-scripts': 'high',
   'native-code': 'high',

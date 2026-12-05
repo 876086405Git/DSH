@@ -180,7 +180,7 @@ async function fetchCatalog(base: string): Promise<Snapshot> {
   const [index, sidecar] = await Promise.all(
     ['index.json', 'dsh-go.json'].map(async (file) =>
       body(await fetch(base + file, {
-        headers: { Accept: 'application/json', 'User-Agent': 'dshgo-share (+https://go.dshtui.com)' },
+        headers: { Accept: 'application/json', 'User-Agent': 'dshgo-share (+https://go.chimneys.ai)' },
         // workerd rejects 'error'; manual + body() rejects every 3xx without following it.
         redirect: 'manual',
         signal: AbortSignal.timeout(10_000),
@@ -327,6 +327,8 @@ export async function market(request: Request, env: Env, ctx: Ctx): Promise<Resp
     zh = lang === 'zh',
     title = p.title[lang] || p.title.en,
     summary = p.summary[lang] || p.summary.en;
+  // Custom-scheme link never resolves DNS; keep legacy host so shipped v1.6.1 clients
+  // (which only match go.dshtui.com) and v1.6.2+ clients (which accept both) all open it.
   const deep = 'dshgo://go.dshtui.com/p/' + encodeURIComponent(name!);
   const labels: Record<string, string> = zh
     ? {

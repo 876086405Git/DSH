@@ -19,26 +19,67 @@ val hasWholeReleaseKey = listOf("storeFile", "keyAlias").all { !keyProps.getProp
     listOf("storePassword", "keyPassword").all { !keyProps.getProperty(it).isNullOrEmpty() } &&
     file(keyProps.getProperty("storeFile")).exists()
 
-// Side-by-side test builds (tooling/build-apk.sh --side): their own package and launcher
-// name, so they install next to the released app instead of over it. Same signing key.
+// Side-by-side builds:
+// - `--side` (DSH_SIDE_BUILD=1): local dev/test build (.test, "DSH Go 测试").
+// - `--run`  (DSH_RUN_BUILD=1): public preview track (.run, "DSH Run", own icon tint & update feed).
+// Both install next to the released app with the same signing key.
 val sideBuild = providers.environmentVariable("DSH_SIDE_BUILD").orNull == "1"
-val sideSuffix = ".test"
-// Static shortcuts name their target package literally; a side build's release
-// resources get a copy naming its own (registered further down).
-abstract class SideShortcuts : DefaultTask() {
-    @get:InputFile abstract val source: RegularFileProperty
+val runBuild = providers.environmentVariable("DSH_RUN_BUILD").orNull == "1"
+check(!(sideBuild && runBuild)) { "DSH_SIDE_BUILD and DSH_RUN_BUILD cannot both be 1" }
+val variantSuffix = when {
+    runBuild -> ".run"
+    sideBuild -> ".test"
+    else -> ""
+}
+// Static shortcuts name their target package literally; side/run release
+// resources get a copy naming their own, and run builds also get a distinct
+// warm amber adaptive-icon background (registered further down).
+abstract class VariantResources : DefaultTask() {
+    @get:InputFile abstract val sourceShortcuts: RegularFileProperty
     @get:Input abstract val suffix: Property<String>
+    @get:Input abstract val generateRunIconBackground: Property<Boolean>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun write() {
         val main = "android:targetPackage=\"io.github.ccch1mneyyy.dsh_app\""
-        val text = source.get().asFile.readText()
+        val text = sourceShortcuts.get().asFile.readText()
         check(main in text) { "shortcuts.xml no longer names the package as $main" }
-        val out = outputDir.get().asFile.resolve("xml")
-        out.mkdirs()
-        out.resolve("shortcuts.xml").writeText(
+        val root = outputDir.get().asFile
+        val xmlDir = root.resolve("xml")
+        xmlDir.mkdirs()
+        xmlDir.resolve("shortcuts.xml").writeText(
             text.replace(main, "android:targetPackage=\"io.github.ccch1mneyyy.dsh_app${suffix.get()}\""))
+        if (generateRunIconBackground.get()) {
+            val drawableDir = root.resolve("drawable")
+            drawableDir.mkdirs()
+            drawableDir.resolve("ic_launcher_background.xml").writeText(
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <!-- DSH Run adaptive launcher background: warm amber-coral gradient to distinguish from DSH Go's blue. -->
+                <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                    xmlns:aapt="http://schemas.android.com/aapt"
+                    android:width="108dp"
+                    android:height="108dp"
+                    android:viewportWidth="108"
+                    android:viewportHeight="108">
+                    <path android:pathData="M0,0h108v108h-108z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:type="linear"
+                                android:startX="7.57"
+                                android:startY="-5.87"
+                                android:endX="100.43"
+                                android:endY="113.87">
+                                <item android:offset="0" android:color="#FFF5A26B" />
+                                <item android:offset="1" android:color="#FFD94E28" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </vector>
+                """.trimIndent() + "\n"
+            )
+        }
     }
 }
 
@@ -71,10 +112,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "io.github.ccch1mneyyy.dsh_app"
-        if (sideBuild) applicationIdSuffix = sideSuffix
-        manifestPlaceholders["appLabel"] = if (sideBuild) "DSH Go 测试" else "DSH Go"
+        if (variantSuffix.isNotEmpty()) applicationIdSuffix = variantSuffix
+        manifestPlaceholders["appLabel"] = when {
+            runBuild -> "DSH Run"
+            sideBuild -> "DSH Go 测试"
+            else -> "DSH Go"
+        }
         // java.nio.file (symlinks while unpacking the rootfs) needs API 26.
         minSdk = 26
         // Target 28 like Termux, so the API 29+ exec restriction on app-private
@@ -215,15 +264,16 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.8.0")
 }
 
-if (sideBuild) {
-    val sideShortcuts = tasks.register<SideShortcuts>("sideShortcuts") {
-        source.set(file("src/main/res/xml/shortcuts.xml"))
-        suffix.set(sideSuffix)
-        outputDir.set(layout.buildDirectory.dir("generated/side-res"))
+if (variantSuffix.isNotEmpty()) {
+    val variantResources = tasks.register<VariantResources>("variantResources") {
+        sourceShortcuts.set(file("src/main/res/xml/shortcuts.xml"))
+        suffix.set(variantSuffix)
+        generateRunIconBackground.set(runBuild)
+        outputDir.set(layout.buildDirectory.dir(if (runBuild) "generated/run-res" else "generated/side-res"))
     }
-    // Generated resources sit above main's; only release builds may be side builds.
+    // Generated resources sit above main's; only release builds may be side/run builds.
     androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
-        variant.sources.res?.addGeneratedSourceDirectory(sideShortcuts, SideShortcuts::outputDir)
+        variant.sources.res?.addGeneratedSourceDirectory(variantResources, VariantResources::outputDir)
     }
 }
 
