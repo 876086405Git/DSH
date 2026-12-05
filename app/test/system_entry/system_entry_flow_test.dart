@@ -19,6 +19,7 @@ import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart';
 import 'package:dsh_app/ui/common/discard_guard.dart';
+import 'package:dsh_app/ui/phone/phone_skills_page.dart';
 import 'package:dsh_app/ui/shell/system_entry_host.dart';
 import 'package:dsh_app/ui/web/web_home.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +31,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/support/composer_fakes.dart';
 import '../chat/support/harness.dart';
+import '../phone/support.dart' show FakePhoneNative;
 
 /// A native plugin: holds pushes until `ready`, answers `setRecent`.
 class _Native {
@@ -159,6 +161,38 @@ void main() {
     final slot = Directory('${dir.path}/slot-$name')..createSync();
     return File('${slot.path}/$name')..writeAsBytesSync(bytes);
   }
+
+  testWidgets('a draft notification opens that draft in its conversation', (tester) async {
+    const older = '11111111-1111-4111-8111-111111111111';
+    const newer = '22222222-2222-4222-8222-222222222222';
+    const session = 'reading';
+    final native = FakePhoneNative();
+    for (final (id, name, task) in [(older, 'phone-reading-list', 41), (newer, 'phone-save-book', 42)]) {
+      native.drafts[id] = {
+        'id': id, 'name': name, 'display': name, 'kind': 'new', 'description': 'Open a book',
+        'whenToUse': 'When reading', 'apps': ['example.books'], 'body': 'Read a book',
+        'sections': {for (final key in ['entry', 'steps', 'pitfalls', 'success', 'handoff']) key: 'Read a book'},
+        'createdAt': task, 'from': {'sessionId': session, 'taskId': task},
+      };
+    }
+    native.install();
+    natives(tester);
+    Future<void> open([String? id]) =>
+        _entries.push({'kind': 'chat', 'sessionId': session, 'draftId': ?id});
+    await open(older); // Held by the native entry until the chat is ready.
+    final scope = await _pump(tester, ChatHarness(states: {session: const ChatState(loading: false)}));
+    final card = find.byType(PhoneSkillDraftCard);
+    await _settle(tester, () => card.evaluate().length == 1);
+    expect(scope.read(currentSessionProvider), session);
+    expect(scope.read(activeHostProvider), HostRef.local);
+    expect(tester.widget<PhoneSkillDraftCard>(card).draft.id, older);
+
+    await open(newer);
+    await _settle(tester, () => card.evaluate().length == 1 && tester.widget<PhoneSkillDraftCard>(card).draft.id == newer);
+    expect(native.callsOf('skills.accept'), isEmpty);
+    expect(native.callsOf('skills.discard'), isEmpty);
+    await _unmount(tester);
+  });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final mode in ['created-paused', 'existing-paused', 'created-resumed']) {

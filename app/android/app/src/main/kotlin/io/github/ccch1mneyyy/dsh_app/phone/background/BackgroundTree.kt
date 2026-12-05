@@ -69,6 +69,7 @@ data class Element(
 )
 
 object BackgroundTree {
+    internal const val COMPACT_ELEMENT_LIMIT = 120
     const val LINE_CAP = 60
     const val SCREEN_CAP = 3000
     const val DETAIL_TEXT_BYTES = 32 * 1024

@@ -400,6 +400,9 @@ enum class HandoffCause(val rule: String) {
     }
 }
 
+/** Identity of one background handoff, carried from the waiting worker to its local card. */
+class HandoffTakeover internal constructor(internal val owner: PhoneTasks.Owner)
+
 /**
  * Asks the person. The main-screen implementation is the accessibility overlay
  * (ControlOverlay); without it, a heads-up notification. Confirm buttons must not be
@@ -416,6 +419,9 @@ interface UserGate {
 
     fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner): HandoffResult =
         handoff(reason, timeoutMs, cause)
+
+    fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner, takeover: HandoffTakeover?): HandoffResult =
+        handoff(reason, timeoutMs, cause, owner)
 
     /** The one-line "DSH 正在操作 · 点「路线」" status; null clears it. */
     fun status(text: String?)

@@ -23,6 +23,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackgroundDisplayTest {
+
+    @Test fun confirmedPeerLossStillDrainsTheOriginalDriverAndRetiresItsThread() {
+        val display = withLastElement()
+        val peer = object : PrivilegedChannel {
+            override val backgroundLimit = 0
+            override val resourcesGone = true
+            override fun execute(request: Bundle, beforeSend: () -> Unit): Bundle = error("dead peer")
+            override fun alive() = false
+            override fun close() {}
+        }
+        @Suppress("UNCHECKED_CAST")
+        val io = BackgroundDisplay::class.java.getDeclaredField("resourceIo")
+            .apply { isAccessible = true }.get(display) as BackgroundDisplayIo<PrivilegedChannel>
+        val lane = io.call {
+            io.startResource(peer, { commit -> commit() }) { true }
+            Thread.currentThread()
+        }
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            val active = caller.submit { io.call { entered.countDown(); check(resume.await(5, TimeUnit.SECONDS)) } }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            display.seal()
+            assertFalse(display.release())
+            assertTrue(lane.isAlive)
+            resume.countDown()
+            active.get(5, TimeUnit.SECONDS)
+            assertTrue(display.release())
+            assertNull(display.target("b7", 1))
+            lane.join(5000)
+            assertFalse(lane.isAlive)
+            assertTrue(display.release())
+        } finally { resume.countDown(); caller.shutdownNow() }
+    }
+
     @Test fun inputWaitingForChannelCapacityIsFencedByPauseStopAndSealAtAdmission() {
         val display = BackgroundDisplay(
             mayUse = { true },

@@ -130,6 +130,8 @@ internal fun skillLineDiff(original: String, updated: String): List<Map<String, 
                 if (match == null) emit("-", old[a])
                 for (j in b until y) emit(if (j == match) " " else "+", new[j])
             }
+            z - a == y - b && (a until z).all { old[it] == new[b + (it - a)] } ->
+                for (i in a until z) emit(" ", old[i])
             else -> {
                 val m = (a + z) / 2
                 val p = split(a, m, z, b, y)

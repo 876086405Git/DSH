@@ -136,6 +136,19 @@ class BackgroundCollectTest {
         assertTrue(empty.items.isEmpty())
     }
 
+    @Test fun aRefusedPageKeepsItsOwnSourcesSeparateFromEarlierCollectedItems() {
+        val h = Harness(Capture(listOf(list(), row(2, "first")), extra = setOf("first.overlay")),
+            Capture(listOf(row(1, "refused")), extra = setOf("second.overlay")))
+        val result = h.run(pages = 2, canRead = { it != "second.overlay" })
+        assertEquals(CollectRejection.READ_REFUSED, result.rejection)
+        assertEquals(listOf("list", "first"), result.items)
+        assertEquals(1, result.pages)
+        assertEquals(setOf(app.packageName, "first.overlay"), result.readPackages)
+        assertEquals(setOf(app.packageName, "second.overlay"), result.screen?.readPackages)
+        assertEquals(2, h.requests.size)
+        assertEquals(1, h.scrolls.size)
+    }
+
     @Test fun aMissingNativeDescriptorStillReturnsOneFreshScreenWithoutCollecting() {
         for (original in listOf(listOf(list().copy(nativeBounds = null)), listOf(row(1, "not a list")), emptyList())) {
             val h = Harness(Capture(listOf(list(), row(2, "new"))))
@@ -266,6 +279,7 @@ class BackgroundCollectTest {
             assertEquals(CollectRejection.READ_REFUSED, result.rejection)
             assertSame(h.snapshots.single(), result.screen)
             assertEquals(0, result.pages)
+            assertTrue(result.readPackages.isEmpty())
             assertTrue(h.matched.isEmpty())
             assertTrue(h.scrolls.isEmpty())
         }

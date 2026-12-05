@@ -29,6 +29,7 @@ sealed class LauncherEntry {
     final host = raw['host'];
     final text = raw['text'] is String ? raw['text'] as String : '';
     final path = raw['path'];
+    final draftId = raw['draftId'];
     final taskId = raw['taskId'];
     final taskRev = raw['taskRev'];
     final companion = companionPhoneWindow(sessionId is String ? sessionId : null);
@@ -43,9 +44,12 @@ sealed class LauncherEntry {
       // A companion phone task's way back comes on its own session id: she is
       // no conversation in the chat.
       'chat' when companion != null => OpenCompanionEntry(room: companion == 'room'),
+      'chat' when draftId != null && ((host != null && host != HostRef.local.encode()) ||
+          draftId is! String || !_draftUuid.hasMatch(draftId)) => null,
       'chat' when sessionId is String && sessionId.isNotEmpty => OpenChatEntry(
         HostRef.decode(host is String ? host : null),
         sessionId,
+        draftId: draftId as String?,
       ),
       'companion_task'
           when taskId is String && taskId.isNotEmpty && !taskId.contains('\u0000') && taskRev is int && taskRev > 0 =>
@@ -53,6 +57,8 @@ sealed class LauncherEntry {
       _ => null,
     };
   }
+
+  static final _draftUuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
   /// Her full-mode session works the phone too. Its way back (a finished
   /// task, 回到 DSH Go, a prompt) is her room like her own runs', never a chat.
@@ -93,10 +99,11 @@ class ScreenshotEntry extends LauncherEntry {
 
 /// One of the recent conversations.
 class OpenChatEntry extends LauncherEntry {
-  const OpenChatEntry(this.host, this.sessionId);
+  const OpenChatEntry(this.host, this.sessionId, {this.draftId});
 
   final HostRef host;
   final String sessionId;
+  final String? draftId;
 }
 
 /// Back from a companion phone task (it finished, 回到 DSH Go, a prompt

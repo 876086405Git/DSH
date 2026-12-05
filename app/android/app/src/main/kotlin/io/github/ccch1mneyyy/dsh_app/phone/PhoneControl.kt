@@ -74,6 +74,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     @Volatile private var companionRunEpoch = 0L
     private val companionSessions = CompanionEngineSessions()
     private val handoffIo = Executors.newCachedThreadPool { r -> Thread(r, "dsh-phone-handoff").apply { isDaemon = true } }
+    private val checkingDeadPeer = java.util.concurrent.atomic.AtomicBoolean()
     private val cleanupIo = Executors.newSingleThreadExecutor { r -> Thread(r, "dsh-phone-cleanup").apply { isDaemon = true } }
     internal val traceIo = Executors.newSingleThreadExecutor { r -> Thread(r, "dsh-phone-trace").apply { isDaemon = true } }
     private val traceStore = PhoneTraceStore(
@@ -769,8 +770,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
     /** Local Flutter control. The reply describes the move as soon as it can be checked.
      * The existing handoff card may stay open waiting for the person after this reply. */
-    /** [joinHandoffOnly]: a handoff card's button only joins that open handoff, never starts a new takeover. */
-    fun takeOverBackgroundTask(taskId: Long, joinHandoffOnly: Boolean = false, reply: (Map<String, Any?>) -> Unit) {
+    fun takeOverBackgroundTask(taskId: Long, takeover: HandoffTakeover? = null, reply: (Map<String, Any?>) -> Unit) {
         val record = sessions.task(taskId)
         val owner = record?.tasks?.activeOwner(taskId)
         val replied = java.util.concurrent.atomic.AtomicBoolean()
@@ -796,7 +796,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             }
             return "已把 ${label(pkg) ?: pkg} 搬到主屏。操作完点「继续」，将先重新读取主屏。" // l10n:keep agent handoff result
         }
-        if (record.core.duringHandoff(owner) {
+        if (record.core.duringHandoff(owner, takeover) {
             if (!sessions.joinTakeover(record, owner)) {
                 answer("notMoved", reason = "taskUnavailable")
                 false
@@ -805,7 +805,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                 true
             }
         }) return
-        if (joinHandoffOnly) {
+        if (takeover != null) {
             answer("notMoved", reason = "handoffEnded")
             return
         }
@@ -918,19 +918,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
 
     data class LiveTask(val id: Long, val line: String?, val app: String?, val paused: Boolean)
 
-    /** The live task whose app the handoff card may offer to move to the main screen. */
-    fun takeOverCandidate(): Long? {
-        val id = liveTask()?.id ?: return null
-        val owner = sessions.task(id)?.tasks?.activeOwner(id) ?: return null
-        return takeOverCandidate(owner)
-    }
-
-    /** Tasks whose latest handoff was opened on the background screen (set by [beforeHandoff]). */
-    private val backgroundHandoffs: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-
-    /** [owner]'s task id while its handoff is on the background screen it still holds. */
-    fun takeOverCandidate(owner: PhoneTasks.Owner): Long? =
-        owner.taskId.takeIf { it in backgroundHandoffs && background.ownsTask(owner) }
+    fun takeOverCandidate(takeover: HandoffTakeover?): HandoffTakeover? =
+        takeover?.takeIf { background.ownsTask(it.owner) }
 
     fun foregroundLine(): String? = liveTask()?.let { foregroundLine(it) }
 
@@ -1100,7 +1089,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             val draft = event["draft"] as? Map<*, *> ?: return@post
             val from = draft["from"] as? Map<*, *> ?: return@post
             if (!AppVisibility.visible) notificationGate.notifyDraft(from["taskId"] as Long, from["sessionId"] as String,
-                draft["display"] as String)
+                draft["display"] as String, draft["id"] as String)
         }
     }
 
@@ -1256,6 +1245,11 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         try {
             sessions.all().forEach { it.tasks.expireIdle() }
             sessions.expireParkedDisplays { cleanup -> cleanupIo.execute(cleanup) }
+            val lost = background.deadPeerOwners()
+            if (lost.isNotEmpty() && checkingDeadPeer.compareAndSet(false, true)) cleanupIo.execute {
+                try { lost.forEach(sessions::backgroundPeerDied) }
+                finally { checkingDeadPeer.set(false) }
+            }
             A11yKeeper.check(app)
             pushIfChanged(force = false)
         } catch (_: Exception) {
@@ -1315,10 +1309,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
 
     override fun beforeHandoff(screen: PhoneScreen, owner: PhoneTasks.Owner): String? {
-        // The card offers Take over only for a handoff on the background screen, never over a main-screen one.
-        if (screen != PhoneScreen.BACKGROUND) { backgroundHandoffs.remove(owner.taskId); return null }
+        if (screen != PhoneScreen.BACKGROUND) return null
         check(background.hasTask(owner)) { "原后台屏当前不可用，请核对任务状态。" } // l10n:keep agent handoff result
-        backgroundHandoffs.add(owner.taskId)
         return "后台屏和应用已保留，停在刚才的页面。需要亲自操作时可点「在主屏接手」。操作完点「继续」，将先重新读取主屏。" // l10n:keep agent handoff result
     }
 

@@ -44,6 +44,12 @@ internal class BackgroundTaskSlot<D : Any, P : Any>(private val lock: Any) {
 
     fun cleanupCandidates(): List<TaskResource<D, P>> = synchronized(lock) { resources.filter { it.sealed } }
 
+    fun deadPeerOwners(resourcesGone: (P) -> Boolean): List<PhoneTasks.Owner> {
+        val peer = boundPeer ?: return emptyList()
+        if (!resourcesGone(peer)) return emptyList()
+        return synchronized(lock) { resources.filter { it.peer === peer }.map { it.owner } }
+    }
+
     /** Cleanup does not require an active Owner; cancellation is why it is often needed. */
     fun seal(taskId: Long? = null): List<TaskResource<D, P>> = synchronized(lock) {
         resources.filter { taskId == null || it.owner.taskId == taskId }.onEach { it.sealed = true }
@@ -64,7 +70,7 @@ internal class BackgroundTaskSlot<D : Any, P : Any>(private val lock: Any) {
         return synchronized(lock) { records.none { it in resources } }
     }
 
-    /** Only after this exact driver's strict release succeeds outside the monitor. */
+    /** Only after this exact resource is known to be gone outside the monitor. */
     fun complete(expected: TaskResource<D, P>): Boolean = synchronized(lock) {
         if (resources.none { it === expected }) false
         else { check(expected.sealed); resources = resources.filterNot { it === expected }; true }

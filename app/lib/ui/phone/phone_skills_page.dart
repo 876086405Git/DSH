@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../phone/phone_channel.dart';
-import '../../state/hosts_state.dart';
+import '../../state/sessions_state.dart';
 import '../../state/phone_skills_state.dart';
 import '../common/app_dialog.dart';
 import '../common/brief_notice.dart';
@@ -15,9 +15,9 @@ import '../common/list_page_row.dart';
 import '../common/segmented_pill.dart';
 import '../shell/page_frame.dart';
 import '../features/feature_kit.dart';
-import '../features/feature_widgets.dart' show openSessionInChat;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'phone_skill_chat.dart';
 import 'phone_skill_detail_page.dart';
 import 'phone_widgets.dart';
 
@@ -165,7 +165,9 @@ class _PhoneSkillsPageState extends ConsumerState<PhoneSkillsPage> {
       PhoneSkillState.suspended => 2,
     };
     final byRank = rank(a).compareTo(rank(b));
-    return byRank != 0 ? byRank : b.uses.compareTo(a.uses);
+    if (byRank != 0) return byRank;
+    final byUses = b.uses.compareTo(a.uses);
+    return byUses != 0 ? byUses : a.name.compareTo(b.name);
   }
 
   Future<void> _setLearn(bool on) async {
@@ -311,10 +313,11 @@ class PhoneSkillAppIcon extends ConsumerWidget {
 /// change, and 收下 / 改一改 / 不要. Used on the skills page and in the chat
 /// the task ran in ([showSource] off there).
 class PhoneSkillDraftCard extends ConsumerStatefulWidget {
-  const PhoneSkillDraftCard({super.key, required this.draft, this.showSource = true, this.compact = false});
+  const PhoneSkillDraftCard({super.key, required this.draft, this.showSource = true, this.compact = false, this.onHandled});
 
   final PhoneSkillDraft draft;
   final bool showSource;
+  final VoidCallback? onHandled;
 
   /// In the chat: the description and diff are shorter.
   final bool compact;
@@ -431,8 +434,10 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
                     key: const ValueKey('phone-skill-draft-source'),
                     style: TextButton.styleFrom(foregroundColor: scheme.onSurfaceVariant),
                     onPressed: () {
-                      ref.read(activeHostProvider.notifier).select(HostRef.local);
-                      openSessionInChat(context, ref, _draft.from.sessionId);
+                      final source = _draft.from.sessionId;
+                      openLocalPhoneSkillChat(context, (container) {
+                        container.read(currentSessionProvider.notifier).select(source);
+                      });
                     },
                     child: Text(l10n.phoneSkillOpenSource),
                   ),
@@ -457,9 +462,11 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
   }
 
   Future<void> _accept() async {
+    final onHandled = widget.onHandled;
     setState(() => _busy = true);
     try {
       final skill = await ref.read(phoneSkillsProvider.notifier).accept(_draft.id);
+      onHandled?.call();
       if (mounted) showBriefNotice(context, context.l10n.phoneSkillAccepted(skill.display));
     } on PhoneSkillException catch (e) {
       if (mounted) showBriefNotice(context, skillErrorText(context, e));
@@ -468,12 +475,15 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
     }
   }
 
-  void _edit() =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PhoneSkillEditPage.draft(draft: _draft)));
+  void _edit() {
+    final page = PhoneSkillEditPage.draft(draft: _draft, onHandled: widget.onHandled);
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  }
 
   /// Gone at once; 「撤销」 keeps it for five seconds before the native side forgets it.
   Future<void> _discard() async {
     if (_busy) return;
+    final onHandled = widget.onHandled;
     final notifier = ref.read(phoneSkillsProvider.notifier);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final l10n = context.l10n;
@@ -500,6 +510,7 @@ class _PhoneSkillDraftCardState extends ConsumerState<PhoneSkillDraftCard> {
     if (undone) return;
     try {
       await notifier.discard(_draft.id);
+      onHandled?.call();
     } on PhoneSkillException {
       hidden.show(_draft.id);
     }

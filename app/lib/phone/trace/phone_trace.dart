@@ -65,18 +65,17 @@ class PhoneTrace {
   factory PhoneTrace.fromMap(Map<Object?, Object?> map) {
     if (map['schema_version'] != 1 || map['source'] != 'runtime_counter') _invalid();
     final entry = PhoneTraceEntry.fromMap(map);
-    final calls = [for (final row in _rows(map, 'calls')) PhoneTraceCall.fromMap(row)];
+    final calls = _rows(map, 'calls', PhoneTraceCall.fromMap);
     if (calls.length > entry.callCount || !entry.callsTruncated && calls.length != entry.callCount) _invalid();
     for (final call in calls) {
       if (call.startMs < entry.startMs || entry.endMs != null && call.endMs > entry.endMs!) _invalid();
       if (!entry.waitsTruncated && call.userWaitMs == null) _invalid();
     }
-    final waits = <({int start, int end})>[];
-    for (final row in _rows(map, 'user_waits')) {
+    final waits = _rows(map, 'user_waits', (row) {
       final start = _integer(row, 'start_ms'), end = _integer(row, 'end_ms');
       if (end < start || start < entry.startMs || entry.endMs != null && end > entry.endMs!) _invalid();
-      waits.add((start: start, end: end));
-    }
+      return (start: start, end: end);
+    });
     return PhoneTrace(
       entry: entry,
       sessionId: _optionalString(map, 'session_id'),
@@ -133,7 +132,7 @@ class PhoneTraceCall {
       responseChars: _integer(map, 'response_chars'),
       hasImage: _boolean(map, 'has_image'),
       stepsTruncated: _boolean(map, 'steps_truncated'),
-      steps: List.unmodifiable([for (final row in _rows(map, 'steps')) PhoneTraceStep.fromMap(row)]),
+      steps: List.unmodifiable(_rows(map, 'steps', PhoneTraceStep.fromMap)),
     );
   }
 
@@ -386,12 +385,12 @@ List<({int start, int end})> _merge(Iterable<({int start, int end})> intervals) 
 int _length(Iterable<({int start, int end})> intervals) =>
     intervals.fold(0, (sum, span) => sum + span.end - span.start);
 
-List<Map<Object?, Object?>> _rows(Map<Object?, Object?> map, String key) {
+List<T> _rows<T>(Map<Object?, Object?> map, String key, T Function(Map<Object?, Object?>) decode) {
   final value = map[key];
   if (value is! List) _invalid();
   return [
     for (final row in value)
-      if (row is Map) row else _invalid(),
+      if (row is Map) decode(row) else _invalid(),
   ];
 }
 

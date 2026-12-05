@@ -41,6 +41,16 @@ class PhoneEvalTest(unittest.TestCase):
     def report(self, events):
         return ev.summarize(ev.validate(events, self.cases), self.cases)
 
+    def test_summary_median_and_nearest_rank(self):
+        events = []
+        samples = [(50, 50, 50), (90, 70.0, 90), (40, 50, 90), (100, 70.0, 100)]
+        for elapsed, median, p95 in samples:
+            run = self.complete()
+            run[-1]["at_ms"] = elapsed
+            events.extend(run)
+            metric = self.report(events)["groups"][0]["metrics"]["elapsed_ms"]
+            self.assertEqual((metric["median"], metric["p95"]), (median, p95))
+
     def test_catalog_has_two_per_category_and_partition(self):
         self.assertEqual(len(self.cases), 32)
         for category in ev.CATEGORIES:

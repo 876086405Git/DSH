@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,12 +9,14 @@ import '../../l10n/l10n.dart';
 import '../../phone/phone_channel.dart';
 import '../../state/composer_insert.dart';
 import '../../state/phone_skills_state.dart';
+import '../../state/sessions_state.dart';
 import '../common/brief_notice.dart';
 import '../common/list_page_row.dart';
 import '../features/feature_kit.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'phone_skill_chat.dart';
 import 'phone_skill_script_page.dart';
 import 'phone_skills_page.dart';
 import 'phone_widgets.dart';
@@ -152,8 +155,14 @@ class _PhoneSkillDetailPageState extends ConsumerState<PhoneSkillDetailPage> {
               title: l10n.phoneSkillUseInChat,
               onTap: () {
                 Feel.tick();
-                Navigator.of(context).popUntil((route) => route.isFirst);
-                ref.read(composerInsertProvider.notifier).request(ComposerInsert.skill(skill.name, sessionId: null));
+                openLocalPhoneSkillChat(context, (container) {
+                  final session = container.read(currentSessionProvider.notifier);
+                  // An untouched new chat can still restore its saved session after this click.
+                  if (session.selectionRevision == 0 && container.read(currentSessionProvider) == null) {
+                    session.select(null);
+                  }
+                  container.read(composerInsertProvider.notifier).request(ComposerInsert.skill(skill.name, sessionId: null));
+                });
               },
             ),
             if (skill.history.isNotEmpty)
@@ -169,8 +178,11 @@ class _PhoneSkillDetailPageState extends ConsumerState<PhoneSkillDetailPage> {
               title: l10n.phoneSkillDelete,
               danger: true,
               onTap: () async {
+                final route = ModalRoute.of(context);
                 await confirmDeleteSkill(context, ref, skill.name, skill.display);
-                if (context.mounted && !_exists(ref, skill.name)) Navigator.of(context).pop();
+                if (context.mounted && route?.isCurrent == true && !_exists(ref, skill.name)) {
+                  Navigator.of(context).pop();
+                }
               },
             ),
           ],
@@ -268,12 +280,13 @@ class _RecentDots extends StatelessWidget {
 /// sections, or a draft's five sections before it is accepted. Saving runs
 /// the same checks as a draft; a refusal says what to fix.
 class PhoneSkillEditPage extends ConsumerStatefulWidget {
-  const PhoneSkillEditPage.skill({super.key, required PhoneSkill this.skill}) : draft = null;
+  const PhoneSkillEditPage.skill({super.key, required PhoneSkill this.skill}) : draft = null, onHandled = null;
 
-  const PhoneSkillEditPage.draft({super.key, required PhoneSkillDraft this.draft}) : skill = null;
+  const PhoneSkillEditPage.draft({super.key, required PhoneSkillDraft this.draft, this.onHandled}) : skill = null;
 
   final PhoneSkill? skill;
   final PhoneSkillDraft? draft;
+  final VoidCallback? onHandled;
 
   @override
   ConsumerState<PhoneSkillEditPage> createState() => _PhoneSkillEditPageState();
@@ -290,6 +303,22 @@ class _PhoneSkillEditPageState extends ConsumerState<PhoneSkillEditPage> {
   late final _success = TextEditingController(text: _from.success);
   late final _handoff = TextEditingController(text: _from.handoff);
   bool _saving = false;
+  String? _acceptedName;
+  String? _acceptedFingerprint;
+  late Map<String, String> _baseline;
+
+  Map<String, String> get _fields => {
+    'display': _display.text.trim(),
+    'description': _description.text.trim(),
+    'whenToUse': _when.text.trim(),
+    ..._sections.toMap(),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _baseline = _fields;
+  }
 
   List<TextEditingController> get _all => [
     _display,
@@ -310,12 +339,19 @@ class _PhoneSkillEditPageState extends ConsumerState<PhoneSkillEditPage> {
     super.dispose();
   }
 
+  String _sectionText(TextEditingController field) {
+    final text = field.text.trim();
+    final normalized = text.replaceAll('\r\n', '\n');
+    // Let native validation see the original malformed field, including CR immediately before CRLF.
+    return normalized.contains('\r') ? text : normalized;
+  }
+
   PhoneSkillSections get _sections => PhoneSkillSections(
-    entry: _entry.text.trim(),
-    steps: _steps.text.trim(),
-    pitfalls: _pitfalls.text.trim(),
-    success: _success.text.trim(),
-    handoff: _handoff.text.trim(),
+    entry: _sectionText(_entry),
+    steps: _sectionText(_steps),
+    pitfalls: _sectionText(_pitfalls),
+    success: _sectionText(_success),
+    handoff: _sectionText(_handoff),
   );
 
   @override
@@ -330,7 +366,7 @@ class _PhoneSkillEditPageState extends ConsumerState<PhoneSkillEditPage> {
         TextButton(
           key: const ValueKey('phone-skill-save'),
           onPressed: _saving ? null : () => unawaited(_save()),
-          child: Text(draft == null ? l10n.commonSave : l10n.phoneSkillAccept),
+          child: Text(draft == null || _acceptedName != null ? l10n.commonSave : l10n.phoneSkillAccept),
         ),
       ],
       children: [
@@ -349,36 +385,36 @@ class _PhoneSkillEditPageState extends ConsumerState<PhoneSkillEditPage> {
   }
 
   Future<void> _save() async {
-    final notifier = ref.read(phoneSkillsProvider.notifier);
-    final skill = widget.skill;
+    if (_saving) return;
     final route = ModalRoute.of(context);
-    PhoneSkill? accepted;
+    final notifier = ref.read(phoneSkillsProvider.notifier);
+    final name = widget.skill?.name ?? _acceptedName;
+    final submitted = _fields;
+    final onHandled = widget.onHandled;
     setState(() => _saving = true);
     try {
-      if (skill != null) {
-        String? changed(TextEditingController field, String original) {
-          final value = field.text.trim();
-          return value == original.trim() ? null : value;
-        }
-        final original = _from.toMap();
-        final sectionEdits = _sections.toMap()..removeWhere((key, text) => text == original[key]!.trim());
-        await notifier.save(
-          skill.name,
-          display: changed(_display, skill.display),
-          description: changed(_description, skill.description),
-          whenToUse: changed(_when, skill.whenToUse),
-          sectionEdits: sectionEdits.isEmpty ? null : sectionEdits,
-        );
+      PhoneSkill? accepted;
+      if (name != null) {
+        final edits = Map.of(submitted)..removeWhere((key, value) => _baseline[key] == value);
+        final display = edits.remove('display');
+        final description = edits.remove('description');
+        final whenToUse = edits.remove('whenToUse');
+        await notifier.save(name, display: display, description: description, whenToUse: whenToUse,
+          sectionEdits: edits.isEmpty ? null : edits);
       } else {
-        accepted = await notifier.accept(widget.draft!.id, edited: _sections);
+        accepted = await notifier.accept(widget.draft!.id, edited: PhoneSkillSections.fromMap(submitted),
+            acceptedFingerprint: _acceptedFingerprint);
+        onHandled?.call();
       }
-      if (!mounted || route?.isCurrent == false) return;
-      showBriefNotice(
-        context,
-        accepted == null ? context.l10n.phoneSkillSaved : context.l10n.phoneSkillAccepted(accepted.display),
-      );
+      if (!mounted) return;
+      if (accepted != null) _acceptedName = accepted.name;
+      // The keyboard can still edit this form while the write and list refresh are pending.
+      _baseline = submitted;
+      if (route?.isCurrent == false || !mapEquals(_fields, submitted)) return;
+      showBriefNotice(context, accepted == null ? context.l10n.phoneSkillSaved : context.l10n.phoneSkillAccepted(accepted.display));
       Navigator.of(context).pop();
     } on PhoneSkillException catch (e) {
+      if (e.acceptedFingerprint != null) _acceptedFingerprint = e.acceptedFingerprint;
       if (mounted && route?.isCurrent != false) showBriefNotice(context, skillErrorText(context, e));
     } finally {
       if (mounted) setState(() => _saving = false);

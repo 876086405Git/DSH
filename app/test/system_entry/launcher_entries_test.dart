@@ -94,6 +94,22 @@ void main() {
       expect(entry.forCompanion(hers, active: box), isA<OpenCompanionEntry>());
     });
 
+    test('a local draft tap carries its exact draft without changing companion routing', () {
+      const id = '22222222-2222-4222-8222-222222222222';
+      LauncherEntry? tap(String session, Object? value, {HostRef? host}) => LauncherEntry.parse({
+        'kind': 'chat', 'sessionId': session, 'draftId': value, if (host != null) 'host': host.encode(),
+      });
+      final entry = tap('reading', id) as OpenChatEntry;
+      expect((entry.host, entry.sessionId, entry.draftId), (HostRef.local, 'reading', id));
+      expect((tap('reading', id, host: HostRef.local) as OpenChatEntry).draftId, id);
+      expect(tap('reading', 'broken'), isNull);
+      expect(tap('reading', 4), isNull);
+      expect(tap('reading', id, host: const HostRef.ssh('box')), isNull);
+      expect(tap('companion:room:1:x', id), isA<OpenCompanionEntry>());
+      expect(entry.forCompanion((_, session) => session == 'reading', active: HostRef.local), isA<OpenCompanionEntry>());
+      expect((LauncherEntry.parse({'kind': 'chat', 'sessionId': 'reading'}) as OpenChatEntry).draftId, isNull);
+    });
+
     test('a pet screenshot carries only its private cache path', () {
       final entry = LauncherEntry.parse({'kind': 'screenshot', 'path': '/cache/pet-screenshots/slot/screen.png'});
       expect(entry, isA<ScreenshotEntry>());

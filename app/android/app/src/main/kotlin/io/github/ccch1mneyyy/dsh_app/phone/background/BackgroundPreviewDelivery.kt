@@ -33,7 +33,10 @@ internal class BackgroundPreviewDelivery {
         if (state == "busy" || state == "frame" && bytes == null) return null
         if (coreSequence == afterSequence && message?.get("state") == state) return null
         afterSequence = coreSequence
-        return event(checkNotNull(taskId), state, width, height, bytes).also { message = it }
+        val task = checkNotNull(taskId)
+        val next = if (state == "frame") event(task, state, width, height, bytes) else event(task, state)
+        message = next
+        return next
     }
 
     private fun event(task: Long, state: String, width: Int = 0, height: Int = 0, bytes: ByteArray? = null): Map<String, Any?> = mapOf(

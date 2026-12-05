@@ -521,9 +521,11 @@ class BackgroundDisplay internal constructor(
         return BackgroundCollect.collect(original.target, original.elements, listElementId, maxPages, until,
             activeAllowed, canRead,
             observe = { fields ->
-                // A condition's pre-dispatch baseline used detail before; reuse that one read.
+                // A list beyond the compact prefix is read in detail on every page: a compact
+                // page would keep showing the same first rows and end the list early.
                 val first = firstRead
-                val detail = first && (maxPages <= 1 || scope?.request?.onBeforeDispatch != null)
+                val detail = listElementId > BackgroundTree.COMPACT_ELEMENT_LIMIT ||
+                    first && (maxPages <= 1 || scope?.request?.onBeforeDispatch != null)
                 firstRead = false
                 val snapshot = try {
                     observeFrame(detail, false, false, referenceTarget = original.target.takeIf { first },
@@ -814,7 +816,7 @@ class BackgroundDisplay internal constructor(
                         if (action is PhoneAction.Type) admittedRequest.putBoolean(Proto.REQUIRE_SEARCH_SUBMIT,
                             action.requiresSearchSubmit?.invoke() == true)
                     }
-                    OwnerScopeProtocol.response(ownerToken, reply)
+                    recordDisplay(OwnerScopeProtocol.response(ownerToken, reply))
                 }
             } catch (error: Exception) { clearSnapshot(); throw error }
                 ?: return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
@@ -971,7 +973,9 @@ class BackgroundDisplay internal constructor(
                     }
                 }
             } catch (error: Exception) { clearSnapshot(); throw error }
-                ?: return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
+                ?: return ActionResult(false, if (inputApplied)
+                    "输入框已接受文字请求，本次没有继续提交。请先核对，不要自动重复输入或提交。" // l10n:keep agent input receipt
+                    else PhoneTasks.STOPPED_MESSAGE)
             // A refusal from the second RPC cannot withdraw the first RPC's accepted text.
             if (inputApplied) reply.putBoolean(Proto.ACCEPTED, true)
             toResult(reply, app, "已在原输入框提交", textAction = true, after = after) // l10n:keep agent input receipt
@@ -1112,7 +1116,9 @@ class BackgroundDisplay internal constructor(
     /** False: the screen may still exist on [peer]; the sealed screen remains available for a cleanup retry. */
     fun release(): Boolean {
         val acknowledged = try {
-            resourceIo.release { pinned -> OwnerScopeProtocol.release(pinned, ownerToken, displayObserved) }
+            resourceIo.release { pinned ->
+                pinned.resourcesGone || OwnerScopeProtocol.release(pinned, ownerToken, displayObserved)
+            }
         } catch (_: Exception) { false }
         // Once release starts no further observation can be committed, even if the screen still exists.
         clearSnapshot()
@@ -1292,7 +1298,7 @@ class BackgroundDisplay internal constructor(
         val compactRuntime = runtimeWaitSupported && actionWaits.get() != null &&
             runtimeWaits.current()?.request?.let { it.condition == null && it.onLocalAction == null } == true
         val decoded = buildElements(response, markNew)
-        val elements = if (compactRuntime) decoded.take(120).map { it.copy(bounds = null) } else decoded
+        val elements = if (compactRuntime) decoded.take(BackgroundTree.COMPACT_ELEMENT_LIMIT).map { it.copy(bounds = null) } else decoded
         val overflow = (response.get(Proto.ELEMENT_OVERFLOW) as? Int)?.takeIf {
             it >= 0 && response.get(Proto.COUNT) == decoded.size
         }

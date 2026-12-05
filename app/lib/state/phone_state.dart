@@ -24,6 +24,7 @@ class PhoneState {
     this.retained = const [],
     this.log = const [],
     this.toggling = false,
+    this.retryingCleanup = const {},
     this.disclosureAccepted = false,
   });
 
@@ -45,6 +46,9 @@ class PhoneState {
   /// The master switch is being flipped.
   final bool toggling;
 
+  /// Physical task IDs awaiting a reply to a local cleanup retry.
+  final Set<int> retryingCleanup;
+
   /// The 显著披露 was accepted once (persisted).
   final bool disclosureAccepted;
 
@@ -55,6 +59,7 @@ class PhoneState {
     List<String>? retained,
     List<PhoneLogEntry>? log,
     bool? toggling,
+    Set<int>? retryingCleanup,
     bool? disclosureAccepted,
   }) => PhoneState(
     status: status ?? this.status,
@@ -63,6 +68,7 @@ class PhoneState {
     retained: retained ?? this.retained,
     log: log ?? this.log,
     toggling: toggling ?? this.toggling,
+    retryingCleanup: retryingCleanup ?? this.retryingCleanup,
     disclosureAccepted: disclosureAccepted ?? this.disclosureAccepted,
   );
 }
@@ -232,10 +238,18 @@ class PhoneController extends Notifier<PhoneState> {
     return ok;
   }
 
-  Future<bool> retryTaskCleanup(int taskId) async {
-    final ok = await _channel.retryTaskCleanup(taskId);
-    unawaited(refreshStatus());
-    return ok;
+  /// Null when the original click for this physical task is still awaiting its reply.
+  Future<bool?> retryTaskCleanup(int taskId) async {
+    if (state.retryingCleanup.contains(taskId)) return null;
+    state = state.copyWith(retryingCleanup: {...state.retryingCleanup, taskId});
+    try {
+      return await _channel.retryTaskCleanup(taskId);
+    } finally {
+      if (ref.mounted) {
+        state = state.copyWith(retryingCleanup: {...state.retryingCleanup}..remove(taskId));
+        unawaited(refreshStatus());
+      }
+    }
   }
 
   Future<bool> acknowledgeTaskInterruption(String batchToken) async {

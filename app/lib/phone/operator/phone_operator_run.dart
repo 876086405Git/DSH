@@ -159,7 +159,9 @@ Future<PhoneOperatorStepResult> _runOne(
         PhoneOperatorOutcome.stopped,
         retainBeforeWrite ? current : screen,
         detail: [
-          if (reply.userInterjected) sourceReadDenied ? reply.directNotice : reply.text,
+          if (reply.userInterjected)
+            sourceReadDenied || step.action == 'type' && outcome == PhoneOperatorOutcome.stopped
+                ? reply.directNotice : reply.text,
           if (actionConfirmed && risk) effectNotice,
           if (unconfirmedPost) retainBeforeWrite ? '动作后屏幕未确认；所附为动作前最后确认的屏幕，勿重试动作' : '动作后屏幕未确认，勿重试动作',
         ].join('\n'),
@@ -225,7 +227,11 @@ Future<PhoneOperatorStepResult> _runOne(
       return PhoneOperatorStepResult(
         outcome,
         screen,
-        detail: plan['message'] is String ? plan['message'] as String : '',
+        // A restricted reply cannot also publish a partial input receipt. Never use a
+        // contradictory stage flag to forward raw target or input text.
+        detail: step.action == 'type' && reply.partialInputAcknowledgedOn != null
+            ? ''
+            : plan['message'] is String ? plan['message'] as String : '',
         withholdCollected: true,
         sourceReadDenied: true,
         warnings: warnings,
@@ -277,6 +283,12 @@ Future<PhoneOperatorStepResult> _runOne(
         screen,
         detail: [
           if (step.action != 'type' && message is String) message,
+          if (step.action == 'type' && outcome == PhoneOperatorOutcome.stopped && reply.isError &&
+              reply.partialInputAcknowledgedOn == (before.id.startsWith('b') ? 'background' : 'main') &&
+              acknowledged && row['skipped'] == false && !reply.writeNotDispatched && !reply.postScreenConfirmed &&
+              !sourceReadDenied && !conflictingWriteFrame && source == before.id[0] &&
+              raw is String && _headerStart.hasMatch(raw))
+            '输入操作已获系统确认。',
           if (after == null && handoffText.isNotEmpty) handoffText,
           if (actionConfirmed && risk) effectNotice,
         ].join('\n'),

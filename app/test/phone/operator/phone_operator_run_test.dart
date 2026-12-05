@@ -52,6 +52,44 @@ PhoneOperatorToolOutput result(
 PhoneOperatorStep step(Map<String, Object?> json) =>
     PhoneOperatorCommand.parse(json, background: null) as PhoneOperatorStep;
 void main() {
+  test('a partial final TYPE uses only its native input-stage receipt on the original route', () async {
+    for (final prefix in ['s', 'b']) {
+      final route = prefix == 's' ? 'main' : 'background';
+      final other = prefix == 's' ? 'background' : 'main';
+      final before = page('${prefix}1', '  [1] 输入框 Search', 1);
+      for (final variant in ['allowed', 'absent', 'route', 'frame', 'skipped', 'pending', 'denied', 'restricted', 'undispatched', 'cancelled', 'interjected', 'oldNotice', 'badId', 'policyShort', 'foreignPolicy']) {
+        final calls = <String>[];
+        final task = PhoneOperatorCancellation();
+        final adapter = PhoneOperatorLegacy(supportsRun: true, call: (name, args) async {
+          calls.add(name);
+          if (variant == 'cancelled') task.cancel();
+          return PhoneOperatorToolOutput('用户插话：「暂停」\nprivate typed text and target', isError: true,
+            userInterjected: variant == 'interjected' || variant == 'oldNotice',
+            userInterjections: variant == 'interjected' ? ['暂停'] : const [],
+            partialInputAcknowledgedOn: variant == 'absent' || variant == 'oldNotice' ? null : variant == 'route' ? other : route,
+            readRestricted: variant == 'restricted', writeNotDispatched: variant == 'undispatched',
+            planResult: {
+              'outcome': variant == 'denied' ? 'denied' : 'stopped', 'stopped_at': 1,
+              'screen': variant == 'policyShort' || variant == 'foreignPolicy'
+                  ? '屏幕 ${variant == 'policyShort' ? prefix : prefix == 's' ? 'b' : 's'}2 · Sample\n「Sample」默认不碰（银行、券商、支付类）。'
+                  : variant == 'badId' ? '屏幕 ${prefix}2bad' : variant == 'frame' ? page(other == 'main' ? 's2' : 'b2', '  [1] 文本 Replaced', 1) : before,
+              'candidates': [], 'message': 'private typed text and target',
+              'steps': [{'step': 1, 'do': 'type', 'resolved': null, 'skipped': variant == 'skipped', 'completed': variant != 'pending'}],
+            });
+        });
+        final checked = await adapter.execute(step({'do': 'type', 'on': {'role': 'input'}, 'text': 'private', 'submit': true}),
+            PhoneOperatorScreen(before), task);
+        expect(checked.detail.contains('输入操作已获系统确认'), variant == 'allowed' || variant == 'policyShort', reason: '$prefix/$variant');
+        expect(checked.detail, isNot(contains('private typed text')), reason: '$prefix/$variant');
+        expect(checked.detail.contains('暂停'), variant == 'interjected', reason: '$prefix/$variant');
+        expect(checked.actionConfirmed, isFalse);
+        expect(checked.verifyBeforeWrite, isFalse);
+        expect(calls, ['run']);
+      }
+    }
+  });
+
+
   for (final (outcome, completed) in [('ambiguous', true), ('timeout', false)]) {
     for (final prefix in ['s', 'b']) {
       test('$prefix $outcome after a write permits only an observed recovery plan', () async {

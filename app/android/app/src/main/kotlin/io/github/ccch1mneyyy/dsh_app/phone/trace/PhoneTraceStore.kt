@@ -55,6 +55,13 @@ class PhoneTraceStore(private val read: () -> String?, private val commit: (Stri
 
     companion object {
         const val MAX_TASKS = 50
+        private val TOOLS = setOf("apps", "open", "intent", "calendar_list", "notify", "clipboard", "screen", "collect",
+            "tap", "type", "scroll", "key", "tap_xy", "handoff", "android_shell", "diagnostics", "replay", "run", "task", "unknown")
+        private val OUTCOMES = setOf("success", "error", "denied", "stopped")
+        private val STEP_TIMINGS = listOf("resolve_ms", "act_ms", "wait_ms")
+        private val STEP_COUNTERS = listOf("wait_event_count", "tree_node_visits")
+        private val WAIT_REASONS = setOf("expect", "expected", "condition", "stable", "settled", "timeout", "none")
+        private val WAIT_KINDS = setOf("confirm", "handoff", "pause")
 
         // Disk is an input boundary too: copying an unknown field here could export application text.
         private fun decode(raw: Map<*, *>): Map<String, Any?> {
@@ -88,21 +95,20 @@ class PhoneTraceStore(private val read: () -> String?, private val commit: (Stri
                 stepsLeft -= steps.size
                 linkedMapOf(
                     "call_id" to id(m, "call_id", true),
-                    "tool" to choice(m, "tool", setOf("apps", "open", "intent", "calendar_list", "notify", "clipboard", "screen", "collect",
-                        "tap", "type", "scroll", "key", "tap_xy", "handoff", "android_shell", "diagnostics", "replay", "run", "task", "unknown")),
+                    "tool" to choice(m, "tool", TOOLS),
                     "start_ms" to a, "end_ms" to b,
                     "user_wait_ms" to number(m, "user_wait_ms", true),
-                    "outcome" to choice(m, "outcome", setOf("success", "error", "denied", "stopped")),
+                    "outcome" to choice(m, "outcome", OUTCOMES),
                     "response_chars" to number(m, "response_chars"), "has_image" to flag(m, "has_image"),
                     "steps_truncated" to flag(m, "steps_truncated"),
                     "steps" to steps.map { step ->
                         val item = step as? Map<*, *> ?: error("trace step")
                         linkedMapOf<String, Any?>("index" to number(item, "index")).apply {
-                            for (key in listOf("resolve_ms", "act_ms", "wait_ms")) if (item.containsKey(key)) put(key, number(item, key, nullable = key != "resolve_ms"))
+                            for (key in STEP_TIMINGS) if (item.containsKey(key)) put(key, number(item, key, nullable = key != "resolve_ms"))
                             if (item.containsKey("completed")) put("completed", flag(item, "completed"))
-                            for (key in listOf("wait_event_count", "tree_node_visits")) if (item.containsKey(key)) put(key, number(item, key, nullable = true))
+                            for (key in STEP_COUNTERS) if (item.containsKey(key)) put(key, number(item, key, nullable = true))
                             if (item.containsKey("waited_for")) put("waited_for", choice(item, "waited_for",
-                                setOf("expect", "expected", "condition", "stable", "settled", "timeout", "none")))
+                                WAIT_REASONS))
                         }
                     },
                 )
@@ -112,7 +118,7 @@ class PhoneTraceStore(private val read: () -> String?, private val commit: (Stri
                 val a = checkNotNull(number(m, "start_ms"))
                 val b = checkNotNull(number(m, "end_ms"))
                 require(a >= start && b in a..end)
-                mapOf("start_ms" to a, "end_ms" to b, "kind" to choice(m, "kind", setOf("confirm", "handoff", "pause")))
+                mapOf("start_ms" to a, "end_ms" to b, "kind" to choice(m, "kind", WAIT_KINDS))
             }
             return linkedMapOf(
                 "schema_version" to 1, "source" to "runtime_counter", "clock" to "android_elapsed_realtime",

@@ -60,13 +60,12 @@ internal object BackgroundCollect {
             val sources = snapshot.readPackages + listOfNotNull(snapshot.packageName)
             fun refused(message: String, rejection: CollectRejection = CollectRejection.INVALID_TARGET,
                         deadline: Boolean = false) = CollectResult(seen.toList(), pages, message, snapshot,
-                readPackages + sources, rejection.takeUnless { deadline }, deadline)
+                readPackages, rejection.takeUnless { deadline }, deadline)
             if (pages == 0) beforeFirst(page)?.let {
                 return refused(it.message, CollectRejection.READ_REFUSED, it.deadlineReached)
             }
             if (snapshot.hidden || !canRead(snapshot.packageName) || sources.any { !canRead(it) })
                 return refused("本页内容不允许读取", CollectRejection.READ_REFUSED) // l10n:keep agent collect result
-            readPackages += sources
             var matched: Element? = null
             if (pages == 0) {
                 if (!BackgroundObserveTarget.sourceMatches(target, page.value) || snapshot.packageName != target.packageName) {
@@ -97,6 +96,7 @@ internal object BackgroundCollect {
                 val list = checkNotNull(matched)
                 page.elements.drop(list.id).takeWhile { it.indent > list.indent }
             } else page.elements // Preserve the existing multi-page, whole-page collection.
+            readPackages += sources
             val stopTextMatched = addBackgroundCollectPage(seen, elements, until)
             pages++
             if (stopTextMatched) { stop = "untilMatched"; break }

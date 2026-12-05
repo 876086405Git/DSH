@@ -14,6 +14,8 @@ internal class PrivilegedCalls(private val limit: Int = 1) {
     private var globals = 0
     private var exclusive = false
     @Volatile private var retired = false
+    @Volatile var destroyConfirmed = false
+        private set
     init { require(limit in 1..3) }
 
     // Read by registry admission too; beforeSend may itself enter registry/Tasks while holding lock.
@@ -48,7 +50,7 @@ internal class PrivilegedCalls(private val limit: Int = 1) {
 
     internal fun leave(global: Boolean, terminal: Boolean) = lock.withLock {
         if (global) exclusive = false else active--
-        if (terminal) retired = true
+        if (terminal) { destroyConfirmed = true; retired = true }
         changed.signalAll()
     }
 

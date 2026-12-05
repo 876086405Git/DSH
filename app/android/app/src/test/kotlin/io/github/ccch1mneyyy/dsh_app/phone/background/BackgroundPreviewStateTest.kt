@@ -185,6 +185,25 @@ class BackgroundPreviewStateTest {
         assertNull(state.begin(200)!!.candidate)
     }
 
+    @Test fun captureFailureBeforeReaderReplacementPreservesTheProtectedVerdict() {
+        for (reason in listOf(null, "captureFailed")) {
+            val state = BackgroundPreviewState()
+            state.configure(true)
+            val running = state.begin(0)!!
+            state.protect()
+            val protected = state.snapshot()
+            state.observationUnavailable(reason)
+            state.publish(running, frame(2), 100)
+            state.finish(running)
+            assertSame(protected, state.snapshot())
+            assertNull(state.begin(200))
+            state.readerChanged()
+            val fresh = state.begin(200)!!
+            state.publish(fresh, frame(3), 200)
+            assertEquals("frame", state.snapshot().state)
+        }
+    }
+
     @Test fun captureCandidateSurvivesAWorkerThatCouldNotAcquireTheDisplay() {
         val state = BackgroundPreviewState(); state.configure(true)
         val bytes = raw(9); state.captured(bytes)

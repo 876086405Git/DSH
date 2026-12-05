@@ -30,7 +30,7 @@ internal class PhoneSkillScript private constructor(
 
     /** Editing boundary. Keep the older file reader compatible with already saved parameter names. */
     fun renameParameter(parameter: String, newName: String): PhoneSkillScript {
-        require(newName.isNotEmpty() && newName.all { it.isLetterOrDigit() || it == '_' }) {
+        require(newName.isNotEmpty() && newName.codePoints().allMatch { Character.isLetterOrDigit(it) || it == '_'.code }) {
             "Invalid script parameter name."
         }
         require(parameters.any { it.name == parameter }) { "Script parameter does not exist." }

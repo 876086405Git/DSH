@@ -1080,8 +1080,8 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                     val list = if (follower == null) {
                         // The first required read also verifies the original native container.
                         // Area overlap is only useful for following that container after a scroll.
-                        val matched = if (request?.dispatchSelector == null && !ScreenFormat.hasListSource(cap.windows, el))
-                            DispatchTargetMatch.Result.Missing
+                        val matched = if (request?.dispatchSelector == null &&
+                            !cap.checkListSource(el, complete, request?.onNativeTargetMissing)) DispatchTargetMatch.Result.Missing
                         else selectTarget(cap, el, scrollToList = true, indexed = indexed)
                         val chosen = (matched as? DispatchTargetMatch.Result.Found)?.target
                             ?.takeIf { it.element.kind == ElementKind.LIST }
@@ -2156,7 +2156,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
                 yieldForLocalAction = localAction?.let { detect -> { observed -> detect(frame(observed)) } },
                 refreshIncomplete = scope != null && runtimeCondition,
             )
-            scope?.record(waited.waitMs, waited.waitedFor, (condition as? ConditionCheck.Ambiguous)?.candidates.orEmpty())
+            scope?.record(waited.waitMs, waited.waitedFor, waited.candidates(condition))
             if (waited.yieldedForLocalAction) scope?.recordLocalActionYield()
             return cap!!
         } catch (e: Throwable) {

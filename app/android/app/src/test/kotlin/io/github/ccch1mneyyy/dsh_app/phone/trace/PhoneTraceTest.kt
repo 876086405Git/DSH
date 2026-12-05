@@ -206,11 +206,54 @@ class PhoneTraceTest {
         assertEquals("none", steps.first()["waited_for"])
     }
 
+    private fun countedPlan(count: Int, onStep: () -> Unit) = ToolOutput("plan").apply {
+        nativePlanResult = PhonePlanResult(PlanOutcome.DONE, steps = object : AbstractList<PlanStepResult>() {
+            override val size = count
+            override fun get(index: Int): PlanStepResult {
+                onStep()
+                return PlanStepResult(index + 1, "read")
+            }
+        })
+    }
+
+    @Test fun stepProjectionUsesTheRemainingBudgetButCompletionStillChoosesTheWinner() {
+        var visited = 0
+        fun run(id: String, count: Int) = trace.call(tasks, caller.copy(callId = id), "run", time.get()) {
+            begin()
+            countedPlan(count) { visited++ }
+        }
+        repeat(66) { run("full-$it", 30) }
+        trace.call(tasks, caller.copy(callId = "outer"), "run", time.get()) {
+            begin()
+            run("inner", 8)
+            countedPlan(30) { visited++ }
+        }
+        run("no-budget", 30)
+        run("empty", 0)
+        tasks.endTask()
+
+        val rows = calls().associateBy { it["call_id"] }
+        fun size(id: String) = (rows.getValue(id)["steps"] as List<*>).size
+        assertEquals(8, size("inner"))
+        assertEquals(12, size("outer"))
+        assertEquals(true, rows.getValue("outer")["steps_truncated"])
+        assertEquals(0, size("no-budget"))
+        assertEquals(true, rows.getValue("no-budget")["steps_truncated"])
+        assertEquals(false, rows.getValue("empty")["steps_truncated"])
+        assertTrue(visited <= 66 * 30 + 8 + 20)
+    }
+
     @Test fun callLimitIsVisibleInsteadOfReportingPartialDataAsComplete() {
-        repeat(PhoneTrace.MAX_CALLS + 1) {
+        repeat(PhoneTrace.MAX_CALLS) {
             trace.call(tasks, caller, "screen", time.get()) { begin(); advance(1); ToolOutput("screen") }
         }
+        var visited = 0
+        trace.call(tasks, caller, "run", time.get()) {
+            begin()
+            countedPlan(1) { visited++ }
+        }
         tasks.endTask()
+        assertEquals(0, visited)
         assertEquals(PhoneTrace.MAX_CALLS + 1L, saved.single()["call_count"])
         assertEquals(true, saved.single()["calls_truncated"])
         assertEquals(PhoneTrace.MAX_CALLS, calls().size)

@@ -378,8 +378,27 @@ class PhoneTaskSessionsTest {
         assertTrue(invoke("A").isError)
     }
 
+    @Test fun normalAdmissionsReadRecoveryStateOnlyWhenTryingToClearAnAmbientStop() {
+        var readinessReads = 0
+        beforeRecoveryRead = { readinessReads++ }
+        assertFalse(invoke("A").isError)
+        assertFalse(invoke("A").isError)
+        assertEquals(0, readinessReads)
+
+        sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
+        locked = true
+        assertTrue(invoke("A", "2").isError)
+        assertEquals(1, readinessReads)
+        locked = false
+        assertFalse(invoke("A", "2").isError)
+        assertEquals(2, readinessReads)
+        assertFalse(invoke("A", "2").isError)
+        assertEquals(2, readinessReads)
+    }
+
     @Test fun aReadySampleFromBeforeScreenOffCannotClearTheNewStopFence() {
         assertFalse(invoke("A").isError)
+        sessions.stopAll("service disconnected")
         val sampled = CountDownLatch(1)
         val release = CountDownLatch(1)
         beforeRecoveryRead = {
@@ -951,6 +970,30 @@ class PhoneTaskSessionsTest {
         assertTrue(legacy.isActive)
         assertNotNull(sessions.finish(record, legacy.snapshot()))
         assertFalse(legacy.isActive)
+    }
+
+    @Test fun removingAReservedSessionBeforeBeginLeavesSelfCheckAvailable() {
+        lateinit var closing: PhoneTaskSessions
+        lateinit var task: PhoneTaskSessions.Task
+        var removeAtNextDeadline = false
+        closing = PhoneTaskSessions({
+            if (removeAtNextDeadline && task.running) {
+                removeAtNextDeadline = false
+                assertNull(task.tasks.activeOwner())
+                assertTrue(closing.sessionRemoved(0, "chat"))
+            }
+            time.get()
+        }, ids::incrementAndGet, { tasks, _ -> PhoneCore(env, tasks, ActionLog(), worker) }, legacy, legacyCore)
+        val admission = closing.admit(PhoneCaller("chat", "run", "call", 1))
+        task = checkNotNull(admission.task)
+        val before = ids.get()
+        removeAtNextDeadline = true
+        assertTrue(closing.run(admission, PhoneToolCatalog.APPS, emptyMap()).isError)
+        assertFalse(removeAtNextDeadline)
+        assertNull(task.tasks.activeOwner())
+        assertEquals(before, ids.get())
+        val lease = checkNotNull(closing.tryReserveSelfCheck())
+        assertTrue(closing.releaseSelfCheck(lease))
     }
 
     @Test fun oldInactiveNoticeCannotCancelAnAlreadyReservedSuccessorBeforeBegin() {

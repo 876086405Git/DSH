@@ -168,10 +168,11 @@ class ShortcutsPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
         if (kind != KIND_NEW && kind != KIND_VOICE && kind != KIND_CHAT) return true
         val sessionId = intent.getStringExtra(EXTRA_SESSION)
         if (kind == KIND_CHAT && sessionId.isNullOrEmpty()) return true
-        val event = mapOf(
+        val event = mutableMapOf(
             "kind" to kind, "sessionId" to sessionId, "host" to intent.getStringExtra(EXTRA_HOST),
             "text" to intent.getStringExtra(EXTRA_TEXT),
         )
+        if (kind == KIND_CHAT) intent.getStringExtra(EXTRA_DRAFT)?.let { event["draftId"] = it }
         if (ready) methods.invokeMethod("entry", event) else pending += event
         return true
     }
@@ -180,6 +181,7 @@ class ShortcutsPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
         const val CHANNEL = "dsh/shortcuts"
         const val ACTION_ENTRY = "io.github.ccch1mneyyy.dsh_app.action.ENTRY"
         const val EXTRA_KIND = "io.github.ccch1mneyyy.dsh_app.entry.KIND"
+        const val EXTRA_DRAFT = "io.github.ccch1mneyyy.dsh_app.entry.DRAFT"
         const val EXTRA_SESSION = "io.github.ccch1mneyyy.dsh_app.entry.SESSION"
         const val EXTRA_HOST = "io.github.ccch1mneyyy.dsh_app.entry.HOST"
         const val EXTRA_TEXT = "io.github.ccch1mneyyy.dsh_app.entry.TEXT"

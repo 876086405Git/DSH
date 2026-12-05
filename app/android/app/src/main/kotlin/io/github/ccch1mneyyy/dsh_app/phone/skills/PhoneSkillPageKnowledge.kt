@@ -89,7 +89,11 @@ internal object PhoneSkillPageKnowledge {
         return if (unique.size < 2) null else Group(screen, unique)
     }
 
-    fun normalized(groups: List<Group>): List<Group> = groups.distinct().sortedBy { Json.write(it.toMap()) }
+    fun normalized(groups: List<Group>): List<Group> {
+        val unique = groups.distinct()
+        if (unique.size < 2) return unique
+        return unique.map { Json.write(it.toMap()) to it }.sortedBy { it.first }.map { it.second }
+    }
     fun normalizedControls(labels: List<String>): List<String> = labels.onEach { require(it.isNotBlank()) }.distinct().sorted()
 
     fun document(apps: Map<String, List<Group>>, closedControls: Map<String, List<String>> = emptyMap()) = mapOf("version" to 2,

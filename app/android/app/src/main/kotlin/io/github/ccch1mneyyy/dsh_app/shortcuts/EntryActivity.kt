@@ -56,6 +56,9 @@ class EntryActivity : Activity() {
                     }
                     intent.getStringExtra(EXTRA_SESSION)?.let { putExtra(ShortcutsPlugin.EXTRA_SESSION, it) }
                     intent.getStringExtra(EXTRA_HOST)?.let { putExtra(ShortcutsPlugin.EXTRA_HOST, it) }
+                    if (kind == ShortcutsPlugin.KIND_CHAT) {
+                        intent.getStringExtra(ShortcutsPlugin.EXTRA_DRAFT)?.let { putExtra(ShortcutsPlugin.EXTRA_DRAFT, it) }
+                    }
                     // 问一句's text the pet couldn't send: into the composer, unsent. Only from the pet.
                     if (intent.hasExtra(EXTRA_PET_GENERATION)) {
                         intent.getStringExtra(EXTRA_TEXT)?.take(MAX_TEXT)?.let { putExtra(ShortcutsPlugin.EXTRA_TEXT, it) }
@@ -120,10 +123,11 @@ class EntryActivity : Activity() {
         fun screenshot(context: Context, path: String): Intent =
             Intent(context, EntryActivity::class.java).setAction(ACTION_SCREENSHOT).putExtra(EXTRA_PATH, path)
 
-        fun openChat(context: Context, sessionId: String, host: String?): Intent =
+        fun openChat(context: Context, sessionId: String, host: String?, draftId: String? = null): Intent =
             Intent(context, EntryActivity::class.java).setAction(ACTION_OPEN_CHAT).apply {
                 putExtra(EXTRA_SESSION, sessionId)
                 if (host != null) putExtra(EXTRA_HOST, host)
+                if (draftId != null) putExtra(ShortcutsPlugin.EXTRA_DRAFT, draftId)
             }
     }
 }

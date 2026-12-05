@@ -101,8 +101,8 @@ internal object PhonePromptUi {
             background = RippleDrawable(ColorStateList.valueOf(if (dark) 0x2297B1F0 else 0x224B67B4),
                 GradientDrawable().apply { cornerRadius = dp(ctx, 14).toFloat(); setColor(bg); setStroke(dp(ctx, 1), ink) }, null)
         }
-        p.ticket.content.takeOverTaskId?.let { taskId ->
-            content.addView(takeOverButton(ctx, p, taskId, armedAt, main, ::outlined), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+        p.ticket.content.takeover?.let { takeover ->
+            content.addView(takeOverButton(ctx, p, takeover, armedAt, main, ::outlined), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 8) })
         }
         for (choice in p.ticket.content.choices) {
@@ -162,7 +162,7 @@ internal object PhonePromptUi {
      * 在主屏接手: moves the app kept on the background screen to the main screen. The card stays,
      * so Continue still ends the handoff; the button reports the move and then steps aside.
      */
-    private fun takeOverButton(ctx: Context, p: PromptPresentation, taskId: Long, armedAt: Long, main: Handler,
+    private fun takeOverButton(ctx: Context, p: PromptPresentation, takeover: HandoffTakeover, armedAt: Long, main: Handler,
                                style: (TextView) -> TextView): View {
         val idle = AppStrings.get(ctx, R.string.overlay_take_over)
         lateinit var button: PromptButton
@@ -191,7 +191,7 @@ internal object PhonePromptUi {
                 text = AppStrings.get(ctx, R.string.overlay_taking_over)
                 // The move waits for the task's own lane; keep it off the main thread.
                 Thread({
-                    try { control.takeOverBackgroundTask(taskId, joinHandoffOnly = true) { reply -> main.post { answered(reply) } } }
+                    try { control.takeOverBackgroundTask(takeover.owner.taskId, takeover) { reply -> main.post { answered(reply) } } }
                     catch (_: Exception) { main.post { answered(null) } }
                 }, "dsh-take-over").apply { isDaemon = true }.start()
             }
