@@ -109,7 +109,8 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     final originalUserTime = visit.lastUserInteractionAt;
     final owner = await visit.openMemory();
     owner.retryScreenReceipts();
-    final revision = owner.store.archive['control_revision']! as int;
+    final archive = owner.store.archive;
+    final revision = archive['control_revision']! as int;
     bool current() =>
         !_disposed &&
         generation == _asideGeneration &&
@@ -262,6 +263,17 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       request.finalized = true;
       owner.changed();
     }
+    var journaled = false;
+    void preserveUsage(Map<String, Object?> usage) {
+      if (journaled) return;
+      journaled = owner.store.deferScreenUsage(
+        archiveId: archive['id']! as String,
+        requestId: id,
+        provider: route.provider,
+        model: route.model,
+        usage: usage,
+      );
+    }
     try {
       // The screen may have changed while the text route was being resolved.
       if (isCurrentObservation != null && (!await isCurrentObservation() || !live())) return null;
@@ -301,6 +313,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
             if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
             // The model already replied. Keep the actual usage while its stream drains.
             pendingUsage = usage;
+            preserveUsage(usage);
           }
           completeReceipt = usage['terminal'] == 'complete';
           hostTurnEnded = usage['terminal'] == 'provider_error' && usage['stop_reason'] == 'end_turn';
@@ -347,6 +360,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           owner.settleScreenReceipt(id, () {
             recordHostDispatch();
             if (pendingUsage case final usage?) {
+              preserveUsage(usage);
               settleUsage(usage);
             } else if (request.notSentProven && !request.sent) {
               owner.store.finishRequest(id, terminal: 'not_sent');

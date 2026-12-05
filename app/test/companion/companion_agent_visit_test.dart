@@ -1419,6 +1419,47 @@ void main() {
     expect(result?.reading['scene'], 'reading');
   });
 
+  test('a completed screen receipt survives a write lock held until after closing its archive', () async {
+    final directory = Directory.systemTemp.createTempSync('screen-receipt-reopen-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final writer = sqlite3.open(path);
+    addTearDown(writer.close);
+    var locked = false;
+    void unlock() {
+      if (locked) writer.execute('ROLLBACK');
+      locked = false;
+    }
+    addTearDown(unlock);
+    final first = await _Visit.open(
+      [_message(words: '{"scene":"reading"}')],
+      memoryPath: path,
+      beforeReply: (_) async {
+        writer.execute('BEGIN IMMEDIATE');
+        locked = true;
+      },
+    );
+    first.database.execute('PRAGMA busy_timeout=0');
+    _screenStoryResident(first, _AmbientUi());
+    final result = await first.agent.classifyScreen(context: {'type': 'screen_observation', 'text': '正在读第八章。'});
+    expect(result?.reading['scene'], 'reading');
+    final original = first.memory.store.requests().single;
+    expect(original['raw_usage'], isNull);
+    expect(first.requests, hasLength(1));
+    await first.close();
+    unlock();
+    for (var i = 0; i < 2; i++) {
+      final reopened = await _Visit.open([], memoryPath: path);
+      final receipt = reopened.memory.store.requests().single;
+      expect([receipt['id'], receipt['state'], receipt['terminal'], receipt['input_uncached'], receipt['output_tokens']],
+          [original['id'], 'finished', 'complete', 12, 8]);
+      expect(receipt['sent_at_ms'], original['sent_at_ms']);
+      expect((receipt['raw_usage'] as Map)['terminal'], 'complete');
+      expect(reopened.requests, isEmpty);
+      await reopened.close();
+    }
+  });
+
   for (final close in [false, true]) {
     test('a completed screen classification outlives a write lock held through drain (close: $close)', () async {
       final directory = Directory.systemTemp.createTempSync('screen-receipt-drain-');
@@ -6706,6 +6747,54 @@ void main() {
       await visit.close();
     }
   });
+
+  for (final change in [
+    (name: 'yesterday becomes today', sourceDay: 8, before: 480, after: -420, shown: false),
+    (name: 'two days ago becomes three', sourceDay: 6, before: -420, after: 480, shown: false),
+    (name: 'the local date remains eligible', sourceDay: 8, before: 480, after: 540, shown: true),
+  ]) {
+    test('a pending memory topic follows its current local date when ${change.name}', () async {
+      SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': true});
+      var wall = DateTime.utc(2026, 3, 9, 0, 30).millisecondsSinceEpoch, mono = 0;
+      var offset = change.before;
+      var configured = false, requests = 0;
+      final room = _FollowupUi();
+      final started = Completer<void>();
+      final reply = Completer<http.Response>();
+      final transport = CompanionLightMemoryTransport(
+        apiKey: () => configured ? 'controlled-test-key' : '',
+        client: () => MockClient((request) {
+          requests++;
+          started.complete();
+          return reply.future;
+        }),
+      );
+      final visit = await _Visit.open(const [], roomUi: room, memoryTransport: () => transport,
+        clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono, offsetMinutes: offset));
+      // This fixture records its source one day before the supplied instant.
+      _sharedMemoryTopic(visit, DateTime.utc(2026, 3, change.sourceDay + 1, 12).millisecondsSinceEpoch);
+      visit.memory.changed();
+      await pumpEventQueue();
+      configured = true;
+      room.visible = true;
+      visit.attachment.observe(room.initiativeView);
+      wall += 46000;
+      mono += 46000;
+      visit.attachment.observe(room.initiativeView);
+      await started.future.timeout(const Duration(seconds: 5));
+      offset = change.after;
+      final fresh = visit.memory.store.nextMemoryInitiative(
+        nowMs: wall, offsetMinutes: offset, characterId: visit.attachment.characterId);
+      expect(fresh != null, change.shown);
+      reply.complete(_message(words: '{"action":"line","text":"那集的灯塔后来怎么样了？"}'));
+      await _until(() => !visit.memory.working);
+      await pumpEventQueue();
+      expect(room.lines, change.shown ? ['那集的灯塔后来怎么样了？'] : isEmpty);
+      final shown = visit.database.select("SELECT id FROM memory_initiative_spends WHERE state='shown'");
+      expect(shown.length, change.shown ? 1 : 0);
+      expect(requests, 1);
+    });
+  }
 
   test('public shared memory initiative does not present an old sentence after a correction during wording', () async {
     SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': true});

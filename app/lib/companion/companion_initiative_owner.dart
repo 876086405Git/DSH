@@ -567,6 +567,7 @@ class CompanionInitiative {
           gapMs: controller.pace.gapMs,
           followupId: request?.followupId,
           memoryCandidate: request?.memoryCandidate,
+          offsetMinutes: now.offsetMinutes,
           noticeEventId: request?.noticeEventId,
           noticePersonId: request?.noticePersonId,
         );

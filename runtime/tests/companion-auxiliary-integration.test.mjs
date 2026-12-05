@@ -24,8 +24,8 @@ async function fixture(t, options) {
   const server = createServer((req, res) => { void routes.handle(req, res, new URL(req.url, 'http://local').pathname); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(async () => { routes.dispose(); server.closeAllConnections(); await new Promise(r => server.close(r)); await f.dispose(); });
-  const http = (method, body) => new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port: server.address().port, path: `${path}?sessionId=${agent.id}`,
+  const http = (method, body, route = `${path}?sessionId=${agent.id}`) => new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: server.address().port, path: route,
       method, headers: { 'content-type': 'application/json' } }, res => {
       const chunks = []; res.on('data', chunk => chunks.push(chunk)); res.on('error', reject);
       res.on('end', () => { const value = Buffer.concat(chunks).toString(); resolve({ status: res.statusCode,
@@ -140,7 +140,7 @@ for (const shape of ['delta', 'terminal', 'refusal', 'partial']) {
         const { streamSimple } = await import(pathToFileURL(join(process.env.DSH_PREFIX, 'node_modules',
           '@earendil-works/pi-ai/dist/api/openai-responses.js')).href);
         const model = { id, name: id, provider, api: 'openai-responses', baseUrl: providerOptions.baseURL,
-          contextWindow: 8192, maxTokens: 128, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+          contextWindow: 8192, maxTokens: 128, input: ['text', 'image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
         const profiles = new Map([[provider, { modelErrors: new Map(), configuredMaxTokens: new Map(), streamIdleTimeoutMs: 5000 }]]);
         const adapter = new PiAiAdapter({ profiles: () => profiles, resolveApiKey: async () => 'fixture' });
         adapter.snapshot = { profiles, models: { getModel: () => model, streamSimple } };
@@ -161,6 +161,21 @@ for (const shape of ['delta', 'terminal', 'refusal', 'partial']) {
       assert.equal(finish.terminal, 'complete');
       assert.deepEqual(messages.map(event => event.message.content), [[{ type: 'text', text: wording }]]);
       assert.equal(finish.usage.runtime_normalized_usage[0].outputTokens, 8);
+
+      // Screen checks and photo descriptions collect text frames from the image route.
+      const image = { mediaType: 'image/jpeg', width: 1, height: 1, data: '/9j/wAALCAABAAEBAREA/9k=' };
+      const screen = await f.http('POST', { v: 1, instanceId: common.instanceId, requestId: 'image-check',
+        kind: 'screen', provider, model: id, system: '描述这张图片。', input: '画面里有什么？',
+        image, maxTokens: 128 }, `${path}/screen`);
+      assert.equal(screen.status, 200);
+      assert.equal(f.requests.length, 2);
+      const parts = f.requests[1].body.input.flatMap(message => message.content);
+      assert.equal(parts.find(part => part?.type === 'input_image')?.image_url, `data:image/jpeg;base64,${image.data}`);
+      const last = screen.body.at(-1);
+      assert.equal(last.terminal, 'complete');
+      assert.equal(last.dispatched, true);
+      assert.equal(last.usage.runtime_normalized_usage[0].outputTokens, 8);
+      assert.deepEqual(screen.body.filter(frame => frame.type === 'text').map(frame => frame.text), [wording]);
     }
   });
 }
@@ -464,6 +479,11 @@ integration('a single empty Gemini candidate paces the next screen observation',
     ['chosen token', [packet([{ ...candidate([]), logprobsResult: { chosenCandidates: [
       { token: 'Book', tokenId: 100, logProbability: -0.1 }] } }])], 'provider_error', 'EMPTY_RESPONSE'],
     ['zero decoding steps', [packet([{ ...candidate([]), logprobsResult: { chosenCandidates: [], topCandidates: [] } }])], 'provider_error', 'EMPTY_RESPONSE'],
+    ['average token score', [packet([{ ...candidate([]), avgLogprobs: -0.25 }])], 'provider_error', 'EMPTY_RESPONSE'],
+    ['zero average with zero steps', [packet([{ ...candidate([]), avgLogprobs: 0,
+      logprobsResult: { chosenCandidates: [], topCandidates: [] } }])], 'provider_error', 'EMPTY_RESPONSE'],
+    ['score before stop', [packet([{ ...candidate([], null), avgLogprobs: -0.5 }]), empty], 'provider_error', 'EMPTY_RESPONSE'],
+    ['text with a score', [packet([{ ...candidate([{ text: 'The page turned.' }]), avgLogprobs: -0.25 }])], 'complete', undefined],
     ['prior media', [packet([candidate([{ inlineData: { mimeType: 'audio/wav', data: 'AA==' } }], null)]), empty], 'provider_error', 'EMPTY_RESPONSE'],
     ['binary', [packet([candidate([{ inlineData: { mimeType: 'audio/wav', data: 'AA==' } }])])], 'provider_error', 'EMPTY_RESPONSE'],
     ['second candidate', [packet([candidate([]), { ...candidate([{ text: 'The page turned.' }]), index: 1 }])], 'provider_error', 'EMPTY_RESPONSE'],

@@ -88,14 +88,18 @@
              }
              else if (item.type === "function_call" && slot?.type === "toolCall" && slot.input.kind === "json") {
                  if (item.arguments)
-@@ -703,6 +743,10 @@
+@@ -703,6 +743,14 @@
      if (!sawTerminalResponseEvent) {
          throw new Error("OpenAI Responses stream ended before a terminal response event");
      }
 +    // Commit only after the stream ends cleanly. An item, delta, or second terminal
 +    // event leaves the normal streaming result authoritative.
-+    if (snapshotOnly && finalText && output.content.length === 0)
-+        finishTextItem(0, finalText, createSlot(0, finalText));
++    if (snapshotOnly && finalText && output.content.length === 0) {
++        const slot = createSlot(0, finalText);
++        slot.block.text = finalText.content[0].text;
++        stream.push({ type: "text_delta", contentIndex: slot.contentIndex, delta: slot.block.text, partial: output });
++        finishTextItem(0, finalText, slot);
++    }
      // The agent runs every tool call in the final message. Refuse to hand over calls whose
      // output_item.done never arrived: their arguments may be cut off or mixed up, e.g. when a
      // non-compliant server omits output_index.

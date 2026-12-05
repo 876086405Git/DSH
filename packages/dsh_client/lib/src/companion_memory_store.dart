@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -24,6 +25,7 @@ part 'companion_memory_maintenance_store.dart';
 part 'companion_affinity_store.dart';
 part 'companion_memory_embedding_store.dart';
 part 'companion_notice_store.dart';
+part 'companion_screen_usage_store.dart';
 
 const _memoryEvidenceSelect = '''
   SELECT s.*, m.role, m.scope, m.first_seq, m.said_at_utc, m.offset_minutes, m.edited_at_utc
@@ -438,6 +440,13 @@ class CompanionMemoryStore {
         // Old v22 files already contain the creation receipts used on cold retry.
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_agent_applied_remember_digest ON memory_agent_calls(input_sha256)
           WHERE tool_name='remember' AND state='applied' AND changed_cards!='[]' AND target_id IS NOT NULL''');
+        // A v23 retry can recover an invitation by its exact source and successful call receipt.
+        _db.execute('''
+          CREATE INDEX IF NOT EXISTS memory_agent_invitation_source ON memory_followups(message_id,source_rev)
+            WHERE agent_origin=1;
+          CREATE INDEX IF NOT EXISTS memory_agent_applied_invitation ON memory_agent_calls(target_id)
+            WHERE tool_name='ask_later' AND state='applied';
+        ''');
         // Retire old turns while keeping unfinished sources pending. Original
         // request receipts and committed cards survive the next extraction.
         _retireAgentMaintenanceOnOpen();
@@ -450,6 +459,10 @@ class CompanionMemoryStore {
         // A response captured by the previous process cannot own a new batch.
         // Its sent/uncertain request receipt keeps the existing budget hold.
         _db.execute('DELETE FROM memory_merge_batches');
+        // Reconnect visits the outstanding deliveries for one Host in observation order.
+        _db.execute('''CREATE INDEX IF NOT EXISTS memory_host_chat_pending
+          ON memory_host_chat_deliveries(host_key,observed_at_ms,id) WHERE state!='settled'
+        ''');
         _db.execute(
           "UPDATE memory_requests SET state='released', terminal='not_sent' "
           "WHERE sent_at_ms IS NULL AND state='reserved'",
@@ -474,6 +487,7 @@ class CompanionMemoryStore {
           ON memory_requests($_latestRequestClock) WHERE $_sharedBudgetRows''');
       });
       if (!screenMemoryEnabled) _retireDisabledScreenMemory();
+      retryDeferredScreenUsage();
     } catch (_) {
       _db.close();
       rethrow;
@@ -487,6 +501,8 @@ class CompanionMemoryStore {
   static const _sharedBudgetRows = "category!='chat' AND state!='released'";
 
   final Database _db;
+  late final String _mainFile =
+      _db.select('PRAGMA database_list').firstWhere((row) => row['name'] == 'main')['file'] as String;
   final String? Function(String archive, String? character, String session, String id)? _legacyScreenHost;
   final int Function() _now;
   final String Function() _createId;
@@ -3388,8 +3404,9 @@ class CompanionMemoryStore {
     );
   });
 
-  void recordUsage(String id, Map<String, Object?> usage) => _transaction(() {
-    final row = _request(id);
+  void recordUsage(String id, Map<String, Object?> usage) => _transaction(() => _recordUsage(_request(id), usage));
+
+  void _recordUsage(Row row, Map<String, Object?> usage) {
     if (row['state'] == 'released' || (row['sent_at_ms'] == null && row['uncertain_at_ms'] == null)) throw _conflict;
     final raw = jsonEncode(usage);
     if (row['raw_usage'] != null) {
@@ -3418,9 +3435,9 @@ class CompanionMemoryStore {
       UPDATE memory_requests SET raw_usage=?,usage_semantics=?,input_uncached=?,input_cache_read=?,
         input_cache_write=?,output_tokens=?,estimated_cny=? WHERE id=?
     ''',
-      [raw, usage['usage_semantics'], input, read, write, output, cost == null ? null : cost / 100000000, id],
+      [raw, usage['usage_semantics'], input, read, write, output, cost == null ? null : cost / 100000000, row['id']],
     );
-  });
+  }
 
   // Usage and the final state are committed separately. A completed stream can
   // survive a process exit between those commits, even without token counts.
@@ -4041,6 +4058,7 @@ class CompanionMemoryStore {
     String? noticeEventId,
     String? noticePersonId,
     MemoryRow? memoryCandidate,
+    int? offsetMinutes,
   }) {
     if (memoryCandidate != null && (kind != 'signal' || followupId != null || noticeEventId != null)) {
       throw ArgumentError('A memory topic must be its own signal');
@@ -4077,6 +4095,7 @@ class CompanionMemoryStore {
                 memoryCandidate,
                 nowMs: nowMs,
                 characterId: memoryCandidate['character_id'] as String?,
+                offsetMinutes: offsetMinutes,
               ) ||
               _memoryInitiativeSpent(memoryCandidate['key']! as String))) {
         return null;

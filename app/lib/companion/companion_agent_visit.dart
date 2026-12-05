@@ -1581,15 +1581,18 @@ class _CompanionAgentVisit {
       contextKey: view.contextKey,
       expiresAtMonoMs: now.monoMs + math.min(120000, (captured['expires_at_ms']! as int) - now.wallMs),
     );
-    bool sourceCurrent() =>
-        visitCurrent() &&
-        identical(owner, memory) &&
-        characterId == role &&
-        candidate.contextKey == target.initiativeView.contextKey &&
-        (fromMemory
-            ? owner.store.isMemoryInitiativeCurrent(captured, nowMs: clock().wallMs, characterId: role)
-            : owner.store.isAgentFollowupCurrent(captured, nowMs: clock().wallMs, characterId: role));
-    bool current() => !followupRetired && identical(initiativeUi, target) && sourceCurrent();
+    bool sourceCurrent({bool beforePresentation = false}) {
+      if (!visitCurrent() || !identical(owner, memory) || characterId != role ||
+          candidate.contextKey != target.initiativeView.contextKey) {
+        return false;
+      }
+      final stamp = clock();
+      return fromMemory
+          ? owner.store.isMemoryInitiativeCurrent(captured, nowMs: stamp.wallMs, characterId: role,
+              offsetMinutes: beforePresentation ? stamp.offsetMinutes : null)
+          : owner.store.isAgentFollowupCurrent(captured, nowMs: stamp.wallMs, characterId: role);
+    }
+    bool current() => !followupRetired && identical(initiativeUi, target) && sourceCurrent(beforePresentation: true);
     String? line;
     String? notificationTicket;
     final notify = switch (target) {

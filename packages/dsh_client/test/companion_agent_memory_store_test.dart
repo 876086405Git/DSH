@@ -137,6 +137,42 @@ void main() {
       return store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String)['id']! as String;
     }
 
+    for (final (accepted, oldReceipt) in [(true, false), (false, false), (true, true), (false, true)]) {
+      test('an extraction invitation retains only its own pending source after reopen '
+          '(accepted: $accepted, old receipt: $oldReceipt)', () {
+        final fact = say('book', '我们一起装订了那本画册。');
+        final first = extract();
+        final card = call(first, 'save-book', 'remember', {'source': fact['id'], 'text': fact['text']}).targetId!;
+        store.finishAgentMaintenance(turnId: first, complete: true);
+
+        final invitation = say('ask', '下次问我画册装订好了没有。');
+        final other = say('weather', '看完视频以后外面下雨了。');
+        final old = extract();
+        store.grantAgentCards(turnId: old, cardRevisions: {card: actualCard(card)['row_rev'] as int});
+        final result = call(old, 'schedule', 'ask_later', {
+          'source': invitation['id'], 'card': card, 'whenMs': accepted ? now : now - 1,
+        });
+        expect(result.applied, accepted);
+        if (!accepted) expect(result.code, 'invalid_time');
+        if (oldReceipt) {
+          // Earlier v23 builds stored the opportunity and call receipt but missed the invitation event.
+          database.execute('UPDATE memory_events SET applied_extraction_turn=NULL WHERE message_id=?', [invitation['id']]);
+        }
+
+        reopen();
+        final retry = extract();
+        expect(store.extractionAlreadyChangedMemory(retry), accepted);
+        store.finishAgentMaintenance(turnId: retry, complete: true, storageFullWrites: [
+          for (final row in [invitation, other])
+            (tool: 'remember', input: {'source': row['id'], 'text': row['text']}),
+        ]);
+        reopen();
+        final states = {for (final row in store.messages()) row['id']: row['extraction_state']};
+        expect(states, {'book': 'done', 'ask': accepted ? 'done' : 'pending', 'weather': 'pending'});
+        expect(store.nextFollowup(nowMs: now)?['id'], accepted ? result.targetId : isNull);
+      });
+    }
+
     for (final legacy in [false, true]) {
       for (final savedSecond in [false, true]) {
         test('only the surviving pending source counts (saved second: $savedSecond, v22: $legacy)', () {
@@ -180,6 +216,59 @@ void main() {
         final retry = extract();
         expect((actualCard(saved.targetId!)['evidence'] as List).single['message_id'], second['id']);
         expect(store.extractionAlreadyChangedMemory(retry), isFalse);
+      });
+    }
+
+    for (final retry in ['same invitation', 'new utterance', 'new time']) {
+      test('a shown extraction invitation survives a cold retry with $retry', () {
+        const day = Duration.millisecondsPerDay;
+        store.initializeInitiative({
+          'v': 2, 'lastGreetingAtMs': null, 'inviteAtMs': <int>[], 'signalAtMs': <int>[],
+          'declinedUntilMs': 0, 'night': null,
+        });
+        final card = seed('那只陶杯正在上釉。')['id'] as String;
+        final source = say('invite', '下次问我陶杯上釉好了没有。');
+        final due = now + Duration.millisecondsPerHour;
+        CompanionAgentMemoryResult schedule(String callId, String sourceId, int when) {
+          final turn = extract();
+          store.grantAgentCards(turnId: turn, cardRevisions: {card: actualCard(card)['row_rev'] as int});
+          return call(turn, callId, 'ask_later', {'source': sourceId, 'card': card, 'whenMs': when});
+        }
+
+        String? show() {
+          final ticket = store.nextAgentFollowup(nowMs: now, characterId: null);
+          if (ticket == null) return null;
+          final spend = store.reserveInitiative(
+            kind: 'followup', nowMs: now, maxPerDay: 2, gapMs: 6 * Duration.millisecondsPerHour,
+            followupId: ticket['id'] as String,
+          );
+          if (spend == null) return null;
+          store.settleInitiative(spend, outcome: 'shown');
+          return ticket['id'] as String;
+        }
+
+        final first = schedule('ask', source['id'] as String, due);
+        expect(first.applied, isTrue);
+        now = due - 1;
+        expect(show(), isNull);
+        now = due;
+        expect(show(), first.targetId!);
+        now -= Duration.millisecondsPerMinute;
+        reopen();
+        final nextSource = retry == 'new utterance' ? say('fresh', '我还想让你再问一次。') : source;
+        final next = schedule('ask-again', nextSource['id'] as String, retry == 'new time' ? due + day : due);
+        now = due + day - 1;
+        expect(show(), isNull);
+        now++;
+        if (retry == 'same invitation') {
+          expect(show(), isNull);
+          expect(next.targetId, first.targetId);
+          expect(store.followups().map((row) => row['id']), [first.targetId]);
+        } else {
+          expect(next.applied, isTrue);
+          expect(next.targetId, isNot(first.targetId));
+          expect(show(), next.targetId);
+        }
       });
     }
   });

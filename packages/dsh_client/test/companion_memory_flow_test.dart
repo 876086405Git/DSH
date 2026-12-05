@@ -2254,6 +2254,58 @@ void main() {
       observedAt: now,
     );
 
+    void settle(MemoryRow row) {
+      store.importHostChatUsage(
+        deliveryId: row['id'] as String,
+        snapshot: hostSnapshot(row, [], gaps: const ['no-call-observed']),
+      );
+    }
+
+    for (final keepOne in [false, true]) {
+      test('reconnect reads ${keepOne ? 'one old' : 'no'} pending root without visiting settled history', () {
+        final wanted = [if (keepOne) delivery()];
+        int pages() =>
+            database.status(StatusParameter.cacheHit).current + database.status(StatusParameter.cacheMiss).current;
+        int readQueue() {
+          final start = pages();
+          final rows = store.pendingHostChatDeliveries('host-a');
+          final reads = pages() - start;
+          expect(rows, wanted);
+          return reads;
+        }
+
+        final small = readQueue();
+        for (var i = 0; i < 256; i++) {
+          now++;
+          settle(delivery(request: 'closed-$i'));
+          delivery(host: 'host-b', request: 'open-$i');
+        }
+        expect(readQueue(), lessThanOrEqualTo(small + 12));
+      });
+    }
+
+    test('reconnect keeps host, all open states, observation time and ID after cold open', () {
+      forcedIds.addAll(['z-first', 'a-running', 'b-unknown', 'c-other']);
+      final first = delivery();
+      now--;
+      final running = delivery(request: 'running');
+      now++;
+      final unknown = delivery(request: 'unknown');
+      final other = delivery(host: 'host-b');
+      store.importHostChatUsage(
+        deliveryId: running['id'] as String,
+        snapshot: hostSnapshot(running, [], state: 'running', revision: 4),
+      );
+      store.importHostChatUsage(deliveryId: unknown['id'] as String, snapshot: unknownHostSnapshot(unknown));
+      final rows = store.pendingHostChatDeliveries('host-a');
+      expect(rows.map((row) => row['id']), [running['id'], unknown['id'], first['id']]);
+      expect(rows.map((row) => row['state']), ['running', 'unknown', 'pending']);
+      settle(running);
+      reopen();
+      expect(store.pendingHostChatDeliveries('host-a').map((row) => row['id']), [unknown['id'], first['id']]);
+      expect(store.pendingHostChatDeliveries('host-b'), [other]);
+    });
+
     test('a body-free delivery survives restart without inventing one charged request', () {
       final first = delivery();
       expect(first['state'], 'pending');

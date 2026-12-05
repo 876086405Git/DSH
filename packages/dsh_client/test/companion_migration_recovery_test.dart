@@ -86,6 +86,27 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('opening a v22 archive recreates both screen message indexes', () {
+    const indexes = ['memory_messages_recent_screen', 'memory_messages_screen_history'];
+    Map<String, String> screenIndexes() => {
+      for (final row in database.select(
+        "SELECT name, sql FROM sqlite_schema WHERE type='index' AND tbl_name='memory_messages' AND name IN (?, ?)",
+        indexes,
+      ))
+        row['name'] as String: row['sql'] as String,
+    };
+
+    final current = screenIndexes();
+    expect(current.keys, unorderedEquals(indexes));
+    restoreOldMemorySchema(database, 22);
+    expect(database.userVersion, 22);
+    expect(screenIndexes(), isEmpty);
+
+    reopen();
+    expect(database.userVersion, 23);
+    expect(screenIndexes(), current);
+  });
+
   test('strict snapshot freezes each keyword list as well as the outer list', () {
     final input = _wire();
     final snapshot = CompanionMigrationSnapshot.fromJson(input);

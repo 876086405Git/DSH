@@ -214,6 +214,30 @@ void main() {
     expect(fixture.store.hostChatDeliveries().single['control_revision'], saved['control_revision']);
   });
 
+  test('a refresh during a pending read also settles the newly saved delivery', () async {
+    final fixture = _Fixture();
+    final saved = {'first': fixture.delivery('first')};
+    final release = Completer<void>();
+    fixture.answer = (query) async {
+      final id = query['requestId']!;
+      if (id == 'first') await release.future;
+      return _snapshot(saved[id]!);
+    };
+    await fixture.open();
+    final first = fixture.pull();
+    await fixture.started.future;
+    saved['next'] = fixture.delivery('next');
+    final overlapping = fixture.pull();
+    release.complete();
+    await overlapping;
+
+    expect(identical(first, overlapping), isTrue);
+    expect(fixture.queries.map((query) => query['requestId']), ['first', 'next']);
+    expect(fixture.methods, ['GET', 'GET']);
+    expect(fixture.store.pendingHostChatDeliveries(_host), isEmpty);
+    expect(fixture.store.requests(), hasLength(2));
+  });
+
   test('unknown after an active receipt keeps evidence and backs off without adopting the new instance', () async {
     final fixture = _Fixture();
     final saved = fixture.delivery();

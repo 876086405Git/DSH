@@ -94,6 +94,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
   final Map<DshClient, Future<bool>> _hostMigrations = {};
   final Set<Future<void>> _receipts = {};
   final Map<String, void Function()> _drainedScreenReceipts = {};
+  final Map<String, DshClient> _queuedUsageReads = {};
   final Map<String, Future<void>> _usageReads = {};
   final Map<String, ({String host, int at, int delay})> _usageAttempts = {};
   CompanionMemoryWorker? _worker;
@@ -371,6 +372,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
         return;
       }
     }
+    store.retryDeferredScreenUsage();
   }
 
   /// Chat usage and explicit task commands can finish after leaving the
@@ -394,13 +396,26 @@ class CompanionMemoryOwner extends ChangeNotifier {
   /// instance. Never rediscover its identity or resend its model prompt.
   Future<void> refreshHostChatUsage(DshClient client, String hostKey) {
     if (_disposed) return Future.value();
+    _queuedUsageReads[hostKey] = client;
     return _usageReads.putIfAbsent(hostKey, () {
-      final read = _readHostChatUsage(client, hostKey);
+      final read = _drainHostChatUsage(hostKey);
       retainReceipt(read);
-      return read.whenComplete(() {
-        _usageReads.remove(hostKey);
-      });
+      return read;
     });
+  }
+
+  // A Full prompt can finish after a previous read captured its pending rows.
+  Future<void> _drainHostChatUsage(String hostKey) async {
+    try {
+      while (!_disposed) {
+        final client = _queuedUsageReads.remove(hostKey);
+        if (client == null) break;
+        await _readHostChatUsage(client, hostKey);
+      }
+    } finally {
+      _queuedUsageReads.remove(hostKey);
+      _usageReads.remove(hostKey);
+    }
   }
 
   Future<void> _readHostChatUsage(DshClient client, String hostKey) async {
@@ -417,9 +432,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
               ? first.compareTo(second)
               : (a['observed_at_ms'] as int).compareTo(b['observed_at_ms'] as int);
         });
-    // Read opportunities only come on opening and connection changes now, so
-    // one visits every root. Completed immutable receipts leave the queue even
-    // when fees are unknown.
+    // Visit every eligible delivery on this opportunity, including earlier sessions.
     for (final delivery in pending) {
       if (_disposed) break;
       final id = delivery['id']! as String;
