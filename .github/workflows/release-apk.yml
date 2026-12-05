@@ -7,9 +7,11 @@
 # nothing behind because the last step removes them first.
 name: Release APK
 
+# Release publishing runs through `services/share-worker/scripts/publish-release.sh`
+# so GitHub Release, R2 and dl.chimneys.ai all serve the exact same signed APK
+# and SHA256SUMS. Keep this workflow manual (`workflow_dispatch`) so publishing
+# a release does not rebuild and `--clobber` its APK with a different versionCode.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       version:
@@ -26,7 +28,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-apk-${{ github.event.release.tag_name || inputs.version }}
+  group: release-apk-${{ inputs.version }}
   cancel-in-progress: false
 
 env:
@@ -42,17 +44,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.release.tag_name || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Read the version name
         id: version
         env:
-          FROM_RELEASE: ${{ github.event.release.tag_name }}
           FROM_INPUT: ${{ inputs.version }}
         run: |
-          name="${FROM_RELEASE:-$FROM_INPUT}"
-          name="${name#v}"
+          name="${FROM_INPUT#v}"
           [ -n "$name" ] || { echo 'No version name' >&2; exit 1; }
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
@@ -180,7 +180,7 @@ jobs:
           retention-days: 14
 
       - name: Attach them to the release
-        if: github.event_name == 'release' || inputs.upload_release
+        if: inputs.upload_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
