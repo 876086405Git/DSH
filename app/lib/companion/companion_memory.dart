@@ -95,7 +95,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
   final Set<Future<void>> _receipts = {};
   final Map<String, void Function()> _drainedScreenReceipts = {};
   final Map<String, Future<void>> _usageReads = {};
-  final Map<String, ({int at, int delay})> _usageAttempts = {};
+  final Map<String, ({String host, int at, int delay})> _usageAttempts = {};
   CompanionMemoryWorker? _worker;
   FutureOr<CompanionMemoryTransport?> Function()? _route;
   Object? _room;
@@ -348,6 +348,8 @@ class CompanionMemoryOwner extends ChangeNotifier {
     if (invalidated) changed();
   }
 
+  Future<void>? get cancelledWorkDrain => _worker?.cancellationDrain;
+
   void cancelWork() => _worker?.cancel();
 
   /// A physical screen request can finish while another connection holds the archive.
@@ -403,8 +405,9 @@ class CompanionMemoryOwner extends ChangeNotifier {
 
   Future<void> _readHostChatUsage(DshClient client, String hostKey) async {
     final now = _now();
+    final deliveries = store.pendingHostChatDeliveries(hostKey);
     final pending =
-        store.pendingHostChatDeliveries(hostKey).where((row) {
+        deliveries.where((row) {
           final attempt = _usageAttempts[row['id']];
           return attempt == null || now < attempt.at || now - attempt.at >= attempt.delay;
         }).toList()..sort((a, b) {
@@ -421,7 +424,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
       if (_disposed) break;
       final id = delivery['id']! as String;
       final attempted = _now();
-      _usageAttempts[id] = (at: attempted, delay: 5 * 60000);
+      _usageAttempts[id] = (host: hostKey, at: attempted, delay: 5 * 60000);
       try {
         final snapshot = await client.readCompanionChatUsage(
           instanceId: delivery['instance_id']! as String,
@@ -430,11 +433,20 @@ class CompanionMemoryOwner extends ChangeNotifier {
         );
         if (snapshot == null) continue;
         if (store.importHostChatUsage(deliveryId: id, snapshot: snapshot.toJson())) changed();
-        _usageAttempts[id] = (at: attempted, delay: snapshot.state == 'unknown' ? 5 * 60000 : 15000);
+        _usageAttempts[id] = (host: hostKey, at: attempted, delay: snapshot.state == 'unknown' ? 5 * 60000 : 15000);
       } on Object {
         // A failed read proves neither a free request nor a new bridge identity.
         // Known receipts remain; a later read opportunity may obtain more.
       }
+    }
+    // A settled reply can be older than a running receipt already in SQLite.
+    // Keep the backoff only for deliveries the store can still poll on this host.
+    try {
+      final remaining = pending.isEmpty ? deliveries : store.pendingHostChatDeliveries(hostKey);
+      final active = remaining.map((row) => row['id']).toSet();
+      _usageAttempts.removeWhere((id, attempt) => attempt.host == hostKey && !active.contains(id));
+    } on SqliteException {
+      // The next refresh can prune after a concurrent writer releases SQLite.
     }
   }
 

@@ -246,8 +246,17 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     var modelAttempted = false;
     var completeReceipt = false;
     var hostTurnEnded = false;
+    int? pendingHostSentAt;
+    void recordHostDispatch() {
+      if (pendingHostSentAt case final at?) {
+        owner.store.markRequestSent(id, observedAtMs: at);
+        pendingHostSentAt = null;
+      }
+    }
+
     Map<String, Object?>? pendingUsage;
     void settleUsage(Map<String, Object?> usage) {
+      recordHostDispatch();
       owner.store.recordUsage(id, usage);
       owner.store.finishRequest(id, terminal: usage['terminal']! as String);
       request.finalized = true;
@@ -271,7 +280,17 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           recordScreenObservationCost(owner.store, id);
         },
         onSent: () {
-          owner.store.markRequestSent(id);
+          if (request.uncertain) {
+            // A Host dispatch frame confirms the model call already happened.
+            pendingHostSentAt = visit.screenClock.wallMs;
+            try {
+              recordHostDispatch();
+            } on SqliteException catch (error) {
+              if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+            }
+          } else {
+            owner.store.markRequestSent(id);
+          }
           request.sent = true;
           recordScreenObservationCost(owner.store, id);
         },
@@ -326,6 +345,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       } finally {
         try {
           owner.settleScreenReceipt(id, () {
+            recordHostDispatch();
             if (pendingUsage case final usage?) {
               settleUsage(usage);
             } else if (request.notSentProven && !request.sent) {
@@ -385,6 +405,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     required String question,
     required bool Function() isCurrent,
   }) async {
+    owner.retryScreenReceipts();
     // Stop on this turn must reach the picture request too.
     final turn = _run;
     Object? state;
@@ -467,6 +488,14 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
 
     owner.retainReceipt(request.settled.future);
     var terminal = 'not_sent';
+    Map<String, Object?>? pendingUsage;
+    void writeUsage() {
+      if (pendingUsage case final raw?) {
+        owner.store.recordUsage(id, raw);
+        pendingUsage = null;
+        owner.changed();
+      }
+    }
     try {
       if (!await live()) return null;
       onAttempt?.call();
@@ -493,10 +522,10 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           if (!current()) abort.abort();
         },
         onUsage: (raw) {
-          owner.store.recordUsage(id, raw);
+          pendingUsage = raw;
           terminal = raw['terminal'] as String? ?? terminal;
+          owner.settleScreenReceipt(id, writeUsage);
           final usage = _screenImageUsage(raw, vision.selection);
-          owner.changed();
           if (!_disposed) {
             _onUsage?.call(usage);
             _onUsageSettled?.call(usage.telemetry, partial: !usage.complete);
@@ -514,8 +543,11 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     } finally {
       abort.abort();
       try {
-        owner.store.finishRequest(id, terminal: terminal);
-        cost();
+        owner.settleScreenReceipt(id, () {
+          writeUsage();
+          owner.store.finishRequest(id, terminal: terminal);
+          cost();
+        });
       } finally {
         request.settled.complete();
         turn?.aborts.remove(abort);

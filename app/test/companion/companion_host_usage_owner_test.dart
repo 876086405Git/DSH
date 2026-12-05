@@ -2,6 +2,7 @@
 // Responses are protocol fixtures; no model, vendor bill or full engine runs.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show NativeRuntime, reachabilityBarrier;
 import 'dart:io';
 
 import 'package:dsh_app/companion/companion_local.dart';
@@ -280,6 +281,85 @@ void main() {
     await read;
     await fixture.store.closed.future;
     expect(fixture.store.atClose.single['output_tokens'], 3);
+  });
+
+  test('settled delivery IDs leave the live heap while the owner stays open', () async {
+    final fixture = _Fixture();
+    await fixture.open();
+    for (var i = 0; i < 16; i++) {
+      fixture.delivery('request-$i');
+    }
+    fixture.answer = (query) async {
+      final row = fixture.store.pendingHostChatDeliveries(_host).singleWhere((r) => r['request_id'] == query['requestId']);
+      return query['requestId'] == 'request-0' ? _unknown(row) : _snapshot(row);
+    };
+    await fixture.pull();
+    expect(fixture.queries, hasLength(16));
+    // Keep only the outstanding ID as a positive control. Read the settled
+    // IDs from SQLite after the snapshot, so the test cannot retain them.
+    final outstanding = fixture.store.pendingHostChatDeliveries(_host).single['id']! as String;
+    final goal = reachabilityBarrier + 2;
+    final pressure = <List<int>>[];
+    for (var i = 0; reachabilityBarrier < goal && i < 10000; i++) {
+      pressure.add(List<int>.generate(30000, (n) => n));
+      if (pressure.length > 64) pressure.removeAt(0);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(reachabilityBarrier, greaterThanOrEqualTo(goal));
+    final directory = Directory.systemTemp.createTempSync('settled-host-usage');
+    try {
+      final file = File('${directory.path}/heap');
+      NativeRuntime.writeHeapSnapshotToFile(file.path);
+      final heap = latin1.decode(await file.readAsBytes());
+      expect(heap.contains(outstanding), isTrue);
+      final settled = fixture.store.hostChatDeliveries().where((row) => row['state'] == 'settled');
+      expect(settled, hasLength(15));
+      expect(settled.map((row) => row['id']! as String).where(heap.contains), isEmpty);
+    } finally {
+      directory.deleteSync(recursive: true);
+    }
+  });
+
+  test('two sessions sharing a request ID keep independent polling deadlines', () async {
+    final fixture = _Fixture();
+    final first = fixture.delivery('shared');
+    final second = fixture.store.rememberHostChatDelivery(
+      hostKey: _host,
+      instanceId: first['instance_id']! as String,
+      sessionId: 'another-session',
+      requestId: 'shared',
+      archiveId: first['archive_id']! as String,
+      controlRevision: first['control_revision']! as int,
+      historyAfterSeq: first['history_after_seq']! as int,
+      observedAt: fixture.now,
+    );
+    var revision = 8;
+    fixture.answer = (q) async {
+      if (q['sessionId'] == second['session_id']) return _unknown(second);
+      return _snapshot(first, state: revision == 8 ? 'running' : 'settled', revision: revision);
+    };
+    await fixture.open();
+    await fixture.pull();
+    // A delayed settled reply at revision six cannot replace revision eight.
+    revision = 6;
+    fixture.now += 15000;
+    await fixture.pull();
+    expect(fixture.store.pendingHostChatDeliveries(_host).map((r) => r['state']), unorderedEquals(['running', 'unknown']));
+    fixture.now += 14999;
+    await fixture.pull();
+    expect(fixture.queries, hasLength(3));
+    revision = 9;
+    fixture.now++;
+    await fixture.pull();
+    expect(fixture.queries, hasLength(4));
+    expect(fixture.store.pendingHostChatDeliveries(_host).single['id'], second['id']);
+    fixture.now = _at + 299999;
+    await fixture.pull();
+    expect(fixture.queries, hasLength(4));
+    fixture.now++;
+    await fixture.pull();
+    expect(fixture.queries, hasLength(5));
+    expect(fixture.queries.last['sessionId'], second['session_id']);
   });
 
   test('one opportunity visits every pending delivery', () async {

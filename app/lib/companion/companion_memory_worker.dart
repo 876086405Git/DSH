@@ -216,6 +216,8 @@ class CompanionMemoryWorker {
   int? _maintenanceControl;
 
   bool get busy => _cancelled != null;
+  /// A cancelled request still owns the lane until its physical stream settles.
+  Future<void>? get cancellationDrain => _cancelled?.isCompleted == true ? _finished?.future : null;
 
   /// Checks the current model route without claiming sources or reserving a
   /// request. Availability describes configuration, not the network or quota.

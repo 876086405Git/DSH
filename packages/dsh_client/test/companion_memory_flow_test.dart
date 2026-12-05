@@ -2470,6 +2470,48 @@ void main() {
       );
     });
 
+    test('a late unknown response cannot requeue a settled Host delivery', () {
+      final owner = delivery();
+      final id = owner['id'] as String;
+      final settled = hostSnapshot(owner, [hostReceipt()], revision: 5);
+      expect(store.importHostChatUsage(deliveryId: id, snapshot: settled), isTrue);
+      final coverage = store.hostChatDeliveries().single;
+      final receipts = store.requests();
+      for (final late in [
+        unknownHostSnapshot(owner),
+        unknownHostSnapshot(owner, instanceId: 'next-instance', gap: 'instance-changed'),
+      ]) {
+        expect(store.importHostChatUsage(deliveryId: id, snapshot: late), isFalse);
+        reopen();
+        expect(store.hostChatDeliveries().single, coverage);
+        expect(store.pendingHostChatDeliveries('host-a'), isEmpty);
+        expect(store.requests(), receipts);
+      }
+    });
+
+    test('a repeated settled snapshot restores a previously requeued delivery', () {
+      final owner = delivery();
+      final id = owner['id'] as String;
+      final settled = hostSnapshot(owner, [hostReceipt()], revision: 5);
+      store.importHostChatUsage(deliveryId: id, snapshot: settled);
+      final receipts = store.requests();
+      // Older versions kept the positive snapshot but requeued it on a late read.
+      database.execute(
+        "UPDATE memory_host_chat_deliveries SET state='unknown',unknown_gaps=?,unknown_instance_id=? WHERE id=?",
+        ['["instance-changed"]', 'next-instance', id],
+      );
+      reopen();
+      expect(store.importHostChatUsage(deliveryId: id, snapshot: settled), isTrue);
+      expect(store.importHostChatUsage(deliveryId: id, snapshot: settled), isFalse);
+      reopen();
+      final coverage = store.hostChatDeliveries().single;
+      expect(coverage['state'], 'settled');
+      expect(coverage['unknown_gaps'], isNull);
+      expect(coverage['unknown_instance_id'], isNull);
+      expect(store.pendingHostChatDeliveries('host-a'), isEmpty);
+      expect(store.requests(), receipts);
+    });
+
     test('generic normalized observations keep physical count and raw charge components unknown', () {
       final owner = delivery();
       final generic = hostReceipt(
@@ -2649,6 +2691,56 @@ void main() {
       expect(reserve(input: 0, output: 1), isNull);
       expect(reserve(category: 'chat'), isNotNull);
     });
+
+    for (final (limit, dispatch, days) in [
+      ('calls', 'sent', 1), ('tokens', 'uncertain', 1), ('cost', 'confirmed by host', 30),
+    ]) {
+      test('a clock correction keeps the physical request allowance for $limit', () {
+        const day = Duration.millisecondsPerDay;
+        final observed = DateTime.utc(2026, 12, 4, 14).millisecondsSinceEpoch;
+        final window = days * day;
+        final early = observed - window - 2 * day;
+        requestBudget = switch (limit) {
+          'calls' => const CompanionMemoryBudget(dailyExtractRequests: 1),
+          'tokens' => const CompanionMemoryBudget(dailyOutputTokens: 12),
+          _ => const CompanionMemoryBudget(monthlyCny: 1),
+        };
+        store.setRequestBudget(requestBudget);
+        String? request() => reserve(
+          category: limit == 'calls' ? 'extract' : 'notice',
+          input: 10,
+          output: limit == 'cost' ? 65000 : 10,
+        );
+
+        now = observed - 2000;
+        final original = request()!;
+        if (dispatch == 'confirmed by host') {
+          now = observed;
+          store.markRequestUncertain(original);
+        }
+        now = early;
+        if (dispatch == 'uncertain') {
+          store.markRequestUncertain(original);
+        } else {
+          store.markRequestSent(original);
+          store.finishRequest(original, terminal: 'complete');
+        }
+        final first = store.requests().single;
+        reopen();
+        // If the correction lasts, the earlier clock can serve a fresh request after its window.
+        now = early + window;
+        store.finishRequest(request()!, terminal: 'not_sent');
+        // When the clock returns, the original reservation or later Host handoff is recent again.
+        now = observed + 1000;
+        expect(request(), isNull);
+        final last = dispatch == 'confirmed by host' ? observed : observed - 2000;
+        now = last + window - 1;
+        expect(request(), isNull);
+        now++;
+        expect(request(), isNotNull);
+        expect(store.requests().singleWhere((row) => row['id'] == original), first);
+      });
+    }
 
     test('an invalid settings value leaves the current allowance in place', () {
       final before = store.requestBudget;
@@ -2971,6 +3063,46 @@ void main() {
       expect(reserve(), isNull);
       store.finishRequest(unknown, terminal: 'not_sent');
       expect(reserve(), isNotNull, reason: 'an explicit dispatched=false acknowledgement releases the unknown attempt');
+    });
+
+    for (final (label, finished, sent, expected) in [
+      ('complete', true, true, 'complete'),
+      ('max_tokens', true, true, 'max_tokens'),
+      ('refusal', true, true, 'refusal'),
+      ('incomplete', false, true, 'interrupted'),
+      ('complete', true, false, 'dispatch_unknown'),
+    ]) {
+      test('cold open respects the stored final outcome $label (sent: $sent)', () {
+        final request = reserve(category: 'chat')!;
+        if (sent) {
+          store.markRequestSent(request);
+        } else {
+          store.markRequestUncertain(request);
+        }
+        final raw = {...usage(input: 12, read: 0, write: 0, output: 8, complete: finished),
+          'terminal': label, 'stop_reason': label == 'complete' ? 'end_turn' : label};
+        store.recordUsage(request, raw);
+        final original = store.requests().single;
+        // The process stopped after committing the usage, before finishing the request.
+        for (var i = 0; i < 2; i++) {
+          reopen();
+          final row = store.requests().single;
+          expect(row, {...original,
+            'state': finished && sent ? 'finished' : 'interrupted', 'terminal': expected,
+          });
+        }
+      });
+    }
+
+    test('an unreadable old receipt leaves saved chat accessible on cold open', () {
+      submit('saved-message', '上次看到这里。');
+      final request = reserve(category: 'chat')!;
+      store.markRequestSent(request);
+      database.execute("UPDATE memory_requests SET raw_usage=x'FF' WHERE id=?", [request]);
+      reopen();
+      expect(store.messages().single['text'], '上次看到这里。');
+      final receipt = database.select('SELECT state,terminal,hex(raw_usage) AS raw FROM memory_requests').single;
+      expect([receipt['state'], receipt['terminal'], receipt['raw']], ['interrupted', 'interrupted', 'FF']);
     });
 
     test('unknown dispatch can gain observed-send evidence without inventing an earlier send time', () {

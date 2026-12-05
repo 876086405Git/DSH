@@ -787,6 +787,19 @@ void main() {
     final interview = card('interview', '你周四有蓝桥面试。', keywords: ['蓝桥', '面试']);
     final music = card('music', '你周五上琴课。', keywords: ['琴课']);
 
+    test('a standalone anchor does not consume the same letters inside another word', () {
+      final print = card('print', '两份刊物叫 Press 和 Word。', keywords: ['press', 'word']);
+      final web = card('web', '在 Press 课上学 WordPress。', keywords: ['press', 'wordpress']);
+      for (final input in ['Press WordPress', 'Press WordPress Press']) {
+        final control = parseMemoryControl('忘掉 $input，聊天留着', [print, web])!;
+        expect(control['target_card_ids'], ['web'], reason: input);
+        expect(explicitMemoryTopics('聊聊 $input', [print, web]), {'web'}, reason: input);
+        expect(parseMemoryControl('忘掉 $input', [print])!['ambiguous'], isTrue, reason: input);
+      }
+      expect(parseMemoryControl('忘掉 pReSs Word Press', [print, web])!['target_card_ids'], ['print']);
+      expect(explicitMemoryTopics('聊聊 Press Word', [print]), {'print'});
+    });
+
     test('forgetting an errand remains chat even when a memory keyword matches', () {
       final cards = [
         card('umbrella', '我出门会带伞。', keywords: ['带伞']),

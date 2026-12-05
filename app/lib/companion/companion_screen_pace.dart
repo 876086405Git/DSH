@@ -1,5 +1,7 @@
 import 'package:dsh_client/companion.dart' show companionScalarText;
+import 'package:flutter/widgets.dart' show StringCharacters;
 
+import '../pets/pet_name_alias.dart' show unicodeNfc;
 import 'companion_reply.dart' show companionEmotionName, companionWithoutMarks;
 
 /// What each frequency the person picks means, in one place. [glance]: how
@@ -171,7 +173,7 @@ class CompanionScreenPace {
   }
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
-  static String _words(String text) => _normalize(text.replaceAll(_number, '#'));
+  static String _words(String text) => _normalize(unicodeNfc(text.replaceAll(_number, '#')));
 
   static String _numbers(String text) =>
       _number.allMatches(text).map((match) => match[0]).join(' ').replaceAll('−', '-');
@@ -249,7 +251,17 @@ String companionScreenSaw(Object? value) {
     if (clean == words) break;
     words = clean;
   }
-  return String.fromCharCodes(words.runes.take(20)).trim();
+  // The storage budget counts Unicode scalars. Keep each visible character whole.
+  var remaining = 20;
+  var end = 0;
+  for (final grapheme in words.characters) {
+    final size = grapheme.runes.length;
+    if (size > remaining) break;
+    end += grapheme.length;
+    remaining -= size;
+    if (remaining == 0) break;
+  }
+  return words.substring(0, end).trim();
 }
 
 String _screenQuip(String raw) {

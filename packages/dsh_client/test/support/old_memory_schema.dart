@@ -132,6 +132,7 @@ CREATE TABLE memory_agent_calls (
     ]) {
       database.execute('DROP INDEX $index');
     }
+    database.execute('DROP INDEX IF EXISTS memory_messages_screen_replay');
     // Drop the columns carrying CHECKs before their referenced collection.
     for (final column in ['day_zone_id', 'local_day', 'character_id', 'collection']) {
       database.execute('ALTER TABLE memory_cards DROP COLUMN $column');

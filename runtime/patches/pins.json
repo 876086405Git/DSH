@@ -823,8 +823,8 @@
     "ohos-provider-stream-body-timeout.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
-          "after": "49b7b31ff128077c04e3ac532e108e0571146816820b956d2c6494f22f57128c",
-          "before": "7d4529944f162f9b827a816f0a998f2a2df04158c98e6f0f98628b54fdc57c48"
+          "after": "95341f7dcd4bb30beac86d3e5c1523287f49b8820a949833b049cab9b6fe535a",
+          "before": "fc7856f67ff3e19710be03d4e09892cfa536ac306702a9a3537f55f1a4cb2c6a"
         },
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js": {
           "after": "d169e03e6f98dbb461d029ec4dd92e18e4e8306a0856e84733559bd61fbf180b",
@@ -1029,6 +1029,14 @@
         "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
           "after": "26430731ff87ce6cd3b7fa038784dbbffd7fcab072bdf70e4ef9132c2af6764b",
           "before": "992daf485e2d479ac1df3886019946d0bf512ef6517ec730ce4c7315f9472ecc"
+        }
+      }
+    },
+    "piai-anthropic-split-crlf.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
+          "after": "fc7856f67ff3e19710be03d4e09892cfa536ac306702a9a3537f55f1a4cb2c6a",
+          "before": "7d4529944f162f9b827a816f0a998f2a2df04158c98e6f0f98628b54fdc57c48"
         }
       }
     },
@@ -3390,6 +3398,7 @@
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
       "companion-screen-empty-piai.diff",
+      "piai-anthropic-split-crlf.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff"
@@ -3631,6 +3640,7 @@
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
       "companion-screen-empty-piai.diff",
+      "piai-anthropic-split-crlf.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",

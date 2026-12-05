@@ -39,12 +39,14 @@ int? _compose(int a, int b) {
   return _compositions['$a,$b'] as int?;
 }
 
-/// Exactly Python 3.12's unicodedata.normalize('NFC', name).casefold().
-/// This is an alias key only: the original spelling remains the file name.
-String petNameAlias(String name) {
-  if (name.codeUnits.every((unit) => unit <= 0x7f)) return name.toLowerCase();
+/// Canonically compose text with the bundled Unicode 15 tables.
+String unicodeNfc(String text) => text.codeUnits.every((unit) => unit <= 0x7f)
+    ? text
+    : String.fromCharCodes(_nfcRunes(text));
+
+List<int> _nfcRunes(String text) {
   final decomposed = <int>[];
-  for (final cp in name.runes) {
+  for (final cp in text.runes) {
     _decompose(cp, decomposed);
   }
   // Stable canonical ordering with at most 255 classes. Sorting a long ZIP
@@ -83,7 +85,14 @@ String petNameAlias(String name) {
       previousClass = cc;
     }
   }
+  return composed;
+}
+
+/// Exactly Python 3.12's unicodedata.normalize('NFC', name).casefold().
+/// This is an alias key only: the original spelling remains the file name.
+String petNameAlias(String name) {
+  if (name.codeUnits.every((unit) => unit <= 0x7f)) return name.toLowerCase();
   return String.fromCharCodes([
-    for (final cp in composed) ...((_folds['$cp'] as List<dynamic>?)?.cast<int>() ?? [cp]),
+    for (final cp in _nfcRunes(name)) ...((_folds['$cp'] as List<dynamic>?)?.cast<int>() ?? [cp]),
   ]);
 }

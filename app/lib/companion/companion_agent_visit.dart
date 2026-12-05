@@ -602,6 +602,9 @@ class _CompanionAgentVisit {
       characterId: characterId,
       ready: false,
     );
+    final previousWork = owner.cancelledWorkDrain;
+    final openingCurrent = captureCurrent();
+    final openingSubmission = submission;
     await initiative.attachMemory(owner.store);
     try {
       await owner.migrateLocal();
@@ -616,7 +619,15 @@ class _CompanionAgentVisit {
     }
     unawaited(ref.read(companionRemindersProvider).recover());
     unawaited(clearWidget());
-    unawaited(extract(forceTail: true));
+    if (previousWork == null) {
+      unawaited(extract(forceTail: true));
+    } else {
+      // Opening a room is an extraction opportunity even while the old room's
+      // cancelled stream drains. A later room, role or submission retires it.
+      unawaited(previousWork.then((_) async {
+        if (openingCurrent() && submission == openingSubmission) await extract(forceTail: true);
+      }));
+    }
     unawaited(migrateHostMemory());
     unawaited(resumeLookups(owner));
     unawaited(resumeNotes(owner));

@@ -1890,6 +1890,95 @@ void main() {
     });
   }
 
+  for (final (confirmed, throughDrain) in [(false, false), (true, false), (true, true)]) {
+    test('Full screen keeps the Host dispatch boundary during a phone write lock (confirmed=$confirmed, through drain=$throughDrain)', () async {
+      final directory = await Directory.systemTemp.createTemp('screen-host-dispatch-');
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final writer = sqlite3.open(path);
+      addTearDown(writer.close);
+      final peer = await NotesPeer.open();
+      addTearDown(peer.close);
+      late _Visit visit;
+      var posts = 0, modelPosts = 0, busyWrites = 0;
+      var locked = false, finishedOnHost = false;
+      void unlock() {
+        if (locked) writer.execute('ROLLBACK');
+        locked = false;
+      }
+      final scripted = HostModelRoute()..model = () => MockClient((_) async {
+        modelPosts++;
+        return _message(words: '{"scene":"reading"}');
+      });
+      peer.respond = (request, body) async {
+        if (request.uri.path != hostAgentPath || request.uri.queryParameters['kind'] == 'screen') {
+          await NotesPeer.json(request, {}, status: 404);
+          return;
+        }
+        if (request.method == 'GET') {
+          await NotesPeer.json(request, peer.hostModel.capability);
+          return;
+        }
+        posts++;
+        final response = request.response..bufferOutput = false;
+        response.headers.contentType = ContentType.parse('application/x-ndjson');
+        if (confirmed) {
+          final frames = await scripted.answer(request.method, body).body.toList();
+          finishedOnHost = frames.any((frame) => (jsonDecode(utf8.decode(frame)) as Map)['type'] == 'finish');
+          expect(visit.memory.store.requests().single['uncertain_at_ms'], isNotNull);
+          writer.execute('BEGIN IMMEDIATE');
+          locked = true;
+          visit.database.trace = SqliteTraceCallback((event) {
+            if (locked && event is SqliteTraceStatement && event.sql?.trim().startsWith('BEGIN') == true) {
+              busyWrites++;
+              if (!throughDrain) scheduleMicrotask(unlock);
+            }
+            return 0;
+          }, row: false, profile: false);
+          for (final frame in frames) {
+            response.add(frame);
+          }
+        } else {
+          response.writeln(jsonEncode({'requestId': body!['requestId'], 'type': 'accepted',
+            'instanceId': HostModelRoute.instanceId, 'provider': HostModelRoute.provider, 'model': companionLightModel}));
+        }
+        await response.close();
+      };
+      SharedPreferences.setMockInitialValues({
+        'companion_mode': 'full', 'companion_initiative_enabled': false,
+        'companion_sessions': jsonEncode({'local:local': {'id': 'dispatch-room', 'full': true}}),
+      });
+      visit = await _Visit.open([], apiKey: '', memoryPath: path, connection: HostConnection(client: peer.client, isLocal: true));
+      addTearDown(unlock);
+      visit.database.execute('PRAGMA busy_timeout=0');
+      final resident = _screenStoryResident(visit, _AmbientUi());
+      await resident.openMemory();
+      await visit.container.read(companionSessionsProvider.notifier).ready;
+      await visit.container.read(companionPersonaProvider.notifier).ready;
+      await visit.container.read(companionModeProvider.notifier).choose(CompanionMode.full);
+      final result = await visit.agent.classifyScreen(context: {'type': 'screen_observation', 'text': '在读第八章。'});
+      expect(posts, 1);
+      expect(modelPosts, confirmed ? 1 : 0);
+      expect(finishedOnHost, confirmed);
+      final id = visit.memory.store.requests().single['id'];
+      unlock();
+      await visit.close();
+      final row = writer.select('SELECT * FROM memory_requests WHERE id=?', [id]).single;
+      expect(row['uncertain_at_ms'], isNotNull);
+      if (confirmed) {
+        expect(busyWrites, greaterThanOrEqualTo(1));
+        expect(result?.reading['scene'], 'reading');
+        expect(row['sent_at_ms'], isNotNull);
+        expect([row['state'], row['terminal'], row['input_uncached'], row['output_tokens']], ['finished', 'complete', 12, 8]);
+      } else {
+        expect(result, isNull);
+        expect(row['sent_at_ms'], isNull);
+        expect(row['terminal'], 'dispatch_unknown');
+        expect([row['input_uncached'], row['output_tokens']], [null, null]);
+      }
+    });
+  }
+
   test('a usable screen thought survives malformed model fields with a legal emotion', () async {
     const words = '报错的行号终于找到了。';
     final visit = await _Visit.open([_message(words: jsonEncode({
@@ -2667,6 +2756,53 @@ void main() {
     expect(visit.requests.single.containsKey('tools'), isFalse);
   });
 
+  for (final (first, next, expected) in [
+    ('Café ☕', 'Cafe\u0301 ☕', false),
+    ('Cafe\u0301 ☕', 'Café ☕', false),
+    ('Café ☕', 'Café ☕', false),
+    ('Café ☕', 'Cafe ☕', true),
+  ]) {
+    test('a reopened screen presents only different words ($first → $next)', () async {
+      final directory = await Directory.systemTemp.createTemp('screen-unicode-repeat-');
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final presented = <String>[];
+      for (final words in [first, next]) {
+        final visit = await _Visit.open([
+          _message(words: jsonEncode({'scene': 'reading', 'mood': 'calm', 'salience': .4, 'busy': false,
+            'quip': words, 'saw': 'Cafe\u0301 menu', 'emotion': 'neutral'})),
+        ], memoryPath: path, clock: () => CompanionInitiativeClock(
+            wallMs: DateTime.now().millisecondsSinceEpoch, monoMs: 0, offsetMinutes: 480));
+        final ambient = _AmbientUi();
+        final resident = _screenStoryResident(visit, ambient);
+        await resident.openMemory();
+        visit.memory.changed();
+        await pumpEventQueue();
+        final native = _ScreenSamplePort()..install();
+        final observer = CompanionScreenObserver(agent: visit.agent);
+        try {
+          observer.start();
+          await native.noted.future.timeout(const Duration(seconds: 5));
+          native.releaseNote.complete();
+          await _until(() => native.finished.isNotEmpty);
+          presented.addAll(ambient.presented.map((line) => line.text));
+          expect(visit.requests, hasLength(1));
+        } finally {
+          observer.stop();
+          native.close();
+          resident.close();
+          await visit.close();
+        }
+      }
+      final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now);
+      addTearDown(cold.close);
+      final originals = [first, if (expected) next];
+      expect(cold.messages().map((row) => row['screen_saw']), everyElement('Cafe\u0301 menu'));
+      expect(cold.messages().map((row) => row['text']), presented);
+      expect(presented, originals);
+    });
+  }
+
   test('recent screen lines mark only an adjacent reply from the same captured conversation as answered', () async {
     final visit = await _Visit.open([_message(words: jsonEncode({
       'scene': 'reading', 'mood': 'calm', 'salience': .2, 'busy': false, 'quip': '', 'emotion': 'neutral',
@@ -2781,6 +2917,65 @@ void main() {
         expect(pending, isEmpty);
         expect(context.containsKey('screenLines'), isFalse);
         if (control == 'forget') expect(jsonEncode(request), isNot(contains(detail)));
+      }
+    });
+  }
+
+  for (final (description, raw, expected) in <(String, String, String?)>[
+    ('joined emoji crosses the limit', '${'景' * 18}👩‍🚒', '景' * 18),
+    ('accent crosses the limit', '${'景' * 19}e\u0301', '景' * 19),
+    ('joined emoji ends at the limit', '${'景' * 17}👩‍🚒尾', '${'景' * 17}👩‍🚒'),
+    ('two separate non-BMP characters fit', '${'景' * 18}🐳🌛🌞', '${'景' * 18}🐳🌛'),
+    ('the first grapheme exceeds the limit', 'e${'\u0301' * 20}尾', null),
+  ]) {
+    test('reopened screen detail keeps complete graphemes when $description', () async {
+      const said = '这里的景色很特别。';
+      final archive = await Directory.systemTemp.createTemp('screen-detail-grapheme-');
+      addTearDown(() => archive.delete(recursive: true));
+      final path = '${archive.path}/memory.sqlite';
+      final visit = await _Visit.open([
+        _message(words: jsonEncode({'scene': 'video', 'mood': 'calm', 'salience': .4, 'busy': false,
+          'quip': said, 'saw': raw, 'emotion': 'neutral'})),
+      ], memoryPath: path, clock: () => CompanionInitiativeClock(
+          wallMs: DateTime.now().millisecondsSinceEpoch, monoMs: 0, offsetMinutes: 480));
+      final ambient = _AmbientUi();
+      final resident = _screenStoryResident(visit, ambient);
+      await resident.openMemory();
+      visit.memory.changed();
+      await pumpEventQueue();
+      final native = _ScreenSamplePort(appLabel: '星河视频')..install();
+      final observer = CompanionScreenObserver(agent: visit.agent);
+      try {
+        observer.start();
+        await native.noted.future.timeout(const Duration(seconds: 5));
+        native.releaseNote.complete();
+        await _until(() => visit.memory.store.messages().any((row) => (row['id']! as String).startsWith('screen:')));
+        expect(ambient.presented.map((line) => line.text), [said]);
+      } finally {
+        observer.stop();
+        native.close();
+        resident.close();
+        await visit.close();
+      }
+
+      final reopened = await _Visit.open([_message(words: '记得。')], memoryPath: path,
+        clock: () => CompanionInitiativeClock(wallMs: DateTime.now().millisecondsSinceEpoch, monoMs: 0, offsetMinutes: 480));
+      final restoredResident = _screenStoryResident(reopened, _AmbientUi());
+      try {
+        await restoredResident.openMemory();
+        reopened.memory.changed();
+        await pumpEventQueue();
+        final row = reopened.memory.store.messages().single;
+        reopened.clockAt = DateTime.now().millisecondsSinceEpoch;
+        await reopened.attachment.submit('刚才你说的是哪一段？');
+        expect(reopened.attachment.error, isNull);
+        final selected = (_context(reopened.requests.single)['screenLines']! as List).single as Map;
+        expect([row['text'], selected['text']], [said, said]);
+        expect([row['screen_saw'], selected['saw']], [expected, expected]);
+        expect(selected.containsKey('saw'), expected != null);
+      } finally {
+        restoredResident.close();
+        await reopened.close();
       }
     });
   }
@@ -6799,6 +6994,66 @@ void main() {
     }
   });
 
+  for (final keepRoom in [true, false]) {
+    test('only a still-open replacement room extracts after the old stream drains ($keepRoom)', () async {
+      final directory = await Directory.systemTemp.createTemp('room-handoff-');
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final seed = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now);
+      seed.submitMessage(id: 'u1', sessionId: 'light', text: '昨天下午排练合唱。', saidAtUtc: _now, offsetMinutes: 0);
+      seed.close();
+
+      final listening = Completer<void>(), cancelling = Completer<void>(), release = Completer<void>();
+      late final StreamController<List<int>> wire;
+      wire = StreamController<List<int>>(
+        onListen: () {
+          wire.add(utf8.encode('data: ${jsonEncode({
+            'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': 'Listening.'},
+          })}\n\n'));
+          listening.complete();
+        },
+        onCancel: () { cancelling.complete(); return release.future; },
+      );
+      final inputs = <Map>[];
+      final route = CompanionLightMemoryTransport(apiKey: () => 'test', client: () => MockClient.streaming((_, body) async {
+        inputs.add(jsonDecode(await utf8.decoder.bind(body).join()) as Map);
+        if (inputs.length == 1) return http.StreamedResponse(wire.stream, 200);
+        final response = _message(words: '已核过。');
+        return http.StreamedResponse(Stream.value(response.bodyBytes), 200, headers: response.headers);
+      }));
+      final visit = await _Visit.open([], memoryPath: path, memoryTransport: () => route);
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+        // Without a listener this future never completes; cleanup must not wait on it.
+        unawaited(wire.close());
+      });
+      await listening.future.timeout(const Duration(seconds: 5));
+      visit.attachment.detach();
+      await cancelling.future.timeout(const Duration(seconds: 5));
+      const corrected = '本周五排练合唱。';
+      visit.memory.store.editMessage(id: 'u1', expectedSourceRev: 1, text: corrected);
+      final next = visit.agent.attach(
+        root: Future.value(visit.root), character: const CompanionCharacter(name: '伙伴'),
+        moves: const CompanionMoves(), ui: _RoomUi(),
+        mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+      );
+      addTearDown(next.detach);
+      await next.openMemory();
+      await pumpEventQueue();
+      expect(inputs, hasLength(1));
+      if (!keepRoom) next.detach();
+      release.complete();
+      await _until(() => visit.memory.store.requests().first['state'] == 'finished');
+      if (keepRoom) await _until(() => visit.memory.store.messages().single['extraction_state'] == 'done');
+      await pumpEventQueue();
+      expect(inputs, hasLength(keepRoom ? 2 : 1));
+      if (keepRoom) expect(jsonEncode(inputs.last), contains(corrected));
+      final row = visit.memory.store.messages().single;
+      expect([row['text'], row['source_rev'], row['extraction_state']], [corrected, 2, keepRoom ? 'done' : 'pending']);
+      expect(visit.memory.store.cards(), isEmpty);
+    });
+  }
+
   test('a resident adopts its replacement role after the old window leaves', () async {
     final visit = await _Visit.open([]);
     const nextSourceKey = 'workshop:resident-replacement';
@@ -8092,9 +8347,7 @@ void main() {
     }, _Loopback()),
   );
 
-  test(
-    'screen observation revalidates after the model and awaits the actual presentation acknowledgement',
-    () => HttpOverrides.runWithHttpOverrides(() async {
+  Future<void> screenVisit({bool? holdPictureLock}) => HttpOverrides.runWithHttpOverrides(() async {
       const selection = ModelSelection(provider: 'screen-provider', model: 'screen-model');
       const catalog = ModelCatalog(
         defaultSelection: selection,
@@ -8256,9 +8509,13 @@ void main() {
         muxOptions: const MuxOptions(autoReconnect: false),
       );
       addTearDown(client.close);
+      final directory = holdPictureLock == null ? null : Directory.systemTemp.createTempSync('screen-picture-lock-');
+      if (directory != null) addTearDown(() => directory.deleteSync(recursive: true));
+      final memoryPath = directory == null ? null : '${directory.path}/memory.sqlite';
       final elapsed = Stopwatch()..start();
       final visit = await _Visit.open(
         [_message(words: '第一句观察。'), _message(words: '第二句观察。')],
+        memoryPath: memoryPath,
         screenElapsedMilliseconds: () => elapsed.elapsedMilliseconds,
         connection: HostConnection(client: client, isLocal: true),
         catalog: catalog,
@@ -8293,6 +8550,72 @@ void main() {
       try {
         expect(await resident.openMemory(), same(visit.memory));
         expect(resident.characterId, isNotNull);
+        if (holdPictureLock != null) {
+          final store = visit.memory.store;
+          final writer = sqlite3.open(memoryPath!);
+          addTearDown(writer.close);
+          visit.database.execute('PRAGMA busy_timeout=0');
+          final route = await visit.agent.prepareScreenVision({
+            'vision_enabled': true,
+            'vision_host': companionHostKey(visit.container.read(activeHostProvider)),
+            'vision_selection': selection.toJson(),
+          });
+          expect(route?.available, isTrue);
+          final image = CompanionScreenImage.fromNative({
+            'mime_type': 'image/jpeg',
+            'width': 1,
+            'height': 1,
+            'bytes': base64Decode('/9j/wAALCAABAAEBAREA/9k='),
+          })!;
+          String? pictureId;
+          var locked = false, attempts = 0;
+          void unlock() {
+            if (locked) writer.execute('ROLLBACK');
+            locked = false;
+          }
+          visit.agent.onScreenCost = (id, atMs, estimatedCny) {
+            if (pictureId != null || store.localRequestCost(id)?['sent_at_ms'] == null) return;
+            pictureId = id;
+            writer.execute('BEGIN IMMEDIATE');
+            locked = true;
+            visit.database.trace = SqliteTraceCallback((event) {
+              if (locked && event is SqliteTraceStatement && event.sql?.trim().startsWith('BEGIN') == true) {
+                attempts++;
+                if (!holdPictureLock) scheduleMicrotask(unlock);
+              }
+              return 0;
+            }, row: false, profile: false);
+          };
+          Future<CompanionScreenClassification?> read(bool current) => visit.agent.classifyScreen(
+            context: context, image: image, vision: route, isCurrentObservation: () async => current,
+          );
+          try {
+            final result = await read(true);
+            expect(attempts, greaterThan(0));
+            expect(visionRequests, hasLength(1));
+            expect(visit.requests, isEmpty, reason: 'the picture model returned a complete, usable classification');
+            expect(result?.reading, classification);
+            expect(pictureId, visionRequests.single['requestId']);
+            unlock();
+            // A new observation that is no longer current can settle the old
+            // physical receipt without permission to send either model again.
+            expect(await read(false), isNull);
+            expect(visionRequests, hasLength(1));
+            expect(visit.requests, isEmpty);
+            final row = store.requests().single;
+            expect([row['id'], row['provider'], row['state'], row['terminal'], row['input_uncached'], row['output_tokens']],
+                [pictureId, selection.provider, 'finished', 'complete', 7, 5]);
+            final raw = row['raw_usage']! as Map;
+            expect(raw['start_usage'], {'input_tokens': 7});
+            expect(raw['final_usage'], {'input_tokens': 7, 'output_tokens': 5});
+            expect(store.messages(), isEmpty);
+          } finally {
+            unlock();
+            visit.database.trace = null;
+            visit.agent.onScreenCost = null;
+          }
+          return;
+        }
         final rejected = await visit.agent.observeScreen(
           context: context,
           isCurrentObservation: () async {
@@ -8939,8 +9262,12 @@ void main() {
         resident.close();
         await visit.close();
       }
-    }, _Loopback()),
-  );
+    }, _Loopback());
+  test('screen observation revalidates after the model and awaits the actual presentation acknowledgement', screenVisit);
+  for (final hold in [false, true]) {
+    test('a completed image classification survives a local receipt lock (through return: $hold)',
+        () => screenVisit(holdPictureLock: hold));
+  }
 
   for (final forget in [true, false]) {
     test('a queued screen delivery honors the current history cutoff (forget: $forget)',

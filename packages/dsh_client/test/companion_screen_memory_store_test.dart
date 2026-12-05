@@ -319,6 +319,39 @@ void main() {
       return [first, say('reply:$user:model-$index', exchanges[index].assistant)];
     }
 
+    for (final history in ['other rooms', 'other characters', 'both']) {
+      test('bound replay reads its host prefix independently of $history', () {
+        const prefix = 'screen:room:%_🪼:';
+        final first = say('${prefix}z', '第一句。');
+        final second = say('${prefix}a', '后来补充的一句。');
+        final other = store.ensureCompanionCharacter(sourceKey: 'local:other')['id']! as String;
+        int pages() => database.status(StatusParameter.cacheHit).current + database.status(StatusParameter.cacheMiss).current;
+        int measureAfter(int start, int end) {
+          for (var i = start; i < end; i++) {
+            if (history != 'other characters') {
+              say('user:past:$i', '以前的对话。', role: 'user');
+              say('screen:elsewhere:$i', '另一间屋子的画面。');
+            }
+            if (history != 'other rooms') {
+              store.submitMessage(
+                id: '${prefix}other-$i', sessionId: store.lightSessionId, characterId: other,
+                text: '另一个角色。', role: 'assistant', saidAtUtc: now, offsetMinutes: 0,
+              );
+            }
+          }
+          final before = pages();
+          final rows = store.modelMessages(characterId: character, idPrefix: prefix);
+          final read = pages() - before;
+          expect(rows.map((row) => row['id']), [first['id'], second['id']]);
+          expect(rows.map((row) => row['text']), ['第一句。', '后来补充的一句。']);
+          return read;
+        }
+
+        final short = measureAfter(0, 16);
+        expect(measureAfter(16, 512), lessThanOrEqualTo(short * 2));
+      });
+    }
+
     test('an unanchored claim keeps ordinary facts without repeatedly reading the same history', () {
       final originals = <MemoryRow>[];
       for (var i = 0; i < 8; i++) {

@@ -190,6 +190,24 @@ void main() {
     },
   );
 
+  test('forgetting the compound name preserves the independently sourced word after reopening', () {
+    const printText = '两份刊物叫 Press 和 Word。';
+    const webText = '在 Press 课上学 WordPress。';
+    final print = remember('paper', printText, words: ['press', 'word']);
+    final web = remember('site', webText, words: ['press', 'wordpress']);
+    reopen();
+    say('command', '忘掉 Press WordPress，聊天留着');
+    store.applyControl(
+      kind: 'forget',
+      topicIds: [web['topic_id'] as String],
+      targetCardIds: [web['id'] as String],
+      controlMessageId: 'command',
+    );
+    reopen();
+    expect(store.cards().map((row) => row['id']), [print['id']]);
+    expect(store.messages().map((row) => row['text']), containsAll([printText, webText]));
+  });
+
   test('an edited member withdraws its whole AND proof and deleting the other original cleans the card', () {
     final day = say('day', '我周五复诊。');
     final place = say('place', '复诊在东门。');
