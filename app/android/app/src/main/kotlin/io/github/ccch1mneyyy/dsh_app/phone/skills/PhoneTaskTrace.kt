@@ -15,7 +15,10 @@ class PhoneTaskTrace {
     enum class Anchor { SEARCH, NEXT, BACK, CANCEL, CONFIRM, SAVE, SEND, SUBMIT, DELETE }
     /** CALLED means crossing Core's driver/system boundary, not proof input reached the app. */
     enum class Receipt { CALLED, RETURNED_OK, RETURNED_ERROR, STALE_REJECTED, UNCERTAIN }
-    enum class Gap { UNSUPPORTED_EFFECT, SECRET_TARGET, LIMIT, UNCERTAIN_RESULT }
+    enum class Gap(val allowsTextDraft: Boolean = false) {
+        UNSUPPORTED_EFFECT, SECRET_TARGET, LIMIT, UNCERTAIN_RESULT,
+        LIST_COLLECTION(true), ACTION_LIMIT(true),
+    }
     data class Step internal constructor(
         val action: Action, val screen: PhoneScreen, val role: Role, val anchor: Anchor?,
         val receipt: Receipt = Receipt.CALLED, val postObservationAvailable: Boolean = false,
@@ -29,9 +32,22 @@ class PhoneTaskTrace {
         val canDraft: Boolean get() = ended && eligible && gap == null && steps.isNotEmpty() &&
             steps.all { it.receipt == Receipt.RETURNED_OK && it.action != Action.TAP_XY } && !userIntervened
 
-        /** Three accepted driver calls. Business success is reported separately by run completion. */
+        /** Replay learning still needs three accepted calls and a complete trace. */
         val canLearn: Boolean get() = ended && eligible && !userIntervened && !confirmationUnresolved && gap == null &&
             steps.count { it.receipt == Receipt.RETURNED_OK } >= 3
+
+        /** A reviewable text draft needs evidence of interaction, not a fully recorded route. */
+        internal val textDraftSkip: String? get() {
+            gap?.takeUnless { it.allowsTextDraft }?.let { return "gap:${it.name}" }
+            if (!ended || !eligible || userIntervened || confirmationUnresolved) return "outcome"
+            // A stale rejection is known not to dispatch; an ordinary terminal error is not.
+            val last = steps.lastOrNull { it.receipt != Receipt.STALE_REJECTED }
+            if (gap != Gap.ACTION_LIMIT && last != null && last.receipt != Receipt.RETURNED_OK) return "outcome"
+            val accepted = steps.filter { it.receipt == Receipt.RETURNED_OK }
+            if (accepted.none { it.packageName != null } ||
+                accepted.size < 3 && accepted.none { it.action != Action.OPEN_APP }) return "noAction"
+            return null
+        }
     }
     class Ticket internal constructor(internal val owner: OwnerKey, internal val serial: Long, internal val index: Int)
     private class Entry(val serial: Long) {
@@ -41,6 +57,12 @@ class PhoneTaskTrace {
         var gap: Gap? = null
         var userIntervened = false
         var confirmationUnresolved = false
+
+        fun noteGap(new: Gap) {
+            // Paging permits subsequent actions. Truncation seals the summary, but neither
+            // can mask a later privacy issue or uncertain effect. The first hard gap wins.
+            if (gap == null || gap == Gap.LIST_COLLECTION || gap == Gap.ACTION_LIMIT && !new.allowsTextDraft) gap = new
+        }
     }
     private val entries = LinkedHashMap<OwnerKey, Entry>()
     private var serial = 0L
@@ -91,13 +113,18 @@ class PhoneTaskTrace {
     /** Refresh only this pending call's facts when a literal selected a different native target. */
     @Synchronized fun updateTarget(ticket: Ticket?, owner: PhoneTasks.Owner, target: TargetInfo?,
                                    packageName: String? = target?.packageName) {
+        if (ticket == null) {
+            // Dispatch can resolve a different target even after the summary stops retaining steps.
+            if (entries[key(owner)]?.gap == Gap.ACTION_LIMIT) recordableTarget(owner, target)
+            return
+        }
         val entry = pending(ticket) ?: return
-        if (ticket!!.owner != key(owner) || !recordableTarget(owner, target)) return
+        if (ticket.owner != key(owner) || !recordableTarget(owner, target)) return
         val old = entry.steps[ticket.index]
         if (old.action == Action.TAP_XY) return
         val pkg = safePackage(packageName)
         if (reservedBytes() - (old.packageName?.length ?: 0) + (pkg?.length ?: 0) > MAX_BYTES) {
-            markIncomplete(owner, Gap.LIMIT)
+            entry.noteGap(Gap.LIMIT)
             return
         }
         val role = targetRole(target)
@@ -147,9 +174,13 @@ class PhoneTaskTrace {
     private fun append(owner: PhoneTasks.Owner, step: Step): Ticket? {
         val key = key(owner)
         val entry = entries[key] ?: return null
-        if (entry.ended || entry.gap != null) return null
-        if (entry.steps.size >= MAX_STEPS || reservedBytes() + STEP_BYTES + (step.packageName?.length ?: 0) > MAX_BYTES) {
-            entry.gap = Gap.LIMIT
+        if (entry.ended || entry.gap != null && entry.gap != Gap.LIST_COLLECTION) return null
+        if (entry.steps.size >= MAX_STEPS) {
+            entry.noteGap(Gap.ACTION_LIMIT)
+            return null
+        }
+        if (reservedBytes() + STEP_BYTES + (step.packageName?.length ?: 0) > MAX_BYTES) {
+            entry.noteGap(Gap.LIMIT)
             return null
         }
         entry.steps += step
@@ -165,7 +196,7 @@ class PhoneTaskTrace {
         val qualified = navigation?.takeIf { ok && !staleRejected && postObservationAvailable &&
             step.action == Action.TAP && step.screen == PhoneScreen.MAIN }
         val retained = if (qualified != null && reservedBytes() + NAVIGATION_BYTES > MAX_BYTES) {
-            entry.gap = entry.gap ?: Gap.LIMIT
+            entry.noteGap(Gap.LIMIT)
             null
         } else qualified
         entry.steps[t.index] = step.copy(receipt = receipt, postObservationAvailable = postObservationAvailable,
@@ -175,7 +206,7 @@ class PhoneTaskTrace {
     @Synchronized fun fail(ticket: Ticket?) {
         val entry = pending(ticket) ?: return
         entry.steps[ticket!!.index] = entry.steps[ticket.index].copy(receipt = Receipt.UNCERTAIN)
-        entry.gap = entry.gap ?: Gap.UNCERTAIN_RESULT
+        entry.noteGap(Gap.UNCERTAIN_RESULT)
     }
 
     private fun pending(ticket: Ticket?): Entry? {
@@ -185,7 +216,7 @@ class PhoneTaskTrace {
     }
 
     @Synchronized fun markIncomplete(owner: PhoneTasks.Owner, gap: Gap = Gap.UNSUPPORTED_EFFECT) {
-        entries[key(owner)]?.takeIf { !it.ended }?.let { it.gap = it.gap ?: gap }
+        entries[key(owner)]?.takeUnless { it.ended }?.noteGap(gap)
     }
 
     @Synchronized fun userIntervened(owner: PhoneTasks.Owner) {
@@ -202,7 +233,7 @@ class PhoneTaskTrace {
         if (entry.ended) return
         entry.ended = true
         entry.eligible = eligible
-        if (entry.steps.any { it.receipt == Receipt.CALLED }) entry.gap = entry.gap ?: Gap.UNCERTAIN_RESULT
+        if (entry.steps.any { it.receipt == Receipt.CALLED }) entry.noteGap(Gap.UNCERTAIN_RESULT)
     }
 
     @Synchronized fun snapshot(owner: PhoneTasks.Owner): Snapshot? = snapshot(key(owner))

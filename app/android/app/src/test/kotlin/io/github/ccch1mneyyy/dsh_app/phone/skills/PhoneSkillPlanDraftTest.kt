@@ -176,7 +176,7 @@ class PhoneSkillPlanDraftTest {
     @Test fun ineligibleDraftsDoNotQueryCurrentApplications() {
         val store = store()
         val epoch = start()
-        execute(List(2) { PlanAction.Tap(next) })
+        execute(listOf(PlanAction.Read))
         val service = PhoneSkillService(runs, { true }, {}, { true }, { "Draft a procedure" }, {}, {
             error("No learning-eligible task")
         })
@@ -235,7 +235,10 @@ class PhoneSkillPlanDraftTest {
         assertNull(draft(store(), epoch, drained))
     }
 
-    @Test fun compilingEligibilityDoesNotRelaxTheExistingThreeActionLearningThreshold() {
+    @Test fun shortPlansProduceOnlyReviewableTextEvenWhenTheScriptCompilerCouldHandleThem() {
+        val textOnly = PhoneSkillService(runs, { true }, {}, { true }, { "Draft a procedure" }, {}, {
+            error("Text-only drafts must not query app metadata for replay")
+        })
         for (count in 1..2) {
             val epoch = start()
             execute(List(count) { PlanAction.Tap(next) })
@@ -245,7 +248,11 @@ class PhoneSkillPlanDraftTest {
             assertTrue(drained.planCoverageComplete)
             assertTrue(PhoneSkillScriptCompiler.compilePrepared(drained.trace, drained.plans) is
                 PhoneSkillScriptCompiler.Result.Ready)
-            assertNull(draft(store(), epoch, drained))
+            val store = store()
+            val pending = requireNotNull(draft(store, epoch, drained, textOnly))
+            assertNull(pending.script)
+            assertTrue(store.list().skills.isEmpty())
+            store.discard(pending.id)
         }
     }
 

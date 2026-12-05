@@ -10,7 +10,7 @@ internal object PhoneSkillDrafter {
 
     /** The engine supplies the original goal and final answer as user input to the same auxiliary call. */
     fun prepare(template: String, english: Boolean, trace: PhoneTaskTrace.Snapshot, targets: List<Target>): Request? {
-        if (!trace.canLearn) return null
+        if (trace.textDraftSkip != null) return null
         val apps = trace.steps.filter { it.receipt == PhoneTaskTrace.Receipt.RETURNED_OK }
             .mapNotNull { it.packageName }.distinct()
         val references = targets.mapIndexed { index, target -> "S${index + 1}" to target }.toMap()
@@ -22,6 +22,7 @@ internal object PhoneSkillDrafter {
         val data = mapOf(
             "language" to if (english) "en" else "zh",
             "run_result" to "completed",
+            "summary_gap" to trace.gap?.name,
             "available_tools" to PhoneToolCatalog.names.map { "mcp__phone__" + it },
             "actions" to trace.steps.map { step ->
                 buildMap<String, Any?> {

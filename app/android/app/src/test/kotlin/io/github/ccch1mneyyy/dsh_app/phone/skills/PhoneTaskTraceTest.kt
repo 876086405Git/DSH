@@ -200,12 +200,29 @@ class PhoneTaskTraceTest {
         val trace = PhoneTaskTrace(); val first = owner(); trace.start(first)
         repeat(61) { accepted(trace, first) }
         assertEquals(60, trace.snapshot(first)!!.steps.size)
-        assertEquals(PhoneTaskTrace.Gap.LIMIT, trace.snapshot(first)!!.gap)
-        trace.complete(first, true); assertFalse(trace.snapshot(first)!!.canDraft)
+        assertEquals(PhoneTaskTrace.Gap.ACTION_LIMIT, trace.snapshot(first)!!.gap)
+        trace.complete(first, true)
+        assertNull(trace.snapshot(first)!!.textDraftSkip)
+        assertFalse(trace.snapshot(first)!!.canDraft)
+        assertFalse(trace.snapshot(first)!!.canLearn)
         for (id in 2L..8L) { val o = owner(id); trace.start(o); repeat(60) { accepted(trace, o) } }
         assertTrue(trace.reservedBytes() <= PhoneTaskTrace.MAX_BYTES)
         val ninth = owner(9); trace.start(ninth)
         assertTrue(trace.reservedBytes() <= PhoneTaskTrace.MAX_BYTES)
+    }
+
+    @Test fun aClippedSummaryDoesNotMaskLaterPrivacyOrUncertainty() {
+        for (gap in listOf(PhoneTaskTrace.Gap.SECRET_TARGET, PhoneTaskTrace.Gap.UNCERTAIN_RESULT)) {
+            val trace = PhoneTaskTrace(); val owner = owner(); trace.start(owner)
+            repeat(PhoneTaskTrace.MAX_STEPS) { accepted(trace, owner) }
+            val unretained = trace.beginAction(owner, PhoneAction.Tap("s91", 32), target("搜索"))
+            assertNull(unretained)
+            if (gap == PhoneTaskTrace.Gap.SECRET_TARGET) {
+                trace.updateTarget(unretained, owner, target("验证码", "输入框"))
+            } else trace.markIncomplete(owner, gap)
+            trace.complete(owner, true)
+            assertEquals("gap:${gap.name}", trace.snapshot(owner)!!.textDraftSkip)
+        }
     }
 
     @Test fun overlongLabelsAreRejectedBeforeClassificationInsteadOfTruncatedIntoAnchors() {

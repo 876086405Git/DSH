@@ -2205,7 +2205,9 @@ class PhoneCore(
             return Out("文字区域只支持 tap 或长按，不能用于输入、滚动或收集。", error = true, summary = summary) // l10n:keep
         say(owner, ui.get("phone_reading_list", "DSH 正在滚动读取列表")) // l10n:keep test default
         if (!current(owner)) return stoppedOut(summary)
-        skillTrace.markIncomplete(owner)
+        // The driver's paging is not a replay route, but ordinary paging needn't discard
+        // the rest of an otherwise useful text draft.
+        skillTrace.markIncomplete(owner, PhoneTaskTrace.Gap.LIST_COLLECTION)
         val readRefusal = AtomicReference<SafetyGate.Verdict.Refuse?>(null)
         fun canRead(source: String?): Boolean {
             safety.checkRead(source, null)?.let { readRefusal.compareAndSet(null, it) }
@@ -2219,8 +2221,12 @@ class PhoneCore(
             return readRefusal.get() == null
         }
         val r = driver.collect(sid!!, list, pages, a.str("until"), ::readAllowed, ::canRead, ::scrollSourcesAllowed)
-        if (!current(owner) || deadline?.wasCancelled() == true) return stoppedOut(summary)
+        if (!current(owner) || deadline?.wasCancelled() == true) {
+            skillTrace.markIncomplete(owner, PhoneTaskTrace.Gap.UNCERTAIN_RESULT)
+            return stoppedOut(summary)
+        }
         val collectedScreen = r.screen
+        if (collectedScreen?.secure == true || r.rejection == CollectRejection.READ_REFUSED) skillTrace.markIncomplete(owner)
         val sources = buildSet<String?> {
             add(pkg)
             addAll(r.readPackages)
@@ -2236,10 +2242,12 @@ class PhoneCore(
         fun publish(snapshot: ScreenSnapshot) = publishReturnedScreen(driver, snapshot, owner, readPolicy, collectedFrame)
         safety.checkReadSources(readPolicy, sources)?.let { readRefusal.compareAndSet(null, it) }
         readRefusal.get()?.let {
+            skillTrace.markIncomplete(owner)
             return Out(it.message, error = true, app = pkg, summary = summary, decision = "refused:${it.rule}",
                 screen = if (runtime) collectedScreen?.let(::publish) else null, readPolicy = readPolicy)
         }
         if (collectedScreen?.hidden == true) {
+            skillTrace.markIncomplete(owner)
             val shown = if (runtime) publish(collectedScreen) else safety.filterScreen(collectedScreen, readPolicy)
             return Out(shown.text, error = true, app = pkg, summary = summary,
                 decision = if (runtime) "refused:secure" else "refused:read", screen = shown.takeIf { runtime }, readPolicy = readPolicy)
@@ -2252,6 +2260,7 @@ class PhoneCore(
         }
         val finalScreen = collectedScreen?.let(::publish)
         val timedOut = r.deadlineReached || deadline?.reached?.get() == true
+        if (timedOut) skillTrace.markIncomplete(owner, PhoneTaskTrace.Gap.UNCERTAIN_RESULT)
         val stopReason = if (timedOut) "本次手机调用总期限已到" else r.stopReason // l10n:keep
         val text = buildString {
             // l10n:keep agent tool result
@@ -2962,7 +2971,7 @@ class PhoneCore(
         private val WRITES = setOf(FOCUS_TEXT, PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.TAP_XY, PhoneToolCatalog.OPEN)
         /** An uncertain effect call tightens draft eligibility; it does not prove input was dispatched. */
         private val TRACE_ACTIONS = setOf(FOCUS_TEXT, PhoneToolCatalog.OPEN, PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE,
-            PhoneToolCatalog.SCROLL, PhoneToolCatalog.TAP_XY, PhoneToolCatalog.KEY, PhoneToolCatalog.RUN)
+            PhoneToolCatalog.SCROLL, PhoneToolCatalog.TAP_XY, PhoneToolCatalog.KEY, PhoneToolCatalog.COLLECT, PhoneToolCatalog.RUN)
         private val LITERAL_TOOLS = setOf(PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.SCROLL)
         private val DONE = setOf("ok", "allowed", "confirmed", "confirmed-app", "confirmed-task")
         const val MAX_APPS = 150

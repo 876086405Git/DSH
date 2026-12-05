@@ -283,7 +283,10 @@ internal class PhoneSkillRuns(private val trace: PhoneTaskTrace) {
                         .all { pkg -> pkg != null && pkg in candidate.apps }
             }?.let { candidate -> Repair(candidate.use, candidate.original, candidate.apps,
                 candidate.plans.map { plan -> plan.record }) }
-            Drained(PhoneSkillOrigin(key.session, owner.taskId), it, used.singleOrNull()?.document, used.size > 1, outcome, natural.isNotEmpty(),
+            // Beyond the retained actions we cannot rule out use of a skill the model read.
+            val ambiguousDraft = used.size > 1 || used.isEmpty() && it.gap == PhoneTaskTrace.Gap.ACTION_LIMIT &&
+                (run.reads.isNotEmpty() || run.scriptStarts > 0)
+            Drained(PhoneSkillOrigin(key.session, owner.taskId), it, used.singleOrNull()?.document, ambiguousDraft, outcome, natural.isNotEmpty(),
                 used.singleOrNull()?.fingerprint, replayOnly, run.plans.map { prepared -> prepared.record },
                 coveredPlans, repair)
         }

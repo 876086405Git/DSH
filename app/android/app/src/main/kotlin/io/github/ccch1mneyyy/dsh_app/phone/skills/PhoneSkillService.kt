@@ -104,12 +104,9 @@ internal class PhoneSkillService(
                 if (repairTerminal(completed, store, args["draft"] == true)) return skippedDraft("repair")
                 val skipped = when {
                     completed.ambiguous -> "ambiguous"
-                    completed.trace.gap != null -> "gap:${completed.trace.gap.name}"
-                    completed.outcome != "ok" -> "outcome"
                     args["draft"] != true -> "draftFlag"
                     !learn() -> "learnOff"
-                    !completed.trace.canLearn -> "canLearn"
-                    else -> null
+                    else -> completed.trace.textDraftSkip
                 }
                 if (skipped != null) return skippedDraft(skipped)
                 val listing = store.list()
@@ -127,7 +124,7 @@ internal class PhoneSkillService(
                 }
                 val request = PhoneSkillDrafter.prepare(template(), english(), completed.trace, targets.values.toList())
                     ?: return skippedDraft("prepare")
-                val script = if (completed.planCoverageComplete) {
+                val script = if (completed.outcome == "ok" && completed.trace.canLearn && completed.planCoverageComplete) {
                     val packages = (completed.trace.steps.mapNotNull { it.packageName } +
                         completed.plans.flatMap { it.result.steps.mapNotNull { step -> step.packageAfter } }).toSet()
                     (PhoneSkillScriptCompiler.compilePrepared(completed.trace, completed.plans, currentApps(packages)) as?
