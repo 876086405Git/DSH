@@ -161,20 +161,18 @@ class PhoneSkillServiceTest {
         check("noAction", interact = false)
     }
 
-    @Test fun aDefiniteNoDispatchAfterAnInteractionStillAllowsTextButAnUnknownFailureDoesNot() {
+    @Test fun staleOrFailedLastActionsCanTeachFromEarlierProgressWithoutAReplay() {
         val s = store()
         for (stale in listOf(true, false)) {
             val epoch = start()
-            action(traceApp)
+            repeat(3) { action(traceApp) }
             val last = trace.beginAction(owner, PhoneAction.Tap("s1", 1), null, traceApp)
             trace.finish(last, false, stale, true)
             val drained = finish(epoch)
             assertEquals("void", drained.outcome)
             val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
-            if (stale) {
-                assertTrue((reply["prompt"] as String).contains("stale_not_dispatched"))
-                assertNull(runs.take(reply["ticket"] as String, epoch)!!.script)
-            } else assertSkipped("outcome", reply)
+            assertTrue((reply["prompt"] as String).contains(if (stale) "\"result\":\"stale_not_dispatched\"" else "\"result\":\"error\""))
+            assertNull(runs.take(reply["ticket"] as String, epoch)!!.script)
         }
     }
 
@@ -196,12 +194,66 @@ class PhoneSkillServiceTest {
         }
     }
 
-    @Test fun shorterTasksStillRequireANormalEndAndResolvedConfirmation() {
+    @Test fun aRefusedConfirmationDoesNotDiscardEarlierProgressOrAuthorizeReplay() {
         val s = store()
-        for (completion in listOf("user-stop", "failed", "completed")) {
+        for (explicitDenial in listOf(false, true)) {
+            val epoch = start()
+            repeat(3) { action(traceApp) }
+            trace.confirmationUnresolved(owner)
+            if (explicitDenial) trace.userIntervened(owner)
+            val drained = finish(epoch)
+            assertEquals("void", drained.outcome)
+            assertFalse(drained.trace.canLearn)
+            val reply = service.engine(mapOf("op" to "finish", "draft" to true,
+                "observationComplete" to true), s, epoch, drained)
+            assertTrue((reply["prompt"] as String).contains("\"confirmation_not_granted\":true"))
+            assertNull(runs.take(reply["ticket"] as String, epoch)!!.script)
+        }
+    }
+
+    @Test fun openingAKnownAppThenHandingItOffCanProduceAReviewableDraft() {
+        val s = store()
+        val epoch = start()
+        trace.finish(trace.beginOpen(owner, PhoneScreen.MAIN, traceApp), true, false, true)
+        trace.handoffRequested(owner)
+        trace.userIntervened(owner)
+        trace.handoffContinued(owner)
+        val drained = finish(epoch)
+        assertEquals("void", drained.outcome)
+        assertFalse(drained.trace.canDraft)
+        assertFalse(drained.trace.canLearn)
+        val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
+        val prompt = reply["prompt"] as String
+        assertTrue(prompt.contains("\"handoff_continued\":true"))
+        assertTrue(prompt.contains("\"handoff_after_observed_actions\":1"))
+        val response = document.render("trial", "learned", null).replace("state: trial\ndisable-model-invocation: true\nuser-invocable: false\n", "")
+        service.engine(mapOf("op" to "offer", "ticket" to reply["ticket"], "response" to response), s, epoch, null)
+        assertNull(s.list().drafts.single().script)
+        assertTrue(s.list().skills.isEmpty())
+        assertEquals("skillDraft", events.single()["type"])
+    }
+
+    @Test fun anUnansweredHandoffCanTeachOnlyFromEarlierProgress() {
+        val s = store()
+        val epoch = start()
+        action(traceApp)
+        trace.handoffRequested(owner)
+        val drained = finish(epoch)
+        assertEquals("void", drained.outcome)
+        val reply = service.engine(mapOf("op" to "finish", "draft" to true, "observationComplete" to true), s, epoch, drained)
+        val prompt = reply["prompt"] as String
+        assertTrue(prompt.contains("\"handoff_continued\":false"))
+        assertTrue(prompt.contains("\"handoff_after_observed_actions\":1"))
+        assertNull(runs.take(reply["ticket"] as String, epoch)!!.script)
+    }
+
+    @Test fun explicitStopAndAbortedRunsDoNotDraftEvenAfterAnEarlierHandoff() {
+        val s = store()
+        for (completion in listOf("user-stop", "failed")) {
             val epoch = start()
             action(traceApp)
-            if (completion == "completed") trace.confirmationUnresolved(owner)
+            trace.handoffRequested(owner)
+            trace.handoffContinued(owner)
             assertSkipped("outcome", service.engine(mapOf("op" to "finish", "draft" to true,
                 "observationComplete" to true), s, epoch, finish(epoch, completion)))
         }

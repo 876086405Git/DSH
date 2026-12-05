@@ -2852,7 +2852,7 @@ class PhoneCore(
             cause = refusal?.takeIf { (who, _) -> tasks.isCurrent(who) && who.taskId == owner.taskId }?.second
             refusal = null
         }) return stoppedOut("handoff")
-        skillTrace.markIncomplete(owner)
+        skillTrace.handoffRequested(owner)
         val note = env.beforeHandoff(lastScreen, owner)
         if (!tasks.isCurrent(owner)) return stoppedOut("handoff")
         val result = scope.userWait { gate.handoff(reason, HANDOFF_MS, cause, owner) }
@@ -2860,6 +2860,7 @@ class PhoneCore(
         val prefix = note?.let { "$it\n" } ?: ""
         return when (result) {
             HandoffResult.CONTINUE -> {
+                skillTrace.handoffContinued(owner)
                 lastScreen = PhoneScreen.MAIN
                 val screen = mainScreenAfter(owner)
                 if (!current(owner)) return stoppedOut("handoff")

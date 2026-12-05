@@ -19,6 +19,7 @@ class PhoneTaskTrace {
         UNSUPPORTED_EFFECT, SECRET_TARGET, LIMIT, UNCERTAIN_RESULT,
         LIST_COLLECTION(true), ACTION_LIMIT(true),
     }
+    data class Handoff(val afterObservedActions: Int, val continued: Boolean = false)
     data class Step internal constructor(
         val action: Action, val screen: PhoneScreen, val role: Role, val anchor: Anchor?,
         val receipt: Receipt = Receipt.CALLED, val postObservationAvailable: Boolean = false,
@@ -28,24 +29,26 @@ class PhoneTaskTrace {
     data class Snapshot internal constructor(
         val owner: OwnerKey, val steps: List<Step>, val ended: Boolean, val eligible: Boolean, val gap: Gap?,
         val userIntervened: Boolean = false, val confirmationUnresolved: Boolean = false,
+        val handoff: Handoff? = null,
     ) {
+        internal val automatedOnly: Boolean get() = !userIntervened && handoff == null
+
         val canDraft: Boolean get() = ended && eligible && gap == null && steps.isNotEmpty() &&
-            steps.all { it.receipt == Receipt.RETURNED_OK && it.action != Action.TAP_XY } && !userIntervened
+            steps.all { it.receipt == Receipt.RETURNED_OK && it.action != Action.TAP_XY } && automatedOnly
 
         /** Replay learning still needs three accepted calls and a complete trace. */
-        val canLearn: Boolean get() = ended && eligible && !userIntervened && !confirmationUnresolved && gap == null &&
+        val canLearn: Boolean get() = ended && eligible && automatedOnly && !confirmationUnresolved && gap == null &&
             steps.count { it.receipt == Receipt.RETURNED_OK } >= 3
 
-        /** A reviewable text draft needs evidence of interaction, not a fully recorded route. */
+        /** Partial procedures can teach even when the task's final action did not succeed. */
         internal val textDraftSkip: String? get() {
             gap?.takeUnless { it.allowsTextDraft }?.let { return "gap:${it.name}" }
-            if (!ended || !eligible || userIntervened || confirmationUnresolved) return "outcome"
-            // A stale rejection is known not to dispatch; an ordinary terminal error is not.
-            val last = steps.lastOrNull { it.receipt != Receipt.STALE_REJECTED }
-            if (gap != Gap.ACTION_LIMIT && last != null && last.receipt != Receipt.RETURNED_OK) return "outcome"
+            if (!ended || !eligible) return "outcome"
+            val resumed = handoff?.continued == true
+            if (userIntervened && !resumed && !confirmationUnresolved) return "outcome"
             val accepted = steps.filter { it.receipt == Receipt.RETURNED_OK }
             if (accepted.none { it.packageName != null } ||
-                accepted.size < 3 && accepted.none { it.action != Action.OPEN_APP }) return "noAction"
+                !resumed && accepted.size < 3 && accepted.none { it.action != Action.OPEN_APP }) return "noAction"
             return null
         }
     }
@@ -57,6 +60,7 @@ class PhoneTaskTrace {
         var gap: Gap? = null
         var userIntervened = false
         var confirmationUnresolved = false
+        var handoff: Handoff? = null
 
         fun noteGap(new: Gap) {
             // Paging permits subsequent actions. Truncation seals the summary, but neither
@@ -227,6 +231,19 @@ class PhoneTaskTrace {
         entries[key(owner)]?.takeUnless { it.ended }?.confirmationUnresolved = true
     }
 
+    /** Keep the first continued handoff's position in the bounded summary, never the
+     * user's manual actions or their outcome. It lasts only for this owner. */
+    @Synchronized fun handoffRequested(owner: PhoneTasks.Owner) {
+        val entry = entries[key(owner)]?.takeUnless { it.ended } ?: return
+        if (entry.handoff?.continued != true) entry.handoff = Handoff(entry.steps.size)
+    }
+
+    @Synchronized fun handoffContinued(owner: PhoneTasks.Owner) {
+        val entry = entries[key(owner)]?.takeUnless { it.ended } ?: return
+        val handoff = entry.handoff?.takeUnless { it.continued } ?: return
+        entry.handoff = handoff.copy(continued = true)
+    }
+
     /** Pass the ORIGINAL active owner captured before finishScope increments lifecycle, never its inactive return value. */
     @Synchronized fun complete(owner: PhoneTasks.Owner, eligible: Boolean) {
         val entry = entries[key(owner)] ?: return
@@ -238,7 +255,7 @@ class PhoneTaskTrace {
 
     @Synchronized fun snapshot(owner: PhoneTasks.Owner): Snapshot? = snapshot(key(owner))
     @Synchronized fun snapshot(owner: OwnerKey): Snapshot? = entries[owner]?.let {
-        Snapshot(owner, it.steps.toList(), it.ended, it.eligible, it.gap, it.userIntervened, it.confirmationUnresolved)
+        Snapshot(owner, it.steps.toList(), it.ended, it.eligible, it.gap, it.userIntervened, it.confirmationUnresolved, it.handoff)
     }
     @Synchronized fun discard(owner: OwnerKey) { entries.remove(owner) }
     @Synchronized fun clear() { entries.clear() }

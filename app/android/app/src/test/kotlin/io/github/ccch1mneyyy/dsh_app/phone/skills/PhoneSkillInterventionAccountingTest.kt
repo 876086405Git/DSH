@@ -48,6 +48,7 @@ class PhoneSkillInterventionAccountingTest {
         val result = f.finish("other")
         assertEquals("user-stop", f.completions.single().completion)
         assertFalse(result.completed.trace.userIntervened)
+        assertNotNull(result.completed.trace.textDraftSkip)
         assertVoid(result, f.events)
     }
 
@@ -61,6 +62,7 @@ class PhoneSkillInterventionAccountingTest {
         assertEquals("completed", f.completions.single().completion)
         assertTrue(result.completed.trace.userIntervened)
         assertTrue(result.completed.trace.confirmationUnresolved)
+        assertNull(result.completed.trace.textDraftSkip)
         assertVoid(result, f.events)
     }
 
@@ -71,6 +73,8 @@ class PhoneSkillInterventionAccountingTest {
         val result = f.finish("completed")
         assertEquals("completed", f.completions.single().completion)
         assertTrue(result.completed.trace.userIntervened)
+        assertEquals(PhoneTaskTrace.Handoff(1, continued = true), result.completed.trace.handoff)
+        assertNull(result.completed.trace.textDraftSkip)
         assertVoid(result, f.events)
     }
 

@@ -125,6 +125,29 @@ class PhoneSkillCoreTest {
             assertEquals(PhoneTaskTrace.Receipt.RETURNED_OK, snapshot.steps.single().receipt)
             assertTrue(snapshot.steps.single().postObservationAvailable)
             assertFalse(snapshot.canDraft)
+            f.core.skillTrace.complete(f.tasks.activeOwner()!!, true)
+            assertTrue(f.snapshot().confirmationUnresolved)
+            assertNull(f.snapshot().textDraftSkip)
+            assertFalse(f.snapshot().canLearn)
+        }
+    }
+
+    @Test fun nativeHandoffContinuesAfterAFailedLastActionWithoutRecordingManualSteps() {
+        Fixture().use { f ->
+            assertFalse(f.tap().isError)
+            f.result = f.result.copy(ok = false)
+            assertTrue(f.tap().isError)
+            assertFalse(f.core.call(PhoneToolCatalog.HANDOFF, mapOf("reason" to "PRIVATE_HANDOFF_REASON")).isError)
+            f.core.skillTrace.complete(f.tasks.activeOwner()!!, true)
+            val snapshot = f.snapshot()
+            assertEquals(PhoneTaskTrace.Handoff(2, continued = true), snapshot.handoff)
+            assertEquals(PhoneTaskTrace.Receipt.RETURNED_ERROR, snapshot.steps.last().receipt)
+            assertNull(snapshot.gap)
+            assertNull(snapshot.textDraftSkip)
+            assertFalse(snapshot.canDraft)
+            val prompt = PhoneSkillDrafter.prepare("Instructions", true, snapshot, emptyList())!!.prompt
+            assertFalse(prompt.contains("PRIVATE_"))
+            assertTrue(prompt.contains("\"handoff_after_observed_actions\":2"))
         }
     }
 

@@ -23,6 +23,9 @@ internal object PhoneSkillDrafter {
             "language" to if (english) "en" else "zh",
             "run_result" to "completed",
             "summary_gap" to trace.gap?.name,
+            "handoff_continued" to (trace.handoff?.continued == true),
+            "handoff_after_observed_actions" to trace.handoff?.afterObservedActions,
+            "confirmation_not_granted" to trace.confirmationUnresolved,
             "available_tools" to PhoneToolCatalog.names.map { "mcp__phone__" + it },
             "actions" to trace.steps.map { step ->
                 buildMap<String, Any?> {

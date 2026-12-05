@@ -225,14 +225,16 @@ class PhoneSkillPlanDraftTest {
         assertNull(draft(store(), epoch, drained)!!.script)
     }
 
-    @Test fun finalUserInterventionPreventsDraftingAfterOtherwiseSuccessfulRuns() {
+    @Test fun aContinuedHandoffMakesAnOtherwiseCoveredPlanTextOnly() {
         val epoch = start()
         execute(List(3) { PlanAction.Tap(next) })
-        assertFalse(trace.snapshot(owner)!!.canDraft)
-        trace.userIntervened(owner)
+        trace.handoffRequested(owner)
+        trace.handoffContinued(owner)
         val drained = drain(epoch)
+        assertTrue(drained.planCoverageComplete)
         assertFalse(drained.trace.canDraft)
-        assertNull(draft(store(), epoch, drained))
+        assertEquals("void", drained.outcome)
+        assertNull(requireNotNull(draft(store(), epoch, drained)).script)
     }
 
     @Test fun shortPlansProduceOnlyReviewableTextEvenWhenTheScriptCompilerCouldHandleThem() {
