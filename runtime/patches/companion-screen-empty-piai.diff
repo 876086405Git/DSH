@@ -1,0 +1,89 @@
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1488,6 +1488,39 @@
+ 		}
+ 	}
+ }
++// Some OpenAI-compatible routes infer a stop at EOF; others discard refusal
++// or media deltas. Only an observed, empty text choice proves an empty stop.
++function observeEmptyOpenAiStop(event, evidence, api) {
++	if (!evidence.clean) return;
++	if (api === "openai-responses") {
++		// A completed snapshot carries all output, even when no text delta arrived.
++		const response = event?.response;
++		const type = event?.type;
++		const completed = type === "response.completed";
++		evidence.clean = !evidence.stop && (completed || type === "response.created" || type === "response.in_progress")
++			&& response?.object === "response" && typeof response.id === "string" && response.id.trim() !== ""
++			&& (evidence.id === undefined || evidence.id === response.id && type !== "response.created")
++			&& response.status === (completed ? "completed" : "in_progress") && response.error == null && response.incomplete_details == null
++			&& Array.isArray(response.output) && response.output.length === 0 && (response.output_text == null || response.output_text === "")
++			&& (event.sequence_number == null || Number.isSafeInteger(event.sequence_number)
++				&& (evidence.sequence === undefined || event.sequence_number > evidence.sequence));
++		if (evidence.clean) {
++			evidence.id = response.id;
++			if (event.sequence_number != null) evidence.sequence = event.sequence_number;
++			if (completed) evidence.stop = "completed";
++		}
++		return;
++	}
++	const choices = event?.choices;
++	if (Array.isArray(choices) && choices.length === 0 && event.usage != null && event.error == null) return;
++	const choice = Array.isArray(choices) && choices.length === 1 ? choices[0] : null;
++	const delta = choice?.delta;
++	evidence.clean = event?.error == null && choice?.index === 0 && delta != null && typeof delta === "object" && !Array.isArray(delta)
++		&& (choice.finish_reason == null || choice.finish_reason === "stop")
++		&& Object.entries(choice).every(([key, value]) => value == null || ["index", "delta", "finish_reason"].includes(key))
++		&& Object.entries(delta).every(([key, value]) => value == null || key === "role" && value === "assistant" || key === "content" && value === "");
++	if (evidence.clean && choice.finish_reason === "stop") evidence.stop = "stop";
++}
+ function mapUsage(usage, evidence) {
+ 	const { hasNormalizedInput, ...reported } = evidence;
+ 	if (hasNormalizedInput) {
+@@ -1598,7 +1631,7 @@
+ *   `MALFORMED_RESPONSE` when completed tool arguments are invalid. Length-limited
+ *   output retains its terminal reason so the assembler can discard incomplete calls.
+ */
+-async function* toStreamChunks(events, contextWindow, callerSignal, requestedModel, usageEvidence) {
++async function* toStreamChunks(events, contextWindow, callerSignal, requestedModel, usageEvidence, empty) {
+ 	const toolIds = /* @__PURE__ */ new Map();
+ 	let argumentsError;
+ 	for await (const event of events) switch (event.type) {
+@@ -1699,9 +1732,13 @@
+ 				usage: mapUsage(event.message.usage, usageEvidence)
+ 			};
+ 			if (argumentsError !== void 0 && event.message.stopReason !== "length") throw new LlmError(argumentsError, "MALFORMED_RESPONSE");
++			const reason = mapStopReason(event.message, contextWindow);
++			if (empty.clean && empty.stop && reason.failure?.code === EMPTY_RESPONSE_CODE && event.message.rawStopReason === empty.stop) {
++				reason.failure[Symbol.for("dsh-go.emptyResponseCompleted")] = true;
++			}
+ 			yield {
+ 				type: "finish",
+-				reason: mapStopReason(event.message, contextWindow),
++				reason,
+ 				replayState: toPiReplayState(event.message, requestedModel)
+ 			};
+ 			return;
+@@ -2172,8 +2209,12 @@
+ 					} else if (message.role === "toolResult" && message.toolName === "") message.toolName = "unknown";
+ 				}
+ 				const usageEvidence = {};
++				const empty = { clean: model.api === "openai-completions" || model.api === "openai-responses", stop: null };
+ 				const iterator = toStreamChunks(snapshot.models.streamSimple(model, context, {
+-					onProviderStreamEvent: event => observedPiUsage(event, usageEvidence),
++					onProviderStreamEvent: event => {
++						observedPiUsage(event, usageEvidence);
++						observeEmptyOpenAiStop(event, empty, model.api);
++					},
+ 					...auxiliary === void 0 ? {} : { fetch: (input, init) => companionScreenFetch(auxiliary, input, init) },
+ 					...profileOptions(profile, reasoning, apiKey),
+ 					...options.temperature === void 0 ? {} : { temperature: options.temperature },
+@@ -2181,7 +2222,7 @@
+ 					...options.sessionId === void 0 ? {} : { sessionId: String(options.sessionId) },
+ 					signal: watchdog.signal,
+ 					headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders)
+-				}), model.contextWindow, options.signal, model.id, usageEvidence)[Symbol.asyncIterator]();
++				}), model.contextWindow, options.signal, model.id, usageEvidence, empty)[Symbol.asyncIterator]();
+ 				let exhausted = false;
+ 				try {
+ 					while (true) {

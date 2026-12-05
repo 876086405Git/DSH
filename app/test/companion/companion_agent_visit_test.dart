@@ -1382,6 +1382,90 @@ void main() {
     () => SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': false}),
   );
 
+  for (final heldThroughDrain in [false, true]) {
+    test('shared topic retains wording usage across a write lock (held through drain: $heldThroughDrain)', () async {
+      final directory = Directory.systemTemp.createTempSync('shared-topic-usage-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final writer = sqlite3.open(path);
+      addTearDown(writer.close);
+      var locked = false;
+      void unlock() {
+        if (!locked) return;
+        writer.execute('ROLLBACK');
+        locked = false;
+      }
+      SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': true});
+      var wall = _now;
+      var mono = 0;
+      var calls = 0;
+      var ready = false;
+      const words = '那集的灯塔镜头我还记得。';
+      late _Visit visit;
+      final transport = CompanionLightMemoryTransport(
+        apiKey: () => ready ? 'fixture' : '',
+        client: () => MockClient((_) async {
+          if (++calls == 1) {
+            writer.execute('BEGIN IMMEDIATE');
+            locked = true;
+            if (!heldThroughDrain) {
+              visit.database.trace = SqliteTraceCallback((event) {
+                if (event is SqliteTraceStatement && event.sql?.trim().startsWith('BEGIN') == true) {
+                  scheduleMicrotask(unlock);
+                }
+                return 0;
+              }, row: false, profile: false);
+            }
+          }
+          return _message(words: jsonEncode({'action': 'line', 'text': words}));
+        }),
+      );
+      Future<_FollowupUi> open(bool initial) async {
+        final ui = _FollowupUi();
+        ready = false;
+        visit = await _Visit.open([], roomUi: ui, memoryPath: path, memoryTransport: () => transport,
+          clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono));
+        // _Visit.open registered its cleanup. Release this writer before it closes the archive.
+        addTearDown(unlock);
+        visit.database.execute('PRAGMA busy_timeout=0');
+        visit.memory.store.setRequestBudget(const CompanionMemoryBudget(dailyInputTokens: 2012, dailyOutputTokens: 136));
+        if (initial) {
+          _sharedMemoryTopic(visit, wall);
+        } else {
+          visit.attachment.updateCharacter(const CompanionCharacter(name: '伙伴'), const CompanionMoves(),
+            sourceKey: 'local:shared-memory-initiative');
+        }
+        visit.memory.changed();
+        await pumpEventQueue();
+        ready = true;
+        ui.visible = true;
+        visit.attachment.observe(ui.initiativeView);
+        await pumpEventQueue();
+        wall += 46000;
+        mono += 46000;
+        visit.attachment.observe(ui.initiativeView);
+        await pumpEventQueue();
+        return ui;
+      }
+
+      final first = await open(true);
+      expect(calls, 1);
+      expect(first.lines, heldThroughDrain ? isEmpty : [words]);
+      visit.database.trace = null;
+      unlock();
+      if (heldThroughDrain) {
+        await visit.close();
+        final second = await open(false);
+        expect(calls, 2, reason: 'The model returned 12 input and 8 output tokens on the first visit.');
+        expect(second.lines, [words]);
+      }
+      final receipts = visit.memory.store.requests().where((r) => r['category'] == 'followup');
+      expect(receipts.map((r) => [r['state'], r['terminal'], r['input_uncached'], r['output_tokens']]),
+        List.filled(calls, ['finished', 'complete', 12, 8]));
+      expect(visit.database.select("SELECT state FROM memory_initiative_spends").map((r) => r['state']), ['shown']);
+    });
+  }
+
   for (final route in ['quip', 'aside']) {
     test('screen $route preserves the shown words when model text contains a broken surrogate', () async {
       const modelWords = '船长\uD800看见鲸🐋\uDC00了。';

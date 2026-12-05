@@ -188,6 +188,14 @@
         }
       }
     },
+    "companion-screen-empty-piai.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "f6ad481009eea5a11e905ada04d7ba21054a9259539db1dfcd90d53b42ca6c73",
+          "before": "b7e849023dcc8a6c278e5de11fcc18cdfc570d4d1f0585eb3aa4c25c27772fd9"
+        }
+      }
+    },
     "companion-screen-image.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
@@ -599,8 +607,8 @@
     "ohos-attachment-diagnostic.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "075492b843bea4eac60d4e8db13864a10223fb3579f0b2bbcca8470face12295",
-          "before": "b7e849023dcc8a6c278e5de11fcc18cdfc570d4d1f0585eb3aa4c25c27772fd9"
+          "after": "f3cd96066dbbefd9462c5f04689aebd7502950f597e03c529e25329552109dd1",
+          "before": "f6ad481009eea5a11e905ada04d7ba21054a9259539db1dfcd90d53b42ca6c73"
         }
       }
     },
@@ -747,8 +755,8 @@
     "ohos-piai-text-preabort.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "b61fbd7c26e68f5b2403e3cd87355e1bcd04b0f3ba09861fab8f0ba842e4f9ff",
-          "before": "075492b843bea4eac60d4e8db13864a10223fb3579f0b2bbcca8470face12295"
+          "after": "d6bc05e8b4af632a2ebcd4f1401ddc17b71bad73ae78ea4b830fc505d2a244ef",
+          "before": "f3cd96066dbbefd9462c5f04689aebd7502950f597e03c529e25329552109dd1"
         }
       }
     },
@@ -3368,6 +3376,7 @@
       "companion-screen-lines-rpc.diff",
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
+      "companion-screen-empty-piai.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff"
@@ -3607,6 +3616,7 @@
       "companion-screen-lines-rpc.diff",
       "phone-task-call-run-id.diff",
       "phone-model-minimum-reasoning.diff",
+      "companion-screen-empty-piai.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",

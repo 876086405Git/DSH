@@ -235,6 +235,7 @@ companion-screen-lines.diff
 companion-screen-lines-rpc.diff
 phone-task-call-run-id.diff
 phone-model-minimum-reasoning.diff
+companion-screen-empty-piai.diff
 phone-task-dispatch-seq.diff
 companion-screen-detail.diff
 companion-screen-line-checkpoint.diff

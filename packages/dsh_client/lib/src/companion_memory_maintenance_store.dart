@@ -478,6 +478,23 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     bool available(MemoryRow source) =>
         source['extraction_reason'] != 'history_cutoff' && source['extraction_reason'] != 'screen_memory_disabled';
 
+    // Every reachable episode starts at the latest screen line before this
+    // user. Check its immediate reply before walking an ordinary conversation.
+    final screen = _db.select('''
+      SELECT m.id,m.first_seq,m.said_at_utc,e.reason AS extraction_reason FROM memory_messages m
+      JOIN memory_events e ON e.seq=m.event_seq
+      WHERE m.session_id=? AND m.character_id=? AND m.scope='real' AND m.role='assistant'
+        AND m.first_seq>? AND m.first_seq<? AND m.id GLOB 'screen:*'
+      ORDER BY m.first_seq DESC LIMIT 1
+    ''', [user['session_id'], user['character_id'], cutoff, user['first_seq']]).firstOrNull;
+    if (screen == null || !available(screen) || _screenSourceHost(screen['id']! as String, 'screen:') != host) {
+      return const [];
+    }
+    final first = adjacent(screen, after: true);
+    if (first == null || first['role'] != 'user' || !available(first) || !_sameScreenReplyContext(first, screen)) {
+      return const [];
+    }
+
     final reversed = <MemoryRow>[user];
     final replies = <MemoryRow>[];
     var cursor = user;

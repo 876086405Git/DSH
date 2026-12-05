@@ -423,6 +423,19 @@ void main() {
     }
   });
 
+  for (final (description, previous, latest, repeats) in [
+    ('score changes', '比赛直播右边的计分板显示客队已经得到 १८ 分了。', '比赛直播右边的计分板显示客队已经得到 १९ 分了。', false),
+    ('fraction changes', '直播画面的仪表显示当前水位是 ১.৫ 米。', '直播画面的仪表显示当前水位是 ১৫ 米。', false),
+    ('digit style changes', '比赛的计分板显示客队领先 𝟙𝟠 分。', '比赛的计分板显示客队领先 １８ 分。', true),
+    ('only the clock advances', '时钟显示 ๑๒:๐๑。', '时钟显示 12:02。', true),
+  ]) {
+    test('screen compares decimal digits when $description', () {
+      expect(companionScreenLineRepeats(latest, [(text: previous, at: 0)]), repeats);
+      final pace = CompanionScreenPace()..shown(0, reading(quip: previous), quip: true);
+      expect(pace.quipIsNew(latest, now: 1000), !repeats);
+    });
+  }
+
   test('screen repeats compare Arabic-Indic scores, progress and clocks', () {
     for (final (earlier, line, repeats) in [
       ('这一轮构建跑完后还剩١٢个失败用例。', '这一轮构建跑完后还剩١٣个失败用例。', false),

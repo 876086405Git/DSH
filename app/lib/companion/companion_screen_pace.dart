@@ -132,10 +132,8 @@ class CompanionScreenPace {
 
   // Normalize the digits before checking adjacent signs and separators.
   // A Chinese comma still separates observations, including adjacent counts.
-  static final _arabicIndicDigit = RegExp(r'[\u0660-\u0669\u06f0-\u06f9]');
-  static final _numberChar = RegExp(
-    r'[０-９]|[＋－](?=[.．٫]?[0-9０-９])|[．：٫](?=[0-9０-９])|(?<=[0-9０-９])٬(?=[0-9０-９])',
-  );
+  static final _nonAsciiDigit = RegExp(r'\p{Nd}(?<![0-9])', unicode: true);
+  static final _numberChar = RegExp(r'[＋－](?=[.．٫]?[0-9])|[．：٫](?=[0-9])|(?<=[0-9])٬(?=[0-9])');
 
   // Punctuation after a time label leaves the existing clock and lap cues intact.
   static final _clockLabelSeparator = RegExp(
@@ -143,9 +141,14 @@ class CompanionScreenPace {
   );
 
   static String _withoutClockTimes(String text) {
-    final digits = text.replaceAllMapped(_arabicIndicDigit, (match) {
-      final code = match[0]!.codeUnitAt(0);
-      return (code - (code >= 0x06f0 ? 0x06f0 : 0x0660)).toString();
+    final digits = text.replaceAllMapped(_nonAsciiDigit, (match) {
+      final code = match[0]!.runes.single;
+      var first = code;
+      // Unicode decimal digits run from zero to nine. Adjacent sets can share a range.
+      while (_nonAsciiDigit.hasMatch(String.fromCharCode(first - 1))) {
+        first--;
+      }
+      return ((code - first) % 10).toString();
     });
     final narrow = digits.replaceAllMapped(
       _numberChar,
@@ -167,10 +170,10 @@ class CompanionScreenPace {
   }
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
-  static String _words(String text) => _normalize(_withoutClockTimes(text).replaceAll(_number, '#'));
+  static String _words(String text) => _normalize(text.replaceAll(_number, '#'));
 
   static String _numbers(String text) =>
-      _number.allMatches(_withoutClockTimes(text)).map((match) => match[0]).join(' ').replaceAll('−', '-');
+      _number.allMatches(text).map((match) => match[0]).join(' ').replaceAll('−', '-');
 
   static bool _alike(String left, String right) {
     if (left == right) return true;
@@ -192,9 +195,11 @@ class CompanionScreenPace {
   /// means no related line here, so the caller may consult earlier history.
   static bool? _repeats(String line, Iterable<String> earlier) {
     if (_normalize(line).isEmpty) return null;
-    final words = _words(line);
+    final current = _withoutClockTimes(line);
+    final words = _words(current);
     for (final old in earlier.toList().reversed) {
-      if (_alike(_words(old), words)) return _numbers(old) == _numbers(line);
+      final previous = _withoutClockTimes(old);
+      if (_alike(_words(previous), words)) return _numbers(previous) == _numbers(current);
     }
     return null;
   }

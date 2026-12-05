@@ -373,7 +373,12 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
       else if ((record.complete || body.kind === 'agent') && finish?.kind === 'max-tokens') record.terminal = 'max_tokens';
       else if (record.stopReason === 'refusal' || finish?.failure?.code === 'REFUSAL') record.terminal = 'refusal';
       else if (finish?.kind === 'aborted') record.terminal = 'cancelled';
-      else if (finish?.kind === 'error') { record.terminal = 'provider_error'; failureCode = errorCode(finish.failure); }
+      else if (finish?.kind === 'error') {
+        record.terminal = 'provider_error';
+        failureCode = errorCode(finish.failure);
+        if (body.kind === 'agent' && failureCode === 'EMPTY_RESPONSE' &&
+            finish.failure?.[Symbol.for('dsh-go.emptyResponseCompleted')] === true) emptyResponseCompleted = true;
+      }
       if (body.kind === 'agent' && record.complete) {
         const message = agentOutput(call.agentMessage, finish, body);
         guard();
