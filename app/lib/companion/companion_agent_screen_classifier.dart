@@ -246,9 +246,8 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     var completeReceipt = false;
     var hostTurnEnded = false;
     try {
-      // The image receipt has settled before reserving this text request. A
-      // native change during route lookup must still prevent its dispatch.
-      if (image != null && (!await isCurrentObservation!() || !live())) return null;
+      // The screen may have changed while the text route was being resolved.
+      if (isCurrentObservation != null && (!await isCurrentObservation() || !live())) return null;
       modelAttempted = true;
       final message = await route.readAgent(
         request: request,
@@ -288,7 +287,8 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       }
       final decoded = _screenJson(message.text, ModelSelection(provider: route.provider, model: route.model));
       if (decoded == null) {
-        if (image == null && request.sent && completeReceipt && message.stopReason == 'end_turn' &&
+        // A complete, empty message can pace this screen even when its adapter has no dispatch receipt.
+        if (image == null && completeReceipt && message.stopReason == 'end_turn' &&
             message.text.trim().isEmpty) {
           onEmptyText?.call();
         }

@@ -59,12 +59,12 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   /// Its child contexts keep private roles separate and share one write budget.
   MemoryRow? nextAgentMaintenance({
     required String kind,
-    required int offsetMinutes,
+    int? offsetMinutes,
     required int Function(String) estimateTokens,
     bool forceTail = false,
     int Function(MemoryRow context)? estimateContextTokens,
   }) {
-    if (!const ['extract', 'organize'].contains(kind) || offsetMinutes.abs() > 1440) {
+    if (!const ['extract', 'organize'].contains(kind) || (offsetMinutes != null && offsetMinutes.abs() > 1440)) {
       throw ArgumentError('Invalid maintenance opportunity');
     }
     MemoryRow context(
@@ -156,12 +156,14 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       final meta = archive;
       final String id;
       final String? localDay;
+      final String? zoneId;
       final sources = <MemoryRow>[];
       final examinedSources = <String, Map<String, int>>{};
       if (batch != null) {
         if (!isBatchCurrent(batch)) return null;
         id = batch.id;
         localDay = null;
+        zoneId = null;
         sources.addAll(batch.sources);
         if (screenMemoryEnabled) {
           // Start with the last selected user so one episode is priced whole,
@@ -230,7 +232,11 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         ).any((row) => expired.isEmpty || !expired.contains('claim:${row['id']}'))) {
           return null;
         }
-        final local = DateTime.fromMillisecondsSinceEpoch(at + offsetMinutes * 60000, isUtc: true);
+        // Route discovery may cross an offset change. Use the offset of the claim instant.
+        final local = offsetMinutes == null
+            ? DateTime.fromMillisecondsSinceEpoch(at)
+            : DateTime.fromMillisecondsSinceEpoch(at + offsetMinutes * 60000, isUtc: true);
+        zoneId = 'offset:${offsetMinutes ?? local.timeZoneOffset.inMinutes}';
         final today = DateTime.utc(local.year, local.month, local.day);
         localDay = today.subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
         if (_db.select(
@@ -240,7 +246,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           return null;
         }
         if (_agentContextTokens(
-              context(const [], const [], null, localDay: localDay, zoneId: 'offset:$offsetMinutes', checked: true),
+              context(const [], const [], null, localDay: localDay, zoneId: zoneId, checked: true),
               estimateTokens,
               estimateContextTokens,
             ) >
@@ -262,7 +268,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           if (row['role'] == 'assistant' && row['character_id'] == null && !isCompanionScreenMemorySource(row)) continue;
           final candidate = [...sources, Map<String, Object?>.from(row)]
             ..sort((a, b) => (a['first_seq'] as int).compareTo(b['first_seq'] as int));
-          if (size(candidate, const [], localDay: localDay, zoneId: 'offset:$offsetMinutes') <=
+          if (size(candidate, const [], localDay: localDay, zoneId: zoneId) <=
               memoryBatchInputTokens) {
             sources
               ..clear()
@@ -331,7 +337,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
               }
               final candidate = [...sources, source]
                 ..sort((a, b) => (a['first_seq'] as int).compareTo(b['first_seq'] as int));
-              if (size(candidate, const [], localDay: localDay, zoneId: 'offset:$offsetMinutes') <=
+              if (size(candidate, const [], localDay: localDay, zoneId: zoneId) <=
                   memoryBatchInputTokens) {
                 sources
                   ..clear()
@@ -368,7 +374,6 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       final scopedPresentations = <String, List<String>>{};
       for (final character in possibleCharacters) {
         final selected = <MemoryRow>[];
-        final zoneId = localDay == null ? null : 'offset:$offsetMinutes';
         for (final card in _memoryDomainCards(character)) {
           if (card['collection'] == 'recent' ||
               (kind == 'organize' ? !isMemoryContextEligible(card, nowMs: at) : card['status'] == 'withdrawn') ||
@@ -435,7 +440,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           _canonicalJson(scopedPresentations),
           jsonEncode(characters.toList()),
           localDay,
-          localDay == null ? null : 'offset:$offsetMinutes',
+          zoneId,
           at,
         ],
       );
@@ -695,6 +700,23 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     }
     return id;
   });
+
+  /// A failed local write may be retried only when replaying its pending
+  /// sources cannot repeat an earlier committed change, even after reopening.
+  bool extractionAlreadyChangedMemory(String turnId) => _db.select('''
+    SELECT 1 FROM memory_agent_turns current
+    JOIN memory_agent_maintenance_claims active ON active.id=current.claim_id
+    JOIN json_each(active.event_sequences) event
+    JOIN memory_messages source ON source.id=event.key AND source.character_id IS current.character_id
+    JOIN memory_agent_turns prior ON prior.origin_kind='extract' AND prior.archive_id=current.archive_id
+      AND prior.character_id IS current.character_id
+    JOIN memory_agent_maintenance_claims previous ON previous.id=prior.claim_id
+    JOIN json_each(previous.event_sequences) old ON old.key=event.key AND old.value=event.value
+    JOIN memory_agent_calls call ON call.turn_id=prior.id
+    WHERE current.id=? AND call.state='applied'
+      AND (call.before_control_revision!=call.after_control_revision OR call.changed_cards!='[]')
+    LIMIT 1
+  ''', [turnId]).isNotEmpty;
 
   void finishAgentMaintenance({required String turnId, required bool complete}) => _transaction(() {
     final turn = _agentTurn(turnId);

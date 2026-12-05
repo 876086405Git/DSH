@@ -1032,31 +1032,47 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         !write.proofSources.any(isCompanionScreenMemorySource)) {
       return false;
     }
-    // Compare the old creation before any owner edits. A single-source input
-    // has two source spellings and may omit the default kind for a new fact.
+    // Compare the original creation, even after an owner edit. A single source
+    // has two spellings, and every new fact may omit its default kind.
     final alternate = switch ((input['source'], input['sources'])) {
       (final String id, null) => {...input, 'sources': [id]}..remove('source'),
       (null, [final String id]) => {...input, 'source': id}..remove('sources'),
       _ => null,
     };
-    final digests = {inputDigest};
-    if (alternate != null) {
-      String digest(MemoryRow value) => sha256.convert(utf8.encode(_canonicalJson(value))).toString();
-      digests.add(digest(alternate));
-      if (!input.containsKey('kind') || input['kind'] == 'fact') {
-        for (final spelling in [input, alternate]) {
-          final other = Map<String, Object?>.from(spelling);
-          if (other.containsKey('kind')) {
-            other.remove('kind');
-          } else {
-            other['kind'] = 'fact';
-          }
-          digests.add(digest(other));
+    String digest(MemoryRow value) => sha256.convert(utf8.encode(_canonicalJson(value))).toString();
+    final digests = {inputDigest, if (alternate != null) digest(alternate)};
+    if (!input.containsKey('kind') || input['kind'] == 'fact') {
+      for (final spelling in [input, ?alternate]) {
+        final other = Map<String, Object?>.from(spelling);
+        if (other.containsKey('kind')) {
+          other.remove('kind');
+        } else {
+          other['kind'] = 'fact';
         }
+        digests.add(digest(other));
       }
     }
     final claim = _agentClaim(turn['claim_id'] as String);
     final sources = {for (final row in write.proofSources) row['id'] as String: row['source_rev'] as int};
+    // Creating a proof group keeps each source once. For a pair, both possible
+    // orders give the same group unless event_time binds it to the first source.
+    final listed = input['sources'];
+    if (listed is List && sources.length == 2) {
+      final pair = sources.keys.toList();
+      for (final order in [
+        if (listed.length > 2) pair,
+        if (!input.containsKey('event_time')) [pair.last, pair.first],
+      ]) {
+        final spelling = {...input, 'sources': order};
+        for (final candidate in [
+          spelling,
+          if (!input.containsKey('kind')) {...spelling, 'kind': 'fact'}
+          else if (input['kind'] == 'fact') Map.of(spelling)..remove('kind'),
+        ]) {
+          digests.add(sha256.convert(utf8.encode(_canonicalJson(candidate))).toString());
+        }
+      }
+    }
     // A new extraction can legitimately receive an old, already completed
     // screen line as context. Only an actual queued event still pending for
     // this role in BOTH claims proves that its unfinished work was resumed.

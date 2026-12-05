@@ -697,7 +697,7 @@ class _CompanionAgentVisit {
     if (preparing || run?.running == true) return;
     if (residentUi == null && (!view.visible || !view.resumed || view.blocked)) return;
     try {
-      await owner.consolidate(this, offsetMinutes: clock().offsetMinutes);
+      await owner.consolidate(this);
     } on Object {
       // Existing cards remain available when optional maintenance cannot run.
     }

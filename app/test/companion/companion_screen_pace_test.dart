@@ -351,6 +351,31 @@ void main() {
     }
   });
 
+  test('punctuated time labels keep the same clock and duration rules', () {
+    for (final (first, second, repeats) in [
+      ('抬头看了一眼，时间是：23:59。', '抬头看了一眼，时间是：00:01。', true),
+      ('屏幕亮着，时间是 : 23:59。', '屏幕亮着，时间是00:01。', true),
+      ('抬头看了一眼，时间是\u2009：\t２３：５９。', '抬头看了一眼，时间是００：０１。', true),
+      ('这一圈结束了，时间已经：23:59。', '这一圈结束了，时间已经：00:01。', true),
+      ('这一圈跑完了，时间是 : 1:10。', '这一圈跑完了，时间是 : 1:05。', false),
+      ('时间是：1:10，这是本圈的成绩。', '时间是：1:05，这是本圈的成绩。', false),
+      ('剩余时间是：1:10，快点。', '剩余时间是：1:05，快点。', false),
+      ('倒计时，时间是:1:10。', '倒计时，时间是:1:05。', false),
+      ('倒计时，时间是1:10。', '倒计时，时间是1:05。', false),
+      ('计时器，时间是：1:10。', '计时器，时间是：1:05。', false),
+      ('倒计时结束了，时间是23:59。', '倒计时结束了，时间是00:01。', true),
+      ('时间：1:10。', '时间：1:05。', false),
+      ('时间是：23:59，比分12:11。', '时间是：00:01，比分12:12。', false),
+      ('时间是：\n1:10。', '时间是：\n1:05。', false),
+    ]) {
+      for (final (earlier, line) in [(first, second), (second, first)]) {
+        expect(companionScreenLineRepeats(line, [(text: earlier, at: 0)]), repeats, reason: '$earlier → $line');
+        final pace = CompanionScreenPace()..shown(0, reading(quip: earlier), quip: true);
+        expect(pace.quipIsNew(line, now: 1000), !repeats, reason: '$earlier → $line');
+      }
+    }
+  });
+
   test('screen repeats compare fullwidth numbers without treating a ticking clock as progress', () {
     for (final (earlier, line, repeats) in [
       ('这一轮构建跑完后还剩１８个失败用例。', '这一轮构建跑完后还剩１９个失败用例。', false),

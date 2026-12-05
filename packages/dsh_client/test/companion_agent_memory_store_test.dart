@@ -100,6 +100,35 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  for (final completed in [true, false]) {
+    test('extraction retries use prior writes for this role\'s pending sources after reopen (completed: $completed)', () {
+      final other = character('local:cycling');
+      const saved = '练琴要带节拍器。';
+      say('music', saved);
+      sayAs('cycling', '我们去骑车。', other);
+
+      String claim() => store.nextAgentMaintenance(
+        kind: 'extract', offsetMinutes: 0, forceTail: true, estimateTokens: (text) => text.length,
+      )!['id']! as String;
+      final first = store.beginAgentMaintenance(kind: 'extract', claimId: claim());
+      final firstId = first['id']! as String;
+      expect(call(firstId, 'save-music', 'remember', {'text': saved, 'sources': ['music']}).applied, isTrue);
+      if (completed) store.finishAgentMaintenance(turnId: firstId, complete: true);
+      reopen();
+
+      say('aquarium', '海洋馆周五开放。');
+      final nextClaim = claim();
+      if (completed) {
+        final cycling = store.beginAgentMaintenance(kind: 'extract', claimId: nextClaim, characterId: other);
+        store.finishAgentMaintenance(turnId: cycling['id']! as String, complete: true);
+      }
+      final next = store.beginAgentMaintenance(kind: 'extract', claimId: nextClaim);
+      expect((next['sources'] as List<MemoryRow>).map((row) => row['id']), [if (!completed) 'music', 'aquarium']);
+      expect(store.cards().single['text'], saved);
+      expect(store.extractionAlreadyChangedMemory(next['id']! as String), !completed);
+    });
+  }
+
   for (final action in ['delete_source', 'delete_card', 'forget', 'never', 'agent_forget', 'agent_never']) {
     test('a local $action keeps unrelated pending sources extractable across reopen and edit', () {
       final original = say('target', '我喝咖啡不加糖。');

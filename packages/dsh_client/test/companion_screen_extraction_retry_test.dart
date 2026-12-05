@@ -207,14 +207,28 @@ void main() {
   }
 
   for (final explicitFirst in [false, true]) {
-    for (final switchSource in [false, true]) {
-      test('pinned screen creation replays default kind (explicit first: $explicitFirst, switch source: $switchSource)', () {
-        final source = show('screen::default-kind', character);
-        final base = {'collection': 'our_story', 'text': firstFact};
-        final original = {...base, 'source': source, if (explicitFirst) 'kind': 'fact'};
+    for (final evidence in ['single', 'alternate spelling', 'screen and reply']) {
+      test('pinned screen creation replays default kind (explicit first: $explicitFirst, $evidence)', () {
+        final paired = evidence == 'screen and reply';
+        final source = show(paired ? 'screen:host:default-kind' : 'screen::default-kind', character);
+        final reply = companionUserMessageId('host', 'raincoat');
+        if (paired) {
+          store.submitMessage(
+            id: reply, sessionId: store.lightSessionId, role: 'user', text: '我也喜欢它那件黄色雨衣。',
+            saidAtUtc: now + 1, offsetMinutes: 480, characterId: character,
+          );
+        }
+        final base = {'collection': 'our_story', 'text': paired ? '我们都注意到了企鹅的黄色雨衣。' : firstFact};
+        final original = {
+          ...base,
+          if (paired) 'sources': [source, reply] else 'source': source,
+          if (explicitFirst) 'kind': 'fact',
+        };
         final replay = {
           ...base,
-          if (switchSource) 'sources': [source] else 'source': source,
+          if (paired) 'sources': [source, reply]
+          else if (evidence == 'alternate spelling') 'sources': [source]
+          else 'source': source,
           if (!explicitFirst) 'kind': 'fact',
         };
         CompanionAgentMemoryResult apply(String turn, String call, MemoryRow input) =>
@@ -238,7 +252,7 @@ void main() {
         expect(store.cards().single['pinned'], isTrue);
         expect(store.archive['memory_revision'], before['memory_revision']);
         expect(store.archive['control_revision'], before['control_revision']);
-        expect(store.messages().single['extraction_state'], 'pending');
+        expect(store.messages().map((row) => row['extraction_state']), ['pending', if (paired) 'pending']);
 
         final changedKind = apply(retry, 'changed-kind', {...replay, 'kind': 'preference'});
         final changedKeywords = apply(retry, 'changed-keywords', {...replay, 'keywords': ['雨衣']});
@@ -280,6 +294,72 @@ void main() {
       store.finishAgentMaintenance(turnId: retry, complete: true);
       expect(store.cards().map((row) => row['text']), unorderedEquals([if (action == 'edit') replacement, secondFact]));
       expect(store.messages().singleWhere((row) => row['id'] == otherSource)['extraction_state'], 'done');
+    });
+  }
+
+  for (final (replay, originalKind, retryKind) in [
+    for (final shape in ['reverse', 'repeat']) ...[
+      (shape, null, null), (shape, 'fact', null), (shape, null, 'fact'),
+    ],
+    ('invalid time anchor', null, null), ('different time anchor', null, null),
+  ]) {
+    test('retry preserves an edited screen story: $replay, kind $originalKind to $retryKind', () {
+      final screen = show('screen:host:raincoat', character);
+      final reply = companionUserMessageId('host', 'raincoat');
+      store.submitMessage(
+        id: reply, sessionId: store.lightSessionId, role: 'user',
+        text: replay == 'different time anchor' ? '企鹅的雨衣真可爱。' : '我也喜欢那件黄色雨衣。',
+        saidAtUtc: now + 1, offsetMinutes: 480, characterId: character,
+      );
+      final timed = replay.endsWith('time anchor');
+      final story = {
+        'collection': 'our_story', 'text': '我们都喜欢企鹅的黄色雨衣。', 'keywords': ['雨衣'],
+        if (timed) 'event_time': {'local_date': null, 'precision': 'unspecified', 'wording': '企鹅'},
+      };
+      final original = {
+        ...story, 'sources': timed ? [screen, reply] : [reply, screen],
+        'kind': ?originalKind,
+      };
+      CompanionAgentMemoryResult apply(String turn, String call, MemoryRow input) =>
+          store.applyAgentMemoryTool(turnId: turn, callId: call, toolName: 'remember', input: input);
+      final saved = apply(start(character), 'original', original);
+      expect(saved.applied, isTrue, reason: saved.code);
+      reopen();
+      final card = store.cards().single;
+      expect((card['evidence'] as List).map((row) => row['message_id']), [screen, reply]);
+      store.saveManual(
+        CompanionMemory(id: saved.targetId!, text: card['text'] as String, keywords: ['企鹅'], pinned: true),
+        expectedRowRev: card['row_rev'] as int, currentValueChange: false, realityKnown: true,
+      );
+      reopen();
+      final retry = start(character);
+      final after = {
+        ...story, 'kind': ?retryKind,
+        'sources': switch (replay) {
+          'reverse' => [screen, reply],
+          'repeat' => [reply, screen, reply],
+          _ => [reply, screen],
+        },
+      };
+      final result = apply(retry, 'restored', after);
+      if (replay == 'invalid time anchor') {
+        expect(result.code, 'invalid_event_time');
+      } else if (replay == 'different time anchor') {
+        expect(result.changedCardIds, hasLength(1)); // Both sources support the wording, at different times.
+      } else {
+        expect(result.applied, isTrue, reason: result.code);
+        expect(result.changedCardIds, isEmpty);
+        expect(result.targetId, isNull);
+      }
+      final retained = store.cards().singleWhere((row) => row['id'] == saved.targetId);
+      expect(retained['keywords'], ['企鹅']);
+      expect(retained['pinned'], isTrue);
+      expect(store.cards(), hasLength(replay == 'different time anchor' ? 2 : 1));
+      if (!timed) {
+        final distinct = apply(retry, 'different-keywords', {...after, 'keywords': ['企鹅']});
+        expect(distinct.changedCardIds, hasLength(1)); // Coinciding with the user's edit is a new creation.
+      }
+      store.finishAgentMaintenance(turnId: retry, complete: true);
     });
   }
 

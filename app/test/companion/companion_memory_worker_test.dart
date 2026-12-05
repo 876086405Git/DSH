@@ -55,7 +55,7 @@ Map<String, Object?> _input(http.Request request) {
   return jsonDecode((messages.first as Map)['content'] as String) as Map<String, Object?>;
 }
 
-http.Response _tool(String name, String arguments, {String? text}) => http.Response(
+http.Response _tool(String name, String arguments, {String? text, String id = 'maintenance-call'}) => http.Response(
   [
     {
       'type': 'message_start',
@@ -74,7 +74,7 @@ http.Response _tool(String name, String arguments, {String? text}) => http.Respo
     {
       'type': 'content_block_start',
       'index': text == null ? 0 : 1,
-      'content_block': {'type': 'tool_use', 'id': 'maintenance-call', 'name': name, 'input': <String, Object?>{}},
+      'content_block': {'type': 'tool_use', 'id': id, 'name': name, 'input': <String, Object?>{}},
     },
     {
       'type': 'content_block_delta',
@@ -1537,6 +1537,63 @@ void main() {
     expect(phone.store.requests(), hasLength(2));
     expect(phone.store.messages(forModel: true), isEmpty);
   });
+
+  for (final outcome in ['full', 'partly saved', 'recovered', 'nothing to save', 'rejected']) {
+    test('extract keeps a source after a full store with no committed write ($outcome)', () async {
+      final phone = _Phone();
+      const first = '读书时先手写章节提纲。', second = '想追问的细节记在右侧。';
+      phone.say('reading', '$first$second');
+      // Exhaust only this test database, inside the failing card INSERT. Small
+      // receipts and the source can still be updated on their existing pages.
+      phone.db.execute('CREATE TABLE storage_pressure(data BLOB)');
+      phone.db.execute("""
+        CREATE TEMP TRIGGER fill_on_detail BEFORE INSERT ON memory_cards WHEN NEW.text='$second'
+        BEGIN INSERT INTO storage_pressure VALUES(zeroblob(1048576)); END
+      """);
+      final pages = phone.db.select('PRAGMA page_count').single.values.single as int;
+      phone.db.execute('PRAGMA max_page_count=${pages + 8}');
+      var calls = 0;
+      final worker = phone.withHttp((request) async {
+        calls++;
+        final detail = {'text': second, 'sources': ['reading']};
+        if (calls == 1 && outcome == 'partly saved') {
+          return _tool('remember', jsonEncode({...detail, 'text': first}), id: 'outline');
+        }
+        if (calls == 1 && outcome == 'rejected') return _tool('remember', jsonEncode({'text': second}));
+        if ((calls == 1 && (outcome == 'full' || outcome == 'recovered')) ||
+            (calls == 2 && outcome == 'partly saved')) {
+          return _tool('remember', jsonEncode(detail), id: 'detail');
+        }
+        if (calls == 2 && outcome == 'recovered') {
+          phone.db.execute('DROP TRIGGER fill_on_detail');
+          return _tool('remember', jsonEncode(detail), id: 'retry-detail');
+        }
+        return _reply('整理结束。');
+      });
+      final deferred = outcome == 'full';
+      expect(await worker.extract(forceTail: true, offsetMinutes: 480),
+          deferred ? CompanionMemoryWork.waiting : CompanionMemoryWork.committed);
+      expect(phone.store.messages().single['extraction_state'], deferred ? 'pending' : 'done');
+      expect(phone.store.cards().map((row) => row['text']),
+          [if (outcome == 'partly saved') first, if (outcome == 'recovered') second]);
+      expect(phone.store.requests(), hasLength(calls));
+      expect(phone.store.requests().every((row) => row['sent_at_ms'] != null && row['terminal'] == 'complete'), isTrue);
+      if (!deferred) {
+        expect(await worker.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.idle);
+        return;
+      }
+      phone.db.execute('DROP TRIGGER fill_on_detail');
+      var retries = 0;
+      final recovered = phone.withHttp((request) async {
+        if (++retries == 1) return _tool('remember', jsonEncode({'text': second, 'sources': ['reading']}));
+        return _reply('整理结束。');
+      });
+      expect(await recovered.extract(forceTail: true, offsetMinutes: 480), CompanionMemoryWork.committed);
+      expect(phone.store.cards().map((row) => row['text']), [second]);
+      expect(phone.store.messages().single['extraction_state'], 'done');
+      expect(phone.store.requests(), hasLength(calls + 2));
+    });
+  }
 
   test('A2 a sent malformed tool turn closes without an automatic format retry or mutation', () async {
     final phone = _Phone()..pair();
