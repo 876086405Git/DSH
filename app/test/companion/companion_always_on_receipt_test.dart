@@ -1327,6 +1327,19 @@ void main() {
         [_line],
         reason: 'her answer stays put while she looks, and does not come back over her screen line',
       );
+
+      // Opening her floating chat again: the screen line is part of the conversation.
+      final opened = Completer<Object?>();
+      await messenger.handlePlatformMessage(
+        overlayChannel.name,
+        overlayChannel.codec.encodeMethodCall(const MethodCall('companionAskTarget')),
+        (data) => opened.complete(data == null ? null : overlayChannel.codec.decodeEnvelope(data)),
+      );
+      final target = await opened.future.timeout(const Duration(seconds: 5));
+      expect(
+        [for (final row in (target! as Map)['recent']! as List) ((row as Map)['role'], row['text'])],
+        [('user', '你在吗'), ('assistant', answer), ('assistant', _line)],
+      );
     } finally {
       agent.removeListener(onFinished);
       owner.close();
