@@ -303,6 +303,7 @@
   "hubTableTintNoneHint": "只剩网格线，最轻",
   "hubAbout": "关于 DSH Go",
   "hubAboutAuthor": "DSH Go 原作者",
+  "hubAboutWebsite": "个人网站",
   "hubAboutBilibili": "B站主页",
   "hubAboutX": "X 主页",
   "hubAboutGithub": "GitHub 主页",
@@ -339,5 +340,105 @@
   "hubQuickPanelSwipe": "左滑打开",
   "hubQuickPanelSwipeHint": "在对话里从右向左滑。代码块、表格这些能横向滚动的内容不受影响。",
   "hubQuickPanelItems": "显示的入口",
-  "hubQuickPanelItemsNone": "没有选择，左滑不会打开"
+  "hubQuickPanelItemsNone": "没有选择，左滑不会打开",
+  "easterEggKnockHint": "再敲 {remaining} 下",
+  "@easterEggKnockHint": {
+    "placeholders": {
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "easterEggKeepsakePill": "{unlocked}/{total} 枚藏品",
+  "@easterEggKeepsakePill": {
+    "placeholders": {
+      "unlocked": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "easterEggTicketEyebrow": "DEEP-SEA SONAR · 秘密频道",
+  "easterEggTicketTitle": "你敲开了烟囱底下的暗门",
+  "easterEggTicketBody": "谢谢你一路点到这里。DSH Go 是一条在手机里自己游起来的小飞鱼，愿它陪你把奇思妙想都变成现实。",
+  "easterEggTicketFirstEcho": "相逢日",
+  "easterEggTicketHull": "航行版本",
+  "easterEggTicketBadges": "点亮藏品",
+  "easterEggOpenCabinet": "打开深海藏品匣",
+  "easterEggKeepTicket": "收好船票",
+  "easterEggCabinetTitle": "深海藏品匣",
+  "easterEggCabinetSubtitle": "散落在航程里的暗记，未来也会挂上你的飞鱼名片",
+  "easterEggViewTicket": "重看纪念船票",
+  "easterEggBadgeUnlit": "未点亮",
+  "easterEggBadgeKnockerTitle": "敲烟囱的人",
+  "easterEggBadgeKnockerDesc": "连敲十下作者署名，听见了烟囱深处的回响",
+  "easterEggBadgeNightTitle": "守夜航行者",
+  "easterEggBadgeNightDesc": "在万籁俱寂的凌晨时分，依然与深海保持同频",
+  "easterEggBadgeNightHint": "线索：在凌晨 0:00–5:00 之间造访此处",
+  "easterEggBadgeCabinTitle": "小屋知己",
+  "easterEggBadgeCabinDesc": "伙伴小屋里有了住客，秘密也多了一个人分享",
+  "easterEggBadgeCabinHint": "线索：去「伙伴小屋」请一位伙伴住进来，听听她怎么说",
+  "easterEggBadgeVoyagerTitle": "远海造访者",
+  "easterEggBadgeVoyagerDesc": "造访过 chimneys.ai 海岸，或连接过远方主机",
+  "easterEggBadgeVoyagerHint": "线索：点开上方 chimneys.ai 逛逛，或连接一台远程主机",
+  "stargazerBadgeTitle": "星海同行者",
+  "stargazerBadgeDesc": "在 GitHub 为 DSH Go 点亮星光 · 已镌刻 @{login}",
+  "@stargazerBadgeDesc": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerBadgeHint": "线索：在关于页点亮并核验一颗 GitHub Star，铸造专属鎏金铭牌",
+  "stargazerInviteEyebrow": "STARGAZER · 纪念星章",
+  "stargazerInviteTitle": "星海同行者 · 像素铭牌",
+  "stargazerInviteBody": "点亮 GitHub Star，嵌入金星并镌刻背面钢印",
+  "stargazerInviteAction": "视检 / 点亮",
+  "stargazerPlaqueEyebrow": "STARGAZER TAG",
+  "stargazerPlaqueTitle": "轻触进入 3D 视检",
+  "stargazerTiltHint": "拖拽可 360° 旋转视检 · 轻点按钮翻转正反面",
+  "stargazerSheetTitle": "铭牌视检",
+  "stargazerInspectFront": "正面浮雕",
+  "stargazerInspectBack": "背面钢印",
+  "stargazerInspectZoom": "放大微距",
+  "stargazerSheetLead": "每一颗 Star 都是让这条小飞鱼游向更远海域的灯塔。通过 GitHub 零权限只读核验后，这枚珐琅鎏金星章将永久镌刻你的名字。",
+  "stargazerSignInTitle": "连接 GitHub 核验 Star",
+  "stargazerSignInLead": "仅读取公开资料与公开点星状态（零代码与写权限）。",
+  "stargazerVerifySignedIn": "一键核验 @{login} 并铸造星章",
+  "@stargazerVerifySignedIn": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerConnectAndVerify": "连接 GitHub 核验点亮",
+  "stargazerOpenRepo": "去 GitHub 仓库点颗 Star",
+  "stargazerChecking": "正在向星海航标核验 @{login} 的点星记录…",
+  "@stargazerChecking": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerNotYetStarred": "已连接 @{login}，不过还没在仓库看到你的星星。点下方去仓库点一下 Star，回来点「再验一次」即可立即铸造！",
+  "@stargazerNotYetStarred": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerVerifyAgain": "点好啦，再验一次",
+  "stargazerNetworkError": "暂时没连上 GitHub 接口，请稍后再试一次。",
+  "stargazerUnconfigured": "当前构建未配置 GitHub 设备流客户端，请在发行版中核验。",
+  "stargazerForgedTitle": "鎏金星章已为你铸就",
+  "stargazerForgedBody": "这枚星章已常驻在关于页与深海藏品匣中；下次去伙伴小屋看看，她也有一句悄悄话想对你说。",
+  "stargazerEngravedAccount": "镌刻署名",
+  "stargazerEngravedDate": "点星纪年",
+  "stargazerSwitchAccount": "切换 GitHub 账号"
 }

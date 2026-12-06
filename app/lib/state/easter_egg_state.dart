@@ -1,0 +1,466 @@
+// Easter egg & Stargazer keepsake state: the verified GitHub Stargazer gilded
+// medal, the 10-knock boarding pass on the About page, the five deep-sea
+// keepsake badges (keyed by stable wire IDs so future flying-fish social cards
+// can wear them), and one-shot echoes for 伙伴小屋.
+//
+// Lifecycle of `pendingCompanionEcho` & `pendingStargazerEcho`:
+// - `pendingCompanionEcho` is set `true` once when `unlockFromKnocks` first
+//   unlocks the secret door; `pendingStargazerEcho` is set `true` once when
+//   `recordVerifiedStargazer` first records a GitHub-verified star.
+// - Cleared to `false` atomically by `takeCompanionEcho` / `takeStargazerEcho`
+//   when `CompanionPage` claims its arrival greeting slot (`_takeGreeting`).
+// - If the person never opens 伙伴小屋, the flags stay dormant in local prefs
+//   with no effect on any other subsystem.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const easterEggStorageKey = 'dsh_easter_egg_v1';
+
+/// Number of rapid taps on the author row required to open the secret door.
+const easterEggRequiredKnocks = 10;
+
+/// Maximum pause between two taps before the knock cadence resets.
+const easterEggKnockWindow = Duration(milliseconds: 2200);
+
+enum EasterEggBadgeId {
+  stargazer('stargazer'),
+  chimneyKnocker('chimney_knocker'),
+  nightWatch('night_watch'),
+  cabinConfidant('cabin_confidant'),
+  horizonVoyager('horizon_voyager');
+
+  const EasterEggBadgeId(this.wireId);
+
+  /// Stable identifier persisted locally and shareable on future social cards.
+  final String wireId;
+
+  static EasterEggBadgeId? fromWire(String raw) {
+    for (final id in values) {
+      if (id.wireId == raw) return id;
+    }
+    return null;
+  }
+}
+
+/// Verified GitHub Stargazer engraving metadata (`204` on `/user/starred`).
+class StargazerRecord {
+  const StargazerRecord({
+    required this.githubId,
+    required this.login,
+    required this.starredAtMs,
+    required this.verifiedAtMs,
+  });
+
+  final int githubId;
+  final String login;
+
+  /// Exact GitHub `starred_at` UTC epoch ms (falls back to [verifiedAtMs] if older than page 1).
+  final int starredAtMs;
+
+  /// UTC epoch ms when this phone verified the star against GitHub's API.
+  final int verifiedAtMs;
+
+  Map<String, Object?> toJson() => {
+    'githubId': githubId,
+    'login': login,
+    'starredAtMs': starredAtMs,
+    'verifiedAtMs': verifiedAtMs,
+  };
+
+  static StargazerRecord? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['githubId'];
+    final login = raw['login'];
+    final starredAt = raw['starredAtMs'];
+    final verifiedAt = raw['verifiedAtMs'];
+    if (id is! int || id < 1 || login is! String || login.isEmpty) return null;
+    if (starredAt is! int || verifiedAt is! int) return null;
+    return StargazerRecord(
+      githubId: id,
+      login: login,
+      starredAtMs: starredAt,
+      verifiedAtMs: verifiedAt,
+    );
+  }
+}
+
+class EasterEggState {
+  const EasterEggState({
+    this.unlockedAtMs,
+    this.callsign,
+    this.stargazer,
+    this.pendingCompanionEcho = false,
+    this.pendingStargazerEcho = false,
+    this.visitedHorizon = false,
+    this.badges = const {},
+  });
+
+  /// UTC epoch milliseconds when the 10-knock pass was first unlocked.
+  final int? unlockedAtMs;
+
+  /// Deterministic 4-hex acoustic callsign derived from [unlockedAtMs].
+  final String? callsign;
+
+  /// Non-null once GitHub `GET /user/starred` has returned `204` for this user.
+  final StargazerRecord? stargazer;
+
+  /// True until 伙伴小屋 greets the person about the newly found pass once.
+  final bool pendingCompanionEcho;
+
+  /// True until 伙伴小屋 thanks the person for lighting the GitHub star once.
+  final bool pendingStargazerEcho;
+
+  /// True once the person has tapped `chimneys.ai` on the About page.
+  final bool visitedHorizon;
+
+  /// Unlocked badge IDs mapped to their unlock UTC epoch milliseconds.
+  final Map<EasterEggBadgeId, int> badges;
+
+  bool get isUnlocked => unlockedAtMs != null;
+  bool get isStargazer => stargazer != null;
+  int get unlockedCount => badges.length;
+  bool hasBadge(EasterEggBadgeId id) => badges.containsKey(id);
+  int? badgeUnlockedAtMs(EasterEggBadgeId id) => badges[id];
+
+  /// Wire IDs ready to attach to a public companion card.
+  List<String> get unlockedBadgeWireIds => [
+    for (final id in EasterEggBadgeId.values)
+      if (badges.containsKey(id)) id.wireId,
+  ];
+
+  EasterEggState copyWith({
+    int? unlockedAtMs,
+    String? callsign,
+    StargazerRecord? stargazer,
+    bool? pendingCompanionEcho,
+    bool? pendingStargazerEcho,
+    bool? visitedHorizon,
+    Map<EasterEggBadgeId, int>? badges,
+  }) => EasterEggState(
+    unlockedAtMs: unlockedAtMs ?? this.unlockedAtMs,
+    callsign: callsign ?? this.callsign,
+    stargazer: stargazer ?? this.stargazer,
+    pendingCompanionEcho: pendingCompanionEcho ?? this.pendingCompanionEcho,
+    pendingStargazerEcho: pendingStargazerEcho ?? this.pendingStargazerEcho,
+    visitedHorizon: visitedHorizon ?? this.visitedHorizon,
+    badges: badges == null ? this.badges : Map.unmodifiable(badges),
+  );
+
+  Map<String, Object?> toJson() => {
+    if (unlockedAtMs != null) 'unlockedAtMs': unlockedAtMs,
+    if (callsign != null) 'callsign': callsign,
+    if (stargazer != null) 'stargazer': stargazer!.toJson(),
+    'pendingCompanionEcho': pendingCompanionEcho,
+    'pendingStargazerEcho': pendingStargazerEcho,
+    'visitedHorizon': visitedHorizon,
+    'badges': {for (final e in badges.entries) e.key.wireId: e.value},
+  };
+
+  static EasterEggState fromJsonString(String? raw) {
+    if (raw == null || raw.isEmpty) return const EasterEggState();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const EasterEggState();
+      final unlockedRaw = decoded['unlockedAtMs'];
+      final unlockedAtMs = unlockedRaw is int ? unlockedRaw : null;
+      final callsignRaw = decoded['callsign'];
+      final callsign = callsignRaw is String && callsignRaw.isNotEmpty
+          ? callsignRaw
+          : (unlockedAtMs == null ? null : deriveEasterEggCallsign(unlockedAtMs));
+      final stargazer = StargazerRecord.fromJson(decoded['stargazer']);
+      final badgesMap = <EasterEggBadgeId, int>{};
+      if (decoded['badges'] case final Map<Object?, Object?> rawBadges) {
+        for (final entry in rawBadges.entries) {
+          final key = entry.key;
+          final val = entry.value;
+          if (key is String && val is int) {
+            final badge = EasterEggBadgeId.fromWire(key);
+            if (badge != null) badgesMap[badge] = val;
+          }
+        }
+      }
+      if (stargazer != null) {
+        badgesMap.putIfAbsent(EasterEggBadgeId.stargazer, () => stargazer.starredAtMs);
+      }
+      return EasterEggState(
+        unlockedAtMs: unlockedAtMs,
+        callsign: callsign,
+        stargazer: stargazer,
+        pendingCompanionEcho: decoded['pendingCompanionEcho'] == true,
+        pendingStargazerEcho: decoded['pendingStargazerEcho'] == true,
+        visitedHorizon: decoded['visitedHorizon'] == true,
+        badges: Map.unmodifiable(badgesMap),
+      );
+    } on FormatException {
+      return const EasterEggState();
+    }
+  }
+}
+
+/// FNV-1a 16-bit fold of the unlock timestamp into a 4-char uppercase hex tag.
+String deriveEasterEggCallsign(int unlockedAtMs) {
+  var hash = 0x811c9dc5;
+  for (final unit in unlockedAtMs.toRadixString(16).codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  final folded = ((hash >> 16) ^ (hash & 0xffff)) & 0xffff;
+  final nonZero = folded == 0 ? 0x042a : folded;
+  return nonZero.toRadixString(16).toUpperCase().padLeft(4, '0');
+}
+
+/// Local hours considered part of the late-night watch (`00:00`–`04:59`).
+bool isEasterEggNightWatch(DateTime localTime) => localTime.hour >= 0 && localTime.hour < 5;
+
+/// Injectable clock so late-night tests stay deterministic regardless of CI wall time.
+final easterEggClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
+
+final easterEggProvider = NotifierProvider<EasterEggController, EasterEggState>(EasterEggController.new);
+
+class EasterEggController extends Notifier<EasterEggState> {
+  Future<void>? _loading;
+
+  @override
+  EasterEggState build() {
+    _loading = _load();
+    return const EasterEggState();
+  }
+
+  /// Resolves once persisted state has been merged into memory.
+  Future<void> get ready => _loading ?? Future.value();
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final disk = EasterEggState.fromJsonString(prefs.getString(easterEggStorageKey));
+      final (hasCompanion, hasRemoteHost) = _ambientFromPrefs(prefs);
+      if (!ref.mounted) return;
+      state = _merge(disk, state);
+      if (state.isUnlocked) {
+        syncAmbientBadges(
+          now: ref.read(easterEggClockProvider)(),
+          hasCompanion: hasCompanion,
+          hasRemoteHost: hasRemoteHost,
+        );
+      }
+    } on Object {
+      // Unreadable preferences leave in-memory state intact.
+    }
+  }
+
+  static (bool hasCompanion, bool hasRemoteHost) _ambientFromPrefs(SharedPreferences prefs) {
+    final hasCompanion =
+        (prefs.getString('companion_identity_owner')?.isNotEmpty ?? false) ||
+        (prefs.getString('companion_name')?.isNotEmpty ?? false) ||
+        prefs.getInt('companion_last_seen') != null;
+    var hasRemoteHost = false;
+    final rawHosts = prefs.getString('remote_ssh_hosts');
+    if (rawHosts != null && rawHosts.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawHosts);
+        hasRemoteHost = decoded is List && decoded.isNotEmpty;
+      } on FormatException {
+        hasRemoteHost = false;
+      }
+    }
+    return (hasCompanion, hasRemoteHost);
+  }
+
+  /// Reads ambient companion/host hints from SharedPreferences and unlocks matching badges.
+  Future<({bool hasCompanion, bool hasRemoteHost})> readAmbientSignals() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final (hasCompanion, hasRemoteHost) = _ambientFromPrefs(prefs);
+      return (hasCompanion: hasCompanion, hasRemoteHost: hasRemoteHost);
+    } on Object {
+      return (hasCompanion: false, hasRemoteHost: false);
+    }
+  }
+
+  static EasterEggState _merge(EasterEggState disk, EasterEggState memory) {
+    if (!disk.isUnlocked &&
+        !memory.isUnlocked &&
+        !disk.isStargazer &&
+        !memory.isStargazer &&
+        !disk.visitedHorizon &&
+        !memory.visitedHorizon) {
+      return const EasterEggState();
+    }
+    final mergedBadges = <EasterEggBadgeId, int>{...disk.badges};
+    for (final entry in memory.badges.entries) {
+      final existing = mergedBadges[entry.key];
+      if (existing == null || entry.value < existing) {
+        mergedBadges[entry.key] = entry.value;
+      }
+    }
+    final unlockedAt = switch ((disk.unlockedAtMs, memory.unlockedAtMs)) {
+      (final int a, final int b) => a <= b ? a : b,
+      (final int a, null) => a,
+      (null, final int b) => b,
+      (null, null) => null,
+    };
+    final stargazer = memory.stargazer ?? disk.stargazer;
+    return EasterEggState(
+      unlockedAtMs: unlockedAt,
+      callsign: disk.callsign ?? memory.callsign ?? (unlockedAt == null ? null : deriveEasterEggCallsign(unlockedAt)),
+      stargazer: stargazer,
+      pendingCompanionEcho: memory.isUnlocked && !disk.isUnlocked
+          ? memory.pendingCompanionEcho
+          : disk.pendingCompanionEcho,
+      pendingStargazerEcho: memory.isStargazer && !disk.isStargazer
+          ? memory.pendingStargazerEcho
+          : disk.pendingStargazerEcho,
+      visitedHorizon: disk.visitedHorizon || memory.visitedHorizon,
+      badges: Map.unmodifiable(mergedBadges),
+    );
+  }
+
+  Future<void> _persist(EasterEggState snapshot) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(easterEggStorageKey, jsonEncode(snapshot.toJson()));
+    } on Object {
+      // Missing platform storage in isolated widget tests leaves memory authoritative.
+    }
+  }
+
+  /// Completes the 10-knock sequence and evaluates all eligible badges.
+  ({bool newlyUnlocked, List<EasterEggBadgeId> newBadges}) unlockFromKnocks({
+    DateTime? now,
+    bool hasCompanion = false,
+    bool hasRemoteHost = false,
+  }) {
+    final clock = (now ?? ref.read(easterEggClockProvider)()).toLocal();
+    final ts = clock.toUtc().millisecondsSinceEpoch;
+    final wasUnlocked = state.isUnlocked;
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    final added = <EasterEggBadgeId>[];
+
+    void grant(EasterEggBadgeId id) {
+      if (!nextBadges.containsKey(id)) {
+        nextBadges[id] = ts;
+        added.add(id);
+      }
+    }
+
+    grant(EasterEggBadgeId.chimneyKnocker);
+    if (isEasterEggNightWatch(clock)) grant(EasterEggBadgeId.nightWatch);
+    if (hasCompanion) grant(EasterEggBadgeId.cabinConfidant);
+    if (hasRemoteHost || state.visitedHorizon) grant(EasterEggBadgeId.horizonVoyager);
+
+    final unlockedAt = state.unlockedAtMs ?? ts;
+    final next = state.copyWith(
+      unlockedAtMs: unlockedAt,
+      callsign: state.callsign ?? deriveEasterEggCallsign(unlockedAt),
+      pendingCompanionEcho: wasUnlocked ? state.pendingCompanionEcho : true,
+      badges: nextBadges,
+    );
+    state = next;
+    unawaited(_persist(next));
+    return (newlyUnlocked: !wasUnlocked, newBadges: added);
+  }
+
+  /// Records a GitHub-verified Stargazer medal and engraves `@login` + star timestamp.
+  bool recordVerifiedStargazer({
+    required int githubId,
+    required String login,
+    int? starredAtMs,
+    DateTime? now,
+  }) {
+    final verifiedAt = (now ?? ref.read(easterEggClockProvider)()).toUtc().millisecondsSinceEpoch;
+    final starTs = starredAtMs ?? state.stargazer?.starredAtMs ?? verifiedAt;
+    final wasStargazer = state.isStargazer;
+    final record = StargazerRecord(
+      githubId: githubId,
+      login: login,
+      starredAtMs: starTs,
+      verifiedAtMs: verifiedAt,
+    );
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    nextBadges[EasterEggBadgeId.stargazer] = starTs;
+    final next = state.copyWith(
+      stargazer: record,
+      pendingStargazerEcho: wasStargazer ? state.pendingStargazerEcho : true,
+      badges: nextBadges,
+    );
+    state = next;
+    unawaited(_persist(next));
+    return !wasStargazer;
+  }
+
+  /// Re-evaluates ambient badges once the secret door has already been unlocked.
+  List<EasterEggBadgeId> syncAmbientBadges({
+    DateTime? now,
+    bool hasCompanion = false,
+    bool hasRemoteHost = false,
+  }) {
+    if (!state.isUnlocked) return const [];
+    final clock = (now ?? ref.read(easterEggClockProvider)()).toLocal();
+    final ts = clock.toUtc().millisecondsSinceEpoch;
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    final added = <EasterEggBadgeId>[];
+
+    void grant(EasterEggBadgeId id) {
+      if (!nextBadges.containsKey(id)) {
+        nextBadges[id] = ts;
+        added.add(id);
+      }
+    }
+
+    if (isEasterEggNightWatch(clock)) grant(EasterEggBadgeId.nightWatch);
+    if (hasCompanion) grant(EasterEggBadgeId.cabinConfidant);
+    if (hasRemoteHost || state.visitedHorizon) grant(EasterEggBadgeId.horizonVoyager);
+
+    if (added.isEmpty) return const [];
+    final next = state.copyWith(badges: nextBadges);
+    state = next;
+    unawaited(_persist(next));
+    return added;
+  }
+
+  /// Records a visit to `chimneys.ai`; lights up `horizonVoyager` immediately if unlocked.
+  bool markHorizonVisited({DateTime? now}) {
+    final ts = (now ?? ref.read(easterEggClockProvider)()).toUtc().millisecondsSinceEpoch;
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    var granted = false;
+    if (state.isUnlocked && !nextBadges.containsKey(EasterEggBadgeId.horizonVoyager)) {
+      nextBadges[EasterEggBadgeId.horizonVoyager] = ts;
+      granted = true;
+    }
+    if (state.visitedHorizon && !granted) return false;
+    final next = state.copyWith(visitedHorizon: true, badges: nextBadges);
+    state = next;
+    unawaited(_persist(next));
+    return granted;
+  }
+
+  /// Atomically consumes the one-shot Stargazer gratitude echo in 伙伴小屋.
+  bool takeStargazerEcho({DateTime? now}) {
+    if (!state.pendingStargazerEcho) return false;
+    final ts = (now ?? ref.read(easterEggClockProvider)()).toUtc().millisecondsSinceEpoch;
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    if (state.isUnlocked) {
+      nextBadges.putIfAbsent(EasterEggBadgeId.cabinConfidant, () => ts);
+    }
+    final next = state.copyWith(pendingStargazerEcho: false, badges: nextBadges);
+    state = next;
+    unawaited(_persist(next));
+    return true;
+  }
+
+  /// Atomically consumes the one-shot greeting echo in 伙伴小屋 and lights `cabinConfidant`.
+  bool takeCompanionEcho({DateTime? now}) {
+    if (!state.pendingCompanionEcho) return false;
+    final ts = (now ?? ref.read(easterEggClockProvider)()).toUtc().millisecondsSinceEpoch;
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    nextBadges.putIfAbsent(EasterEggBadgeId.cabinConfidant, () => ts);
+    final next = state.copyWith(pendingCompanionEcho: false, badges: nextBadges);
+    state = next;
+    unawaited(_persist(next));
+    return true;
+  }
+}

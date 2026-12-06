@@ -31,6 +31,8 @@ abstract final class AppInfo {
 
   /// The original DSH Go author and their personal profiles, not project pages.
   static const author = 'ccch1mneyyy';
+  static const authorWebsiteHost = 'chimneys.ai';
+  static const authorWebsiteUrl = 'https://chimneys.ai';
   static const authorBilibiliName = 'ccchimneyyy';
   static const authorBilibiliUrl = 'https://b23.tv/9WBns6Y';
   static const authorXHandle = '@cccch1mneyyyy';

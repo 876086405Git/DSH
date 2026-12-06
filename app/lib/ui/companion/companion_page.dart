@@ -55,6 +55,7 @@ import '../../state/app_mode_state.dart';
 import '../../state/android_features.dart';
 import '../../state/chat_state.dart';
 import '../../state/connection_state.dart';
+import '../../state/easter_egg_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/models_state.dart';
 import '../../state/phone_state.dart' show phoneChannelProvider, phoneProvider;
@@ -927,9 +928,24 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   Future<void> _greet(DateTime? lastVisit, bool Function() current) async {
     final now = DateTime.now();
     final greeting = companionGreeting(now, lastVisit ?? await companionLastSeen());
+    final easterEgg = ref.read(easterEggProvider.notifier);
+    await easterEgg.ready;
     unawaited(companionMarkSeen(now));
     if (!mounted || !_takeGreeting(current)) return;
     final l10n = context.l10n;
+    if (easterEgg.takeStargazerEcho(now: now)) {
+      _stage.command('emotion', {'name': 'happy', 'hold': 3800});
+      _stage.command('action', {'name': 'wave'});
+      _say(l10n.companionGreetStargazer);
+      return;
+    }
+    if (easterEgg.takeCompanionEcho(now: now)) {
+      _stage.command('emotion', {'name': 'happy', 'hold': 3600});
+      _stage.command('action', {'name': 'hop'});
+      _say(l10n.companionGreetEasterEgg);
+      return;
+    }
+    easterEgg.syncAmbientBadges(now: now, hasCompanion: true);
     final (line, emotion, action) = switch (greeting) {
       CompanionGreeting.firstTime => (_firstHello(l10n), 'shy', 'wave'),
       CompanionGreeting.morning => (l10n.companionGreetMorning, 'happy', 'wave'),

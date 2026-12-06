@@ -10022,6 +10022,18 @@ abstract class L10n {
   /// **'嗯？又回来啦。'**
   String get companionGreetBack;
 
+  /// No description provided for @companionGreetEasterEgg.
+  ///
+  /// In zh, this message translates to:
+  /// **'刚才听见你在关于页敲了十下门……找到藏起来的船票啦？'**
+  String get companionGreetEasterEgg;
+
+  /// No description provided for @companionGreetStargazer.
+  ///
+  /// In zh, this message translates to:
+  /// **'哇，看到你给 DSH Go 点亮的那颗星星啦！有你在前面打光，深海一点都不黑了。'**
+  String get companionGreetStargazer;
+
   /// No description provided for @companionWake.
   ///
   /// In zh, this message translates to:
@@ -20976,6 +20988,12 @@ abstract class L10n {
   /// **'DSH Go 原作者'**
   String get hubAboutAuthor;
 
+  /// No description provided for @hubAboutWebsite.
+  ///
+  /// In zh, this message translates to:
+  /// **'个人网站'**
+  String get hubAboutWebsite;
+
   /// No description provided for @hubAboutBilibili.
   ///
   /// In zh, this message translates to:
@@ -21113,6 +21131,336 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'没有选择，左滑不会打开'**
   String get hubQuickPanelItemsNone;
+
+  /// No description provided for @easterEggKnockHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'再敲 {remaining} 下'**
+  String easterEggKnockHint(int remaining);
+
+  /// No description provided for @easterEggKeepsakePill.
+  ///
+  /// In zh, this message translates to:
+  /// **'{unlocked}/{total} 枚藏品'**
+  String easterEggKeepsakePill(int unlocked, int total);
+
+  /// No description provided for @easterEggTicketEyebrow.
+  ///
+  /// In zh, this message translates to:
+  /// **'DEEP-SEA SONAR · 秘密频道'**
+  String get easterEggTicketEyebrow;
+
+  /// No description provided for @easterEggTicketTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'你敲开了烟囱底下的暗门'**
+  String get easterEggTicketTitle;
+
+  /// No description provided for @easterEggTicketBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'谢谢你一路点到这里。DSH Go 是一条在手机里自己游起来的小飞鱼，愿它陪你把奇思妙想都变成现实。'**
+  String get easterEggTicketBody;
+
+  /// No description provided for @easterEggTicketFirstEcho.
+  ///
+  /// In zh, this message translates to:
+  /// **'相逢日'**
+  String get easterEggTicketFirstEcho;
+
+  /// No description provided for @easterEggTicketHull.
+  ///
+  /// In zh, this message translates to:
+  /// **'航行版本'**
+  String get easterEggTicketHull;
+
+  /// No description provided for @easterEggTicketBadges.
+  ///
+  /// In zh, this message translates to:
+  /// **'点亮藏品'**
+  String get easterEggTicketBadges;
+
+  /// No description provided for @easterEggOpenCabinet.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开深海藏品匣'**
+  String get easterEggOpenCabinet;
+
+  /// No description provided for @easterEggKeepTicket.
+  ///
+  /// In zh, this message translates to:
+  /// **'收好船票'**
+  String get easterEggKeepTicket;
+
+  /// No description provided for @easterEggCabinetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'深海藏品匣'**
+  String get easterEggCabinetTitle;
+
+  /// No description provided for @easterEggCabinetSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'散落在航程里的暗记，未来也会挂上你的飞鱼名片'**
+  String get easterEggCabinetSubtitle;
+
+  /// No description provided for @easterEggViewTicket.
+  ///
+  /// In zh, this message translates to:
+  /// **'重看纪念船票'**
+  String get easterEggViewTicket;
+
+  /// No description provided for @easterEggBadgeUnlit.
+  ///
+  /// In zh, this message translates to:
+  /// **'未点亮'**
+  String get easterEggBadgeUnlit;
+
+  /// No description provided for @easterEggBadgeKnockerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'敲烟囱的人'**
+  String get easterEggBadgeKnockerTitle;
+
+  /// No description provided for @easterEggBadgeKnockerDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'连敲十下作者署名，听见了烟囱深处的回响'**
+  String get easterEggBadgeKnockerDesc;
+
+  /// No description provided for @easterEggBadgeNightTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'守夜航行者'**
+  String get easterEggBadgeNightTitle;
+
+  /// No description provided for @easterEggBadgeNightDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'在万籁俱寂的凌晨时分，依然与深海保持同频'**
+  String get easterEggBadgeNightDesc;
+
+  /// No description provided for @easterEggBadgeNightHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'线索：在凌晨 0:00–5:00 之间造访此处'**
+  String get easterEggBadgeNightHint;
+
+  /// No description provided for @easterEggBadgeCabinTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'小屋知己'**
+  String get easterEggBadgeCabinTitle;
+
+  /// No description provided for @easterEggBadgeCabinDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'伙伴小屋里有了住客，秘密也多了一个人分享'**
+  String get easterEggBadgeCabinDesc;
+
+  /// No description provided for @easterEggBadgeCabinHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'线索：去「伙伴小屋」请一位伙伴住进来，听听她怎么说'**
+  String get easterEggBadgeCabinHint;
+
+  /// No description provided for @easterEggBadgeVoyagerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'远海造访者'**
+  String get easterEggBadgeVoyagerTitle;
+
+  /// No description provided for @easterEggBadgeVoyagerDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'造访过 chimneys.ai 海岸，或连接过远方主机'**
+  String get easterEggBadgeVoyagerDesc;
+
+  /// No description provided for @easterEggBadgeVoyagerHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'线索：点开上方 chimneys.ai 逛逛，或连接一台远程主机'**
+  String get easterEggBadgeVoyagerHint;
+
+  /// No description provided for @stargazerBadgeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'星海同行者'**
+  String get stargazerBadgeTitle;
+
+  /// No description provided for @stargazerBadgeDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'在 GitHub 为 DSH Go 点亮星光 · 已镌刻 @{login}'**
+  String stargazerBadgeDesc(String login);
+
+  /// No description provided for @stargazerBadgeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'线索：在关于页点亮并核验一颗 GitHub Star，铸造专属鎏金铭牌'**
+  String get stargazerBadgeHint;
+
+  /// No description provided for @stargazerInviteEyebrow.
+  ///
+  /// In zh, this message translates to:
+  /// **'STARGAZER · 纪念星章'**
+  String get stargazerInviteEyebrow;
+
+  /// No description provided for @stargazerInviteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'星海同行者 · 像素铭牌'**
+  String get stargazerInviteTitle;
+
+  /// No description provided for @stargazerInviteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'点亮 GitHub Star，嵌入金星并镌刻背面钢印'**
+  String get stargazerInviteBody;
+
+  /// No description provided for @stargazerInviteAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'视检 / 点亮'**
+  String get stargazerInviteAction;
+
+  /// No description provided for @stargazerPlaqueEyebrow.
+  ///
+  /// In zh, this message translates to:
+  /// **'STARGAZER TAG'**
+  String get stargazerPlaqueEyebrow;
+
+  /// No description provided for @stargazerPlaqueTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'轻触进入 3D 视检'**
+  String get stargazerPlaqueTitle;
+
+  /// No description provided for @stargazerTiltHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖拽可 360° 旋转视检 · 轻点按钮翻转正反面'**
+  String get stargazerTiltHint;
+
+  /// No description provided for @stargazerSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'铭牌视检'**
+  String get stargazerSheetTitle;
+
+  /// No description provided for @stargazerInspectFront.
+  ///
+  /// In zh, this message translates to:
+  /// **'正面浮雕'**
+  String get stargazerInspectFront;
+
+  /// No description provided for @stargazerInspectBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'背面钢印'**
+  String get stargazerInspectBack;
+
+  /// No description provided for @stargazerInspectZoom.
+  ///
+  /// In zh, this message translates to:
+  /// **'放大微距'**
+  String get stargazerInspectZoom;
+
+  /// No description provided for @stargazerSheetLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'每一颗 Star 都是让这条小飞鱼游向更远海域的灯塔。通过 GitHub 零权限只读核验后，这枚珐琅鎏金星章将永久镌刻你的名字。'**
+  String get stargazerSheetLead;
+
+  /// No description provided for @stargazerSignInTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接 GitHub 核验 Star'**
+  String get stargazerSignInTitle;
+
+  /// No description provided for @stargazerSignInLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅读取公开资料与公开点星状态（零代码与写权限）。'**
+  String get stargazerSignInLead;
+
+  /// No description provided for @stargazerVerifySignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键核验 @{login} 并铸造星章'**
+  String stargazerVerifySignedIn(String login);
+
+  /// No description provided for @stargazerConnectAndVerify.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接 GitHub 核验点亮'**
+  String get stargazerConnectAndVerify;
+
+  /// No description provided for @stargazerOpenRepo.
+  ///
+  /// In zh, this message translates to:
+  /// **'去 GitHub 仓库点颗 Star'**
+  String get stargazerOpenRepo;
+
+  /// No description provided for @stargazerChecking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在向星海航标核验 @{login} 的点星记录…'**
+  String stargazerChecking(String login);
+
+  /// No description provided for @stargazerNotYetStarred.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连接 @{login}，不过还没在仓库看到你的星星。点下方去仓库点一下 Star，回来点「再验一次」即可立即铸造！'**
+  String stargazerNotYetStarred(String login);
+
+  /// No description provided for @stargazerVerifyAgain.
+  ///
+  /// In zh, this message translates to:
+  /// **'点好啦，再验一次'**
+  String get stargazerVerifyAgain;
+
+  /// No description provided for @stargazerNetworkError.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时没连上 GitHub 接口，请稍后再试一次。'**
+  String get stargazerNetworkError;
+
+  /// No description provided for @stargazerUnconfigured.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前构建未配置 GitHub 设备流客户端，请在发行版中核验。'**
+  String get stargazerUnconfigured;
+
+  /// No description provided for @stargazerForgedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'鎏金星章已为你铸就'**
+  String get stargazerForgedTitle;
+
+  /// No description provided for @stargazerForgedBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'这枚星章已常驻在关于页与深海藏品匣中；下次去伙伴小屋看看，她也有一句悄悄话想对你说。'**
+  String get stargazerForgedBody;
+
+  /// No description provided for @stargazerEngravedAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'镌刻署名'**
+  String get stargazerEngravedAccount;
+
+  /// No description provided for @stargazerEngravedDate.
+  ///
+  /// In zh, this message translates to:
+  /// **'点星纪年'**
+  String get stargazerEngravedDate;
+
+  /// No description provided for @stargazerSwitchAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换 GitHub 账号'**
+  String get stargazerSwitchAccount;
 
   /// No description provided for @iosSaveToFiles.
   ///

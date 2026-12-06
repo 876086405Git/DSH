@@ -148,6 +148,7 @@
   "hubTableTintNoneHint": "Grid lines only, the lightest",
   "hubAbout": "About DSH Go",
   "hubAboutAuthor": "Original author of DSH Go",
+  "hubAboutWebsite": "Personal website",
   "hubAboutBilibili": "Bilibili profile",
   "hubAboutX": "X profile",
   "hubAboutGithub": "GitHub profile",
@@ -184,5 +185,105 @@
   "hubQuickPanelSwipe": "Open with a left swipe",
   "hubQuickPanelSwipeHint": "Swipe right to left over the chat. Code blocks, tables and other content that scrolls sideways aren’t affected.",
   "hubQuickPanelItems": "What it lists",
-  "hubQuickPanelItemsNone": "Nothing chosen: a left swipe won't open it"
+  "hubQuickPanelItemsNone": "Nothing chosen: a left swipe won't open it",
+  "easterEggKnockHint": "{remaining, plural, =1{1 knock left} other{{remaining} knocks left}}",
+  "@easterEggKnockHint": {
+    "placeholders": {
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "easterEggKeepsakePill": "{unlocked}/{total} keepsakes",
+  "@easterEggKeepsakePill": {
+    "placeholders": {
+      "unlocked": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "easterEggTicketEyebrow": "DEEP-SEA SONAR · HIDDEN CHANNEL",
+  "easterEggTicketTitle": "You found the door under the chimney",
+  "easterEggTicketBody": "Thanks for tapping all the way down here. DSH Go is a little flying fish swimming inside your phone—may it help turn your wildest ideas into reality.",
+  "easterEggTicketFirstEcho": "First echo",
+  "easterEggTicketHull": "Hull",
+  "easterEggTicketBadges": "Keepsakes",
+  "easterEggOpenCabinet": "Open keepsake box",
+  "easterEggKeepTicket": "Keep pass",
+  "easterEggCabinetTitle": "Deep-sea keepsakes",
+  "easterEggCabinetSubtitle": "Quiet marks along the voyage, ready for future flying-fish cards",
+  "easterEggViewTicket": "View boarding pass",
+  "easterEggBadgeUnlit": "Unlit",
+  "easterEggBadgeKnockerTitle": "Chimney Knocker",
+  "easterEggBadgeKnockerDesc": "Ten knocks on the author's name woke an echo down the chimney",
+  "easterEggBadgeNightTitle": "Night Watch",
+  "easterEggBadgeNightDesc": "Tuned in to the deep sea during the quiet hours after midnight",
+  "easterEggBadgeNightHint": "Clue: Visit here between midnight and 5:00 AM",
+  "easterEggBadgeCabinTitle": "Cabin Confidant",
+  "easterEggBadgeCabinDesc": "Someone lives in the Companion Cabin to share the secret",
+  "easterEggBadgeCabinHint": "Clue: Invite someone into the Companion Cabin and hear what she says",
+  "easterEggBadgeVoyagerTitle": "Horizon Voyager",
+  "easterEggBadgeVoyagerDesc": "Visited the chimneys.ai shore or linked a distant host",
+  "easterEggBadgeVoyagerHint": "Clue: Visit chimneys.ai above, or add a remote host",
+  "stargazerBadgeTitle": "Stargazer",
+  "stargazerBadgeDesc": "Lit a star for DSH Go on GitHub · Engraved for @{login}",
+  "@stargazerBadgeDesc": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerBadgeHint": "Clue: Star DSH Go on GitHub and verify on the About page to forge this gilded medal",
+  "stargazerInviteEyebrow": "STARGAZER · KEEPSAKE MEDAL",
+  "stargazerInviteTitle": "Stargazer Pixel Tag",
+  "stargazerInviteBody": "Star on GitHub to inlay the gold star & stamp the back",
+  "stargazerInviteAction": "Inspect",
+  "stargazerPlaqueEyebrow": "STARGAZER TAG",
+  "stargazerPlaqueTitle": "Tap to inspect in 3D",
+  "stargazerTiltHint": "Drag 360° to inspect · Flip to view back stamp",
+  "stargazerSheetTitle": "Inspect Tag",
+  "stargazerInspectFront": "Front",
+  "stargazerInspectBack": "Back",
+  "stargazerInspectZoom": "Macro",
+  "stargazerSheetLead": "Every GitHub Star is a beacon guiding this little flying fish farther out to sea. Verify with read-only zero-scope GitHub access to engrave your handle forever.",
+  "stargazerSignInTitle": "Connect GitHub to verify Star",
+  "stargazerSignInLead": "Reads only your public profile and public star status (no repo or write scopes).",
+  "stargazerVerifySignedIn": "Verify @{login} & forge medal",
+  "@stargazerVerifySignedIn": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerConnectAndVerify": "Connect GitHub & verify",
+  "stargazerOpenRepo": "Star DSH Go on GitHub",
+  "stargazerChecking": "Checking GitHub star status for @{login}…",
+  "@stargazerChecking": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerNotYetStarred": "Connected as @{login}, but no star found on the repo yet. Star the repo below, then tap Verify again to forge your medal!",
+  "@stargazerNotYetStarred": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "stargazerVerifyAgain": "Starred it — verify again",
+  "stargazerNetworkError": "Couldn't reach GitHub right now. Please try again in a moment.",
+  "stargazerUnconfigured": "GitHub sign-in isn't configured in this build.",
+  "stargazerForgedTitle": "Your Gilded Star Medal is forged",
+  "stargazerForgedBody": "Displayed permanently on About and in your Keepsake Box—and someone in the Companion Cabin has a thank-you waiting for you.",
+  "stargazerEngravedAccount": "Engraved for",
+  "stargazerEngravedDate": "Starred on",
+  "stargazerSwitchAccount": "Switch GitHub account"
 }

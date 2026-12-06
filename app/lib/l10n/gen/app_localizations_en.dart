@@ -5763,6 +5763,13 @@ class L10nEn extends L10n {
   String get companionGreetBack => 'Hm? Back again.';
 
   @override
+  String get companionGreetEasterEgg => 'I heard ten knocks over on the About page... did you find the hidden pass?';
+
+  @override
+  String get companionGreetStargazer =>
+      'Whoa, I saw the star you lit for DSH Go! With your light ahead, the deep sea isn\'t dark at all.';
+
+  @override
   String get companionWake => 'Mm... I wasn\'t asleep. Just resting my eyes.';
 
   @override
@@ -11941,6 +11948,9 @@ class L10nEn extends L10n {
   String get hubAboutAuthor => 'Original author of DSH Go';
 
   @override
+  String get hubAboutWebsite => 'Personal website';
+
+  @override
   String get hubAboutBilibili => 'Bilibili profile';
 
   @override
@@ -12016,6 +12026,193 @@ class L10nEn extends L10n {
 
   @override
   String get hubQuickPanelItemsNone => 'Nothing chosen: a left swipe won\'t open it';
+
+  @override
+  String easterEggKnockHint(int remaining) {
+    String _temp0 = intl.Intl.pluralLogic(
+      remaining,
+      locale: localeName,
+      other: '$remaining knocks left',
+      one: '1 knock left',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String easterEggKeepsakePill(int unlocked, int total) {
+    return '$unlocked/$total keepsakes';
+  }
+
+  @override
+  String get easterEggTicketEyebrow => 'DEEP-SEA SONAR · HIDDEN CHANNEL';
+
+  @override
+  String get easterEggTicketTitle => 'You found the door under the chimney';
+
+  @override
+  String get easterEggTicketBody =>
+      'Thanks for tapping all the way down here. DSH Go is a little flying fish swimming inside your phone—may it help turn your wildest ideas into reality.';
+
+  @override
+  String get easterEggTicketFirstEcho => 'First echo';
+
+  @override
+  String get easterEggTicketHull => 'Hull';
+
+  @override
+  String get easterEggTicketBadges => 'Keepsakes';
+
+  @override
+  String get easterEggOpenCabinet => 'Open keepsake box';
+
+  @override
+  String get easterEggKeepTicket => 'Keep pass';
+
+  @override
+  String get easterEggCabinetTitle => 'Deep-sea keepsakes';
+
+  @override
+  String get easterEggCabinetSubtitle => 'Quiet marks along the voyage, ready for future flying-fish cards';
+
+  @override
+  String get easterEggViewTicket => 'View boarding pass';
+
+  @override
+  String get easterEggBadgeUnlit => 'Unlit';
+
+  @override
+  String get easterEggBadgeKnockerTitle => 'Chimney Knocker';
+
+  @override
+  String get easterEggBadgeKnockerDesc => 'Ten knocks on the author\'s name woke an echo down the chimney';
+
+  @override
+  String get easterEggBadgeNightTitle => 'Night Watch';
+
+  @override
+  String get easterEggBadgeNightDesc => 'Tuned in to the deep sea during the quiet hours after midnight';
+
+  @override
+  String get easterEggBadgeNightHint => 'Clue: Visit here between midnight and 5:00 AM';
+
+  @override
+  String get easterEggBadgeCabinTitle => 'Cabin Confidant';
+
+  @override
+  String get easterEggBadgeCabinDesc => 'Someone lives in the Companion Cabin to share the secret';
+
+  @override
+  String get easterEggBadgeCabinHint => 'Clue: Invite someone into the Companion Cabin and hear what she says';
+
+  @override
+  String get easterEggBadgeVoyagerTitle => 'Horizon Voyager';
+
+  @override
+  String get easterEggBadgeVoyagerDesc => 'Visited the chimneys.ai shore or linked a distant host';
+
+  @override
+  String get easterEggBadgeVoyagerHint => 'Clue: Visit chimneys.ai above, or add a remote host';
+
+  @override
+  String get stargazerBadgeTitle => 'Stargazer';
+
+  @override
+  String stargazerBadgeDesc(String login) {
+    return 'Lit a star for DSH Go on GitHub · Engraved for @$login';
+  }
+
+  @override
+  String get stargazerBadgeHint =>
+      'Clue: Star DSH Go on GitHub and verify on the About page to forge this gilded medal';
+
+  @override
+  String get stargazerInviteEyebrow => 'STARGAZER · KEEPSAKE MEDAL';
+
+  @override
+  String get stargazerInviteTitle => 'Stargazer Pixel Tag';
+
+  @override
+  String get stargazerInviteBody => 'Star on GitHub to inlay the gold star & stamp the back';
+
+  @override
+  String get stargazerInviteAction => 'Inspect';
+
+  @override
+  String get stargazerPlaqueEyebrow => 'STARGAZER TAG';
+
+  @override
+  String get stargazerPlaqueTitle => 'Tap to inspect in 3D';
+
+  @override
+  String get stargazerTiltHint => 'Drag 360° to inspect · Flip to view back stamp';
+
+  @override
+  String get stargazerSheetTitle => 'Inspect Tag';
+
+  @override
+  String get stargazerInspectFront => 'Front';
+
+  @override
+  String get stargazerInspectBack => 'Back';
+
+  @override
+  String get stargazerInspectZoom => 'Macro';
+
+  @override
+  String get stargazerSheetLead =>
+      'Every GitHub Star is a beacon guiding this little flying fish farther out to sea. Verify with read-only zero-scope GitHub access to engrave your handle forever.';
+
+  @override
+  String get stargazerSignInTitle => 'Connect GitHub to verify Star';
+
+  @override
+  String get stargazerSignInLead => 'Reads only your public profile and public star status (no repo or write scopes).';
+
+  @override
+  String stargazerVerifySignedIn(String login) {
+    return 'Verify @$login & forge medal';
+  }
+
+  @override
+  String get stargazerConnectAndVerify => 'Connect GitHub & verify';
+
+  @override
+  String get stargazerOpenRepo => 'Star DSH Go on GitHub';
+
+  @override
+  String stargazerChecking(String login) {
+    return 'Checking GitHub star status for @$login…';
+  }
+
+  @override
+  String stargazerNotYetStarred(String login) {
+    return 'Connected as @$login, but no star found on the repo yet. Star the repo below, then tap Verify again to forge your medal!';
+  }
+
+  @override
+  String get stargazerVerifyAgain => 'Starred it — verify again';
+
+  @override
+  String get stargazerNetworkError => 'Couldn\'t reach GitHub right now. Please try again in a moment.';
+
+  @override
+  String get stargazerUnconfigured => 'GitHub sign-in isn\'t configured in this build.';
+
+  @override
+  String get stargazerForgedTitle => 'Your Gilded Star Medal is forged';
+
+  @override
+  String get stargazerForgedBody =>
+      'Displayed permanently on About and in your Keepsake Box—and someone in the Companion Cabin has a thank-you waiting for you.';
+
+  @override
+  String get stargazerEngravedAccount => 'Engraved for';
+
+  @override
+  String get stargazerEngravedDate => 'Starred on';
+
+  @override
+  String get stargazerSwitchAccount => 'Switch GitHub account';
 
   @override
   String get iosSaveToFiles => 'Save to Files';
