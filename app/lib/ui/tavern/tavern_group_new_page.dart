@@ -68,12 +68,16 @@ class _TavernGroupNewPageState extends ConsumerState<TavernGroupNewPage> {
     super.dispose();
   }
 
-  void _toggle(String id) => setState(() {
-    if (!_picked.remove(id)) _picked.add(id);
-  });
+  void _toggle(String id) {
+    final shelf = ref.read(tavernCharactersProvider).value;
+    if (_creating || shelf == null || !shelf.any((card) => card.id == id)) return;
+    setState(() {
+      if (!_picked.remove(id)) _picked.add(id);
+    });
+  }
 
   Future<void> _create() async {
-    if (_creating || _picked.length < 2) return;
+    if (_creating || _picked.length < 2 || ref.read(tavernCharactersProvider).value == null) return;
     final navigator = Navigator.of(context);
     final l10n = context.l10n;
     setState(() {
@@ -102,6 +106,13 @@ class _TavernGroupNewPageState extends ConsumerState<TavernGroupNewPage> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
+    ref.listen(tavernCharactersProvider, (_, shelf) {
+      final characters = shelf.asData?.value;
+      if (_picked.isEmpty || characters == null) return;
+      // A card may have been deleted while this draft is open.
+      final available = {for (final card in characters) card.id};
+      _picked.retainWhere(available.contains);
+    });
     final characters = ref.watch(tavernCharactersProvider).value;
     return Stack(
       children: [
@@ -192,7 +203,7 @@ class _TavernGroupNewPageState extends ConsumerState<TavernGroupNewPage> {
           child: FormBottomBar(
             child: FilledButton(
               key: const ValueKey('tavern-group-create'),
-              onPressed: _creating || _picked.length < 2 ? null : () => unawaited(_create()),
+              onPressed: _creating || characters == null || _picked.length < 2 ? null : () => unawaited(_create()),
               child: Text(_picked.length < 2 ? l10n.tavernGroupPickTwo : l10n.tavernGroupCreate(_picked.length)),
             ),
           ),

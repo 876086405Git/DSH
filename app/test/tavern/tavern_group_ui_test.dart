@@ -1,6 +1,7 @@
 import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_provider.dart';
 import 'package:dsh_app/ui/tavern/tavern_chat_page.dart';
+import 'package:dsh_app/ui/tavern/tavern_group_new_page.dart';
 import 'package:dsh_app/ui/tavern/tavern_group_page.dart';
 import 'package:dsh_app/ui/tavern/tavern_home_page.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -122,6 +123,60 @@ void main() {
     // Picked first, the host; and first to speak.
     expect(made.characterId, _star);
     expect(made.memberCharacterIds, [_star, _lin]);
+  });
+
+  testWidgets('deleting the selected host on the shelf updates the draft before it can be submitted', (tester) async {
+    final tavern = PreviewTavern(tick: Duration.zero);
+    await _pump(tester, tavern, const TavernGroupNewPage());
+    final star = find.byKey(const ValueKey('tavern-group-pick-$_star'));
+    final lin = find.byKey(const ValueKey('tavern-group-pick-$_lin'));
+    final button = find.byKey(const ValueKey('tavern-group-create'));
+    await tester.tap(star);
+    await tester.pumpAndSettle();
+    await tester.tap(lin);
+    await tester.pumpAndSettle();
+    final submit = tester.widget<FilledButton>(button).onPressed!;
+
+    await tavern.updateCharacterFields(_lin, {'name': '新店主'});
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: lin, matching: find.text('新店主')), findsOneWidget);
+    await tavern.deleteCharacter(_star);
+    await tester.pumpAndSettle();
+    expect(star, findsNothing);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    expect(find.descendant(of: lin, matching: find.text('主持')), findsOneWidget);
+    final title = tester.widget<TextField>(find.byKey(const ValueKey('tavern-group-title')));
+    expect(title.decoration?.hintText, '新店主');
+    submit();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('没能建群'), findsNothing);
+    expect(find.byType(TavernGroupNewPage), findsOneWidget);
+  });
+
+  testWidgets('a pointer held across shelf deletion cannot reselect an invisible member', (tester) async {
+    final tavern = PreviewTavern(tick: Duration.zero);
+    await _pump(tester, tavern, const TavernGroupNewPage());
+    final oldRow = find.byKey(const ValueKey('tavern-group-pick-$_star'));
+    final other = find.byKey(const ValueKey('tavern-group-pick-$_lin'));
+    final button = find.byKey(const ValueKey('tavern-group-create'));
+    await tester.tap(oldRow);
+    await tester.pumpAndSettle();
+    await tester.tap(other);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+    final container = ProviderScope.containerOf(tester.element(find.byType(TavernGroupNewPage)), listen: false);
+
+    final gesture = await tester.startGesture(tester.getCenter(oldRow));
+    await tavern.deleteCharacter(_star);
+    await tester.idle();
+    expect(container.read(tavernCharactersProvider).requireValue.any((c) => c.id == _star), isFalse);
+    // The data notification reached the consumer, but a new frame has not been painted.
+    expect(oldRow, findsOneWidget);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(oldRow, findsNothing);
+    expect(find.descendant(of: other, matching: find.text('主持')), findsOneWidget);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
   });
 
   testWidgets('群聊设置: how it takes turns, how many, and each member', (tester) async {
