@@ -74,10 +74,9 @@ final class TavernRegexScript {
   final DateTime importedAt;
   final List<TavernRegexDiagnostic> diagnostics;
   final TavernImportReport? _importReport;
-  TavernImportReport? get importReport {
-    final report = _importReport;
-    return report?.withStale(report.fingerprint != importFingerprint(TavernImportKind.regex, _raw));
-  }
+  // The record owns its raw JSON. Editing creates a new record with a new check.
+  late final bool _reportStale = _importReport!.fingerprint != importFingerprint(TavernImportKind.regex, _raw);
+  TavernImportReport? get importReport => _importReport?.withStale(_reportStale);
 
   Map<String, Object?> get raw => _copy(_raw);
   String get patternText => '${_raw['findRegex'] ?? ''}';
