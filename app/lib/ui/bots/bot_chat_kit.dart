@@ -17,6 +17,7 @@ import '../chat/dsh_ui/dsh_ui.dart';
 import '../chat/render/markdown_body.dart';
 import '../chat/widgets/chat_card.dart';
 import '../chat/widgets/message_actions.dart';
+import '../chat/widgets/message_selection.dart';
 import '../chat/widgets/notice_row.dart';
 import '../chat/widgets/user_bubble.dart';
 import '../common/capsule_chip.dart';
@@ -465,6 +466,12 @@ class _BotTranscriptState extends State<BotTranscript> {
           }
           final row = rows[rows.length - 1 - index];
           return Center(
+            // A new row can take this index; never give it the old selection.
+            key: switch (row) {
+              BotItemRow(:final item) => ObjectKey(item),
+              BotPendingRow(:final pending) => ObjectKey(pending),
+              _ => null,
+            },
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: AppSpace.readingWidth),
               child: widget.rowBuilder(context, row),
@@ -534,33 +541,50 @@ class BotEventLine extends StatelessWidget {
   }
 }
 
-/// A Bot's words in its own chat: bare full-width Markdown, like the chat's
-/// replies; long-press copies or selects.
+/// Bot Markdown with the same in-place selection used by main chat.
 class BotReplyText extends StatelessWidget {
-  const BotReplyText({super.key, required this.text, this.streaming = false});
+  const BotReplyText({super.key, required this.text, this.streaming = false, this.onQuote});
 
   final String text;
   final bool streaming;
+  final ValueChanged<String>? onQuote;
 
   Future<void> _menu(BuildContext context) async {
+    final plain = dshUiPlainText(text);
     final action = await showMessageMenu(
       context,
-      text: text,
-      actions: const [MessageAction.copy, MessageAction.selectText],
+      text: plain,
+      actions: [MessageAction.copy, MessageAction.selectText, if (onQuote != null) MessageAction.quote],
     );
-    if (!context.mounted || action == null) return;
-    if (action == MessageAction.copy) {
-      await copyMessage(context, text);
-    } else if (action == MessageAction.selectText) {
-      await showSelectTextSheet(context, text, markdown: true);
+    if (!context.mounted) return;
+    switch (action) {
+      case MessageAction.copy:
+        await copyMessage(context, plain);
+      case MessageAction.selectText:
+        await showSelectTextSheet(context, plain, markdown: true, onQuote: onQuote);
+      case MessageAction.quote:
+        onQuote?.call(plain);
+      default:
+        break;
     }
   }
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onLongPress: streaming ? null : () => _menu(context),
-    child: MarkdownBody(text: text, streaming: streaming, selectable: false, repairBareViews: true),
-  );
+  Widget build(BuildContext context) {
+    final VoidCallback? more = streaming || text.trim().isEmpty ? null : () => _menu(context);
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      onLongPress: more,
+      child: MessageSelection(
+        text: text,
+        onMore: more,
+        onQuote: streaming ? null : onQuote,
+        live: streaming,
+        child: MarkdownBody(text: text, streaming: streaming, selectable: false, repairBareViews: true),
+      ),
+    );
+  }
 }
 
 /// One message in a group: the speaker's face and name on the first of a
@@ -580,6 +604,7 @@ class GroupMessage extends StatelessWidget {
     this.admin = false,
     this.onOpenBot,
     this.onShowAll,
+    this.onQuote,
   });
 
   final DsBotItem item;
@@ -592,6 +617,7 @@ class GroupMessage extends StatelessWidget {
 
   /// A long post sent as a file: reads it whole.
   final VoidCallback? onShowAll;
+  final ValueChanged<String>? onQuote;
 
   static const face = 28.0;
   static const gap = 10.0;
@@ -634,7 +660,7 @@ class GroupMessage extends StatelessWidget {
               ],
             ),
           ),
-        BotReplyText(text: item.text),
+        BotReplyText(text: item.text, onQuote: onQuote),
         if (onShowAll != null)
           TextButton(
             onPressed: onShowAll,
@@ -691,11 +717,12 @@ class BotTypingLine extends StatelessWidget {
 
 /// The person's message.
 class BotUserMessage extends StatelessWidget {
-  const BotUserMessage({super.key, required this.text, this.pending = false, this.images = 0});
+  const BotUserMessage({super.key, required this.text, this.pending = false, this.images = 0, this.onQuote});
 
   final String text;
   final bool pending;
   final int images;
+  final ValueChanged<String>? onQuote;
 
   @override
   Widget build(BuildContext context) {
@@ -704,7 +731,11 @@ class BotUserMessage extends StatelessWidget {
     final shown = images > 0 && text.isEmpty ? l10n.botsImagePlaceholder : text;
     return Align(
       alignment: Alignment.centerRight,
-      child: UserBubble(text: shown, pendingLabel: pending ? l10n.botsSending : null),
+      child: UserBubble(
+        text: shown,
+        pendingLabel: pending ? l10n.botsSending : null,
+        onQuote: text.trim().isEmpty ? null : onQuote,
+      ),
     );
   }
 }

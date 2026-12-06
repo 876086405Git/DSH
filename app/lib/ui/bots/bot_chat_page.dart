@@ -9,13 +9,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/settings_state.dart';
+import '../../state/bot_draft_quote.dart';
 import '../../state/bots_state.dart';
 import '../../state/connection_state.dart';
+import '../../state/settings_state.dart';
 import '../chat/composer.dart';
 import '../chat/dsh_ui/dsh_ui.dart';
 import '../chat/model_sheet.dart';
 import '../chat/widgets/approval_card.dart';
+import '../chat/widgets/quote_chip.dart';
 import '../common/status_dot.dart';
 import '../common/typing_indicator.dart';
 import '../features/feature_kit.dart';
@@ -137,7 +139,15 @@ class _BotChatPageState extends ConsumerState<BotChatPage> {
     final readOnly = status.readOnly != null;
     final modelScope = BotActionScope(ref, botId: bot.id);
     final sendTarget = BotActionScope(ref, botId: bot.id);
+    final quoteDraft = botDraftQuoteProvider((host: status.host, botId: bot.id, roomId: null));
+    final quote = ref.watch(quoteDraft);
+    void quoteSelection(String passage) {
+      if (!_sendsTo(sendTarget, bot.sessionId)) return;
+      ref.read(quoteDraft.notifier).select(passage);
+      _focus.requestFocus();
+    }
 
+    final onQuote = readOnly || api == null ? null : quoteSelection;
     return BotChatFrame(
       header: BotChatHeader(
         face: BotAvatar(bot: bot, size: BotChatHeader.faceSize),
@@ -175,14 +185,14 @@ class _BotChatPageState extends ConsumerState<BotChatPage> {
                   ),
                   BotTypingRow() => const SizedBox.shrink(),
                   BotItemRow(:final item) => switch (item.kind) {
-                    DsBotItemKind.user => BotUserMessage(text: item.text, images: item.images),
+                    DsBotItemKind.user => BotUserMessage(text: item.text, images: item.images, onQuote: onQuote),
                     DsBotItemKind.bot => _WithCards(
                       chat: chat,
                       item: item,
                       sessionId: bot.sessionId,
                       running: ownTurn,
                       onReply: readOnly ? null : (text) => _reply(sendTarget, bot.sessionId, text),
-                      child: BotReplyText(text: item.text),
+                      child: BotReplyText(text: item.text, onQuote: onQuote),
                     ),
                     DsBotItemKind.event => BotEventLine(
                       text: chatEventText(item, roomName: rooms[item.roomId]),
@@ -235,6 +245,11 @@ class _BotChatPageState extends ConsumerState<BotChatPage> {
           onSend: () => _send(sendTarget, bot.sessionId),
           onStop: _stopGuard.action(botId: bot.id),
           placeholder: l10n.botsComposerHint(bot.name),
+          tray: quote == null || readOnly
+              ? null
+              : ComposerTrayStack(
+                  quote: QuoteChip(quote: quote, onRemove: ref.read(quoteDraft.notifier).clear),
+                ),
         ),
       ],
     );
