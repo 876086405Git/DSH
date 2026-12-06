@@ -39,7 +39,7 @@ const _js = r'''
   function initializeGlobal(name,value){
     name=String(name);globals[name]=value;window[name]=value;
     if(shared.indexOf(name)<0)shared.push(name);
-    [].forEach.call(document.querySelectorAll('iframe[data-script]'),function(f){try{f.contentWindow[name]=value;}catch(e){}});
+    [].forEach.call(document.querySelectorAll('iframe[data-script],iframe[data-dsh-message]:not([sandbox])'),function(f){try{f.contentWindow[name]=value;}catch(e){}});
     var waiting=globalWaiters[name]||[];delete globalWaiters[name];
     waiting.forEach(function(ok){ok(value);});
   }

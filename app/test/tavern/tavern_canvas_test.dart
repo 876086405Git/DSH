@@ -13,6 +13,7 @@ import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/foundation.dart';
+import 'package:html/parser.dart' as html;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -163,6 +164,22 @@ void main() {
     expect(tavernToast({'level': 'info', 'message': '😀' * 301})!.message, '${'😀' * 300}…');
   });
 
+  test('inline code, preformatted children and nested SVG keep their streaming boundaries', () {
+    String draft(String text) => tavernStoryHtml(text, streaming: true);
+
+    const inline = '用 `<b title="字">标记</b>` 表示。';
+    const escaped = '<p>用 <code>&lt;b title=&quot;字&quot;&gt;标记&lt;/b&gt;</code> 表示。</p>';
+    expect(draft(inline), escaped);
+    expect(tavernStoryHtml(inline), escaped);
+    expect(draft('名字 <span title="`名字`">标签</span>。'), '<p>名字 <span title="`名字`">标签</span>。</p>');
+    expect(draft('<pre>一行\n另一行</pre>'), '<pre>一行\n另一行</pre>');
+    expect(draft('<pre>纯文本 &lt;svg&gt;</pre>'), '<pre>纯文本 &lt;svg&gt;</pre>');
+    expect(draft('<pre><svg><circle/></svg>'), isEmpty);
+    expect(draft('<pre><svg><circle/></svg></pre>\n后文。'), '<p>后文。</p>');
+    expect(draft('<svg><svg/><svg><svg /></svg></svg>\n**后文**'), '<p><strong>后文</strong></p>');
+    expect(draft('<div><div/>后文。'), isEmpty);
+  });
+
   test('a message reads as ST would draw it: paragraphs, emphasis, what is said in <q>', () {
     expect(
       tavernStoryHtml('她笑了。\n第二行\n\n*点头*，**很重要**。'),
@@ -177,7 +194,8 @@ void main() {
       tavernStoryHtml('```js\nif (a < b) *c*\n```'),
       '<pre><code class="language-js">if (a &lt; b) *c*</code></pre>',
     );
-    expect(tavernStoryHtml('```html\n<div class="bar">"x"</div>\n```'), '<div class="bar">"x"</div>');
+    final fenced = html.parseFragment(tavernStoryHtml('```html\n<div class="bar">"x"</div>\n```'));
+    expect(fenced.querySelector('template')?.text, '<div class="bar">"x"</div>');
     expect(tavernStoryHtml('<div class="bar">\n"好感" 42\n</div>'), '<div class="bar">\n"好感" 42\n</div>');
     expect(tavernStoryHtml('## 第一章'), '<h2>第一章</h2>');
     expect(tavernStoryHtml('> 引文\n> 第二行'), '<blockquote><p>引文<br>第二行</p></blockquote>');
@@ -187,15 +205,37 @@ void main() {
   test("a front-end card's pages go as written, in a code block of any language or bare", () {
     const page = '<!DOCTYPE html>\n<html><head><style>\n.a{}\n\n.b{}\n</style></head><body><div>状态</div></body></html>';
     // No language: 酒馆助手 draws a whole page whatever the block says.
-    expect(tavernStoryHtml('```\n$page\n```'), page);
-    expect(tavernStoryHtml('```text\n$page\n```'), page);
+    expect(html.parseFragment(tavernStoryHtml('```\n$page\n```')).querySelector('template')?.text, page);
+    expect(html.parseFragment(tavernStoryHtml('```text\n$page\n```')).querySelector('template')?.text, page);
     expect(tavernStoryHtml('```\n<div>x</div>\n```'), '<pre><code>&lt;div&gt;x&lt;/div&gt;</code></pre>');
+    final mixed = html.parseFragment(tavernStoryHtml('前文。\n\n$page\n\n中间。\n\n$page\n\n后文。'));
+    expect(mixed.querySelectorAll('template').map((el) => el.text), [page, page]);
+    expect(mixed.querySelectorAll('p').map((el) => el.text), ['前文。', '中间。', '后文。']);
     // Bare, its CSS and code across blank lines kept whole.
-    expect(tavernStoryHtml(page), page);
+    expect(html.parseFragment(tavernStoryHtml(page)).querySelector('template')?.text, page);
     expect(
       tavernStoryHtml('<script>\nvar a = 1;\n\nvar b = a*2*3;\n</script>\n\n她*笑*了。'),
       '<script>\nvar a = 1;\n\nvar b = a*2*3;\n</script>\n<p>她<em>笑</em>了。</p>',
     );
+  });
+
+  test('bare card boundaries keep quoted end tags inside and render following prose', () {
+    const body = '''<body><div title="x > </html>" data-end='</body>'>panel</div></body>''';
+    for (final end in ['', '</html>', '<!--tail--><script>log(1)</script></html>']) {
+      final card = '<!DOCTYPE html><html>$body$end';
+      final source = 'before\n\n$card\n\n**after**';
+      final stored = html.parseFragment(tavernStoryHtml(source));
+      expect(stored.querySelector('template')?.text, card);
+      expect(stored.querySelector('strong')?.text, 'after');
+      expect(tavernStoryHtml(source, streaming: true), '<p>before</p>\n<p><strong>after</strong></p>');
+    }
+    for (final prefix in ['<span title="<div>">label</span>', '<!-- marker <div> -->']) {
+      final draft = html.parseFragment(tavernStoryHtml('$prefix\n\n**tail**', streaming: true));
+      expect(draft.querySelector('strong')?.text, 'tail');
+    }
+    const embeddedFence = '<html><body><script>/*\n```html\nexample\n```\n*/</script></body></html>';
+    expect(html.parseFragment(tavernStoryHtml(embeddedFence)).querySelector('template')?.text, embeddedFence);
+    expect(tavernStoryHtml('before\n\n```html\n<body>', streaming: true), '<p>before</p>');
   });
 
   test('the page has ST structure and colour variables, our script by nonce, and the chosen guards', () {

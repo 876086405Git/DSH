@@ -18,14 +18,14 @@ function page(extra = {}) {
 }
 
 /** An element as far as the helpers look: classes, its media, a style. */
-function element(media = []) {
+function element(media = [], frames = []) {
   const classes = new Set();
   return {
     classList: {
       contains: (c) => classes.has(c),
       toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
     },
-    querySelectorAll: () => media,
+    querySelectorAll: (query) => query === 'video,audio' ? media : frames,
     get off() {
       return classes.has('dsh-off');
     },
@@ -117,6 +117,33 @@ test('dshOffscreen: playing media pause out of sight and go on when back; paused
   assert.equal(video.plays, plays + 1);
   assert.equal(still.paused, true);
   assert.equal(still.plays, 0);
+});
+
+test('offscreen front documents pause playing media, including a player that starts later', () => {
+  const { observers, IntersectionObserver } = observed();
+  const w = page({ IntersectionObserver });
+  const sight = vm.runInContext('dshOffscreen()', w);
+  const started = medium(true), late = medium(false), stopped = medium(false);
+  let onPlay;
+  const doc = {
+    querySelectorAll: () => [started, late, stopped],
+    addEventListener: (event, handler) => { if (event === 'play') onPlay = handler; },
+  };
+  const row = element([], [{ contentDocument: doc }, { contentDocument: null }]);
+  sight.watch(row, true);
+  sight.frontMedia(row, doc);
+  sight.watch(row, false);
+  assert.equal(started.paused, true);
+  late.paused = false;
+  onPlay({ target: Object.assign(late, { localName: 'audio' }) });
+  assert.equal(late.paused, true);
+  observers[0].tell(row, true);
+  assert.deepEqual([started.plays, late.plays, stopped.plays], [1, 1, 0]);
+  // A document finishing its load after the row went off screen is paused too.
+  observers[0].tell(row, false);
+  const alreadyPlaying = medium(true);
+  sight.frontMedia(row, { ...doc, querySelectorAll: () => [alreadyPlaying] });
+  assert.equal(alreadyPlaying.paused, true);
 });
 
 test('dshCalm: blur and backdrop blur go, other filters stay, endless animations play once', () => {

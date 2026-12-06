@@ -67,7 +67,7 @@ void main() {
     expect(page, contains('.mes[data-streaming]{contain:content;}'));
     expect(page, contains('function dshOffscreen(){'));
     expect(page, contains('sight.watch(m,i>=list.length-$tavernCanvasTail)'));
-    expect(page, contains('{sight.unwatch(chat.lastElementChild);chat.lastElementChild.remove();}'));
+    // Row removal and the surviving browsing contexts are exercised by the frame tests.
     // Our class is ours: none a card's CSS (Font Awesome's .far) would take.
     expect(page, isNot(contains("'far'")));
     // Off unless chosen.

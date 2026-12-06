@@ -23,7 +23,8 @@ function dshCalm(root){
     if(/infinite/.test(s.animationIterationCount))s.animationIterationCount=s.animationIterationCount.replace(/infinite/g,'1');
   }
   function rules(list){for(var i=0;i<list.length;i++){var r=list[i];if(r.style)fix(r.style);if(r.cssRules)rules(r.cssRules);}}
-  [].forEach.call(document.styleSheets,function(sheet){
+  var doc=root&&root.nodeType===9?root:document;
+  [].forEach.call(doc.styleSheets,function(sheet){
     if(seen.has(sheet))return;seen.add(sheet);
     // Another origin's (a web font's) cannot be read.
     try{rules(sheet.cssRules);}catch(e){}
@@ -80,12 +81,25 @@ function dshOffscreen(){
     var off=!m._dshTail&&!m._dshIn;
     if(m.classList.contains('dsh-off')===off)return;
     m.classList.toggle('dsh-off',off);
-    [].forEach.call(m.querySelectorAll('video,audio'),function(v){
-      if(off){if(!v.paused){v.pause();v._dshPaused=true;}}
+    media(m,off);
+    m.querySelectorAll('iframe[data-dsh-message]').forEach(function(f){
+      if(f.contentDocument)media(f.contentDocument,off);
+    });
+  }
+  function pause(v){if(!v.paused){v.pause();v._dshPaused=true;}}
+  function media(root,off){
+    root.querySelectorAll('video,audio').forEach(function(v){
+      if(off)pause(v);
       else if(v._dshPaused){v._dshPaused=false;v.play().catch(function(){});}
     });
   }
   return {
+    frontMedia:function(m,doc){
+      if(m.classList.contains('dsh-off'))media(doc,true);
+      doc.addEventListener('play',function(e){
+        if(m.classList.contains('dsh-off')&&(e.target.localName==='audio'||e.target.localName==='video'))pause(e.target);
+      },true);
+    },
     watch:function(m,tail){m._dshTail=tail;if(!m._dshWatched){m._dshWatched=true;io.observe(m);}place(m);},
     unwatch:function(m){m._dshWatched=false;io.unobserve(m);}
   };

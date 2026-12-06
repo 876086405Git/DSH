@@ -214,11 +214,13 @@ class _TavernCanvasViewState extends ConsumerState<TavernCanvasView> {
     final text = theme.colorScheme.onSurface;
     // Card scripts get their libraries first; the page waits for them (and
     // goes without, should they not load) — not when scripts do not run.
+    final String? jquery;
     final List<String> libraries;
     // And the card itself, for the scripts that ask about the character.
     final Map<String, Object?>? card;
     final character = widget.calls?.characterId();
     if (noScripts) {
+      jquery = null;
       libraries = const [];
       card = null;
     } else {
@@ -230,7 +232,8 @@ class _TavernCanvasViewState extends ConsumerState<TavernCanvasView> {
       final scripts = chat == null ? null : ref.read(tavernChatScriptsProvider((chat, character)));
       final data = character == null ? null : ref.read(tavernCardDataProvider(character));
       if (loaded.isLoading || spreset.isLoading || (scripts?.isLoading ?? false) || (data?.isLoading ?? false)) return;
-      libraries = [...?loaded.value, ?spreset.value];
+      jquery = loaded.value?.first;
+      libraries = [...?loaded.value?.skip(1), ?spreset.value];
       card = data?.value;
     }
     // The colours are set in place on the loaded page (_pushColors), never by
@@ -292,6 +295,7 @@ class _TavernCanvasViewState extends ConsumerState<TavernCanvasView> {
       ),
       noScripts: noScripts,
       offline: offline,
+      jquery: jquery,
       libraries: libraries,
       themeCss: themeCss,
       card: card,

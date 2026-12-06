@@ -303,7 +303,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     // before the page rebuilds for them.
     final speaker = _canvasNames[_group == null ? null : _groupProgress?.speakerCharacterId] ?? _canvasSpeaker;
     _canvasStream.value = _running && !_drafting && text.isNotEmpty
-        ? (speaker, tavernStoryHtml(tavernComponentTagsOut(tavernStripMarkers(text))))
+        ? (speaker, tavernStoryHtml(tavernComponentTagsOut(tavernStripMarkers(text)), streaming: true))
         : null;
   }
 
