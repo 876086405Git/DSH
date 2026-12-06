@@ -81,15 +81,14 @@ MvuJson _mvuSchemaNode(Object? value, Object? previous, bool parentRecursiveExte
     } else if (_mvuTruthy(oldObject?['template'])) {
       result['template'] = _copyMvu(oldObject?['template']);
     }
-    final requiredKeys = meta?['required'];
+    final rawRequired = meta?['required'];
+    final requiredKeys =
+        extensible && rawRequired is List<Object?> ? rawRequired.whereType<String>().toSet() : const <String>{};
     for (final key in _mvuKeys(value)) {
       if (key == r'$meta' && _mvuTruthy(rawMeta)) continue;
       final oldChild = oldProperties is MvuJson ? oldProperties[key] : null;
       final child = _mvuSchemaNode(value[key], oldChild, extensible && recursive);
-      var required = !extensible;
-      if (requiredKeys is List<Object?> && requiredKeys.contains(key)) {
-        required = true;
-      }
+      var required = !extensible || requiredKeys.contains(key);
       if (oldChild is MvuJson) {
         if (oldChild['required'] == false) {
           required = false;

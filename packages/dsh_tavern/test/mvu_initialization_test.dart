@@ -157,6 +157,38 @@ profile:
     expect(jsonEncode(malformed), malformedBefore);
   });
 
+  test('required names match only string keys and preserve prior property decisions', () async {
+    for (final extensible in [true, false]) {
+      final initialized = await initializeMvu({
+        'stat_data': {
+          r'$meta': {
+            'extensible': extensible,
+            'required': [0, '1', '1', 'missing', 'optional', null],
+          },
+          '0': 0,
+          '1': 1,
+          'optional': 2,
+          'previous': 3,
+        },
+        'schema': {
+          'type': 'object',
+          'properties': {
+            'optional': {'required': false},
+            'previous': {'required': true},
+          },
+        },
+      }, []);
+      expect(initialized.issues, isEmpty);
+      final properties = _object(_object(initialized.data['schema'])['properties']);
+      expect({for (final e in properties.entries) e.key: _object(e.value)['required']}, {
+        '0': !extensible,
+        '1': true,
+        'optional': false,
+        'previous': true,
+      });
+    }
+  });
+
   test('schema metadata and templates govern actual insert and remove commands', () async {
     final initialized = await initializeMvu(
       <String, Object?>{
