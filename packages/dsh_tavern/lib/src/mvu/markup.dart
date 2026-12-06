@@ -367,16 +367,23 @@ List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {requi
   for (final block in patches) {
     legacy.fillRange(block.start, block.end, ' ');
   }
+  final allowed = <_MvuBlock>[];
   if (blocksOnly) {
-    for (var index = 0; index < legacy.length; index++) {
-      if (!updates.any((block) => block.closed && index >= block.contentStart && index < block.contentEnd)) {
-        legacy[index] = ' ';
-      }
+    // The stack pairs nested tags, then sorts by opening offset. Keep the
+    // outermost closed ranges and mask only the gaps between them.
+    var keptEnd = 0;
+    for (final block in updates) {
+      if (!block.closed || block.contentStart < keptEnd) continue;
+      legacy.fillRange(keptEnd, block.contentStart, ' ');
+      keptEnd = block.contentEnd;
+      allowed.add(block);
     }
+    legacy.fillRange(keptEnd, legacy.length, ' ');
   }
   final legacyText = legacy.join();
   final callPattern = RegExp(r'_\.(set|insert|assign|remove|unset|delete|add)\(');
   var position = 0;
+  var rangeIndex = 0;
   while (position < input.length) {
     final match = callPattern.firstMatch(legacyText.substring(position));
     if (match == null) {
@@ -411,17 +418,24 @@ List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {requi
       continue;
     }
     end++;
-    if (blocksOnly && !updates.any((block) => block.closed && start >= block.contentStart && end <= block.contentEnd)) {
-      issues.add(
-        MvuIssue(
-          'invalid_command',
-          'The complete command must be inside a closed update block.',
-          source: input.substring(start, end),
-          offset: start,
-        ),
-      );
-      position = end;
-      continue;
+    if (blocksOnly) {
+      // The unmasked command starts inside a retained range; its closing
+      // parenthesis and semicolon, read from the original text, must too.
+      while (allowed[rangeIndex].contentEnd <= start) {
+        rangeIndex++;
+      }
+      if (end > allowed[rangeIndex].contentEnd) {
+        issues.add(
+          MvuIssue(
+            'invalid_command',
+            'The complete command must be inside a closed update block.',
+            source: input.substring(start, end),
+            offset: start,
+          ),
+        );
+        position = end;
+        continue;
+      }
     }
     var reason = '';
     final comment = RegExp(r'^\s*//(.*)').firstMatch(input.substring(end));

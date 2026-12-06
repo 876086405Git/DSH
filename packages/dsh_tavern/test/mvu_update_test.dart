@@ -76,6 +76,34 @@ _.add('counter', 1);
     expect(truncated.issues.single.code, 'unclosed_update');
   });
 
+  test('automatic updates accept whole commands in closed ranges of the expanded text', () async {
+    const expanded = """🧭 _.add('n', 100);
+<update>_.add('n', 1);<VariableUpdate>_.add('n', 2);</VariableUpdate></update><update></update>
+<update>_.add('n',</update>
+3);
+<update>_.add('n', 200);<UpdateVariable>_.add('n', 4);</UpdateVariable>""";
+    late List<MvuCommand> parsed;
+    final result = await updateMvu(
+      '{{body}}',
+      <String, Object?>{
+        'stat_data': <String, Object?>{'n': 0},
+      },
+      expand: (_) => expanded,
+      blocksOnly: true,
+      onPhase: (phase) async {
+        if (phase.kind == MvuPhaseKind.parsed) parsed = phase.commands;
+      },
+    );
+    expect(_state(result)['n'], 7);
+    expect(parsed.map((c) => c.offset), [
+      for (final n in [1, 2, 4]) expanded.indexOf("_.add('n', $n);"),
+    ]);
+    expect(result.issues.map((i) => (i.code, i.offset)), [
+      ('unclosed_update', expanded.indexOf("<update>_.add('n', 200)")),
+      ('invalid_command', expanded.indexOf("_.add('n',</update>")),
+    ]);
+  });
+
   test('patch structure errors discard one block while valid commands continue', () async {
     final data = <String, Object?>{
       'stat_data': <String, Object?>{'counter': 11, 'label': 'old'},
