@@ -28,9 +28,10 @@ import 'tavern_report_page.dart';
 import 'tavern_widgets.dart';
 
 /// The global regex scripts.
-final tavernRegexProvider = FutureProvider.autoDispose<List<TavernRegexScript>>(
-  (ref) => ref.watch(tavernProvider).listRegexScripts(),
-);
+final tavernRegexProvider = FutureProvider.autoDispose<List<TavernRegexScript>>((ref) {
+  ref.watch(tavernDisplayRulesProvider);
+  return ref.watch(tavernProvider).listRegexScripts();
+});
 
 class TavernRegexPage extends ConsumerWidget {
   const TavernRegexPage({super.key});
@@ -42,9 +43,11 @@ class TavernRegexPage extends ConsumerWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final tavern = ref.read(tavernProvider);
     final picked = await pickTavernFiles(context, ref);
+    var changed = false;
     for (final file in picked) {
       try {
         final result = await tavern.importRegexScripts(tavernTextOf(file.bytes));
+        if (result.scripts.isNotEmpty) changed = true;
         messenger?.showBriefNotice(l10n.tavernRegexImported(result.scripts.length));
       } on Object catch (e) {
         messenger?.showBriefNotice(
@@ -52,7 +55,7 @@ class TavernRegexPage extends ConsumerWidget {
         );
       }
     }
-    if (context.mounted) ref.invalidate(tavernRegexProvider);
+    if (changed && context.mounted) ref.invalidate(tavernDisplayRulesProvider);
   }
 
   Future<void> _export(WidgetRef ref, TavernRegexScript script, String name) async {
@@ -71,12 +74,12 @@ class TavernRegexPage extends ConsumerWidget {
     if (!ok) return;
     Feel.thud();
     await ref.read(tavernProvider).deleteRegex(script.id);
-    ref.invalidate(tavernRegexProvider);
+    ref.invalidate(tavernDisplayRulesProvider);
   }
 
   Future<void> _toggle(WidgetRef ref, TavernRegexScript script) async {
     await ref.read(tavernProvider).setRegexEnabled(script.id, !script.enabled);
-    ref.invalidate(tavernRegexProvider);
+    ref.invalidate(tavernDisplayRulesProvider);
   }
 
   @override

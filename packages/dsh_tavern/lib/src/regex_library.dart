@@ -99,11 +99,16 @@ final class TavernDisplayResult {
     Iterable<RegexDisplayWarning> warnings = const [],
     this.replacements = 0,
     this.superseded = false,
+    this.depthLimits = const [],
   }) : warnings = List.unmodifiable(warnings);
   final String text;
   final List<RegexDisplayWarning> warnings;
   final int replacements;
   final bool superseded;
+  final List<RegexDepthLimit> depthLimits;
+
+  bool sameDepth(num? previous, num? next) =>
+      previous == next || depthLimits.every((rule) => rule.allows(previous) == rule.allows(next));
 }
 
 Map<String, Object?> _copy(Map<String, Object?> value) => jsonDecode(jsonEncode(value)) as Map<String, Object?>;

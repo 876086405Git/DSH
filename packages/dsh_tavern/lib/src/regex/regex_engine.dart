@@ -277,8 +277,14 @@ final class RegexEngine {
     var result = input;
     var replacements = 0;
     var rules = 0;
-    RegexDisplayResult finish({bool cancelled = false}) =>
-        RegexDisplayResult(text: result, warnings: warnings, replacements: replacements, cancelled: cancelled);
+    final depthLimits = <RegexDepthLimit>{};
+    RegexDisplayResult finish({bool cancelled = false}) => RegexDisplayResult(
+      text: result,
+      warnings: warnings,
+      replacements: replacements,
+      cancelled: cancelled,
+      depthLimits: List.unmodifiable(depthLimits),
+    );
     void warn(RegexScript script, int index, String code, String message) {
       warnings.add(
         RegexDisplayWarning(
@@ -323,14 +329,13 @@ final class RegexEngine {
           result.isEmpty) {
         continue;
       }
-      if (depth != null) {
-        final minimum = script.minDepth;
-        final maximum = script.maxDepth;
-        if ((minimum != null && minimum >= -1 && depth < minimum) ||
-            (maximum != null && maximum >= 0 && depth > maximum)) {
-          continue;
-        }
-      }
+      final min = script.minDepth;
+      final max = script.maxDepth;
+      final limit = (min: min != null && min >= -1 ? min : null, max: max != null && max >= 0 ? max : null);
+      // Stored display depths start at zero. A minimum of -1 or 0 alone
+      // cannot change which rules apply as their floors move.
+      if ((min != null && min > 0) || limit.max != null) depthLimits.add(limit);
+      if (!limit.allows(depth)) continue;
       if (!script._valid) {
         warn(script, index, 'invalid-script', '正则条目的已知字段类型不兼容，已跳过。');
         continue;

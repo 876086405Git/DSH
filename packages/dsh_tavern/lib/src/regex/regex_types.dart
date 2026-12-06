@@ -91,18 +91,28 @@ final class RegexDisplayWarning {
   };
 }
 
+/// Effective inclusive depth bounds of a display rule. Unnumbered floors
+/// (hidden or system) bypass the bounds, as in the display engine.
+typedef RegexDepthLimit = ({num? min, num? max});
+
+extension RegexDepthLimitMatch on RegexDepthLimit {
+  bool allows(num? depth) => depth == null || ((min == null || depth >= min!) && (max == null || depth <= max!));
+}
+
 final class RegexDisplayResult {
   RegexDisplayResult({
     required this.text,
     Iterable<RegexDisplayWarning> warnings = const [],
     this.replacements = 0,
     this.cancelled = false,
+    this.depthLimits = const [],
   }) : warnings = List.unmodifiable(warnings);
 
   final String text;
   final List<RegexDisplayWarning> warnings;
   final int replacements;
   final bool cancelled;
+  final List<RegexDepthLimit> depthLimits;
 }
 
 /// Counts without allocating an encoded copy and without changing the text.

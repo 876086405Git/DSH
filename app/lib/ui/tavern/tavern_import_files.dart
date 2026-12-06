@@ -20,7 +20,6 @@ import '../common/brief_notice.dart';
 import 'tavern_chat_files.dart';
 import 'tavern_lorebooks_page.dart';
 import 'tavern_presets_page.dart';
-import 'tavern_regex_page.dart';
 import 'tavern_report_page.dart';
 import 'tavern_scripts_page.dart' show tavernScriptCount;
 
@@ -35,6 +34,7 @@ Future<TavernCharacter?> importTavernFiles(BuildContext context, WidgetRef ref) 
   final picked = await pickTavernFiles(context, ref);
   if (picked.isEmpty) return null;
   TavernCharacter? card;
+  var regexChanged = false;
   ({TavernImportKind kind, String id, String name})? report;
   for (final file in picked) {
     String notice;
@@ -56,6 +56,7 @@ Future<TavernCharacter?> importTavernFiles(BuildContext context, WidgetRef ref) 
           notice = l10n.tavernLorebookImported(result.book.name, result.book.entryCount);
         case TavernFileKind.regex:
           final result = await tavern.importRegexScripts(tavernTextOf(file.bytes));
+          if (result.scripts.isNotEmpty) regexChanged = true;
           if (result.scripts case [final script]) {
             final name = script.name.isEmpty ? l10n.tavernRegexUnnamed : script.name;
             report = (kind: TavernImportKind.regex, id: script.id, name: name);
@@ -99,8 +100,8 @@ Future<TavernCharacter?> importTavernFiles(BuildContext context, WidgetRef ref) 
   }
   ref
     ..invalidate(tavernPresetSelectionProvider)
-    ..invalidate(tavernLorebooksProvider)
-    ..invalidate(tavernRegexProvider);
+    ..invalidate(tavernLorebooksProvider);
+  if (regexChanged) ref.invalidate(tavernDisplayRulesProvider);
   if (picked.length == 1 && card == null && report != null && navigator.mounted) {
     unawaited(navigator.push(TavernImportReportPage.route(kind: report.kind, assetId: report.id, name: report.name)));
   }

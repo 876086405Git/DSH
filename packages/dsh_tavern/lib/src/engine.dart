@@ -2536,6 +2536,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
               text: result.text,
               warnings: result.warnings,
               replacements: result.replacements,
+              depthLimits: result.depthLimits,
               superseded: result.superseded || !current(),
             ),
           );
@@ -2711,6 +2712,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
             ),
         ],
         replacements: rendered.replacements,
+        depthLimits: rendered.depthLimits,
         superseded: rendered.cancelled || resourceConflict || !current(),
       );
     } finally {

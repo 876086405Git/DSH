@@ -4,6 +4,7 @@
 // widgets, or on the whole-page canvas when it is turned on (a trial, 酒馆设置).
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
@@ -79,6 +80,7 @@ import 'tavern_island.dart';
 import 'tavern_inspector_page.dart';
 import 'tavern_interact_view.dart';
 import 'tavern_live_display.dart';
+import 'tavern_presets_page.dart' show tavernPresetSelectionProvider;
 import 'tavern_message_edit_page.dart';
 import 'tavern_personas.dart';
 import 'tavern_quick_replies_page.dart';
@@ -491,6 +493,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     // to draw again.
     final hasOlder = messages.length >= window;
     if (_running && _sameBesides(_messages, messages, _streamNode) && hasOlder == _hasOlder) return;
+    ref.read(tavernDisplayDepthsProvider(widget.chatId).notifier).update(messages);
     setState(() {
       _messages = messages;
       _hasOlder = hasOlder;
@@ -1669,6 +1672,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
         characterId != null &&
         ref.watch(tavernSettingsProvider.select((s) => s.cardTheme)) &&
         !ref.watch(tavernCharacterDetailProvider(characterId).select((d) => d.hasValue || d.hasError));
+    ref.watch(tavernDisplayDepthsProvider(widget.chatId).notifier);
     final messages = themePending ? null : _messages;
     final (String status, StatusTone tone) = switch (()) {
       // A group: who speaks now, and who follows.
@@ -2816,17 +2820,77 @@ Widget _beside(Widget? stage, Widget story) => stage == null
         ],
       );
 
+/// Depth is relative to the newest visible non-system floor; older pages
+/// prepended above the window do not shift any floor already shown.
+final tavernDisplayDepthsProvider = NotifierProvider.autoDispose.family<TavernDisplayDepths, Map<String, int?>, String>(
+  (chatId) => TavernDisplayDepths(),
+);
+
+class TavernDisplayDepths extends Notifier<Map<String, int?>> {
+  @override
+  Map<String, int?> build() => const {};
+
+  void update(List<TavernMessage> messages) {
+    final depths = <String, int?>{};
+    var depth = 0;
+    for (final m in messages.reversed) {
+      depths[m.nodeId] = m.hidden || m.role == TavernRole.system ? null : depth++;
+    }
+    state = depths;
+  }
+}
+
+/// The selected preset is shared by all the chat's mounted display passes.
+/// Compare its actual data on catalog changes: the same id may be edited, and
+/// binding another chat or editing an unused preset leaves this one alone.
+final _displayPresetProvider = FutureProvider.autoDispose.family<String?, String>((ref, chatId) async {
+  final tavern = ref.watch(tavernProvider);
+  final selection = await ref.watch(tavernPresetSelectionProvider(chatId).future);
+  if (selection.effectivePresetId case final id?) {
+    final preset = await tavern.preset(id);
+    return jsonEncode([id, preset?.raw]);
+  }
+  if (selection.source == PresetSelectionSource.chatInline || selection.source == PresetSelectionSource.globalInline) {
+    return jsonEncode((await tavern.readSettings(chatId: chatId))['preset']);
+  }
+  return null;
+});
+
 /// A message as shown (docs/design/roleplay-roadmap.md P0, engine T21): its
 /// text through the display regex of the card, the preset and the library,
 /// never stored. The text as written until that comes, or if it cannot.
 final tavernShownTextProvider = FutureProvider.autoDispose.family<String, (String, String, String)>((ref, key) async {
   final (chatId, nodeId, text) = key;
+  ref.watch(tavernDisplayRulesProvider);
   final tavern = ref.watch(tavernProvider);
+  final queue = ref.watch(_displayQueueProvider);
+  try {
+    await ref.watch(_displayPresetProvider(chatId).selectAsync((preset) => preset));
+  } on Object {
+    // Display can still succeed if catalog metadata is temporarily unavailable.
+  }
+  if (!ref.mounted) return text;
   // Its row gone before its turn came: nothing to show it in, so no pass and
   // no frame waited for.
-  return ref.watch(_displayQueueProvider).run(alive: () => ref.mounted, orElse: text, () async {
-    final shown = await tavern.displayText(chatId, nodeId: nodeId, text: text);
-    return shown.superseded ? text : shown.text;
+  return queue.run(alive: () => ref.mounted, orElse: text, () async {
+    final positions = tavernDisplayDepthsProvider(chatId);
+    while (ref.mounted) {
+      final initial = ref.read(positions);
+      final known = initial.containsKey(nodeId);
+      final depth = initial[nodeId];
+      final shown = await tavern.displayText(chatId, nodeId: nodeId, text: text, depth: depth);
+      if (!ref.mounted || shown.superseded) return text;
+      if (shown.depthLimits.isEmpty) return shown.text;
+      // The path can move while the worker is formatting this floor. Publish
+      // only a result whose rules still apply to the floor at its new depth.
+      // With no entry, the engine inferred a depth from its own path.
+      bool reusable(Map<String, int?> depths) =>
+          !depths.containsKey(nodeId) || (known && shown.sameDepth(depth, depths[nodeId]));
+      if (!reusable(ref.read(positions))) continue;
+      ref.watch(positions.select(reusable));
+      return shown.text;
+    }
+    return text;
   });
 });
 

@@ -20,7 +20,6 @@ import '../providers/provider_widgets.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/theme.dart';
-import 'tavern_regex_page.dart' show tavernRegexProvider;
 import 'tavern_regex_test_page.dart';
 
 class TavernRegexEditPage extends ConsumerStatefulWidget {
@@ -139,7 +138,7 @@ class _TavernRegexEditPageState extends ConsumerState<TavernRegexEditPage> {
     try {
       final saved = await ref.read(tavernProvider).updateRegexScript(widget.script.id, changes);
       if (!mounted) return;
-      ref.invalidate(tavernRegexProvider);
+      ref.invalidate(tavernDisplayRulesProvider);
       if (!saved.compatible) messenger?.showBriefNotice(l10n.tavernRegexSavedIncompatible);
       _leaving = true;
       navigator.pop();
