@@ -149,6 +149,14 @@ void main() {
     expect(CompanionScreenReading.parse({...value, 'quip': exact})!.quip, exact);
     final unbroken = CompanionScreenReading.parse({...value, 'quip': '$exact🐳'})!.quip;
     expect(unbroken, '${List.filled(44, '🐳').join()}…', reason: 'no sentence boundary still leaves a bounded, readable line');
+    final prefix = List.filled(43, '字').join();
+    for (final glyph in ['🇨🇳', '👍🏽', 'e\u0301', '👩‍🚀']) {
+      expect(CompanionScreenReading.parse({...value, 'quip': '$prefix$glyph继续'})!.quip, '$prefix…',
+        reason: 'the ellipsis must not change the final visible character');
+    }
+    final joinedEnding = List.filled(40, '字').join();
+    expect(CompanionScreenReading.parse({...value, 'quip': '$joinedEnding!\u0301然后继续说'})!.quip,
+      '$joinedEnding!\u0301', reason: 'a sentence ending can also have a combining mark');
     final decimalAfterSentence = '好。${List.filled(41, '鲸').join()}1.5分';
     expect(CompanionScreenReading.parse({...value, 'quip': decimalAfterSentence})!.quip, '好。',
       reason: 'a decimal at the artificial cutoff must not replace the earlier complete sentence');
@@ -365,6 +373,13 @@ void main() {
       ('计时器，时间是：1:10。', '计时器，时间是：1:05。', false),
       ('计时器还在走，时间是：1:10。', '计时器还在走，时间是：1:05。', false),
       ('倒计时还在走，时间是1:10。', '倒计时还在走，时间是1:05。', false),
+      ('还没结束的倒计时还在走，时间是1:10。', '还没结束的倒计时还在走，时间是1:05。', false),
+      ('没有停止的计时器，时间是1:10。', '没有停止的计时器，时间是1:05。', false),
+      ('没有还没结束的倒计时，时间是23:59。', '没有还没结束的倒计时，时间是00:01。', true),
+      ('画面里并不存在还没结束的倒计时，时间是23:59。', '画面里并不存在还没结束的倒计时，时间是00:01。', true),
+      ('这不是还没结束的倒计时，时间是23:59。', '这不是还没结束的倒计时，时间是00:01。', true),
+      ('看这边。还没结束的倒计时还在走，时间是1:10。', '看这边。还没结束的倒计时还在走，时间是1:05。', false),
+      ('还没结束的倒计时还在走，现在时间是23:59。', '还没结束的倒计时还在走，现在时间是00:01。', true),
       ('倒计时结束了，时间是23:59。', '倒计时结束了，时间是00:01。', true),
       ('倒计时已经归零，时间是：23:59。', '倒计时已经归零，时间是：00:01。', true),
       ('倒计时跑了2.5分钟后结束，时间是：23:59。', '倒计时跑了2.5分钟后结束，时间是：00:01。', true),

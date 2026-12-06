@@ -61,6 +61,7 @@ class CompanionInitiativeClock {
 class CompanionInitiativeRestore {
   const CompanionInitiativeRestore.newLedger() : _status = 'new', _value = null;
   const CompanionInitiativeRestore.loaded(Object? value) : _status = 'loaded', _value = value;
+  const CompanionInitiativeRestore.projected(Map<String, Object?> value) : _status = 'projected', _value = value;
   const CompanionInitiativeRestore.unavailable() : _status = 'unavailable', _value = null;
 
   final String _status;
@@ -193,7 +194,7 @@ class CompanionInitiativeRecord {
   final CompanionNightRecord? night;
   List<int> get optionalAtMs => [...inviteAtMs, ...signalAtMs]..sort();
 
-  static CompanionInitiativeRecord? _read(Object? value) {
+  static CompanionInitiativeRecord? _read(Object? value, {required bool projected}) {
     const v1 = {'v', 'lastGreetingAtMs', 'inviteAtMs', 'declinedUntilMs'};
     const v2 = {...v1, 'signalAtMs', 'night'};
     if (value is! Map || (value['v'] != 1 && value['v'] != 2)) return null;
@@ -203,11 +204,11 @@ class CompanionInitiativeRecord {
     final declined = _natural(value['declinedUntilMs']);
     if ((last != null && _natural(last) == null) || declined == null) return null;
     List<int>? times(Object? raw) {
-      if (raw is! List || raw.length > CompanionInitiativePace.loosest.maxPerDay) return null;
+      if (raw is! List || (!projected && raw.length > CompanionInitiativePace.loosest.maxPerDay)) return null;
       final result = <int>[];
       for (final v in raw) {
         final t = _natural(v);
-        if (t == null || (result.isNotEmpty && t - result.last < CompanionInitiativePace.loosest.gapMs)) return null;
+        if (t == null || (result.isNotEmpty && t < result.last)) return null;
         result.add(t);
       }
       return result;
@@ -216,10 +217,14 @@ class CompanionInitiativeRecord {
     final invites = times(value['inviteAtMs']);
     final signals = value['v'] == 1 ? <int>[] : times(value['signalAtMs']);
     if (invites == null || signals == null) return null;
-    final all = [...invites, ...signals]..sort();
-    if (all.length > CompanionInitiativePace.loosest.maxPerDay) return null;
-    for (var i = 1; i < all.length; i++) {
-      if (all[i] - all[i - 1] < CompanionInitiativePace.loosest.gapMs) return null;
+    // SQLite enforces quota at reservation. After a clock rollback its projection can
+    // place separately admitted spends close together, or in the same daily window.
+    if (!projected) {
+      final all = [...invites, ...signals]..sort();
+      if (all.length > CompanionInitiativePace.loosest.maxPerDay) return null;
+      for (var i = 1; i < all.length; i++) {
+        if (all[i] - all[i - 1] < CompanionInitiativePace.loosest.gapMs) return null;
+      }
     }
     final rawNight = value['night'];
     final night = rawNight == null ? null : CompanionNightRecord.read(rawNight);
@@ -474,10 +479,10 @@ class _State {
   _State(this.lastNow, CompanionInitiativeRestore restored) {
     if (restored._status == 'new') {
       record = CompanionInitiativeRecord._(null, [], 0);
-    } else if (restored._status != 'loaded') {
+    } else if (restored._status == 'unavailable') {
       fault = 'ledger-unavailable';
     } else {
-      record = CompanionInitiativeRecord._read(restored._value);
+      record = CompanionInitiativeRecord._read(restored._value, projected: restored._status == 'projected');
       if (record == null) {
         fault = 'ledger-invalid';
       } else if ((record!.lastGreetingAtMs != null && record!.lastGreetingAtMs! > lastNow.wallMs) ||

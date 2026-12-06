@@ -57,6 +57,100 @@ void main() {
     directory.deleteSync(recursive: true);
   });
 
+  for (final shift in [-48 * hour, 0, 3 * hour]) {
+    test('a shown notice preserves its shared and per-person windows across a clock shift of $shift', () {
+      initiative();
+      final reserved = now;
+      final id = reserve(1, person: 7)!;
+      now = reserved + shift;
+      store.settleInitiative(id, outcome: 'shown');
+      final shown = now;
+      final effective = shown > reserved ? shown : reserved;
+      now = reserved + 1000;
+      reopen();
+      final row = db.select('SELECT reserved_at_ms,presented_at_ms FROM memory_initiative_spends WHERE id=?', [id]).single;
+      expect([row['reserved_at_ms'], row['presented_at_ms']], [reserved, shown]);
+      expect(store.initiativeRecord()!['signalAtMs'], [effective]);
+      String? invite({int daily = 10, int gap = 0}) =>
+          store.reserveInitiative(kind: 'invite', nowMs: now, maxPerDay: daily, gapMs: gap);
+      expect(invite(daily: 1), isNull);
+      expect(invite(gap: hour), isNull);
+      expect(store.canSpeakNotice(eventId: _identity(2), personId: _identity(7), nowMs: now), isFalse);
+      expect(reserve(2, person: 7), isNull);
+      now = effective + hour;
+      final afterGap = invite(gap: hour)!;
+      store.settleInitiative(afterGap, outcome: 'released');
+      expect(reserve(2, person: 7), isNull);
+      now = effective + 2 * hour;
+      final afterPersonGap = reserve(2, person: 7)!;
+      store.settleInitiative(afterPersonGap, outcome: 'released');
+      now = effective + day - 1;
+      expect(invite(daily: 1), isNull);
+      now++;
+      expect(invite(daily: 1), isNotNull);
+    });
+  }
+
+  test('a shown notice can age on the corrected clock before its former reservation date returns', () {
+    initiative();
+    final former = DateTime.utc(2030, 1, 15, 10).millisecondsSinceEpoch;
+    final corrected = DateTime.utc(2026, 1, 15, 10).millisecondsSinceEpoch;
+    now = former;
+    final id = reserve(1, person: 7)!;
+    now = corrected;
+    store.settleInitiative(id, outcome: 'shown');
+    reopen();
+    final row = db.select('SELECT reserved_at_ms,presented_at_ms FROM memory_initiative_spends WHERE id=?', [id]).single;
+    expect([row['reserved_at_ms'], row['presented_at_ms']], [former, corrected]);
+    expect(store.initiativeRecord()!['signalAtMs'], [corrected]);
+
+    String? invite({int daily = 10, int gap = 0}) =>
+        store.reserveInitiative(kind: 'invite', nowMs: now, maxPerDay: daily, gapMs: gap);
+    now = corrected + hour - 1;
+    expect(invite(gap: hour), isNull);
+    now++;
+    store.settleInitiative(invite(gap: hour)!, outcome: 'released');
+    now = corrected + 2 * hour - 1;
+    expect(reserve(2, person: 7), isNull);
+    now++;
+    store.settleInitiative(reserve(2, person: 7)!, outcome: 'released');
+    now = corrected + day - 1;
+    expect(invite(daily: 1), isNull);
+    now++;
+    expect(store.initiativeRecord()!['signalAtMs'], isEmpty);
+    store.settleInitiative(invite(daily: 1)!, outcome: 'released');
+
+    now = former + 1000;
+    reopen();
+    expect(store.initiativeRecord()!['signalAtMs'], [former]);
+    expect(invite(daily: 1), isNull);
+    expect(reserve(2, person: 7), isNull);
+  });
+
+  test('a regressed delivery cannot reopen a different signal before its gap', () {
+    initiative();
+    final reserved = now;
+    final id = store.reserveInitiative(kind: 'invite', nowMs: now, maxPerDay: 10, gapMs: hour)!;
+    now -= hour;
+    store.settleInitiative(id, outcome: 'shown');
+    now = reserved + 1000;
+    reopen();
+    expect(reserve(2, gap: hour), isNull);
+  });
+
+  test('a regressed delivery cannot reopen a second notice for that person', () {
+    initiative();
+    final reserved = now;
+    final id = reserve(1, person: 7)!;
+    now -= 3 * hour;
+    store.settleInitiative(id, outcome: 'shown');
+    now = reserved + 1000;
+    reopen();
+    expect(store.canSpeakNotice(eventId: _identity(2), personId: _identity(7), nowMs: now), isFalse);
+    expect(reserve(2, person: 7), isNull);
+    expect(reserve(3, person: 8), isNotNull);
+  });
+
   test('a notice keeps its app and observed time without creating a chat message or user proof', () {
     final at = now - hour;
     final card = remember(1, at: at)!;

@@ -120,11 +120,12 @@ class CompanionScreenPace {
   // A bare 时间是 after a lap, result or running countdown can introduce its
   // duration. A timer counts only when it ends the clause (右上角的计时器，
   // 倒计时还在走，) and nothing earlier in it says there is none (没有一个计时器):
-  // an ended or absent timer, or a clock beside one, leaves the time a clock.
+  // 没结束的 negates the end of the timer. An absent timer or a nearby clock still leaves the time a clock.
   static final _durationContext = RegExp(
     r'(?:(?:(?:^|[，。！？；,.!?;\n])\s*用时|(?:的|总|净|实际|累计|预计|本次|这次)用时|耗时|成绩(?!单)|'
     r'圈速|单圈|本圈|[这那上下]一?圈|一圈)(?:[^，。！？；,.!?;\n]|(?<=[0-9])[.,](?=[0-9]))*'
-    r'|(?<![没无][^，。！？；,.!?;\n]*)(?:倒计时|计时器)(?:还在走|在走|还在跑|在跑)?)[，,]$',
+    r'|(?:(?<![没无][^，。！？；,.!?;\n]*)|(?:^|[，。！？；,.!?;\n])\s*(?:还|尚)?没(?:有)?(?:结束|停止)的)'
+    r'(?:倒计时|计时器)(?:还在走|在走|还在跑|在跑)?)[，,]$',
   );
 
   // A standalone label can also identify the immediately preceding time.
@@ -264,16 +265,25 @@ String companionScreenSaw(Object? value) {
   return words.substring(0, end).trim();
 }
 
+final _quipSentenceEnd = RegExp(r'[。！？!?]|\.(?=\s|$)');
+
 String _screenQuip(String raw) {
-  // Lone surrogates are repaired before NULs go, so removal cannot join two into one emoji.
   final words = companionScreenLineWords(raw);
-  final runes = words.runes.toList();
-  if (runes.length <= 45) return words;
-  final prefix = String.fromCharCodes(runes.take(45));
-  final endings = RegExp(r'[。！？!?]|\.(?=\s|$)').allMatches(words).where((match) => match.end <= prefix.length);
-  return endings.isNotEmpty
-      ? prefix.substring(0, endings.last.end).trimRight()
-      : '${String.fromCharCodes(runes.take(44))}…';
+  var used = 0;
+  var end = 0;
+  var beforeEllipsis = 0;
+  var sentenceEnd = 0;
+  for (final glyph in words.characters) {
+    used += glyph.runes.length;
+    if (used > 45) break;
+    final start = end;
+    end += glyph.length;
+    if (used < 45) beforeEllipsis = end;
+    if (_quipSentenceEnd.matchAsPrefix(words, start) != null) sentenceEnd = end;
+  }
+  if (end == words.length) return words;
+  if (sentenceEnd > 0) return words.substring(0, sentenceEnd).trimRight();
+  return '${words.substring(0, beforeEllipsis)}…';
 }
 
 class CompanionScreenReading {

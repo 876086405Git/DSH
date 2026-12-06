@@ -457,6 +457,44 @@ void main() {
     owner.dispose();
   });
 
+  for (final firstKind in ['invite', 'signal']) {
+    testWidgets('a shown $firstKind and a later invitation can overlap on the restored clock', (tester) async {
+      final clock = _Clock();
+      final reservedAt = clock.wall;
+      final pace = CompanionInitiativePace.chatty;
+      final store = CompanionMemoryStore(sqlite3.openInMemory(), nowMilliseconds: () => clock.wall);
+      addTearDown(store.close);
+      store.initializeInitiative({'inviteAtMs': [], 'signalAtMs': [], 'declinedUntilMs': 0});
+      String? reserve(String kind) =>
+          store.reserveInitiative(kind: kind, nowMs: clock.wall, maxPerDay: pace.maxPerDay, gapMs: pace.gapMs);
+      final first = reserve(firstKind)!;
+      clock.wall -= const Duration(days: 2).inMilliseconds;
+      store.settleInitiative(first, outcome: 'shown');
+
+      clock.wall = reservedAt - const Duration(minutes: 1).inMilliseconds;
+      final earlier = CompanionInitiative(clock.call)..pace = pace;
+      await tester.runAsync(() => earlier.attachMemory(store));
+      final earlierRoom = _Room();
+      earlier.enter(earlierRoom, _view());
+      await _pass(tester, clock, Duration(milliseconds: pace.quietMs));
+      expect(earlierRoom.shown, hasLength(1));
+      earlier.dispose();
+
+      clock.wall = reservedAt;
+      final restored = CompanionInitiative(clock.call)..pace = pace;
+      await tester.runAsync(() => restored.attachMemory(store));
+      expect(restored.fault, isNull);
+      expect(reserve('invite'), isNull);
+      final room = _Room();
+      restored.enter(room, _view());
+      await _pass(tester, clock, Duration(milliseconds: pace.gapMs - 1), step: const Duration(minutes: 5));
+      expect(room.shown, isEmpty);
+      await _pass(tester, clock, const Duration(milliseconds: 1));
+      expect(room.shown, hasLength(1));
+      restored.dispose();
+    });
+  }
+
   testWidgets('a ledger it can not read closes invitations and is left as it was', (tester) async {
     for (final saved in ['not json', '{"v":1,"lastGreetingAtMs":null,"inviteAtMs":[],"declinedUntilMs":0,"x":1}']) {
       SharedPreferences.setMockInitialValues({companionInitiativeKey: saved});

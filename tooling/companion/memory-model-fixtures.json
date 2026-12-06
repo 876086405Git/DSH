@@ -12,7 +12,7 @@
     },
     {
       "path": "app/test/companion/companion_initiative_owner_test.dart",
-      "sha256": "606c8ae2776ea815ccce4dbfbfdbca08d5f52305b9f9b38a44233b6ea52ff506"
+      "sha256": "6306dcbf6e3155e225a07aa3112efaae9982ff4f70e10a212cbfb75dca4a4d49"
     },
     {
       "path": "app/test/companion/companion_initiative_test.dart",
@@ -180,7 +180,7 @@
     },
     {
       "path": "packages/dsh_client/test/support/old_memory_schema.dart",
-      "sha256": "64bb77740296aea02b54bc1069204499889b6aa49d38771eef37834e7dd20066"
+      "sha256": "b39ef9e20b873614812d7515b5c740cb80c368fbc0e9b7908cd41199809de576"
     },
     {
       "path": "packages/dsh_client/tool/companion_memory_replay_test.dart",

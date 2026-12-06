@@ -134,11 +134,11 @@ extension CompanionNoticeStore on CompanionMemoryStore {
     if (personId == null || noticeSuppressed(eventId)) return false;
     final spent = _db.select(
       '''
-      SELECT n.*,COALESCE(s.presented_at_ms,s.reserved_at_ms) AS at
+      SELECT n.*,${CompanionMemoryStore._initiativeSpendAt} AS at
       FROM memory_notice_spends n JOIN memory_initiative_spends s ON s.id=n.spend_id
-      WHERE s.state!='released' AND COALESCE(s.presented_at_ms,s.reserved_at_ms)>?
+      WHERE s.state!='released' AND ${CompanionMemoryStore._initiativeSpendAt}>?2
     ''',
-      [nowMs - 86400000],
+      [nowMs, nowMs - 86400000],
     );
     if (spent.length >= 6) return false;
     return !spent.any((row) => nowMs - (row['at'] as int) < 7200000 && row['person_id'] == personId);

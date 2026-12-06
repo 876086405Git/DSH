@@ -28,12 +28,13 @@ extension CompanionAffinityStore on CompanionMemoryStore {
     required int startedAtMs,
     required int elapsedMs,
     required int offsetMinutes,
+    bool finalCheckpoint = false,
   }) {
     _checkAffinityFact(segmentId, startedAtMs, offsetMinutes);
     if (elapsedMs < 0 || elapsedMs > 8640000000000000 - startedAtMs) {
       throw ArgumentError.value(elapsedMs, 'elapsedMs');
     }
-    _transaction(() {
+    void save() {
       _checkMemoryCharacter(characterId);
       final rows = _db.select('SELECT * FROM memory_affinity_presence WHERE character_id=? AND segment_id=?', [
         characterId,
@@ -69,6 +70,67 @@ extension CompanionAffinityStore on CompanionMemoryStore {
         characterId,
         segmentId,
       ]);
+    }
+
+    try {
+      _transaction(save);
+    } on SqliteException catch (error) {
+      if (finalCheckpoint && (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED)) {
+        try {
+          _withPresenceJournal(create: true, (journal) {
+            journal.execute('INSERT OR IGNORE INTO checkpoints VALUES(?,?,?,?,?,?)', [
+              _presenceArchiveId,
+              characterId,
+              segmentId,
+              startedAtMs,
+              elapsedMs,
+              offsetMinutes,
+            ]);
+          });
+        } on SqliteException {
+          // The live owner still holds the measured interval for another attempt.
+        }
+      }
+      rethrow;
+    }
+  }
+
+  void _withPresenceJournal(void Function(Database) action, {bool create = false}) {
+    if (_mainFile.isEmpty) return;
+    final path = '$_mainFile.presence.sqlite';
+    if (!create && !File(path).existsSync()) return;
+    final journal = sqlite3.open(path, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
+    try {
+      journal.execute('''CREATE TABLE IF NOT EXISTS checkpoints (
+        archive TEXT NOT NULL, character TEXT NOT NULL, segment TEXT NOT NULL,
+        start INTEGER NOT NULL, elapsed INTEGER NOT NULL, offset INTEGER NOT NULL,
+        PRIMARY KEY(archive,character,segment))''');
+      action(journal);
+    } finally {
+      journal.close();
+    }
+  }
+
+  void _restoreFinalPresence() {
+    _withPresenceJournal((journal) {
+      for (final row in journal.select('SELECT * FROM checkpoints WHERE archive=?', [_presenceArchiveId])) {
+        final role = row['character'] as String;
+        if (companionCharacter(role) != null) {
+          recordCompanionPresence(
+            characterId: role,
+            segmentId: row['segment'] as String,
+            startedAtMs: row['start'] as int,
+            elapsedMs: row['elapsed'] as int,
+            offsetMinutes: row['offset'] as int,
+          );
+        }
+        // The main commit comes first. A replay after interruption adds only the same cumulative checkpoint.
+        journal.execute('DELETE FROM checkpoints WHERE archive=? AND character=? AND segment=?', [
+          _presenceArchiveId,
+          role,
+          row['segment'],
+        ]);
+      }
     });
   }
 
@@ -329,6 +391,7 @@ extension CompanionAffinityStore on CompanionMemoryStore {
   /// completed day in order; an already settled date is never reopened.
   List<MemoryRow> settleCompanionAffinity({required int nowMs, required int offsetMinutes}) {
     _checkAffinityFact('settlement', nowMs, offsetMinutes);
+    _restoreFinalPresence();
     final today = _memoryDayDate(_memoryLocalDay(nowMs, offsetMinutes));
     final through = today.subtract(const Duration(days: 1));
     return _transaction(() {

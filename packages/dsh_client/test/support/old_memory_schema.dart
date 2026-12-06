@@ -6,6 +6,7 @@ void restoreOldMemorySchema(Database database, int version) {
   if (version <= 23) {
     database.execute('DROP INDEX IF EXISTS memory_agent_invitation_source');
     database.execute('DROP INDEX IF EXISTS memory_agent_applied_invitation');
+    database.execute('DROP INDEX IF EXISTS memory_messages_screen_log');
   }
   if (version < 23) {
     database.execute('DROP INDEX IF EXISTS memory_messages_recent_screen');

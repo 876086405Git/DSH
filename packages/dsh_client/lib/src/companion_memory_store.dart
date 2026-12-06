@@ -432,6 +432,8 @@ class CompanionMemoryStore {
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_messages_screen_history
           ON memory_messages(character_id,session_id,first_seq)
           WHERE scope='real' AND role='assistant' AND substr(id,1,7)='screen:' ''');
+        _db.execute('''CREATE INDEX IF NOT EXISTS memory_messages_screen_log
+          ON memory_messages(character_id,$_logSpeechKey,first_seq) WHERE $_logSpeech''');
         // Existing v21 files also need the lookup for sent, unfinished requests.
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_organize_inflight_clock ON memory_requests(sent_at_ms)
           WHERE category='organize' AND terminal IS NULL''');
@@ -486,6 +488,7 @@ class CompanionMemoryStore {
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_request_budget_clock
           ON memory_requests($_latestRequestClock) WHERE $_sharedBudgetRows''');
       });
+      _presenceArchiveId = archive['id']! as String;
       if (!screenMemoryEnabled) _retireDisabledScreenMemory();
       retryDeferredScreenUsage();
     } catch (_) {
@@ -506,6 +509,7 @@ class CompanionMemoryStore {
   final String? Function(String archive, String? character, String session, String id)? _legacyScreenHost;
   final int Function() _now;
   final String Function() _createId;
+  late final String _presenceArchiveId;
   bool _screenMemoryEnabled;
   late CompanionMemoryBudget _requestBudget;
 
@@ -907,6 +911,7 @@ class CompanionMemoryStore {
     String? screenSaw,
     String? screenAppLabel,
     String? sourceHostKey,
+    ({String id, int cutoff})? expectedScreenHistory,
   }) {
     _messageText(text);
     if (screenSaw != null) _messageText(screenSaw);
@@ -927,6 +932,12 @@ class CompanionMemoryStore {
       throw const DshRemoteException('companion/invalid-request', 'Invalid companion source', {'status': 400});
     }
     return _transaction(() {
+      if (expectedScreenHistory != null) {
+        final scope = archive;
+        if (scope['id'] != expectedScreenHistory.id || scope['history_after_seq'] != expectedScreenHistory.cutoff) {
+          throw _conflict;
+        }
+      }
       _checkMemoryCharacter(characterId);
       if (_db.select('SELECT 1 FROM memory_deleted_messages WHERE id=?', [id]).isNotEmpty) {
         throw const DshRemoteException('companion/deleted-source', 'This original companion message was deleted', {
@@ -1128,6 +1139,11 @@ class CompanionMemoryStore {
     };
   }
 
+  static const _logSpeech = "role='assistant' AND substr(id,1,7)='screen:'";
+  static const _unboundLogSpeech = "substr(id,1,8)='screen::' AND length(id)>8 AND instr(substr(id,9),':')=0";
+  // Bound speech is found by its original ID prefix, unbound speech by its phone session and sequence.
+  static const _logSpeechKey = 'CASE WHEN $_unboundLogSpeech THEN session_id ELSE id END';
+
   /// Saved screen speech for the room log, including old phone conversations
   /// bound to this host session. Only unbound speech uses the current phone and
   /// room cutoff; display history is independent of the model-history cutoff.
@@ -1139,19 +1155,17 @@ class CompanionMemoryStore {
   }) {
     final prefix = 'screen:$hostSessionId:';
     final length = prefix.runes.length;
-    // The final colon separates the host session from the canonical line id.
-    // A prefix alone would also admit host:part into host. These comparisons
-    // are literal, including session names containing SQL wildcard characters.
+    // ':' and ';' bound the literal prefix, even for nested or non-BMP session names.
     final rows = _db.select('''
-      SELECT m.* FROM memory_messages m
-      WHERE m.role='assistant' AND m.character_id IS ? AND (
-        (?<>'' AND substr(m.id,1,?)=? AND length(m.id)>?
-          AND instr(substr(m.id,?),':')=0)
-        OR (m.session_id=? AND m.first_seq>? AND substr(m.id,1,8)='screen::'
-          AND length(m.id)>8 AND instr(substr(m.id,9),':')=0)
-      )
-      ORDER BY m.first_seq ASC
-    ''', [characterId, hostSessionId, length, prefix, length, length + 1, phoneSessionId, phoneAfterSeq]);
+      SELECT * FROM memory_messages WHERE $_logSpeech AND character_id IS ? AND NOT ($_unboundLogSpeech)
+        AND ?<>'' AND $_logSpeechKey>=? AND $_logSpeechKey<?
+        AND length(id)>? AND instr(substr(id,?),':')=0
+      UNION ALL
+      SELECT * FROM memory_messages WHERE $_logSpeech AND character_id IS ? AND $_unboundLogSpeech
+        AND $_logSpeechKey=? AND first_seq>?
+      ORDER BY first_seq ASC
+    ''', [characterId, hostSessionId, prefix, 'screen:$hostSessionId;', length, length + 1,
+      characterId, phoneSessionId, phoneAfterSeq]);
     return [for (final row in rows) Map<String, Object?>.from(row)];
   }
 
@@ -3977,6 +3991,12 @@ class CompanionMemoryStore {
     return at;
   }
 
+  // A backwards clock can put the shown receipt before its reservation.
+  // Age it from the shown time until the reader reaches the original clock again.
+  static const _initiativeSpendAt = '''CASE
+    WHEN presented_at_ms < reserved_at_ms AND reserved_at_ms <= ?1 THEN reserved_at_ms
+    ELSE COALESCE(presented_at_ms,reserved_at_ms) END''';
+
   /// The App's existing strict v1/v2 reader owns legacy validation. A missing
   /// SQLite singleton is uninitialized, not permission to discard a bad key.
   MemoryRow? initiativeRecord() {
@@ -3986,10 +4006,10 @@ class CompanionMemoryStore {
     final at = _checkedNow();
     final spends = _db.select(
       '''
-      SELECT kind,COALESCE(presented_at_ms,reserved_at_ms) AS at FROM memory_initiative_spends
-      WHERE state!='released' AND COALESCE(presented_at_ms,reserved_at_ms)>? ORDER BY at,id
+      SELECT kind,$_initiativeSpendAt AS at FROM memory_initiative_spends
+      WHERE state!='released' AND $_initiativeSpendAt>?2 ORDER BY at,id
     ''',
-      [at - 86400000],
+      [at, at - 86400000],
     );
     return {
       'v': 2,
@@ -4081,10 +4101,10 @@ class CompanionMemoryStore {
       }
       final spent = _db.select(
         '''
-        SELECT *,COALESCE(presented_at_ms,reserved_at_ms) AS at FROM memory_initiative_spends
-        WHERE state!='released' AND COALESCE(presented_at_ms,reserved_at_ms)>? ORDER BY at,id
+        SELECT *,$_initiativeSpendAt AS at FROM memory_initiative_spends
+        WHERE state!='released' AND $_initiativeSpendAt>?2 ORDER BY at,id
       ''',
-        [nowMs - 86400000],
+        [nowMs, nowMs - 86400000],
       );
       if (spent.length >= maxPerDay || (spent.isNotEmpty && nowMs - (spent.last['at'] as int) < gapMs)) return null;
       if (noticeEventId != null && !_noticeMaySpeak(eventId: noticeEventId, personId: noticePersonId, nowMs: nowMs)) {

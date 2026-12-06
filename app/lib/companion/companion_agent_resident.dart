@@ -5,6 +5,13 @@ const companionScreenLinePrefix = 'screen:';
 
 /// The conversations a screen line of hers belongs to (see `screenLinePlace`).
 typedef CompanionScreenLinePlace = ({String? phone, String? host});
+typedef _ShownScreenOrigin = ({
+  CompanionScreenLinePlace place,
+  bool light,
+  ({String id, int cutoff})? history,
+  HostRef? host,
+  DshClient? client,
+});
 
 /// A new screen line's id. It names the host session she was in (full mode;
 /// empty in light), so a full-mode log shows only its own, not those from
@@ -91,6 +98,7 @@ extension CompanionAgentAmbient on CompanionAgent {
     final visit = _visit;
     final owner = visit?.memory;
     if (visit == null || owner == null) return false;
+    owner.flushShownScreenLines();
     return companionScreenLineRepeats(
       companionScreenLineWords(text),
       companionScreenLinesLately(owner, visit.characterId, now: visit.screenClock.wallMs, limit: null),
@@ -118,16 +126,15 @@ extension CompanionAgentAmbient on CompanionAgent {
     if (visit == null || !visit.active || running || ui == null || !ui.presentationAvailable || text.isEmpty) {
       return false;
     }
-    final visitCurrent = visit.captureCurrent();
     final role = visit.characterId;
-    final place = visit.screenLinePlace;
+    final origin = visit.screenLineOrigin;
     final id = sampleId == null || sampleId.isEmpty ? 'screen-quip:$observedAtMs' : 'screen-quip:$observedAtMs:$sampleId';
     final shown = await ui.presentLine(id: id, text: text, emotion: emotion, speak: true);
     if (shown) onShown?.call(text);
     // Her voice may have taken a while: a line said as one character is never kept as another's.
-    if (shown && visitCurrent() && visit.characterId == role) {
+    if (shown && visit.active && visit.characterId == role) {
       try {
-        visit.rememberScreenLine(text, place: place, source: source, app: app, scene: scene, saw: saw);
+        await visit.rememberScreenLine(text, origin: origin, source: source, app: app, scene: scene, saw: saw);
       } on Object catch (error) {
         debugPrint('Companion screen quip $observedAtMs could not finish saving its shown line (${error.runtimeType})');
       }
@@ -327,7 +334,7 @@ extension CompanionAgentAmbient on CompanionAgent {
       if (!current() || message == null || message.calls.isNotEmpty || said.isEmpty) return false;
       if (lineRepeats?.call(said) ?? screenLineRepeats(said)) return false;
       if (!await isCurrentObservation() || !current()) return false;
-      final place = visit.screenLinePlace;
+      final origin = visit.screenLineOrigin;
       final reply = parseCompanionReply(request.text, emotions: visit.moves.emotionLabels);
       shown = await ui.presentLine(
         id: 'screen-aside:$id',
@@ -336,10 +343,10 @@ extension CompanionAgentAmbient on CompanionAgent {
         speak: true,
       );
       if (shown) onShown?.call(said);
-      if (shown && visitCurrent() && visit.characterId == role) {
-        visit.rememberScreenLine(
+      if (shown && visit.active && visit.characterId == role) {
+        await visit.rememberScreenLine(
           said,
-          place: place,
+          origin: origin,
           source: ModelSelection(provider: route.provider, model: route.model),
           app: context['app_label'] as String?,
           // The classifier's detail describes its quip; she can change the subject in an aside.

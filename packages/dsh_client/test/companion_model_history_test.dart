@@ -107,6 +107,36 @@ void main() {
     expect(ids(store.modelMessages(characterId: character, idPrefix: 'screen:$host:')), [line]);
   });
 
+  test('room screen log reads only matching bound lines and recent unbound lines', () {
+    final other = store.ensureCompanionCharacter(sourceKey: 'local:other')['id']! as String;
+    say('screen:room:bound', sessionId: 'light:old', scope: 'story');
+    var count = 0;
+    int readAfter(int groups) {
+      for (var i = 0; i < groups; i++) {
+        count++;
+        say('chat-$count');
+        say('screen:other:$count');
+        say('screen:room:$count', asCharacter: other);
+        say('screen::previous-$count', sessionId: 'light:old');
+        say('screen::before-$count');
+      }
+      final cutoff = say('cutoff-$count')['first_seq']! as int;
+      final latest = 'screen::current-$count';
+      say(latest);
+      int pages() => database.status(StatusParameter.cacheHit).current + database.status(StatusParameter.cacheMiss).current;
+      final before = pages();
+      final rows = store.screenMessagesForLog(
+        hostSessionId: 'room', phoneSessionId: session, characterId: character, phoneAfterSeq: cutoff,
+      );
+      final reads = pages() - before;
+      expect(ids(rows), ['screen:room:bound', latest]);
+      return reads;
+    }
+
+    final small = readAfter(16);
+    expect(readAfter(256), lessThanOrEqualTo(small * 2));
+  });
+
   test('model history bounds each allowance and restores their original order', () {
     for (var i = 0; i < 30; i++) {
       say('ordinary:$i', role: i.isEven ? 'user' : 'assistant');

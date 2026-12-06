@@ -251,7 +251,7 @@ class CompanionInitiative {
       final saved = _store!.initiativeRecord();
       CompanionInitiativeRestore restored;
       if (saved != null) {
-        restored = CompanionInitiativeRestore.loaded(saved);
+        restored = CompanionInitiativeRestore.projected(saved);
       } else {
         final raw = (await SharedPreferences.getInstance()).get(companionInitiativeKey);
         if (raw == null) {
