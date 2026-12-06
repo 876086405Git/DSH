@@ -410,13 +410,10 @@ void main() {
     expect(mvu, contains("initializeGlobal('Mvu',Mvu)"));
     expect(mvu, contains('started=dsh.scripts.ready().then(go,go);'));
     // Its events answered with the candidate; the engine's resources kept
-    // from the snapshot and each delivery, before a same-revision return.
+    // from the snapshot and each delivery.
     expect(mvu, contains('if(mvu)ack.mvu=mvu;'));
     expect(mvu, contains('adoptResources(s.resourceRefs,s.context);'));
-    expect(
-      mvu.indexOf('adoptResources(x.resourceRefs);'),
-      lessThan(mvu.indexOf('if(x.baseRevision===x.newRevision)return;')),
-    );
+    expect(mvu, contains('adoptResources(x.resourceRefs);'));
     for (final name in [
       'getWorldbook',
       'replaceWorldbook',

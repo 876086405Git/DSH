@@ -24,6 +24,18 @@ String _canvas({bool noScripts = false}) => tavernCanvasDocument(
 );
 
 void main() {
+  test('the canvas script cache follows engine deliveries (under Node)', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-canvas-cache-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_cache_test.mjs'],
+      environment: {'DSH_CANVAS_PAGE': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
   test('the piece does what it says (under Node)', () async {
     final dir = Directory.systemTemp.createTempSync('dsh-canvas-host-');
     addTearDown(() => dir.deleteSync(recursive: true));

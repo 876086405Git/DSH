@@ -589,10 +589,13 @@ $tavernPrepareFontStylesJs
   function setVar(v){
     var t=v.target||{};
     if(t.scope!=='message'){var k=varKey(t),e=vars[k]||(vars[k]={seq:0});e.target=t;e.version=v.version;e.value=v.value;return;}
-    var latest=vars.message;
-    if(latest&&latest.target&&sameRef(latest.target.messageRef,t.messageRef)){latest.version=v.version;latest.value=v.value;}
-    for(var i=0;i<msgs.length;i++)if(sameRef(msgs[i].ref,t.messageRef)){
+    for(var i=msgs.length-1;i>=0;i--)if(sameRef(msgs[i].ref,t.messageRef)){
       msgs[i].data=v.value;var at=vars['message:'+i];if(at){at.version=v.version;at.value=v.value;}
+      if(i===msgs.length-1){
+        var latest=vars.message||(vars.message={seq:0});
+        latest.target=t;latest.version=v.version;latest.value=v.value;
+      }
+      break;
     }
   }
   // A preset's SPreset function (packages/dsh_tavern/assets/
@@ -614,19 +617,33 @@ $tavernPrepareFontStylesJs
     if(typeof d.seq!=='number'||d.seq<=lastSeq)return;
     lastSeq=d.seq;
     var x=d.delta;if(!x)return;
-    (x.variables||[]).forEach(setVar);
     // The engine's resources (books, presets, regexes…) changed, the path
     // or not.
     adoptResources(x.resourceRefs);
-    if(x.baseRevision===x.newRevision)return;
-    var moved=(x.removedRefs||[]).length||Object.keys(x.indexChanges||{}).length||x.baseRevision!==pathRev;
-    var up=x.upsertMessages||[];
-    for(var u=0;!moved&&u<up.length;u++){
-      var found=-1;for(var i=0;i<msgs.length;i++)if(sameRef(msgs[i].ref,up[u].ref))found=i;
-      if(found<0)moved=true;else msgs[found]=up[u];
+    if(x.baseRevision!==pathRev||(x.removedRefs||[]).length){reload();return;}
+    var up=x.upsertMessages||[],index=x.indexChanges||{},end=msgs.length;
+    // The engine emits upserts in floor order and indexes each appended floor.
+    // Existing floors may also change in this delivery (e.g. a swipe list).
+    for(var u=0;u<up.length;u++){
+      var m=up[u],id=m.messageId;
+      if(id<msgs.length&&sameRef(msgs[id].ref,m.ref))continue;
+      if(id!==end||!sameRef(index[id],m.ref)){reload();return;}
+      end++;
     }
-    if(moved){reload();return;}
+    if(Object.keys(index).length!==end-msgs.length){reload();return;}
+    // A pending write to the old latest still belongs to that ref.
+    if(end>msgs.length)delete vars.message;
+    up.forEach(function(m){
+      msgs[m.messageId]=m;
+      var at=vars['message:'+m.messageId];if(at)at.value=m.data||{};
+      if(m.messageId===end-1){
+        var latest=vars.message||(vars.message={seq:0,target:{scope:'message',messageRef:m.ref}});
+        latest.value=m.data||{};
+      }
+    });
+    (x.variables||[]).forEach(setVar);
     pathRev=x.newRevision;
+    if(up.length)renumber(up);
   }
   dsh.scripts={
     ready:function(){
@@ -640,7 +657,7 @@ $tavernPrepareFontStylesJs
         adoptResources(s.resourceRefs,s.context);
         lastSeq=s.lastSeq||0;pathRev=s.pathRevision||null;loaded=true;
         renumber();
-        var waiting=held;held=[];waiting.forEach(apply);
+        var waiting=held;held=[];waiting.forEach(dsh.scripts.deliver);
         // The library's presets, for getPreset by name, on the way.
         preloadPresets();
         // A held delivery that moved the path read the snapshot again: wait
@@ -780,11 +797,18 @@ $tavernPrepareFontStylesJs
       frame.name='TH-message--'+id+'--'+frame.dataset.dshMessage;
     });
   }
-  function renumber(){
-    for(var c=chat.firstElementChild;c;c=c.nextElementSibling){
-      if(!c.dataset.node)continue;
-      var f=floorOf(c.dataset.node);
-      if(f>=0)number(c,f);
+  function renumber(rows){
+    rows=rows||msgs;
+    var visible=new Map();
+    for(var c=chat.firstElementChild;c;c=c.nextElementSibling)if(c.dataset.node)visible.set(c.dataset.node,c);
+    function assign(ref,id){
+      var node=ref&&ref.nodeId,el=visible.get(node);
+      if(el){number(el,id);visible.delete(node);}
+    }
+    for(var i=0;i<rows.length&&visible.size;i++){
+      var m=rows[i],id=m.messageId===undefined?i:m.messageId;
+      assign(m.ref,id);
+      (m.swipes||[]).forEach(function(s){assign(s.ref,id);});
     }
   }
   // Displayed messages (酒馆助手's 渲染楼层 page).
