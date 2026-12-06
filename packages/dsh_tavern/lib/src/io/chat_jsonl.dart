@@ -580,14 +580,15 @@ final class _ExportTree {
   }
 
   Map<String, Object?> _messageFields(StoredNode node) {
-    final result = _clone(node.original)..removeWhere((key, _) => _messageContainers.contains(key));
     final message = node.message;
-    result.addAll({
+    // Both public projections detach the assembled row at their boundary.
+    return {
+      for (final entry in node.original.entries)
+        if (!_messageContainers.contains(entry.key)) entry.key: entry.value,
       'name': message.speaker,
       'is_user': message.role == TavernRole.user,
       'is_system': message.hidden || message.role == TavernRole.system,
-    });
-    return result;
+    };
   }
 
   Map<String, Object?> _dates(StoredNode node) => {
