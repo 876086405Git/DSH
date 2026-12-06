@@ -114,11 +114,10 @@ class TavernRegexPage extends ConsumerWidget {
               for (final script in scripts)
                 () {
                   final name = script.name.isEmpty ? l10n.tavernRegexUnnamed : script.name;
-                  final find = '${script.raw['findRegex'] ?? ''}';
                   return SettingsTile(
                     key: ValueKey('tavern-regex-${script.id}'),
                     title: name,
-                    subtitle: script.compatible ? find : l10n.tavernRegexIncompatible,
+                    subtitle: script.compatible ? script.patternText : l10n.tavernRegexIncompatible,
                     value: Text(script.enabled ? l10n.tavernRegexOn : l10n.tavernRegexOff),
                     onTap: () => unawaited(
                       showTavernActions(context, [

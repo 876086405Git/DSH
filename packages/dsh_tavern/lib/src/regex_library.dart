@@ -80,6 +80,8 @@ final class TavernRegexScript {
   }
 
   Map<String, Object?> get raw => _copy(_raw);
+  String get patternText => '${_raw['findRegex'] ?? ''}';
+  String get replacementText => '${_raw['replaceString'] ?? ''}';
   String get name => _raw['scriptName'] is String ? _raw['scriptName']! as String : '';
   bool get enabled => !_truthy(_raw['disabled']);
   bool get compatible => !diagnostics.any((value) => value.status == TavernRegexCompatibility.incompatible);

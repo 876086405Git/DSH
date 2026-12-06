@@ -89,9 +89,8 @@ class _TavernRegexTestPageState extends State<TavernRegexTestPage> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    final raw = widget.script.raw;
-    final find = '${raw['findRegex'] ?? ''}';
-    final replace = '${raw['replaceString'] ?? ''}';
+    final find = widget.script.patternText;
+    final replace = widget.script.replacementText;
     final code = theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace', height: 1.5);
     final note = theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary, height: 1.5);
     final result = _result;
