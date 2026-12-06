@@ -72,6 +72,43 @@ class _Saved extends PreviewTavern {
   }
 }
 
+/// The engine returns a detached list on each read of this snapshot.
+class _ObservedSnapshot extends TavernStateSnapshot {
+  _ObservedSnapshot({required super.values, required super.changes})
+    : super(
+        chatId: 'state',
+        nodeId: 'turn',
+        legacy: false,
+        initialized: true,
+        valueExists: true,
+        automaticEnabled: true,
+      );
+
+  var issuesReads = 0;
+  var changesReads = 0;
+
+  @override
+  List<Map<String, Object?>> get issues {
+    issuesReads++;
+    return super.issues;
+  }
+
+  @override
+  List<Map<String, Object?>> get changes {
+    changesReads++;
+    return super.changes;
+  }
+}
+
+class _ObservedState extends PreviewTavern {
+  _ObservedState(this.snapshot) : super(tick: Duration.zero);
+
+  final _ObservedSnapshot snapshot;
+
+  @override
+  Future<TavernStateSnapshot> readState(String chatId) async => snapshot;
+}
+
 /// [_Saved], its edits written at their whole path.
 class _Nested extends _Saved {
   _Nested(super.values) : super(legacy: true);
@@ -146,6 +183,42 @@ Future<void> _change(WidgetTester tester, String key, String text) async {
 }
 
 void main() {
+  testWidgets('one detached change list supplies all visible state marks', (tester) async {
+    Map<String, Object?> delta(String path, num old, num next) => {
+      'path': path,
+      'old': old,
+      'new': next,
+      'oldExists': true,
+      'newExists': true,
+    };
+
+    final snapshot = _ObservedSnapshot(
+      values: {
+        '好感': 3.5,
+        '地点': {'层/级': 4},
+        '重复': 3,
+        '地': '北',
+        for (var i = 0; i < 8; i++) '旁项$i': i,
+      },
+      changes: [delta('/好感', 4, 3.5), delta('/地点/层~1级', 1, 4), delta('/重复', 1, 2), delta('/重复', 2, 3)],
+    );
+    await _openState(tester, _ObservedState(snapshot));
+    final labels = [
+      for (final title in ['好感', '地点', '重复'])
+        tester.widget<Text>(find.byKey(ValueKey('tavern-state-change-$title'))).data,
+    ];
+    expect(labels, ['−0.5', '变了', '变了']);
+    expect(find.byKey(const ValueKey('tavern-state-change-地')), findsNothing);
+    expect(snapshot.issuesReads, greaterThan(0));
+    expect(snapshot.changesReads, snapshot.issuesReads);
+
+    final before = snapshot.changesReads;
+    await tester.enterText(find.byKey(const ValueKey('tavern-state-search')), '没有匹配的变量');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tavern-state-no-match')), findsOneWidget);
+    expect(snapshot.changesReads, before);
+  });
+
   testWidgets('状态 lists what the macros saved, sorted; one opens whole', (tester) async {
     await _openState(
       tester,

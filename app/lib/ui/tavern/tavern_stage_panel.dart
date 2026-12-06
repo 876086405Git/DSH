@@ -550,19 +550,30 @@ class _StateViewState extends ConsumerState<_StateView> {
   static String _line(Object? value, [TavernStateShow? show]) =>
       show == TavernStateShow.line ? tavernStateLine(value) : tavernStateText(value);
 
-  /// What changed at or under [path] in this message: a number's difference,
-  /// or that it changed.
-  static String? _mark(TavernStateSnapshot state, String path, L10n l10n) {
-    final hits = [
-      for (final change in state.changes)
-        if (change['path'] case final String at when at == path || at.startsWith('$path/') || path.isEmpty) change,
-    ];
-    if (hits.isEmpty) return null;
-    if (hits.length == 1 &&
-        hits.single['path'] == path &&
-        hits.single['oldExists'] == true &&
-        hits.single['newExists'] == true) {
-      if ((hits.single['old'], hits.single['new']) case (final num old, final num now) when now != old) {
+  /// What changed at or under each JSON Pointer. An exact, single change keeps
+  /// its values for a numeric delta. Ancestors and repeated hits use the
+  /// generic marker. A previously visited path already has all its ancestors.
+  static Map<String, Map<String, Object?>> _changesByPath(List<Map<String, Object?>> changes) {
+    final byPath = <String, Map<String, Object?>>{};
+    for (final change in changes) {
+      final path = change['path'];
+      if (path is! String) continue;
+      var at = path;
+      while (true) {
+        final previous = byPath[at];
+        byPath[at] = at == path && previous == null ? change : const {};
+        if (previous != null || at.isEmpty) break;
+        final slash = at.lastIndexOf('/');
+        at = slash < 0 ? '' : at.substring(0, slash);
+      }
+    }
+    return byPath;
+  }
+
+  static String? _mark(Map<String, Object?>? hit, L10n l10n) {
+    if (hit == null) return null;
+    if (hit['oldExists'] == true && hit['newExists'] == true) {
+      if ((hit['old'], hit['new']) case (final num old, final num now) when now != old) {
         final delta = now - old;
         final shown = delta == delta.roundToDouble() ? delta.round().abs().toString() : delta.abs().toString();
         return delta > 0 ? '+$shown' : '−$shown';
@@ -808,6 +819,7 @@ class _StateViewState extends ConsumerState<_StateView> {
             }
           }
         }
+        late final changes = _changesByPath(state.changes);
         final quiet = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.72));
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -942,7 +954,7 @@ class _StateViewState extends ConsumerState<_StateView> {
                                     style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                                   ),
                                 ),
-                                if (_mark(state, row.path, l10n) case final mark?) ...[
+                                if (_mark(changes[row.path], l10n) case final mark?) ...[
                                   const SizedBox(width: 6),
                                   // Fades in as the turn brings it; a new
                                   // change fades in afresh.
