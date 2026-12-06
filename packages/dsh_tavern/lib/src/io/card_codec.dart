@@ -718,13 +718,17 @@ List<_PngChunk> _pngChunks(Uint8List bytes) {
   return result;
 }
 
-Uint8List _textChunk(String keyword, String text) {
-  final content = [...latin1.encode(keyword), 0, ...latin1.encode(text)];
-  final bytes = Uint8List(content.length + 12);
-  final data = ByteData.sublistView(bytes)..setUint32(0, content.length);
-  bytes.setRange(4, 8, ascii.encode('tEXt'));
-  bytes.setRange(8, 8 + content.length, content);
-  data.setUint32(bytes.length - 4, getCrc32(Uint8List.sublistView(bytes, 4, bytes.length - 4)));
+Uint8List _textChunk(String keyword, String base64Text) {
+  // Both the fixed card keyword and the base64 payload are ASCII. Leave the
+  // zero separator in place and write directly into the finished PNG chunk.
+  final textStart = 8 + keyword.length + 1;
+  final crcStart = textStart + base64Text.length;
+  final bytes = Uint8List(crcStart + 4);
+  final data = ByteData.sublistView(bytes)..setUint32(0, crcStart - 8);
+  bytes.setRange(4, 8, 'tEXt'.codeUnits);
+  bytes.setRange(8, textStart - 1, keyword.codeUnits);
+  bytes.setRange(textStart, crcStart, base64Text.codeUnits);
+  data.setUint32(crcStart, getCrc32(Uint8List.sublistView(bytes, 4, crcStart)));
   return bytes;
 }
 
