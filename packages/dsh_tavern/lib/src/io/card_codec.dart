@@ -698,7 +698,9 @@ List<_PngChunk> _pngChunks(Uint8List bytes) {
     if (end > bytes.length) throw const FormatException('PNG 数据块不完整。');
     final type = ascii.decode(bytes.sublist(offset + 4, offset + 8));
     final storedCrc = data.getUint32(end - 4);
-    if (_crc32(bytes, offset + 4, end - 4) != storedCrc) throw const FormatException('PNG CRC 校验失败。');
+    if (getCrc32(Uint8List.sublistView(bytes, offset + 4, end - 4)) != storedCrc) {
+      throw const FormatException('PNG CRC 校验失败。');
+    }
     if (result.isEmpty && (type != 'IHDR' || size != 13)) throw const FormatException('PNG 缺少 IHDR。');
     result.add(
       _PngChunk(type, Uint8List.sublistView(bytes, offset + 8, end - 4), Uint8List.sublistView(bytes, offset, end)),
@@ -722,19 +724,8 @@ Uint8List _textChunk(String keyword, String text) {
   final data = ByteData.sublistView(bytes)..setUint32(0, content.length);
   bytes.setRange(4, 8, ascii.encode('tEXt'));
   bytes.setRange(8, 8 + content.length, content);
-  data.setUint32(bytes.length - 4, _crc32(bytes, 4, bytes.length - 4));
+  data.setUint32(bytes.length - 4, getCrc32(Uint8List.sublistView(bytes, 4, bytes.length - 4)));
   return bytes;
-}
-
-int _crc32(List<int> bytes, int start, int end) {
-  var crc = 0xffffffff;
-  for (var i = start; i < end; i++) {
-    crc ^= bytes[i];
-    for (var bit = 0; bit < 8; bit++) {
-      crc = (crc >>> 1) ^ ((crc & 1) != 0 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) & 0xffffffff;
 }
 
 Uint8List _blankPng() => Uint8List.fromList(image.encodePng(image.Image(width: 1, height: 1, numChannels: 4)));

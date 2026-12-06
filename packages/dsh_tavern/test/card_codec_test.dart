@@ -161,11 +161,14 @@ void main() {
     expect(codec.decode(exported).name, '知更');
   });
 
-  test('truncated PNG or corrupt chunk CRC fails rather than returning a partial card', () {
-    final bytes = _fixture('card-both.png');
+  test('PNG checksums respect the input view and reject truncated or corrupt chunks', () {
+    final source = _fixture('card-both.png');
+    final padded = Uint8List(source.length + 11)..setRange(7, 7 + source.length, source);
+    final bytes = Uint8List.sublistView(padded, 7, 7 + source.length);
+    expect(codec.decode(bytes).name, '知更');
     expect(() => codec.decode(Uint8List.sublistView(bytes, 0, bytes.length - 2)), throwsA(isA<TavernImportError>()));
-    final corrupted = Uint8List.fromList(bytes)..[20] ^= 1;
-    expect(() => codec.decode(corrupted), throwsA(isA<TavernImportError>()));
+    bytes[20] ^= 1;
+    expect(() => codec.decode(bytes), throwsA(isA<TavernImportError>()));
   });
 
   test('legacy PNG asset chunks decode, then export as data URIs without writing legacy chunks', () {
@@ -313,8 +316,7 @@ Uint8List _fixture(String name) => File('test/fixtures/$name').readAsBytesSync()
 Uint8List _bytes(Map<String, Object?> json) => Uint8List.fromList(utf8.encode(jsonEncode(json)));
 Map<String, Object?> _json(List<int> bytes) => jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
 
-// Fixture manipulation uses archive's independent CRC implementation. Production
-// PNG code cannot make these assertions pass by sharing its own chunk helpers.
+// Assemble and inspect fixture chunks independently of the card codec.
 List<(String, Uint8List)> _chunks(Uint8List bytes) {
   final chunks = <(String, Uint8List)>[];
   final data = ByteData.sublistView(bytes);
