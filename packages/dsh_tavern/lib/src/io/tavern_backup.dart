@@ -513,7 +513,8 @@ String _archivePath(ArchiveFile entry) {
 }
 
 Future<void> _extractFile(ArchiveFile entry, File destination, int expectedSize) async {
-  final output = _ExactFileOutput(OutputFileStream(destination.path), expectedSize);
+  final bufferSize = expectedSize.clamp(1, OutputFileStream.kDefaultBufferSize);
+  final output = _ExactFileOutput(OutputFileStream(destination.path, bufferSize: bufferSize), expectedSize);
   try {
     entry.writeContent(output);
     if (output.length != expectedSize) {
