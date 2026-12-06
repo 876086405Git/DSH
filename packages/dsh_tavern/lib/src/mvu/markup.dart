@@ -29,13 +29,10 @@ _MvuMarkup _mvuScanMarkup(String input) {
     caseSensitive: false,
   ).hasMatch(input);
   final tagPattern = RegExp(
-    r'^<(\/?)\s*(updatevariable|variableupdate|update|json_?patch|think|thinking|reasoning|analysis|analyze)\b[^>]*>',
+    r'<(\/?)\s*(updatevariable|variableupdate|update|json_?patch|think|thinking|reasoning|analysis|analyze)\b[^>]*>',
     caseSensitive: false,
   );
-  final thinkingPattern = RegExp(
-    r'^<(\/?)\s*(think|thinking|reasoning|analysis|analyze)\b[^>]*>',
-    caseSensitive: false,
-  );
+  final thinkingPattern = RegExp(r'<(\/?)\s*(think|thinking|reasoning|analysis|analyze)\b[^>]*>', caseSensitive: false);
   const thinkingNames = <String>{'think', 'thinking', 'reasoning', 'analysis', 'analyze'};
   void hide(int start, int end) {
     for (var index = start; index < end; index++) {
@@ -80,7 +77,7 @@ _MvuMarkup _mvuScanMarkup(String input) {
       lineStart = index + 1;
     }
     if (ignored.isNotEmpty) {
-      final tag = thinkingPattern.firstMatch(input.substring(index));
+      final tag = character == '<' ? thinkingPattern.matchAsPrefix(input, index) : null;
       if (tag != null) {
         final name = tag.group(2)!.toLowerCase();
         if (tag.group(1)!.isNotEmpty && name == ignored.last) {
@@ -88,8 +85,8 @@ _MvuMarkup _mvuScanMarkup(String input) {
         } else if (tag.group(1)!.isEmpty) {
           ignored.add(name);
         }
-        hide(index, index + tag.end);
-        index += tag.end - 1;
+        hide(index, tag.end);
+        index = tag.end - 1;
         if (ignored.isEmpty) {
           pendingData = true;
         }
@@ -122,7 +119,7 @@ _MvuMarkup _mvuScanMarkup(String input) {
       continue;
     }
     if (character == '<') {
-      final tag = tagPattern.firstMatch(input.substring(index));
+      final tag = tagPattern.matchAsPrefix(input, index);
       if (tag != null) {
         final name = tag.group(2)!.toLowerCase();
         final closing = tag.group(1)!.isNotEmpty;
@@ -130,7 +127,7 @@ _MvuMarkup _mvuScanMarkup(String input) {
           if (!closing) {
             ignored.add(name);
           }
-          hide(index, index + tag.end);
+          hide(index, tag.end);
         } else {
           if (closing) {
             if (markupDepth > 0) {
@@ -139,17 +136,12 @@ _MvuMarkup _mvuScanMarkup(String input) {
           } else {
             markupDepth++;
           }
-          tags.add((
-            kind: name.startsWith('json') ? 'patch' : 'update',
-            closing: closing,
-            start: index,
-            end: index + tag.end,
-          ));
+          tags.add((kind: name.startsWith('json') ? 'patch' : 'update', closing: closing, start: index, end: tag.end));
           mode = null;
           scalarIndent = null;
           pendingData = !closing;
         }
-        index += tag.end - 1;
+        index = tag.end - 1;
         continue;
       }
     }

@@ -112,6 +112,28 @@ _.add('counter', 1);
     expect(_state(ignoredTail)['counter'], 13);
   });
 
+  test('nested reasoning preserves offsets of the following update', () async {
+    final hidden = '思考🧭\r\n' * 256;
+    const command = "_.add('counter', 1);";
+    final message =
+        '<Thinking>$hidden<analysis><unknown>$command</thinking>\n</analysis>'
+        '$command</THINKING><UpdateVariable>$command</UpdateVariable>';
+    late List<MvuCommand> parsed;
+    final result = await updateMvu(
+      message,
+      <String, Object?>{
+        'stat_data': <String, Object?>{'counter': 3},
+      },
+      onPhase: (phase) async {
+        if (phase.kind == MvuPhaseKind.parsed) parsed = phase.commands;
+      },
+    );
+    expect(result.issues, isEmpty);
+    expect(_state(result)['counter'], 4);
+    expect(parsed.single.fullMatch, command);
+    expect(parsed.single.offset, message.lastIndexOf(command));
+  });
+
   test('line and block comments cannot execute commands and preserve source offsets', () async {
     const message = r'''<UpdateVariable>// _.add('hp', 100);
 /* _.add('hp', 100); */
