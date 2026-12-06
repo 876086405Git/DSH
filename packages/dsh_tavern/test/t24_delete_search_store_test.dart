@@ -338,6 +338,34 @@ void main() {
     _integrity(database);
   });
 
+  test('search results preserve message fields and physical swipe position', () {
+    final parent = _add(store, chat, null, 'opening');
+    _add(store, chat, parent, 'earlier');
+    final target = store.append(
+      chat,
+      parentId: parent,
+      role: TavernRole.character,
+      speaker: '\uFEFFGuide',
+      speakerCharacterId: '\uFEFFactor',
+      text: '\uFEFFneedle',
+      reasoning: '\uFEFFthought',
+      hidden: true,
+      usage: const TavernUsage(completionTokens: 17),
+    );
+    for (final result in [store.searchChat(chat, 'needle'), store.search('needle', chatId: chat)]) {
+      final hit = result.single;
+      expect(hit.nodeId, target.nodeId);
+      expect(hit.parentId, parent);
+      expect(hit.text, target.text);
+      expect(hit.reasoning, target.reasoning);
+      expect(hit.speaker, target.speaker);
+      expect(hit.speakerCharacterId, target.speakerCharacterId);
+      expect(hit.hidden, isTrue);
+      expect(hit.usage?.completionTokens, 17);
+      expect((hit.siblingIndex, hit.siblingCount), (1, 2));
+    }
+  });
+
   test('chat search treats Chinese punctuation and wildcard characters as literal text', () {
     final target = _add(store, chat, null, '中华人民共和国 100%_done !marker a"b path\\x [box] 🙂', speaker: '说话人');
     _add(store, chat, null, '人民公园 100ZZdone marker ab path/x box', makeCurrent: false);

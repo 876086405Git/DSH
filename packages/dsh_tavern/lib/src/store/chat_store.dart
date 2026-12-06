@@ -2502,7 +2502,7 @@ ORDER BY n.seq
     if (limit < 0) throw ArgumentError.value(limit, 'limit', 'Must be non-negative.');
     if (query.trim().isEmpty || limit == 0) return [];
     final rows = _db.select(
-      '''SELECT $_nodeColumns, $_siblingColumns FROM nodes_fts JOIN nodes n ON n.seq = nodes_fts.rowid
+      '''SELECT $_messageColumns, $_siblingColumns FROM nodes_fts JOIN nodes n ON n.seq = nodes_fts.rowid
          WHERE nodes_fts MATCH ? AND n.stream_text IS NULL AND n.deleted_by IS NULL AND (? IS NULL OR n.chat_id = ?) ORDER BY rank LIMIT ?''',
       [query, chatId, chatId, limit],
     );
@@ -2512,11 +2512,11 @@ ORDER BY n.seq
   /// Literal substring search over visible, finalized messages of one chat.
   /// SQLite's ASCII case folding applies; FTS syntax stays in [search].
   List<TavernMessage> searchChat(String chatId, String query, {int limit = 50}) {
-    _chatRow(chatId);
+    chatCharacterId(chatId);
     if (limit < 0) throw ArgumentError.value(limit, 'limit', 'Must be non-negative.');
     if (query.trim().isEmpty || limit == 0) return [];
     final rows = _db.select(
-      '''SELECT $_nodeColumns, $_siblingColumns FROM (
+      '''SELECT $_messageColumns, $_siblingColumns FROM (
       SELECT * FROM nodes n
       WHERE n.chat_id = ? AND n.deleted_by IS NULL AND n.stream_text IS NULL
         AND (instr(lower(n.text), lower(?)) > 0 OR instr(lower(n.speaker), lower(?)) > 0)
