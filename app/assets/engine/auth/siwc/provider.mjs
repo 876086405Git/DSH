@@ -313,7 +313,7 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
   let catalogModels
   let disposed = false
 
-  async function request(path, signal, body) {
+  async function readAccessToken(signal) {
     signal.throwIfAborted()
     let token
     try {
@@ -329,29 +329,46 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
     if (typeof token !== 'string' || !token || /\s/.test(token) || token.startsWith('sk-')) {
       throw new LlmError('Sign in with ChatGPT to use this provider.', 'SIWC_SIGN_IN_REQUIRED')
     }
-    const scope = body ? oauth.replayScope(token) : undefined
-    const payload = body ? await body(scope) : undefined
-    signal.throwIfAborted()
-    const response = await fetch(BASE_URL + path, {
-      method: body ? 'POST' : 'GET', signal, redirect: 'error',
-      headers: {
-        ...attributionHeaders(),
-        Authorization: 'Bearer ' + token,
-        Accept: body ? 'text/event-stream' : 'application/json',
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(body ? { body: JSON.stringify(payload) } : {}),
-    })
-    if (!response.ok) {
-      if (response.status === 401) oauth.rejectAccess(token)
-      const payload = await response.json().catch(() => null)
+    return token
+  }
+
+  async function request(path, signal, body) {
+    let token = await readAccessToken(signal)
+    const scope = oauth.replayScope(token)
+    const payload = body ? JSON.stringify(await body(scope)) : undefined
+    for (let retried = false; ; retried = true) {
       signal.throwIfAborted()
-      if (response.status !== 401 && payload?.error?.code === 'subscription_sharing_invalid_user') oauth.rejectAccess(token)
-      throw responseError(response, payload?.error, 'OpenAI HTTP ' + response.status, {
+      const response = await fetch(BASE_URL + path, {
+        method: body ? 'POST' : 'GET', signal, redirect: 'error',
+        headers: {
+          ...attributionHeaders(),
+          Authorization: 'Bearer ' + token,
+          Accept: body ? 'text/event-stream' : 'application/json',
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(body ? { body: payload } : {}),
+      })
+      if (response.ok) return { response, token, scope }
+
+      const unauthorized = response.status === 401
+      if (unauthorized) oauth.rejectAccess(token)
+      const upstream = (await response.json().catch(() => null))?.error
+      signal.throwIfAborted()
+      const invalidUser = upstream?.code === 'subscription_sharing_invalid_user'
+      if (!unauthorized && invalidUser) oauth.rejectAccess(token)
+      // Retry only at HTTP admission, never after starting a stream. For a
+      // chat POST, require an explicit token rejection and the same grant scope.
+      if (!retried && scope && unauthorized && !invalidUser && (!body || upstream?.code === 'invalid_token')) {
+        const next = await readAccessToken(signal)
+        if (next !== token && oauth.replayScope(next) === scope) {
+          token = next
+          continue
+        }
+      }
+      throw responseError(response, upstream, 'OpenAI HTTP ' + response.status, {
         code: 'SIWC_HTTP_ERROR', status: response.status,
       })
     }
-    return { response, token, scope }
   }
 
   class SiwcAdapter extends LlmAdapter {
