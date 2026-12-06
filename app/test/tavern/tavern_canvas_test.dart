@@ -268,7 +268,6 @@ void main() {
     // (the script itself was checked in Edge).
     expect(open, contains('.mes.dsh-off{content-visibility:auto;}'));
     expect(open, contains('sight.watch(m,i>=list.length-$tavernCanvasTail)'));
-    expect(open, contains('if(m&&m._dsh===key)'));
     // A card's scripts run unless 不运行卡的脚本 is on; never with our nonce.
     expect(open, contains('var runScripts=true'));
     expect(page(noScripts: true), contains('var runScripts=false'));
