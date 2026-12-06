@@ -28074,6 +28074,90 @@ abstract class L10n {
   /// **'手机技能'**
   String get phoneSkillsTitle;
 
+  /// No description provided for @phoneSkillImport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入手机技能'**
+  String get phoneSkillImport;
+
+  /// No description provided for @phoneSkillImportHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择一个 UTF-8 编码的 .md 文件'**
+  String get phoneSkillImportHint;
+
+  /// No description provided for @phoneSkillImportPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入预览'**
+  String get phoneSkillImportPreview;
+
+  /// No description provided for @phoneSkillImportPreviewHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'下方是将保存的内容。导入不会运行手机任务。'**
+  String get phoneSkillImportPreviewHint;
+
+  /// No description provided for @phoneSkillImportConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认导入'**
+  String get phoneSkillImportConfirm;
+
+  /// No description provided for @phoneSkillImportDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导入手机技能'**
+  String get phoneSkillImportDone;
+
+  /// No description provided for @phoneSkillImportExtension.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择 .md 文件。'**
+  String get phoneSkillImportExtension;
+
+  /// No description provided for @phoneSkillImportEncoding.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件不是有效的 UTF-8 文本。'**
+  String get phoneSkillImportEncoding;
+
+  /// No description provided for @phoneSkillImportFileTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件太大，最多 96 KiB。'**
+  String get phoneSkillImportFileTooLarge;
+
+  /// No description provided for @phoneSkillImportTextTooLong.
+  ///
+  /// In zh, this message translates to:
+  /// **'技能文本太长，最多 32,768 个 UTF-16 代码单元。'**
+  String get phoneSkillImportTextTooLong;
+
+  /// No description provided for @phoneSkillImportReadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法读取文件，请重新选择。'**
+  String get phoneSkillImportReadFailed;
+
+  /// No description provided for @phoneSkillImportInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件不是有效的手机技能。请检查技能信息和正文格式。'**
+  String get phoneSkillImportInvalid;
+
+  /// No description provided for @phoneSkillImportDuplicate.
+  ///
+  /// In zh, this message translates to:
+  /// **'已有同名技能，不会覆盖。请修改文件里的技能名后再导入。'**
+  String get phoneSkillImportDuplicate;
+
+  /// No description provided for @phoneSkillImportCheckList.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存遇到问题。请先查看列表，确认技能是否已导入。'**
+  String get phoneSkillImportCheckList;
+
   /// No description provided for @phoneSkillsSummaryNone.
   ///
   /// In zh, this message translates to:
@@ -28173,7 +28257,7 @@ abstract class L10n {
   /// No description provided for @phoneSkillSourceWritten.
   ///
   /// In zh, this message translates to:
-  /// **'你让 DSH 写的'**
+  /// **'手动添加'**
   String get phoneSkillSourceWritten;
 
   /// No description provided for @phoneSkillUse.

@@ -1432,6 +1432,12 @@ class PhoneChannel {
 
   Future<PhoneSkill> getSkill(String name) => _skill('skills.get', PhoneSkill.fromMap, {'name': name});
 
+  Future<PhoneSkillImportPreview> previewSkillImport(String markdown) =>
+      _skill('skills.previewImport', PhoneSkillImportPreview.fromMap, {'markdown': markdown});
+
+  Future<PhoneSkill> importSkillMarkdown(String markdown) =>
+      _skill('skills.importMarkdown', PhoneSkill.fromMap, {'markdown': markdown});
+
   Future<bool> setSkillLearning(bool on) => _skill('skills.setLearn', (reply) => reply['learn'] as bool, {'on': on});
 
   Future<PhoneSkill> acceptSkill(String draftId, {PhoneSkillSections? edited, String? acceptedFingerprint}) =>

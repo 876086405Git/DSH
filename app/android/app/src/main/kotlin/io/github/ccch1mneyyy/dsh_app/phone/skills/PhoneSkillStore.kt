@@ -130,6 +130,24 @@ internal class PhoneSkillStore(
 
     fun get(name: String): PhoneSkillSaved = saved(existing(name))
 
+    fun previewImport(markdown: String): PhoneSkillDocument = parseImport(markdown).also {
+        // A valid input can still exceed the size limit after adding managed frontmatter.
+        PhoneSkillDocument.metadata(it.render("trial", "written", null))
+    }
+
+    private fun parseImport(markdown: String) = checked(PhoneSkillDocument.Markdown(markdown, importing = true).document())
+
+    fun importMarkdown(markdown: String): PhoneSkillSaved {
+        val document = parseImport(markdown)
+        val name = document.name
+        val old = load(name)
+        if (drafts().any { it.document.name == name } || occupied(name, old))
+            throw PhoneSkillProblem("duplicate", "A skill with this name already exists.")
+        val status = PhoneSkillStatus()
+        val next = Record(name, document.render(status.state, "written", null), status, now(), archive(old))
+        return saved(commit(next, previous = null))
+    }
+
     fun putDraft(document: PhoneSkillDocument, from: PhoneSkillOrigin, target: PhoneSkillBase? = null,
         source: String = "learned", script: Map<String, Any?>? = null): PhoneSkillPending {
         val safe = checked(document)

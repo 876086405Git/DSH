@@ -19,6 +19,11 @@ internal class PhoneSkillService(
     fun ui(method: String, args: Map<*, *>, store: PhoneSkillStore): Map<String, Any?> = when (method) {
         "skills.list" -> store.list().toMap(learn())
         "skills.get" -> store.get(args.string("name")).toMap()
+        "skills.previewImport" -> store.previewImport(args.string("markdown")).let {
+            mapOf("name" to it.name, "display" to it.display, "description" to it.description,
+                "whenToUse" to it.whenToUse, "apps" to it.apps, "sections" to it.sections)
+        }
+        "skills.importMarkdown" -> store.importMarkdown(args.string("markdown")).toMap()
         "skills.setLearn" -> {
             val on = args["on"] as? Boolean ?: invalidSkill("on")
             setLearn(on)

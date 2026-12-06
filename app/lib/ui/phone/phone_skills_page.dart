@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,8 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../phone/phone_channel.dart';
-import '../../state/sessions_state.dart';
 import '../../state/phone_skills_state.dart';
+import '../../state/phone_state.dart' show phoneChannelProvider;
+import '../../state/sessions_state.dart';
 import '../common/app_dialog.dart';
 import '../common/brief_notice.dart';
 import '../common/list_page_row.dart';
@@ -38,6 +42,7 @@ enum _Tab { mine, drafts }
 
 class _PhoneSkillsPageState extends ConsumerState<PhoneSkillsPage> {
   late _Tab _tab = widget.drafts ? _Tab.drafts : _Tab.mine;
+  bool _importing = false;
 
   @override
   void initState() {
@@ -84,6 +89,13 @@ class _PhoneSkillsPageState extends ConsumerState<PhoneSkillsPage> {
                 subtitleMaxLines: 2,
                 onTap: () => _setLearn(!data.learn),
                 trailing: Switch(value: data.learn, onChanged: _setLearn),
+              ),
+              ListPageRow(
+                key: const ValueKey('phone-skills-import'),
+                icon: AppIcons.fileNew,
+                title: l10n.phoneSkillImport,
+                subtitle: l10n.phoneSkillImportHint,
+                onTap: _importing ? null : () => unawaited(_importSkill()),
               ),
             ],
           ),
@@ -170,6 +182,46 @@ class _PhoneSkillsPageState extends ConsumerState<PhoneSkillsPage> {
     return byUses != 0 ? byUses : a.name.compareTo(b.name);
   }
 
+  Future<void> _importSkill() async {
+    if (_importing) return;
+    final route = ModalRoute.of(context);
+    final l10n = context.l10n;
+    var writing = false;
+    setState(() => _importing = true);
+    try {
+      final markdown = await _pickSkillMarkdown();
+      if (markdown == null || !mounted || route?.isCurrent == false) return;
+      final preview = await ref.read(phoneChannelProvider).previewSkillImport(markdown);
+      if (!mounted || route?.isCurrent == false) return;
+      final confirmed = await _confirmSkillImport(context, preview);
+      if (confirmed != true || !mounted || route?.isCurrent == false) return;
+      writing = true;
+      await ref.read(phoneSkillsProvider.notifier).importMarkdown(markdown);
+      if (!mounted || route?.isCurrent == false) return;
+      setState(() => _tab = _Tab.mine);
+      showBriefNotice(context, l10n.phoneSkillImportDone);
+    } on _ImportFileProblem catch (e) {
+      if (!mounted || route?.isCurrent == false) return;
+      showBriefNotice(context, switch (e) {
+        _ImportFileProblem.extension => l10n.phoneSkillImportExtension,
+        _ImportFileProblem.format => l10n.phoneSkillImportEncoding,
+        _ImportFileProblem.bytes => l10n.phoneSkillImportFileTooLarge,
+        _ImportFileProblem.codeUnits => l10n.phoneSkillImportTextTooLong,
+        _ImportFileProblem.unreadable => l10n.phoneSkillImportReadFailed,
+      });
+    } on PhoneSkillException catch (e) {
+      if (!mounted || route?.isCurrent == false) return;
+      showBriefNotice(context, switch (e.code) {
+        'invalid' => l10n.phoneSkillImportInvalid,
+        'duplicate' => l10n.phoneSkillImportDuplicate,
+        'io' when writing => l10n.phoneSkillImportCheckList,
+        _ => skillErrorText(context, e),
+      });
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
   Future<void> _setLearn(bool on) async {
     Feel.toggle(on);
     try {
@@ -178,6 +230,79 @@ class _PhoneSkillsPageState extends ConsumerState<PhoneSkillsPage> {
       if (mounted) showBriefNotice(context, skillErrorText(context, e));
     }
   }
+}
+
+enum _ImportFileProblem { extension, format, bytes, codeUnits, unreadable }
+
+Future<String?> _pickSkillMarkdown() async {
+  const maxBytes = 96 * 1024;
+  const maxCodeUnits = 32 * 1024;
+  final bytes = BytesBuilder();
+  try {
+    // Check the filename, not the MIME type: Android may label .md as plain text.
+    final file = await FilePicker.pickFile();
+    if (file == null) return null;
+    if (!file.name.toLowerCase().endsWith('.md')) throw _ImportFileProblem.extension;
+    final reportedSize = file.lengthSync();
+    if (reportedSize != null && reportedSize > maxBytes) throw _ImportFileProblem.bytes;
+    await for (final chunk in file.readAsByteStream()) {
+      // Size metadata can be absent or stale. Cancel at overflow without keeping the chunk.
+      if (chunk.length > maxBytes - bytes.length) throw _ImportFileProblem.bytes;
+      bytes.add(chunk);
+    }
+  } on _ImportFileProblem {
+    rethrow;
+  } on Object {
+    throw _ImportFileProblem.unreadable;
+  }
+  final String markdown;
+  try {
+    markdown = utf8.decode(bytes.takeBytes());
+  } on FormatException {
+    throw _ImportFileProblem.format;
+  }
+  // String.length counts UTF-16 code units, like the native validator.
+  if (markdown.length > maxCodeUnits) throw _ImportFileProblem.codeUnits;
+  return markdown;
+}
+
+Future<bool?> _confirmSkillImport(BuildContext context, PhoneSkillImportPreview preview) {
+  final l10n = context.l10n;
+  return showAppDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(l10n.phoneSkillImportPreview),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text(l10n.phoneSkillImportPreviewHint),
+          Text(preview.display, style: Theme.of(dialog).textTheme.titleMedium),
+          if (preview.name != preview.display) Text(preview.name),
+          Text(l10n.phoneSkillApps(preview.apps.join(l10n.viewListSeparator))),
+          for (final (title, value) in [
+            (l10n.phoneSkillFieldDescription, preview.description),
+            (l10n.phoneSkillFieldWhen, preview.whenToUse),
+            for (final (title, read) in skillSections(dialog)) (title, read(preview.sections)),
+          ])
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(title, style: Theme.of(dialog).textTheme.titleSmall), Text(value)],
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: Text(l10n.commonClose)),
+        FilledButton(
+          onPressed: () {
+            if (ModalRoute.of(dialog)?.isCurrent == true) Navigator.pop(dialog, true);
+          },
+          child: Text(l10n.phoneSkillImportConfirm),
+        ),
+      ],
+    ),
+  );
 }
 
 class _SkillRow extends ConsumerWidget {
@@ -212,7 +337,7 @@ class _SkillRow extends ConsumerWidget {
   }
 }
 
-/// 「常用 · 用了 12 次」, 「试用中 · …」, 「已停用」, then 「你让 DSH 写的」 when it is.
+/// 「常用 · 用了 12 次」, 「试用中 · …」, 「已停用」, then 「手动添加」 for written skills.
 String skillStatusLine(BuildContext context, PhoneSkill skill) {
   final l10n = context.l10n;
   final state = switch (skill.state) {

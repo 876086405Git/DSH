@@ -68,6 +68,21 @@ class PhoneSkillSections {
   };
 }
 
+/// The normalized content native would save, without persisting or running it.
+class PhoneSkillImportPreview {
+  PhoneSkillImportPreview.fromMap(SkillWireMap map)
+    : name = _field(map, 'name'),
+      display = _field(map, 'display'),
+      description = _field(map, 'description'),
+      whenToUse = _field(map, 'whenToUse'),
+      apps = _items(map, 'apps', (v) => v as String),
+      sections = PhoneSkillSections.fromMap(_field(map, 'sections'));
+
+  final String name, display, description, whenToUse;
+  final List<String> apps;
+  final PhoneSkillSections sections;
+}
+
 class PhoneSkillScriptParameter {
   PhoneSkillScriptParameter.fromMap(SkillWireMap map) : name = _field(map, 'name'), label = _field(map, 'label');
   final String name, label;

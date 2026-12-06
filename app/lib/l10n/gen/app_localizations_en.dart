@@ -15959,6 +15959,50 @@ class L10nEn extends L10n {
   String get phoneSkillsTitle => 'Phone skills';
 
   @override
+  String get phoneSkillImport => 'Import a phone skill';
+
+  @override
+  String get phoneSkillImportHint => 'Choose a UTF-8 .md file';
+
+  @override
+  String get phoneSkillImportPreview => 'Import preview';
+
+  @override
+  String get phoneSkillImportPreviewHint => 'This is what will be saved. Importing does not run a phone task.';
+
+  @override
+  String get phoneSkillImportConfirm => 'Import skill';
+
+  @override
+  String get phoneSkillImportDone => 'Phone skill imported';
+
+  @override
+  String get phoneSkillImportExtension => 'Choose a .md file.';
+
+  @override
+  String get phoneSkillImportEncoding => 'The file is not valid UTF-8 text.';
+
+  @override
+  String get phoneSkillImportFileTooLarge => 'The file is too large. The limit is 96 KiB.';
+
+  @override
+  String get phoneSkillImportTextTooLong => 'The skill text is too long. The limit is 32,768 UTF-16 code units.';
+
+  @override
+  String get phoneSkillImportReadFailed => 'Could not read the file. Choose a file again.';
+
+  @override
+  String get phoneSkillImportInvalid => 'This is not a valid phone skill. Check the skill metadata and body format.';
+
+  @override
+  String get phoneSkillImportDuplicate =>
+      'A skill with this name already exists and was not overwritten. Change the skill name in the file and import again.';
+
+  @override
+  String get phoneSkillImportCheckList =>
+      'There was a problem saving. Check the list first to see if the skill was imported.';
+
+  @override
   String get phoneSkillsSummaryNone => 'Things DSH gets done become skills here';
 
   @override
@@ -16030,7 +16074,7 @@ class L10nEn extends L10n {
   String get phoneSkillStateSuspendedMisses => 'Turned off · not working lately';
 
   @override
-  String get phoneSkillSourceWritten => 'Written at your request';
+  String get phoneSkillSourceWritten => 'Added manually';
 
   @override
   String get phoneSkillUse => 'Use this skill';

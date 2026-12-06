@@ -15152,6 +15152,48 @@ class L10nZh extends L10n {
   String get phoneSkillsTitle => '手机技能';
 
   @override
+  String get phoneSkillImport => '导入手机技能';
+
+  @override
+  String get phoneSkillImportHint => '选择一个 UTF-8 编码的 .md 文件';
+
+  @override
+  String get phoneSkillImportPreview => '导入预览';
+
+  @override
+  String get phoneSkillImportPreviewHint => '下方是将保存的内容。导入不会运行手机任务。';
+
+  @override
+  String get phoneSkillImportConfirm => '确认导入';
+
+  @override
+  String get phoneSkillImportDone => '已导入手机技能';
+
+  @override
+  String get phoneSkillImportExtension => '请选择 .md 文件。';
+
+  @override
+  String get phoneSkillImportEncoding => '文件不是有效的 UTF-8 文本。';
+
+  @override
+  String get phoneSkillImportFileTooLarge => '文件太大，最多 96 KiB。';
+
+  @override
+  String get phoneSkillImportTextTooLong => '技能文本太长，最多 32,768 个 UTF-16 代码单元。';
+
+  @override
+  String get phoneSkillImportReadFailed => '无法读取文件，请重新选择。';
+
+  @override
+  String get phoneSkillImportInvalid => '文件不是有效的手机技能。请检查技能信息和正文格式。';
+
+  @override
+  String get phoneSkillImportDuplicate => '已有同名技能，不会覆盖。请修改文件里的技能名后再导入。';
+
+  @override
+  String get phoneSkillImportCheckList => '保存遇到问题。请先查看列表，确认技能是否已导入。';
+
+  @override
   String get phoneSkillsSummaryNone => '做过的事会在这里变成技能';
 
   @override
@@ -15208,7 +15250,7 @@ class L10nZh extends L10n {
   String get phoneSkillStateSuspendedMisses => '已停用 · 最近不灵';
 
   @override
-  String get phoneSkillSourceWritten => '你让 DSH 写的';
+  String get phoneSkillSourceWritten => '手动添加';
 
   @override
   String get phoneSkillUse => '使用这项技能';

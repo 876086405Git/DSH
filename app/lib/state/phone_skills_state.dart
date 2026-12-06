@@ -85,6 +85,8 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
     await reload();
   }
 
+  Future<PhoneSkill> importMarkdown(String markdown) => _then(_channel.importSkillMarkdown(markdown));
+
   Future<PhoneSkill> accept(String draftId, {PhoneSkillSections? edited, String? acceptedFingerprint}) =>
       _then(_channel.acceptSkill(draftId, edited: edited, acceptedFingerprint: acceptedFingerprint), reloadOnChanged: true);
 
