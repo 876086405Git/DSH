@@ -7,6 +7,7 @@ import 'package:html/parser.dart' show parseFragment;
 const _endpoint = r'^(?:https?:)?//(?:fonts\.googleapis\.com/css2?|fonts\.bunny\.net/css)(?:[?#]|$)';
 final _fontUrl = RegExp(_endpoint, caseSensitive: false);
 final _fontHost = RegExp(r'fonts\.(?:googleapis\.com|bunny\.net)', caseSensitive: false);
+final _linkStart = RegExp(r'<link', caseSensitive: false);
 
 bool _deferFont(Element el, bool offline) {
   if (el.namespaceUri != 'http://www.w3.org/1999/xhtml') return false;
@@ -27,7 +28,9 @@ bool _deferFont(Element el, bool offline) {
 /// Prepare the markup going directly into an island's parser. Work from source
 /// spans so a script, CSS, or unrelated attribute keeps its original bytes.
 String tavernIslandFontStyles(String html, {required bool offline}) {
-  if (!_fontHost.hasMatch(html)) return html;
+  // A font URL can belong to CSS or script text in a large card. Only
+  // an actual link start tag can give the parser a stylesheet to defer.
+  if (!_fontHost.hasMatch(html) || !_linkStart.hasMatch(html)) return html;
   final doc = parseFragment(html, generateSpans: true);
   final links = [
     for (final el in doc.querySelectorAll('link[href]'))

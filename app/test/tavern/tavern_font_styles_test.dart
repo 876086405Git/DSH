@@ -19,6 +19,21 @@ void main() {
     expect(tavernIslandFontStyles(source, offline: true), '🔤\r\n$inert\r\n<style>.a{}</style>$regular');
   });
 
+  test('font service names in CSS and script text stay literal beside real link tags', () {
+    const literal =
+        '<style>@import url("https://fonts.bunny.net/css?family=Test");</style>'
+        '<script>const example="https://fonts.googleapis.com/css2";</script>';
+    for (final offline in [false, true]) {
+      expect(tavernIslandFontStyles(literal, offline: offline), literal);
+      for (final tag in ['<LINK', '<Link', '<liNk']) {
+        for (final gap in [' ', '\n', '\t']) {
+          final link = '$tag${gap}rel=stylesheet href="https://fonts.bunny.net/css?family=Test">';
+          expect(tavernIslandFontStyles('$literal$link', offline: offline), literal + (offline ? '' : hold(link)));
+        }
+      }
+    }
+  });
+
   test('the card retains control of conditional, disabled and alternate styles', () {
     for (final attributes in ['media=print', 'media="(width < 300px)"', 'disabled', 'title="Optional"']) {
       final conditional = bunny.replaceFirst('media=screen', attributes);
