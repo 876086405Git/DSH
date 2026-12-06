@@ -163,7 +163,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
   const sessions = new Map(), tickets = new WeakMap(), disabledSessions = new WeakSet();
   const phoneArchives = new Map(), phoneRequests = new WeakMap(), retiredPhoneAgents = new WeakSet();
   const usage = createCompanionUsage({ now, instanceId, limits: usageLimits });
-  let closed = false, highWater = 0;
+  let closed = false, highWater = 0, leaseClock = 0, lastElapsed = Math.floor(performance.now());
   const available = () => {
     if (closed) throw new CompanionError(503, 'unavailable', 'Companion context instance was disposed');
   };
@@ -172,6 +172,10 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
     const value = now();
     if (!time(value)) throw new CompanionError(503, 'unavailable', 'Companion clock is unavailable');
     highWater = Math.max(highWater, value);
+    // A wall correction must not pause a prepared request's lifetime.
+    const elapsed = Math.floor(performance.now());
+    leaseClock = Math.max(value, leaseClock + elapsed - lastElapsed);
+    lastElapsed = elapsed;
     return value;
   };
   const changed = () => new CompanionError(409, 'session-unavailable', 'Companion session changed; synchronize again');
@@ -251,9 +255,9 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
     return value;
   }
   const owner = message => message?.source?.kind === 'user' && message.source.principal === undefined;
-  const expired = lease => highWater - lease.at > RECENT_MS;
+  const expired = lease => leaseClock - lease.at > RECENT_MS;
   function prune(value) {
-    usage.expireUnclaimed(value.session, highWater - RECENT_MS);
+    usage.expireUnclaimed(value.session, leaseClock - RECENT_MS);
     for (const map of [value.pending, value.parked]) {
       for (const [id, lease] of map) if (expired(lease)) map.delete(id);
     }
@@ -413,7 +417,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
       }
       if (value.phoneMemory) preparePhone(current, value.phoneMemory);
       if (!lease && !receipt?.committed) {
-        lease = { at: receipt?.at ?? highWater, events: value.events,
+        lease = { at: receipt?.at ?? leaseClock, events: value.events,
           memories: !current.memoryDisabled && !current.phone && ticket.epoch === current.memoryEpoch
             ? structuredClone(memories) : [], memoryEpoch: current.memoryEpoch,
           phoneMemory: value.phoneMemory, deviceContext: value.deviceContext &&
@@ -430,7 +434,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
           }
           current.profile = value.profile; current.revision++;
         }
-        current.receipts.set(value.requestId, { digest, at: highWater, committed: false });
+        current.receipts.set(value.requestId, { digest, at: leaseClock, committed: false });
       }
       if (time(lastHumanAt) && (current.lastHumanAt === undefined || lastHumanAt > current.lastHumanAt)) {
         current.lastHumanAt = lastHumanAt;
@@ -439,7 +443,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
       if (value.phoneMemory && usageSupported(agent)) usage.prepare(current.session, {
         sessionId: value.sessionId, requestId: value.requestId, archiveId: value.phoneMemory.archiveId,
         controlRevision: value.phoneMemory.controlRevision, historyAfterSeq: value.phoneMemory.historyAfterSeq,
-        preparedAt: receipt?.at ?? highWater,
+        preparedAt: receipt?.at ?? leaseClock,
       });
       return { ...describe(current), ...(value.profile ? {
         profileAccepted: JSON.stringify(current.profile) === JSON.stringify(value.profile) } : {}) };

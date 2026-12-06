@@ -3161,10 +3161,14 @@ void main() {
       ('complete', true, true, 'complete'),
       ('max_tokens', true, true, 'max_tokens'),
       ('refusal', true, true, 'refusal'),
+      ('tool_calls', true, true, 'tool_calls'),
+      ('tool-calls', true, true, 'tool-calls'),
+      ('tool-calls', false, true, 'interrupted'),
+      ('tool-calls', true, false, 'dispatch_unknown'),
       ('incomplete', false, true, 'interrupted'),
       ('complete', true, false, 'dispatch_unknown'),
     ]) {
-      test('cold open respects the stored final outcome $label (sent: $sent)', () {
+      test('cold open respects the stored final outcome $label (sent: $sent, complete: $finished)', () {
         final request = reserve(category: 'chat')!;
         if (sent) {
           store.markRequestSent(request);
@@ -3185,6 +3189,19 @@ void main() {
         }
       });
     }
+
+    test('cold open repairs a complete Host tool receipt marked interrupted by an older reader', () {
+      final id = reserve(category: 'chat')!;
+      store.markRequestSent(id);
+      final raw = {...usage(input: 12, read: 0, write: 0, output: 8), 'terminal': 'tool-calls', 'stop_reason': 'tool_use'};
+      store.recordUsage(id, raw);
+      database.execute("UPDATE memory_requests SET state='interrupted',terminal='interrupted' WHERE id=?", [id]);
+      final old = store.requests().single;
+      for (var i = 0; i < 2; i++) {
+        reopen();
+        expect(store.requests().single, {...old, 'state': 'finished', 'terminal': 'tool-calls'});
+      }
+    });
 
     test('an unreadable old receipt leaves saved chat accessible on cold open', () {
       submit('saved-message', '上次看到这里。');

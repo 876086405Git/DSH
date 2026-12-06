@@ -170,6 +170,28 @@ test('literal hostile text stays data, with strict bounded fields and Unicode li
   ]) fail(() => validatePromptContext(bad), 'invalid-request');
 });
 
+for (const preparedAfterRollback of [false, true]) {
+  test(`elapsed time expires pending context after clock rollback (prepared later: ${preparedAfterRollback})`, t => {
+    let elapsed = 12000;
+    t.mock.method(performance, 'now', () => elapsed);
+    const f = fixture(), s = f.service, window = 30 * 60000;
+    s.prepare(input('s', 'anchor'));
+    s.claim('s', message('anchor'), 1); s.commit('s', message('anchor')); s.end('s');
+    if (preparedAfterRollback) f.setTime(START - 4 * window);
+    const first = input('s', 'held-0');
+    s.prepare(first);
+    for (let i = 1; i < 32; i++) s.prepare(input('s', `held-${i}`));
+    f.setTime(START - 3 * window);
+    elapsed += window;
+    s.prepare(first);
+    fail(() => s.prepare(input('s', 'next')), 'limit-reached');
+    elapsed++;
+    f.setTime(START - 3 * window + 1);
+    assert.doesNotThrow(() => s.prepare(input('s', 'next')));
+    fail(() => s.prepare(first), 'request-expired');
+  });
+}
+
 test('pending capacity rejects before changing a persona and expiry recovers capacity', () => {
   const f = fixture(), s = f.service;
   for (let i = 0; i < 32; i++) s.prepare(input('s', `r${i}`));

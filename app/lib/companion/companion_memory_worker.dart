@@ -534,7 +534,6 @@ class CompanionMemoryWorker {
     String? ownedTurnId;
     CompanionAgentModelTransport? activeRoute;
     CompanionAgentMemoryTools? tools;
-    var complete = false;
     bool current() =>
         identical(_cancelled, cancelled) &&
         !cancelled.isCompleted &&
@@ -627,11 +626,11 @@ class CompanionMemoryWorker {
         },
       );
       if (!current()) return CompanionMemoryWork.stale;
-      complete = message?.stopReason == 'end_turn';
-      if (complete && adapter.storageFullWrites.isNotEmpty && !store.extractionAlreadyChangedMemory(turnId)) {
-        return CompanionMemoryWork.waiting;
-      }
-      return complete ? CompanionMemoryWork.committed : CompanionMemoryWork.invalid;
+      final complete = message?.stopReason == 'end_turn';
+      final settled = store.finishAgentMaintenance(turnId: turnId, complete: complete, storageFullWrites: adapter.storageFullWrites);
+      ownedTurnId = null;
+      if (!complete) return CompanionMemoryWork.invalid;
+      return settled ? CompanionMemoryWork.committed : CompanionMemoryWork.waiting;
     } on _MemoryRequestBudget {
       return CompanionMemoryWork.waiting;
     } on DshClosedException {
@@ -663,9 +662,7 @@ class CompanionMemoryWorker {
         // Each physical request has drained and settled before the claim can
         // close. The adapter's later close(false) cannot reopen or undo it.
         if (ownedTurnId != null) {
-          store.finishAgentMaintenance(
-            turnId: ownedTurnId, complete: complete, storageFullWrites: tools?.storageFullWrites ?? const [],
-          );
+          store.finishAgentMaintenance(turnId: ownedTurnId, complete: false);
         }
       } finally {
         try {

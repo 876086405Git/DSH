@@ -456,11 +456,33 @@ class CompanionMemoryStore {
           WHERE tool_name='remember' AND state='applied' AND changed_cards!='[]' AND target_id IS NOT NULL''');
         // A v23 retry can recover an invitation by its exact source and successful call receipt.
         _db.execute('''
+          CREATE INDEX IF NOT EXISTS memory_agent_applied_extraction_digest ON memory_agent_calls(input_sha256,tool_name)
+            WHERE state='applied';
+          CREATE INDEX IF NOT EXISTS memory_agent_applied_control_revision ON memory_agent_calls(after_control_revision)
+            WHERE state='applied' AND before_control_revision!=after_control_revision;
+          CREATE TABLE IF NOT EXISTS memory_agent_extraction_context (
+            claim_id TEXT PRIMARY KEY REFERENCES memory_agent_maintenance_claims(id) ON DELETE CASCADE,
+            owners TEXT NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS memory_agent_extraction_references (
+            turn_id TEXT NOT NULL, call_id TEXT NOT NULL, revisions TEXT NOT NULL, PRIMARY KEY(turn_id,call_id),
+            FOREIGN KEY(turn_id,call_id) REFERENCES memory_agent_calls(turn_id,call_id) ON DELETE CASCADE
+          );
           CREATE INDEX IF NOT EXISTS memory_agent_invitation_source ON memory_followups(message_id,source_rev)
             WHERE agent_origin=1;
           CREATE INDEX IF NOT EXISTS memory_agent_applied_invitation ON memory_agent_calls(target_id)
             WHERE tool_name='ask_later' AND state='applied';
         ''');
+        // Reserve the ability to record one genuine FULL before dispatch. An
+        // existing four-byte value can change even when a new receipt cannot fit.
+        _db.execute("CREATE TABLE IF NOT EXISTS memory_organize_repair ("
+            "turn_id TEXT PRIMARY KEY REFERENCES memory_agent_turns(id) ON DELETE CASCADE, "
+            "phase TEXT NOT NULL CHECK(phase IN ('idle','full','redo'))) WITHOUT ROWID");
+        _db.execute("CREATE TABLE IF NOT EXISTS memory_agent_organize_references ("
+            "turn_id TEXT NOT NULL, call_id TEXT NOT NULL, revisions TEXT NOT NULL, PRIMARY KEY(turn_id,call_id), "
+            "FOREIGN KEY(turn_id,call_id) REFERENCES memory_agent_calls(turn_id,call_id) ON DELETE CASCADE) WITHOUT ROWID");
+        _db.execute("CREATE INDEX IF NOT EXISTS memory_agent_full_organize ON memory_agent_calls(turn_id) "
+            "WHERE code='storage_full'");
         // Retire old turns while keeping unfinished sources pending. Original
         // request receipts and committed cards survive the next extraction.
         _retireAgentMaintenanceOnOpen();
@@ -482,10 +504,15 @@ class CompanionMemoryStore {
           "WHERE sent_at_ms IS NULL AND state='reserved'",
         );
         for (final row in _db.select(
-          'SELECT id,provider,model,raw_usage FROM memory_requests '
-          'WHERE sent_at_ms IS NOT NULL AND terminal IS NULL',
+          '''SELECT id,provider,model,raw_usage,terminal FROM memory_requests
+            WHERE sent_at_ms IS NOT NULL AND (terminal IS NULL OR
+              (state='interrupted' AND terminal='interrupted' AND instr(raw_usage,'"tool-calls"')>0))''',
         )) {
           final terminal = _completedRequestTerminal(row);
+          // Earlier readers classified a completed Host tool round as interrupted.
+          if (row['terminal'] != null && terminal != 'tool-calls') {
+            continue;
+          }
           _db.execute('UPDATE memory_requests SET state=?,terminal=? WHERE id=?', [
             terminal == null ? 'interrupted' : 'finished',
             terminal ?? 'interrupted',
@@ -528,6 +555,12 @@ class CompanionMemoryStore {
   late CompanionMemoryBudget _requestBudget;
 
   _PendingRawErase? _pendingRawErase;
+  // Reuse receipts for the whole live repair, including calls after its last
+  // missing write. A cold owner re-establishes this from the SQLite receipt.
+  String? _repairingOrganizeTurn;
+  final _unrecordedOrganizeWrites = <(String, String)>{};
+  // SQLITE_FULL rolls back the call receipt. Retain its grants and commit boundary until the turn settles.
+  final _fullExtractionWrites = <String, Map<(String, String), Set<_ExtractionWritePosition>>>{};
   PreparedStatement? _controlRevisionQuery;
 
   void close() {
@@ -3528,7 +3561,7 @@ class CompanionMemoryStore {
           usage['model'] == row['model']) {
         return switch (usage['terminal']) {
           final String terminal && ('complete' || 'max_tokens' || 'refusal' ||
-              'tool_calls' || 'empty_response' || 'provider_error') => terminal,
+              'tool_calls' || 'tool-calls' || 'empty_response' || 'provider_error') => terminal,
           _ => null,
         };
       }

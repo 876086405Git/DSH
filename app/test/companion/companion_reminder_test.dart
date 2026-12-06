@@ -196,13 +196,90 @@ void main() {
         'moments': [{'epochMs': due, 'offsetSeconds': expectedZone == 'Asia/Singapore' ? 28800 : -25200}],
       };
       final before = calls.where((c) => c.method == 'resolve').length;
-      final updated = (await submit(await source('amend-book', '把带书的提醒改到$wording。'), previous: original)).task;
-      expect(updated['task_id'], original['task_id']);
-      expect(updated['zone_id'], expectedZone);
-      expect(updated['local_date'], expectedDate);
-      expect(updated['epoch_ms'], expectedDate == null ? isNull : due);
-      expect(updated['wait_reason'], expectedDate == null ? 'date_missing' : isNull);
+      final amendment = await source('amend-book', '把带书的提醒改到$wording。');
+      if (expectedDate == null) {
+        final command = parseCompanionReminders(amendment['text']! as String).single.command!;
+        final spec = await reminders.specification(amendment, command, previous: original);
+        expect(spec.zoneId, expectedZone);
+        expect(spec.localDate, isNull);
+        expect(spec.epochMs, isNull);
+        expect(spec.waitReason, 'date_missing');
+        await expectLater(submit(amendment, previous: original), throwsA(isA<DshRemoteException>()));
+        expect(store.task(original['task_id']! as String)!['task_rev'], original['task_rev']);
+      } else {
+        final updated = (await submit(amendment, previous: original)).task;
+        expect(updated['task_id'], original['task_id']);
+        expect(updated['zone_id'], expectedZone);
+        expect(updated['local_date'], expectedDate);
+        expect(updated['epoch_ms'], due);
+        expect(updated['wait_reason'], isNull);
+      }
       expect(calls.where((c) => c.method == 'resolve').length - before, expectedDate == null ? 0 : 1);
+    });
+  }
+
+  for (final zone in ['', ' America/Los_Angeles']) {
+    test('an amendment without the target date keeps the registered alarm ($zone)', () async {
+      final task = (await submit(await source('original', _raw))).task;
+      registered(task);
+      final id = task['task_id']! as String;
+      clock = {'utcMs': 1772877000000, 'zoneId': 'Asia/Singapore', 'offsetSeconds': 28800};
+      final amendment = await source('amend', '把带钥匙的提醒改到明天早上八点$zone。');
+      final wakes = calls.where((call) => call.method == 'wake').length;
+      await expectLater(
+        submit(amendment, previous: store.task(id)),
+        throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', 'task.reminder_date_missing')),
+      );
+      expect(store.task(id), containsPair('task_rev', 1));
+      expect(store.task(id), containsPair('state', 'done'));
+      expect(store.task(id), containsPair('epoch_ms', task['epoch_ms']));
+      expect(store.taskForCommand('amend', 0), isNull);
+      expect(store.taskReceipts(id).map((row) => row['event_kind']), ['claimed', 'returned']);
+      expect(calls.where((call) => call.method == 'wake').length, wakes);
+    });
+  }
+
+  for (final prefix in ['', '请', '请帮我', '现实里']) {
+    testWidgets('editing a registered alarm asks for its target date before saving the amendment ($prefix)', (tester) async {
+      final task = (await submit(await source('original', _raw))).task;
+      registered(task);
+      final id = task['task_id']! as String;
+      clock = {'utcMs': 1772877000000, 'zoneId': 'Asia/Singapore', 'offsetSeconds': 28800};
+      owner = CompanionMemoryOwner(store, CompanionLocal.at(root));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null))],
+        child: MaterialApp(
+          theme: buildDarkTheme(),
+          localizationsDelegates: L10n.localizationsDelegates,
+          supportedLocales: L10n.supportedLocales,
+          locale: const Locale('zh'),
+          home: CompanionTasksPage(memory: owner, taskId: id),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final l10n = L10n.of(tester.element(find.byType(CompanionTasksPage)));
+      await tester.tap(find.text(l10n.companionReminderEdit));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).at(1), '$prefix明天早上八点');
+      await tester.enterText(find.byType(TextFormField).at(2), '');
+      await tester.tap(find.text(l10n.commonSave));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.companionReminderDateMissing), findsOneWidget);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(store.messages(), hasLength(1));
+      expect(store.task(id), containsPair('task_rev', 1));
+      expect(store.task(id), containsPair('epoch_ms', task['epoch_ms']));
+      const next = 1773162000000;
+      resolution = {'kind': 'unique', 'moments': [{'epochMs': next, 'offsetSeconds': -25200}]};
+      await tester.enterText(find.byType(TextFormField).at(1), '${prefix}2026-03-10 10:00');
+      await tester.tap(find.text(l10n.commonSave));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(store.task(id), containsPair('task_rev', 2));
+      expect(store.task(id), containsPair('epoch_ms', next));
+      expect(store.messages(), hasLength(2));
+    expect(store.messages().last['text'], '${prefix}2026-03-10 10:00提醒我带钥匙');
+      await tester.pumpWidget(const SizedBox());
     });
   }
 

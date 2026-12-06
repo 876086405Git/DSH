@@ -179,6 +179,9 @@ extension CompanionTaskStore on CompanionMemoryStore {
         throw _taskInvalid;
       }
       final at = _checkedNow();
+      if (reminder.waitReason == 'date_missing' && previous['epoch_ms'] != null) {
+        throw const DshRemoteException('task.reminder_date_missing', 'Choose a calendar date before changing this reminder');
+      }
       _insertReminderRevision(
         taskId,
         expectedTaskRev + 1,

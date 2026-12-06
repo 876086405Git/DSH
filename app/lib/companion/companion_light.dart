@@ -484,8 +484,7 @@ Stream<String> _streamCompanionMessage({
       switch (event['type']) {
         case 'content_block_start':
           final block = event['content_block'];
-          if (collector != null &&
-              block is Map &&
+          if (block is Map &&
               block['type'] == 'text' &&
               block['text'] is String &&
               (block['text'] as String).isNotEmpty) {
