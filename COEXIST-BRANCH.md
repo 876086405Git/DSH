@@ -6,23 +6,23 @@
 
 最新共存版 APK 在 Releases 里，不用自己构建：
 
-**[⬇️ DSH Go 共存版 v1.6.1 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.6.1)**
+**[⬇️ DSH Go 共存版 v1.7.0 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.7.0)**
 
 ```
-文件：dsh-go-1.6.1-coexist-arm64.apk
-大小：689.5 MB（722,969,220 字节）
-SHA-256：7a5c26b9f31ffe5a2f9209684b10ad1571e402f64716f020f5717ecc74c4e0dc
+文件：dsh-go-1.7.0-coexist-arm64.apk
+大小：690.8 MB（724,366,812 字节）
+SHA-256：ff4b340b4a2e7675d731e2ff681a1d7546ddc8276b003d1004eed874ab57bd4a
 ```
 
 国内直连慢或超时的话，在下载地址前加 `https://gh-proxy.com/`：
 
 ```
-https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v1.6.1/dsh-go-1.6.1-coexist-arm64.apk
+https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v1.7.0/dsh-go-1.7.0-coexist-arm64.apk
 ```
 
-旧版本兜底：[coexist-v1.5.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)（1.5.0）、[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）、[coexist-v1.1.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.1.0)（1.1.0）。
+旧版本兜底：[coexist-v1.6.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.6.1)（1.6.1）、[coexist-v1.5.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)（1.5.0）、[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）、[coexist-v1.1.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.1.0)（1.1.0）。
 
-> Release 标签用 `coexist-` 前缀（`coexist-v1.6.1`），和本仓库插件的 `v1.6.1` 区分开。
+> Release 标签用 `coexist-` 前缀（`coexist-v1.7.0`），和本仓库插件的 `v1.7.0` 区分开。
 
 ---
 > **和本仓库 `main` 分支的关系**：`main` 是「DSH 插件集合」（`plugins/` 下三个独立 DSH 桌面插件），和这个分支**内容零重叠、互不影响**。这个分支是完整的 Android 应用源码，不含任何插件代码。
@@ -185,6 +185,8 @@ flutter build apk --release \
 | **模拟器验不了** | `CANNOT LINK EXECUTABLE ".../lib/arm64/libproot.so"` | x86_64 模拟器跑不了 arm64 的 PRoot，**官方包同样如此**；语音与引擎必须在 arm64 真机验 |
 | **官方删了 `VoiceMode.offline`** | 合并 `v1.2.0` 后 `voice_settings_page.dart` 的 switch 非穷尽，编译失败 | 官方从 `v1.2.0` 起就不再声明 `offline`（`v1.3.0` 同样没有）；合并时用官方新结构（`wordsForIos` / `harmonyLocal`）再补回 `VoiceMode.offline => l10n.voiceModeOfflineHint` |
 | **l10n 冲突别手改** | 手写并集会把 `app_zh.arb` 写成坏 JSON | 文案不手改：只改 `app/lib/l10n/parts/*.arb`，再跑 `python app/tool/l10n_merge.py` 重新生成 arb 与 `gen/` |
+| **「两边都保留」会把同一部件渲染两遍** | 合并 `v1.7.0` 后输入栏出现两个「上下文已用 64%」 | 官方把配件抽成了 `accessorySlot`（内部已含 `accessory`），旧行 `if (accessory != null) ...[accessory, ...]` 必须删掉，只留 `accessorySlot`。**解完冲突必须 `git diff v1.7.0 -- <文件>` 复核**，确认只剩本分支真正的语义差异；analyze 和构建都不会暴露这类重复渲染 |
+| **x64 测试包构建失败：Kotlin 增量缓存** | `Could not close incremental caches in ...kotlin/compileReleaseKotlin/... class-fq-name-to-source.tab` | 8 个 plugin 同时报这个错，是 Windows 文件锁而非代码问题；临时加 `kotlin.incremental=false` + `kotlin.compiler.execution.strategy=in-process` 后构建通过（`.gradle.properties` 用完还原） |
 
 ---
 
@@ -192,13 +194,15 @@ flutter build apk --release \
 
 | 项 | 值 |
 |---|---|
-| 官方基线 | `v1.6.1`（`f990e0694`）；本分支基于它合并，当前 HEAD 见下表 |
+| 官方基线 | `v1.7.0`（`68de249c6`）；本分支基于它合并，当前 HEAD 见下表 |
 | 本分支 HEAD | 见 `git log -1`（随文档一起提交，不写死 SHA） |
-| versionName / versionCode | `1.6.1` / `12011203` |
-| APK 体积 / SHA-256 | 689.5 MB（722,969,220 字节）/ `7a5c26b9f31ffe5a2f9209684b10ad1571e402f64716f020f5717ecc74c4e0dc` |
+| versionName / versionCode | `1.7.0` / `12062352` |
+| APK 体积 / SHA-256 | 690.8 MB（724,366,812 字节）/ `ff4b340b4a2e7675d731e2ff681a1d7546ddc8276b003d1004eed874ab57bd4a` |
 | 备份分支 | `backup/coexist-v1.3.0-1126-0157`（1.3.0 状态，回滚用） |
-| 真机验证 | Redmi 25053RT47C（Android 17 / arm64-v8a）：1.6.1 已安装、启动与引擎正常（2026-12-01）；提示词增强改写与语音识别未手动验 |
+| 合并规模 | `v1.6.1 → v1.7.0`：1397 文件、+163894/−16169；10 文件冲突（12 块）已解 |
+| 真机验证 | Redmi 25053RT47C（Android 17 / arm64-v8a）：1.7.0 已安装、启动与 PRoot 引擎正常、输入栏单百分比（重复上下文环已修，2026-12-07）；提示词增强改写与语音识别未手动验 |
 | v1.4.0 升级中的修复 | 官方 v1.4.0 给 `_apply` 加了 `input.text != _draftText` 守卫，移植的内置模型分支漏写 `_draftText`，转写结果会丢失；已补（见提交 `fix(voice)`） |
+| v1.7.0 官方变化提示 | 官方这版把域名迁到 `chimneys.ai`（新源 `dl.chimneys.ai`，旧 `dl.dshtui.com` 已 NXDOMAIN），并自带 `.run` 内测并存包；本分支的关更新逻辑不受影响 |
 
 ---
 
