@@ -489,8 +489,10 @@ class CompanionMemoryStore {
           ON memory_requests($_latestRequestClock) WHERE $_sharedBudgetRows''');
       });
       _presenceArchiveId = archive['id']! as String;
+      _retryWordingUsage();
       if (!screenMemoryEnabled) _retireDisabledScreenMemory();
       retryDeferredScreenUsage();
+      _retryMaintenanceUsage();
     } catch (_) {
       _db.close();
       rethrow;
@@ -1036,7 +1038,8 @@ class CompanionMemoryStore {
       }
       final excluded = [
         for (final fact in (jsonDecode(rows.single['excluded_facts'] as String) as List).cast<MemoryRow>())
-          ?_editedSourceExclusion(previous, text, fact),
+          if (_editedSourceExclusion(previous, text, fact) case final edited?)
+            _saveLineBreakSpans(text, expectedSourceRev + 1, edited),
       ];
       final fullyExcluded = excluded.isNotEmpty &&
           _remainingSourceQuotes(text, excluded, expectedSourceRev + 1).isEmpty;
@@ -1907,13 +1910,11 @@ class CompanionMemoryStore {
         final excluded = {
           ...previousExclusions,
           for (final card in matched)
-            card['text'] as String: {
-              if (previousExclusions[card['text']]?['v19_rev'] == source['source_rev']) ...{
-                'v19_rev': source['source_rev'],
-                'v19_spans': previousExclusions[card['text']]!['v19_spans'],
-              },
+            card['text'] as String: _saveLineBreakSpans(source['text'] as String, source['source_rev'] as int, {
+              if (previousExclusions[card['text']] case final prior? when prior['v19_rev'] == source['source_rev'])
+                ...prior,
               'text': card['text'], 'after_seq': afterSeq,
-            },
+            }),
         };
         _db.execute('UPDATE memory_events SET excluded_facts=? WHERE seq=?', [
           jsonEncode(excluded.values.toList()), source['event_seq'],
@@ -2024,9 +2025,9 @@ class CompanionMemoryStore {
     final body = normalizeMemoryText(word.replaceFirst(RegExp(r'[。.!！?？]+$'), ''));
     if (body == word || body.isEmpty || RegExp(r'[。;；]|\.(?!\p{Nd})', unicode: true).hasMatch(body)) return;
     // Match both *outside* edges of each candidate. An internal ! in a title
-    // belongs to the literal. Newlines delimit clauses even beside whitespace.
-    const boundary = r'(?:[，,。;；!！?？\r\n]|\.(?!\p{Nd}))';
-    const space = r'[^\S\r\n]';
+    // belongs to the literal. Line and paragraph breaks delimit clauses even beside whitespace.
+    const boundary = r'(?:[，,。;；!！?？\r\n\v\f\u2028\u2029]|\.(?!\p{Nd}))';
+    const space = r'[^\S\r\n\v\f\u2028\u2029]';
     final literal = body.split(' ').map(RegExp.escape).join('$space+');
     final clause = RegExp('(?:^|$boundary)$space*(?=($literal)$space*(?:$boundary|\$))', unicode: true);
     final titleStarts = <int>[];
@@ -2107,8 +2108,34 @@ class CompanionMemoryStore {
     }
   }
 
+  static final _hardLineBreak = RegExp(r'[\v\f\u2028\u2029]');
+
+  // Older readers already understand revision-bound UTF-16 ranges. Supply
+  // only the additional matches they lose by treating these breaks as spaces.
+  MemoryRow _saveLineBreakSpans(String text, int sourceRev, MemoryRow fact) {
+    if (!_hardLineBreak.hasMatch(text)) return fact;
+    final words = fact['text'] as String;
+    final older = _excludedFactSpans(text.replaceAll(_hardLineBreak, ' '), words).toSet();
+    final extra = _excludedFactSpans(text, words).where((span) => !older.contains(span)).toSet();
+    if (extra.isEmpty) return fact;
+    final prior = _v19Spans(fact, sourceRev);
+    final retained = prior.take(fact['line_spans_from'] as int? ?? prior.length).toList();
+    return {
+      ...fact,
+      'v19_rev': sourceRev,
+      'line_spans_from': retained.length,
+      'v19_spans': [...retained, for (final span in extra) [span.start, span.end]],
+    };
+  }
+
   MemoryRow? _editedSourceExclusion(MemoryRow previous, String text, MemoryRow fact) {
     final words = fact['text'] as String;
+    // These trailing ranges describe the previous text. Recompute them on
+    // the edited wording; only true historical v19 ranges may transfer.
+    if (fact['line_spans_from'] case final int start) {
+      fact = Map.of(fact)..remove('line_spans_from')
+          ..['v19_spans'] = _v19Spans(fact, previous['source_rev'] as int).take(start).toList();
+    }
     final oldRanges = _v19Spans(fact, previous['source_rev'] as int);
     if (oldRanges.isNotEmpty) {
       final raw = previous['text'] as String;

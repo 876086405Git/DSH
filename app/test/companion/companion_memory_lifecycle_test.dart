@@ -570,8 +570,9 @@ void main() {
       final original = reopened.requests().single;
       expect(original['id'], sent['id']);
       expect(original['sent_at_ms'], sent['sent_at_ms']);
-      expect(original['terminal'], releaseBeforeClose ? 'complete' : 'interrupted');
-      expect(original['output_tokens'], releaseBeforeClose ? 3 : isNull);
+      // A receipt still locked at close is kept beside the archive and replayed on open.
+      expect(original['terminal'], 'complete');
+      expect(original['output_tokens'], 3);
       expect(reopened.messages().single['extraction_state'], 'pending');
       expect(route.calls, 1);
     });

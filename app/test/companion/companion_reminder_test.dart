@@ -169,6 +169,43 @@ void main() {
     expect(store.messages().single['text'], '明早八点提醒我');
   });
 
+  for (final (phoneZone, wording, expectedDate, expectedZone, expectedHourUtc) in [
+    ('America/Los_Angeles', '明天早上八点', '2026-03-09', 'America/Los_Angeles', 15),
+    ('Asia/Singapore', '明天早上八点 America/Los_Angeles', null, 'America/Los_Angeles', 15),
+    ('Asia/Singapore', '明天早上八点', null, 'America/Los_Angeles', 15),
+    ('Asia/Singapore', '明天早上八点 Asia/Singapore', '2026-03-10', 'Asia/Singapore', 0),
+    ('Asia/Singapore', '2026-03-10 08:00', '2026-03-10', 'America/Los_Angeles', 15),
+  ]) {
+    test('a relative reminder amendment uses one local date and zone ($phoneZone, $wording)', () async {
+      final originalTime = DateTime.utc(2026, 3, 20, 17);
+      resolution = {
+        'kind': 'unique',
+        'moments': [{'epochMs': originalTime.millisecondsSinceEpoch, 'offsetSeconds': -25200}],
+      };
+      final original = (await submit(await source('book', '2026-03-20 10:00 America/Los_Angeles提醒我带书。'))).task;
+      // At the same instant it is still March 8 in Los Angeles and already March 9 in Singapore.
+      clock = {
+        'utcMs': DateTime.utc(2026, 3, 8, 16, 30).millisecondsSinceEpoch,
+        'zoneId': phoneZone,
+        'offsetSeconds': phoneZone == 'Asia/Singapore' ? 28800 : -25200,
+      };
+      final day = expectedDate == '2026-03-09' ? 9 : 10;
+      final due = DateTime.utc(2026, 3, day, expectedHourUtc).millisecondsSinceEpoch;
+      resolution = {
+        'kind': 'unique',
+        'moments': [{'epochMs': due, 'offsetSeconds': expectedZone == 'Asia/Singapore' ? 28800 : -25200}],
+      };
+      final before = calls.where((c) => c.method == 'resolve').length;
+      final updated = (await submit(await source('amend-book', '把带书的提醒改到$wording。'), previous: original)).task;
+      expect(updated['task_id'], original['task_id']);
+      expect(updated['zone_id'], expectedZone);
+      expect(updated['local_date'], expectedDate);
+      expect(updated['epoch_ms'], expectedDate == null ? isNull : due);
+      expect(updated['wait_reason'], expectedDate == null ? 'date_missing' : isNull);
+      expect(calls.where((c) => c.method == 'resolve').length - before, expectedDate == null ? 0 : 1);
+    });
+  }
+
   test('D native wake acknowledgement alone does not confirm a reminder', () async {
     final original = await source('one', _raw);
     final result = await submit(original);

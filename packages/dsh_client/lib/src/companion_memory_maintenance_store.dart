@@ -678,6 +678,91 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     }
   }
 
+  /// A returned maintenance response still owns its accounting after its sources change.
+  /// Its durable request-to-turn link stays available after cold-open claim recovery.
+  void deferAgentMaintenanceUsage({
+    required String archiveId,
+    required String turnId,
+    required String requestId,
+    required String provider,
+    required String model,
+    required Map<String, Object?> usage,
+    int? observedSentAtMs,
+  }) {
+    _withScreenUsageJournal(create: true, (journal) {
+      journal.execute('''CREATE TABLE IF NOT EXISTS maintenance_receipts (
+        archive_id TEXT NOT NULL, turn_id TEXT NOT NULL, request_id TEXT NOT NULL,
+        provider TEXT NOT NULL, model TEXT NOT NULL, raw_usage TEXT NOT NULL,
+        observed_sent_at_ms INTEGER, checksum TEXT NOT NULL, PRIMARY KEY(archive_id,request_id))''');
+      final receipt = [archiveId, turnId, requestId, provider, model, jsonEncode(usage), observedSentAtMs];
+      journal.execute('INSERT OR IGNORE INTO maintenance_receipts VALUES(?,?,?,?,?,?,?,?)', [
+        ...receipt,
+        _screenUsageChecksum(receipt),
+      ]);
+    });
+  }
+
+  void _retryMaintenanceUsage() {
+    _withScreenUsageJournal(create: false, (journal) {
+      if (journal.select("SELECT 1 FROM sqlite_master WHERE type='table' AND name='maintenance_receipts'").isEmpty) {
+        return;
+      }
+      final archiveId = archive['id'];
+      for (final saved in journal.select('SELECT * FROM maintenance_receipts WHERE archive_id=?', [archiveId])) {
+        final binding = [
+          for (final key in [
+            'archive_id',
+            'turn_id',
+            'request_id',
+            'provider',
+            'model',
+            'raw_usage',
+            'observed_sent_at_ms',
+          ])
+            saved[key],
+        ];
+        if (_screenUsageChecksum(binding) != saved['checksum']) continue;
+        final usage = jsonDecode(saved['raw_usage'] as String) as Map<String, Object?>;
+        final terminal = usage['terminal'];
+        if (terminal is! String || (usage['usage_semantics'] != null && usage['usage_semantics'] is! String)) continue;
+        _transaction(() {
+          final rows = _db.select(
+            '''
+            SELECT r.* FROM memory_requests r
+            JOIN memory_agent_maintenance_requests a ON a.request_id=r.id
+            JOIN memory_agent_turns t ON t.id=a.turn_id AND t.claim_id=a.claim_id
+            WHERE r.id=? AND a.turn_id=? AND r.batch_id=a.claim_id AND t.archive_id=?
+              AND r.category=t.origin_kind AND r.category IN ('extract','organize') AND r.provider=? AND r.model=?
+          ''',
+            [saved['request_id'], saved['turn_id'], archiveId, saved['provider'], saved['model']],
+          );
+          if (rows.isEmpty) return;
+          final row = rows.single;
+          if (row['state'] == 'released' || (row['sent_at_ms'] == null && row['uncertain_at_ms'] == null)) return;
+          if (row['raw_usage'] != null && row['raw_usage'] != saved['raw_usage']) return;
+          final oldTerminal = row['terminal'];
+          final interrupted = row['state'] == 'interrupted' &&
+              (oldTerminal == 'interrupted' || oldTerminal == 'dispatch_unknown');
+          if (oldTerminal != null && oldTerminal != terminal && !interrupted) return;
+          _recordUsage(row, usage);
+          final sentAt = row['sent_at_ms'] ?? saved['observed_sent_at_ms'];
+          if (sentAt != null && (oldTerminal == null || interrupted)) {
+            _db.execute("UPDATE memory_requests SET sent_at_ms=?,state='finished',terminal=? WHERE id=?", [
+              sentAt,
+              terminal,
+              row['id'],
+            ]);
+          }
+        });
+        journal.execute('DELETE FROM maintenance_receipts WHERE archive_id=? AND request_id=? AND checksum=?', [
+          archiveId,
+          saved['request_id'],
+          saved['checksum'],
+        ]);
+      }
+    });
+  }
+
   String? reserveAgentMaintenanceRequest({
     required String turnId,
     required String provider,

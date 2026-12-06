@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'package:dsh_client/companion.dart';
 import 'package:dsh_client/dsh_client.dart' show DshClosedException;
 import 'package:http/http.dart' as http;
-import 'package:sqlite3/sqlite3.dart' show SqliteException;
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import 'companion_agent_loop.dart';
 import 'companion_agent_tools.dart';
@@ -382,6 +382,7 @@ class CompanionMemoryWorker {
     final cancelled = _cancelled = Completer<void>();
     final finished = _finished = Completer<void>();
     String? reserved;
+    void Function()? preserveReceipt;
     Map<String, Object?>? pendingUsage;
     int? pendingHostSentAt;
     var terminal = 'local_error';
@@ -400,6 +401,7 @@ class CompanionMemoryWorker {
       );
       reserved = requestId;
       if (requestId == null) return null;
+      final archiveId = store.archive['id']! as String;
       final reply = await route.call(
         requestId: requestId,
         category: 'followup',
@@ -433,6 +435,15 @@ class CompanionMemoryWorker {
           dispatched = true;
         },
         onUsage: (usage) {
+          preserveReceipt = () => store.deferWordingUsage(
+            archiveId: archiveId,
+            requestId: requestId,
+            batchId: batchId,
+            provider: route.provider,
+            model: route.model,
+            usage: usage,
+            observedSentAtMs: pendingHostSentAt,
+          );
           try {
             store.recordUsage(requestId, usage);
           } on SqliteException {
@@ -460,14 +471,23 @@ class CompanionMemoryWorker {
       try {
         if (reserved case final id?) {
           void settle() {
-            if (pendingHostSentAt case final at?) store.markRequestSent(id, observedAtMs: at);
-            if (pendingUsage case final usage?) store.recordUsage(id, usage);
-            store.finishRequest(id, terminal: terminal);
+            try {
+              if (pendingHostSentAt case final at?) store.markRequestSent(id, observedAtMs: at);
+              if (pendingUsage case final usage?) store.recordUsage(id, usage);
+              store.finishRequest(id, terminal: terminal);
+            } on SqliteException catch (error) {
+              if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) {
+                preserveReceipt?.call();
+              }
+              rethrow;
+            }
           }
 
           try {
             settle();
           } on SqliteException {
+            // The receipt is journaled for a later open, but this optional
+            // question still fails so presentation never starts on a locked archive.
             _retryDrainedReceipt = settle;
             rethrow;
           }
@@ -603,7 +623,7 @@ class CompanionMemoryWorker {
           }
           activeRoute = route;
           if (!current()) return null;
-          return _maintenanceRequest(route, adapter, turnId, messages, current);
+          return _maintenanceRequest(route, adapter, turnId, turn['archive_id']! as String, messages, current);
         },
       );
       if (!current()) return CompanionMemoryWork.stale;
@@ -615,6 +635,17 @@ class CompanionMemoryWorker {
     } on _MemoryRequestBudget {
       return CompanionMemoryWork.waiting;
     } on DshClosedException {
+      return CompanionMemoryWork.stale;
+    } on SqliteException catch (error) {
+      if (_retryDrainedReceipt == null ||
+          (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED)) {
+        rethrow;
+      }
+      final retired = !current();
+      // The drained receipt now owns this turn's eventual close.
+      ownedTurnId = null;
+      tools = null;
+      if (!retired) rethrow;
       return CompanionMemoryWork.stale;
     } on CompanionAuxiliaryError catch (error) {
       if (cancelled.isCompleted) return CompanionMemoryWork.stale;
@@ -655,6 +686,7 @@ class CompanionMemoryWorker {
     CompanionAgentModelTransport route,
     CompanionAgentMemoryTools tools,
     String turnId,
+    String archiveId,
     List<Map<String, Object?>> messages,
     bool Function() current,
   ) async {
@@ -746,7 +778,26 @@ class CompanionMemoryWorker {
             final terminal = notSent
                 ? 'not_sent'
                 : (usage?['terminal'] as String?) ?? (request.sent || request.uncertain ? 'cancelled' : 'not_sent');
-            void settle() => finish(usage, terminal);
+            void settle() {
+              try {
+                finish(usage, terminal);
+              } on SqliteException catch (error) {
+                if (!notSent &&
+                    usage != null &&
+                    (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED)) {
+                  store.deferAgentMaintenanceUsage(
+                    archiveId: archiveId,
+                    turnId: turnId,
+                    requestId: id,
+                    provider: route.provider,
+                    model: route.model,
+                    usage: usage,
+                    observedSentAtMs: pendingHostSentAt,
+                  );
+                }
+                rethrow;
+              }
+            }
 
             try {
               settle();

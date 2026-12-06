@@ -302,6 +302,45 @@ void main() {
     expect(pace.quipIsNew(line), isTrue, reason: 'elapsed time, not a presentation count, ends the window');
   });
 
+  test('spoken scores distinguish both teams without recounting an unchanged score', () {
+    for (final (before, after, repeats) in [
+      ('右边的记分牌：十一比九，比赛还在继续。', '右边的记分牌：十二比九，比赛还在继续。', false),
+      ('右边的记分牌：十一比九，比赛还在继续。', '右边的记分牌：11:9，比赛还在继续。', true),
+      ('右边的记分牌：两比零，比赛还在继续。', '右边的记分牌：二比〇，比赛还在继续。', true),
+      ('记分牌显示一百零二比九十九。', '记分牌显示102:99。', true),
+      ('记分牌显示一百二比九十九。', '记分牌显示一百零二比九十九。', false),
+      ('把这两张照片拿来一比，第二张的站位就看清楚了。', '把这两张照片拿来一比，第三张的站位就看清楚了。', true),
+      ('看台前排的孩子们来给球员加油，这队的配合一场比一场好，连场边的教练都跟着鼓掌。', '看台前排的孩子们来给球员加油，这队的配合一场比一场更好，连场边的教练都跟着鼓掌。', true),
+      ('晚上九点，右边的记分牌是一比零。', '晚上十点，右边的记分牌是一比零。', true),
+      ('晚上九点，右边的记分牌是一比零。', '晚上十点，右边的记分牌是一比一。', false),
+    ]) {
+      expect(companionScreenLineRepeats(after, [(text: before, at: 0)]), repeats, reason: '$before → $after');
+      final pace = CompanionScreenPace()..shown(0, reading(quip: before), quip: true);
+      expect(pace.quipIsNew(after, now: 1000), !repeats, reason: '$before → $after');
+    }
+  });
+
+  test('the scoreboard keeps word boundaries, spacing and display padding', () {
+    for (final (before, after, repeats) in [
+      ('主队以二比一一度领先，这次轮到客队反击。', '主队以2:1一度领先，这次轮到客队反击。', true),
+      ('主队以十二比十一一举反超。', '主队以12:11一举反超。', true),
+      ('右上角的比分是一比零，观众席一片红色。', '右上角的比分是1 : 0，观众席一片红色。', true),
+      ('右上角的比分是一比零，观众席一片红色。', '右上角的比分是01:00，观众席一片红色。', true),
+      ('大屏幕上的比分仍然是一比零，球迷们还站在看台等着。', '大屏幕上的比分仍然是01:00，球迷们还站在看台等着。', true),
+      ('记分牌显示十一　比　九，比赛还在继续。', '记分牌显示０１１　：　０９，比赛还在继续。', true),
+      ('记分牌显示十一　比　九，比赛还在继续。', '记分牌显示十二　比　九，比赛还在继续。', false),
+      ('晚上01:00，右上角的比分是一比零。', '晚上01:01，右上角的比分是01:00。', true),
+      ('晚上01:00，右上角的比分是一比零。', '晚上01:01，右上角的比分是01:01。', false),
+      ('倒计时还在走，时间是01:00。', '倒计时还在走，时间是01:01。', false),
+    ]) {
+      for (final (old, next) in [(before, after), (after, before)]) {
+        expect(companionScreenLineRepeats(next, [(text: old, at: 0)]), repeats, reason: '$old → $next');
+        final pace = CompanionScreenPace()..shown(0, reading(quip: old), quip: true);
+        expect(pace.quipIsNew(next, now: 1000), !repeats, reason: '$old → $next');
+      }
+    }
+  });
+
   test('generic prefixes do not turn scores or ratios into clock times', () {
     for (final (earlier, line) in [
       ('现在1:10，落后不少。', '现在2:10，落后不少。'),

@@ -172,7 +172,9 @@ extension CompanionAgentAmbient on CompanionAgent {
     final role = visit.characterId;
     final originalUserTime = visit.lastUserInteractionAt;
     final owner = await visit.openMemory();
-    final revision = owner.store.archive['control_revision']! as int;
+    owner.retryScreenReceipts();
+    final archive = owner.store.archive;
+    final revision = archive['control_revision']! as int;
     bool baseCurrent() =>
         !_disposed &&
         generation == _asideGeneration &&
@@ -273,6 +275,41 @@ extension CompanionAgentAmbient on CompanionAgent {
     if (id == null) return false;
     final request = _asideRequest = CompanionAgentModelRequest(id);
     owner.retainReceipt(request.settled.future);
+    int? pendingHostSentAt;
+    void recordHostDispatch() {
+      if (pendingHostSentAt case final at?) {
+        owner.store.markRequestSent(id, observedAtMs: at);
+        pendingHostSentAt = null;
+      }
+    }
+
+    Map<String, Object?>? pendingUsage;
+    var journaled = false;
+    void preserveUsage() {
+      if (journaled) return;
+      if (pendingUsage case final usage?) {
+        journaled = owner.store.deferScreenUsage(
+          archiveId: archive['id']! as String,
+          requestId: id,
+          provider: agentRoute.provider,
+          model: agentRoute.model,
+          usage: usage,
+          observedSentAtMs: pendingHostSentAt,
+        );
+      }
+    }
+
+    void settleUsage() {
+      recordHostDispatch();
+      if (pendingUsage case final usage?) {
+        owner.store.recordUsage(id, usage);
+        owner.store.finishRequest(id, terminal: usage['terminal']! as String);
+        request.finalized = true;
+        pendingUsage = null;
+        owner.changed();
+      }
+    }
+
     var requested = false;
     var shown = false;
     try {
@@ -300,16 +337,25 @@ extension CompanionAgentAmbient on CompanionAgent {
                 recordScreenObservationCost(owner.store, id);
               },
               onSent: () {
-                // Keep a late Host dispatch on its original physical receipt.
-                owner.store.markRequestSent(id);
+                if (request.uncertain) {
+                  // The Host has already invoked the model; drain its response while SQLite is busy.
+                  pendingHostSentAt = visit.screenClock.wallMs;
+                  try {
+                    recordHostDispatch();
+                  } on SqliteException catch (error) {
+                    if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+                  }
+                } else {
+                  // Light calls this before its HTTP send.
+                  owner.store.markRequestSent(id);
+                }
                 request.sent = true;
                 recordScreenObservationCost(owner.store, id);
               },
               onUsage: (usage) {
-                owner.store.recordUsage(id, usage);
-                owner.store.finishRequest(id, terminal: usage['terminal']! as String);
-                request.finalized = true;
-                owner.changed();
+                pendingUsage = usage;
+                owner.settleScreenReceipt(id, settleUsage);
+                preserveUsage();
                 if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
               },
               onUsageSettled: (usage, {required partial}) {
@@ -368,12 +414,16 @@ extension CompanionAgentAmbient on CompanionAgent {
           }
         } finally {
           try {
-            if (request.notSentProven && !request.sent) {
-              owner.store.finishRequest(id, terminal: 'not_sent');
-            } else if (!request.finalized) {
-              owner.store.finishRequest(id, terminal: request.sent || request.uncertain ? 'cancelled' : 'not_sent');
-            }
-            recordScreenObservationCost(owner.store, id);
+            owner.settleScreenReceipt(id, () {
+              preserveUsage();
+              settleUsage();
+              if (request.notSentProven && !request.sent) {
+                owner.store.finishRequest(id, terminal: 'not_sent');
+              } else if (!request.finalized) {
+                owner.store.finishRequest(id, terminal: request.sent || request.uncertain ? 'cancelled' : 'not_sent');
+              }
+              recordScreenObservationCost(owner.store, id);
+            });
           } finally {
             request.settled.complete();
             if (identical(_asideRequest, request)) _asideRequest = null;

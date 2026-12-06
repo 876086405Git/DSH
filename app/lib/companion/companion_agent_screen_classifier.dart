@@ -272,6 +272,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         provider: route.provider,
         model: route.model,
         usage: usage,
+        observedSentAtMs: pendingHostSentAt,
       );
     }
     try {
@@ -358,14 +359,16 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       } finally {
         try {
           owner.settleScreenReceipt(id, () {
-            recordHostDispatch();
             if (pendingUsage case final usage?) {
               preserveUsage(usage);
               settleUsage(usage);
-            } else if (request.notSentProven && !request.sent) {
-              owner.store.finishRequest(id, terminal: 'not_sent');
-            } else if (!request.finalized) {
-              owner.store.finishRequest(id, terminal: request.sent || request.uncertain ? 'cancelled' : 'not_sent');
+            } else {
+              recordHostDispatch();
+              if (request.notSentProven && !request.sent) {
+                owner.store.finishRequest(id, terminal: 'not_sent');
+              } else if (!request.finalized) {
+                owner.store.finishRequest(id, terminal: request.sent || request.uncertain ? 'cancelled' : 'not_sent');
+              }
             }
             recordScreenObservationCost(owner.store, id);
           });
@@ -489,6 +492,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       if (id != null) owner.store.finishRequest(id, terminal: 'not_sent');
       return null;
     }
+    final archiveId = owner.store.archive['id']! as String;
     final request = CompanionAgentModelRequest(id);
     final abort = DshHttpAbort();
     if (aside) {
@@ -502,8 +506,33 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
 
     owner.retainReceipt(request.settled.future);
     var terminal = 'not_sent';
+    final visit = _visit;
+    int? pendingHostSentAt;
+    void recordHostDispatch() {
+      if (pendingHostSentAt case final at?) {
+        owner.store.markRequestSent(id, observedAtMs: at);
+        pendingHostSentAt = null;
+      }
+    }
+
     Map<String, Object?>? pendingUsage;
+    var journaled = false;
+    void preservePendingUsage() {
+      if (journaled) return;
+      if (pendingUsage case final raw?) {
+        journaled = owner.store.deferScreenUsage(
+          archiveId: archiveId,
+          requestId: id,
+          provider: vision.selection.provider,
+          model: vision.selection.model,
+          usage: raw,
+          observedSentAtMs: pendingHostSentAt,
+        );
+      }
+    }
+
     void writeUsage() {
+      recordHostDispatch();
       if (pendingUsage case final raw?) {
         owner.store.recordUsage(id, raw);
         pendingUsage = null;
@@ -530,15 +559,26 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         onSent: () {
           // This is a fact about an already-invoked request, even if its
           // presentation was just revoked. Settle against the captured store.
-          owner.store.markRequestSent(id);
+          pendingHostSentAt = visit?.screenClock.wallMs ?? clocks.clock.now().millisecondsSinceEpoch;
           request.sent = true;
-          cost();
-          if (!current()) abort.abort();
+          try {
+            try {
+              recordHostDispatch();
+            } finally {
+              cost();
+              if (!current()) abort.abort();
+            }
+          } on SqliteException catch (error) {
+            if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+            // Keep draining this physical response. Its usage and final receipt
+            // retry the same dispatch time against the original archive.
+          }
         },
         onUsage: (raw) {
           pendingUsage = raw;
           terminal = raw['terminal'] as String? ?? terminal;
           owner.settleScreenReceipt(id, writeUsage);
+          preservePendingUsage();
           final usage = _screenImageUsage(raw, vision.selection);
           if (!_disposed) {
             _onUsage?.call(usage);
@@ -558,6 +598,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       abort.abort();
       try {
         owner.settleScreenReceipt(id, () {
+          preservePendingUsage();
           writeUsage();
           owner.store.finishRequest(id, terminal: terminal);
           cost();

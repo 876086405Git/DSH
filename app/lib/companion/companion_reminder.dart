@@ -254,11 +254,10 @@ class CompanionReminders {
     if (missing != null) {
       return CompanionReminderSpec(text: text, localDate: date, localTime: time, zoneId: zone, waitReason: missing);
     }
-    // Relative words use the original phone's local date. A different named
-    // zone needs an explicit date; no offset-to-region guess is made.
+    // Relative dates belong to the phone that captured the command. The target
+    // zone may be written in the command or inherited from the existing reminder.
     if (parsed.date != null &&
         !parsed.date!.startsWith(RegExp(r'\d')) &&
-        parsed.zone != null &&
         zone != source['zone_id']) {
       return CompanionReminderSpec(text: text, localTime: time, zoneId: zone, waitReason: 'date_missing');
     }

@@ -101,7 +101,45 @@ class CompanionScreenPace {
   static String _normalize(String text) =>
       text.toLowerCase().replaceAll(RegExp(r'[\s，。！？、；：,.．!?;:“”「」『』（）()【】\[\]—…]+'), '');
 
-  static final _number = RegExp(r'[-−]?(?:[0-9]+(?:[.,:][0-9]+)*|(?<![.．])\.[0-9]+)');
+  static const _scoreNumerals = '0-9零〇一二两三四五六七八九十百千万亿';
+  static final _hanScoreDigit = RegExp('[零一二三四五六七八九]');
+
+  // Standard written scores also occur beside decimal ones in the same history.
+  // Require explicit place values to equate them. Ambiguous shorthand stays literal.
+  static String _scoreValue(String side) {
+    final digits = side
+        .replaceAll('〇', '零')
+        .replaceAll('两', '二')
+        .replaceAllMapped(_hanScoreDigit, (match) => '零一二三四五六七八九'.indexOf(match[0]!).toString());
+    final places = _scorePlaces.firstMatch(digits);
+    if (places == null) return digits.replaceFirst(_scorePadding, '');
+    final thousands = int.tryParse(places[1] ?? '') ?? 0;
+    final hundreds = int.tryParse(places[2] ?? '') ?? 0;
+    final tens = places[3] == '' ? 1 : int.tryParse(places[3] ?? '') ?? 0;
+    final ones = int.tryParse(places[4] ?? '') ?? 0;
+    return '${thousands * 1000 + hundreds * 100 + tens * 10 + ones}';
+  }
+
+  static final _scorePadding = RegExp(r'^0+(?=[0-9])');
+  static final _scorePlaces = RegExp(r'^(?!.*[千百][1-9]$)(?:([1-9])千)?(?:0?([1-9])百)?(?:0?([1-9]?)十)?(?:0?([1-9]))?$');
+  static const _scoreSpace = r'[\p{Zs}\t]*';
+  // A single Han digit ends a side unless a place marker extends it. In
+  // 二比一一度领先 the second 一 starts the next word.
+  static const _hanDigit = '零〇一二两三四五六七八九';
+  static const _hanSide = '(?:[$_hanDigit十百千万亿]*[十百千万亿](?:[零〇]?[$_hanDigit])?|[$_hanDigit])';
+  static final _number = RegExp(
+    '(?<![$_scoreNumerals])([$_scoreNumerals]+)$_scoreSpace比$_scoreSpace([0-9]+|$_hanSide)|'
+    r'[-−]?(?:[0-9]+(?:[.,:][0-9]+)*|(?<![.．])\.[0-9]+)',
+    unicode: true,
+  );
+
+  // Only a score label licenses dropping display padding or separator spaces.
+  // A clock or duration with the same printed digits keeps its existing meaning.
+  static final _labeledScore = RegExp(
+    '((?:比分|[记计]分牌)(?:仍然|依然|目前|现在|已经|还是|仍|还)?(?:显示|写着|上是|上|为|是)?$_scoreSpace[:：]?$_scoreSpace)'
+    '([0-9]+)$_scoreSpace[:：]$_scoreSpace([0-9]+)(?![0-9:.：])',
+    unicode: true,
+  );
   // Colon numbers need a time-of-day cue; generic prefixes alone can also
   // introduce scores, but may lead into one (已经凌晨1:10).
   // Point-form hours keep their existing bounded wording and sentence ending.
@@ -162,7 +200,7 @@ class CompanionScreenPace {
         final fullwidth => String.fromCharCode(fullwidth.codeUnitAt(0) - 0xfee0),
       },
     ).replaceAll(_clockLabelSeparator, '');
-    return narrow.replaceAllMapped(_clockTime, (match) {
+    final withoutClocks = narrow.replaceAllMapped(_clockTime, (match) {
       if (match[3]?.trim() == '时间是') {
         final before = narrow.substring(0, match.start + match[1]!.length);
         if (_durationContext.hasMatch(before) || _lapResultLabel.matchAsPrefix(narrow, match.end) != null) {
@@ -171,13 +209,21 @@ class CompanionScreenPace {
       }
       return '${match[1]}${match[2] ?? match[3]}时刻';
     });
+    return withoutClocks.replaceAllMapped(_labeledScore, (match) =>
+        '${match[1]}${match[2]!.replaceFirst(_scorePadding, '')}:${match[3]!.replaceFirst(_scorePadding, '')}');
   }
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
   static String _words(String text) => _normalize(unicodeNfc(text.replaceAll(_number, '#')));
 
-  static String _numbers(String text) =>
-      _number.allMatches(text).map((match) => match[0]).join(' ').replaceAll('−', '-');
+  static String _numbers(String text) => _number
+      .allMatches(text)
+      .map((match) {
+        if (match[1] case final left?) return '${_scoreValue(left)}:${_scoreValue(match[2]!)}';
+        return match[0]!;
+      })
+      .join(' ')
+      .replaceAll('−', '-');
 
   static bool _alike(String left, String right) {
     if (left == right) return true;

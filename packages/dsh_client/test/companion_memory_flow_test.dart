@@ -161,6 +161,46 @@ MemoryRow unknownHostSnapshot(MemoryRow delivery, {String? instanceId, String ga
 };
 
 void main() {
+  test('confirmed screen usage survives an older reader consuming its receipt', () {
+    final directory = Directory.systemTemp.createTempSync('screen-usage-downgrade-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    CompanionMemoryStore open() => CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => 8000);
+    final store = open();
+    const usage = {'terminal': 'complete', 'input_uncached': 2, 'output_tokens': 3};
+    late final String id;
+    try {
+      id = store.reserveRequest(category: 'chat', provider: 'owner', model: 'screen', inputTokens: 2, outputTokens: 3)!;
+      store.markRequestUncertain(id);
+      expect(store.deferScreenUsage(archiveId: store.archive['id']! as String, requestId: id,
+          provider: 'owner', model: 'screen', usage: usage, observedSentAtMs: 6900), isTrue);
+      // An earlier version reads the supplier's object, records it, then removes this row.
+      final journal = sqlite3.open('$path.screen-usage.sqlite');
+      try {
+        final saved = journal.select('SELECT * FROM receipts WHERE request_id=?', [id]).single;
+        final raw = jsonDecode(saved['raw_usage'] as String);
+        expect(raw, usage);
+        store.recordUsage(id, raw as Map<String, Object?>);
+        journal.execute('DELETE FROM receipts WHERE request_id=?', [id]);
+      } finally {
+        journal.close();
+      }
+      expect(store.requests().single['terminal'], 'dispatch_unknown');
+    } finally {
+      store.close();
+    }
+    for (var i = 0; i < 2; i++) {
+      final reopened = open();
+      try {
+        final row = reopened.requests().single;
+        expect([row['id'], row['sent_at_ms'], row['terminal'], row['raw_usage']],
+            [id, 6900, 'complete', usage]);
+      } finally {
+        reopened.close();
+      }
+    }
+  });
+
   late Directory directory;
   late Database database;
   late CompanionMemoryStore store;
