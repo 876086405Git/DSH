@@ -133,7 +133,13 @@ extension _ScriptMessageOperations on _ScriptCoordinator {
         : [
             for (final sibling
                 in message.siblingCount == 1 ? [node] : engine._store.scriptChildren(chatId, message.parentId))
-              _projectSwipe(chatId, sibling, cache: cache, used: usedSwipes),
+              _projectSwipe(
+                chatId,
+                sibling,
+                sibling.message.nodeId == message.nodeId ? state : _scriptMessageState(chatId, sibling, cache: cache),
+                cache: cache,
+                used: usedSwipes,
+              ),
           ];
     final input = <Object?>[
       chatId,
@@ -173,11 +179,11 @@ extension _ScriptMessageOperations on _ScriptCoordinator {
 
   TavernScriptSwipe _projectSwipe(
     String chatId,
-    StoredNode node, {
+    StoredNode node,
+    Map<String, Object?> state, {
     _ScriptMessageProjections? cache,
     Set<String>? used,
   }) {
-    final state = _scriptMessageState(chatId, node, cache: cache);
     final info = _scriptSwipeInfo(node);
     final input = <Object?>[
       chatId,

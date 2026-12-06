@@ -8,6 +8,74 @@ import 'package:test/test.dart';
 import 'p2_script_test_support.dart';
 
 void main() {
+  test('message and selected swipe project the same physical state across selection and writes', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Physical swipe state');
+    final chat = await h.emptyChat(character);
+    final context = await h.context(chat, characterId: character);
+    await h.bridge.activateChat(context.id);
+    await h.bridge.createChatMessages(context.id, [
+      TavernScriptMessageDraft(role: TavernScriptRole.assistant, message: 'one'),
+    ]);
+    Future<TavernScriptMessage> read() async =>
+        (await h.bridge.getChatMessages(context.id, const TavernMessageRange(), includeSwipes: true)).messages.single;
+    final initial = await read();
+    expect(initial.hasData, isFalse);
+    expect(initial.swipes.single.hasData, isFalse);
+    await h.bridge.setChatMessages(context.id, [
+      TavernScriptMessagePatch(
+        ref: initial.ref,
+        fields: {
+          'swipes': ['one', 'two'],
+          'swipeId': 1,
+          'swipesData': [
+            {
+              'own': [1],
+            },
+            {
+              'own': [2],
+            },
+          ],
+        },
+      ),
+    ]);
+    final second = await read();
+    expect(second.swipeId, 1);
+    expect(second.ref, second.swipes.last.ref);
+    expect(second.data, {
+      'own': [2],
+    });
+    expect(second.swipes.first.data, {
+      'own': [1],
+    });
+    (second.swipes.last.data!['own']! as List).add(3);
+    expect(second.data, {
+      'own': [2],
+    });
+    await h.engine.selectSibling(chat, second.ref.nodeId, 0);
+    await h.bridge.setChatMessages(context.id, [
+      TavernScriptMessagePatch(
+        ref: initial.ref,
+        fields: {
+          'data': {'changed': true},
+        },
+      ),
+    ]);
+    final first = await read();
+    expect(first.swipeId, 0);
+    expect(first.ref, initial.ref);
+    expect(first.swipes.first.data, first.data);
+    expect(first.data, {'changed': true});
+    expect(first.swipes.last.data, {
+      'own': [2],
+    });
+    expect(second.swipes.first.data, {
+      'own': [1],
+    });
+    expect(initial.hasData, isFalse);
+    h.expectNoGeneration();
+  });
+
   test('a rotated family retains its deleted swipe and its remembered descendant', () async {
     final h = await ScriptFixture.open();
     final b = await _branches(h, withFirstChild: true);
