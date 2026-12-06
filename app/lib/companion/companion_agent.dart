@@ -715,20 +715,25 @@ class CompanionAgent extends ChangeNotifier {
             request.sent = true;
           },
           onUsage: (usage) {
-            // These identities never come from current UI/turn fields.
+            if (route is CompanionLightMemoryTransport && request.sent && usage['complete'] == true &&
+                usage['terminal'] == 'complete' && usage['stop_reason'] == 'end_turn' &&
+                request.text.trim().isNotEmpty && !run.externalNoticeContent && _current(run)) {
+              request.completedReply = (provider: route.provider, model: route.model, usage: usage, saidAt: DateTime.now());
+            }
             try {
               recordUsage(usage);
             } on SqliteException catch (error) {
               if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
               // The provider already answered. Let its stream and the reply finish.
               pendingUsage = usage;
-              run.memory.store.deferScreenUsage(
-                archiveId: run.memory.store.archive['id']! as String,
-                requestId: requestId,
-                provider: route.provider,
-                model: route.model,
-                usage: usage,
-              );
+              if (request.completedReply != null) {
+                _journalCompletedReply(run, request);
+              } else {
+                run.memory.store.deferScreenUsage(
+                  archiveId: run.memory.store.archive['id']! as String, requestId: requestId,
+                  provider: route.provider, model: route.model, usage: usage,
+                );
+              }
             }
             if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
           },
@@ -793,6 +798,14 @@ class CompanionAgent extends ChangeNotifier {
     }
   }
 
+  void _journalCompletedReply(_CompanionAgentRun run, _CompanionAgentRequest request) {
+    final reply = request.completedReply!;
+    run.memory.store.deferCompletedChatReply(
+      source: run.source, requestId: request.id, controlRevision: run.controlRevision, text: request.text,
+      saidAt: reply.saidAt, provider: reply.provider, model: reply.model, usage: reply.usage,
+    );
+  }
+
   void _saveReply(_CompanionAgentRun run, _CompanionAgentRequest request) {
     if (request.saved ||
         run.externalNoticeContent ||
@@ -805,7 +818,7 @@ class CompanionAgent extends ChangeNotifier {
     final words = request.text;
     final range = (start: run.text.length - words.length, end: run.text.length);
     final revision = run.controlRevision;
-    final now = DateTime.now();
+    final now = request.completedReply?.saidAt ?? DateTime.now();
     run.memory.finishChatWrite(() {
       try {
         _save(run, id, words, saidAt: now, expectedControlRevision: revision);
@@ -814,7 +827,7 @@ class CompanionAgent extends ChangeNotifier {
         rethrow;
       }
       run.unpresentedReplies[id] = range;
-    });
+    }, onQueued: request.completedReply == null ? null : () => _journalCompletedReply(run, request));
     request.saved = true;
   }
 
@@ -984,5 +997,6 @@ class _CompanionAgentRun {
 class _CompanionAgentRequest extends CompanionAgentModelRequest {
   _CompanionAgentRequest(super.id);
 
+  ({String provider, String model, Map<String, Object?> usage, DateTime saidAt})? completedReply;
   bool saved = false;
 }

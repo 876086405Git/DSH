@@ -329,6 +329,7 @@ class _CompanionAgentVisit {
   String? characterSourceKey;
   String? characterId;
   Timer? characterRetry;
+  Completer<bool>? pendingArrival;
   _CompanionPresence? presence;
   int? affinitySettledDay;
   ({CompanionMemoryOwner owner, String role, ({int tier, Object? settledDay}) display})? _affinityDisplay;
@@ -462,6 +463,7 @@ class _CompanionAgentVisit {
     captured.mapHandoff.close();
     captured.ui.detached();
     if (!identical(window, captured)) return;
+    finishPendingArrival(false);
     // This runs inside the Page's dispose: revoke without notifying. The
     // Visit's own close, or its changed() below, follows right after.
     if (!replacing) memory?.invalidateRawErase(this, notify: false);
@@ -538,6 +540,7 @@ class _CompanionAgentVisit {
     ref.read(companionSessionsProvider.notifier).retirePending();
     characterRetry?.cancel();
     characterRetry = null;
+    finishPendingArrival(false);
     characterSourceKey = sourceKey;
     characterId = null;
     bindCharacter(retryOnLock: true);
@@ -575,6 +578,7 @@ class _CompanionAgentVisit {
     if (owner == null || key == null) return;
     try {
       characterId = owner.store.ensureCompanionCharacter(sourceKey: key)['id']! as String;
+      finishPendingArrival(true);
     } on SqliteException catch (error) {
       if (!retryOnLock || (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED)) {
         rethrow;
@@ -582,7 +586,13 @@ class _CompanionAgentVisit {
       characterRetry ??= Timer(const Duration(seconds: 1), () {
         characterRetry = null;
         if (!active || characterSourceKey != key || characterId != null) return;
-        bindCharacter(retryOnLock: true);
+        try {
+          bindCharacter(retryOnLock: true);
+        } on SqliteException catch (error) {
+          finishPendingArrival(false);
+          ui.failed(error);
+          return;
+        }
         if (characterId != null) {
           changed();
           observe(ui.initiativeView);
@@ -1368,8 +1378,8 @@ class _CompanionAgentVisit {
     }, phoneId: hostSession == null ? id : null);
   }
 
-  Future<CompanionSnapshot?> refreshKeeper() async {
-    final current = captureCurrent();
+  Future<CompanionSnapshot?> refreshKeeper({bool Function()? isCurrent}) async {
+    final current = isCurrent ?? captureCurrent();
     final owner = await openMemory();
     if (!current()) return null;
     final role = characterId;
@@ -1444,11 +1454,22 @@ class _CompanionAgentVisit {
     }
   }
 
+  void finishPendingArrival(bool bound) {
+    pendingArrival?.complete(bound);
+    pendingArrival = null;
+  }
+
   Future<void> arrive({bool greet = true, bool Function()? windowCurrent}) async {
     final visitCurrent = captureCurrent();
     final arrivalUi = ui;
     bool current() => visitCurrent() && (windowCurrent?.call() ?? identical(arrivalUi, ui));
-    final value = await refreshKeeper();
+    if (characterRetry != null && characterId == null) {
+      // The new stage can load while the selected role is waiting for SQLite.
+      finishPendingArrival(false);
+      final binding = pendingArrival = Completer<bool>();
+      if (!await binding.future || !current()) return;
+    }
+    final value = await refreshKeeper(isCurrent: current);
     if (!current()) return;
     if (greet) await arrivalUi.greet(value?.vitals.lastVisitAt, current);
     if (current() && value != null && arrivalUi.initiativeView.visible) event('visit');
@@ -2057,6 +2078,7 @@ class _CompanionAgentVisit {
     notices?.close();
     notices = null;
     closed = true;
+    finishPendingArrival(false);
     characterRetry?.cancel();
     stop(discard: true);
     fullSession?.close();

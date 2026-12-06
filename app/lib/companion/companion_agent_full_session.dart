@@ -394,7 +394,11 @@ class _CompanionFullSession {
             }
             run.unpresentedReplies[source] = (start: 0, end: text.length);
             if (visit.active && identical(visit.run, run)) visit.changed();
-          });
+          }, onQueued: trace.endReason?.kind == 'completed' ? () {
+            run.memory.store.deferConfirmedHostReply(
+              source: run.source, requestId: req, controlRevision: revision, text: text, saidAt: saidAt,
+            );
+          } : null);
         }
         visit.refreshHostUsage();
       }

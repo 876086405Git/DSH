@@ -20,11 +20,16 @@ extension _CompanionAffinitySettlement on CompanionMemoryStore {
 
   void _journalFinalPresence(Database journal, String role, String segment, int start, int elapsed, int offset) {
     final values = [_presenceArchiveId, role, segment, start, elapsed, offset];
-    journal.execute('BEGIN IMMEDIATE');
-    try {
+    void saveCheckpoint() {
       journal.execute('''INSERT INTO checkpoints VALUES(?,?,?,?,?,?) ON CONFLICT(archive,character,segment)
         DO UPDATE SET elapsed=excluded.elapsed
         WHERE start=excluded.start AND offset=excluded.offset AND excluded.elapsed>elapsed''', values);
+    }
+    var saved = false;
+    journal.execute('BEGIN IMMEDIATE');
+    try {
+      saveCheckpoint();
+      saved = true;
       final epoch = _openScoringEpoch(journal, role);
       if (epoch != null) {
         journal.execute(
@@ -37,6 +42,12 @@ extension _CompanionAffinitySettlement on CompanionMemoryStore {
         );
       }
       journal.execute('COMMIT');
+    } on SqliteException catch (error) {
+      if (!saved || error.resultCode != SqlError.SQLITE_FULL) rethrow;
+      // SQLite may have rolled the whole transaction back when the optional
+      // score receipt ran out of space. Keep the physical measurement on its own.
+      if (!journal.autocommit) journal.execute('ROLLBACK');
+      saveCheckpoint();
     } finally {
       if (!journal.autocommit) journal.execute('ROLLBACK');
     }
@@ -123,6 +134,8 @@ extension _CompanionAffinitySettlement on CompanionMemoryStore {
 
     try {
       if (watching) _finishAffinitySettlements(epoch);
+      // Receipts written between the first drain and epoch publication have no scoring marker.
+      _restoreFinalPresence();
       if (holdPrimary) {
         // In rollback mode an unrelated EXCLUSIVE transaction also makes the cutoff unreadable.
         // Keep this owner through the handoff so that a different writer cannot impersonate it.

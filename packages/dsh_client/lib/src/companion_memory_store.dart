@@ -27,6 +27,9 @@ part 'companion_affinity_settlement.dart';
 part 'companion_memory_embedding_store.dart';
 part 'companion_notice_store.dart';
 part 'companion_screen_usage_store.dart';
+part 'companion_chat_reply_store.dart';
+part 'companion_host_reply_store.dart';
+part 'companion_host_usage_journal.dart';
 
 const _memoryEvidenceSelect = '''
   SELECT s.*, m.role, m.scope, m.first_seq, m.said_at_utc, m.offset_minutes, m.edited_at_utc
@@ -531,6 +534,9 @@ class CompanionMemoryStore {
       _retryWordingUsage();
       if (!screenMemoryEnabled) _retireDisabledScreenMemory();
       retryDeferredScreenUsage();
+      _retryCompletedChatReplies();
+      _recoverHostReplies();
+      retryDeferredHostChatUsage();
       _retryMaintenanceUsage();
     } catch (_) {
       _db.close();
@@ -3678,16 +3684,11 @@ class CompanionMemoryStore {
 
   /// Import one root snapshot atomically. Root coverage and receipt revisions
   /// have different lifetimes: unknown revision zero preserves old evidence.
-  bool importHostChatUsage({required String deliveryId, required Map<String, Object?> snapshot}) {
+  bool importHostChatUsage({required String deliveryId, required Map<String, Object?> snapshot, int? observedAtMs}) {
     final incoming = CompanionChatUsageSnapshot.fromJson(snapshot);
     return _transaction(() {
       final delivery = _hostDeliveryRow(deliveryId);
-      if (incoming.sessionId != delivery['session_id'] ||
-          incoming.requestId != delivery['request_id'] ||
-          (incoming.instanceId != delivery['instance_id'] &&
-              (incoming.state != 'unknown' || !incoming.gaps.contains('instance-changed')))) {
-        throw _conflict;
-      }
+      _checkHostUsageBinding(delivery, incoming);
       if (incoming.state == 'unknown') {
         // An outstanding read can outlive the owner that issued it.
         if (delivery['state'] == 'settled') return false;
@@ -3702,33 +3703,12 @@ class CompanionMemoryStore {
           UPDATE memory_host_chat_deliveries SET state='unknown',unknown_gaps=?,unknown_instance_id=?,updated_at_ms=?
           WHERE id=?
         ''',
-          [gaps, incoming.instanceId, _checkedNow(), deliveryId],
+          [gaps, incoming.instanceId, _checkedNow(observedAtMs), deliveryId],
         );
         return true;
       }
-      final binding = incoming.binding!;
-      if (binding.archiveId != delivery['archive_id'] ||
-          binding.controlRevision != delivery['control_revision'] ||
-          binding.historyAfterSeq != delivery['history_after_seq']) {
-        throw _conflict;
-      }
       final metadata = _canonicalJson({
-        'v': 1,
-        'instanceId': incoming.instanceId,
-        'sessionId': incoming.sessionId,
-        'requestId': incoming.requestId,
-        'binding': {
-          'archiveId': binding.archiveId,
-          'controlRevision': binding.controlRevision,
-          'historyAfterSeq': binding.historyAfterSeq,
-        },
-        'state': incoming.state,
-        'complete': incoming.complete,
-        'revision': incoming.revision,
-        'gaps': incoming.gaps,
-        'observedAdapterCalls': incoming.observedAdapterCalls,
-        'activeCalls': incoming.activeCalls,
-        'physicalRequests': incoming.physicalRequests,
+        ..._hostUsageCoverage(incoming),
         'receipts': [
           for (final receipt in incoming.receipts) {'receiptId': receipt.receiptId, 'revision': receipt.revision},
         ],
@@ -3736,7 +3716,7 @@ class CompanionMemoryStore {
       final oldRevision = delivery['snapshot_revision'] as int;
       if (incoming.revision == oldRevision && delivery['snapshot_metadata'] != metadata) throw _conflict;
       var changed = false;
-      final at = _checkedNow();
+      final at = _checkedNow(observedAtMs);
       for (final receipt in incoming.receipts) {
         final record = _hostReceiptData(receipt);
         final encoded = _canonicalJson(record);
@@ -3836,6 +3816,42 @@ class CompanionMemoryStore {
       }
       return changed;
     });
+  }
+
+  void _checkHostUsageBinding(MemoryRow delivery, CompanionChatUsageSnapshot incoming) {
+    final binding = incoming.binding;
+    if (incoming.sessionId != delivery['session_id'] ||
+        incoming.requestId != delivery['request_id'] ||
+        (incoming.instanceId != delivery['instance_id'] &&
+            (incoming.state != 'unknown' || !incoming.gaps.contains('instance-changed'))) ||
+        (binding != null &&
+            (binding.archiveId != delivery['archive_id'] ||
+                binding.controlRevision != delivery['control_revision'] ||
+                binding.historyAfterSeq != delivery['history_after_seq']))) {
+      throw _conflict;
+    }
+  }
+
+  MemoryRow _hostUsageCoverage(CompanionChatUsageSnapshot incoming) {
+    final binding = incoming.binding;
+    return {
+      'v': 1,
+      'instanceId': incoming.instanceId,
+      'sessionId': incoming.sessionId,
+      'requestId': incoming.requestId,
+      'binding': binding == null ? null : {
+        'archiveId': binding.archiveId,
+        'controlRevision': binding.controlRevision,
+        'historyAfterSeq': binding.historyAfterSeq,
+      },
+      'state': incoming.state,
+      'complete': incoming.complete,
+      'revision': incoming.revision,
+      'gaps': incoming.gaps,
+      'observedAdapterCalls': incoming.observedAdapterCalls,
+      'activeCalls': incoming.activeCalls,
+      'physicalRequests': incoming.physicalRequests,
+    };
   }
 
   Row _hostDeliveryRow(String id) {

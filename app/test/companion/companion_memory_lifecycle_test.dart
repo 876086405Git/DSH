@@ -12,6 +12,7 @@ import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
 import 'package:dsh_client/companion.dart';
 import 'package:dsh_client/dsh_client.dart' show DshClient;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -720,6 +721,86 @@ void main() {
     expect(store.cards(), isEmpty);
     owner.dispose();
     await store.closed.future;
+  });
+
+  for (final badMessage in [false, true]) {
+    test('a rejected queued chat write is reported and later writes finish in the same flush (bad message: $badMessage)', () async {
+      final directory = Directory.systemTemp.createTempSync('chat-fifo-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final db = sqlite3.open(path), blocker = sqlite3.open(path);
+      final store = _ClosingStore(db), owner = _owner(store);
+      addTearDown(() async {
+        blocker.close();
+        owner.dispose();
+        await store.closed.future;
+      });
+      db.execute('PRAGMA busy_timeout=0');
+      db.execute('CREATE TABLE chat_log(value TEXT UNIQUE)');
+      blocker.execute('BEGIN IMMEDIATE');
+
+      final reports = <String>[];
+      final printBefore = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null) reports.add(message);
+      };
+      addTearDown(() => debugPrint = printBefore);
+      void insert(String value) => db.execute('INSERT INTO chat_log VALUES(?)', [value]);
+      owner.finishChatWrite(() => insert('private-first'));
+      owner.finishChatWrite(() {
+        if (badMessage) {
+          store.submitMessage(id: 'bad', sessionId: store.lightSessionId, text: 'private\u0000message',
+            saidAtUtc: 0, offsetMinutes: 0);
+        } else {
+          insert('private-first');
+        }
+      });
+      owner.finishChatWrite(() => insert('private-last'));
+      expect(db.select('SELECT value FROM chat_log'), isEmpty);
+      expect(reports, isEmpty);
+      blocker.execute('COMMIT');
+
+      owner.flushChatWrites();
+      expect(db.select('SELECT value FROM chat_log ORDER BY rowid').map((row) => row['value']),
+        ['private-first', 'private-last']);
+      expect(reports, hasLength(1));
+      expect(reports.single, contains(badMessage ? 'DshRemoteException' : 'SqliteException'));
+      expect(reports.single, isNot(contains('private')));
+      owner.flushChatWrites();
+      expect(reports, hasLength(1));
+    });
+  }
+
+  test('a chat write rejected on its own first attempt still fails its caller', () async {
+    final directory = Directory.systemTemp.createTempSync('chat-own-failure-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final db = sqlite3.open(path), blocker = sqlite3.open(path);
+    final store = _ClosingStore(db), owner = _owner(store);
+    addTearDown(() async {
+      blocker.close();
+      owner.dispose();
+      await store.closed.future;
+    });
+    db.execute('PRAGMA busy_timeout=0');
+    db.execute('CREATE TABLE chat_log(value TEXT UNIQUE)');
+    final printBefore = debugPrint;
+    debugPrint = (message, {wrapWidth}) {};
+    addTearDown(() => debugPrint = printBefore);
+    void insert(String value) => db.execute('INSERT INTO chat_log VALUES(?)', [value]);
+    insert('taken');
+
+    blocker.execute('BEGIN IMMEDIATE');
+    owner.finishChatWrite(() => insert('taken'));
+    blocker.execute('COMMIT');
+    // The older queued write is skipped; it is not this caller's failure.
+    owner.finishChatWrite(() => insert('mine'));
+    expect(
+      () => owner.finishChatWrite(() => insert('mine')),
+      throwsA(isA<SqliteException>().having((error) => error.resultCode, 'resultCode', SqlError.SQLITE_CONSTRAINT)),
+    );
+    owner.finishChatWrite(() => insert('last'));
+    expect(db.select('SELECT value FROM chat_log ORDER BY rowid').map((row) => row['value']), ['taken', 'mine', 'last']);
   });
 
   test('ordinary light chat drains its real SSE finally receipt before owner disposal closes SQLite', () async {

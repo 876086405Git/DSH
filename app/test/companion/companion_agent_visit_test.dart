@@ -11,6 +11,7 @@ import 'package:dsh_app/companion/companion_agent_task_ui.dart';
 import 'package:dsh_app/companion/companion_host_tasks.dart';
 import 'package:dsh_app/companion/companion_initiative.dart';
 import 'package:dsh_app/companion/companion_initiative_owner.dart';
+import 'package:dsh_app/companion/companion_keeper.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_light.dart';
 import 'package:dsh_app/companion/companion_maps.dart';
@@ -703,6 +704,28 @@ class _RoomUi implements CompanionAgentRoomUi, CompanionInitiativeRoom, Companio
   void retime(String ticketId, int? expiresAtMono) {}
   @override
   void rest(CompanionInitiativeEffect intent) {}
+}
+
+class _ArrivalKeeper extends PhoneKeeper {
+  _ArrivalKeeper(super.local, this.afterRead);
+  final Future<void> Function() afterRead;
+
+  @override
+  Future<CompanionSnapshot?> snapshot() async {
+    final value = await super.snapshot();
+    await afterRead();
+    return value;
+  }
+}
+
+class _ArrivalUi extends _RoomUi {
+  @override
+  bool stageReady = false;
+  int greetings = 0;
+  @override
+  Future<void> greet(DateTime? lastVisit, bool Function() isCurrent) async {
+    if (isCurrent()) greetings++;
+  }
 }
 
 class _FollowupUi extends _RoomUi {
@@ -1457,7 +1480,7 @@ void main() {
     });
   }
 
-  test('a chat write still locked when its owner closes is not handed to the next owner of the archive', () async {
+  test('a late chat write during owner disposal reaches the original archive exactly once', () async {
     final directory = Directory.systemTemp.createTempSync('chat-write-close-');
     addTearDown(() => directory.deleteSync(recursive: true));
     final path = '${directory.path}/memory.sqlite';
@@ -1468,16 +1491,21 @@ void main() {
     owner.retainReceipt(hold.future);
     await first.close();
     var locked = true;
+    var writes = 0;
     // Registered after disposal took its receipts, as a reply finishing during the exit would be.
     owner.finishChatWrite(() {
       if (locked) throw SqliteException(extendedResultCode: SqlError.SQLITE_BUSY, message: 'database is locked');
-      store.messages();
+      store.submitMessage(id: 'late-chat', sessionId: store.lightSessionId, text: '潮水涨了。',
+        saidAtUtc: _now, offsetMinutes: 0);
+      writes++;
     });
     hold.complete();
     await pumpEventQueue();
     locked = false;
     final next = await _Visit.open([], memoryPath: path);
     expect(next.memory.retryChatWrites, returnsNormally);
+    expect(next.memory.store.messages().where((row) => row['id'] == 'late-chat').single['text'], '潮水涨了。');
+    expect(writes, 1);
     await next.close();
   });
 
@@ -1507,8 +1535,8 @@ void main() {
         } finally {
           if (locked) writer.execute('ROLLBACK');
         }
-        // The next Page rebuild can repeat its current selection.
-        attachment.updateCharacter(newRole, const CompanionMoves(), sourceKey: newKey);
+        // In the locked case submit itself must finish the binding, before the scheduled retry.
+        if (!locked) attachment.updateCharacter(newRole, const CompanionMoves(), sourceKey: newKey);
         await attachment.submit('我们在哪里见过雨燕？');
         final users = store.messages().where((row) => row['role'] == 'user').toList();
         expect(users.map((row) => row['text']), ['刚才灯塔边的是什么？', '我们在哪里见过雨燕？']);
@@ -1519,6 +1547,178 @@ void main() {
         expect(visit.requests, hasLength(2));
       });
     }
+  }
+
+  test('a character binding retry reports a full store to the room', () async {
+    final directory = Directory.systemTemp.createTempSync('room-bind-full-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final visit = await _Visit.open([_message(words: '我们在这里。')], memoryPath: path);
+    final writer = sqlite3.open(path);
+    addTearDown(writer.close);
+    final db = visit.database;
+    db.execute('PRAGMA busy_timeout=0');
+    db.execute('CREATE TABLE pressure(data BLOB)');
+    db.execute('CREATE TEMP TRIGGER full_character BEFORE INSERT ON memory_characters '
+        'BEGIN INSERT INTO pressure VALUES(zeroblob(1048576)); END');
+    final pages = db.select('PRAGMA page_count').single.values.single as int;
+    db.execute('PRAGMA max_page_count=${pages + 8}');
+
+    final uncaught = <Object>[];
+    late Future<Object?> arrival;
+    writer.execute('BEGIN IMMEDIATE');
+    try {
+      runZonedGuarded(() {
+        visit.attachment.updateCharacter(const CompanionCharacter(name: '乙'), const CompanionMoves(), sourceKey: 'local:full');
+      }, (error, _) => uncaught.add(error));
+      arrival = visit.attachment.arrive().then<Object?>((_) => null, onError: (Object error) => error);
+      await pumpEventQueue();
+      expect(visit.attachment.characterId, isNull);
+    } finally {
+      writer.execute('ROLLBACK');
+    }
+    await _until(() => uncaught.isNotEmpty || visit.ui.failures.isNotEmpty);
+    expect(uncaught, isEmpty);
+    expect(await arrival, isNull);
+    expect(visit.ui.failures.single.error,
+        isA<SqliteException>().having((error) => error.resultCode, 'code', SqlError.SQLITE_FULL));
+    expect(visit.attachment.characterId, isNull);
+    db.execute('DROP TRIGGER full_character');
+    db.execute('PRAGMA max_page_count=2147483646');
+    await visit.attachment.submit('现在能保存了吗？');
+    final role = visit.attachment.characterId!;
+    expect(visit.memory.store.companionCharacter(role)?['source_key'], 'local:full');
+    expect(visit.userSource['character_id'], role);
+  });
+
+  for (final replacement in ['none', 'same selection', 'character', 'window', 'window during read']) {
+    test('a stage arriving during a character write lock resumes for its own visit ($replacement)', () async {
+      final directory = Directory.systemTemp.createTempSync('room-locked-arrival-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final ui = _ArrivalUi();
+      final read = Completer<void>(), release = Completer<void>();
+      var holdRead = false;
+      final visit = await _Visit.open([], roomUi: ui, memoryPath: path, extra: [
+        if (replacement == 'window during read')
+          companionPhoneKeeperProvider.overrideWithValue((root) => _ArrivalKeeper(CompanionLocal.at(root), () async {
+            if (!holdRead) return;
+            if (!read.isCompleted) read.complete();
+            await release.future;
+          })),
+      ]);
+      const first = CompanionCharacter(name: '甲'), second = CompanionCharacter(name: '乙');
+      const moves = CompanionMoves();
+      final attachment = visit.attachment;
+      attachment.updateCharacter(first, moves, sourceKey: 'local:first');
+      await attachment.arrive(greet: false);
+      final old = attachment.vitals!;
+      final resident = visit.agent.retainAlwaysOn(
+        root: Future.value(visit.root), character: second, moves: moves, sourceKey: 'local:second',
+        ui: _AmbientUi(), mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+      );
+      addTearDown(resident.close);
+      final writer = sqlite3.open(path);
+      addTearDown(writer.close);
+      visit.database.execute('PRAGMA busy_timeout=0');
+      late Future<Object?> arrival;
+      var active = attachment;
+      final nextUi = _ArrivalUi();
+      void replaceWindow() {
+        active = visit.agent.attach(
+          root: Future.value(visit.root), character: second, moves: moves, ui: nextUi,
+          mapHandoff: CompanionMapHandoff(visit.container.read(companionMapsProvider)),
+        );
+        addTearDown(active.detach);
+      }
+      writer.execute('BEGIN IMMEDIATE');
+      try {
+        attachment.updateCharacter(second, moves, sourceKey: 'local:second');
+        ui.stageReady = true;
+        arrival = attachment.arrive().then<Object?>((_) => null, onError: (Object error) => error);
+        await pumpEventQueue();
+        expect(attachment.characterId, isNull);
+        expect(attachment.vitals, isNull);
+        if (replacement == 'character') {
+          attachment.updateCharacter(first, moves, sourceKey: 'local:third');
+        } else if (replacement == 'window') {
+          replaceWindow();
+        }
+      } finally {
+        writer.execute('ROLLBACK');
+      }
+      if (replacement == 'window during read') {
+        holdRead = true;
+        await Future.any<Object?>([read.future, arrival]);
+        if (read.isCompleted) replaceWindow();
+        release.complete();
+      }
+      if (replacement == 'same selection') {
+        active.updateCharacter(second, moves, sourceKey: 'local:second');
+      }
+      expect(await arrival, isNull);
+      await _until(() => active.characterId != null);
+      if (replacement == 'character' || replacement.startsWith('window')) {
+        expect(ui.greetings, 0);
+        expect(nextUi.greetings, 0);
+        expect(active.vitals, isNull);
+        return;
+      }
+      expect(ui.greetings, 1);
+      final current = active.vitals!;
+      expect(current.storeId, isNot(old.storeId));
+      active.event('pet');
+      await _until(() => active.vitals!.revision > current.revision);
+      final saved = await CompanionLocal.at(Directory('${visit.root.path}/activity/${active.characterId}')).companionSnapshot();
+      expect(saved.storeId, current.storeId);
+      expect(saved.vitals.lastInteractionAt, isNotNull);
+    });
+  }
+
+  for (final (name, glyph, remaining) in [
+    ('flag crossing the limit', '🇲🇽', 1),
+    ('skin tone crossing the limit', '👍🏾', 1),
+    ('accent crossing the limit', 'e\u0301', 1),
+    ('family crossing the limit', '👩‍👩‍👧‍👦', 4),
+    ('flag fitting exactly', '🇲🇽', 2),
+    ('plain text fitting exactly', '青', 1),
+  ]) {
+    test('the next chat quotes the displayed screen aside with a whole $name', () async {
+      const opening = '你看着对方的屏幕主动说了：「';
+      final prefix = '蓝' * (158 - opening.runes.length - remaining);
+      final aside = '$prefix$glyph门就在旁边。';
+      final replies = [_message(words: aside), _message(words: '')];
+      var calls = 0;
+      final visit = await _Visit.open(replies, beforeReply: (body) async {
+        if (++calls == 2) {
+          final events = (_context(body)['events'] as List<Object?>).cast<Map<String, Object?>>();
+          final note = events.singleWhere((event) => event['kind'] == 'screen')['detail'] as String;
+          replies[1] = _message(words: '刚才记录的结尾是${note.substring(opening.length + prefix.length)}');
+        }
+      });
+      final ambient = _AmbientUi();
+      await _screenStoryResident(visit, ambient).openMemory();
+      expect(await visit.agent.observeScreen(
+        context: {
+          'type': 'screen_observation',
+          'observed_at_ms': _now,
+          'capture_method': 'tree',
+          'text': '路标旁有一艘船。',
+          'quip': '',
+        },
+        isCurrentObservation: () async => true,
+      ), isTrue);
+      expect(ambient.presented.single.text, aside);
+      expect(visit.memory.store.messages().single['text'], aside);
+
+      visit.clockAt = DateTime.now().millisecondsSinceEpoch + 1;
+      await visit.attachment.submit('刚才记录的结尾是什么？');
+      final retained = glyph.runes.length <= remaining ? glyph : '';
+      final expected = '刚才记录的结尾是$retained…」';
+      expect(calls, 2);
+      expect(visit.attachment.text, expected);
+      expect(visit.memory.store.messages().last['text'], expected);
+    });
   }
 
   test('a completed screen classification keeps its receipt across a short SQLite write lock', () async {
@@ -1557,6 +1757,106 @@ void main() {
         ['finished', 'complete', 12, 8]);
     expect(result?.reading['scene'], 'reading');
   });
+
+  for (final change in ['keep', 'correct', 'delete', 'account after words', 'lock after billing']) {
+    test('a cold chat restores only a completed reply that still has its original source ($change)', () async {
+      final room = Directory.systemTemp.createTempSync('completed-chat-');
+      addTearDown(() => room.deleteSync(recursive: true));
+      final snapshot = Directory('${room.path}/cold')..createSync();
+      final path = '${room.path}/memory.sqlite';
+      final writer = sqlite3.open(path);
+      var locked = false;
+      void unlock() {
+        if (locked) writer.execute('ROLLBACK');
+        locked = false;
+      }
+      addTearDown(() { unlock(); writer.close(); });
+      late _Visit visit;
+      var captured = false;
+      late String requestId;
+      visit = await _Visit.open([_message(words: '我看见鲸尾了。')], memoryPath: path, beforeReply: (_) async {
+        if (change == 'account after words') {
+          final journal = sqlite3.open('$path.screen-usage.sqlite');
+          try {
+            journal.execute('CREATE TABLE completed_chat_replies(archive_id,request_id,source_id,source_rev,'
+                'control_revision,words,said_at,offset_minutes,checksum,PRIMARY KEY(archive_id,request_id))');
+            journal.execute('CREATE TABLE receipts(archive_id,request_id,provider,model,raw_usage,checksum,'
+                'PRIMARY KEY(archive_id,request_id))');
+            // A real SQLite constraint exposes the distinct writes without relying on
+            // scheduling a second process in the interval between two commits.
+            journal.execute("CREATE TRIGGER after_words BEFORE INSERT ON receipts WHEN NOT EXISTS("
+                "SELECT 1 FROM completed_chat_replies WHERE request_id=NEW.request_id) "
+                "BEGIN SELECT RAISE(ABORT,'reply has not reached the journal'); END");
+          } finally {
+            journal.close();
+          }
+        }
+        if (change != 'lock after billing') {
+          writer.execute('BEGIN IMMEDIATE');
+          locked = true;
+        }
+        visit.database.trace = SqliteTraceCallback((event) {
+          if (!captured && event is SqliteTraceStatement && event.sql?.trim().startsWith('BEGIN') == true) {
+            if (change == 'lock after billing') {
+              final billed = writer.select("SELECT 1 FROM memory_requests WHERE category='chat' AND terminal='complete' AND raw_usage IS NOT NULL");
+              if (billed.isEmpty) return 0;
+              writer.execute('BEGIN IMMEDIATE');
+              locked = true;
+            }
+            captured = true;
+            scheduleMicrotask(() {
+              unlock();
+              final source = visit.userSource;
+              final id = source['id']! as String;
+              final rev = source['source_rev']! as int;
+              if (change == 'correct') visit.memory.store.editMessage(id: id, expectedSourceRev: rev, text: '更正，是海鸥。');
+              if (change == 'delete') visit.memory.store.deleteMessage(id: id, expectedSourceRev: rev);
+              requestId = visit.memory.store.requests().single['id']! as String;
+              // Only the committed files cross the restart boundary. The original owner
+              // cannot run another callback until this synchronous snapshot finishes.
+              for (final file in room.listSync().whereType<File>()) {
+                file.copySync('${snapshot.path}/${file.uri.pathSegments.last}');
+              }
+            });
+          }
+          return 0;
+        }, row: false, profile: false);
+      });
+      visit.database.execute('PRAGMA busy_timeout=0');
+      _screenStoryResident(visit, _AmbientUi());
+      expect(await visit.agent.presentScreenQuip(text: '水里有道影子。', emotion: 'calm', observedAtMs: _now,
+        source: const ModelSelection(provider: 'screen-provider', model: 'screen-model')), isTrue);
+      final visible = <String>[];
+      visit.agent.addListener(() => visible.add(visit.attachment.text));
+      await visit.attachment.submit('是鲸吗？');
+      expect(captured, isTrue);
+      expect(visible, contains('我看见鲸尾了。'));
+      expect(visit.requests, hasLength(1));
+      for (var i = 0; i < 2; i++) {
+        final cold = CompanionMemoryStore(sqlite3.open('${snapshot.path}/memory.sqlite'), nowMilliseconds: () => _now);
+        try {
+          final words = cold.messages();
+          expect(words.map((row) => row['text']), [
+            '水里有道影子。', if (change == 'correct') '更正，是海鸥。', if (change != 'correct' && change != 'delete') ...['是鲸吗？', '我看见鲸尾了。'],
+          ]);
+          if (change == 'keep') expect(words.last['id'], 'reply:${words[1]['id']}:$requestId');
+          final receipt = cold.requests().single;
+          expect(receipt['id'], requestId);
+          expect([receipt['terminal'], receipt['input_uncached'], receipt['output_tokens']], ['complete', 12, 8]);
+        } finally {
+          cold.close();
+        }
+      }
+      await visit.close();
+      final original = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now);
+      try {
+        final receipt = original.requests().single;
+        expect([receipt['terminal'], receipt['input_uncached'], receipt['output_tokens']], ['complete', 12, 8]);
+      } finally {
+        original.close();
+      }
+    });
+  }
 
   test('a completed screen receipt survives a write lock held until after closing its archive', () async {
     final directory = Directory.systemTemp.createTempSync('screen-receipt-reopen-');
@@ -8985,6 +9285,73 @@ void main() {
         release();
         if (!commit.isCompleted) commit.complete();
         await pending;
+      }
+    }, _Loopback()));
+  }
+
+  for (final change in ['keep', 'correct', 'delete']) {
+    test('a cold phone recovers the confirmed host reply only for its original question ($change)',
+        () => HttpOverrides.runWithHttpOverrides(() async {
+      const room = 'first-screen-session', question = '刚才船边的是鲸吗？', words = '对，刚才是鲸。';
+      final dir = Directory.systemTemp.createTempSync('host-reply-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final cold = Directory('${dir.path}/cold')..createSync();
+      final fixture = await _FirstScreenVisit.open(memoryPath: '${dir.path}/memory.sqlite');
+      final visit = fixture.visit, peer = fixture.peer;
+      fixture.bindings.binding = const CompanionBinding(room);
+      fixture.screen(1, _now - 1000, host: room);
+      final writer = sqlite3.open('${dir.path}/memory.sqlite');
+      addTearDown(writer.close);
+      visit.database.execute('PRAGMA busy_timeout=0');
+      final commit = peer.releaseCommit = Completer<void>();
+      peer.scriptedWords[question] = words;
+      final sent = visit.attachment.submit(question);
+      await peer.firstPrompt.future.timeout(const Duration(seconds: 5));
+      await _until(() => visit.attachment.text == words);
+      final source = visit.userSource, req = peer.prompts.single.requestId;
+      final id = source['id']! as String, revision = source['source_rev']! as int;
+      var locked = true, captured = false;
+      writer.execute('BEGIN IMMEDIATE');
+      visit.database.trace = SqliteTraceCallback((event) {
+        if (!captured && event is SqliteTraceStatement && event.sql?.trim().startsWith('BEGIN') == true) {
+          captured = true;
+          scheduleMicrotask(() {
+            writer.execute('ROLLBACK');
+            locked = false;
+            if (change == 'correct') visit.memory.store.editMessage(id: id, expectedSourceRev: revision, text: '更正，是海鸥。');
+            if (change == 'delete') visit.memory.store.deleteMessage(id: id, expectedSourceRev: revision);
+            // Only committed files enter the cold phone. No live callback crosses this boundary.
+            for (final file in dir.listSync().whereType<File>()) {
+              file.copySync('${cold.path}/${file.uri.pathSegments.last}');
+            }
+          });
+        }
+        return 0;
+      }, row: false, profile: false);
+      try {
+        commit.complete();
+        await sent;
+        expect(captured, isTrue);
+        expect(peer.prompts, hasLength(1));
+        for (var i = 0; i < 2; i++) {
+          final store = CompanionMemoryStore(sqlite3.open('${cold.path}/memory.sqlite'), nowMilliseconds: () => _now);
+          try {
+            final history = store.messages();
+            expect(history.map((row) => row['text']), [
+              '屏幕里的第 1 句。', if (change == 'correct') '更正，是海鸥。', if (change == 'keep') ...[question, '$words\n里面有三行。'],
+            ]);
+            if (change == 'keep') {
+              expect(history.last['id'], 'reply:$id:$req');
+              expect(history.last['character_id'], source['character_id']);
+              expect(history.last['session_id'], source['session_id']);
+            }
+          } finally {
+            store.close();
+          }
+        }
+      } finally {
+        if (locked) writer.execute('ROLLBACK');
+        visit.database.trace = null;
       }
     }, _Loopback()));
   }

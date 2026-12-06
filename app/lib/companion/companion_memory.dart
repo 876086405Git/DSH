@@ -405,12 +405,34 @@ class CompanionMemoryOwner extends ChangeNotifier {
   }
 
   /// A completed chat still owns its local writes after the window leaves.
-  void finishChatWrite(void Function() write) {
+  void finishChatWrite(void Function() write, {void Function()? onQueued}) {
     final writer = _pendingChatOwners[_chatArchive] ?? this;
-    writer._chatWrites.add(write);
-    writer._attemptChatWrites();
+    // Older queued writes are reported and skipped, but the caller still sees
+    // its own write fail on this first attempt, as before the queue existed.
+    var immediate = true;
+    (Object, StackTrace)? failure;
+    void queued() {
+      try {
+        write();
+      } on Object catch (error, stack) {
+        if (immediate && !(error is SqliteException && _chatWriteBusy(error))) failure = (error, stack);
+        rethrow;
+      }
+    }
+
+    writer._chatWrites.add(queued);
+    try {
+      writer._attemptChatWrites();
+    } finally {
+      immediate = false;
+    }
+    // An earlier busy write can prevent this reply from reaching its own callback.
+    if (onQueued != null && writer._chatWrites.contains(queued)) {
+      onQueued();
+    }
     final retry = writer._chatWriteRetry;
     if (!identical(writer, this) && retry != null) retainReceipt(retry);
+    if (failure case (final error, final stack)) Error.throwWithStackTrace(error, stack);
   }
 
   void retryChatWrites() => (_pendingChatOwners[_chatArchive] ?? this)._attemptChatWrites();
@@ -436,8 +458,14 @@ class CompanionMemoryOwner extends ChangeNotifier {
         try {
           write();
         } on SqliteException catch (error) {
-          if (_chatWriteBusy(error)) _chatWrites.insert(0, write);
-          rethrow;
+          if (_chatWriteBusy(error)) {
+            _chatWrites.insert(0, write);
+            rethrow;
+          }
+          // SQLite exception messages can include the user's words in bound parameters.
+          debugPrint('Companion could not finish a queued chat write (SqliteException ${error.extendedResultCode}).');
+        } on DshRemoteException {
+          debugPrint('Companion could not finish a queued chat write (DshRemoteException).');
         }
       }
     } finally {
@@ -512,6 +540,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
   }
 
   Future<void> _readHostChatUsage(DshClient client, String hostKey) async {
+    if (store.retryDeferredHostChatUsage()) changed();
     final now = _now();
     final deliveries = store.pendingHostChatDeliveries(hostKey);
     final pending =
@@ -538,7 +567,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
           requestId: delivery['request_id']! as String,
         );
         if (snapshot == null) continue;
-        if (store.importHostChatUsage(deliveryId: id, snapshot: snapshot.toJson())) changed();
+        await _saveObservedHostChatUsage(delivery, snapshot.toJson());
         _usageAttempts[id] = (host: hostKey, at: attempted, delay: snapshot.state == 'unknown' ? 5 * 60000 : 15000);
       } on Object {
         // A failed read proves neither a free request nor a new bridge identity.
@@ -553,6 +582,19 @@ class CompanionMemoryOwner extends ChangeNotifier {
       _usageAttempts.removeWhere((id, attempt) => attempt.host == hostKey && !active.contains(id));
     } on SqliteException {
       // The next refresh can prune after a concurrent writer releases SQLite.
+    }
+  }
+
+  Future<void> _saveObservedHostChatUsage(MemoryRow delivery, Map<String, Object?> snapshot) async {
+    final observedAt = _now();
+    while (true) {
+      final saved = store.retainObservedHostChatUsage(delivery, snapshot, observedAt);
+      if (saved != null) {
+        if (saved) changed();
+        return;
+      }
+      // Both files were unavailable. The outstanding GET's owner retains this exact response through disposal.
+      await Future<void>.delayed(const Duration(seconds: 1));
     }
   }
 
@@ -888,6 +930,11 @@ class CompanionMemoryOwner extends ChangeNotifier {
       if (_worker != null) _worker!.stop(),
     ];
     void closeStore() {
+      // A draining request can enqueue another write after dispose captured pending.
+      if (_receipts.isNotEmpty) {
+        unawaited(Future.wait([for (final task in _receipts) task.catchError((Object _) {})]).then((_) => closeStore()));
+        return;
+      }
       try {
         retryFinalPresence();
         retryScreenReceipts(closing: true);

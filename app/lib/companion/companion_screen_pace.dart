@@ -1,4 +1,4 @@
-import 'package:dsh_client/companion.dart' show companionScalarText;
+import 'package:dsh_client/companion.dart' show companionGraphemePrefix, companionScalarText;
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../pets/pet_name_alias.dart' show unicodeNfc;
@@ -298,17 +298,7 @@ String companionScreenSaw(Object? value) {
     if (clean == words) break;
     words = clean;
   }
-  // The storage budget counts Unicode scalars. Keep each visible character whole.
-  var remaining = 20;
-  var end = 0;
-  for (final grapheme in words.characters) {
-    final size = grapheme.runes.length;
-    if (size > remaining) break;
-    end += grapheme.length;
-    remaining -= size;
-    if (remaining == 0) break;
-  }
-  return words.substring(0, end).trim();
+  return companionGraphemePrefix(words, 20).trim();
 }
 
 final _quipSentenceEnd = RegExp(r'[。！？!?]|\.(?=\s|$)');

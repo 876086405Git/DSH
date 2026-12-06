@@ -12,22 +12,25 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
     int? observedSentAtMs,
   }) {
     return _withScreenUsageJournal(create: true, (journal) {
-      void save(String table, Object payload) {
-        journal.execute('''CREATE TABLE IF NOT EXISTS $table (
-          archive_id TEXT NOT NULL, request_id TEXT NOT NULL, provider TEXT NOT NULL,
-          model TEXT NOT NULL, raw_usage TEXT NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(archive_id, request_id)
-        )''');
-        final receipt = [archiveId, requestId, provider, model, jsonEncode(payload)];
-        journal.execute('INSERT OR IGNORE INTO $table VALUES(?,?,?,?,?,?)', [...receipt, _screenUsageChecksum(receipt)]);
-      }
-
       // Earlier versions read and consume bare provider receipts. Keep the
       // confirmed dispatch independently so a later upgrade can still replay it.
       journal.execute('BEGIN IMMEDIATE');
-      save('receipts', usage);
-      if (observedSentAtMs != null) save('confirmed_receipts', [observedSentAtMs, usage]);
+      _saveUsageReceipt(journal, 'receipts', archiveId, requestId, provider, model, usage);
+      if (observedSentAtMs != null) {
+        _saveUsageReceipt(journal, 'confirmed_receipts', archiveId, requestId, provider, model, [observedSentAtMs, usage]);
+      }
       journal.execute('COMMIT');
     });
+  }
+
+  void _saveUsageReceipt(Database journal, String table, String archiveId, String requestId,
+      String provider, String model, Object payload) {
+    journal.execute('''CREATE TABLE IF NOT EXISTS $table (
+      archive_id TEXT NOT NULL, request_id TEXT NOT NULL, provider TEXT NOT NULL,
+      model TEXT NOT NULL, raw_usage TEXT NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(archive_id, request_id)
+    )''');
+    final receipt = [archiveId, requestId, provider, model, jsonEncode(payload)];
+    journal.execute('INSERT OR IGNORE INTO $table VALUES(?,?,?,?,?,?)', [...receipt, _screenUsageChecksum(receipt)]);
   }
 
   void retryDeferredScreenUsage() {
