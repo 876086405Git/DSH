@@ -651,6 +651,86 @@ void main() {
     expect(host.posts.single['provider'], 'selected-other-provider');
   });
 
+  for (final kind in ['organize', 'extract']) {
+    for (final (proven, afterUsage) in [(false, false), (true, false), (false, true), (true, true)]) {
+      test('a locked $kind retains a Host preflight verdict on cold open (proof: $proven, after usage: $afterUsage)', () async {
+        final host = await _Host.start();
+        host.agentSupported = true;
+        addTearDown(host.close);
+        final route = await host.transport();
+        final folder = Directory.systemTemp.createTempSync('maintenance-preflight-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final path = '${folder.path}/memory.sqlite';
+        final cold = Directory('${folder.path}/restart')..createSync();
+        final db = sqlite3.open(path), guard = sqlite3.open(path);
+        final store = CompanionMemoryStore(db, nowMilliseconds: () => _time);
+        final owner = CompanionMemoryOwner(store, CompanionLocal.at(folder), nowMilliseconds: () => _time);
+        addTearDown(owner.dispose);
+        addTearDown(guard.close);
+        final room = Object();
+        owner.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+        store.submitMessage(id: 'ask', sessionId: 'full-session', text: '我们在咖啡馆看了鲸鱼摄影集。',
+          saidAtUtc: kind == 'extract' ? _time : _time - Duration.millisecondsPerDay, offsetMinutes: 0);
+        db.execute('PRAGMA busy_timeout=0');
+        int? commit;
+        var usageCommits = 0;
+        host.onPost = () {
+          if (!afterUsage) {
+            guard.execute('BEGIN IMMEDIATE');
+            return;
+          }
+          db.trace = SqliteTraceCallback((event) {
+            if (event is SqliteTraceStatement && event.sql == 'COMMIT') commit = event.statementAddress;
+            if (event is SqliteTraceProfile && event.statementAddress == commit) {
+              commit = null;
+              if (guard.autocommit && guard.select('SELECT 1 FROM memory_requests WHERE raw_usage IS NOT NULL').isNotEmpty &&
+                  ++usageCommits == 2) {
+                guard.execute('BEGIN IMMEDIATE');
+              }
+            }
+            return 0;
+          });
+        };
+        host.wireReply = {
+          'status': 200,
+          'body': [host.accepted, host.finish(dispatched: proven ? false : null,
+              terminal: 'preflight_error', complete: false, code: 'INVALID_CREDENTIAL')],
+        };
+        try {
+          final work = kind == 'extract' ? owner.extract(room, forceTail: true, offsetMinutes: 0)
+              : owner.consolidate(room, offsetMinutes: 0);
+          try {
+            await work;
+          } on SqliteException catch (error) {
+            expect(error.resultCode, SqlError.SQLITE_BUSY);
+          }
+          expect(guard.autocommit, isFalse, reason: 'the other SQLite connection took the write lock');
+          expect(store.requests().single['raw_usage'], afterUsage ? isNotNull : isNull);
+          expect(host.posts, hasLength(1));
+          for (final file in folder.listSync().whereType<File>()) {
+            file.copySync('${cold.path}/${file.uri.pathSegments.last}');
+          }
+        } finally {
+          db.trace = null;
+          if (!guard.autocommit) guard.execute('ROLLBACK');
+        }
+        final recovered = CompanionMemoryStore(sqlite3.open('${cold.path}/memory.sqlite'), nowMilliseconds: () => _time);
+        addTearDown(recovered.close);
+        final receipt = recovered.requests().single;
+        expect(receipt['id'], host.posts.single['requestId']);
+        expect(receipt['sent_at_ms'], isNull);
+        expect(receipt['state'], proven ? 'released' : 'interrupted');
+        expect(receipt['terminal'], proven ? 'not_sent' : 'dispatch_unknown');
+        expect((receipt['raw_usage'] as Map?)?['terminal'], 'preflight_error');
+        if (kind == 'organize') {
+          final retry = recovered.nextAgentMaintenance(kind: 'organize', offsetMinutes: 0,
+              estimateTokens: estimateCompanionMemoryTokens);
+          expect(retry, proven ? isNotNull : isNull);
+        }
+      });
+    }
+  }
+
   for (final (proven, afterUsage) in [(false, false), (true, false), (false, true), (true, true)]) {
     test('a locked chat retains preflight usage and its dispatch verdict (proven: $proven, after usage: $afterUsage)', () async {
       final host = await _Host.start();

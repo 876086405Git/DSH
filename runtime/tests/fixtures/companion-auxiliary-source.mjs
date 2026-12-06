@@ -28,7 +28,7 @@ export async function loadAuxiliarySource(root, fetch) {
   ]);
   for (const [name, value] of [['dsh-llm', llm], ['dsh-llm-deepseek', deepseek]]) {
     assert.equal(createHash('sha256').update(value).digest('hex'),
-      pins.patches[name === 'dsh-llm' ? 'companion-screen-piai-image.diff' : 'companion-screen-image.diff']
+      pins.patches[name === 'dsh-llm' ? 'companion-screen-piai-image.diff' : 'companion-initial-provider-rejection.diff']
         ['0.2.2-rc.1'][`node_modules/@deepseek-ai/${name}/lib/index.js`].after);
   }
   const globals = { ...values, ...timeouts, ...sse, fetch, createHash,

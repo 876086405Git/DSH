@@ -506,6 +506,154 @@ void main() {
     expect(store.nextBatch(forceTail: true, estimateTokens: estimateCompanionMemoryTokens), isNull);
   });
 
+  for (final kind in ['extract', 'organize']) {
+    test('the $kind opportunity recovers a shown line without a new chat message or room restart', () async {
+      final day = DateTime.utc(2026, 10, 2, 12).millisecondsSinceEpoch;
+      final root = Directory.systemTemp.createTempSync('shown-maintenance-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final path = '${root.path}/memory.sqlite';
+      final db = sqlite3.open(path);
+      final producer = CompanionMemoryStore(db, nowMilliseconds: () => day);
+      final role = producer.ensureCompanionCharacter(sourceKey: 'local:open-maintenance')['id']! as String;
+      final archive = producer.archive;
+      const id = 'screen::still-visible', words = '航海图上那座白塔还亮着。';
+      final line = (
+        history: (id: archive['id']! as String, cutoff: archive['history_after_seq']! as int),
+        id: id, sessionId: producer.lightSessionId, characterId: role, hostKey: null,
+        words: words, saidAtUtc: day - Duration.millisecondsPerDay, offsetMinutes: 0,
+        saw: '白塔', appLabel: '航海图',
+      );
+      final writer = sqlite3.open(path);
+      db.execute('PRAGMA busy_timeout=0');
+      writer.execute('BEGIN IMMEDIATE');
+      try {
+        expect(() => producer.saveShownScreenOriginal(line),
+            throwsA(isA<SqliteException>().having((e) => e.resultCode, 'code', SqlError.SQLITE_BUSY)));
+        expect(producer.deferShownScreenOriginal(line), isTrue);
+      } finally {
+        writer.close();
+        producer.close();
+      }
+      final guard = sqlite3.open('$path.screen-usage.sqlite');
+      guard.execute('BEGIN EXCLUSIVE');
+      final phone = _Phone(sqlite3.open(path), day);
+      final room = Object();
+      final requests = <Map<String, Object?>>[];
+      final route = CompanionLightMemoryTransport(apiKey: () => 'test', client: () => MockClient((request) async {
+        requests.add(_input(request));
+        return _reply('Nothing further to save.');
+      }));
+      phone.memory.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens, characterId: role);
+      Future<CompanionMemoryWork> poll() => kind == 'extract'
+          ? phone.memory.extract(room, forceTail: true, offsetMinutes: 0)
+          : phone.memory.consolidate(room, offsetMinutes: 0);
+      try {
+        expect(phone.store.messages(), isEmpty);
+        expect(await poll(), CompanionMemoryWork.idle);
+        expect(requests, isEmpty);
+      } finally {
+        guard.close();
+      }
+      await poll();
+      await poll(); // Organizing serves one role per opportunity.
+      // Daily organizing has a shared diary lane and the speaker's private lane.
+      // Extraction uses the speaker's lane alone. Neither may receive a duplicate.
+      expect(requests.map((request) => request['character_id']), [if (kind == 'organize') null, role]);
+      for (final request in requests) {
+        final original = (request['sources']! as List).cast<Map>().single;
+        expect(original['id'], id);
+        expect(original['character_id'], role);
+        expect(original['source_rev'], 1);
+        expect(original['source_kind'], 'screen_utterance');
+        expect(original['text'], words);
+      }
+      expect(phone.store.messages().map((row) => row['id']), [id]);
+    });
+  }
+
+  test('a role offered yesterday’s screen line after HTTP 429 keeps the receipt and can try on the next day', () async {
+    final phone = _Phone();
+    phone.now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+    final role = phone.store.ensureCompanionCharacter(sourceKey: 'local:limited')['id']! as String;
+    phone.store.setScreenMemoryEnabled(true);
+    final source = phone.store.submitMessage(
+      id: 'screen:host:limited', sessionId: 'light:screen', role: 'assistant',
+      text: '阅读页上有一本纸质书。', saidAtUtc: phone.now, offsetMinutes: 0, characterId: role,
+    );
+    phone.now += Duration.millisecondsPerDay;
+    final requests = <http.Request>[];
+    final worker = phone.withHttp((request) async {
+      requests.add(request);
+      return requests.length == 2 ? http.Response('rate limit', 429) : _reply('Nothing further to save.');
+    });
+    expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.committed);
+    expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.waiting);
+    expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.idle);
+    expect(requests, hasLength(2));
+    final limited = phone.store.requests().singleWhere((r) => r['terminal'] == 'http_error');
+    expect(limited['sent_at_ms'], phone.now);
+    expect((limited['raw_usage'] as Map)['http_status'], 429);
+    phone.now += Duration.millisecondsPerDay;
+    expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.committed);
+    expect(requests, hasLength(3));
+    for (final request in requests.skip(1)) {
+      final context = _input(request);
+      expect(context['character_id'], role);
+      expect((context['sources'] as List).single, containsPair('id', source['id']));
+    }
+    expect(phone.store.requests().singleWhere((r) => r['id'] == limited['id']), limited);
+    expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.idle);
+  });
+
+  for (final (name, kind, prior, retry) in [
+    ('early rate limit', 'rate_limit_error', null, true),
+    ('busy after a heartbeat', 'overloaded_error', {'type': 'ping'}, true),
+    ('rate limit after starting', 'rate_limit_error', {'type': 'message_start', 'message': {}}, false),
+    ('rate limit after text', 'rate_limit_error',
+        {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': '已看过'}}, false),
+    ('rate limit after unrecognized data', 'rate_limit_error', 'unknown', false),
+    ('provider error', 'api_error', null, false),
+  ]) {
+    test('organizing a screen line after an in-stream $name keeps its receipt', () async {
+      final phone = _Phone();
+      phone.now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+      final role = phone.store.ensureCompanionCharacter(sourceKey: 'local:limited')['id']! as String;
+      phone.store.setScreenMemoryEnabled(true);
+      final source = phone.store.submitMessage(
+        id: 'screen:host:limited', sessionId: 'light:screen', role: 'assistant',
+        text: '阅读页上有一本纸质书。', saidAtUtc: phone.now, offsetMinutes: 0, characterId: role,
+      );
+      phone.now += Duration.millisecondsPerDay;
+      final requests = <http.Request>[];
+      final worker = phone.withHttp((request) async {
+        requests.add(request);
+        if (requests.length != 2) return _reply('Nothing further to save.');
+        final frames = [
+          ?prior,
+          {'type': 'error', 'error': {'type': kind}},
+        ];
+        return http.Response(frames.map((frame) => 'data: ${jsonEncode(frame)}\n\n').join(), 200,
+            headers: {'content-type': 'text/event-stream; charset=utf-8'});
+      });
+      expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.committed);
+      expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.waiting);
+      expect(await worker.consolidate(offsetMinutes: 0), CompanionMemoryWork.idle);
+      expect(requests, hasLength(2));
+      final receipt = phone.store.requests().singleWhere((row) => row['terminal'] == 'provider_error');
+      expect(receipt['sent_at_ms'], phone.now);
+      expect((receipt['raw_usage'] as Map)['http_status'], 200);
+      phone.now += Duration.millisecondsPerDay;
+      expect(await worker.consolidate(offsetMinutes: 0), retry ? CompanionMemoryWork.committed : CompanionMemoryWork.idle);
+      expect(requests, hasLength(retry ? 3 : 2));
+      for (final request in requests.skip(1)) {
+        final input = _input(request);
+        expect(input['character_id'], role);
+        expect((input['sources'] as List).single, containsPair('id', source['id']));
+      }
+      expect(phone.store.requests().singleWhere((row) => row['id'] == receipt['id']), receipt);
+    });
+  }
+
   test('screen maintenance sends actual assistant provenance and saves a shared moment without confirmation', () async {
     final phone = _Phone();
     final role = phone.store.ensureCompanionCharacter(sourceKey: 'local:screen-whale')['id']! as String;

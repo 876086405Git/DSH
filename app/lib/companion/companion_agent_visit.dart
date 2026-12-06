@@ -1324,23 +1324,16 @@ class _CompanionAgentVisit {
       keepEvent();
       return;
     }
+    final displayGrant = owner.store.shownScreenMemoryGrant;
+    final CompanionShownScreenLine original = (
+      history: history, id: id, sessionId: phoneSession, characterId: role, hostKey: host == null ? null : companionHostKey(host),
+      words: said, saidAtUtc: now.wallMs, offsetMinutes: now.offsetMinutes, saw: detail.isEmpty ? null : detail,
+      appLabel: label == null || label.isEmpty ? null : label,
+    );
     await owner.saveShownScreenLine(() {
-      // A confirmed line belongs to its captured archive and speaker.
       late final MemoryRow saved;
       try {
-        saved = owner.store.submitMessage(
-          id: id,
-          sessionId: phoneSession,
-          sourceHostKey: host == null ? null : companionHostKey(host),
-          expectedScreenHistory: history,
-          role: 'assistant',
-          text: said,
-          saidAtUtc: now.wallMs,
-          offsetMinutes: now.offsetMinutes,
-          characterId: role,
-          screenSaw: detail.isEmpty ? null : detail,
-          screenAppLabel: label == null || label.isEmpty ? null : label,
-        );
+        saved = owner.store.saveShownScreenOriginal(original, displayGrant: displayGrant);
       } on DshRemoteException {
         final archive = owner.store.archive;
         if (archive['id'] != history.id || archive['history_after_seq'] != history.cutoff) return;
@@ -1360,11 +1353,12 @@ class _CompanionAgentVisit {
             screenLineTail = Future.value();
           }
           screenLineTail = screenLineTail.then((_) async {
-            bool canSend() => bound() && (saved['first_seq']! as int) > (owner.store.archive['history_after_seq']! as int);
-            if (!canSend()) return;
+            String? currentWords() => bound() ? owner.store.screenLineTextForDelivery(id, archiveId: history.id) : null;
+            final words = currentWords();
+            if (words == null) return;
             await client.appendCompanionScreenLine(
-              sessionId: hostSession, id: id, text: said, saidAtUtc: now.wallMs, source: source,
-              saw: saved['screen_saw'] as String?, canRetry: canSend,
+              sessionId: hostSession, id: id, text: words, saidAtUtc: now.wallMs, source: source,
+              saw: saved['screen_saw'] as String?, retryText: currentWords,
             );
           }).catchError((Object error) {
             debugPrint('Companion screen line $id was not delivered to $hostSession: $error');
@@ -1375,7 +1369,7 @@ class _CompanionAgentVisit {
       keepEvent();
       owner.changed();
       queueExtraction();
-    }, phoneId: hostSession == null ? id : null);
+    }, phoneId: hostSession == null ? id : null, original: original, displayGrant: displayGrant);
   }
 
   Future<CompanionSnapshot?> refreshKeeper({bool Function()? isCurrent}) async {

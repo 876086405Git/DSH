@@ -21,6 +21,7 @@ import 'companion_state.dart' show companionScreenOriginsProvider;
 import 'companion_widget.dart';
 
 const _screenMemoryKey = 'companion_screen_memory';
+const _hostUsageRefresh = Duration(seconds: 15);
 const _memoryBudgetKey = 'companion_memory_budget';
 
 // All phone folders share this preference. Its cache changes before a platform
@@ -91,7 +92,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
   late final hostTasks = CompanionHostTasks(store: store, changed: changed, retainReceipt: retainReceipt);
   // A newly opened owner can share this exact archive with an older draining one.
   static final _pendingChatOwners = <Object, CompanionMemoryOwner>{};
-  late final Object _chatArchive = store.databasePath.isEmpty ? this : (store.databasePath, store.archive['id']);
+  late final Object _chatArchive = store.databasePath.isEmpty ? this : (store.databasePath, store.archiveId);
   final _chatWrites = <void Function()>[];
   Future<void>? _chatWriteRetry;
   bool _flushingChatWrites = false;
@@ -116,7 +117,14 @@ class CompanionMemoryOwner extends ChangeNotifier {
   int? _rawEraseTimerDeadline;
   int? _rawEraseTimerControlRevision;
 
-  final _shownScreenLines = <({void Function() save, String? phoneId})>[];
+  final _shownScreenLines = <({
+    void Function() save, String? phoneId, CompanionShownScreenLine? original, int? displayGrant,
+  })>[];
+  // Only the contiguous prefix is durable. Followers cannot pass a receipt
+  // whose auxiliary database was briefly busy too.
+  int _durableShownLines = 0;
+  // Settled callbacks and their text can go while the receipt file is busy.
+  final _shownReceiptsToDiscard = <({String archiveId, String sourceId})>{};
 
   final _presentingPhoneScreenIds = <String>{};
 
@@ -568,7 +576,11 @@ class CompanionMemoryOwner extends ChangeNotifier {
         );
         if (snapshot == null) continue;
         await _saveObservedHostChatUsage(delivery, snapshot.toJson());
-        _usageAttempts[id] = (host: hostKey, at: attempted, delay: snapshot.state == 'unknown' ? 5 * 60000 : 15000);
+        _usageAttempts[id] = (
+          host: hostKey,
+          at: attempted,
+          delay: snapshot.state == 'unknown' ? 5 * 60000 : _hostUsageRefresh.inMilliseconds,
+        );
       } on Object {
         // A failed read proves neither a free request nor a new bridge identity.
         // Known receipts remain; a later read opportunity may obtain more.
@@ -587,15 +599,16 @@ class CompanionMemoryOwner extends ChangeNotifier {
 
   Future<void> _saveObservedHostChatUsage(MemoryRow delivery, Map<String, Object?> snapshot) async {
     final observedAt = _now();
-    while (true) {
+    // Try both files once per second for one regular refresh interval.
+    for (var attempt = 0; attempt < _hostUsageRefresh.inSeconds; attempt++) {
+      if (attempt != 0) await Future<void>.delayed(const Duration(seconds: 1));
       final saved = store.retainObservedHostChatUsage(delivery, snapshot, observedAt);
       if (saved != null) {
         if (saved) changed();
         return;
       }
-      // Both files were unavailable. The outstanding GET's owner retains this exact response through disposal.
-      await Future<void>.delayed(const Duration(seconds: 1));
     }
+    debugPrint('Companion Host usage could not be saved while both files remained busy.');
   }
 
   final _pendingFinalPresence = <String, void Function()>{};
@@ -846,7 +859,9 @@ class CompanionMemoryOwner extends ChangeNotifier {
   }
 
   /// Once shown, the phone copy belongs to this archive even after the room closes.
-  Future<void> saveShownScreenLine(void Function() save, {String? phoneId}) async {
+  Future<void> saveShownScreenLine(
+    void Function() save, {String? phoneId, CompanionShownScreenLine? original, int? displayGrant}
+  ) async {
     if (_shownScreenLines.isEmpty) {
       try {
         save();
@@ -854,47 +869,78 @@ class CompanionMemoryOwner extends ChangeNotifier {
       } on SqliteException catch (error) {
         if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
       }
-      _shownLinesDrained = Completer<void>();
-      retainReceipt(_shownLinesDrained!.future);
+      if (_shownLinesDrained == null) {
+        _shownLinesDrained = Completer<void>();
+        retainReceipt(_shownLinesDrained!.future);
+      }
     }
-    _shownScreenLines.add((save: save, phoneId: phoneId));
+    _shownScreenLines.add((save: save, phoneId: phoneId, original: original, displayGrant: displayGrant));
+    _journalShownScreenLines();
     await Future<void>.delayed(Duration.zero);
     flushShownScreenLines();
   }
 
+  void _journalShownScreenLines() {
+    while (_durableShownLines < _shownScreenLines.length) {
+      final queued = _shownScreenLines[_durableShownLines];
+      final line = queued.original;
+      if (line != null && !store.deferShownScreenOriginal(line, displayGrant: queued.displayGrant)) return;
+      _durableShownLines++;
+    }
+  }
+
   void flushShownScreenLines({bool beforeUserMessage = false}) {
-    if (_savingShownLines || _shownScreenLines.isEmpty) return;
+    if (_savingShownLines || _shownLinesDrained == null) return;
     _savingShownLines = true;
     try {
       while (_shownScreenLines.isNotEmpty) {
+        final queued = _shownScreenLines.first;
+        var settled = true;
         try {
-          _shownScreenLines.first.save();
+          queued.save();
         } on Object catch (error) {
           if (error is SqliteException &&
               (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED)) {
             rethrow;
           }
+          settled = error is DshRemoteException;
           // Only a lock is worth waiting for. A line the archive rejects must
           // not hold back the lines after it or the next user message.
           debugPrint('Companion could not finish saving its shown line (${error.runtimeType})');
         }
+        if (_durableShownLines > 0) {
+          _durableShownLines--;
+          final original = queued.original;
+          if (settled && original != null) {
+            _shownReceiptsToDiscard.add((archiveId: original.history.id, sourceId: original.id));
+          }
+        }
         _shownScreenLines.removeAt(0);
       }
-      _shownLineRetry?.cancel();
-      _shownLineRetry = null;
-      _shownRetrySeconds = 1;
-      _shownLinesDrained!.complete();
-      _shownLinesDrained = null;
     } on SqliteException {
-      // The owner outlives the visit. Keep the locked write and its order.
-      _shownLineRetry ??= Timer(Duration(seconds: _shownRetrySeconds), () {
-        _shownLineRetry = null;
-        _shownRetrySeconds = (_shownRetrySeconds * 2).clamp(1, 60);
-        flushShownScreenLines();
-      });
+      // Uncommitted originals keep their order ahead of the next user message.
       if (beforeUserMessage) rethrow;
     } finally {
       _savingShownLines = false;
+      while (_shownReceiptsToDiscard.isNotEmpty) {
+        final id = _shownReceiptsToDiscard.first;
+        if (!store.discardShownScreenReceipt(archiveId: id.archiveId, sourceId: id.sourceId)) break;
+        _shownReceiptsToDiscard.remove(id);
+      }
+      if (_shownScreenLines.isEmpty && _shownReceiptsToDiscard.isEmpty) {
+        _shownLineRetry?.cancel();
+        _shownLineRetry = null;
+        _shownRetrySeconds = 1;
+        _shownLinesDrained!.complete();
+        _shownLinesDrained = null;
+      } else {
+        _shownLineRetry ??= Timer(Duration(seconds: _shownRetrySeconds), () {
+          _shownLineRetry = null;
+          _shownRetrySeconds = (_shownRetrySeconds * 2).clamp(1, 60);
+          _journalShownScreenLines();
+          flushShownScreenLines();
+        });
+      }
     }
   }
 

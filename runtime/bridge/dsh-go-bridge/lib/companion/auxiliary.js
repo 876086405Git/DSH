@@ -172,6 +172,7 @@ export function usageReceipt(record) {
     input_cache_write: count('cache_creation_input_tokens'), output_tokens: count('output_tokens'),
     stop_reason: record.stopReason, terminal: record.terminal,
     complete: record.complete, http_status: record.httpStatus,
+    ...(record.initialProviderRejection ? { initial_provider_rejection: record.initialProviderRejection } : {}),
     // These are runtime-normalized observations, never provider raw JSON.
     // Retain their own event boundaries; unknown raw components stay null.
     ...record.rawUsageAvailable ? {} : {
@@ -305,6 +306,7 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
         // not send. The phone already reserved before handing this HTTP over.
         record.dispatched = null; record.handoffAtMs = event.atMs;
       } else if (event.type === 'http') record.httpStatus = event.status;
+      else if (event.type === 'initial_provider_rejection') record.initialProviderRejection = event.kind;
       else if (event.type === 'stop') record.stopReason = event.stopReason;
       else if (event.type === 'complete') providerComplete = true;
       else if (event.type === 'usage') {

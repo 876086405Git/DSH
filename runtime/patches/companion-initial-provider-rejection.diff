@@ -1,0 +1,41 @@
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -1842,7 +1842,8 @@
+ * @param activity - pulse the idle watchdog for events and heartbeat comments.
+ * @returns JSON events, including message_stop; the translator owns completion.
+ */
+-async function* parseSse(body, activity) {
++async function* parseSse(body, activity, auxiliary) {
++	let onlyHeartbeats = true;
+ 	const events = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ onComment: activity }));
+ 	for await (const frame of events) {
+ 		activity();
+@@ -1853,9 +1854,16 @@
+ 			throw new LlmError("DeepSeek Messages SSE contains invalid JSON", "MALFORMED_RESPONSE");
+ 		}
+ 		const event = object(raw);
+-		if (frame.event === void 0 && event.type === void 0 && typeof event.error?.message === "string") throw providerError(event, void 0);
+-		if (typeof event.type !== "string" || frame.event !== void 0 && frame.event !== event.type) throw new LlmError("DeepSeek Messages SSE event type mismatch", "MALFORMED_RESPONSE");
+-		if (event.type === "error") throw providerError(event, void 0);
++		const unnamedError = frame.event === void 0 && event.type === void 0 && typeof event.error?.message === "string";
++		if (!unnamedError && (typeof event.type !== "string" || frame.event !== void 0 && frame.event !== event.type)) throw new LlmError("DeepSeek Messages SSE event type mismatch", "MALFORMED_RESPONSE");
++		if (unnamedError || event.type === "error") {
++			const kind = event.error?.type;
++			if (onlyHeartbeats && (kind === "rate_limit_error" || kind === "overloaded_error")) {
++				auxiliary?.observer.observe({ type: "initial_provider_rejection", kind });
++			}
++			throw providerError(event, void 0);
++		}
++		if (event.type !== "ping") onlyHeartbeats = false;
+ 		yield event;
+ 	}
+ }
+@@ -2410,7 +2418,7 @@
+ 					}
+ 					await extensions.accept();
+ 					if (response.body === null) throw new LlmError("DeepSeek Messages returned no response body", "EMPTY_RESPONSE");
+-					yield* translate(parseSse(response.body, activity), options.model, auxiliary, physical.observer);
++					yield* translate(parseSse(response.body, activity, auxiliary), options.model, auxiliary, physical.observer);
+ 					return;
+ 				} catch (error) {
+ 					observationError = error;

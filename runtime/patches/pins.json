@@ -112,6 +112,14 @@
         }
       }
     },
+    "companion-initial-provider-rejection.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
+          "after": "617b099af94acb3ce27943b5a63dfd6f8c65281d08f320910b0d74df325b8a2f",
+          "before": "4bb17cac3768f19be0f9ea303cfdfb0ce78424003a12ab5a3179ee41b4aa0feb"
+        }
+      }
+    },
     "companion-lookup-answer-window.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
@@ -3379,6 +3387,7 @@
       "companion-read-file-capacity.diff",
       "companion-compare-output-window.diff",
       "companion-screen-image.diff",
+      "companion-initial-provider-rejection.diff",
       "companion-screen-piai-image.diff",
       "companion-agent-model-call.diff",
       "office-parent-font-import.diff",
@@ -3621,6 +3630,7 @@
       "companion-read-file-capacity.diff",
       "companion-compare-output-window.diff",
       "companion-screen-image.diff",
+      "companion-initial-provider-rejection.diff",
       "companion-screen-piai-image.diff",
       "companion-agent-model-call.diff",
       "office-parent-font-import.diff",

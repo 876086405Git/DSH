@@ -769,18 +769,21 @@ class CompanionMemoryWorker {
         await request.drain();
       } finally {
         try {
-          final usage = request.finalized ? null : receipt;
           final notSent = request.notSentProven && !request.sent;
+          final usage = !request.finalized || notSent ? receipt : null;
           if (!request.finalized || notSent) {
             final terminal = notSent
                 ? 'not_sent'
                 : (usage?['terminal'] as String?) ?? (request.sent || request.uncertain ? 'cancelled' : 'not_sent');
             void settle() {
               try {
-                finish(usage, terminal);
+                if (notSent && usage != null) {
+                  store.recordUnsentUsage(id, usage);
+                } else {
+                  finish(usage, terminal);
+                }
               } on SqliteException catch (error) {
-                if (!notSent &&
-                    usage != null &&
+                if (usage != null &&
                     (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED)) {
                   store.deferAgentMaintenanceUsage(
                     archiveId: archiveId,
@@ -790,6 +793,7 @@ class CompanionMemoryWorker {
                     model: route.model,
                     usage: usage,
                     observedSentAtMs: pendingHostSentAt,
+                    notSent: notSent,
                   );
                 }
                 rethrow;

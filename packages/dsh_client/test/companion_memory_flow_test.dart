@@ -269,6 +269,53 @@ void main() {
   });
 
   group('durable source and ordered queue', () {
+    for (final host in [false, true]) {
+      for (final after in ['same', 'edit', 'delete', 'later control']) {
+        test('cold reply after an in-turn forget: host=$host, $after', () {
+          store.saveManual(const CompanionMemory(id: manualCard, text: '以前喜欢红色。'),
+              expectedRowRev: null, currentValueChange: true, realityKnown: true);
+          final source = submit('question', '把那条颜色偏好忘掉，聊天原文留着。');
+          final turn = store.beginAgentTurn(messageId: 'question', expectedSourceRev: 1,
+              shownCardRevisions: {manualCard: store.cards().single['row_rev']! as int});
+          final forgotten = store.applyAgentMemoryTool(turnId: turn['id']! as String, callId: 'forget-color',
+              toolName: 'forget', input: {'card': manualCard});
+          expect(forgotten.applied, isTrue);
+          expect(store.archive['history_after_seq']! as int, greaterThanOrEqualTo(source['first_seq']! as int));
+          final request = host ? 'host-1' : reserve(category: 'chat', input: 2, output: 1)!;
+          if (!host) store.markRequestSent(request);
+          final when = DateTime.fromMillisecondsSinceEpoch(now, isUtc: true);
+          const words = '好的，那条偏好已经忘掉。';
+          final replyId = 'reply:question:$request';
+          final lock = sqlite3.open(store.databasePath)..execute('BEGIN IMMEDIATE');
+          database.execute('PRAGMA busy_timeout=0');
+          try {
+            expect(() => store.submitMessage(id: replyId, role: 'assistant', text: words, sessionId: 'room-a',
+                saidAtUtc: now, offsetMinutes: 0, expectedControlRevision: forgotten.controlRevision),
+                throwsA(isA<SqliteException>().having((e) => e.resultCode, 'SQLite result', SqlError.SQLITE_BUSY)));
+            final kept = host
+                ? store.deferConfirmedHostReply(source: source, requestId: request,
+                    controlRevision: forgotten.controlRevision, text: words, saidAt: when)
+                : store.deferCompletedChatReply(source: source, requestId: request,
+                    controlRevision: forgotten.controlRevision, text: words, saidAt: when,
+                    provider: 'deepseek', model: 'deepseek-flash', usage: usage(input: 2, output: 1));
+            expect(kept, isTrue);
+          } finally {
+            lock.close();
+          }
+          if (after == 'edit') store.editMessage(id: 'question', expectedSourceRev: 1, text: '我改了这个问题。');
+          if (after == 'delete') store.deleteMessage(id: 'question', expectedSourceRev: 1);
+          if (after == 'later control') {
+            store.saveManual(CompanionMemory(id: id(), text: '另一条偏好。'),
+                expectedRowRev: null, currentValueChange: true, realityKnown: true);
+          }
+          reopen();
+          expect(store.messages().where((m) => m['id'] == replyId).map((m) => m['text']),
+              after == 'same' ? [words] : isEmpty);
+          expect(store.cards().where((c) => c['id'] == manualCard), isEmpty);
+        });
+      }
+    }
+
     test('a new light conversation persists its identity and keeps old visible history out of the model', () {
       final first = store.lightSessionId;
       expect(first, startsWith('light:'));

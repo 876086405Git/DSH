@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dsh_client/companion.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
@@ -81,6 +83,244 @@ void main() {
     store.close();
     await directory.delete(recursive: true);
   });
+
+  void deferScreen(String id) {
+    expect(store.deferShownScreenOriginal((
+      history: (id: store.archiveId, cutoff: store.archive['history_after_seq']! as int),
+      id: id, sessionId: 'light:screen', characterId: character, hostKey: null,
+      words: '灯是蓝色的。', saidAtUtc: now, offsetMinutes: 0, saw: null, appLabel: null,
+    )), isTrue);
+  }
+
+  for (final kind in ['extract', 'organize']) {
+    test('a locked transcript defers the $kind claim even with another eligible source', () {
+      say('user::earlier', '我们昨天一起散步。', role: 'user', offset: 0);
+      deferScreen('screen::yesterday');
+      final path = store.databasePath;
+      store.close();
+      final lock = sqlite3.open('$path.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE');
+      now += Duration.millisecondsPerDay;
+      MemoryRow? next() => store.nextAgentMaintenance(
+        kind: kind, forceTail: true, offsetMinutes: 0, estimateTokens: (text) => text.length,
+      );
+      try {
+        open();
+        expect(next(), isNull);
+      } finally {
+        lock.close();
+      }
+      final parent = next()!;
+      final turn = begin(parent, role: kind == 'extract' ? character : null);
+      final sources = (turn['sources']! as List).cast<MemoryRow>();
+      expect(sources.map((source) => source['id']), ['user::earlier', 'screen::yesterday']);
+    });
+  }
+
+  test('a partly recovered transcript retries the remaining original after storage frees up', () {
+    deferScreen('screen::first');
+    deferScreen('screen::second');
+    final path = store.databasePath;
+    store.close();
+    final side = sqlite3.open('$path.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE');
+    try {
+      open();
+    } finally {
+      side.close();
+    }
+    database.execute('CREATE TABLE storage_pressure(data BLOB)');
+    database.execute("CREATE TEMP TRIGGER fill_second BEFORE INSERT ON memory_messages WHEN NEW.id='screen::second' "
+        'BEGIN INSERT INTO storage_pressure VALUES(zeroblob(1048576)); END');
+    final pages = database.select('PRAGMA page_count').single.values.single as int;
+    database.execute('PRAGMA max_page_count=${pages + 8}');
+    store.retryDeferredScreenUsage();
+    expect(store.messages().map((row) => row['id']), ['screen::first']);
+    expect(() => say('user::reply', '看到了。', role: 'user'),
+        throwsA(isA<SqliteException>().having((e) => e.resultCode, 'full', SqlError.SQLITE_FULL)));
+    database.execute('DROP TRIGGER fill_second');
+    say('user::reply', '看到了。', role: 'user');
+    expect(store.messages().map((row) => row['id']), ['screen::first', 'screen::second', 'user::reply']);
+  });
+
+  test('screen and confirmed chat receipts keep their common order across process restarts', () {
+    final question = say('user::original', '灯塔在什么地方？', role: 'user');
+    final revision = store.archive['control_revision']! as int;
+    final light = store.reserveRequest(category: 'chat', provider: 'local', model: 'model',
+        inputTokens: 10, outputTokens: 10)!;
+    store.markRequestSent(light);
+    expect(store.deferConfirmedHostReply(source: question, requestId: 'host', controlRevision: revision,
+        text: '在港口。', saidAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true)), isTrue);
+    deferScreen('screen::first');
+    expect(store.deferCompletedChatReply(source: question, requestId: light, controlRevision: revision,
+        text: '在北边。', saidAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true),
+        provider: 'local', model: 'model', usage: {'terminal': 'complete'}), isTrue);
+    deferScreen('screen::last');
+    store.close();
+    open();
+    say('user::reply', '这盏灯是蓝色的。', role: 'user');
+    for (var read = 0; read < 2; read++) {
+      expect(store.messages().map((row) => row['id']), [
+        question['id'], 'reply:user::original:host', 'screen::first',
+        'reply:user::original:$light', 'screen::last', 'user::reply',
+      ]);
+      expect(store.screenMessageAnswered('screen::last'), isTrue);
+      if (read == 0) {
+        store.close();
+        open();
+      }
+    }
+  });
+
+  test('the first screen receipt written after downgrade follows the earlier confirmed reply', () {
+    final question = say('user::original', '灯塔在什么地方？', role: 'user');
+    final path = store.databasePath;
+    final earlierGrant = store.shownScreenMemoryGrant;
+    final fields = [store.archiveId, 'screen::from-older-writer', store.archive['history_after_seq'],
+      'light:screen', character, null, '灯是蓝色的。', now, 0, null, null];
+    final checksum = sha256.convert(utf8.encode(jsonEncode([...fields, earlierGrant])));
+    expect(store.deferConfirmedHostReply(source: question, requestId: 'host',
+        controlRevision: store.archive['control_revision']! as int,
+        text: '在港口。', saidAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true)), isTrue);
+    store.close();
+    // The previous writer knows only its original table and checksum. It can
+    // open while the journal is unavailable and write later without replaying.
+    final older = sqlite3.open('$path.screen-usage.sqlite');
+    try {
+      older.execute('''CREATE TABLE IF NOT EXISTS shown_screen_lines (
+        archive_id TEXT NOT NULL, source_id TEXT NOT NULL, cutoff INTEGER NOT NULL,
+        session_id TEXT NOT NULL, character_id TEXT, host_key TEXT, words TEXT NOT NULL,
+        said_at INTEGER NOT NULL, offset_minutes INTEGER NOT NULL, saw TEXT, app_label TEXT,
+        checksum TEXT NOT NULL, PRIMARY KEY(archive_id,source_id)
+      )''');
+      older.execute('INSERT OR IGNORE INTO shown_screen_lines VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+          [...fields, 'v2:$earlierGrant:$checksum']);
+    } finally {
+      older.close();
+    }
+    open();
+    expect(store.messages().map((r) => r['id']), [
+      question['id'], 'reply:user::original:host', 'screen::from-older-writer',
+    ]);
+  });
+
+  test('an exclusive receipt lock leaves settled cleanup pending without the normal writer wait', () {
+    const id = 'screen::saved';
+    deferScreen(id);
+    final archive = store.archiveId;
+    final lock = sqlite3.open('${store.databasePath}.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE');
+    try {
+      final wait = Stopwatch()..start();
+      expect(store.discardShownScreenReceipt(archiveId: archive, sourceId: id), isFalse);
+      wait.stop();
+      expect(wait.elapsed, lessThan(const Duration(seconds: 1)));
+      expect(lock.select('SELECT source_id FROM shown_screen_lines').single['source_id'], id);
+    } finally {
+      lock.close();
+    }
+    expect(store.discardShownScreenReceipt(archiveId: archive, sourceId: id), isTrue);
+    final check = sqlite3.open('${store.databasePath}.screen-usage.sqlite');
+    try {
+      expect(check.select('SELECT source_id FROM shown_screen_lines'), isEmpty);
+    } finally {
+      check.close();
+    }
+  });
+
+  test('a damaged screen receipt does not block the next original on reopen', () {
+    final path = store.databasePath;
+    for (final id in ['damaged', 'sound']) {
+      expect(store.deferShownScreenOriginal((
+        history: (id: store.archiveId, cutoff: store.archive['history_after_seq']! as int),
+        id: 'screen::$id', sessionId: store.lightSessionId, characterId: character, hostKey: null,
+        words: id, saidAtUtc: now, offsetMinutes: 0, saw: null, appLabel: null,
+      )), isTrue);
+    }
+    final journal = sqlite3.open('$path.screen-usage.sqlite');
+    try {
+      journal.execute("UPDATE shown_screen_lines SET checksum=CAST(checksum AS BLOB) WHERE source_id='screen::damaged'");
+    } finally {
+      journal.close();
+    }
+    final reopened = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => now);
+    addTearDown(reopened.close);
+    expect(reopened.messages().map((row) => row['text']), ['sound']);
+  });
+
+  for (final delayed in [false, true]) {
+    for (final permission in ['keep', 'off at display', 'turn off', 'turn off and on', 'unrelated edit']) {
+      test('shown original keeps display permission: delayed=$delayed, $permission', () {
+        const id = 'screen::draw', words = '蓝色抽屉里有一张画。';
+        final path = store.databasePath;
+        if (permission == 'unrelated edit') say('other', '另一条普通聊天。');
+        if (permission == 'off at display') store.setScreenMemoryEnabled(false);
+        final line = (
+          history: (id: store.archiveId, cutoff: store.archive['history_after_seq']! as int),
+          id: id, sessionId: store.lightSessionId, characterId: character, hostKey: null,
+          words: words, saidAtUtc: now, offsetMinutes: 0, saw: '抽屉', appLabel: null,
+        );
+        if (delayed) {
+          final writer = sqlite3.open(path)..execute('BEGIN IMMEDIATE');
+          try {
+            expect(store.deferShownScreenOriginal(line), isTrue);
+          } finally {
+            writer.close();
+          }
+        } else {
+          store.saveShownScreenOriginal(line);
+        }
+        store.close();
+        final side = delayed ? (sqlite3.open('$path.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE')) : null;
+        try {
+          open();
+          if (permission.startsWith('turn off')) store.setScreenMemoryEnabled(false);
+          if (permission == 'turn off and on') store.setScreenMemoryEnabled(true);
+          if (permission == 'unrelated edit') {
+            store.editMessage(id: 'other', expectedSourceRev: 1, text: '改过的普通聊天。');
+          }
+        } finally {
+          side?.close();
+        }
+        final parent = store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0,
+            estimateTokens: (text) => text.length, forceTail: true);
+        final offered = parent == null ? <MemoryRow>[] : (begin(parent, role: character)['sources']! as List).cast<MemoryRow>();
+        final visible = store.messages().where((row) => row['id'] == id).single;
+        expect([visible['text'], visible['character_id'], visible['source_rev']], [words, character, 1]);
+        final eligible = permission == 'keep' || permission == 'unrelated edit';
+        expect(offered.any((row) => row['id'] == id), eligible);
+        if (!eligible) expect(visible['extraction_reason'], 'screen_memory_disabled');
+      });
+    }
+  }
+
+  for (final extracted in [false, true]) {
+    test('an equivalent edit after re-enabling screen memory keeps its original retirement (extracted=$extracted)', () {
+      const id = 'screen::lamp';
+      say(id, 'Lamp 亮了。');
+      if (extracted) {
+        final turn = begin(claim(), role: character);
+        store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
+        now += Duration.millisecondsPerDay;
+        begin(claim(kind: 'organize'));
+      }
+      store.setScreenMemoryEnabled(false);
+      final original = store.messages().single;
+      expect([original['extraction_state'], original['extraction_reason']],
+          [extracted ? 'done' : 'skipped', 'screen_memory_disabled']);
+      store.setScreenMemoryEnabled(true);
+
+      for (final (revision, text) in [(1, 'LAMP  亮了。'), (2, 'lamp 亮了。')]) {
+        store.editMessage(id: id, expectedSourceRev: revision, text: text);
+        final visible = store.messages().single;
+        expect([visible['text'], visible['source_rev']], [text, revision + 1]);
+        expect([visible['extraction_state'], visible['extraction_reason']], ['skipped', 'screen_memory_disabled']);
+        expect(store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0,
+            estimateTokens: (text) => text.length, forceTail: true), isNull);
+      }
+
+      store.editMessage(id: id, expectedSourceRev: 3, text: 'Lamp 熄灭了。');
+      final sources = (begin(claim(), role: character)['sources']! as List).cast<MemoryRow>();
+      expect(sources.map((source) => source['id']), [id]);
+    });
+  }
 
   for (final (label, first, second, pairs) in [
     ('same saved host', 'local:one', 'local:one', true),

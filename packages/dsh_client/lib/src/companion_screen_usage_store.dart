@@ -76,6 +76,7 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
         }
       }
     });
+    if (_originalRecoveryFailure != null) _recoverDeferredOriginals();
   }
 
   void _replayScreenUsage(Database journal, String table, String archiveId, Set<String> disputed, {required bool hasUnsentProofs}) {
@@ -167,17 +168,55 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
     }
   }
 
-  bool _withScreenUsageJournal(void Function(Database) action, {required bool create}) {
-    if (_mainFile.isEmpty) return false;
+  // Create all three legacy tables and their order triggers before the first
+  // new receipt commits. A downgraded writer may then insert a different kind
+  // with its existing schema and still obtain the next journal position.
+  void _prepareOriginalReceiptOrder(Database journal) {
+    journal.execute('''CREATE TABLE IF NOT EXISTS shown_screen_lines (
+      archive_id TEXT NOT NULL, source_id TEXT NOT NULL, cutoff INTEGER NOT NULL,
+      session_id TEXT NOT NULL, character_id TEXT, host_key TEXT, words TEXT NOT NULL,
+      said_at INTEGER NOT NULL, offset_minutes INTEGER NOT NULL, saw TEXT, app_label TEXT,
+      checksum TEXT NOT NULL, PRIMARY KEY(archive_id,source_id)
+    );
+    CREATE TABLE IF NOT EXISTS completed_chat_replies (
+      archive_id TEXT NOT NULL, request_id TEXT NOT NULL, source_id TEXT NOT NULL, source_rev INTEGER NOT NULL,
+      control_revision INTEGER NOT NULL, words TEXT NOT NULL, said_at INTEGER NOT NULL, offset_minutes INTEGER NOT NULL,
+      checksum TEXT NOT NULL, PRIMARY KEY(archive_id, request_id)
+    );
+    CREATE TABLE IF NOT EXISTS confirmed_host_replies (
+      archive_id TEXT NOT NULL, source_id TEXT NOT NULL, request_id TEXT NOT NULL, source_rev INTEGER NOT NULL,
+      control_revision INTEGER NOT NULL, words TEXT NOT NULL, said_at INTEGER NOT NULL, offset_minutes INTEGER NOT NULL,
+      checksum TEXT NOT NULL, PRIMARY KEY(archive_id, source_id, request_id)
+    );
+    CREATE TABLE IF NOT EXISTS original_receipt_order (
+      receipt_table TEXT NOT NULL, slot INTEGER NOT NULL, UNIQUE(receipt_table,slot)
+    )''');
+    for (final table in ['shown_screen_lines', 'completed_chat_replies', 'confirmed_host_replies']) {
+      // INSERT OR IGNORE retains the original position. An older consumer
+      // deleting a receipt also frees its position before rowid reuse.
+      journal.execute('''CREATE TRIGGER IF NOT EXISTS ${table}_record_order AFTER INSERT ON $table BEGIN
+        INSERT INTO original_receipt_order(receipt_table,slot) VALUES('$table',NEW.rowid);
+      END;
+      CREATE TRIGGER IF NOT EXISTS ${table}_discard_order AFTER DELETE ON $table BEGIN
+        DELETE FROM original_receipt_order WHERE receipt_table='$table' AND slot=OLD.rowid;
+      END''');
+    }
+  }
+
+  bool _withScreenUsageJournal(void Function(Database) action, {
+    required bool create, bool ifMissing = false, void Function(SqliteException)? onFailure,
+  }) {
+    if (_mainFile.isEmpty) return ifMissing;
     final path = '$_mainFile.screen-usage.sqlite';
-    if (!create && !File(path).existsSync()) return false;
+    if (!create && !File(path).existsSync()) return ifMissing;
     Database? journal;
     try {
       journal = sqlite3.open(path, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
-      journal.execute('PRAGMA busy_timeout=1000');
+      journal.execute(_pollingRecoveryJournal ? 'PRAGMA busy_timeout=0' : 'PRAGMA busy_timeout=1000');
       action(journal);
       return true;
-    } on SqliteException {
+    } on SqliteException catch (error) {
+      onFailure?.call(error);
       // The live owner still has its receipt. An existing durable entry
       // survives an unavailable archive or journal for the next local retry.
       return false;

@@ -568,7 +568,8 @@ extension CompanionApi on DshClient {
   /// Keep an already spoken screen line in its bound conversation, without
   /// another model request. Only a pre-admission schema refusal permits sending
   /// the original five fields to an older bridge. [canRetry] rechecks that
-  /// the caller still owns this delivery after the refusal arrives.
+  /// the caller still owns this delivery after the refusal arrives. [retryText]
+  /// can supply corrected words, or null when the original has left history.
   Future<void> appendCompanionScreenLine({
     required String sessionId,
     required String id,
@@ -577,6 +578,7 @@ extension CompanionApi on DshClient {
     required ModelSelection source,
     String? saw,
     bool Function()? canRetry,
+    String? Function()? retryText,
   }) async {
     if (saw != null && (saw.runes.length > 20 || saw.contains('\u0000') || !companionScalarText(saw, controls: true))) {
       throw ArgumentError.value(saw, 'saw');
@@ -589,6 +591,16 @@ extension CompanionApi on DshClient {
       'saidAtUtc': saidAtUtc,
       'source': {'provider': source.provider, 'model': source.model},
     };
+    bool prepareRetry() {
+      if (!(canRetry?.call() ?? true)) return false;
+      if (retryText != null) {
+        final words = retryText();
+        if (words == null) return false;
+        line['text'] = words;
+      }
+      line.remove('saw');
+      return true;
+    }
     if (!canReachDshGo) {
       // No ordinary prompt fields: an older codec must reject this branch
       // before it could admit a user message or start a model turn.
@@ -600,10 +612,9 @@ extension CompanionApi on DshClient {
       } on DshRemoteException catch (error) {
         if (!line.containsKey('saw') ||
             !const {'gateway/arguments-invalid', 'gateway/input-invalid'}.contains(error.code) ||
-            !(canRetry?.call() ?? true)) {
+            !prepareRetry()) {
           rethrow;
         }
-        line.remove('saw');
         await append();
       }
       return;
@@ -611,9 +622,8 @@ extension CompanionApi on DshClient {
     const path = '$dshGoCompanionPath/screen-lines';
     var response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));
     if (line.containsKey('saw') && response.statusCode == 400 && response.contentType == 'application/json' &&
-        _codeOf(response) == 'companion/invalid-request' && (canRetry?.call() ?? true)) {
+        _codeOf(response) == 'companion/invalid-request' && prepareRetry()) {
       // The old bridge rejects unknown fields before it resolves the Agent or admits the line.
-      line.remove('saw');
       response = await _bridge.postJson(path, line, timeout: const Duration(seconds: 8));
     }
     if (response.statusCode != 200 && response.statusCode != 202) throw companionHttpError(path, response);

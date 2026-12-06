@@ -289,8 +289,13 @@ void main() {
     });
   }
 
-  for (final blockJournal in [false, true]) {
-    test('a failed diary keeps its original day across an unrelated correction (full journal: $blockJournal)', () {
+  for (final (blockJournal, retry, cold) in [
+    (false, 'crash', true),
+    (true, 'crash', true),
+    for (final cold in [false, true])
+      for (final retry in ['none', 'same', 'other']) (true, retry, cold),
+  ]) {
+    test('a diary resumes only with a confirmed outstanding FULL (blocked: $blockJournal, retry: $retry, cold: $cold)', () {
       final dir = Directory.systemTemp.createTempSync('organize-unrelated-');
       addTearDown(() => dir.deleteSync(recursive: true));
       final path = '${dir.path}/archive.sqlite';
@@ -326,8 +331,9 @@ void main() {
       if (blockJournal) {
         for (final (name, target) in [
           ('receipt', 'INSERT ON memory_agent_calls'),
-          if (db.select("SELECT 1 FROM sqlite_master WHERE name='memory_organize_repair'").isNotEmpty)
-            ('repair', 'UPDATE ON memory_organize_repair'),
+          for (final table in ['memory_organize_repair', 'memory_organize_write_outcomes'])
+            if (db.select("SELECT 1 FROM sqlite_master WHERE name=?", [table]).isNotEmpty)
+              ('repair_$table', 'UPDATE ON $table'),
         ]) {
           db.execute(
             'CREATE TEMP TRIGGER full_$name BEFORE $target WHEN attempted()=1 '
@@ -344,6 +350,32 @@ void main() {
         throwsA(_full),
       );
       expect(attempted, isTrue);
+      if (retry != 'crash') {
+        db.execute('DROP TRIGGER full_receipt');
+        db.execute('DROP TRIGGER full_repair_memory_organize_write_outcomes');
+        db.execute('DROP TRIGGER IF EXISTS full_repair_memory_organize_repair');
+        db.execute('DROP TRIGGER fill_tool');
+        expect(store.hasFullOrganizeWrite(turn), isTrue);
+        if (retry != 'none') {
+          final result = store.applyAgentMemoryTool(
+            turnId: turn,
+            callId: 'retry',
+            toolName: 'diary',
+            input: retry == 'same' ? diary : {...diary, 'text': '今天去了另一个地方。'},
+          );
+          expect(result.applied, isTrue);
+        }
+        store.finishAgentMaintenance(turnId: turn, complete: true);
+        if (cold) {
+          store.close();
+          db = sqlite3.open(path);
+          store = CompanionMemoryStore(db, nowMilliseconds: () => now);
+        }
+        addTearDown(store.close);
+        now += Duration.millisecondsPerDay + 1;
+        expect(next()?['id'], retry == 'same' ? isNot(claim['id']) : equals(claim['id']));
+        return;
+      }
       // End the process without a normal finish. Neither post-rollback record
       // could be written in the second case.
       store.close();
@@ -354,6 +386,12 @@ void main() {
       store.submitMessage(id: 'other', sessionId: 'light', text: '另一件事。', saidAtUtc: now, offsetMinutes: 0);
       store.editMessage(id: 'other', expectedSourceRev: 1, text: '另一件已经办好的事。');
       final recovered = next();
+      if (blockJournal) {
+        expect(recovered?['id'], isNot(claim['id']));
+        expect(store.cards(), isEmpty);
+        expect(store.requests().map((row) => row['input_uncached']), [6]);
+        return;
+      }
       expect(recovered?['id'], claim['id']);
       expect(recovered?['local_day'], claim['local_day']);
       final resumed = store.beginAgentMaintenance(kind: 'organize', claimId: claim['id'] as String);
@@ -368,6 +406,39 @@ void main() {
       expect(store.cards().single['local_day'], claim['local_day']);
     });
   }
+
+  test('a confirmed full slot can be consumed by the previous v24 reader', () {
+    final db = sqlite3.openInMemory();
+    final now = DateTime.utc(2026, 11, 21, 1).millisecondsSinceEpoch;
+    final store = CompanionMemoryStore(db, nowMilliseconds: () => now);
+    addTearDown(store.close);
+    store.submitMessage(id: 's', sessionId: 'light', text: '今天看到了渡口。',
+        saidAtUtc: now - Duration.millisecondsPerDay, offsetMinutes: 0);
+    final claim = store.nextAgentMaintenance(kind: 'organize', offsetMinutes: 0, estimateTokens: (_) => 1)!;
+    final turn = store.beginAgentMaintenance(kind: 'organize', claimId: claim['id'] as String)['id'] as String;
+    _charge(store, turn);
+    // Reproduce the prior reader's schema, including when this file was
+    // first created with the new version.
+    db.execute("CREATE TABLE IF NOT EXISTS memory_organize_repair (turn_id TEXT PRIMARY KEY, phase TEXT NOT NULL)");
+    var entered = false;
+    db.createFunction(functionName: 'enter_tool', argumentCount: const AllowedArgumentCount(0), function: (_) {
+      entered = true;
+      return 1;
+    });
+    db.createFunction(functionName: 'tool_failed', argumentCount: const AllowedArgumentCount(0),
+        function: (_) => entered ? 1 : 0);
+    _fillTool(db, 'BEFORE INSERT ON memory_cards', before: 'SELECT enter_tool();');
+    db.execute('CREATE TEMP TRIGGER full_receipt BEFORE INSERT ON memory_agent_calls WHEN tool_failed()=1 '
+        'BEGIN INSERT INTO pressure VALUES(zeroblob(4194304)); END');
+    expect(() => store.applyAgentMemoryTool(turnId: turn, callId: 'daily', toolName: 'diary',
+        input: {'text': '今天记住了渡口。', 'sources': ['s']}), throwsA(_full));
+    expect(entered, isTrue);
+    expect(db.select("SELECT 1 FROM memory_agent_calls WHERE code='storage_full'"), isEmpty);
+    expect(db.select("SELECT 1 FROM memory_organize_repair WHERE turn_id=? AND phase='full'", [turn]), hasLength(1));
+    // A v24 reader deletes its slot after serving or discarding this turn.
+    db.execute('DELETE FROM memory_organize_repair WHERE turn_id=?', [turn]);
+    expect(db.select('SELECT 1 FROM memory_organize_write_outcomes WHERE turn_id=?', [turn]), isEmpty);
+  });
 
   test('a full receipt journal can settle the repaired diary before the worker closes', () {
     final db = sqlite3.openInMemory();
@@ -478,6 +549,34 @@ void main() {
     expect(store.cards().single['text'], '蓝信封里的船票。');
   });
 
+  test('an interrupted diary with an armed legacy slot has no confirmed full write', () {
+    final dir = Directory.systemTemp.createTempSync('organize-before-tool-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/archive.sqlite';
+    var now = DateTime.utc(2026, 11, 21, 1).millisecondsSinceEpoch;
+    final db = sqlite3.open(path);
+    var store = CompanionMemoryStore(db, nowMilliseconds: () => now);
+    store.submitMessage(id: 'source', sessionId: 'light', text: '信封里有一张船票。',
+        saidAtUtc: now - Duration.millisecondsPerDay, offsetMinutes: 0);
+    MemoryRow? next() => store.nextAgentMaintenance(kind: 'organize', offsetMinutes: 0, estimateTokens: (_) => 1);
+    final claim = next()!;
+    final turn = store.beginAgentMaintenance(kind: 'organize', claimId: claim['id']! as String)['id']! as String;
+    _charge(store, turn);
+    // A v24 writer committed this slot immediately before its tool transaction.
+    db.execute("CREATE TABLE IF NOT EXISTS memory_organize_repair (turn_id TEXT PRIMARY KEY, phase TEXT NOT NULL)");
+    db.execute("INSERT OR REPLACE INTO memory_organize_repair VALUES(?,'full')", [turn]);
+    expect(db.select("SELECT 1 FROM memory_agent_calls WHERE code='storage_full'"), isEmpty);
+    store.close();
+
+    now += Duration.millisecondsPerDay + 1;
+    final reopened = sqlite3.open(path);
+    store = CompanionMemoryStore(reopened, nowMilliseconds: () => now);
+    addTearDown(store.close);
+    expect(next()?['id'], isNot(claim['id']));
+    expect(reopened.select('SELECT 1 FROM memory_organize_repair WHERE turn_id=?', [turn]), isEmpty);
+    expect(store.requests().map((row) => row['input_uncached']), [6]);
+  });
+
   test('a private scope removed with screen memory is not resumed over a finished claim', () {
     final db = sqlite3.openInMemory();
     var now = DateTime.utc(2026, 11, 21, 1).millisecondsSinceEpoch;
@@ -528,6 +627,11 @@ void main() {
     final later = next();
     expect(later?['id'], isNot(claim['id']));
     expect(later?['scope_characters'], [null]);
+    for (final table in ['memory_organize_repair', 'memory_organize_write_outcomes']) {
+      if (db.select("SELECT 1 FROM sqlite_master WHERE name=?", [table]).isNotEmpty) {
+        expect(db.select('SELECT 1 FROM $table WHERE turn_id=?', [private]), isEmpty);
+      }
+    }
   });
 }
 

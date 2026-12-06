@@ -343,6 +343,45 @@ void main() {
       }
     }
 
+    for (final groupEditsParent in [true, false]) {
+      for (final (laterEdit, retry) in [(false, false), (false, true), (true, false)]) {
+        test('a full replay checks the parent revision produced by its own group '
+            '(group edits parent: $groupEditsParent, later edit: $laterEdit, retry: $retry)', () {
+          final parent = seed('周末去画展。')['id'] as String;
+          final child = seed('有一幅蓝色的画。')['id'] as String;
+          say('exhibit', '我们看了周末画展里的蓝色作品。');
+          final turn = extract();
+          store.grantAgentCards(turnId: turn, cardRevisions: {parent: 1, child: 1});
+          final input = {
+            'changes': [
+              if (groupEditsParent) {'card': parent, 'source': 'exhibit', 'text': '我们去了周末的画展。'},
+              {'card': child, 'source': 'exhibit', 'references': [parent], 'text': '最喜欢画展里的蓝色作品。'},
+            ],
+          };
+          final original = call(turn, 'group', 'revise', input);
+          expect(original.applied, isTrue, reason: original.code);
+          if (laterEdit) {
+            final revised = call(turn, 'later', 'cancel', {'card': parent});
+            expect(revised.applied, isTrue, reason: revised.code);
+          }
+          final revision = actualCard(parent)['row_rev'];
+          withFullCardWrite('UPDATE', () => call(turn, 'full', 'revise', input));
+          if (retry) {
+            final replayed = call(turn, 'repeat', 'revise', input);
+            expect(replayed.applied, isTrue, reason: replayed.code);
+            expect(replayed.changedCardIds, isEmpty);
+          }
+          final complete = store.finishAgentMaintenance(
+            turnId: turn, complete: true, storageFullWrites: [(tool: 'revise', input: input)],
+          );
+          reopen();
+          expect(complete, !laterEdit);
+          expect(store.messages().single['extraction_state'], laterEdit ? 'pending' : 'done');
+          expect(actualCard(parent)['row_rev'], revision);
+        });
+      }
+    }
+
     for (final tool in ['cancel', 'quiet']) {
       for (final scenario in ['replaced', 'recovered', 'unrelated']) {
         test('settlement checks the effect of a full $tool call ($scenario)', () {
@@ -386,6 +425,10 @@ void main() {
             ...first, 'card': overlap ? card : other, 'text': '车票放在信封外面。',
           }).applied, isTrue);
           withFullCardWrite('UPDATE', () => call(turn, 'full', tool, first));
+          if (overlap) {
+            expect(store.messages().single['extraction_state'], isNot('done'));
+            expect(actualCard(card)['text'], '车票放在信封外面。');
+          }
           final before = actualCard(card)['row_rev'] as int;
           final retried = call(turn, 'retry', tool, first);
           expect(retried.applied, isTrue, reason: retried.code);
@@ -427,6 +470,78 @@ void main() {
       }
     }
 
+    for (final tool in ['revise', 'quiet']) {
+      for (final (edit, full) in [
+        ('none', false), ('none', true), ('same', false), ('same', true), ('unrelated', true),
+      ]) {
+        for (final granted in [false, true]) {
+          test('a cold $tool replay respects user changes ($edit, full: $full, granted: $granted)', () {
+            final card = seed('车票在桌上。')['id'] as String;
+            final other = seed('周末去美术馆。')['id'] as String;
+            say('ticket', '车票装在蓝信封里。');
+            final input = tool == 'quiet'
+                ? {'card': card, 'mode': 'less'}
+                : {'card': card, 'source': 'ticket', 'text': '车票在蓝信封里。', 'keywords': ['信封']};
+            void grant(String turn) =>
+                store.grantAgentCards(turnId: turn, cardRevisions: {card: actualCard(card)['row_rev'] as int});
+            final initial = extract();
+            grant(initial);
+            final first = call(initial, 'initial', tool, input);
+            expect(first.applied, isTrue, reason: first.code);
+            store.finishAgentMaintenance(turnId: initial, complete: false);
+            if (edit != 'none') {
+              final target = actualCard(edit == 'same' ? card : other);
+              if (tool == 'quiet') {
+                store.applyControl(topicIds: [target['topic_id'] as String], kind: edit == 'same' ? 'normal' : 'less');
+              } else {
+                store.saveManual(
+                  CompanionMemory(id: target['id'] as String, text: target['text'] as String, keywords: ['手动标签']),
+                  expectedRowRev: target['row_rev'] as int, currentValueChange: false, realityKnown: true,
+                );
+              }
+            }
+            reopen();
+            final claim = store.nextAgentMaintenance(
+              kind: 'extract', offsetMinutes: 0, forceTail: true, estimateTokens: (_) => 1,
+              estimateContextTokens: (context) => (context['cards'] as List).isEmpty ? 1 : memoryBatchInputTokens + 1,
+            )!;
+            final stage = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id'] as String);
+            expect(stage['cards'], isEmpty);
+            final turn = stage['id'] as String;
+            if (granted) grant(turn);
+            final before = actualCard(card);
+            if (full) {
+              database.execute('CREATE TABLE storage_pressure(data BLOB)');
+              database.execute("CREATE TEMP TRIGGER full_receipt BEFORE INSERT ON memory_agent_calls WHEN NEW.call_id='full' "
+                  'BEGIN INSERT INTO storage_pressure VALUES(zeroblob(1048576)); END');
+              final pages = database.select('PRAGMA page_count').single.values.single as int;
+              database.execute('PRAGMA max_page_count=${pages + 8}');
+              expect(() => call(turn, 'full', tool, input),
+                  throwsA(isA<SqliteException>().having((error) => error.resultCode, 'code', SqlError.SQLITE_FULL)));
+              database.execute('DROP TRIGGER full_receipt');
+              database.execute('PRAGMA max_page_count=2147483646');
+            }
+            final replay = call(turn, 'retry', tool, input);
+            expect(replay.applied, granted && edit != 'same', reason: replay.code);
+            if (!granted) expect(replay.code, 'card_not_in_turn');
+            expect(replay.changedCardIds, isEmpty);
+            expect(actualCard(card), before);
+            final complete = store.finishAgentMaintenance(
+              turnId: turn, complete: true, storageFullWrites: [if (full) (tool: tool, input: input)],
+            );
+            reopen();
+            expect(complete, edit != 'same');
+            expect(store.messages().single['extraction_state'], edit == 'same' ? 'pending' : 'done');
+            expect(actualCard(card)['row_rev'], before['row_rev']);
+            if (edit == 'same') {
+              expect(actualCard(card)[tool == 'quiet' ? 'topic_mode' : 'keywords'],
+                  tool == 'quiet' ? 'normal' : ['手动标签']);
+            }
+          });
+        }
+      }
+    }
+
     test('the full write digest lookup can seek the applied call without scanning call history', () {
       final plan = database.select(
         "EXPLAIN QUERY PLAN SELECT c.turn_id FROM memory_agent_calls c "
@@ -435,7 +550,7 @@ void main() {
       );
       expect(
         plan.map((row) => row['detail']),
-        contains(predicate<String>((line) => line.contains('SEARCH c USING INDEX'))),
+        contains(predicate<String>((line) => line.startsWith('SEARCH c ') && line.contains('input_sha256=?'))),
       );
     });
 
@@ -3530,7 +3645,7 @@ void main() {
   }
 
   for (final retired in [false, true]) {
-    test('screen disable and equivalent edits preserve only explicit retirement (retired: $retired)', () {
+    test('equivalent screen edits preserve their retirement reason (history cutoff: $retired)', () {
       final role = character('local:screen-retirement');
       store.setScreenMemoryEnabled(true);
       final original = sayAs('screen:retired-caption', '屏幕上有 IPAD 阅读页。', role, role: 'assistant');
@@ -3575,8 +3690,9 @@ void main() {
       expect(edited['source_rev'], 3);
       expect(edited['first_seq'], original['first_seq']);
       expect(edited['said_at_utc'], original['said_at_utc']);
-      expect(store.messages().singleWhere((row) => row['id'] == original['id'])['extraction_state'],
-          retired ? 'skipped' : 'pending');
+      final revision = store.messages().singleWhere((row) => row['id'] == original['id']);
+      expect(revision['extraction_state'], 'skipped');
+      expect(revision['extraction_reason'], retired ? 'history_cutoff' : 'screen_memory_disabled');
       if (manualId != null) {
         store.deleteCard(id: manualId, expectedRowRev: actualCard(manualId)['row_rev']! as int);
         expect(store.cards(), isEmpty);
@@ -3587,24 +3703,18 @@ void main() {
         kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
       );
       expect(claim, isNotNull);
-      expect(claim!['source_revisions'], {if (!retired) original['id']: 3, waiting['id']: 1});
+      expect(claim!['source_revisions'], {waiting['id']: 1});
       final extracting = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String, characterId: role);
-      expect((extracting['sources'] as List<MemoryRow>).map((row) => row['id']), [
-        if (!retired) original['id'], waiting['id'],
-      ]);
+      expect((extracting['sources'] as List<MemoryRow>).map((row) => row['id']), [waiting['id']]);
       final turn = extracting['id']! as String;
-      if (!retired) {
-        final remembered = call(turn, 'remember-reenabled-screen', 'remember', {
-          'collection': 'our_story', 'kind': 'episode', 'text': secondEdit, 'source': original['id'],
-        });
-        expect(remembered.applied, isTrue, reason: remembered.code);
-        expect((actualCard(remembered.targetId!)['evidence'] as List).cast<MemoryRow>().single['source_rev'], 3);
-      }
+      expect(call(turn, 'remember-retired-screen', 'remember', {
+        'collection': 'our_story', 'kind': 'episode', 'text': secondEdit, 'source': original['id'],
+      }).applied, isFalse);
       final remembered = call(turn, 'remember-waiting', 'remember', {'text': waiting['text'], 'source': waiting['id']});
       expect(remembered.applied, isTrue, reason: remembered.code);
       store.finishAgentMaintenance(turnId: turn, complete: true);
-      expect(store.cards().map((row) => row['text']), unorderedEquals([if (!retired) secondEdit, waiting['text']]));
-      expect(store.messages().singleWhere((row) => row['id'] == original['id'])['extraction_state'], retired ? 'skipped' : 'done');
+      expect(store.cards().map((row) => row['text']), [waiting['text']]);
+      expect(store.messages().singleWhere((row) => row['id'] == original['id'])['extraction_state'], 'skipped');
       expect(store.messages().singleWhere((row) => row['id'] == waiting['id'])['extraction_state'], 'done');
       expect(store.nextBatch(forceTail: true, estimateTokens: (text) => text.length), isNull);
       if (retired) {
@@ -3614,8 +3724,8 @@ void main() {
   }
 
   for (final kind in ['extract', 'organize']) {
-    for (final retired in [false, true]) {
-      test('$kind context ${retired ? 'excludes retired' : 'retains live'} screen revisions after off/on edits', () {
+    for (final (cutoff, newFact) in [(false, false), (false, true), (true, false)]) {
+      test('$kind context after off/on edits (history cutoff: $cutoff, new fact: $newFact)', () {
         now = DateTime.utc(2026, 12, 1, 15, 30).millisecondsSinceEpoch;
         final role = character('local:cutoff-context');
         final screen = sayAs('screen:host:before', '屏幕上有 IPAD 阅读页。', role, role: 'assistant');
@@ -3627,7 +3737,7 @@ void main() {
           kind: 'extract', claimId: initial!['id']! as String, characterId: role,
         );
         final turnId = creating['id']! as String;
-        if (retired) {
+        if (cutoff) {
           final saved = call(turnId, 'remember-screen', 'remember', {
             'source': screen['id'], 'text': screen['text'], 'collection': 'our_story', 'kind': 'episode',
           });
@@ -3640,13 +3750,13 @@ void main() {
           expect(actualCard(saved.targetId!)['evidence'], isEmpty);
           expect(store.messages().single['extraction_reason'], 'history_cutoff');
         }
-        store.finishAgentMaintenance(turnId: turnId, complete: !retired);
+        store.finishAgentMaintenance(turnId: turnId, complete: !cutoff);
 
         store.setScreenMemoryEnabled(false);
         const firstEdit = '屏幕上有 ipad 阅读页。';
-        const secondEdit = '屏幕上有  ipad 阅读页。';
+        final secondEdit = newFact ? '屏幕上有一幅灯塔地图。' : '屏幕上有  ipad 阅读页。';
         expect(normalizeMemoryText(firstEdit), normalizeMemoryText(screen['text']! as String));
-        expect(normalizeMemoryText(secondEdit), normalizeMemoryText(firstEdit));
+        expect(normalizeMemoryText(secondEdit) == normalizeMemoryText(firstEdit), !newFact);
         store.editMessage(id: screen['id']! as String, expectedSourceRev: 1, text: firstEdit);
         store.setScreenMemoryEnabled(true);
         final edited = store.editMessage(id: screen['id']! as String, expectedSourceRev: 2, text: secondEdit);
@@ -3654,9 +3764,10 @@ void main() {
         expect(edited['first_seq'], screen['first_seq']);
         expect(edited['said_at_utc'], screen['said_at_utc']);
         expect(store.archive['history_after_seq']! as int, lessThan(screen['first_seq']! as int));
-        expect(store.messages().single['extraction_state'], retired ? 'skipped' : 'pending');
-        expect(store.messages().single['extraction_reason'], retired ? 'history_cutoff' : isNull);
-        if (!retired) {
+        expect(store.messages().single['extraction_state'], newFact ? 'pending' : 'skipped');
+        final reason = cutoff ? 'history_cutoff' : newFact ? null : 'screen_memory_disabled';
+        expect(store.messages().single['extraction_reason'], reason);
+        if (newFact) {
           // Finish the live revision so extraction must add it as optional
           // reply context, rather than merely include it as pending input.
           final pending = store.nextAgentMaintenance(
@@ -3677,22 +3788,22 @@ void main() {
         );
         expect(claim, isNotNull);
         if (kind == 'extract') {
-          expect(claim!['source_revisions'], {if (!retired) screen['id']: 3, user['id']: 1});
+          expect(claim!['source_revisions'], {if (newFact) screen['id']: 3, user['id']: 1});
         }
         for (final scope in <String?>[if (kind == 'organize') null, role]) {
           final current = store.beginAgentMaintenance(
             kind: kind, claimId: claim!['id']! as String, characterId: scope,
           );
           final sources = current['sources'] as List<MemoryRow>;
-          expect(sources.map((row) => row['id']), [if (!retired) screen['id'], user['id']]);
+          expect(sources.map((row) => row['id']), [if (newFact) screen['id'], user['id']]);
           expect(sources.singleWhere((row) => row['id'] == user['id'])['text'], user['text']);
-          if (!retired) {
+          if (newFact) {
             expect(sources.first['source_rev'], 3);
             expect(sources.first['text'], secondEdit);
           }
           store.finishAgentMaintenance(turnId: current['id']! as String, complete: true);
         }
-        expect(store.messages().first['extraction_reason'], retired ? 'history_cutoff' : isNull);
+        expect(store.messages().first['extraction_reason'], reason);
       });
     }
   }
@@ -7858,6 +7969,303 @@ void main() {
         expect(jsonDecode(old['completed_scopes'] as String), ['']);
         expect(next(), isNull);
         if (prior == 'write') expect(store.cards().single['local_day'], '2026-10-01');
+      });
+    }
+
+    for (final delivery in ['immediate', 'late', 'disabled before replay']) {
+      test('a rejected shared screen diary can retry its own day ($delivery)', () {
+        now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+        const source = 'screen::shared-tower';
+        store.submitMessage(id: source, sessionId: 'light:agent', role: 'assistant',
+            text: '港口的白塔亮了。', saidAtUtc: now, offsetMinutes: 0);
+        now += Duration.millisecondsPerDay;
+        final first = next()!;
+        final turnId = store.beginAgentMaintenance(kind: 'organize', claimId: first['id']! as String)['id']! as String;
+        final request = reserve(turnId);
+        const usage = {'terminal': 'http_error', 'http_status': 429, 'complete': false};
+        store.markRequestSent(request);
+        if (delivery == 'immediate') {
+          store.recordUsage(request, usage);
+          store.finishRequest(request, terminal: 'http_error');
+          store.finishAgentMaintenance(turnId: turnId, complete: false);
+        } else {
+          store.deferAgentMaintenanceUsage(archiveId: store.archiveId, turnId: turnId, requestId: request,
+              provider: 'deepseek', model: 'deepseek-flash', usage: usage);
+          final side = sqlite3.open('${directory.path}/memory.sqlite.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE');
+          try {
+            reopen();
+            if (delivery == 'disabled before replay') {
+              store.setScreenMemoryEnabled(false);
+              store.setScreenMemoryEnabled(true);
+            }
+          } finally {
+            side.close();
+          }
+          reopen();
+        }
+        expect(next(), isNull, reason: 'the original dispatch still counts today');
+        now += Duration.millisecondsPerDay;
+        final renewed = next();
+        expect(store.requests().single['raw_usage'], usage);
+        if (delivery == 'disabled before replay') {
+          expect(renewed, isNull);
+          return;
+        }
+        expect(renewed, isNotNull);
+        final turn = store.beginAgentMaintenance(kind: 'organize', claimId: renewed!['id']! as String);
+        expect(turn['local_day'], '2026-10-01');
+        expect((turn['sources'] as List<MemoryRow>).map((row) => row['id']), [source]);
+        grantMaintenance(turn);
+        final retryId = turn['id']! as String;
+        observed(reserve(retryId));
+        expect(call(retryId, 'write-diary', 'diary', {
+          'source': source, 'kind': 'episode', 'text': '今天一起看到了港口的白塔。',
+        }).applied, isTrue);
+        store.finishAgentMaintenance(turnId: retryId, complete: true);
+        expect(store.cards().single['local_day'], '2026-10-01');
+        now += Duration.millisecondsPerDay;
+        expect(next(), isNull, reason: 'a successful retry consumes this source');
+      });
+    }
+
+    for (final preflight in [false, true]) {
+      test('an open archive retries a blocked maintenance receipt on the next opportunity (preflight: $preflight)', () {
+        now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+        final role = character('local:open-archive');
+        store.setScreenMemoryEnabled(true);
+        final source = sayAs('screen:host:open', '画面中有座灯塔。', role, role: 'assistant');
+        now += Duration.millisecondsPerDay;
+        final diary = next()!['id']! as String;
+        final shared = store.beginAgentMaintenance(kind: 'organize', claimId: diary)['id']! as String;
+        observed(reserve(shared));
+        store.finishAgentMaintenance(turnId: shared, complete: true);
+        final personal = store.beginAgentMaintenance(kind: 'organize', claimId: diary, characterId: role)['id']! as String;
+        final request = reserve(personal);
+        if (preflight) {
+          store.markRequestUncertain(request);
+        } else {
+          store.markRequestSent(request);
+        }
+        final usage = {
+          'provider': 'deepseek', 'model': 'deepseek-flash', if (!preflight) 'http_status': 429,
+          'terminal': preflight ? 'preflight_error' : 'http_error', 'complete': false,
+        };
+        store.deferAgentMaintenanceUsage(archiveId: store.archive['id']! as String, turnId: personal,
+            requestId: request, provider: 'deepseek', model: 'deepseek-flash', usage: usage, notSent: preflight);
+        final journal = sqlite3.open('${directory.path}/memory.sqlite.screen-usage.sqlite');
+        journal.execute('BEGIN EXCLUSIVE');
+        try {
+          reopen();
+          expect(next(), isNull, reason: 'a repeated attempt while still locked keeps the original claim and receipt');
+          expect(store.requests().singleWhere((row) => row['id'] == request)['raw_usage'], isNull);
+        } finally {
+          journal.close();
+        }
+        now += Duration.millisecondsPerDay;
+        final renewed = next();
+        expect(renewed, isNotNull, reason: 'the same open room can organize after the receipt journal unlocks');
+        final turn = store.beginAgentMaintenance(kind: 'organize', claimId: renewed!['id']! as String, characterId: role);
+        expect((turn['sources'] as List<MemoryRow>).map((row) => row['id']), [source['id']]);
+        final receipt = store.requests().singleWhere((row) => row['id'] == request);
+        expect(receipt['raw_usage'], usage);
+        expect(receipt['state'], preflight ? 'released' : 'finished');
+        expect(receipt['terminal'], preflight ? 'not_sent' : 'http_error');
+      });
+    }
+
+    for (final recovery in ['finish', 'reopen', 'queued receipt', 'busy journal on first open', 'disabled while queued', 'preflight disabled while queued',
+      'preflight old reader retired', 'preflight old reader disabled', 'early busy journal on first open',
+      'early disabled while queued', 'early old reader retired', 'early old reader disabled']) {
+      final earlyRejection = recovery.startsWith('early');
+      final legacy = recovery.contains('old reader');
+      final disabled = recovery.endsWith('disabled while queued') || legacy;
+      final preflight = recovery.startsWith('preflight');
+      final terminal = preflight ? 'preflight_error' : earlyRejection ? 'provider_error' : 'http_error';
+      test('a rejected private screen scope remains available on a later day ($recovery)', () {
+        now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+        final role = character('local:limited');
+        store.setScreenMemoryEnabled(true);
+        final source = sayAs('screen:host:limited', '阅读页上有一本纸质书。', role, role: 'assistant');
+        if (disabled) {
+          final extract = store.nextAgentMaintenance(kind: 'extract', forceTail: true, offsetMinutes: 0,
+              estimateTokens: (text) => text.length)!;
+          final id = store.beginAgentMaintenance(kind: 'extract', claimId: extract['id']! as String, characterId: role)['id']! as String;
+          observed(reserve(id));
+          store.finishAgentMaintenance(turnId: id, complete: true);
+          expect(store.messages().single['extraction_state'], 'done');
+        }
+        now += Duration.millisecondsPerDay;
+        final claimId = next()!['id']! as String;
+        final sharedId = store.beginAgentMaintenance(kind: 'organize', claimId: claimId)['id']! as String;
+        observed(reserve(sharedId));
+        store.finishAgentMaintenance(turnId: sharedId, complete: true);
+        final turnId = store.beginAgentMaintenance(kind: 'organize', claimId: claimId, characterId: role)['id']! as String;
+        final request = reserve(turnId);
+        final usage = {
+          'provider': 'deepseek', 'model': 'deepseek-flash', if (!preflight) 'http_status': earlyRejection ? 200 : 429,
+          'terminal': terminal, 'complete': false, 'usage_semantics': 'unknown',
+          if (earlyRejection) 'initial_provider_rejection': 'rate_limit_error',
+        };
+        if (preflight) {
+          store.markRequestUncertain(request);
+          store.recordUsage(request, usage);
+        } else {
+          store.markRequestSent(request);
+        }
+        if (recovery != 'finish' && recovery != 'reopen') {
+          final writer = sqlite3.open('${directory.path}/memory.sqlite');
+          database.execute('PRAGMA busy_timeout=0');
+          writer.execute('BEGIN IMMEDIATE');
+          try {
+            expect(() => store.recordUsage(request, usage),
+                throwsA(isA<SqliteException>().having((e) => e.resultCode, 'code', SqlError.SQLITE_BUSY)));
+            store.deferAgentMaintenanceUsage(archiveId: store.archive['id']! as String, turnId: turnId,
+                requestId: request, provider: 'deepseek', model: 'deepseek-flash', usage: usage, notSent: preflight);
+          } finally {
+            writer.close();
+          }
+        } else {
+          store.recordUsage(request, usage);
+          store.finishRequest(request, terminal: terminal);
+        }
+        if (recovery == 'finish') {
+          store.finishAgentMaintenance(turnId: turnId, complete: false);
+        } else {
+          if (recovery.endsWith('busy journal on first open') || disabled) {
+            final journal = sqlite3.open('${directory.path}/memory.sqlite.screen-usage.sqlite');
+            journal.execute('BEGIN EXCLUSIVE');
+            try {
+              if (recovery.endsWith('old reader retired')) {
+                // An existing v24 file may have retired the role without any
+                // evidence that a later reader may reopen its screen capture.
+                database.execute('UPDATE memory_agent_maintenance_claims SET completed_scopes=?,state=? WHERE id=?',
+                    [jsonEncode(['', role]), 'interrupted', claimId]);
+                database.execute('UPDATE memory_agent_turns SET closed=1 WHERE id=?', [turnId]);
+              }
+              reopen();
+              expect(store.requests().singleWhere((row) => row['id'] == request)['raw_usage'], preflight ? usage : isNull);
+              if (legacy) {
+                // v24's opt-out rewrites both captured columns, even when its
+                // completed role leaves their final JSON bytes unchanged.
+                database.execute('UPDATE memory_agent_maintenance_claims SET source_revisions=source_revisions,'
+                    'event_sequences=event_sequences WHERE id=?', [claimId]);
+              } else if (disabled) {
+                store.setScreenMemoryEnabled(false);
+                store.setScreenMemoryEnabled(true);
+              }
+            } finally {
+              journal.close();
+            }
+          }
+          reopen();
+        }
+        final receipt = store.requests().singleWhere((row) => row['id'] == request);
+        expect(receipt['raw_usage'], usage);
+        expect(receipt['terminal'], preflight ? 'not_sent' : terminal);
+        expect(next(), isNull, reason: 'the earlier shared request still consumes its daily opportunity');
+        now += Duration.millisecondsPerDay;
+        reopen();
+        expect(store.requests().singleWhere((row) => row['id'] == request), receipt);
+        final resumed = next();
+        if (disabled) {
+          expect(resumed, isNull, reason: 'a late accounting receipt must respect an intervening opt-out');
+          return;
+        }
+        expect(resumed, isNotNull, reason: 'the provider rejected this role before examining its screen line');
+        expect(resumed!['scope_characters'], [role]);
+        final fresh = store.beginAgentMaintenance(kind: 'organize', claimId: resumed['id']! as String, characterId: role);
+        expect((fresh['sources'] as List<MemoryRow>).map((row) => row['id']), [source['id']]);
+      });
+    }
+
+    for (final (laterReview, verdict) in [
+      (false, '429'), (true, '429'), (false, 'confirmed preflight rejection'), (true, 'confirmed preflight rejection'),
+      (false, 'initial busy frame'), (true, 'initial busy frame'),
+    ]) {
+      final preflight = verdict == 'confirmed preflight rejection';
+      final earlyRejection = verdict == 'initial busy frame';
+      test('a late $verdict returns only the card revision the interrupted scope checked (later review: $laterReview)', () {
+        now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+        final role = character('local:card-review');
+        final source = sayAs('user:host:older', '我们一起去了海洋馆。', role);
+        final result = call(begin(source), 'own', 'remember', {
+          'collection': 'our_story', 'text': '我们一起去了海洋馆。', 'source': source['id'],
+        });
+        expect(result.applied, isTrue, reason: result.code);
+        final card = result.targetId!;
+        final saved = actualCard(card);
+        expect(saved['maintenance_row_rev'], isNot(saved['row_rev']));
+        now += 2 * Duration.millisecondsPerDay;
+        store.setScreenMemoryEnabled(true);
+        final screen = sayAs('screen:host:limited', '阅读页上有一本纸质书。', role, role: 'assistant');
+        now += Duration.millisecondsPerDay;
+        final claim = next()!['id']! as String;
+        final shared = store.beginAgentMaintenance(kind: 'organize', claimId: claim)['id']! as String;
+        observed(reserve(shared));
+        store.finishAgentMaintenance(turnId: shared, complete: true);
+        final turn = store.beginAgentMaintenance(kind: 'organize', claimId: claim, characterId: role);
+        expect((turn['cards'] as List<MemoryRow>).map((row) => row['id']), contains(card));
+        grantMaintenance(turn);
+        final turnId = turn['id']! as String;
+        final request = reserve(turnId);
+        final usage = <String, Object?>{
+          'provider': 'deepseek', 'model': 'deepseek-flash',
+          if (!preflight) 'http_status': earlyRejection ? 200 : 429,
+          'terminal': preflight ? 'preflight_error' : earlyRejection ? 'provider_error' : 'http_error',
+          if (earlyRejection) 'initial_provider_rejection': 'overloaded_error',
+        };
+        if (preflight) {
+          store.markRequestUncertain(request);
+          store.recordUsage(request, usage);
+        } else {
+          store.markRequestSent(request);
+        }
+        final writer = sqlite3.open('${directory.path}/memory.sqlite');
+        writer.execute('BEGIN IMMEDIATE');
+        database.execute('PRAGMA busy_timeout=0');
+        try {
+          expect(() => store.recordUsage(request, usage),
+              throwsA(isA<SqliteException>().having((error) => error.resultCode, 'code', SqlError.SQLITE_BUSY)));
+          store.deferAgentMaintenanceUsage(archiveId: store.archive['id']! as String, turnId: turnId,
+              requestId: request, provider: 'deepseek', model: 'deepseek-flash', usage: usage, notSent: preflight);
+        } finally {
+          writer.close();
+        }
+        final journal = sqlite3.open('${directory.path}/memory.sqlite.screen-usage.sqlite');
+        journal.execute('BEGIN EXCLUSIVE');
+        try {
+          reopen();
+          expect(store.requests().singleWhere((row) => row['id'] == request)['raw_usage'], preflight ? usage : isNull);
+          expect(actualCard(card)['maintenance_row_rev'], saved['row_rev'],
+              reason: 'an unconfirmed sent request still counts under the existing daily policy');
+          if (laterReview) {
+            // This is the existing v24 reader's actual confirmation statement.
+            final other = sqlite3.open('${directory.path}/memory.sqlite');
+            try {
+              other.execute('UPDATE memory_cards SET maintenance_row_rev=row_rev WHERE id=? AND row_rev=?',
+                  [card, saved['row_rev']]);
+            } finally {
+              other.close();
+            }
+          }
+        } finally {
+          journal.close();
+        }
+        reopen();
+        expect(store.requests().singleWhere((row) => row['id'] == request)['terminal'], preflight ? 'not_sent' : usage['terminal']);
+        store.deleteMessage(id: screen['id']! as String, expectedSourceRev: 1);
+        now += Duration.millisecondsPerDay;
+        final fresh = next();
+        if (laterReview) {
+          expect(fresh, isNull, reason: 'the independent review of exactly this revision must remain effective');
+        } else {
+          expect(fresh, isNotNull, reason: 'the private card has independent surviving evidence and was never reviewed');
+          final resumed = store.beginAgentMaintenance(kind: 'organize', claimId: fresh!['id']! as String, characterId: role);
+          expect(resumed['sources'], isEmpty);
+          expect((resumed['cards'] as List<MemoryRow>).map((row) => row['id']), [card]);
+        }
+        expect(actualCard(card)['row_rev'], saved['row_rev']);
+        expect(actualCard(card)['text'], saved['text']);
       });
     }
 

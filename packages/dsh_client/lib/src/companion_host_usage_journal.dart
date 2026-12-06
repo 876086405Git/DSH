@@ -65,70 +65,129 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
   ({bool changed, bool ready}) _restoreHostChatUsage() {
     var changed = false, ready = true;
     void replay(Database journal) {
-      final completed = <({String table, String checksum})>[];
+      final completed = <({String table, Object? checksum})>[];
       final tables = journal
           .select(
             "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('host_chat_snapshots','observed_host_usage')",
           )
           .map((row) => row['name'])
           .toSet();
-      final archiveId = archive['id'];
+      Object? archiveId;
+      try {
+        archiveId = archive['id'];
+      } on SqliteException {
+        // An unreadable main archive does not say anything about these journal bytes.
+        return;
+      }
       // The first format had no phone observation clock. Old code can read its own entries in either direction.
       for (final table in ['host_chat_snapshots', 'observed_host_usage']) {
         if (!tables.contains(table)) continue;
         for (final saved in journal.select('SELECT * FROM $table WHERE archive_id=? ORDER BY rowid', [archiveId])) {
-          final id = saved['delivery_id'] as String, raw = saved['snapshot'] as String;
-          final observed = table == 'observed_host_usage' ? saved['observed_at_ms'] as int : null;
-          if (_screenUsageChecksum([archiveId, id, raw, ?observed]) == saved['checksum']) {
-            // Import validates the original binding and the revision of every physical receipt.
-            try {
-              if (importHostChatUsage(
-                deliveryId: id,
-                snapshot: jsonDecode(raw) as Map<String, Object?>,
-                observedAtMs: observed,
-              )) {
-                changed = true;
-              }
-            } on DshRemoteException catch (error) {
-              if (error.code != _conflict.code) rethrow;
+          try {
+            if (_importSavedHostUsage(archiveId, saved, timed: table == 'observed_host_usage')) changed = true;
+          } on SqliteException {
+            // The main transaction did not finish. Keep this observation available for replay.
+            return;
+          } on Object catch (error) {
+            if (error is FormatException || error is DshProtocolException) {
+              log('Skipping a malformed Host usage observation', name: 'companion.usage');
+            } else if (error is! DshRemoteException || error.code != _conflict.code) {
+              rethrow;
             }
           }
-          // BUSY above leaves the exact observation intact. A crash after main commit replays it once more.
-          completed.add((table: table, checksum: saved['checksum'] as String));
+          // A crash after main commit can replay the same receipt once more.
+          completed.add((table: table, checksum: saved['checksum']));
         }
       }
       // A writer can keep the WAL write lock while all of its committed observations are still readable.
       ready = true;
       for (final row in completed) {
-        journal.execute('DELETE FROM ${row.table} WHERE checksum=?', [row.checksum]);
+        journal.execute('DELETE FROM ${row.table} WHERE archive_id=? AND checksum IS ?', [archiveId, row.checksum]);
       }
     }
 
-    if (_mainFile.isNotEmpty && File('$_mainFile.screen-usage.sqlite').existsSync()) {
-      // Earlier versions kept Host observations alongside screen accounting. Read those first on upgrade.
+    if (_mainFile.isEmpty) return (changed: false, ready: true);
+    // Earlier versions mixed Host observations with screen accounting. Replay that file first.
+    for (final suffix in ['screen-usage.sqlite', 'host-usage.sqlite']) {
+      final path = '$_mainFile.$suffix';
+      if (!ready || !File(path).existsSync()) continue;
       ready = false;
-      _withScreenUsageJournal(replay, create: false);
-    }
-    if (ready && _mainFile.isNotEmpty && File('$_mainFile.host-usage.sqlite').existsSync()) {
-      ready = false;
-      _withHostUsageJournal(replay, create: false);
+      _withHostUsageJournal(replay, create: false, path: path, onUnreadable: () => ready = true);
     }
     return (changed: changed, ready: ready);
   }
 
-  bool _withHostUsageJournal(void Function(Database) action, {required bool create}) {
+  bool _importSavedHostUsage(Object? archiveId, Row saved, {required bool timed}) {
+    final id = saved['delivery_id'], raw = saved['snapshot'];
+    final observed = timed ? saved['observed_at_ms'] : null;
+    const invalid = FormatException('Invalid saved Host usage observation');
+    if (id is! String || raw is! String || (timed && observed is! int)) throw invalid;
+    if (_screenUsageChecksum([archiveId, id, raw, ?observed]) != saved['checksum']) throw invalid;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, Object?>) throw invalid;
+    if (observed is int) {
+      try {
+        _checkedNow(observed);
+      } on DshRemoteException {
+        throw invalid;
+      }
+    }
+    return importHostChatUsage(deliveryId: id, snapshot: decoded, observedAtMs: observed as int?);
+  }
+
+  bool _withHostUsageJournal(void Function(Database) action, {
+    required bool create,
+    String? path,
+    void Function()? onUnreadable,
+  }) {
     if (_mainFile.isEmpty) return false;
-    final path = '$_mainFile.host-usage.sqlite';
+    final file = path ?? '$_mainFile.host-usage.sqlite';
     Database? journal;
     try {
-      journal = sqlite3.open(path, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
+      journal = sqlite3.open(file, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
+      if (file.endsWith('.screen-usage.sqlite')) journal.execute('PRAGMA busy_timeout=1000');
       if (create) journal.select('PRAGMA journal_mode=WAL');
       action(journal);
       return true;
-    } on SqliteException {
+    } on SqliteException catch (error) {
+      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) return false;
+      if (error.resultCode == SqlError.SQLITE_CORRUPT || error.resultCode == SqlError.SQLITE_NOTADB) {
+        journal?.close();
+        journal = null;
+        _isolateUnreadableUsageJournal(file, error.resultCode);
+      } else {
+        log('Host usage journal failed with SQLite code ${error.extendedResultCode}', name: 'companion.usage');
+      }
+      onUnreadable?.call();
+      // A failed write without a lock is finished. Do not leave the owner retrying that receipt forever.
+      if (create) rethrow;
       return false;
     } finally {
       journal?.close();
+    }
+  }
+
+  void _isolateUnreadableUsageJournal(String path, int code) {
+    final aside = '$path.unreadable-${uuidV4()}';
+    log('Isolating unreadable usage journal (SQLite $code)', name: 'companion.usage');
+    final moved = <String>[];
+    try {
+      // Keep the database and any existing journal companions together, including rollback mode.
+      for (final suffix in ['-journal', '-wal', '-shm', '']) {
+        final member = File('$path$suffix');
+        if (!member.existsSync()) continue;
+        member.renameSync('$aside$suffix');
+        moved.add(suffix);
+      }
+    } on FileSystemException {
+      for (final suffix in moved.reversed) {
+        try {
+          File('$aside$suffix').renameSync('$path$suffix');
+        } on FileSystemException {
+          log('A usage journal companion remains isolated', name: 'companion.usage');
+        }
+      }
+      log('Could not move unreadable usage journal (SQLite $code)', name: 'companion.usage');
     }
   }
 }
