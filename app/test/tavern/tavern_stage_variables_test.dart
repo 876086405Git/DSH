@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_provider.dart';
 import 'package:dsh_app/ui/tavern/tavern_chat_page.dart';
@@ -70,6 +72,42 @@ class _Saved extends PreviewTavern {
       ],
     );
   }
+}
+
+class _CountedFields extends MapView<String, Object?> {
+  _CountedFields(super.map);
+  int reads = 0;
+  int encodings = 0;
+
+  @override
+  Object? operator [](Object? key) {
+    reads++;
+    return super[key];
+  }
+
+  @override
+  void forEach(void Function(String, Object?) action) {
+    encodings++;
+    super.forEach(action);
+  }
+}
+
+class _CountedSnapshot extends TavernStateSnapshot {
+  _CountedSnapshot(this.fields, String chatId)
+    : super(chatId: chatId, nodeId: 'one', legacy: true, initialized: true, valueExists: true, automaticEnabled: false);
+
+  final _CountedFields fields;
+
+  @override
+  Object? get values => {'pack': fields};
+}
+
+class _CountedState extends PreviewTavern {
+  _CountedState(this.fields);
+  final _CountedFields fields;
+
+  @override
+  Future<TavernStateSnapshot> readState(String chatId) async => _CountedSnapshot(fields, chatId);
 }
 
 /// The engine returns a detached list on each read of this snapshot.
@@ -296,6 +334,21 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('tavern-state-search')), '没有这个');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tavern-state-no-match')), findsOneWidget);
+  });
+
+  testWidgets('a folded field is sampled for search and its last value can still be found', (tester) async {
+    final fields = _CountedFields({for (var i = 0; i < 500; i++) 'field$i': i == 499 ? 'needle' : i});
+    await _openState(tester, _CountedState(fields));
+    final search = find.byKey(const ValueKey('tavern-state-search'));
+    expect(search, findsOneWidget);
+    expect(fields.reads, lessThan(100));
+    expect(_row('/pack/field499'), findsNothing);
+
+    fields.encodings = 0;
+    await tester.enterText(search, 'needle');
+    await tester.pumpAndSettle();
+    expect(_row('/pack/field499'), findsOneWidget);
+    expect(fields.encodings, 0);
   });
 
   testWidgets('with nothing saved, 状态 says what will be there', (tester) async {
