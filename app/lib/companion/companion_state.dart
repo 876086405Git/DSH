@@ -33,6 +33,7 @@ class CompanionBinding {
     this.memoryArchiveId,
     this.memoryControlRevision,
     this.phoneScreenAfterSeq = 0,
+    this.earlierPhoneScreenIds = const {},
     this.hadSharedScreenRoom = false,
   });
 
@@ -44,6 +45,7 @@ class CompanionBinding {
     memoryArchiveId: json['memoryArchiveId'] as String?,
     memoryControlRevision: json['memoryControlRevision'] as int?,
     phoneScreenAfterSeq: json['phoneScreenAfterSeq'] as int? ?? 0,
+    earlierPhoneScreenIds: {for (final id in json['earlierPhoneScreenIds'] as List? ?? const []) id as String},
     hadSharedScreenRoom: json['hadSharedScreenRoom'] == true,
   );
 
@@ -64,6 +66,9 @@ class CompanionBinding {
   /// Sequence numbers belong to [memoryArchiveId]; canonical line IDs stay intact.
   final int phoneScreenAfterSeq;
 
+  /// These phone presentations began before restart and had no database sequence yet.
+  final Set<String> earlierPhoneScreenIds;
+
   /// Another saved Host had this same room for this role and phone archive.
   /// Retiring its binding cannot make previously unlabelled speech unique.
   final bool hadSharedScreenRoom;
@@ -71,7 +76,7 @@ class CompanionBinding {
   CompanionBinding _markSharedScreenRoom() => hadSharedScreenRoom ? this : CompanionBinding(
     sessionId, inlinePersona: inlinePersona, full: full, model: model, memoryArchiveId: memoryArchiveId,
     memoryControlRevision: memoryControlRevision, phoneScreenAfterSeq: phoneScreenAfterSeq,
-    hadSharedScreenRoom: true,
+    earlierPhoneScreenIds: earlierPhoneScreenIds, hadSharedScreenRoom: true,
   );
 
   Map<String, Object?> toJson() => {
@@ -82,6 +87,7 @@ class CompanionBinding {
     if (memoryArchiveId != null) 'memoryArchiveId': memoryArchiveId,
     if (memoryControlRevision != null) 'memoryControlRevision': memoryControlRevision,
     if (phoneScreenAfterSeq != 0) 'phoneScreenAfterSeq': phoneScreenAfterSeq,
+    if (earlierPhoneScreenIds.isNotEmpty) 'earlierPhoneScreenIds': earlierPhoneScreenIds.toList(),
     if (hadSharedScreenRoom) 'hadSharedScreenRoom': true,
   };
 }
@@ -132,8 +138,13 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
       hosts.add(owner);
       if (entry.value.hadSharedScreenRoom) hadSharedRoom = true;
     }
+    final room = ofCharacter(host, sourceKey);
+    final earlier = room != null && room.sessionId == session && room.memoryArchiveId == archive
+        ? room.earlierPhoneScreenIds
+        : const <String>{};
     return screenOrigins.select(archive: archive, role: role, session: session, host: _hostKey(host),
-        possibleHosts: hosts, hadSharedRoom: hadSharedRoom, rows: rows, store: store);
+        possibleHosts: hosts, hadSharedRoom: hadSharedRoom,
+        rows: earlier.isEmpty ? rows : [for (final row in rows) if (!earlier.contains(row['id'])) row], store: store);
   }
 
   Map<String, CompanionBinding> _retireScreenBinding(String key, String? role) {
@@ -239,8 +250,10 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     required int memoryControlRevision,
     required int memoryHistoryAfterSeq,
     int phoneScreenAfterSeq = 0,
+    Set<String> earlierPhoneScreenIds = const {},
   }) => _ensure(sourceKey, memoryArchiveId, memoryControlRevision,
-      startNew: true, memoryHistoryAfterSeq: memoryHistoryAfterSeq, phoneScreenAfterSeq: phoneScreenAfterSeq);
+      startNew: true, memoryHistoryAfterSeq: memoryHistoryAfterSeq, phoneScreenAfterSeq: phoneScreenAfterSeq,
+      earlierPhoneScreenIds: earlierPhoneScreenIds);
 
   Future<CompanionBinding> _ensure(
     String? sourceKey,
@@ -251,6 +264,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     String? requireSessionId,
     int? memoryHistoryAfterSeq,
     int? phoneScreenAfterSeq,
+    Set<String>? earlierPhoneScreenIds,
   }) async {
     final owner = ref;
     final epoch = _ownershipEpoch;
@@ -277,6 +291,8 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
       final existing = state[key];
       final screenAfterSeq = phoneScreenAfterSeq ??
           (existing?.memoryArchiveId == memoryArchiveId ? existing?.phoneScreenAfterSeq ?? 0 : 0);
+      final earlier = earlierPhoneScreenIds ??
+          (existing != null && existing.memoryArchiveId == memoryArchiveId ? existing.earlierPhoneScreenIds : const <String>{});
       const retired = DshRemoteException('companion/agent-retry-closed', 'This original session is unavailable');
       if (requireSessionId != null && existing?.sessionId != requireSessionId) throw retired;
       var gone = false;
@@ -354,6 +370,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
             memoryArchiveId: existing.memoryArchiveId,
             memoryControlRevision: existing.memoryControlRevision,
             phoneScreenAfterSeq: existing.phoneScreenAfterSeq,
+            earlierPhoneScreenIds: existing.earlierPhoneScreenIds,
           );
           return await save(binding);
         }
@@ -372,6 +389,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
         memoryArchiveId: memoryArchiveId,
         memoryControlRevision: memoryControlRevision,
         phoneScreenAfterSeq: screenAfterSeq,
+        earlierPhoneScreenIds: earlier,
       );
       final CompanionBinding savedBinding;
       try {
@@ -428,7 +446,8 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     }
     state = {...state, key: CompanionBinding(id, model: model,
       memoryArchiveId: old.memoryArchiveId, memoryControlRevision: old.memoryControlRevision,
-      phoneScreenAfterSeq: old.phoneScreenAfterSeq, hadSharedScreenRoom: old.hadSharedScreenRoom)};
+      phoneScreenAfterSeq: old.phoneScreenAfterSeq, earlierPhoneScreenIds: old.earlierPhoneScreenIds,
+      hadSharedScreenRoom: old.hadSharedScreenRoom)};
     try {
       await _save();
     } on DshClosedException {

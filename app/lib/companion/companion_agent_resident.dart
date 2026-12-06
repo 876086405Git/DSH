@@ -7,6 +7,8 @@ const companionScreenLinePrefix = 'screen:';
 typedef CompanionScreenLinePlace = ({String? phone, String? host});
 typedef _ShownScreenOrigin = ({
   CompanionScreenLinePlace place,
+  CompanionMemoryOwner? owner,
+  String? role,
   bool light,
   ({String id, int cutoff})? history,
   HostRef? host,
@@ -126,20 +128,20 @@ extension CompanionAgentAmbient on CompanionAgent {
     if (visit == null || !visit.active || running || ui == null || !ui.presentationAvailable || text.isEmpty) {
       return false;
     }
-    final role = visit.characterId;
     final origin = visit.screenLineOrigin;
     final id = sampleId == null || sampleId.isEmpty ? 'screen-quip:$observedAtMs' : 'screen-quip:$observedAtMs:$sampleId';
-    final shown = await ui.presentLine(id: id, text: text, emotion: emotion, speak: true);
-    if (shown) onShown?.call(text);
-    // Her voice may have taken a while: a line said as one character is never kept as another's.
-    if (shown && visit.active && visit.characterId == role) {
-      try {
-        await visit.rememberScreenLine(text, origin: origin, source: source, app: app, scene: scene, saw: saw);
-      } on Object catch (error) {
-        debugPrint('Companion screen quip $observedAtMs could not finish saving its shown line (${error.runtimeType})');
+    return visit.presentScreenLine(origin, (sourceId) async {
+      final shown = await ui.presentLine(id: id, text: text, emotion: emotion, speak: true);
+      if (shown) onShown?.call(text);
+      if (shown && visit.active) {
+        try {
+          await visit.rememberScreenLine(text, id: sourceId, origin: origin, source: source, app: app, scene: scene, saw: saw);
+        } on Object catch (error) {
+          debugPrint('Companion screen quip $observedAtMs could not finish saving its shown line (${error.runtimeType})');
+        }
       }
-    }
-    return shown;
+      return shown;
+    });
   }
 
   /// An ephemeral observation is not a user message or a memory proof source.
@@ -381,26 +383,29 @@ extension CompanionAgentAmbient on CompanionAgent {
       if (lineRepeats?.call(said) ?? screenLineRepeats(said)) return false;
       if (!await isCurrentObservation() || !current()) return false;
       final origin = visit.screenLineOrigin;
-      final reply = parseCompanionReply(request.text, emotions: visit.moves.emotionLabels);
-      shown = await ui.presentLine(
-        id: 'screen-aside:$id',
-        text: said,
-        emotion: reply.marks.where((mark) => mark.kind == CompanionMarkKind.emotion).lastOrNull?.name ?? 'calm',
-        speak: true,
-      );
-      if (shown) onShown?.call(said);
-      if (shown && visit.active && visit.characterId == role) {
-        await visit.rememberScreenLine(
-          said,
-          origin: origin,
-          source: ModelSelection(provider: route.provider, model: route.model),
-          app: context['app_label'] as String?,
-          // The classifier's detail describes its quip; she can change the subject in an aside.
-          saw: said == companionScreenLineWords(quip) ? companionScreenSaw(context['saw']) : null,
-          scene: context['scene'] as String?,
+      return await visit.presentScreenLine(origin, (sourceId) async {
+        final reply = parseCompanionReply(request.text, emotions: visit.moves.emotionLabels);
+        shown = await ui.presentLine(
+          id: 'screen-aside:$id',
+          text: said,
+          emotion: reply.marks.where((mark) => mark.kind == CompanionMarkKind.emotion).lastOrNull?.name ?? 'calm',
+          speak: true,
         );
-      }
-      return shown;
+        if (shown) onShown?.call(said);
+        if (shown && visit.active) {
+          await visit.rememberScreenLine(
+            said,
+            id: sourceId,
+            origin: origin,
+            source: ModelSelection(provider: agentRoute.provider, model: agentRoute.model),
+            app: context['app_label'] as String?,
+            // The classifier's detail describes its quip; she can change the subject in an aside.
+            saw: said == companionScreenLineWords(quip) ? companionScreenSaw(context['saw']) : null,
+            scene: context['scene'] as String?,
+          );
+        }
+        return shown;
+      });
     } on Object catch (error) {
       if (shown) debugPrint('Companion screen aside $id could not finish saving its shown line (${error.runtimeType})');
       return shown;

@@ -118,7 +118,7 @@ class CompanionAgentMemoryTools {
     if (sourceId == null) {
       memory.store.finishAgentMaintenance(turnId: turnId, complete: false);
     } else {
-      memory.store.closeAgentTurn(turnId);
+      memory.finishChatWrite(() => memory.store.closeAgentTurn(turnId));
     }
   }
 

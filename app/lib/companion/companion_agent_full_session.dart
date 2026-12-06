@@ -383,8 +383,18 @@ class _CompanionFullSession {
             !run.externalNoticeContent &&
             run.controlRevision == run.memory.store.archive['control_revision']) {
           final source = 'reply:${run.source['id']}:$req';
-          visit.agent._save(run, source, text);
-          run.unpresentedReplies[source] = (start: 0, end: text.length);
+          final saidAt = DateTime.now();
+          final revision = run.controlRevision;
+          run.memory.finishChatWrite(() {
+            try {
+              visit.agent._save(run, source, text, saidAt: saidAt, expectedControlRevision: revision);
+            } on DshRemoteException catch (error) {
+              if (error.code == 'companion/conflict' && !run.memory.store.hasControlRevision(revision)) return;
+              rethrow;
+            }
+            run.unpresentedReplies[source] = (start: 0, end: text.length);
+            if (visit.active && identical(visit.run, run)) visit.changed();
+          });
         }
         visit.refreshHostUsage();
       }

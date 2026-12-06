@@ -524,6 +524,8 @@ class CompanionMemoryStore {
     _db.close();
   }
 
+  String get databasePath => _mainFile;
+
   MemoryRow get archive => Map<String, Object?>.from(_db.select('SELECT * FROM memory_archive').single);
 
   bool hasControlRevision(int revision) {
@@ -910,6 +912,7 @@ class CompanionMemoryStore {
     String? zoneId,
     int? offsetSeconds,
     String? characterId,
+    int? expectedControlRevision,
     String? screenSaw,
     String? screenAppLabel,
     String? sourceHostKey,
@@ -941,6 +944,7 @@ class CompanionMemoryStore {
         }
       }
       _checkMemoryCharacter(characterId);
+      if (expectedControlRevision != null && !hasControlRevision(expectedControlRevision)) throw _conflict;
       if (_db.select('SELECT 1 FROM memory_deleted_messages WHERE id=?', [id]).isNotEmpty) {
         throw const DshRemoteException('companion/deleted-source', 'This original companion message was deleted', {
           'status': 410,
@@ -3511,7 +3515,10 @@ class CompanionMemoryStore {
       return;
     }
     if (row['sent_at_ms'] == null && row['uncertain_at_ms'] != null) return;
-    if (row['terminal'] != null) return;
+    // Another owner may already have recovered this sent request as interrupted.
+    final completedAfterReopen = row['state'] == 'interrupted' && row['terminal'] == 'interrupted' &&
+        _completedRequestTerminal(row) == terminal;
+    if (row['terminal'] != null && !completedAfterReopen) return;
     _db.execute('UPDATE memory_requests SET state=?,terminal=? WHERE id=?', [
       row['sent_at_ms'] == null ? 'released' : 'finished',
       terminal,
