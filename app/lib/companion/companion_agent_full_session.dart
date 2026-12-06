@@ -140,7 +140,8 @@ extension on _CompanionAgentVisit {
         }
       }
     });
-    screenLineTail = delivery;
+    // This caller observes its error. The next batch can retry after a transient read failure.
+    screenLineTail = delivery.catchError((Object _) {});
     // Wait for this captured batch before its user prompt. A new connection
     // may already have its own tail by the time this delivery completes.
     await delivery;
@@ -316,11 +317,9 @@ class _CompanionFullSession {
         }
         run.unpresentedReplies[source] = (start: 0, end: text.length);
         if (visit.active && identical(visit.run, run)) visit.changed();
-      }, onQueued: confirmed ? () {
-        run.memory.store.deferConfirmedHostReply(
+      }, journalReply: confirmed ? () => run.memory.store.deferConfirmedHostReply(
           source: run.source, requestId: req, controlRevision: revision, text: text, saidAt: saidAt,
-        );
-      } : null);
+        ) : null);
       replyQueued = true;
     }
 

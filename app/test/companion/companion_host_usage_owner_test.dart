@@ -546,6 +546,142 @@ void main() {
     });
   }
 
+  for (final shared in [false, true]) {
+    test('a snapshot waiting for two files does not delay the next Host GET: shared $shared', () async {
+      final dir = Directory.systemTemp.createTempSync('host-usage-independent-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/archive.sqlite';
+      final f = _Fixture(path: path);
+      final a = f.delivery('a');
+      f.now++;
+      final b = f.delivery('b');
+      final mainLock = sqlite3.open(path);
+      final sideLock = sqlite3.open('$path.host-usage.sqlite');
+      addTearDown(mainLock.close);
+      addTearDown(sideLock.close);
+      f.database.execute('PRAGMA busy_timeout=0');
+      final bRead = Completer<void>();
+      f.answer = (query) async {
+        final second = query['requestId'] == 'b';
+        if (second) {
+          f.now = _at - 86400000;
+          bRead.complete();
+        } else {
+          mainLock.execute('BEGIN IMMEDIATE');
+          sideLock.execute('BEGIN EXCLUSIVE');
+        }
+        final data = _snapshot(second ? b : a);
+        if (shared) {
+          final receipt = (data['receipts'] as List).single as Map;
+          receipt['receiptId'] = 'shared';
+          receipt['callId'] = 'shared';
+          receipt['requestIds'] = ['a', 'b'];
+        }
+        return data;
+      };
+      await f.open();
+      final pull = f.pull();
+      try {
+        // Both requests must complete this opportunity, even if the bridge retires while SQLite is held.
+        await bRead.future.timeout(const Duration(seconds: 3));
+        await pull.timeout(const Duration(seconds: 3));
+        expect(f.queries.map((q) => q['requestId']), ['a', 'b']);
+        await f.server.close(force: true);
+        f.disposeOwner();
+        expect(f.store.closed.isCompleted, isFalse);
+      } finally {
+        sideLock.execute('COMMIT');
+        mainLock.execute('COMMIT');
+      }
+      await f.store.closed.future.timeout(const Duration(seconds: 5));
+      final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _at);
+      addTearDown(cold.close);
+      final rows = cold.requests();
+      expect(cold.hostChatDeliveries().map((d) => d['state']), everyElement('settled'));
+      if (shared) {
+        expect(rows.single['delivery_ids'], unorderedEquals([a['id'], b['id']]));
+        expect(rows.single['observed_at_ms'], _at + 1);
+      } else {
+        expect(rows, hasLength(2));
+        expect(rows.singleWhere((r) => (r['delivery_ids'] as List).contains(a['id']))['observed_at_ms'], _at + 1);
+        expect(rows.singleWhere((r) => (r['delivery_ids'] as List).contains(b['id']))['observed_at_ms'], _at - 86400000);
+      }
+    });
+  }
+
+  for (final sameArchive in [true, false]) {
+    test('a replacement usage owner respects the first observation for its archive: $sameArchive', () async {
+      final dir = Directory.systemTemp.createTempSync('host-usage-owner-handoff-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/archive.sqlite';
+      final first = _Fixture(path: path);
+      final a = first.delivery('a');
+      first.now++;
+      final b = first.delivery('b');
+      final mainLock = sqlite3.open(path), sideLock = sqlite3.open('$path.host-usage.sqlite');
+      addTearDown(mainLock.close);
+      addTearDown(sideLock.close);
+      first.database.execute('PRAGMA busy_timeout=0');
+      Map<String, Object?> shared(MemoryRow row) {
+        final response = _snapshot(row);
+        final receipt = (response['receipts'] as List).single as Map;
+        receipt['receiptId'] = 'shared';
+        receipt['callId'] = 'one-call';
+        receipt['requestIds'] = ['a', 'b'];
+        return response;
+      }
+      void unlock() {
+        if (!sideLock.autocommit) sideLock.execute('COMMIT');
+        if (!mainLock.autocommit) mainLock.execute('COMMIT');
+      }
+      first.answer = (query) async {
+        if (query['requestId'] == 'a') {
+          mainLock.execute('BEGIN IMMEDIATE');
+          sideLock.execute('BEGIN EXCLUSIVE');
+          return shared(a);
+        }
+        first.status = 404;
+        return {};
+      };
+      await first.open();
+      try {
+        await first.pull();
+        first.disposeOwner();
+        expect(first.store.closed.isCompleted, isFalse);
+        final nextPath = sameArchive ? path : '${dir.path}/other.sqlite';
+        // A new owner of this archive can open and write before the old owner's next local retry.
+        if (sameArchive) unlock();
+        final next = _Fixture(path: nextPath)..now = _at - 86400000;
+        final target = sameArchive ? b : next.delivery('b');
+        next.answer = (query) async {
+          if (query['requestId'] == 'b') {
+            next.status = 200;
+            return shared(target);
+          }
+          next.status = 404;
+          return {};
+        };
+        await next.open();
+        await next.pull();
+        expect(next.queries.map((q) => q['requestId']), contains('b'));
+        next.disposeOwner();
+        if (!sameArchive) {
+          // An unrelated archive must already be able to close while both original files remain locked.
+          await next.store.closed.future.timeout(const Duration(seconds: 2));
+        }
+        unlock();
+        await Future.wait([first.store.closed.future, next.store.closed.future]);
+        final cold = CompanionMemoryStore(sqlite3.open(nextPath), nowMilliseconds: () => _at);
+        addTearDown(cold.close);
+        final saved = cold.requests().single;
+        expect(saved['delivery_ids'], unorderedEquals(sameArchive ? [a['id'], b['id']] : [target['id']]));
+        expect(saved['observed_at_ms'], sameArchive ? _at + 1 : _at - 86400000);
+      } finally {
+        unlock();
+      }
+    });
+  }
+
   test('two hosts can return the same usage IDs out of order while the phone archive is locked', () async {
     final dir = Directory.systemTemp.createTempSync('matching-host-receipts-');
     addTearDown(() => dir.deleteSync(recursive: true));

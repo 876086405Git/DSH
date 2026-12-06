@@ -17,7 +17,7 @@ extension CompanionHostReplyStore on CompanionMemoryStore {
     }
     final saved = [archiveId, source['id'], requestId, source['source_rev'], controlRevision,
       text, saidAt.millisecondsSinceEpoch, saidAt.timeZoneOffset.inMinutes];
-    return _withScreenUsageJournal(create: true, (journal) {
+    return _withScreenUsageJournal(create: true, waitForLock: false, (journal) {
       journal.execute('BEGIN IMMEDIATE');
       _prepareOriginalReceiptOrder(journal);
       journal.execute('INSERT OR IGNORE INTO confirmed_host_replies VALUES(?,?,?,?,?,?,?,?,?)', [...saved, _screenUsageChecksum(saved)]);

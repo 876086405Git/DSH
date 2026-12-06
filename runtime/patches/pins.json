@@ -823,8 +823,8 @@
     "ohos-provider-body-timeout.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": {
-          "after": "e4603b156b55da42dc273da0e78421036670178a265e7480d44acae4779702f7",
-          "before": "a3e7c0f5ac845fb776d765c0884f5c49184a77f5d9895acdf1608f41a02ad26f"
+          "after": "d922719f670a4ffaa6ad9f9f7828d5335c0b7000f3dbbc204f7083631406f015",
+          "before": "2459aefc98f686b2f6692842a5b85d2071abcae165f6f6e09d0affc552d329a3"
         }
       }
     },
@@ -1101,6 +1101,18 @@
         "node_modules/@earendil-works/pi-ai/dist/utils/overflow.js": {
           "after": "9607498e3da8815d4f52ae1193d4f1d70cb2708930233903f2b4db3c7088e0e4",
           "before": "bc0b743fdbf33fe3dd2bb69b1838166ac0b6957f74051213fcaf336c11d041a3"
+        }
+      }
+    },
+    "piai-partial-openai-usage.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": {
+          "after": "2459aefc98f686b2f6692842a5b85d2071abcae165f6f6e09d0affc552d329a3",
+          "before": "a3e7c0f5ac845fb776d765c0884f5c49184a77f5d9895acdf1608f41a02ad26f"
+        },
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
+          "after": "aa9c0a9060ce517fac28fb40c40d86eb7c9171427b1fdbad91464a2cba273cae",
+          "before": "e331c9b4af384fe790e3637e0d5c9d1cbddb593781d07905925f6477cce8ac11"
         }
       }
     },
@@ -3410,7 +3422,8 @@
       "piai-anthropic-split-crlf.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
-      "companion-screen-line-checkpoint.diff"
+      "companion-screen-line-checkpoint.diff",
+      "piai-partial-openai-usage.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3654,6 +3667,7 @@
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",
+      "piai-partial-openai-usage.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",

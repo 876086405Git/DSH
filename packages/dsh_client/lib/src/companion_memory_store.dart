@@ -4165,9 +4165,14 @@ class CompanionMemoryStore {
     int? bound;
     for (final event in events) {
       if (event is! Map<String, Object?>) continue;
+      // Older adapters preserved some provider-observed fields only in
+      // reported when a later sparse frame reset the normalized value to zero.
+      final reported = event['reported'];
       for (final key in keys) {
-        final count = _usageCount(event[key]);
-        if (count != null) bound = bound == null ? count : math.max(bound, count);
+        for (final value in [event[key], if (reported is Map<String, Object?>) reported[key]]) {
+          final count = _usageCount(value);
+          if (count != null) bound = bound == null ? count : math.max(bound, count);
+        }
       }
     }
     return bound;

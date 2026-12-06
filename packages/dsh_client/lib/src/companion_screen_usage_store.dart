@@ -204,7 +204,7 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
   }
 
   bool _withScreenUsageJournal(void Function(Database) action, {
-    required bool create, bool ifMissing = false, void Function(SqliteException)? onFailure,
+    required bool create, bool ifMissing = false, bool waitForLock = true, void Function(SqliteException)? onFailure,
   }) {
     if (_mainFile.isEmpty) return ifMissing;
     final path = '$_mainFile.screen-usage.sqlite';
@@ -212,7 +212,7 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
     Database? journal;
     try {
       journal = sqlite3.open(path, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
-      journal.execute(_pollingRecoveryJournal ? 'PRAGMA busy_timeout=0' : 'PRAGMA busy_timeout=1000');
+      journal.execute(!waitForLock || _pollingRecoveryJournal ? 'PRAGMA busy_timeout=0' : 'PRAGMA busy_timeout=1000');
       action(journal);
       return true;
     } on SqliteException catch (error) {

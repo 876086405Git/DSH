@@ -559,14 +559,19 @@ class _CompanionAgentVisit {
     snapshot = null;
     vitalsQueue = Future.value();
     if (memory case final owner?) {
-      unawaited(
-        ref
-            .read(companionWidgetProvider)
-            .clearMemoryLine(
-              archiveId: owner.store.archive['id']! as String,
-              controlRevision: owner.store.archive['control_revision']! as int,
-            ),
-      );
+      // Queue the clear before later words, even when only the last observed revision is readable.
+      var revision = controlRevision;
+      try {
+        revision = owner.store.archive['control_revision']! as int;
+      } on SqliteException catch (error) {
+        if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) {
+          rethrow;
+        }
+      }
+      unawaited(ref.read(companionWidgetProvider).clearMemoryLine(
+        archiveId: owner.store.archiveId,
+        controlRevision: revision,
+      ));
     }
     changed();
     observe(ui.initiativeView);

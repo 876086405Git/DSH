@@ -94,12 +94,15 @@ class CompanionMemoryOwner extends ChangeNotifier {
   static final _pendingChatOwners = <Object, CompanionMemoryOwner>{};
   late final Object _chatArchive = store.databasePath.isEmpty ? this : (store.databasePath, store.archiveId);
   final _chatWrites = <void Function()>[];
+  final _queuedReplyJournals = <void Function(), bool Function()>{};
   Future<void>? _chatWriteRetry;
   bool _flushingChatWrites = false;
   Future<bool>? _localMigration;
   Future<bool>? _widgetClear;
   final Map<DshClient, Future<bool>> _hostMigrations = {};
   final Set<Future<void>> _receipts = {};
+  // Another owner can reopen this archive before an observed receipt has reached either file.
+  static final _pendingHostUsageSaves = <Object, Future<void>>{};
   final Map<String, void Function()> _drainedScreenReceipts = {};
   final Map<String, DshClient> _queuedUsageReads = {};
   final Map<String, Future<void>> _usageReads = {};
@@ -413,7 +416,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
   }
 
   /// A completed chat still owns its local writes after the window leaves.
-  void finishChatWrite(void Function() write, {void Function()? onQueued}) {
+  void finishChatWrite(void Function() write, {void Function()? onQueued, bool Function()? journalReply}) {
     final writer = _pendingChatOwners[_chatArchive] ?? this;
     // Older queued writes are reported and skipped, but the caller still sees
     // its own write fail on this first attempt, as before the queue existed.
@@ -428,6 +431,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
       }
     }
 
+    if (journalReply != null) writer._queuedReplyJournals[queued] = journalReply;
     writer._chatWrites.add(queued);
     try {
       writer._attemptChatWrites();
@@ -468,13 +472,20 @@ class CompanionMemoryOwner extends ChangeNotifier {
         } on SqliteException catch (error) {
           if (_chatWriteBusy(error)) {
             _chatWrites.insert(0, write);
+            // Another blocked item can precede a completed reply. Give every
+            // undelivered receipt its own chance without changing archive FIFO.
+            _queuedReplyJournals.removeWhere((_, journal) => journal());
             rethrow;
           }
           // SQLite exception messages can include the user's words in bound parameters.
           debugPrint('Companion could not finish a queued chat write (SqliteException ${error.extendedResultCode}).');
         } on DshRemoteException {
           debugPrint('Companion could not finish a queued chat write (DshRemoteException).');
+        } on Object {
+          _queuedReplyJournals.remove(write);
+          rethrow;
         }
+        _queuedReplyJournals.remove(write);
       }
     } finally {
       _flushingChatWrites = false;
@@ -575,7 +586,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
           requestId: delivery['request_id']! as String,
         );
         if (snapshot == null) continue;
-        await _saveObservedHostChatUsage(delivery, snapshot.toJson());
+        _saveObservedHostChatUsage(delivery, snapshot.toJson());
         _usageAttempts[id] = (
           host: hostKey,
           at: attempted,
@@ -597,18 +608,37 @@ class CompanionMemoryOwner extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveObservedHostChatUsage(MemoryRow delivery, Map<String, Object?> snapshot) async {
+  void _saveObservedHostChatUsage(MemoryRow delivery, Map<String, Object?> snapshot) {
     final observedAt = _now();
-    // Try both files once per second for one regular refresh interval.
-    for (var attempt = 0; attempt < _hostUsageRefresh.inSeconds; attempt++) {
-      if (attempt != 0) await Future<void>.delayed(const Duration(seconds: 1));
+    bool save() {
       final saved = store.retainObservedHostChatUsage(delivery, snapshot, observedAt);
-      if (saved != null) {
-        if (saved) changed();
-        return;
-      }
+      if (saved == true) changed();
+      return saved != null;
     }
-    debugPrint('Companion Host usage could not be saved while both files remained busy.');
+
+    final previous = _pendingHostUsageSaves[_chatArchive];
+    if (previous == null && save()) return;
+    Future<void> persist() async {
+      if (previous != null) {
+        // The same physical receipt can arrive under two deliveries, even across a clock change.
+        try {
+          await previous;
+        } on Object {
+          // A rejected observation has finished and cannot hold up the next receipt.
+        }
+      }
+      // An immediate attempt above counts toward the same finite budget as queued observations.
+      for (var attempt = previous == null ? 1 : 0; attempt < _hostUsageRefresh.inSeconds; attempt++) {
+        if (attempt != 0) await Future<void>.delayed(const Duration(seconds: 1));
+        if (save()) return;
+      }
+      debugPrint('Companion Host usage could not be saved while both files remained busy.');
+    }
+
+    final pending = _pendingHostUsageSaves[_chatArchive] = persist();
+    retainReceipt(pending.whenComplete(() {
+      if (identical(_pendingHostUsageSaves[_chatArchive], pending)) _pendingHostUsageSaves.remove(_chatArchive);
+    }));
   }
 
   final _pendingFinalPresence = <String, void Function()>{};
@@ -989,6 +1019,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
         _drainedScreenReceipts.clear();
         // A later owner of this archive must not hand its writes to a closed store.
         _chatWrites.clear();
+        _queuedReplyJournals.clear();
         _pendingChatOwners.removeWhere((_, owner) => identical(owner, this));
         store.close();
       }
