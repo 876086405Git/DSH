@@ -101,6 +101,38 @@ profile:
     expect(jsonEncode(initialized.data), adopted);
   });
 
+  test('refresh with empty defaults keeps an owned state during metadata cleanup and phases', () async {
+    final shared = <Object?>[
+      r'$__META_EXTENSIBLE__$',
+      <String, Object?>{'score': 2},
+    ];
+    final previous = <String, Object?>{
+      'stat_data': <String, Object?>{'items': shared},
+      'outside': shared,
+      'initialized_lorebooks': <String>['done'],
+    };
+    final original = jsonEncode(previous);
+    final result = await initializeMvu(
+      previous,
+      [_book('done', 'unexpected: 1'), _book('blank', '{}')],
+      onPhase: (phase) async {
+        expect(phase.kind, MvuPhaseKind.initialized);
+        final items = _object(phase.data['stat_data'])['items'] as List<Object?>;
+        expect(items, [
+          {'score': 2},
+        ]);
+        _object(items.single)['score'] = 3;
+      },
+    );
+    expect(result.issues, isEmpty);
+    expect(_object(result.data['stat_data'])['items'], [
+      {'score': 3},
+    ]);
+    expect(result.data['outside'], shared);
+    expect(result.data['initialized_lorebooks'], {'done': [], 'blank': []});
+    expect(jsonEncode(previous), original);
+  });
+
   test('book failures remain retryable and malformed old carriers are preserved', () async {
     final previous = <String, Object?>{
       'stat_data': <String, Object?>{'kept': 7},
