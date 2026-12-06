@@ -335,7 +335,26 @@ class _ThemeStudioColorsSheetState extends State<ThemeStudioColorsSheet> {
     ];
     return Column(
       children: [
-        SheetHeader(english ? 'All Colors' : '全部颜色'),
+        ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) {
+            final overrides = _dark ? widget.controller.pack.palette.dark : widget.controller.pack.palette.light;
+            final hasAny = ThemeColorOverrides.tokenKeys.any((k) => overrides[k] != null);
+            return SheetHeader(
+              english ? 'All Colors' : '全部颜色',
+              actions: [
+                SheetIconButton(
+                  key: const ValueKey('theme-colors-clear-mode'),
+                  icon: AppIcons.clearAll,
+                  tooltip: english
+                      ? 'Reset all ${_dark ? 'dark' : 'light'} overrides'
+                      : '清空当前${_dark ? '深色' : '浅色'}自定义',
+                  onPressed: hasAny ? () => widget.controller.clearColorOverrides(dark: _dark) : null,
+                ),
+              ],
+            );
+          },
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: SegmentedPill<bool>(

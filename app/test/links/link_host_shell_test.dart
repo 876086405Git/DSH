@@ -192,13 +192,15 @@ void main() {
     });
   }
 
-  testWidgets('the landing web link opens through the registered router', (tester) async {
-    final native = _FakeLinksNative(tester);
-    final link = ShareLink.inline(ShareKind.plugin, encodeShareCode(const PluginShare(_plugin)));
-    await native.arrive(link.webLink.toString());
-    await tester.pumpWidget(_shell(extra: _shareOverrides(FakeEngine())));
-    await _waitFor(tester, find.text('安装插件'));
-  });
+  for (final base in [shareLandingUrl, ...legacyShareLandingUrls]) {
+    testWidgets('the landing web link opens through the registered router at $base', (tester) async {
+      final native = _FakeLinksNative(tester);
+      final code = encodeShareCode(const PluginShare(_plugin));
+      await native.arrive('$base#p=$code');
+      await tester.pumpWidget(_shell(extra: _shareOverrides(FakeEngine())));
+      await _waitFor(tester, find.text('安装插件'));
+    });
+  }
 
   testWidgets('the home shell without links leaves no timers or errors behind', (tester) async {
     await tester.pumpWidget(_shell());

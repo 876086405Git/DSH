@@ -24,6 +24,7 @@ import android.provider.CalendarContract
 import android.provider.Settings
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
+import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillScript
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -83,11 +84,38 @@ class SystemActions(private val app: Context) : SystemApi {
         return list
     }
 
+    override fun notificationSettingsPackage(pkg: String): AppEntry? = try {
+        AppEntry(pkg, PhoneAppIdentity(pkg, pm.getPackageUid(pkg, 0)))
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+
     override fun isInstalled(pkg: String): Boolean = try {
         pm.getPackageInfo(pkg, 0)
         true
     } catch (_: PackageManager.NameNotFoundException) {
         false
+    }
+
+    /** Fresh facts for named skill apps only; unavailable metadata never adds an execution gate. */
+    @Suppress("DEPRECATION")
+    internal fun currentSkillApps(packages: Set<String>): List<PhoneSkillScript.App> = packages.mapNotNull { pkg ->
+        val info = try {
+            pm.getPackageInfo(pkg, if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+                else PackageManager.GET_SIGNATURES)
+        } catch (_: Exception) {
+            try { pm.getPackageInfo(pkg, 0) } catch (_: Exception) { null }
+        } ?: return@mapNotNull null
+        if (info.packageName != pkg) return@mapNotNull null
+        val version = (if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong())
+            .takeIf { it >= 0 }
+        val signature = try {
+            val signers = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
+            currentSignerDigest(signers.orEmpty().map { it.toByteArray() })
+        } catch (_: Exception) { null }
+        PhoneSkillScript.App(pkg, version, signature)
     }
 
     private class NativeLaunch(

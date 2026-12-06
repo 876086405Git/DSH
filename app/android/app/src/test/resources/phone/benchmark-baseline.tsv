@@ -1,0 +1,29 @@
+# phone-device-benchmark-v2
+# Synthetic device; real PhoneCore, SafetyGate, ScreenFormat, ScreenDigest. UTF-16 output characters.
+# Delays are fixture inputs, not device measurements. No wall-clock timings.
+scenario	model_calls	screen_reads	wait_ms	output_chars	user_wait_ms	elapsed_ms	confirmations	capture_nodes	dispatches	handoffs	ocr_calls	events	wait_events	noise_events
+background-collect-one	2	1	0	295	0	405	0	8	0	0	0	0	0	0
+background-read	1	1	0	182	0	205	0	7	0	0	0	0	0	0
+cold-start-popup	3	10	1730	599	0	2440	1	70	3	0	0	4	4	0
+collect-repeat-stop	2	5	1660	482	0	2125	0	40	2	0	0	2	2	0
+collect-until	2	5	860	662	0	1325	0	40	2	0	0	2	2	0
+continuous-feed	2	4	3000	385	0	3440	0	32	1	0	0	30	30	0
+draft-save	3	7	760	594	0	1435	1	49	2	0	0	2	2	0
+duplicate-buttons	2	4	380	377	0	820	1	28	1	0	0	1	1	0
+form-submit	4	10	1140	706	0	2050	2	70	3	0	0	3	3	0
+gate-delete-denied	2	2	0	191	300	710	1	14	0	0	0	0	0	0
+gate-send-denied	2	2	0	200	400	810	1	14	0	0	0	0	0	0
+keyboard-obscures	4	8	1140	744	0	2040	1	56	3	0	0	3	3	0
+login-code-refused-handoff	3	3	0	445	700	1315	0	21	0	1	0	0	0	0
+login-wall-handoff	2	2	0	407	900	1310	0	14	0	1	0	0	0	0
+mid-task-confirmation	3	7	760	457	700	2135	2	49	2	0	0	2	2	0
+paged-list	4	10	1140	797	0	2050	0	80	3	0	0	3	3	0
+read-order	1	1	0	149	0	205	0	7	0	0	0	0	0	0
+read-shelf	1	1	0	182	0	205	0	7	0	0	0	0	0	0
+search-results	3	7	760	596	0	1435	2	49	2	0	0	2	2	0
+slow-navigation	3	9	1980	485	0	2945	1	38	1	0	0	1	1	0
+toggle-setting	2	4	1500	306	0	1940	1	28	1	0	0	0	0	0
+visual-empty-handoff	2	2	0	341	500	910	0	8	0	1	1	0	0	0
+visual-text-fallback	1	1	0	281	0	205	0	1	0	0	1	0	0	0
+web-filter	2	4	380	327	0	820	1	28	1	0	0	1	1	0
+web-page-two	2	4	880	295	0	1320	1	28	1	0	0	4	4	3

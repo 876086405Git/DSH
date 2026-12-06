@@ -333,6 +333,64 @@ void main() {
     );
   });
 
+  for (final outcome in ['ready', 'missing', 'failed']) {
+    test('inspecting a failed local encoder again can report $outcome', () async {
+      final card = shared('我们去过山谷边的书店。');
+      final release = Completer<void>();
+      var loads = 0;
+      native = (call) async {
+        if (call.method == 'load') {
+          if (++loads == 1) throw PlatformException(code: 'embedding_unavailable');
+          await release.future;
+          if (outcome == 'failed') throw PlatformException(code: 'embedding_unavailable');
+          return outcome == 'ready' ? {'modelKey': 'installed-model', 'dimensions': 512} : null;
+        }
+        final texts = (call.arguments as Map)['texts'] as List;
+        return [for (final _ in texts) unit(0)];
+      };
+      Future<List<MemoryRow>?> rank() =>
+          embeddings.rank(store: store, characterId: null, query: '书店', isCurrent: () => true);
+      expect(await rank(), isNull);
+      expect(embeddings.status, CompanionMemoryModelStatus.failed);
+      expect(await rank(), isNull);
+      expect(calls.map((call) => call.method), ['load']);
+
+      final first = embeddings.ensureReady();
+      final second = embeddings.ensureReady();
+      release.complete();
+      expect(await Future.wait([first, second]), [outcome == 'ready', outcome == 'ready']);
+      expect(calls.map((call) => call.method), ['load', 'load']);
+      expect(embeddings.status, switch (outcome) {
+        'ready' => CompanionMemoryModelStatus.ready,
+        'missing' => CompanionMemoryModelStatus.notDownloaded,
+        _ => CompanionMemoryModelStatus.failed,
+      });
+      final rows = await rank();
+      if (outcome == 'ready') {
+        expect(rows!.map((row) => row['id']), [card['id']]);
+        expect(calls.map((call) => call.method), ['load', 'load', 'embed', 'embed']);
+      } else {
+        expect(rows, isNull);
+        expect(calls.map((call) => call.method), ['load', 'load']);
+      }
+    });
+  }
+
+  test('an automatic missing-model result preserves a failed download until the next inspection', () async {
+    shared('书店');
+    native = (call) async {
+      if (call.method == 'directory') throw PlatformException(code: 'embedding_unavailable');
+      return null;
+    };
+    await expectLater(embeddings.download(), throwsA(isA<PlatformException>()));
+    expect(embeddings.status, CompanionMemoryModelStatus.failed);
+    expect(await embeddings.rank(store: store, characterId: null, query: '书店', isCurrent: () => true), isNull);
+    expect(embeddings.status, CompanionMemoryModelStatus.failed);
+    expect(await embeddings.ensureReady(), isFalse);
+    expect(embeddings.status, CompanionMemoryModelStatus.notDownloaded);
+    expect(calls.map((call) => call.method), ['directory', 'load', 'load']);
+  });
+
   test('missing optional model is null without downloading and empty candidates need no native call', () async {
     expect(await embeddings.rank(store: store, characterId: null, query: '空', isCurrent: () => true), isEmpty);
     expect(calls, isEmpty);

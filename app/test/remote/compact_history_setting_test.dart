@@ -32,8 +32,8 @@ void main() {
       const remote.RemoteFailure('HISTORY_MODE_CHANGED', 'The Host history mode changed.', retryable: false),
     );
     expect(error.retryable, isFalse);
-    expect(error.message, contains('切换到其他主机'));
-    expect(error.message, contains('重新加载历史'));
+    expect(error.message, contains('切到别的主机'));
+    expect(error.message, contains('重新加载'));
   });
 
   test('restoring or toggling history preference does not recreate the live backend', () async {

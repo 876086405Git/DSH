@@ -166,12 +166,13 @@ void main() {
   late CompanionMemoryStore store;
   var now = 1000000;
   var nextId = 0;
+  var requestBudget = const CompanionMemoryBudget();
   final forcedIds = <String>[];
   String id() =>
       forcedIds.isEmpty ? '00000000-0000-4000-8000-${(++nextId).toString().padLeft(12, '0')}' : forcedIds.removeAt(0);
   void open() {
     database = sqlite3.open('${directory.path}/memory.sqlite');
-    store = CompanionMemoryStore(database, nowMilliseconds: () => now, createId: id);
+    store = CompanionMemoryStore(database, nowMilliseconds: () => now, createId: id, requestBudget: requestBudget);
   }
 
   void reopen() {
@@ -218,6 +219,7 @@ void main() {
     directory = await Directory.systemTemp.createTemp('companion-memory-flow-');
     now = 1000000;
     nextId = 0;
+    requestBudget = const CompanionMemoryBudget();
     forcedIds.clear();
     open();
   });
@@ -684,7 +686,7 @@ void main() {
       expect(store.commitExtraction(second, parsed(second)), isFalse);
     });
 
-    test('model history and future extraction respect the first-sequence cutoff across rooms', () {
+    test('model history cutoff leaves unrelated pending extraction intact across rooms', () {
       submit('kept', '我学长笛');
       final initial = batch();
       expect(
@@ -704,7 +706,7 @@ void main() {
       expect(store.messages(), hasLength(4));
       expect(store.messages(forModel: true).map((row) => row['id']), ['new']);
       expect(store.messages(sessionId: 'room-b', limit: 1).single['id'], 'control');
-      expect(batch().sources.map((row) => row['id']), ['new']);
+      expect(batch().sources.map((row) => row['id']), ['control', 'old', 'new']);
       expect(
         store.cards().single['text'],
         '我学长笛',
@@ -1374,6 +1376,7 @@ void main() {
           mixed['text'],
         ]);
         final coffeeBefore = store.cards().singleWhere((card) => card['id'] == coffee['id']);
+        store.setRequestBudget(const CompanionMemoryBudget(dailyOutputTokens: 3000));
         for (var i = 0; i < 3; i++) {
           expect(reserve(), isNotNull);
         }
@@ -1413,7 +1416,7 @@ void main() {
         expect(edited['first_seq'], mixed['first_seq']);
         expect(store.messages().first['text'], '我周五复诊，周日去公园。');
         expect(store.messages().first['extraction_reason'], 'history_cutoff');
-        expect(batch().sources.map((source) => source['id']), ['after']);
+        expect(batch().sources.map((source) => source['id']), ['waiting', 'after']);
         expect(select('咖啡').ids, hasLength(1));
       },
     );
@@ -2157,7 +2160,7 @@ void main() {
       final originalArchive = store.archive;
       restoreOldMemorySchema(database, 2);
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 17);
+      expect(database.select('PRAGMA user_version').single['user_version'], 22);
       expect(store.archive, originalArchive);
       expect(store.cards().single, {...card, 'cleanup_history_complete': 0});
       expect(store.messages().single['text'], '我学长笛');
@@ -2274,7 +2277,7 @@ void main() {
         throwsA(isA<DshRemoteException>()),
       );
       expect(store.requests(), isEmpty);
-      expect(database.select('PRAGMA user_version').single['user_version'], 17);
+      expect(database.select('PRAGMA user_version').single['user_version'], 22);
     });
 
     test('v3 upgrade preserves sources and existing once-only local receipts', () {
@@ -2608,7 +2611,72 @@ void main() {
     });
   });
 
+  group('default maintenance allowance', () {
+    test('multi-round extraction keeps room for later conversations in the same day', () {
+      for (var conversation = 0; conversation < 8; conversation++) {
+        for (final input in [6000, 12000, 12000]) {
+          final request = reserve(input: input);
+          expect(request, isNotNull, reason: 'conversation $conversation still needs its complete tool loop');
+          store.markRequestSent(request!);
+          store.finishRequest(request, terminal: 'complete');
+        }
+      }
+      expect(store.requests(), hasLength(24));
+      expect(store.requests().fold<int>(0, (sum, row) => sum + (row['reserved_input'] as int)), 240000);
+    });
+
+    test('previously observed auxiliary spend does not silently block the rest of the month', () {
+      final request = reserve()!;
+      store.markRequestSent(request);
+      store.recordUsage(request, usage(input: 1500000, read: 0, write: 0, output: 0));
+      store.finishRequest(request, terminal: 'complete');
+      now += 86400000;
+      expect(reserve(), isNotNull, reason: 'the old three-yuan ceiling must not stop later memory work');
+      expect(store.requests().first['estimated_cny'], 3);
+    });
+
+    test('changing the allowance applies to new requests and keeps existing receipts', () {
+      store.setRequestBudget(const CompanionMemoryBudget(dailyInputTokens: 6000, dailyOutputTokens: 800));
+      final request = reserve()!;
+      store.markRequestSent(request);
+      store.finishRequest(request, terminal: 'complete');
+      final before = store.requests();
+      expect(reserve(), isNull);
+      store.setRequestBudget(const CompanionMemoryBudget(dailyInputTokens: 12000, dailyOutputTokens: 1600));
+      expect(reserve(), isNotNull);
+      expect(store.requests().first, before.single);
+      expect(reserve(input: 1, output: 0), isNull);
+      expect(reserve(input: 0, output: 1), isNull);
+      expect(reserve(category: 'chat'), isNotNull);
+    });
+
+    test('an invalid settings value leaves the current allowance in place', () {
+      final before = store.requestBudget;
+      for (final invalid in [
+        const CompanionMemoryBudget(dailyExtractRequests: -1),
+        const CompanionMemoryBudget(dailyInputTokens: -1),
+        const CompanionMemoryBudget(dailyOutputTokens: -1),
+        const CompanionMemoryBudget(monthlyCny: -1),
+      ]) {
+        expect(() => store.setRequestBudget(invalid), throwsArgumentError);
+        expect(store.requestBudget, same(before));
+      }
+    });
+  });
+
   group('request receipts and rolling reservations', () {
+    setUp(() {
+      // Keep these receipt/window boundary cases small and independent of the
+      // default capacity for a full day of multi-round maintenance.
+      requestBudget = const CompanionMemoryBudget(
+        dailyExtractRequests: 10,
+        dailyInputTokens: 24000,
+        dailyOutputTokens: 3000,
+        monthlyCny: 3,
+      );
+      store.setRequestBudget(requestBudget);
+    });
+
     test('normalized output overrun closes the actual auxiliary budget without pretending raw usage is known', () {
       final request = reserve()!;
       store.markRequestUncertain(request);

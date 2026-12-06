@@ -7,6 +7,7 @@ import 'package:dsh_app/ui/tavern/tavern_backup.dart';
 import 'package:dsh_app/ui/tavern/tavern_settings_page.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_tavern/dsh_tavern.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/test_fonts.dart';
+
+final class _ArchiveFile extends PlatformFile {
+  _ArchiveFile(this.uri);
+
+  @override
+  final Uri uri;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ArchivePicker extends FilePickerPlatform {
+  PlatformFile? selected;
+  int calls = 0;
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    calls++;
+    return selected;
+  }
+}
 
 /// The preview, writing a small ZIP where it is asked to back up.
 class _Backed extends PreviewTavern {
@@ -84,6 +118,23 @@ Future<void> _tap(WidgetTester tester, String key) async {
 void main() {
   setUp(() => _temp = Directory.systemTemp.createTempSync('dsh-tavern-backup-test-'));
   tearDown(() => _temp.deleteSync(recursive: true));
+
+  test('the archive picker selects exactly one ZIP and returns null when cancelled', () async {
+    final original = FilePickerPlatform.instance;
+    final picker = _ArchivePicker();
+    FilePickerPlatform.instance = picker;
+    addTearDown(() => FilePickerPlatform.instance = original);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final pick = container.read(tavernBackupPickerProvider);
+    final archive = File('${_temp.path}/tavern.zip');
+    picker.selected = _ArchiveFile(archive.uri);
+    expect(await pick(), archive.path);
+    picker.selected = null;
+    expect(await pick(), isNull);
+    expect(picker.calls, 2);
+  });
 
   test('sizes read as KB or MB; a backup is named by when it was made', () {
     expect(tavernSize(2048), '2 KB');

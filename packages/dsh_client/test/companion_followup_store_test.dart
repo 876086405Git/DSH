@@ -23,12 +23,14 @@ void main() {
   late Database database;
   late CompanionMemoryStore store;
   var now = 0, nextId = 0;
+  var requestBudget = const CompanionMemoryBudget();
   void open() {
     database = sqlite3.open('${directory.path}/memory.sqlite');
     store = CompanionMemoryStore(
       database,
       nowMilliseconds: () => now,
       createId: () => '00000000-0000-4000-8000-${(++nextId).toString().padLeft(12, '0')}',
+      requestBudget: requestBudget,
     );
   }
 
@@ -122,6 +124,7 @@ void main() {
     directory = await Directory.systemTemp.createTemp('companion-followup-');
     now = utc('2026-11-16T04:00:00Z');
     nextId = 0;
+    requestBudget = const CompanionMemoryBudget();
     open();
   });
   tearDown(() async {
@@ -130,6 +133,16 @@ void main() {
   });
 
   group('B03 followup generation shares the auxiliary ledger', () {
+    setUp(() {
+      requestBudget = const CompanionMemoryBudget(
+        dailyExtractRequests: 10,
+        dailyInputTokens: 24000,
+        dailyOutputTokens: 3000,
+        monthlyCny: 3,
+      );
+      store.setRequestBudget(requestBudget);
+    });
+
     test('followup attempts do not consume extract or organize count slots', () {
       for (var index = 0; index < 2; index++) {
         final id = request('followup')!;
@@ -200,7 +213,7 @@ void main() {
       final beforeArchive = store.archive;
       restoreOldMemorySchema(database, 6);
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 17);
+      expect(database.select('PRAGMA user_version').single['user_version'], 22);
       expect(store.requests(), beforeRequests);
       expect(spends(), beforeSpends);
       expect(store.cards(), [
@@ -238,7 +251,7 @@ void main() {
       database.execute('DROP TRIGGER fail_line_cleanup');
       database.close();
       open();
-      expect(database.select('PRAGMA user_version').single['user_version'], 17);
+      expect(database.select('PRAGMA user_version').single['user_version'], 22);
     });
   });
 
@@ -259,7 +272,7 @@ void main() {
       final requests = store.requests();
       restoreOldMemorySchema(database, 5);
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 17);
+      expect(database.select('PRAGMA user_version').single['user_version'], 22);
       expect(store.archive, before);
       expect(store.cards(), [
         for (final card in cards) {...card, 'cleanup_history_complete': 0},

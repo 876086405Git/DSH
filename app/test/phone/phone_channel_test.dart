@@ -184,6 +184,84 @@ void main() {
     });
   });
 
+  test('script editing sends exact arguments and returns the updated skill detail', () async {
+    const saved = {
+      'name': 'phone-search', 'display': 'Search', 'description': 'Search a list',
+      'whenToUse': 'Find an item', 'apps': ['example.shop'], 'source': 'learned',
+      'state': 'trial', 'uses': 1, 'recent': ['ok'], 'updatedAt': 101,
+      'body': 'Keep the written instructions', 'history': [100],
+    };
+    const parameters = [{'name': 'query', 'label': 'Search text'}];
+    final removed = {...saved, 'hasScript': false, 'script': null, 'scriptParameters': <Object?>[]};
+    final renamed = {
+      ...saved, 'hasScript': true, 'scriptParameters': parameters,
+      'script': {
+        'version': 1, 'revision': 2, 'parameters': parameters,
+        'steps': [
+          {'do': 'type', 'text': {'parameter': 'query'}, 'on': {'role': 'input'}},
+        ],
+        'apps': [{'package': 'example.shop'}],
+      },
+    };
+    final calls = <MethodCall>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phoneMethods, (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'skills.removeScript' => removed,
+        'skills.renameScriptParameter' => renamed,
+        _ => throw MissingPluginException(call.method),
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneMethods, null));
+
+    final withoutScript = await channel.removeScript('phone-search');
+    expect(calls.single.method, 'skills.removeScript');
+    expect(calls.single.arguments, {'name': 'phone-search'});
+    expect(withoutScript.hasScript, isFalse);
+    expect(withoutScript.script, isNull);
+    expect(withoutScript.scriptParameters, isEmpty);
+    expect(withoutScript.body, saved['body']);
+    expect(withoutScript.history, [100]);
+
+    final withRenamedParameter = await channel.renameScriptParameter('phone-search', 'input1', 'query');
+    expect(calls, hasLength(2));
+    expect(calls.last.method, 'skills.renameScriptParameter');
+    expect(calls.last.arguments, {'name': 'phone-search', 'parameter': 'input1', 'newName': 'query'});
+    expect(withRenamedParameter.hasScript, isTrue);
+    expect(withRenamedParameter.scriptParameters.single.name, 'query');
+    expect(withRenamedParameter.script!.parameters.single.name, 'query');
+    expect(withRenamedParameter.script!.parameters.single.label, 'Search text');
+    expect(withRenamedParameter.script!.steps.single['text'], {'parameter': 'query'});
+    expect(withRenamedParameter.script!.revision, 2);
+    expect(withRenamedParameter.body, saved['body']);
+    expect(withRenamedParameter.history, [100]);
+  });
+
+  test('script editing preserves native errors and leaves validation to native', () async {
+    final calls = <MethodCall>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phoneMethods, (call) async {
+      calls.add(call);
+      return call.method == 'skills.removeScript'
+          ? {'error': 'changed', 'detail': 'Unknown skill.'}
+          : {'error': 'invalid', 'detail': 'Invalid parameter name.'};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phoneMethods, null));
+    await expectLater(channel.removeScript('missing'), throwsA(
+      isA<PhoneSkillException>()
+          .having((e) => e.code, 'code', 'changed')
+          .having((e) => e.detail, 'detail', 'Unknown skill.'),
+    ));
+    await expectLater(channel.renameScriptParameter('phone-search', 'input1', ' '), throwsA(
+      isA<PhoneSkillException>()
+          .having((e) => e.code, 'code', 'invalid')
+          .having((e) => e.detail, 'detail', 'Invalid parameter name.'),
+    ));
+    expect(calls.first.arguments, {'name': 'missing'});
+    expect(calls.last.arguments, {'name': 'phone-search', 'parameter': 'input1', 'newName': ' '});
+  });
+
   test('policies: rules, labels, defaults and edits', () async {
     FakePhoneNative(
       policies: {

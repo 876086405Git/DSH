@@ -124,13 +124,16 @@ Future<WorkspaceGit?> readWorkspaceGit(HostFileReader read, String cwd) async {
     branch = name == null ? null : branchRef.firstMatch(name.trim())?.group(1);
   }
   if (branch == null) return null;
-  final config = parseGitConfig(await read(_join(common, 'config')) ?? '');
+  final (values: config, :insteadOf) = _parseGitConfig(await read(_join(common, 'config')) ?? '');
   // A branch's remote may be a URL itself (`gh pr checkout` of a fork's PR);
   // pushing goes to a remote's pushurl when it has one.
-  GitHubRepo? remote(String? name, {bool push = false}) => name == null
-      ? null
-      : gitHubRepoOf((push ? config['remote.$name.pushurl'] : null) ?? config['remote.$name.url']) ??
-            gitHubRepoOf(name);
+  GitHubRepo? remote(String? name, {bool push = false}) {
+    if (name == null) return null;
+    final pushUrl = push ? config['remote.$name.pushurl'] : null;
+    if (pushUrl != null) return gitHubRepoOf(_rewritePushUrl(pushUrl, insteadOf));
+    return gitHubRepoOf(config['remote.$name.url']) ?? gitHubRepoOf(name);
+  }
+
   final origin = remote('origin');
   final upstream = remote('upstream');
   final tracking = remote(config['branch.$branch.remote']);
@@ -172,18 +175,21 @@ Future<String?> _commitOf(HostFileReader read, String common, String branch) asy
 /// and name in lower case (`remote.origin.url`, `branch.feat/x.merge`,
 /// `remote.pushdefault`). As in git, a later value of a key wins, except a
 /// remote's url: its first one is where it fetches from.
-Map<String, String> parseGitConfig(String config) {
+Map<String, String> parseGitConfig(String config) => _parseGitConfig(config).values;
+
+({Map<String, String> values, Map<String, List<String>> insteadOf}) _parseGitConfig(String config) {
   final values = <String, String>{};
+  final insteadOf = <String, List<String>>{};
   String? section;
   final header = RegExp(r'^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]');
   final entry = RegExp(r'^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$');
   for (final raw in config.split('\n')) {
-    final line = raw.trim();
+    var line = raw.trim();
     if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) continue;
     if (header.firstMatch(line) case final match?) {
       final sub = match.group(2)?.replaceAll(r'\"', '"').replaceAll(r'\\', r'\');
       section = '${match.group(1)!.toLowerCase()}${sub == null ? '' : '.$sub'}';
-      continue;
+      line = line.substring(match.end).trimLeft();
     }
     if (section == null) continue;
     final pair = entry.firstMatch(line);
@@ -196,10 +202,30 @@ Map<String, String> parseGitConfig(String config) {
       // `url = git@github.com:o/r.git # work`: the rest of the line is a comment.
       value = value.substring(0, comment).trim();
     }
-    final key = '$section.${pair.group(1)!.toLowerCase()}';
+    final name = pair.group(1)!.toLowerCase();
+    if (name == 'insteadof' && section.startsWith('url.')) {
+      (insteadOf[section.substring(4)] ??= []).add(value);
+    }
+    final key = '$section.$name';
     if (!section.startsWith('remote.') || !key.endsWith('url') || !values.containsKey(key)) values[key] = value;
   }
-  return values;
+  return (values: values, insteadOf: insteadOf);
+}
+
+/// Git rewrites an explicit pushurl once, using the longest insteadOf prefix.
+/// Equal lengths keep the first base in the config; pushInsteadOf is ignored.
+String _rewritePushUrl(String url, Map<String, List<String>> insteadOf) {
+  var longest = -1;
+  String? replacement;
+  for (final MapEntry(key: base, value: prefixes) in insteadOf.entries) {
+    for (final prefix in prefixes) {
+      if (prefix.length > longest && url.startsWith(prefix)) {
+        longest = prefix.length;
+        replacement = base;
+      }
+    }
+  }
+  return replacement == null ? url : '$replacement${url.substring(longest)}';
 }
 
 /// `[remote "<name>"] url` of a git config, by remote name.

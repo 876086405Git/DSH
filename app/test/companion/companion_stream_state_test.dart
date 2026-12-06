@@ -376,13 +376,14 @@ class _HostSessions extends CompanionSessions {
   CompanionBinding? ofCharacter(HostRef host, String? sourceKey) => of(host);
   @override
   Future<CompanionBinding> ensureForCharacter(String? sourceKey, {
-    String? memoryArchiveId, int? memoryControlRevision, String? replaceSessionId, String? requireSessionId,
-  }) => ensure(memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision);
+    String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq, String? replaceSessionId, String? requireSessionId,
+  }) => ensure(memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision,
+      memoryHistoryAfterSeq: memoryHistoryAfterSeq);
   @override
   Future<void> forgetCharacter(String? sourceKey) => forget();
 
   @override
-  Future<CompanionBinding> ensure({String? memoryArchiveId, int? memoryControlRevision}) async {
+  Future<CompanionBinding> ensure({String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq}) async {
     final existing = of(HostRef.local);
     if (existing != null &&
         existing.full &&
@@ -856,6 +857,7 @@ class _FollowupObserver extends CompanionInitiative {
     required void Function(String) hide,
     bool nightCareEnabled = false,
     String? followupId,
+    MemoryRow? memoryCandidate,
     Future<bool> Function()? prepare,
     void Function()? cancelPrepare,
     Future<bool> Function(CompanionInitiativeDisplay)? deliver,
@@ -876,6 +878,7 @@ class _FollowupObserver extends CompanionInitiative {
       hide: hide,
       nightCareEnabled: nightCareEnabled,
       followupId: followupId,
+      memoryCandidate: memoryCandidate,
       prepare: prepare,
       cancelPrepare: cancelPrepare,
       deliver: deliver,

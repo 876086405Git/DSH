@@ -41,7 +41,7 @@ class TavernBookmark {
 
   final String nodeId;
 
-  /// Its place among its siblings, for switching to its branch.
+  /// Its position when bookmarked, retained in the stored format for older versions.
   final int siblingIndex;
   final String speaker;
 

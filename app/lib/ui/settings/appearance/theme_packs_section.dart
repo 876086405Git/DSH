@@ -283,13 +283,39 @@ class _ThemePackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final brightness = Theme.of(context).brightness;
+    final dark = brightness == Brightness.dark;
     final accent = AppAccent.fromThemePack(pack);
-    final seed = accent.seedFor(Theme.of(context).brightness);
-    final bgOverride = dark ? pack.palette.dark.backdropTop : pack.palette.light.backdropTop;
-    final bgDot = bgOverride != null
-        ? Color(bgOverride)
-        : (dark ? NeutralTones.forAccent(accent).night : NeutralTones.forAccent(accent).mist);
+    final seed = accent.seedFor(brightness);
+    final neutrals = NeutralTones.forAccent(accent);
+    final tokens = dark ? pack.palette.dark : pack.palette.light;
+    final top = tokens.backdropTop != null ? Color(tokens.backdropTop!) : (dark ? neutrals.nightTop : neutrals.mistTop);
+    final bottom = tokens.backdropBottom != null
+        ? Color(tokens.backdropBottom!)
+        : (dark ? neutrals.nightBottom : neutrals.mistBottom);
+    final bubble = tokens.userBubble != null ? Color(tokens.userBubble!) : (dark ? accent.bubbleDark : accent.bubble);
+    final bgGradient = switch (pack.surfaces.backdropGradient) {
+      ThemeBackdropGradient.vertical => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [top, bottom],
+      ),
+      ThemeBackdropGradient.diagonal => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [top, bottom],
+      ),
+      ThemeBackdropGradient.horizontal => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [top, bottom],
+      ),
+      ThemeBackdropGradient.radial => RadialGradient(
+        center: const Alignment(0, -0.3),
+        radius: 1.1,
+        colors: [top, bottom],
+      ),
+    };
     final subtitle = pack.description.isNotEmpty
         ? pack.description
         : [
@@ -301,19 +327,57 @@ class _ThemePackRow extends StatelessWidget {
 
     return ListPageRow(
       leading: SizedBox(
-        width: 24,
-        height: 24,
+        width: 30,
+        height: 30,
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: bgDot,
-            shape: BoxShape.circle,
-            border: Border.all(color: seed, width: 2.5),
+          decoration: ShapeDecoration(
+            gradient: bgGradient,
+            shape: SquircleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(9)),
+              side: BorderSide(
+                color: selected ? seed : seed.withValues(alpha: dark ? 0.55 : 0.4),
+                width: selected ? 1.8 : 1.0,
+              ),
+            ),
           ),
-          child: Center(
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: seed, shape: BoxShape.circle),
+          child: Padding(
+            padding: const EdgeInsets.all(4.5),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Container(
+                    width: 13,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: bubble,
+                      borderRadius: const BorderRadius.all(Radius.circular(3)),
+                      border: Border.all(color: seed.withValues(alpha: 0.3), width: 0.5),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(color: seed, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 3),
+                    Expanded(
+                      child: Container(
+                        height: 3.5,
+                        decoration: BoxDecoration(
+                          color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.22),
+                          borderRadius: const BorderRadius.all(Radius.circular(2)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),

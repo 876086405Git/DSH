@@ -3,6 +3,7 @@
 // 时候（酒馆背景、鸿蒙）视频也拒收；能播视频的平台收 30 MB 以内的视频，第一帧当 poster、记下有没有
 // 声音，图片照旧 15 MB。
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -225,6 +226,96 @@ void main() {
       expect(moving.copyWith(lightweight: true).plays(clip), isFalse);
       expect(frame.plays(clip), isFalse, reason: 'motion reduced');
     });
+
+    for (final action in ['ordinary', 'default without a prior picture', 'edit while importing']) {
+      test('a late video import respects the wallpaper choice: $action', () async {
+        final existing = File('${dir.path}/old.png');
+        if (action != 'default without a prior picture') {
+          existing.writeAsBytesSync(_bytes(pngFixture));
+          await CustomWallpaper.save(
+            CustomWallpaper(path: existing.path, width: 10, height: 10, on: action != 'ordinary'),
+          );
+        }
+        final probing = Completer<void>();
+        final release = Completer<void>();
+        final container = ProviderContainer(
+          overrides: [
+            wallpaperImportProvider.overrideWithValue(
+              importer(
+                _Platform([_file(mp4)]),
+                videos: true,
+                probe: (path, poster) async {
+                  probing.complete();
+                  await release.future;
+                  return probe()(path, poster);
+                },
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final notifier = container.read(customWallpaperProvider.notifier);
+        final pick = notifier.choose();
+        await probing.future;
+        if (action != 'ordinary') await notifier.use(false);
+        if (action == 'edit while importing') {
+          await notifier.setBlur(0.75);
+          await notifier.setTone(Brightness.dark, 0.6);
+          await notifier.setGuard(false);
+          await notifier.setPlay(false);
+          await notifier.frame(zoom: 2, alignX: 0.5, alignY: -1);
+          await notifier.setVolume(0.3);
+        }
+        release.complete();
+        expect(await pick, isNull);
+        final stored = (await CustomWallpaper.load())!;
+        expect(stored, container.read(customWallpaperProvider).value);
+        expect(stored.on, action == 'ordinary');
+        expect(stored.video, isTrue);
+        expect((stored.zoom, stored.alignX, stored.alignY, stored.volume), (1.0, 0.0, 0.0, 0.0));
+        if (action == 'edit while importing') {
+          expect((stored.blur, stored.dim, stored.guard, stored.play), (0.75, 0.6, false, false));
+        }
+        expect(dir.listSync().map((e) => e.path), unorderedEquals(stored.files));
+      });
+    }
+
+    for (final newerSucceeds in [true, false]) {
+      test('a pending video leaves the later successful selection in place: $newerSucceeds', () async {
+        final platform = _Platform([_file(mp4)]);
+        final probing = Completer<void>();
+        final release = Completer<void>();
+        final container = ProviderContainer(
+          overrides: [
+            wallpaperImportProvider.overrideWithValue(
+              importer(
+                platform,
+                videos: true,
+                probe: (path, poster) async {
+                  probing.complete();
+                  await release.future;
+                  return probe()(path, poster);
+                },
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final notifier = container.read(customWallpaperProvider.notifier);
+        final video = notifier.choose();
+        await probing.future;
+        platform.files.clear();
+        if (newerSucceeds) platform.files.add(_file(_bytes(pngFixture)));
+        expect(await notifier.choose(), newerSucceeds ? isNull : LaunchImportProblem.cancelled);
+        final newer = container.read(customWallpaperProvider).value;
+        release.complete();
+        expect(await video, newerSucceeds ? LaunchImportProblem.cancelled : isNull);
+        final stored = (await CustomWallpaper.load())!;
+        expect(stored.video, !newerSucceeds);
+        if (newerSucceeds) expect(stored, newer);
+        expect(dir.listSync().map((e) => e.path), unorderedEquals(stored.files));
+      });
+    }
 
     test('the controller: a new clip drops the old one\'s files and starts silent', () async {
       final container = ProviderContainer(

@@ -127,7 +127,7 @@ void main() {
 
     final cache = find.byKey(const ValueKey('tavern-inspect-cache'));
     expect(find.descendant(of: cache, matching: find.text('从第 2 段起变了')), findsOneWidget);
-    expect(find.descendant(of: cache, matching: find.textContaining('约 420 tokens 不会命中缓存')), findsOneWidget);
+    expect(find.descendant(of: cache, matching: find.textContaining('约 420 tokens 未命中缓存')), findsOneWidget);
     final mark = find.byKey(const ValueKey('tavern-inspect-cache-break'));
     expect(mark, findsOneWidget);
     expect(

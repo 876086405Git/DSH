@@ -60,10 +60,7 @@ void main() {
     expect(value.phoneMemory, isFalse);
     expect(value.phoneMemoryVersion, 0);
     expect(value.chatUsage, isFalse);
-    expect(value.screenEvents, isFalse);
     expect(requests, ['GET']);
-    handler = (req) => reply(req, 200, {...capability(), 'screenEvents': true});
-    expect((await client.companionPromptCapability(session))!.screenEvents, isTrue);
   });
   test('phone selection and chat usage are explicit typed capabilities', () async {
     handler = (req) =>
@@ -161,5 +158,124 @@ void main() {
     });
     await expectLater(client.prepareCompanionPromptContext(update), throwsA(isA<DshRemoteException>()));
     expect(requests, ['POST', 'POST', 'POST']);
+  });
+  test('a screen line is one write with its original id and time', () async {
+    const line = 'screen:bound-session:line-id';
+    const saidAtUtc = 1796126400000;
+    for (final status in [200, 202]) {
+      handler = (req) async {
+        expect(req.uri.path, '$dshGoCompanionPath/screen-lines');
+        expect(jsonDecode(await utf8.decoder.bind(req).join()), {
+          'sessionId': session,
+          'id': line,
+          'text': '陪你看这一页。',
+          'saidAtUtc': saidAtUtc,
+          'source': {'provider': 'screen-provider', 'model': 'screen-model'},
+        });
+        await reply(req, status, {'ok': true});
+      };
+      await client.appendCompanionScreenLine(
+        sessionId: session,
+        id: line,
+        text: '陪你看这一页。',
+        saidAtUtc: saidAtUtc,
+        source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+      );
+    }
+    expect(requests, ['POST', 'POST']);
+  });
+  test('an older screen-line schema can keep the original speech', () async {
+    const id = 'screen::7be024d1-ac33-4aaa-8f66-f4c3fc6b45dc';
+    final writes = <Map<String, Object?>>[];
+    handler = (req) async {
+      final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, Object?>;
+      writes.add(body);
+      if (body.containsKey('saw')) {
+        await reply(req, 400, {'error': {'code': 'companion/invalid-request'}});
+      } else {
+        await reply(req, 202, {'ok': true, 'status': 'queued'});
+      }
+    };
+    await client.appendCompanionScreenLine(sessionId: session, id: id, text: '灯塔亮了。',
+      saidAtUtc: 1796126400000, source: const ModelSelection(provider: 'screen', model: 'reader'), saw: '蓝灯塔');
+    expect(writes, [
+      {'sessionId': session, 'id': id, 'text': '灯塔亮了。', 'saidAtUtc': 1796126400000,
+        'source': {'provider': 'screen', 'model': 'reader'}, 'saw': '蓝灯塔'},
+      {'sessionId': session, 'id': id, 'text': '灯塔亮了。', 'saidAtUtc': 1796126400000,
+        'source': {'provider': 'screen', 'model': 'reader'}},
+    ]);
+  });
+  test('an undisclosed or unavailable screen-line result is never redelivered without its detail', () async {
+    for (final (status, code) in [(400, 'other/error'), (403, 'companion/denied'),
+      (409, 'companion/wrong-session'), (503, 'companion/screen-lines-unavailable')]) {
+      handler = (req) => reply(req, status, {'error': {'code': code}});
+      requests.clear();
+      await expectLater(client.appendCompanionScreenLine(sessionId: session,
+        id: 'screen::7be024d1-ac33-4aaa-8f66-f4c3fc6b45dc', text: '灯塔亮了。', saidAtUtc: 1796126400000,
+        source: const ModelSelection(provider: 'screen', model: 'reader'), saw: '蓝灯塔'),
+        throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', code)));
+      expect(requests, ['POST']);
+    }
+  });
+  test('missing and dropped screen-line receipts remain visible to the caller without retrying', () async {
+    Future<void> append() => client.appendCompanionScreenLine(
+      sessionId: session,
+      id: 'screen:bound-session:line-id',
+      text: '陪你看这一页。',
+      saidAtUtc: 1796126400000,
+      source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+    );
+    handler = (req) => reply(req, 404, {});
+    await expectLater(append(), throwsA(isA<DshException>()));
+    handler = (req) => reply(req, 200, {'ok': true, 'status': 'dropped'});
+    await expectLater(append(), throwsA(isA<DshException>()));
+    expect(requests, ['POST', 'POST'], reason: 'the API reports each result; only a later user send can replay');
+  });
+  test('phone ownership binds the exact generation without preparing a user request', () async {
+    const binding = {'sessionId': session, 'archiveId': 'phone', 'controlRevision': 4, 'historyAfterSeq': 7};
+    handler = (req) async {
+      expect(req.uri.path, '$dshGoCompanionPath/phone-memory/bind');
+      expect(req.headers.value('cookie'), 'dsh-auth-fixture=synthetic');
+      expect(jsonDecode(await utf8.decoder.bind(req).join()), binding);
+      await reply(req, 200, binding);
+    };
+    expect(await client.bindCompanionPhoneMemory(
+      sessionId: session, archiveId: 'phone', controlRevision: 4, historyAfterSeq: 7,
+    ), isTrue);
+    expect(requests, ['POST']);
+  });
+  test('phone binding skips only unsupported routes and never retries a rejected generation', () async {
+    Future<bool> bind() => client.bindCompanionPhoneMemory(
+      sessionId: session, archiveId: 'phone', controlRevision: 4, historyAfterSeq: 7,
+    );
+    handler = (req) => reply(req, 404, {'error': {'code': 'companion/not-found'}});
+    expect(await bind(), isFalse);
+    handler = (req) => reply(req, 404, {'error': {'code': 'route-not-found'}});
+    expect(await bind(), isFalse);
+    handler = (req) => reply(req, 409, {'error': {'code': 'companion/phone-memory-unsupported'}});
+    expect(await bind(), isFalse);
+    handler = (req) => reply(req, 409, {'error': {'code': 'companion/memory-context-stale'}});
+    await expectLater(bind(), throwsA(isA<DshRemoteException>().having(
+      (error) => error.code, 'code', 'companion/memory-context-stale',
+    )));
+    handler = (req) => reply(req, 200, {
+      'sessionId': session, 'archiveId': 'phone', 'controlRevision': 4, 'historyAfterSeq': 6,
+    });
+    await expectLater(bind(), throwsA(isA<DshProtocolException>()));
+    expect(requests, ['POST', 'POST', 'POST', 'POST', 'POST']);
+  });
+  test('a failed screen-line write never retries', () async {
+    handler = (req) => reply(req, 503, {'error': {'code': 'companion/session-unavailable'}});
+    await expectLater(
+      client.appendCompanionScreenLine(
+        sessionId: session,
+        id: 'screen:bound-session:line-id',
+        text: '陪你看这一页。',
+        saidAtUtc: 1796126400000,
+        source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+      ),
+      throwsA(isA<DshRemoteException>()),
+    );
+    expect(requests, ['POST']);
   });
 }

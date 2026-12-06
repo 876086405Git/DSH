@@ -35,7 +35,7 @@ class BackgroundAfterVisualTest {
             Proto.ACTION_ATTEMPTED to false, Proto.TARGET_IDENTITY_VERSION to 1,
             Proto.TARGET_UID to 9, Proto.PKG to "other.app", "imageBytes" to byteArrayOf(1, 2),
             "imageMime" to "image/jpeg", Proto.COORDINATE_TARGET_INDICES to intArrayOf(1),
-            Proto.COUNT to 0, Proto.POOR to true)
+            Proto.COUNT to 0, Proto.POOR to true, Proto.A_INPUT_LABEL to arrayOf("Search"))
         // The producer uses precisely this whitelist before Bundle.putAll.
         ack.putAll(after.filterKeys { it in BackgroundAfterVisual.legacyKeys })
         val result = BackgroundCoordinateImage.Result.parse(receipt, ack::get)
@@ -50,5 +50,6 @@ class BackgroundAfterVisualTest {
         assertFalse(ack.containsKey(Proto.COORDINATE_TARGET_INDICES))
         assertEquals(0, ack[Proto.COUNT])
         assertEquals(true, ack[Proto.POOR])
+        assertArrayEquals(arrayOf("Search"), ack[Proto.A_INPUT_LABEL] as Array<*>)
     }
 }

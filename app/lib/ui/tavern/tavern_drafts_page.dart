@@ -19,7 +19,7 @@ import '../features/feature_kit.dart' show QuietSpinner;
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
-import 'tavern_chat_files.dart' show tavernChatPickerProvider;
+import 'tavern_chat_files.dart' show pickTavernFiles;
 import 'tavern_draft_page.dart';
 import 'tavern_lorebooks_page.dart' show tavernLorebooksProvider;
 
@@ -62,7 +62,7 @@ class _TavernDraftsPageState extends ConsumerState<TavernDraftsPage> {
   /// 另存为新的 in the draft.
   Future<void> _fromFile() async {
     final l10n = context.l10n;
-    final picked = await ref.read(tavernChatPickerProvider)();
+    final picked = await pickTavernFiles(context, ref);
     if (picked.isEmpty || !mounted) return;
     final file = picked.first;
     final kind = switch (tavernFileKindOf(file.fileName, file.bytes)) {

@@ -156,7 +156,7 @@ void main() {
       await rig.tap(tester, '粘贴');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('粘贴窗口尚未结束或仍在关闭，请完成或取消后重试。'), findsOneWidget);
+      expect(find.text('粘贴弹窗还没关好，请先完成或取消再试'), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 3));
     });
 

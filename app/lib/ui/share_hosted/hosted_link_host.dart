@@ -1,5 +1,5 @@
 // Hosted conversation links opened in the app.
-// `https://go.dshtui.com/c/<id>#k=<key>` — an App Link, shared text
+// `https://go.chimneys.ai/c/<id>#k=<key>` — an App Link, shared text
 // (lib/links/share_intake.dart → the link router) or the web viewer's
 // `dshgo://go.dshtui.com/c/…` — is fetched, decrypted on the phone and opened
 // in the replay page.

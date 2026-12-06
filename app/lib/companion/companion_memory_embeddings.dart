@@ -65,8 +65,9 @@ class CompanionMemoryEmbeddings extends ChangeNotifier {
     if (_disposed || !_supported || _downloading) return false;
     if (_modelKey != null) return true;
     if (_loading != null) return _loading!;
-    if (_checked) return false;
-    final loading = _load();
+    // Opening the model dialog can retry a failed inspection of the local files.
+    if (_checked && !_failed) return false;
+    final loading = _load(rechecking: _checked);
     _loading = loading;
     try {
       return await loading;
@@ -75,7 +76,7 @@ class CompanionMemoryEmbeddings extends ChangeNotifier {
     }
   }
 
-  Future<bool> _load() async {
+  Future<bool> _load({bool rechecking = false}) async {
     final generation = _generation;
     try {
       final raw = await _channel.invokeMapMethod<String, Object?>('load');
@@ -83,6 +84,7 @@ class CompanionMemoryEmbeddings extends ChangeNotifier {
       _checked = true;
       if (raw == null) {
         _modelKey = null;
+        if (rechecking) _failed = false;
         _changed();
         return false;
       }
@@ -191,7 +193,7 @@ class CompanionMemoryEmbeddings extends ChangeNotifier {
     current();
     final candidates = store.memoryRetrievalCandidates(characterId: characterId, input: explicitInput);
     if (candidates.isEmpty) return const [];
-    if (!await ensureReady()) {
+    if (knownUnavailable || !await ensureReady()) {
       current();
       return null;
     }

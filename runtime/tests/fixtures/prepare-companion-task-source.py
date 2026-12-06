@@ -22,7 +22,7 @@ def sha(data):
 
 def tree_sha(directory):
     rows = [[p.relative_to(directory).as_posix(), sha(p.read_bytes())]
-            for p in sorted(directory.rglob('*'))
+            for p in sorted(directory.rglob('*'), key=lambda p: p.relative_to(directory).parts)
             if p.is_file() and 'node_modules' not in p.relative_to(directory).parts]
     return sha(json.dumps(rows, separators=(',', ':'), ensure_ascii=True).encode())
 

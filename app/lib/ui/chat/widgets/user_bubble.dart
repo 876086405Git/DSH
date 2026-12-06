@@ -106,6 +106,7 @@ class UserBubble extends StatelessWidget {
     final textColor = switch (bubbleVariant) {
       ThemeUserBubbleStyle.accent => scheme.onPrimaryContainer,
       ThemeUserBubbleStyle.minimal => scheme.onSurface,
+      ThemeUserBubbleStyle.gradient => scheme.onPrimary,
       _ => surfaces.onUserBubble,
     };
     final style = AppType.chatBody(context, color: textColor);
@@ -125,7 +126,10 @@ class UserBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // The quote is display too: credentials in it stay masked.
-          BubbleQuote(maskSecrets(quote, mark: '•')),
+          BubbleQuote(
+            maskSecrets(quote, mark: '•'),
+            color: bubbleVariant == ThemeUserBubbleStyle.gradient ? textColor : null,
+          ),
           if (body.isNotEmpty) ...[const SizedBox(height: 6), content],
         ],
       );
@@ -136,10 +140,7 @@ class UserBubble extends StatelessWidget {
     final Decoration bubbleDecoration = themeStyle.pack == null
         ? ShapeDecoration(color: surfaces.userBubble, shape: AppShape.bubble)
         : switch (bubbleVariant) {
-            ThemeUserBubbleStyle.soft => ShapeDecoration(
-              color: surfaces.userBubble,
-              shape: themeStyle.bubbleShape(),
-            ),
+            ThemeUserBubbleStyle.soft => ShapeDecoration(color: surfaces.userBubble, shape: themeStyle.bubbleShape()),
             ThemeUserBubbleStyle.outlined => ShapeDecoration(
               color: surfaces.userBubble.withValues(alpha: 0.72),
               shape: themeStyle.bubbleShape(
@@ -152,9 +153,18 @@ class UserBubble extends StatelessWidget {
               shape: themeStyle.bubbleShape(),
             ),
             ThemeUserBubbleStyle.minimal => BoxDecoration(
-              border: Border(
-                right: BorderSide(color: themeStyle.rule ?? scheme.primary, width: 2.5),
+              border: Border(right: BorderSide(color: themeStyle.rule ?? scheme.primary, width: 2.5)),
+            ),
+            ThemeUserBubbleStyle.gradient => ShapeDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  scheme.primary,
+                  Oklch.fromColor(scheme.primary).copyWith(h: (Oklch.fromColor(scheme.primary).h + 24) % 360).toColor(),
+                ],
               ),
+              shape: themeStyle.bubbleShape(),
             ),
           };
     final bubble = Semantics(
@@ -182,7 +192,7 @@ class UserBubble extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth * 0.82;
+        final maxWidth = constraints.maxWidth * (themeStyle.pack == null ? 0.82 : themeStyle.shapes.bubbleMaxWidth);
         // Explicit nodes: the bubble's long-press node must not pull the
         // attachments' labels into one merged node.
         return Semantics(

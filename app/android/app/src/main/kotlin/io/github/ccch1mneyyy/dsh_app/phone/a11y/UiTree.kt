@@ -17,6 +17,31 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 
     fun contains(x: Int, y: Int) = x >= left && x < right && y >= top && y < bottom
 
+    /** Any part of the straight gesture, including its endpoints, inside this half-open box. */
+    fun intersectsSegment(x: Int, y: Int, x2: Int = x, y2: Int = y): Boolean {
+        if (isEmpty) return false
+        var first = 0.0
+        var last = 1.0
+        var firstIncluded = true
+        var lastIncluded = true
+        fun clip(start: Int, end: Int, low: Int, high: Int): Boolean {
+            val delta = end.toDouble() - start
+            if (delta == 0.0) return start >= low && start < high
+            val a = (low.toDouble() - start) / delta
+            val b = (high.toDouble() - start) / delta
+            val from = minOf(a, b)
+            val to = maxOf(a, b)
+            if (from > first) { first = from; firstIncluded = delta > 0 }
+            else if (from == first) firstIncluded = firstIncluded && delta > 0
+            if (to < last) { last = to; lastIncluded = delta < 0 }
+            else if (to == last) lastIncluded = lastIncluded && delta < 0
+            return first < last || first == last && firstIncluded && lastIncluded
+        }
+        // Keep edge inclusion on the parameter interval; mapping a corner back to pixels
+        // could round an included left edge just outside (for example 49 * (1.0 / 49)).
+        return clip(x, x2, left, right) && clip(y, y2, top, bottom)
+    }
+
     /** Vertical overlap as a share of the shorter box: 1.0 = same row. */
     fun rowOverlap(other: Box): Double {
         val overlap = minOf(bottom, other.bottom) - maxOf(top, other.top)
@@ -74,6 +99,11 @@ class UiNode(
     /** Raw native facts for ordinary visual targets; missing facts never imply a leaf/click action. */
     val rawChildCount: Int = -1,
     val actionClick: Boolean = false,
+    /** Actual enumeration result; default/legacy copies do not assert coverage. */
+    internal val subtreeReadComplete: Boolean = false,
+    /** Taken from the native node, never the previous text-change event. */
+    val packageName: String? = null,
+    val notificationMarker: Boolean = false,
 )
 
 enum class WindowKind { APP, SYSTEM }

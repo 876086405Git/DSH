@@ -102,7 +102,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('tavern-usage-cost')),
-        matching: find.textContaining('约 US\$0.0170，'),
+        matching: find.textContaining('约 US\$0.0170（'),
       ),
       findsOneWidget,
     );

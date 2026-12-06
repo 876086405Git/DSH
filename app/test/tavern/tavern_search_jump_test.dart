@@ -19,10 +19,10 @@ import '../support/test_fonts.dart';
 class _Noting extends PreviewTavern {
   _Noting() : super(tick: Duration.zero);
 
-  final selected = <(String, int)>[];
+  final selected = <(String, int?)>[];
 
   @override
-  Future<void> selectSibling(String chatId, String nodeId, int index) {
+  Future<void> selectSibling(String chatId, String nodeId, [int? index]) {
     selected.add((nodeId, index));
     return super.selectSibling(chatId, nodeId, index);
   }

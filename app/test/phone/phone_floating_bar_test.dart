@@ -199,7 +199,7 @@ void main() {
       expect(slider.label, contains(_opacity));
       expect(slider.value, '70%');
       final auto = tester.getSemantics(find.text(_auto)).getSemanticsData();
-      expect(auto.label, contains('只在你点按时收起'));
+      expect(auto.label, contains('仅手动点击才收起'));
       expect(auto.flagsCollection.isToggled, Tristate.isFalse);
       final back = tester.getSemantics(find.text(_return)).getSemanticsData();
       expect(back.flagsCollection.isToggled, Tristate.isTrue);

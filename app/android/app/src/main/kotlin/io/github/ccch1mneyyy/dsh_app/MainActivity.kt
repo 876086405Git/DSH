@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -78,6 +79,9 @@ class MainActivity : FlutterActivity() {
             window.isStatusBarContrastEnforced = false
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) window.setDecorFitsSystemWindows(false)
+        // The app's sounds follow the media volume (feel/FeelPlugin.kt): Android 8 points idle volume
+        // keys at the ringer, 9 and later already at media.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) volumeControlStream = AudioManager.STREAM_MUSIC
         current = WeakReference(this)
         // After LaunchScreen read what this launch's splash showed: the next ones show the icon
         // (and launch screen) chosen now (Android 13+).

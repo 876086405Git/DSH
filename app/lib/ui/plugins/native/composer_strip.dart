@@ -14,6 +14,7 @@ import '../../../plugins/native/native_icons.dart';
 import '../../../plugins/native/native_model.dart';
 import '../../../plugins/native/native_state.dart';
 import '../../../plugins/native/native_surface.dart';
+import '../../../state/android_features.dart';
 import '../../../state/plugins_state.dart';
 import '../../pets/pet_perch.dart';
 import '../../theme/theme.dart';
@@ -48,7 +49,7 @@ abstract final class StripMetrics {
 }
 
 /// The status line itself: the plugin's icon and its line.
-class ComposerStrip extends StatelessWidget {
+class ComposerStrip extends ConsumerWidget {
   const ComposerStrip({
     super.key,
     required this.package,
@@ -78,7 +79,7 @@ class ComposerStrip extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
     final glyph = nativeIcon(icon);
@@ -90,6 +91,10 @@ class ComposerStrip extends StatelessWidget {
       child: GlassSurface(
         tier: GlassTier.chrome,
         stadium: true,
+        // Keep the wallpaper visible without Android backdrop sampling artifacts.
+        style: ref.watch(operatingSystemProvider) == 'android'
+            ? DshSurfaces.of(context).chrome.copyWith(blurSigma: 0)
+            : null,
         onTap: onTap,
         child: SizedBox(
           height: StripMetrics.height,

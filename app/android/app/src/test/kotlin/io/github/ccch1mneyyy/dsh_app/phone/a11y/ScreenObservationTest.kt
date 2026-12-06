@@ -14,6 +14,29 @@ class ScreenObservationTest {
         keyboard, unavailable, incomplete, elements,
     )
 
+    @Test fun coordinateAppComesFromTheHitWindowRatherThanTheForeground() {
+        val windows = listOf(
+            UiWindow(1, WindowKind.APP, "front.app", null, Box(0, 0, 200, 800), null),
+            UiWindow(2, WindowKind.APP, "second.app", null, Box(200, 0, 400, 800), null))
+        val observed = ScreenObservation("front.app", windows, frame, false, false, false, emptyList())
+        assertEquals("front.app", observed.packageAt(199, 40))
+        assertEquals("second.app", observed.packageAt(200, 40))
+        assertNull(observed.packageAt(400, 40))
+        assertNull(observed.packageAt(10, -1))
+    }
+
+    @Test fun anUnknownTopWindowNeverBorrowsTheCoveredWindowsApp() {
+        for (unknown in listOf(null, "", " ")) {
+            val windows = listOf(
+                UiWindow(2, WindowKind.APP, unknown, null, Box(20, 30, 180, 100), null),
+                UiWindow(1, WindowKind.APP, "front.app", null, frame, null))
+            val observed = ScreenObservation("front.app", windows, frame, false, false, false, emptyList())
+            assertNull(observed.packageAt(50, 60))
+            assertEquals("front.app", observed.packageAt(250, 60))
+        }
+        assertEquals("example.app", observation(elements = emptyList()).packageAt(50, 60))
+    }
+
     @Test fun emptyToEmptyCannotVerifyAnActionOrScrollEnd() {
         val before = observation(elements = emptyList())
         val after = observation(elements = emptyList())

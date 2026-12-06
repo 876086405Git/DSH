@@ -740,6 +740,17 @@ class ReasoningEffort {
   final String? description;
 }
 
+/// The adapter's encoding of the lowest offered level on this exact route.
+typedef MinimumReasoning = ({String effort, int maxTokens, bool? adaptive});
+
+MinimumReasoning? _minimumReasoning(Object? value) {
+  final map = asMap(value);
+  final effort = asString(map?['effort']);
+  final maxTokens = asInt(map?['maxTokens']);
+  if (effort == null || effort.isEmpty || maxTokens == null || maxTokens <= 0) return null;
+  return (effort: effort, maxTokens: maxTokens, adaptive: asBool(map?['adaptive']));
+}
+
 class ModelInfo {
   const ModelInfo({
     required this.provider,
@@ -747,6 +758,7 @@ class ModelInfo {
     required this.name,
     this.description,
     this.efforts = const [],
+    this.minimumReasoning,
     this.defaultEffort,
   });
 
@@ -757,6 +769,7 @@ class ModelInfo {
 
   /// Selectable reasoning efforts (`off`, `low`, `high`, `max` for DeepSeek).
   final List<ReasoningEffort> efforts;
+  final MinimumReasoning? minimumReasoning;
   final String? defaultEffort;
 }
 
@@ -808,6 +821,7 @@ class ModelCatalog {
                           );
                         })
                         .toList(growable: false),
+                    minimumReasoning: _minimumReasoning(reasoning?['minimum']),
                     defaultEffort: asString(reasoning?['defaultEffort']),
                   );
                 })
@@ -1385,6 +1399,10 @@ sealed class SessionLogEvent extends DshEvent {
           turn: turn(),
           step: step(),
           message: message,
+          callSeq: switch (map['sourceEventSeqs']) {
+            [final int seq] when seq >= 0 => seq,
+            _ => null,
+          },
           failure: error == null
               ? null
               : ToolFailure(
@@ -1601,6 +1619,12 @@ final class ToolCallEvent extends SessionLogEvent {
   /// Raw JSON argument string as the model produced it.
   final String arguments;
 
+  /// Host scheduling identity, separate from the model's tool arguments.
+  String? get phoneRunId {
+    final id = data['phoneRunId'];
+    return name == 'mcp__phone__task' && id is String && id.trim().isNotEmpty ? id : null;
+  }
+
   Map<String, Object?>? get decodedArguments => asMap(tryDecodeJson(arguments));
 }
 
@@ -1621,6 +1645,7 @@ final class ToolResultEvent extends SessionLogEvent {
     required this.turn,
     required this.step,
     required this.message,
+    this.callSeq,
     this.failure,
   }) : super(seq, time, 'tool/result', data);
   final int turn;
@@ -1629,6 +1654,9 @@ final class ToolResultEvent extends SessionLogEvent {
   /// Tool-role message: [Message.toolCallId], [Message.isError], content parts.
   final Message message;
   final ToolFailure? failure;
+
+  /// The durable start explicitly referenced by this tool result.
+  final int? callSeq;
 
   String get callId => message.toolCallId ?? '';
   bool get isError => message.isError;

@@ -141,6 +141,7 @@ class ListPageRow extends StatelessWidget {
           );
     Widget row(double maxValueWidth) => InkWell(
       onTap: onTap,
+      splashFactory: rowSplash(context),
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: two ? 64 : 52),
         child: Padding(
@@ -253,6 +254,11 @@ class ListPageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final themeStyle = DshThemeStyle.of(context);
+    final radius = themeStyle.pack == null ? AppShape.radiusLg : themeStyle.scaledBorderRadius(AppShape.lg);
+    final shape = themeStyle.pack == null
+        ? const RoundedSuperellipseBorder(borderRadius: AppShape.radiusLg)
+        : themeStyle.shapeFor(radius);
     return Padding(
       padding: margin,
       child: Column(
@@ -267,11 +273,11 @@ class ListPageCard extends StatelessWidget {
             ),
           GlassSurface(
             tier: GlassTier.card,
-            borderRadius: AppShape.radiusLg,
+            borderRadius: radius,
             child: Material(
               type: MaterialType.transparency,
               clipBehavior: Clip.antiAlias,
-              shape: const RoundedSuperellipseBorder(borderRadius: AppShape.radiusLg),
+              shape: shape,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: anchorSpot(

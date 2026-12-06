@@ -55,15 +55,19 @@ class CompanionContextEvent {
 }
 
 /// A 'screen' event's detail: where she was looking and what she said there,
-/// on one line within the event's 160 characters. Her words come first: a
-/// line too long for both goes without where it was said.
-String companionScreenNote(String line, {String? app, String? scene}) {
+/// on one line within the event's 160 characters. Drop a long app label
+/// before the observed detail; only this note may shorten her quoted words.
+String companionScreenNote(String line, {String? app, String? scene, String? saw}) {
   String note(String where) => '你看着对方的屏幕${where.isEmpty ? '' : '（$where）'}主动说了：「${line.trim()}」'.replaceAll(
     RegExp(r'[\x00-\x1f\x7f\s]+'),
     ' ',
   );
-  final placed = note([?app, ?scene].join('，'));
+  final seen = saw == null || saw.isEmpty ? null : '看到：${String.fromCharCodes(saw.runes.take(20))}';
+  final placed = note([?app, ?scene, ?seen].join('，'));
   if (placed.runes.length <= 160) return placed;
+  final detailed = note(seen ?? '');
+  if (detailed.runes.length <= 160) return detailed;
+  if (seen != null) return '${String.fromCharCodes(detailed.runes.take(158))}…」';
   final bare = note('');
   return bare.runes.length <= 160 ? bare : '${String.fromCharCodes(bare.runes.take(158))}…」';
 }
@@ -122,14 +126,24 @@ String companionContextSystem({
 /// A light-mode snapshot can be retried unchanged. Consume only these ids after
 /// the light request succeeds; a full-mode inbox ACK is not a human commit.
 class CompanionTurnContext {
-  const CompanionTurnContext(this.data, this.eventIds, {required this.sampledAt, required this.hasClock});
+  const CompanionTurnContext(this.data, this.eventIds, {
+    required this.sampledAt,
+    required this.hasClock,
+    this.visibleMemoryFollowup,
+  });
 
   final Map<String, Object?> data;
   final List<String> eventIds;
   final DateTime sampledAt;
   final bool hasClock;
-  bool get isEmpty => data.isEmpty;
-  String get text => isEmpty ? '' : '<companion_context>${companionContextJson(data)}</companion_context>';
+  // Resolve against the live card on each phone request, including tool rounds.
+  final String? Function()? visibleMemoryFollowup;
+  bool get isEmpty => data.isEmpty && visibleMemoryFollowup?.call() == null;
+  String get text {
+    final shown = visibleMemoryFollowup?.call();
+    final fields = shown == null ? data : {...data, 'visibleMemoryFollowup': {'role': 'assistant', 'text': shown}};
+    return fields.isEmpty ? '' : '<companion_context>${companionContextJson(fields)}</companion_context>';
+  }
 }
 
 /// Only sample a clock on arrival, a changed local date, a >=30 minute gap,

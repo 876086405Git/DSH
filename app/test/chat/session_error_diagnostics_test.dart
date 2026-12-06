@@ -129,7 +129,7 @@ void main() {
     );
     await tester.pump();
     final state = container.read(chatProvider('S'));
-    expect(state.error, '对话同步中断：当前引擎无法读取此对话的日志格式，请导出诊断包排查');
+    expect(state.error, '对话同步中断：当前引擎不兼容此对话格式，请导出诊断包排查');
     expect(state.streamLost, isTrue);
     expect(state.loading, isFalse);
     expect(_sessionErrors().last.message, contains('session/format-unsupported'));

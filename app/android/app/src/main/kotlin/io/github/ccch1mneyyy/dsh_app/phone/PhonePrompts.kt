@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.injectGuard
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -29,9 +30,7 @@ class PhonePrompts(
 
     fun attachActivity(owner: Any, next: Activity?) {
         if (next == null && activityOwner !== owner) return
-        if (activity !== next && arbiter.current()?.let { it.presentationSurfaceIsApp() } == true) {
-            arbiter.current()?.stop("stale")
-        }
+        if (activity !== next) display?.first?.activityDetached()
         activityOwner = if (next == null) null else owner
         activity = next
     }
@@ -75,8 +74,10 @@ class PhonePrompts(
         val taskOwner = request.owner ?: task.activeOwner() ?: return Decision.STOP
         if (!task.isCurrent(taskOwner)) return Decision.STOP
         val shown = request.copy(sentence = labelled(sessionId, request.sentence))
+        // A plan grant must show every package it will approve, including after the session label.
+        val text = if (shown.appPackages.isEmpty()) shown.sentence.take(4096) else shown.sentence
         val ticket = arbiter.begin(null, task,
-            PromptContent(PromptKind.NATIVE_CONFIRM, shown.sentence.take(4096), shown, sessionId = sessionId), request.timeoutMs.coerceIn(1, 30_000),
+            PromptContent(PromptKind.NATIVE_CONFIRM, text, shown, sessionId = sessionId), request.timeoutMs.coerceIn(1, 120_000),
             { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return Decision.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
@@ -89,6 +90,7 @@ class PhonePrompts(
             PromptOutcome.REJECT -> { onUserIntervened(taskOwner); Decision.DENY }
             PromptOutcome.STOPPED -> { onUserIntervened(taskOwner); Decision.STOP }
             PromptOutcome.UNAVAILABLE -> Decision.UNAVAILABLE
+            PromptOutcome.TIMEOUT -> Decision.TIMEOUT
             else -> Decision.DENY
         }
     }
@@ -103,11 +105,12 @@ class PhonePrompts(
 
     private fun handoffFor(task: PhoneTasks, sessionId: String?, reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner?,
                            enabled: () -> Boolean = this.enabled): HandoffResult {
-        if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.STOP
-        val taskOwner = owner ?: return HandoffResult.STOP
-        if (!task.isCurrent(taskOwner)) return HandoffResult.STOP
-        val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId),
-            timeoutMs.coerceIn(1, 600_000), { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return HandoffResult.STOP
+        if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.UNAVAILABLE
+        val taskOwner = owner ?: return HandoffResult.UNAVAILABLE
+        if (!task.isCurrent(taskOwner)) return HandoffResult.UNAVAILABLE
+        val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId,
+                takeOverTaskId = PhoneControl.peek()?.takeOverCandidate(taskOwner)),
+            timeoutMs.coerceIn(1, 600_000), { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return HandoffResult.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
         // Revocation/lock is not a user STOP. Reuse the worker interruption path.
@@ -116,7 +119,8 @@ class PhonePrompts(
             PromptOutcome.CONTINUE -> { onUserIntervened(taskOwner); HandoffResult.CONTINUE }
             PromptOutcome.STOPPED -> { onUserIntervened(taskOwner); HandoffResult.STOP }
             PromptOutcome.TIMEOUT -> HandoffResult.TIMEOUT
-            else -> HandoffResult.STOP
+            PromptOutcome.DISMISSED -> HandoffResult.DISMISSED
+            else -> HandoffResult.UNAVAILABLE
         }
     }
 
@@ -217,8 +221,8 @@ class PhonePrompts(
                 else main.postDelayed(this, 100)
             }
         }
-        ticket.onFinished { main.removeCallbacks(wait) }
         main.postDelayed(wait, 100)
+        ticket.onFinished { main.removeCallbacks(wait) }
     }
 
     /** Activity PendingIntent, not a receiver/service launching an Activity on a notification tap. */
@@ -227,7 +231,7 @@ class PhonePrompts(
         val nonce = intent.getStringExtra(EXTRA_NONCE) ?: return true
         val ticket = arbiter.current() ?: return true
         val p = ticket.presentation(nonce) ?: return true
-        if (!p.live || !p.shown) return true
+        if (!p.live || !p.shown || injectGuard.blocksNotificationChoice()) return true
         if (ticket.content.kind == PromptKind.REVIEW) p.choose(PromptChoice.OPEN)
         else {
             p.retire()
@@ -246,10 +250,6 @@ class PhonePrompts(
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
-
-    private fun PromptTicket.presentationSurfaceIsApp(): Boolean = display?.let { (t, _) ->
-        t === this && finalPresentationSurface() == PromptSurface.APP
-    } == true
 
     companion object {
         private const val ACTION_OPEN = "io.github.ccch1mneyyy.dsh_app.phone.OPEN_PROMPT"

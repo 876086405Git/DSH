@@ -78,11 +78,25 @@ const _side = 400.0;
 const _page = Rect.fromLTWH(0, 0, _side, _side);
 
 void _paintBackdrop(Canvas canvas, DshSurfaces surfaces, ThemeSurfaceSpec spec, ui.Image? image) {
-  canvas.drawRect(
-    _page,
-    Paint()
-      ..shader = ui.Gradient.linear(_page.topLeft, _page.bottomLeft, [surfaces.backdropTop, surfaces.backdropBottom]),
-  );
+  final bgShader = switch (spec.backdropGradient) {
+    ThemeBackdropGradient.vertical => ui.Gradient.linear(_page.topLeft, _page.bottomLeft, [
+      surfaces.backdropTop,
+      surfaces.backdropBottom,
+    ]),
+    ThemeBackdropGradient.diagonal => ui.Gradient.linear(_page.topLeft, _page.bottomRight, [
+      surfaces.backdropTop,
+      surfaces.backdropBottom,
+    ]),
+    ThemeBackdropGradient.horizontal => ui.Gradient.linear(_page.centerLeft, _page.centerRight, [
+      surfaces.backdropTop,
+      surfaces.backdropBottom,
+    ]),
+    ThemeBackdropGradient.radial => ui.Gradient.radial(const Offset(_side * 0.5, _side * 0.32), _side * 0.65, [
+      surfaces.backdropTop,
+      surfaces.backdropBottom,
+    ]),
+  };
+  canvas.drawRect(_page, Paint()..shader = bgShader);
   final (primary, secondary) = switch (spec.glowLayout) {
     ThemeGlowLayout.corners => (_page.topRight, _page.bottomLeft),
     ThemeGlowLayout.top => (_page.topRight, _page.topLeft),
@@ -136,10 +150,20 @@ void _paintChat(
   final (userFill, userInk) = switch (userStyle) {
     ThemeUserBubbleStyle.accent => (colors.primaryContainer, colors.onPrimaryContainer),
     ThemeUserBubbleStyle.minimal => (Colors.transparent, colors.onSurface),
+    ThemeUserBubbleStyle.gradient => (colors.primary, colors.onPrimary),
     _ => (surfaces.userBubble, surfaces.onUserBubble),
   };
   if (userStyle == ThemeUserBubbleStyle.minimal) {
     canvas.drawRect(const Rect.fromLTWH(339, 112, 2, 42), Paint()..color = style.rule ?? colors.primary);
+  } else if (userStyle == ThemeUserBubbleStyle.gradient) {
+    final base = Oklch.fromColor(colors.primary);
+    final end = base.copyWith(h: (base.h + 24) % 360).toColor();
+    final shape = style.bubbleShape();
+    canvas.drawPath(
+      shape.getOuterPath(userBox),
+      Paint()..shader = ui.Gradient.linear(userBox.topLeft, userBox.bottomRight, [colors.primary, end]),
+    );
+    shape.paint(canvas, userBox);
   } else {
     final outline = userStyle == ThemeUserBubbleStyle.outlined ? style.userBubbleBorder ?? colors.outlineVariant : null;
     _shape(canvas, userBox, style.bubbleShape(outline, style.borderWidth.clamp(0.8, 2.0)), userFill);
@@ -155,9 +179,13 @@ void _paintChat(
 
   const replyBox = Rect.fromLTWH(58, 185, 318, 112);
   final assistantStyle = components.assistantStyle;
-  final assistantInk = assistantStyle == ThemeAssistantStyle.card ? style.onAssistantBubble : null;
-  if (assistantStyle == ThemeAssistantStyle.card || assistantStyle == ThemeAssistantStyle.quote) {
-    final fill = assistantStyle == ThemeAssistantStyle.card
+  final assistantInk = (assistantStyle == ThemeAssistantStyle.card || assistantStyle == ThemeAssistantStyle.glass)
+      ? style.onAssistantBubble
+      : null;
+  if (assistantStyle == ThemeAssistantStyle.card ||
+      assistantStyle == ThemeAssistantStyle.quote ||
+      assistantStyle == ThemeAssistantStyle.glass) {
+    final fill = (assistantStyle == ThemeAssistantStyle.card || assistantStyle == ThemeAssistantStyle.glass)
         ? style.assistantBubble ?? surfaces.card.fill
         : surfaces.pill.fill;
     _shape(canvas, replyBox, style.cardShape(style.assistantBorder ?? colors.outlineVariant), fill);

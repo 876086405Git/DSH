@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Access keys and app channel tokens for go.dshtui.com/beta
+# Access keys and app channel tokens for go.chimneys.ai/beta
 # (src/beta-auth.ts).
 #
 #   CF_TOKEN_FILE=<file> scripts/beta-keys.sh init

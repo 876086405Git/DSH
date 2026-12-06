@@ -201,8 +201,23 @@ class ShareExporter {
 
   /// Into the shared pictures the album shows (`Download/DSH-Go`, indexed as an
   /// image by MediaStore); returns where it landed.
-  Future<String> save(File image) =>
-      files.saveToDownloads(image.path, name: image.uri.pathSegments.last, mime: 'image/png');
+  Future<String> save(Uint8List png) async {
+    final dir = await Directory('${(await _cacheRoot()).path}/share').create(recursive: true);
+    // A reopened page can export again before the album reads its first source.
+    final operation = await dir.createTemp('save-');
+    try {
+      final name = fileName();
+      final file = File('${operation.path}/$name');
+      await file.writeAsBytes(png, flush: true);
+      return await files.saveToDownloads(file.path, name: name, mime: 'image/png');
+    } finally {
+      try {
+        await operation.delete(recursive: true);
+      } catch (_) {
+        // Keep the native save result if the cache entry cannot be removed.
+      }
+    }
+  }
 }
 
 final shareExporterProvider = Provider<ShareExporter>((ref) => ShareExporter(files: ref.watch(filesChannelProvider)));

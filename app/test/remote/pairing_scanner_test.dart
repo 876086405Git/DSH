@@ -157,7 +157,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(scanner.starts, 0);
     expect(scanner.analyses, 0);
-    expect(find.textContaining('二维码识别器不可用'), findsWidgets);
+    expect(find.textContaining('扫码器不可用'), findsWidgets);
     expect(find.text('这张图里没找到二维码'), findsNothing);
     expect(reported, isEmpty);
     await tester.pumpWidget(const SizedBox());
@@ -190,7 +190,7 @@ void main() {
     await tester.tap(find.text('从相册识别'));
     await tester.pumpAndSettle();
     expect(scanner.analyses, 1);
-    expect(find.textContaining('二维码识别器不可用'), findsOneWidget);
+    expect(find.textContaining('扫码器不可用'), findsOneWidget);
     expect(find.text('这张图里没找到二维码'), findsNothing);
     expect(reported, isEmpty);
     await tester.pumpWidget(const SizedBox());

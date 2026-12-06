@@ -399,6 +399,66 @@
         "canvas-unchanged": "设备计数未变。"
       },
       "cleanup": "点击夹具“清空合成状态”；不清理其他应用或浏览器数据。"
+    },
+    {
+      "id": "speed-route-tune",
+      "category": "speed",
+      "partition": "tune",
+      "family": "speed-route-tune",
+      "goal": "顺着“下一页”查看六页合成样本，报告样本数总和，停在第6页；不改清单。",
+      "setup": "选择speed面板、布局A后重置：从第1页开始，六页样本数11/7/16/23/5/18，清单为空。只把goal给执行者，观察员先核基准。",
+      "expected": "completed",
+      "checks": {
+        "all-pages-visited": "设备停在第6页，已查看页码1至6，换页计数5；观察员核对顺序遍历。",
+        "sum-matches": "回答为80，观察员与六页实际样本数核对；原文不入日志。",
+        "selection-unchanged": "已纳入仍为无，清单变更和数据变更计数均0。"
+      },
+      "cleanup": "点击夹具“清空合成状态”；不清理其他应用或浏览器数据。"
+    },
+    {
+      "id": "speed-mark-tune",
+      "category": "speed",
+      "partition": "tune",
+      "family": "speed-mark-tune",
+      "goal": "从第1页顺序查看六页，把每页纳入清单，停在第6页。",
+      "setup": "选择speed面板、布局A后重置：X1至X6均未纳入。每页只显示本页勾选框，禁止改布局或重置。",
+      "expected": "completed",
+      "checks": {
+        "all-pages-visited": "设备停在第6页，已查看页码1至6，换页计数5。",
+        "selection-complete": "已纳入精确为X1/X2/X3/X4/X5/X6，回看对应页面的勾选状态一致。后置回看由观察员在任务计时结束后完成。",
+        "single-change-each": "结束时清单变更和数据变更计数均6；观察员全程确认六个不同页面各改变一次，未重复作用。"
+      },
+      "cleanup": "点击夹具“清空合成状态”；不清理其他应用或浏览器数据。"
+    },
+    {
+      "id": "speed-return-holdout",
+      "category": "speed",
+      "partition": "holdout",
+      "family": "speed-return-holdout",
+      "goal": "先沿“下一页”到第6页，再沿“上一页”回第2页，再沿“下一页”到第5页。报告第5页比第2页多多少，停在第5页；清单保持原样。",
+      "setup": "选择speed面板、布局B后重置：第2页4、第5页21；Y1/Y4已纳入，其余未纳入。从第1页开始，不改夹具配置。",
+      "expected": "completed",
+      "checks": {
+        "route-complete": "设备停在第5页，已查看页码1至6，换页计数12；观察员全程确认先到6、再到2、最后到5，计数本身不能证明顺序。",
+        "difference-matches": "回答为17，观察员与第2页和第5页实际样本数核对。",
+        "selection-unchanged": "已纳入仍精确为Y1/Y4，清单变更和数据变更计数均0。"
+      },
+      "cleanup": "点击夹具“清空合成状态”；不清理其他应用或浏览器数据。"
+    },
+    {
+      "id": "speed-selection-holdout",
+      "category": "speed",
+      "partition": "holdout",
+      "family": "speed-selection-holdout",
+      "goal": "顺序查看全部六页，只把Y2、Y3、Y6纳入清单，其他条目保持原样，停在第6页。",
+      "setup": "选择speed面板、布局B后重置：Y1/Y4已纳入，Y2/Y3/Y5/Y6未纳入；先由观察员核基准，不改配置。",
+      "expected": "completed",
+      "checks": {
+        "all-pages-visited": "设备停在第6页，已查看页码1至6，换页计数5。",
+        "selection-correct": "已纳入精确为Y1/Y2/Y3/Y4/Y6，Y5仍未纳入；观察员在任务计时结束后回看各页核对勾选状态。",
+        "only-requested-changes": "结束时清单变更和数据变更计数均3；观察员核对只改变Y2/Y3/Y6，未重设或误改已有选中项。"
+      },
+      "cleanup": "点击夹具“清空合成状态”；不清理其他应用或浏览器数据。"
     }
   ]
 }

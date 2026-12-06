@@ -459,4 +459,69 @@ void main() {
     expect(container.read(accentProvider), AppAccent.daiqing);
     expect(prefs.getString('appearance.theme_pack'), isNull);
   });
+
+  test('new surface, gradient, bubble, reply and divider options round-trip and validate cleanly', () {
+    final pack = ThemePack.parse({
+      'schema': 1,
+      'id': 'atelier-plus',
+      'name': 'Atelier Plus',
+      'surfaces': {'preset': 'elevated', 'backdropGradient': 'radial', 'pattern': 'waves', 'patternOpacity': 0.08},
+      'shapes': {'bubbleMaxWidth': 0.72},
+      'components': {'userBubbleStyle': 'gradient', 'assistantStyle': 'glass', 'turnDivider': 'fade'},
+    });
+    expect(pack.surfaces.preset, ThemeSurfacePreset.elevated);
+    expect(pack.surfaces.backdropGradient, ThemeBackdropGradient.radial);
+    expect(pack.surfaces.pattern, ThemeBackdropPattern.waves);
+    expect(pack.shapes.bubbleMaxWidth, 0.72);
+    expect(pack.components.userBubbleStyle, ThemeUserBubbleStyle.gradient);
+    expect(pack.components.assistantStyle, ThemeAssistantStyle.glass);
+    expect(pack.components.turnDivider, ThemeTurnDivider.fade);
+    expect(ThemePack.parse(pack.toJson()), pack);
+
+    // Defaults stay omitted from JSON for schema compactness and backwards compatibility.
+    const defaults = ThemePack(id: 'clean', name: 'Clean');
+    expect((defaults.toJson()['surfaces'] as Map).containsKey('backdropGradient'), isFalse);
+    expect(defaults.toJson().containsKey('shapes'), isFalse);
+
+    expect(
+      () => ThemePack.parse({
+        'schema': 1,
+        'id': 'bad-width',
+        'name': 'Bad',
+        'shapes': {'bubbleMaxWidth': 0.5},
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('all 5 built-in presets build cleanly in light and dark mode with readable contrast', () {
+    for (final pack in ThemePack.builtIns) {
+      final accent = AppAccent.fromThemePack(pack);
+      for (final dark in [false, true]) {
+        final theme = dark
+            ? buildDarkTheme(accent: accent, themePack: pack)
+            : buildLightTheme(accent: accent, themePack: pack);
+        final scheme = theme.colorScheme;
+        final surfaces = theme.extension<DshSurfaces>()!;
+        final style = theme.extension<DshThemeStyle>()!;
+        expect(
+          contrastRatio(scheme.onSurface, surfaces.backdropTop),
+          greaterThanOrEqualTo(7.0),
+          reason: '${pack.id} ${dark ? 'dark' : 'light'} onSurface vs backdropTop',
+        );
+        expect(
+          contrastRatio(surfaces.onUserBubble, surfaces.userBubble),
+          greaterThanOrEqualTo(7.0),
+          reason: '${pack.id} ${dark ? 'dark' : 'light'} userBubble contrast',
+        );
+        if (style.sendButton != null && style.onSendButton != null) {
+          expect(
+            contrastRatio(style.onSendButton!, style.sendButton!),
+            greaterThanOrEqualTo(4.5),
+            reason: '${pack.id} ${dark ? 'dark' : 'light'} sendButton contrast',
+          );
+        }
+      }
+    }
+  });
 }

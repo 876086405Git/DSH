@@ -416,6 +416,7 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
       await session.rpc.call('harness.transport.describe', const <String, Object?>{}, timeout: timeout);
     } on RemoteRpcException catch (error) {
       if (!error.isLocal || _session != session) return true; // a Host answer is a healthy channel
+      if (error.code == 'RATE_LIMITED') return true; // No RPC slot was available to send the probe.
       _recordFailure(RemoteFailure('CONNECTION_FAILED', 'Health check failed: ${error.message}', retryable: true));
       await session.close();
       return false;
@@ -767,9 +768,11 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
       _state = RemoteConnectionState(RemoteConnectionPhase.closed, hostId: hostId, at: DateTime.now());
       _states.add(_state!);
     }
-    await _failures.close();
-    await _sessions.close();
-    await _states.close();
+    // Stop publishing now; paused observers own delivery of their final events.
+    // Waiting for their done notification would hold up logout and Host changes.
+    unawaited(_failures.close());
+    unawaited(_sessions.close());
+    unawaited(_states.close());
   }
 }
 

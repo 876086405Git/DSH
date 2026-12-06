@@ -202,7 +202,7 @@ void main() {
     await settlePhone(tester);
     await leaveAndResume(tester);
     await open(tester, 'Root');
-    expect(find.textContaining('只有主动选择后才首次执行 root 命令'), findsOneWidget);
+    expect(find.textContaining('仅在你主动选定后才会首次执行 root 命令'), findsOneWidget);
     expect(acting(h.native!), isEmpty);
   });
 
@@ -214,7 +214,7 @@ void main() {
     await tester.tap(find.text('用 Root 开启'));
     await tester.pumpAndSettle();
     expect(find.byType(RiskNoticeSheet), findsOneWidget);
-    expect(find.textContaining('root 管理器（Magisk、KernelSU 或 APatch）会弹窗问你'), findsOneWidget);
+    expect(find.textContaining('Magisk、KernelSU 或 APatch 将弹出授权'), findsOneWidget);
     await tester.tap(find.descendant(of: find.byType(SheetHeader), matching: find.byType(SheetIconButton)));
     await tester.pumpAndSettle();
     expect(acting(h.native!), isEmpty);
@@ -309,7 +309,7 @@ void main() {
     expect(find.text('Root'), findsNothing);
     expect(find.text('Sui'), findsNothing);
     await open(tester, 'Sui');
-    expect(find.textContaining('没有检测到 Sui'), findsOneWidget);
+    expect(find.textContaining('未检测到 Sui'), findsOneWidget);
     expect(find.text('授权给 DSH Go'), findsNothing);
     await open(tester, 'Shizuku');
     expect(find.text('打开 Shizuku 官网'), findsOneWidget);

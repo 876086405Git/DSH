@@ -28,6 +28,8 @@ import '../chat/render/math_syntax.dart' show normalizeMath;
 import '../chat/tool_view.dart';
 import '../chat/widgets/artifact_card.dart' show ArtifactCard;
 import '../chat/widgets/tool_images.dart' show ToolImages;
+import '../common/expand_reveal.dart';
+import '../common/pressable.dart';
 import '../theme/app_icons.dart';
 import '../theme/motion.dart';
 import '../theme/semantic_colors.dart';
@@ -174,15 +176,18 @@ List<CompanionLogEntry> companionLogFromLight(
 ];
 
 /// The log of her full-mode session: what the person said, what she said, and
-/// what she used on the host in between. [asides] are what she said about the
-/// screen (kept on this phone, oldest first), each before the first turn that
-/// came after it; [artifacts], the files her turns left, each after its turn;
+/// what she used on the host in between. [phoneScreenLines] retain old phone
+/// lines absent from the fetched host events. [hostScreenLineIds] are canonical
+/// message IDs, not the transcript's `a<seq>` display IDs. Dated screen lines
+/// merge by speaking time; other host items keep journal order. [artifacts]
+/// are the files her turns left, each after its turn;
 /// [olderToCome] while earlier turns are still to be fetched.
 List<CompanionLogEntry> companionLogFromChat(
   List<ChatItem> items, {
   Map<String, String> emotions = const {},
   Map<String, String> actions = const {},
-  List<({DateTime at, String text})> asides = const [],
+  List<({String id, DateTime at, String text})> phoneScreenLines = const [],
+  Set<String> hostScreenLineIds = const {},
   List<TurnArtifacts> artifacts = const [],
   bool olderToCome = false,
 }) {
@@ -198,8 +203,25 @@ List<CompanionLogEntry> companionLogFromChat(
     _readLabels = labels;
   }
   final out = <CompanionLogEntry>[];
+  // A late host append can carry an earlier speaking time than its predecessor.
+  final start = olderToCome
+      ? items.map(_timeOf).nonNulls.fold<DateTime?>(null, (first, at) => first == null || at.isBefore(first) ? at : first)
+      : null;
+  // Equal times keep each source's order, with host lines before phone lines.
+  final asides = <CompanionLogEntry>[
+    for (final item in items)
+      if (item is AssistantChatItem && item.screenLine && item.time != null)
+        ...(_read[item] ??= [?_entryOf(item, emotions, actions)]),
+    for (final line in phoneScreenLines)
+      if (!hostScreenLineIds.contains(line.id) &&
+          (!olderToCome || (start != null && !line.at.isBefore(start))))
+        CompanionLogEntry.her(line.text, at: line.at, screen: true),
+  ].indexed.toList()
+    ..sort((a, b) {
+      final time = a.$2.at!.compareTo(b.$2.at!);
+      return time == 0 ? a.$1.compareTo(b.$1) : time;
+    });
   var aside = 0;
-  var timed = false;
   // Files of turns before the earliest one fetched wait for that turn.
   var file = 0;
   if (olderToCome) {
@@ -212,33 +234,35 @@ List<CompanionLogEntry> companionLogFromChat(
     while (seq != null && file < artifacts.length && artifacts[file].endSeq < seq) {
       out.add(CompanionLogEntry.files(artifacts[file++]));
     }
-    final at = switch (item) {
-      UserChatItem(:final time) => time,
-      AssistantChatItem(:final time) => time,
-      _ => null,
-    };
-    while (at != null && aside < asides.length && asides[aside].at.isBefore(at)) {
-      final line = asides[aside++];
-      // Older than every turn fetched so far: it waits for the turns around it.
-      if (timed || !olderToCome) out.add(CompanionLogEntry.her(line.text, at: line.at, screen: true));
+    // Its original seq still anchors files even when its words move earlier.
+    if (item is AssistantChatItem && item.screenLine && item.time != null) {
+      continue;
     }
-    if (at != null) timed = true;
+    final at = _timeOf(item);
+    while (at != null && aside < asides.length && asides[aside].$2.at!.isBefore(at)) {
+      out.add(asides[aside++].$2);
+    }
     final kept = _read[item] ??= [?_entryOf(item, emotions, actions)];
     out.addAll(kept);
   }
-  // Files of the last turns came at its end; what she said about the screen
-  // after the last line is later still (the order a next turn keeps too).
+  // Files of the last fetched turn follow its messages.
   for (final group in artifacts.skip(file)) {
     out.add(CompanionLogEntry.files(group));
   }
   for (final line in asides.skip(aside)) {
-    out.add(CompanionLogEntry.her(line.text, at: line.at, screen: true));
+    out.add(line.$2);
   }
   return out;
 }
 
 Expando<List<CompanionLogEntry>> _read = Expando();
 int? _readLabels;
+
+DateTime? _timeOf(ChatItem item) => switch (item) {
+  UserChatItem(:final time) => time,
+  AssistantChatItem(:final time) => time,
+  _ => null,
+};
 
 int? _seqOf(ChatItem item) => switch (item) {
   UserChatItem(:final seq) => seq,
@@ -253,8 +277,8 @@ CompanionLogEntry? _entryOf(ChatItem item, Map<String, String> emotions, Map<Str
       final said = companionSaidText(withoutAppNotes(text));
       // A view of hers answered: what was picked, as the chat shows it.
       return said.isEmpty ? null : CompanionLogEntry.you(dshUiReplyChip(said) ?? said, at: time);
-    case AssistantChatItem(:final id, :final text, :final streaming, :final time):
-      return _her(text, emotions, actions, streaming: streaming, messageId: id, at: time);
+    case AssistantChatItem(:final id, :final text, :final streaming, :final time, :final screenLine):
+      return _her(text, emotions, actions, streaming: streaming, messageId: id, at: time, screen: screenLine);
     case ToolChatItem():
       final view = ToolView.of(item);
       final subject = view.summary.trim();
@@ -275,6 +299,7 @@ CompanionLogEntry? _her(
   bool streaming = false,
   String? messageId,
   DateTime? at,
+  bool screen = false,
 }) {
   final words = parseCompanionReply(text, streaming: streaming, emotions: emotions, actions: actions).words;
   if (words.isEmpty) return null;
@@ -282,7 +307,12 @@ CompanionLogEntry? _her(
   // Drawn as Markdown, it keeps its own spacing (a code block's indents): only
   // her marks come out, as in the main chat.
   final markup = companionWithoutMarks(text, streaming: streaming);
-  return CompanionLogEntry.her(_looksRich(markup) ? markup : words, messageId: messageId, at: at);
+  return CompanionLogEntry.her(
+    _looksRich(markup) ? markup : words,
+    messageId: messageId,
+    at: at,
+    screen: screen,
+  );
 }
 
 /// Wraps what of hers the chat would draw (a rich reply, a tool's images) in
@@ -615,6 +645,7 @@ class _CompanionLogState extends State<CompanionLog> {
         youTone: widget.youTone,
         named: row.named,
         first: row.first,
+        bubbleCards: widget.layout != CompanionLogLayout.page,
         richScope: widget.richScope,
         sessionId: widget.sessionId,
       );
@@ -636,8 +667,11 @@ class _CompanionLogState extends State<CompanionLog> {
   Widget _page(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
+    final surfaces = DshSurfaces.of(context);
     final padding = MediaQuery.paddingOf(context);
-    final blur = DshSurfaces.of(context).blurEnabled;
+    final blur = surfaces.blurEnabled;
+    final topBase = surfaces.backdropTop;
+    final bottomBase = surfaces.backdropBottom;
     return Listener(
       // Nothing reaches her stage underneath while the log is open.
       behavior: HitTestBehavior.opaque,
@@ -652,9 +686,10 @@ class _CompanionLogState extends State<CompanionLog> {
                 end: Alignment.bottomCenter,
                 colors:
                     widget.scrim ??
-                    (blur
-                        ? const [Color(0xD90A1B2C), Color(0xEB071524)]
-                        : const [Color(0xF20A1B2C), Color(0xFA071524)]),
+                    [
+                      topBase.withValues(alpha: blur ? 0.86 : 0.96),
+                      bottomBase.withValues(alpha: blur ? 0.94 : 0.99),
+                    ],
               ),
             ),
           ),
@@ -709,67 +744,82 @@ class _CompanionLogState extends State<CompanionLog> {
 
   // ── Her room: half the screen, she above it ────────────────────────────
 
-  Widget _half(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Stack(
-      children: [
-        Positioned(
-          left: 0,
-          right: 0,
-          // Where it stands, unless the keyboard and her input leave the list
-          // too little: then it rises over her, for as long as they are up.
-          top: max(
-            0,
-            min(
-              constraints.maxHeight * widget.halfTop,
-              constraints.maxHeight - widget.bottomInset - _handleHeight - _halfListMin,
+  Widget _half(BuildContext context) {
+    final surfaces = DshSurfaces.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final topColor = surfaces.sheet.fallbackFill.withValues(alpha: dark ? 0.90 : 0.94);
+    final bottomColor = surfaces.backdropBottom.withValues(alpha: dark ? 0.97 : 0.98);
+    return LayoutBuilder(
+      builder: (context, constraints) => Stack(
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            // Where it stands, unless the keyboard and her input leave the list
+            // too little: then it rises over her, for as long as they are up.
+            top: max(
+              0,
+              min(
+                constraints.maxHeight * widget.halfTop,
+                constraints.maxHeight - widget.bottomInset - _handleHeight - _halfListMin,
+              ),
             ),
-          ),
-          bottom: 0,
-          child: Listener(
-            // Her stage is above the drawer, not under it.
-            behavior: HitTestBehavior.opaque,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                border: Border(top: BorderSide(color: Color(0x1FFFFFFF))),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xE60B2138), Color(0xF7071524)],
-                  stops: [0, 0.35],
+            bottom: 0,
+            child: Listener(
+              // Her stage is above the drawer, not under it.
+              behavior: HitTestBehavior.opaque,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                  border: Border(top: BorderSide(color: surfaces.sheet.rim, width: 0.9)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? 0.38 : 0.12),
+                      blurRadius: 28,
+                      offset: const Offset(0, -6),
+                    ),
+                  ],
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [topColor, bottomColor],
+                    stops: const [0, 0.36],
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Handle(
+                      label: context.l10n.companionLogExpand,
+                      onUp: widget.onExpand ?? () {},
+                      onDown: widget.onClose,
+                    ),
+                    Expanded(
+                      child: _list(
+                        context,
+                        padding: EdgeInsets.fromLTRB(18, 6, 18, widget.bottomInset + 14),
+                        fold: true,
+                        stamps: false,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Handle(
-                    label: context.l10n.companionLogExpand,
-                    onUp: widget.onExpand ?? () {},
-                    onDown: widget.onClose,
-                  ),
-                  Expanded(
-                    child: _list(
-                      context,
-                      padding: EdgeInsets.fromLTRB(24, 8, 24, widget.bottomInset + 12),
-                      fold: true,
-                      stamps: false,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
   // ── Her room: all of it, she in a window at the top ─────────────────────
 
   Widget _full(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    final surfaces = DshSurfaces.of(context);
     final padding = MediaQuery.paddingOf(context);
     const radius = _windowSize / 2;
     final center = Offset(_windowLeft + radius, padding.top + _windowTop + radius);
@@ -780,6 +830,7 @@ class _CompanionLogState extends State<CompanionLog> {
       });
     }
     final activity = widget.activity;
+    final speaking = activity == CompanionActivity.speaking;
     return Listener(
       behavior: HitTestBehavior.opaque,
       child: Stack(
@@ -788,12 +839,12 @@ class _CompanionLogState extends State<CompanionLog> {
           // Opaque but for her window: nothing to blur, so nothing blurred.
           ClipPath(
             clipper: _Hole(center, radius),
-            child: const DecoratedBox(
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xFA0C2440), Color(0xFF071524)],
+                  colors: [surfaces.backdropTop.withValues(alpha: 0.98), surfaces.backdropBottom],
                 ),
               ),
             ),
@@ -809,11 +860,12 @@ class _CompanionLogState extends State<CompanionLog> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: activity == CompanionActivity.speaking
-                        ? companionLogYouTone.withValues(alpha: 0.9)
-                        : Colors.white.withValues(alpha: 0.16),
-                    width: activity == CompanionActivity.speaking ? 2 : 1,
+                    color: speaking ? scheme.primary.withValues(alpha: 0.92) : surfaces.chrome.hairline,
+                    width: speaking ? 2.2 : 1.1,
                   ),
+                  boxShadow: speaking
+                      ? [BoxShadow(color: scheme.primary.withValues(alpha: 0.36), blurRadius: 14, spreadRadius: 1)]
+                      : const [],
                 ),
               ),
             ),
@@ -945,14 +997,16 @@ class _CompanionLogState extends State<CompanionLog> {
 
   Widget _searchField(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    final surfaces = DshSurfaces.of(context);
     return Padding(
       key: const ValueKey('search'),
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: Colors.white.withValues(alpha: 0.07),
-          shape: const StadiumBorder(side: BorderSide(color: Color(0x1FFFFFFF))),
+          color: surfaces.card.fill,
+          shape: StadiumBorder(side: BorderSide(color: scheme.primary.withValues(alpha: 0.38), width: 0.8)),
         ),
         child: Row(
           children: [
@@ -1045,10 +1099,10 @@ class _HandleState extends State<_Handle> {
         height: _handleHeight,
         child: Center(
           child: Container(
-            width: 36,
+            width: 38,
             height: 4,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.28),
+              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.34),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -1068,24 +1122,32 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return Semantics(
       button: true,
       selected: selected,
-      child: GestureDetector(
+      child: Pressable(
+        scale: 0.95,
         onTap: onTap,
         child: AnimatedContainer(
           duration: AppMotion.of(context, AppMotion.quick),
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
           decoration: ShapeDecoration(
-            color: selected ? Colors.white.withValues(alpha: 0.11) : Colors.transparent,
-            shape: StadiumBorder(side: BorderSide(color: selected ? Colors.transparent : const Color(0x1FFFFFFF))),
+            color: selected ? scheme.primary.withValues(alpha: dark ? 0.22 : 0.14) : Colors.transparent,
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: selected ? scheme.primary.withValues(alpha: dark ? 0.42 : 0.30) : scheme.outlineVariant,
+                width: 0.7,
+              ),
+            ),
           ),
           child: Text(
             label,
             style: theme.textTheme.labelLarge?.copyWith(
-              color: selected ? theme.colorScheme.onSurface : colors.textTertiary,
+              color: selected ? scheme.primary : colors.textTertiary,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
             ),
           ),
@@ -1134,7 +1196,9 @@ class _Steps extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    final surfaces = DshSurfaces.of(context);
     final style = theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary);
     final last = steps.last;
     return Padding(
@@ -1145,30 +1209,54 @@ class _Steps extends StatelessWidget {
           Semantics(
             button: true,
             expanded: open,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            child: Pressable(
+              scale: 0.98,
               onTap: onToggle,
-              child: Row(
-                children: [
-                  Container(width: 14, height: 1, color: colors.textTertiary.withValues(alpha: 0.5)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      open ? l10n.companionLogSteps(steps.length) : last.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: last.code && !open ? AppType.monoSmall(color: colors.textTertiary) : style,
-                    ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: surfaces.pill.fill,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: surfaces.pill.hairline, width: 0.5),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  child: Row(
+                    children: [
+                      Container(width: 10, height: 1.5, color: scheme.primary.withValues(alpha: 0.55)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          open ? l10n.companionLogSteps(steps.length) : last.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: last.code && !open ? AppType.monoSmall(color: colors.textTertiary) : style,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (!open) ...[Text(l10n.companionLogSteps(steps.length), style: style), const SizedBox(width: 4)],
+                      AnimatedRotation(
+                        turns: open ? 0.5 : 0.0,
+                        duration: AppMotion.of(context, AppMotion.quick),
+                        child: Icon(AppIcons.expand, size: 14, color: colors.textTertiary),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  if (!open) ...[Text(l10n.companionLogSteps(steps.length), style: style), const SizedBox(width: 2)],
-                  Icon(open ? AppIcons.collapse : AppIcons.expand, size: 14, color: colors.textTertiary),
+                ),
+              ),
+            ),
+          ),
+          ExpandReveal(
+            open: open,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 6, top: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final step in steps) _Narration(entry: step, first: false, images: false),
                 ],
               ),
             ),
           ),
-          if (open)
-            for (final step in steps) _Narration(entry: step, first: false, images: false),
           for (final step in steps)
             if (step.tool case final tool?)
               Padding(
@@ -1227,6 +1315,7 @@ class _LogLine extends StatelessWidget {
     required this.name,
     required this.named,
     required this.first,
+    this.bubbleCards = false,
     this.herTone = companionLogHerTone,
     this.youTone = companionLogYouTone,
     this.richScope,
@@ -1239,6 +1328,7 @@ class _LogLine extends StatelessWidget {
   final Color youTone;
   final bool named;
   final bool first;
+  final bool bubbleCards;
   final CompanionLogRichScope? richScope;
   final String? sessionId;
 
@@ -1246,8 +1336,10 @@ class _LogLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
-    final gap = first ? 0.0 : (named ? 22.0 : 10.0);
+    final surfaces = DshSurfaces.of(context);
+    final gap = first ? 0.0 : (named ? 18.0 : 8.0);
     switch (entry.speaker) {
       case CompanionLogSpeaker.narration:
         return _Narration(entry: entry, first: first, richScope: richScope);
@@ -1277,7 +1369,7 @@ class _LogLine extends StatelessWidget {
     }
     final her = entry.speaker == CompanionLogSpeaker.her;
     final who = her ? (entry.who ?? name) : l10n.companionLogYou;
-    final tone = her ? (entry.tone ?? herTone) : youTone;
+    final tone = her ? (entry.tone ?? herTone) : (bubbleCards ? scheme.primary : youTone);
     final Widget words;
     if (entry.rich) {
       final body = MarkdownBody(text: entry.text, selectable: false, repairBareViews: true, replyTypography: true);
@@ -1286,11 +1378,119 @@ class _LogLine extends StatelessWidget {
       words = SelectableText(
         entry.text,
         style: theme.textTheme.bodyLarge?.copyWith(
-          height: 1.65,
-          color: her ? theme.colorScheme.onSurface : theme.colorScheme.onSurface.withValues(alpha: 0.78),
+          height: 1.58,
+          color: her
+              ? scheme.onSurface
+              : (bubbleCards ? surfaces.onUserBubble : scheme.onSurface.withValues(alpha: 0.78)),
         ),
       );
     }
+
+    final screenTag = entry.screen
+        ? Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(AppIcons.readScreen, size: 12, color: colors.textTertiary),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    [
+                      l10n.companionLogScreenTag,
+                      if (entry.at case final at?)
+                        MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(at.toLocal())),
+                    ].join(' · '),
+                    style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
+
+    if (bubbleCards) {
+      final bubbleRadius = her
+          ? const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomRight: Radius.circular(18),
+              bottomLeft: Radius.circular(6),
+            )
+          : const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(6),
+            );
+      final bubble = DecoratedBox(
+        decoration: BoxDecoration(
+          color: her ? surfaces.card.fill : surfaces.userBubble,
+          borderRadius: bubbleRadius,
+          border: Border.all(
+            color: her ? surfaces.card.hairline : scheme.primary.withValues(alpha: 0.22),
+            width: 0.6,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [words, ?screenTag],
+          ),
+        ),
+      );
+
+      return Padding(
+        padding: EdgeInsets.only(top: gap),
+        child: Semantics(
+          label: '$who：${entry.text}',
+          excludeSemantics: !entry.rich,
+          child: Column(
+            crossAxisAlignment: her ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+            children: [
+              if (named)
+                Padding(
+                  padding: EdgeInsets.only(bottom: 5, left: her ? 4 : 0, right: her ? 0 : 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (her) ...[
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          who,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: her
+                                ? (theme.brightness == Brightness.dark ? tone : theme.colorScheme.onSurfaceVariant)
+                                : colors.textTertiary,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (her ? 0.88 : 0.80)),
+                child: bubble,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.only(top: gap),
       child: Semantics(
@@ -1312,24 +1512,7 @@ class _LogLine extends StatelessWidget {
                 ),
               ),
             words,
-            if (entry.screen)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Row(
-                  children: [
-                    Icon(AppIcons.readScreen, size: 12, color: colors.textTertiary),
-                    const SizedBox(width: 4),
-                    Text(
-                      [
-                        l10n.companionLogScreenTag,
-                        if (entry.at case final at?)
-                          MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(at.toLocal())),
-                      ].join(' · '),
-                      style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
-                    ),
-                  ],
-                ),
-              ),
+            ?screenTag,
           ],
         ),
       ),

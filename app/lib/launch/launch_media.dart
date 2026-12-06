@@ -90,6 +90,7 @@ class _FramesMedia extends LaunchMedia {
 
   final ui.Codec _codec;
   ui.FrameInfo _frame;
+  Future<ui.FrameInfo>? _prefetch;
   int _index = 0;
   Timer? _timer;
   bool _playing = false;
@@ -140,7 +141,10 @@ class _FramesMedia extends LaunchMedia {
       return;
     }
     final next = _codec.getNextFrame()..ignore();
+    _prefetch = next;
     _timer = Timer(hold, () async {
+      // Once the hold ends, this callback owns the result even if disposal comes during the await.
+      _prefetch = null;
       try {
         final frame = await next;
         if (_disposed) {
@@ -155,7 +159,7 @@ class _FramesMedia extends LaunchMedia {
         _schedule(onDone);
       } catch (_) {
         // A broken later frame: stay on the last good one.
-        onDone?.call();
+        if (!_disposed) onDone?.call();
       }
     });
   }
@@ -164,6 +168,9 @@ class _FramesMedia extends LaunchMedia {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    // A cancelled hold will never receive its prefetched frame.
+    unawaited(_prefetch?.then<void>((frame) => frame.image.dispose(), onError: (Object _) {}));
+    _prefetch = null;
     _frame.image.dispose();
     _codec.dispose();
     super.dispose();

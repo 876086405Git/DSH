@@ -223,6 +223,120 @@ class L2sMigrationTest {
         assertDamagedChainKeepsBacking(removeIntermediate = true)
     }
 
+    @Test fun aMissingBackingDoesNotKeepUnrelatedOrphansOrBlockDirectLaunch() {
+        file("root/gone", "lost")
+        link("root/gone", "root/other")
+        val intermediate = Files.readSymbolicLink(File(root, "root/gone").toPath())
+        Files.delete(Files.readSymbolicLink(intermediate))
+        Files.write(store.resolve(".l2s.unused0001.0002"), "orphan".toByteArray())
+        file("root/live", "keep")
+        link("root/live", "root/live2")
+
+        migrate()
+
+        assertNull(DirectLaunch.compatibilityReason(root))
+        assertEquals(emptyList<String>(), storeEntries())
+        assertEquals("keep", text("root/live"))
+        assertEquals("keep", text("root/live2"))
+        file("root/current/gone", "new package")
+        link("root/current/gone", "root/current/other")
+        assertEquals(intermediate, Files.readSymbolicLink(File(root, "root/current/gone").toPath()))
+        assertEquals(2, (migrate() as L2sMigration.Result.Done).links)
+        for (name in listOf("root/gone", "root/other")) {
+            assertTrue(Files.notExists(File(root, name).toPath(), LinkOption.NOFOLLOW_LINKS))
+        }
+        assertEquals("new package", text("root/current/other"))
+        assertEquals(L2sMigration.Result.Done(0, 0), migrate())
+    }
+
+    @Test fun interruptedRetirementSettlesMissingNamesBeforeReleasingTheStoreSlot() {
+        file("root/old", "lost")
+        link("root/old", "root/other")
+        link("root/old", "root/third")
+        val names = listOf("old", "other", "third").map { File(root, "root/$it").toPath() }
+        val intermediate = Files.readSymbolicLink(names.first())
+        Files.delete(Files.readSymbolicLink(intermediate))
+        val orphan = Files.write(store.resolve(".l2s.unused0001.0002"), "orphan".toByteArray())
+        Files.delete(names.first()) // An earlier run removed only the first name.
+
+        fun beforeSlotRelease() {
+            assertTrue(names.all { Files.notExists(it, LinkOption.NOFOLLOW_LINKS) })
+            assertTrue(Files.isSymbolicLink(intermediate))
+            assertTrue(Files.exists(orphan))
+        }
+        try {
+            migrate(flush = { beforeSlotRelease(); throw java.io.IOException("interrupted") })
+            fail("expected interruption")
+        } catch (e: java.io.IOException) {
+            assertEquals("interrupted", e.message)
+        }
+        beforeSlotRelease()
+        // Restart with all names gone but their removal not known to be durable.
+        var flushed = false
+        migrate(flush = { beforeSlotRelease(); flushed = true })
+        assertTrue(flushed)
+        assertNull(DirectLaunch.compatibilityReason(root))
+    }
+
+    @Test fun aMissingBackingKeepsItsNestedBackingForRecovery() {
+        file("root/a", "recoverable")
+        link("root/a", "root/b")
+        val first = Files.readSymbolicLink(File(root, "root/a").toPath())
+        val backing = Files.readSymbolicLink(first)
+        link("root/.l2s/${backing.fileName}", "root/nested")
+        val nested = Files.readSymbolicLink(backing)
+        val stored = Files.readSymbolicLink(nested)
+        Files.delete(backing)
+        Files.delete(File(root, "root/nested").toPath())
+        val before = storeEntries()
+
+        migrate()
+
+        assertEquals("recoverable", String(Files.readAllBytes(stored), Charsets.UTF_8))
+        assertEquals(before, storeEntries())
+        assertEquals(DirectLaunch.INCOMPATIBLE, DirectLaunch.compatibilityReason(root))
+    }
+
+    @Test fun aSurvivingNestedNameKeepsTheDamagedNamesRecoverable() {
+        assertSurvivingBackingKeepsNames { backing ->
+            link("root/.l2s/${backing.fileName}", "root/survivor")
+            Files.delete(backing)
+        }
+    }
+
+    @Test fun aSurvivingNameOfARenamedBackingKeepsTheDamagedNamesRecoverable() {
+        assertSurvivingBackingKeepsNames { backing ->
+            val renamed = Paths.get(backing.toString().dropLast(4) + "0001")
+            Files.move(backing, renamed)
+            Files.createSymbolicLink(File(root, "root/survivor").toPath(), renamed)
+        }
+    }
+
+    @Test fun aRenamedBackingThatNamesAnotherGroupStaysReadable() {
+        val alternate = store.resolve(".l2s.a0001.0001")
+        assertSurvivingBackingKeepsNames { backing ->
+            Files.move(backing, File(root, "root/survivor").toPath())
+            link("root/survivor", "root/.l2s/${alternate.fileName}")
+        }
+        assertEquals("recoverable", String(Files.readAllBytes(alternate), Charsets.UTF_8))
+    }
+
+    private fun assertSurvivingBackingKeepsNames(damage: (Path) -> Unit) {
+        file("root/a", "recoverable")
+        link("root/a", "root/b")
+        val intermediate = Files.readSymbolicLink(File(root, "root/a").toPath())
+        damage(Files.readSymbolicLink(intermediate))
+        val before = storeEntries()
+
+        repeat(2) {
+            migrate()
+            assertTrue(symlink("root/a") && symlink("root/b"))
+            assertEquals(before, storeEntries())
+            assertEquals("recoverable", text("root/survivor"))
+            assertEquals(DirectLaunch.INCOMPATIBLE, DirectLaunch.compatibilityReason(root))
+        }
+    }
+
     private fun assertDamagedChainKeepsBacking(removeIntermediate: Boolean) {
         file("root/staged", "recoverable")
         link("root/staged", "root/published")
@@ -284,18 +398,20 @@ class L2sMigrationTest {
     @Test fun aLimitedCopyIgnoresLaunchMarginAndLeavesOtherNamesAndStoreIntact() {
         file("root/source", "kept")
         link("root/source", "root/selected")
-        link("root/source", "root/unselected")
+        link("root/source", "data/unselected")
         val before = storeEntries()
 
-        val result = L2sMigration(root, {}, { 0 }, within = File(root, "root/selected")).run()
+        val result = unreadable("data") {
+            L2sMigration(root, {}, { 0 }, within = File(root, "root/selected")).run()
+        }
 
         assertEquals(L2sMigration.Result.Done(1, 0), result)
         assertTrue(regular("root/selected"))
-        assertTrue(symlink("root/source") && symlink("root/unselected"))
+        assertTrue(symlink("root/source") && symlink("data/unselected"))
         assertEquals(before, storeEntries())
         File(root, "root/selected").writeText("independent")
         assertEquals("kept", text("root/source"))
-        assertEquals("kept", text("root/unselected"))
+        assertEquals("kept", text("data/unselected"))
     }
 
     @Test fun limitedCopiesResumeAfterFlushOrPublicationInterruption() {
@@ -495,17 +611,27 @@ class L2sMigrationTest {
         }
     }
 
-    @Test fun anUnreadablePlaceholderOnTheWayToABindKeepsEveryStoredFile() {
-        file("root/a", "x")
-        link("root/a", "root/b")
+    @Test fun anUnreadableBindAncestorKeepsHiddenNamesReadableUntilTheWholeTreeCanBeScanned() {
+        file("root/a", "shared")
+        link("root/a", "data/another-package/b")
         Files.write(store.resolve(".l2s.gone0001.0002"), "orphan".toByteArray())
-        // The rootfs alias (`-b <rootfs>:<rootfs>`) puts its placeholder chain under data/.
-        val alias = "/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs"
-        val result = unreadable("data") { migrate(binds = BINDS + alias) }
-        assertEquals(L2sMigration.Result.Done(links = 2, removed = 0), result)
-        assertTrue(regular("root/a") && regular("root/b"))
-        assertEquals(listOf(".l2s.gone0001.0002"), storeEntries())
-        assertEquals(DirectLaunch.INCOMPATIBLE, DirectLaunch.compatibilityReason(root))
+        val before = storeEntries()
+        val binds = BINDS + "/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs"
+
+        repeat(2) {
+            val result = unreadable("data") { migrate(binds = binds) }
+            assertEquals("shared", text("data/another-package/b"))
+            assertEquals(L2sMigration.Result.Done(0, 0), result)
+            assertEquals(before, storeEntries())
+            assertEquals(DirectLaunch.INCOMPATIBLE, DirectLaunch.compatibilityReason(root))
+        }
+
+        assertEquals(L2sMigration.Result.Done(2, 1), migrate(binds = binds))
+        for (name in listOf("root/a", "data/another-package/b")) {
+            assertTrue(regular(name))
+            assertEquals("shared", text(name))
+        }
+        assertNull(DirectLaunch.compatibilityReason(root))
     }
 
     @Test fun readableBindTargetsAreNotWalkedAndOddLinksAreLeftAlone() {

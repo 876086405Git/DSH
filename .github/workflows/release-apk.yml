@@ -1,0 +1,194 @@
+# Builds the APKs a release ships: the signed arm64 package, plus the debug one
+# the beta channel hands out. Neither needs a GitHub-hosted runner, so this runs
+# on the self-hosted one and never queues behind the free tier.
+#
+# The two keystores come from repository secrets and are written under
+# RUNNER_TEMP, which the runner deletes; a job that ends early still leaves
+# nothing behind because the last step removes them first.
+name: Release APK
+
+# Release publishing runs through `services/share-worker/scripts/publish-release.sh`
+# so GitHub Release, R2 and dl.chimneys.ai all serve the exact same signed APK
+# and SHA256SUMS. Keep this workflow manual (`workflow_dispatch`) so publishing
+# a release does not rebuild and `--clobber` its APK with a different versionCode.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version name, without a leading v (1.2.0, 1.3.0-beta.1)
+        required: true
+        type: string
+      upload_release:
+        description: Attach the APKs to the release of that version
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  apk:
+    name: Build the release and debug APKs
+    # The only runner carrying this label, so a release does not wait behind
+    # the CI queue on the other two. It still takes CI jobs when idle.
+    runs-on: [self-hosted, dsh-go-release]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Read the version name
+        id: version
+        env:
+          FROM_INPUT: ${{ inputs.version }}
+        run: |
+          name="${FROM_INPUT#v}"
+          [ -n "$name" ] || { echo 'No version name' >&2; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      # The licensed pack is 4.5 MB, past the 48 KB secret limit, so it lives
+      # on the runner (DSH_COMPANION_PACK points elsewhere if needed). Fail here
+      # with the path rather than halfway through the build.
+      - name: Find the companion pack
+        run: |
+          set -euo pipefail
+          pack="${DSH_COMPANION_PACK:-$HOME/keys/dsh-go/companion-pack-whale-girl.zip}"
+          if [ ! -f "$pack" ]; then
+            echo "No companion pack at $pack on this runner." >&2
+            echo "Release builds embed it; --no-companion is not what a release ships." >&2
+            exit 1
+          fi
+          echo "Companion pack: $pack"
+
+      # The keystore lives only for this job. RUNNER_TEMP is per-job and the
+      # runner wipes it; the cleanup step removes the file earlier anyway.
+      - name: Materialize the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?missing ANDROID_KEYSTORE_BASE64}"
+          : "${STORE_PASSWORD:?missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?missing ANDROID_KEY_ALIAS}"
+          : "${KEY_PASSWORD:?missing ANDROID_KEY_PASSWORD}"
+          store="$RUNNER_TEMP/release.jks"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$store"
+          cat > app/android/key.properties <<EOF
+          storeFile=$store
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          umask 022
+          echo "Signed with key alias $KEY_ALIAS"
+
+      # build-apk.sh packs the patched engine, so it has to exist first. The
+      # download cache survives between runs; the patches themselves are in the
+      # repo, where checkout would wipe runtime/out anyway.
+      - name: Restore the runtime download cache
+        id: runtime-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+
+      - name: Build the arm64 runtime
+        run: bash runtime/build-runtime.sh arm64-v8a
+
+      - name: Save the runtime download cache
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
+
+      - name: Build the signed arm64 APK
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: tooling/build-apk.sh --build-name "$VERSION_NAME"
+
+      # Android generates a fresh debug key when none exists, and a beta build
+      # signed with that one would not install over an earlier beta build. Use
+      # the project's debug key; keep whatever the runner already has.
+      - name: Materialize the debug key
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          dest="$HOME/.android/debug.keystore"
+          if [ -s "$dest" ]; then
+            echo "Keeping the debug key already on this runner"
+          else
+            : "${DEBUG_KEYSTORE_BASE64:?missing ANDROID_DEBUG_KEYSTORE_BASE64}"
+            mkdir -p "$HOME/.android"
+            umask 077
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > "$dest"
+            umask 022
+          fi
+
+      - name: Build the debug APK for the beta channel
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: tooling/build-apk.sh --debug --no-star --build-name "$VERSION_NAME"
+
+      - name: Rename to the release asset names
+        id: assets
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          out=app/build/app/outputs/flutter-apk
+          release_apk="dsh-go-$VERSION_NAME-arm64.apk"
+          debug_apk="dsh-go-$VERSION_NAME-arm64-debug.apk"
+          mv "$out/app-arm64-release.apk" "$out/$release_apk"
+          mv "$out/app-arm64-debug.apk" "$out/$debug_apk"
+          sha256sum "$out/$release_apk" "$out/$debug_apk" > "$out/SHA256SUMS"
+          {
+            echo "release=$release_apk"
+            echo "debug=$debug_apk"
+            echo "out=$out"
+          } >> "$GITHUB_OUTPUT"
+          cat "$out/SHA256SUMS"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" app/android/key.properties
+
+      - name: Keep the APKs as a run artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-${{ steps.version.outputs.name }}
+          path: |
+            ${{ steps.assets.outputs.out }}/${{ steps.assets.outputs.release }}
+            ${{ steps.assets.outputs.out }}/${{ steps.assets.outputs.debug }}
+            ${{ steps.assets.outputs.out }}/SHA256SUMS
+          retention-days: 14
+
+      - name: Attach them to the release
+        if: inputs.upload_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          OUT: ${{ steps.assets.outputs.out }}
+          RELEASE_APK: ${{ steps.assets.outputs.release }}
+          DEBUG_APK: ${{ steps.assets.outputs.debug }}
+        run: |
+          set -euo pipefail
+          gh release upload "v$VERSION_NAME" \
+            "$OUT/$RELEASE_APK" "$OUT/$DEBUG_APK" "$OUT/SHA256SUMS" \
+            --clobber --repo "$GITHUB_REPOSITORY"

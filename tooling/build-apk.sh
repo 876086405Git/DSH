@@ -21,12 +21,14 @@
 #   --beta                           embed the beta channel token (internal builds only)
 #   --side                           test build that installs next to the released app
 #                                    (package ...dsh_app.test, named DSH Go 测试, own data)
+#   --run                            preview track that installs next to DSH Go and updates
+#                                    only from its own feed (package ...dsh_app.run, named DSH Run)
 #   --no-star                        release without the star prompt
 #   --dry-run                        print what would run
 #
 # The version name comes from app/pubspec.yaml; its `+N` is only a placeholder.
 # Public release builds ask GitHub only, and ask for a star (DSH_STAR_PROMPT,
-# docs/design/star-prompt.md); --beta, --side and --no-star builds don't. `--beta` embeds the beta channel token
+# docs/design/star-prompt.md); --beta, --side, --run and --no-star builds don't. `--beta` embeds the beta channel token
 # (lib/update/update_config.dart) for internal builds; the token file is
 # ~/keys/dshgo-beta-channel.token (mode 600), DSH_BETA_TOKEN_FILE points
 # elsewhere. Never printed, never part of a public release.
@@ -40,10 +42,10 @@ ROOT=$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 APP="$ROOT/app"
 OUT="$APP/build/app/outputs/flutter-apk"
 
-usage() { sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { echo "build-apk: $*" >&2; exit 1; }
 
-flavor=arm64 mode=release target='' code='' name='' dry=0 keep_daemon=0 want_beta=0 side=0 companion=1 no_companion=0 star=1
+flavor=arm64 mode=release target='' code='' name='' dry=0 keep_daemon=0 want_beta=0 side=0 run=0 companion=1 no_companion=0 star=1
 extra=()
 while (($#)); do
   case "$1" in
@@ -59,6 +61,7 @@ while (($#)); do
     --keep-daemon) keep_daemon=1; shift ;;
     --beta) want_beta=1; shift ;;
     --side) side=1; shift ;;
+    --run) run=1; shift ;;
     --no-star) star=0; shift ;;
     --no-companion) companion=0 no_companion=1; shift ;;
     --dry-run) dry=1; shift ;;
@@ -128,28 +131,38 @@ fi
 # ahead of the extra flags, so a DSH_STAR_PROMPT among them (inline, or in a later
 # file) still wins: flutter merges files in order, then inline defines over them.
 star_on=0
-((star && !want_beta && !side)) && [[ $mode == release ]] && star_on=1
+((star && !want_beta && !side && !run)) && [[ $mode == release ]] && star_on=1
+
+if ((run)) && ((side || want_beta)); then
+  die "--run cannot be combined with --side or --beta"
+fi
 
 commands=()
 for f in "${flavors[@]}"; do
   cmd=(flutter build apk "--$mode" --flavor "$f" --target-platform "$(platform_of "$f")"
     --build-name "$name" --build-number "$code" "--dart-define=DSH_APP_VERSION=$name+$code")
   [[ -n $target ]] && cmd+=(-t "$target")
+  ((run)) && cmd+=("--dart-define=DSH_UPDATE_CHANNEL=run")
   ((beta)) && cmd+=("--dart-define-from-file=$beta_json")
   ((star_on)) && cmd+=("--dart-define-from-file=../tooling/star-prompt-on.json")
   cmd+=("${extra[@]}")
   commands+=("$(printf '%q ' "${cmd[@]}")")
 done
 
-# Side builds: own package (app/android/app/build.gradle.kts). Their in-app updater still
-# fetches the released APK, which installs as the released app, not over this one.
-if ((side)); then
+# Side/run builds: own package (app/android/app/build.gradle.kts).
+# --side stays on the released update feed (local testing); --run is pinned to its own feed.
+if ((run)); then
+  [[ $mode == release ]] || die "--run is for release builds"
+  export DSH_RUN_BUILD=1
+  unset DSH_SIDE_BUILD
+elif ((side)); then
   [[ $mode == release ]] || die "--side is for release builds"
   export DSH_SIDE_BUILD=1
+  unset DSH_RUN_BUILD
 else
-  unset DSH_SIDE_BUILD
+  unset DSH_SIDE_BUILD DSH_RUN_BUILD
 fi
-echo "dsh-go $name ($code, $when) · $mode · ${flavors[*]}$( ((beta)) && echo ' · beta channel')$( ((side)) && echo ' · side (dsh_app.test)')$( ((star_on)) && echo ' · star prompt')"
+echo "dsh-go $name ($code, $when) · $mode · ${flavors[*]}$( ((beta)) && echo ' · beta channel')$( ((side)) && echo ' · side (dsh_app.test)')$( ((run)) && echo ' · run (dsh_app.run)')$( ((star_on)) && echo ' · star prompt')"
 if ((dry)); then
   for c in "${commands[@]}"; do echo "(cd app && ${c% })"; done
   ((keep_daemon)) || echo "(cd app/android && ./gradlew --stop)"

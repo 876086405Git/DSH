@@ -129,6 +129,12 @@ class ChatCallConversation implements CallConversation {
     _idle?.cancel();
     _sub?.close();
     _sub = null;
+    if (_id case final id?) {
+      final active = _container.read(callChatProvider);
+      if (active != null && active.sessionId == id) {
+        _container.read(callChatProvider.notifier).set(null);
+      }
+    }
     unawaited(_replies.close());
   }
 }

@@ -185,11 +185,16 @@ void main() {
     expect(reads, 6);
     expect(sampler.read().monoMs, -1);
     expect(reads, 6);
+    var wallReads = 0;
     final unavailable = CompanionClockSampler(
       elapsedMilliseconds: () => -1,
-      wallNow: () => throw StateError('must not sample wall'),
+      wallNow: () {
+        wallReads++;
+        throw StateError('must not sample wall');
+      },
     );
     expect(unavailable.read().monoMs, -1);
+    expect(wallReads, 0);
     final regressed = [10, 9].iterator;
     final backwards = CompanionClockSampler(
       elapsedMilliseconds: () {

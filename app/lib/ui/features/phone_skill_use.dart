@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/phone_skill_use.dart';
 import '../../state/phone_state.dart';
+import '../common/app_dialog.dart';
 
 /// Returns a reviewed choice; the caller must keep its source through actual send.
 Future<PreparedPhoneSkill?> preparePhoneSkillUse(BuildContext context, {
@@ -18,7 +19,7 @@ Future<PreparedPhoneSkill?> preparePhoneSkillUse(BuildContext context, {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.phoneSkillReplaySourceChanged)));
     return null;
   }
-  final prepared = await showDialog<PreparedPhoneSkill>(context: context, builder: (_) => PhoneSkillReplayDialog(
+  final prepared = await showAppDialog<PreparedPhoneSkill>(context: context, builder: (_) => PhoneSkillReplayDialog(
     skillId: skillId, origin: origin, container: container, channel: container.read(phoneChannelProvider)));
   if (prepared == null) return null;
   if (!context.mounted || !origin.current(container)) {

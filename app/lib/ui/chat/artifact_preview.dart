@@ -1,11 +1,13 @@
 // In-app previews of chat artifacts and workspace files: text and code page by
 // page with syntax colours, Markdown rendered (front matter as fields), images
 // zoomable, PDFs and the Office documents the Host converts as natively
-// rendered pages, CSV / TSV / XLSX as tables. The preview follows its file
-// (`workspaceFiles/changes`) and reloads when it changes. Anything else opens
-// in an Android app.
+// rendered pages, CSV / TSV / XLSX as tables, web pages and SVG rendered (or
+// as source), sound and video played, a ZIP's contents listed. The preview
+// follows its file (`workspaceFiles/changes`) and reloads when it changes.
+// Anything else opens in an Android app.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_client/dsh_client.dart';
@@ -13,17 +15,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../l10n/l10n.dart';
-import '../../media/gallery.dart' show imageProviderBytes;
+import '../../media/gallery.dart' show imageProviderBytes, mediaChannelProvider;
+import '../../media/video.dart';
 import '../../state/artifact_files.dart';
 import '../../state/artifacts.dart';
 import '../../state/image_snapshots.dart';
 import '../../state/sheet_files.dart';
 import '../../state/workspace_state.dart';
+import '../common/breadcrumb_row.dart';
 import '../common/capsule_chip.dart';
+import '../common/list_page_row.dart';
+import '../../feel/feel.dart';
 import '../files/file_glyph.dart';
 import '../files/table_view.dart';
+import '../files/workspace_browser.dart' show WorkspaceCardSliver, WorkspaceSearchField;
 import '../session/workspace_files.dart' show formatBytes;
 import '../share/share_entry.dart' show shareArtifact;
 import '../shell/page_frame.dart';
@@ -37,6 +46,13 @@ import 'widgets/change_card.dart' show copyPath;
 import 'widgets/image_actions.dart' show GallerySaveButton;
 import 'widgets/image_gallery.dart' show ImagePager, ViewerImage, ZoomableImage;
 import '../common/brief_notice.dart';
+import '../web/web_view_guard.dart';
+import '../web/web_view_page.dart' show RendererGone;
+import 'media/media_video_viewer.dart' show MediaVideoViewerPage;
+import 'preview/page_server.dart';
+import 'preview/zip_listing.dart';
+
+part 'preview/rich_previews.dart';
 
 /// Lines per text page, and the most a preview holds.
 const previewPageLines = 500;
@@ -82,6 +98,15 @@ enum PreviewMode {
   markdown,
   text,
 
+  /// HTML, with what it loads from its folder.
+  web,
+  svg,
+  video,
+  audio,
+
+  /// ZIP: what it holds.
+  archive,
+
   /// Opened in another app instead.
   unsupported,
 }
@@ -92,13 +117,18 @@ PreviewMode previewModeOf(String path, {bool officeToPdf = false}) {
   final ext = _extensionOf(path);
   if (ext == 'xlsx' || ext == 'xlsm') return PreviewMode.workbook;
   if (ext == 'csv' || ext == 'tsv') return PreviewMode.table;
+  if (ext == 'zip') return PreviewMode.archive;
+  if (ext == 'html' || ext == 'htm') return PreviewMode.web;
   if (isOfficePath(path)) {
     return officeToPdf ? PreviewMode.office : PreviewMode.unsupported;
   }
   return switch (artifactKindOf(path)) {
-    ArtifactKind.image => ext == 'svg' ? PreviewMode.text : PreviewMode.image,
+    ArtifactKind.image => ext == 'svg' ? PreviewMode.svg : PreviewMode.image,
     ArtifactKind.pdf => PreviewMode.pdf,
     ArtifactKind.markdown => PreviewMode.markdown,
+    // Played where the app has a player (not iOS); MIDI needs a synthesizer it doesn't have.
+    ArtifactKind.video => _playsMedia ? PreviewMode.video : PreviewMode.unsupported,
+    ArtifactKind.audio => _playsMedia && ext != 'mid' && ext != 'midi' ? PreviewMode.audio : PreviewMode.unsupported,
     ArtifactKind.text || ArtifactKind.web || ArtifactKind.other => PreviewMode.text,
     _ => PreviewMode.unsupported,
   };
@@ -129,16 +159,14 @@ bool isTextLikePath(String path) {
   return languageForPath(path) != null;
 }
 
-/// App 里能直接预览的:位图、PDF、Markdown、文本与代码、CSV / TSV / XLSX;
+/// App 里能直接预览的:位图、PDF、Markdown、文本与代码、CSV / TSV / XLSX、
+/// 网页与 SVG、ZIP 的目录,安卓和鸿蒙上还有音频和视频;
 /// [officeToPdf](Host 能转换)时还有 Office 文档(转成 PDF 再看)。
 bool artifactPreviewable(Artifact artifact, {bool officeToPdf = false}) {
   final mode = previewModeOf(artifact.path, officeToPdf: officeToPdf);
   if (mode == PreviewMode.unsupported) return false;
-  // A web page or a drawing made for the user reads better in an app that
-  // renders it than as its source.
-  if (artifact.kind == ArtifactKind.web || artifact.kind == ArtifactKind.image && mode == PreviewMode.text) {
-    return false;
-  }
+  // A saved page (.mhtml) reads better in a browser than as its source.
+  if (artifact.kind == ArtifactKind.web && mode == PreviewMode.text) return false;
   if (mode == PreviewMode.text && artifact.kind == ArtifactKind.other) {
     return isTextLikePath(artifact.path);
   }
@@ -303,6 +331,9 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
   /// XLSX this phone could not read: the Host's PDF of it instead.
   bool _asPdf = false;
 
+  /// A web page or SVG shown as its source rather than rendered.
+  bool _source = false;
+
   StreamSubscription<DshWorkspaceWatchFrame>? _watch;
   Timer? _debounce;
   bool _ready = false;
@@ -348,6 +379,7 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
       _gone = false;
       _asText = false;
       _asPdf = false;
+      _source = false;
       _busy = false;
     });
     _follow();
@@ -498,7 +530,19 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
               ),
       );
     }
-    if (mode == PreviewMode.text || mode == PreviewMode.markdown) {
+    final rendered = mode == PreviewMode.web || mode == PreviewMode.svg;
+    // Rendered or as source: one button flips between them.
+    final actions = [
+      if (rendered)
+        GlassIconButton(
+          key: const ValueKey('preview-source'),
+          icon: _source ? AppIcons.preview : AppIcons.code,
+          tooltip: _source ? l10n.viewShowRendered : l10n.viewShowSource,
+          onPressed: () => setState(() => _source = !_source),
+        ),
+      ..._actions,
+    ];
+    if (mode == PreviewMode.text || mode == PreviewMode.markdown || rendered && _source) {
       return _TextPreview(
         sessionId: widget.sessionId,
         artifact: _artifact,
@@ -506,8 +550,31 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
         revision: _revision,
         gone: _gone,
         where: _where(),
-        actions: _actions,
+        actions: actions,
         onOpen: _openElsewhere,
+      );
+    }
+    Widget frame(Widget body) => _FramePage(
+      title: _artifact.name,
+      metaIsPath: _artifact.description == null,
+      meta: [_artifact.description ?? _where(), if (_artifact.bytes != null) formatBytes(_artifact.bytes!)].join(' · '),
+      actions: actions,
+      child: body,
+    );
+    if (mode == PreviewMode.video && !_gone) {
+      return _VideoPreview(
+        // A new version of the file is a new video.
+        key: ValueKey((_artifact.path, _revision)),
+        sessionId: widget.sessionId,
+        artifact: _artifact,
+        frame: frame,
+        actions: [
+          IconButton(
+            tooltip: l10n.commonShare,
+            onPressed: _busy ? null : () => _act(ArtifactAction.share),
+            icon: Icon(ArtifactAction.share.icon),
+          ),
+        ],
       );
     }
     final Widget body;
@@ -515,6 +582,28 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
       body = PreviewNotice(icon: AppIcons.delete, title: l10n.viewArtifactMissing);
     } else {
       body = switch (mode) {
+        PreviewMode.web || PreviewMode.svg => _WebPreview(
+          key: ValueKey((mode, _artifact.path)),
+          sessionId: widget.sessionId,
+          artifact: _artifact,
+          svg: mode == PreviewMode.svg,
+          revision: _revision,
+          onOpen: _openElsewhere,
+        ),
+        PreviewMode.audio => _AudioPreview(
+          key: ValueKey(_artifact.path),
+          sessionId: widget.sessionId,
+          artifact: _artifact,
+          revision: _revision,
+          onOpen: _openElsewhere,
+        ),
+        PreviewMode.archive => _ZipPreview(
+          key: ValueKey(_artifact.path),
+          sessionId: widget.sessionId,
+          artifact: _artifact,
+          revision: _revision,
+          onOpen: _openElsewhere,
+        ),
         PreviewMode.pdf || PreviewMode.office => _PdfPreview(
           key: ValueKey(mode),
           sessionId: widget.sessionId,
@@ -550,13 +639,7 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
         ),
       };
     }
-    return _FramePage(
-      title: _artifact.name,
-      metaIsPath: _artifact.description == null,
-      meta: [_artifact.description ?? _where(), if (_artifact.bytes != null) formatBytes(_artifact.bytes!)].join(' · '),
-      actions: _actions,
-      child: body,
-    );
+    return frame(body);
   }
 }
 

@@ -16,10 +16,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../launch/launch_video.dart';
 import 'clip_texture.dart';
 
-/// The wallpaper clip at [String] (its path), playing while watched.
+/// The wallpaper clip at [String] (its path), playing while watched. When the last watcher leaves
+/// (opening settings or closing a preview) it pauses right away and stays warm briefly so returning
+/// to the chat or opening full-screen preview resumes on the very first frame without a cold open.
 final wallpaperVideoProvider = Provider.autoDispose.family<WallpaperVideo, String>((ref, path) {
   final video = WallpaperVideo(path);
-  ref.onDispose(video.dispose);
+  final link = ref.keepAlive();
+  Timer? linger;
+  ref.onCancel(() {
+    video.active = false;
+    linger?.cancel();
+    final hold = WallpaperVideo.linger;
+    if (hold <= Duration.zero || video._failed) {
+      link.close();
+    } else {
+      linger = Timer(hold, link.close);
+    }
+  });
+  ref.onResume(() {
+    linger?.cancel();
+    linger = null;
+    video.active = true;
+  });
+  ref.onDispose(() {
+    linger?.cancel();
+    linger = null;
+    video.dispose();
+  });
   return video;
 });
 
@@ -29,6 +52,10 @@ class WallpaperVideo extends ChangeNotifier implements ClipTexture, ClipListener
     unawaited(_open());
   }
 
+  /// How long a paused player stays warm after no page shows it before closing its native decoder.
+  @visibleForTesting
+  static Duration linger = const Duration(seconds: 15);
+
   final String path;
   final LaunchClipChannel _channel;
   late final AppLifecycleListener _life;
@@ -36,8 +63,10 @@ class WallpaperVideo extends ChangeNotifier implements ClipTexture, ClipListener
   int? _texture;
   int _rotation = 0;
   bool _showing = false;
+  bool _failed = false;
   bool _disposed = false;
   bool _playing = false;
+  bool _active = true;
   double _volume = 0;
 
   /// The app is where it can be seen.
@@ -52,6 +81,14 @@ class WallpaperVideo extends ChangeNotifier implements ClipTexture, ClipListener
   @override
   int get quarterTurns => _rotation ~/ 90;
 
+  /// Whether at least one visible page currently shows this clip; false pauses without closing.
+  bool get active => _active;
+  set active(bool value) {
+    if (_disposed || value == _active) return;
+    _active = value;
+    _follow();
+  }
+
   /// 0–1; set by whoever shows it, from the wallpaper.
   double get volume => _volume;
   set volume(double value) {
@@ -63,7 +100,10 @@ class WallpaperVideo extends ChangeNotifier implements ClipTexture, ClipListener
 
   Future<void> _open() async {
     final opened = await _channel.open(path, loop: true, volume: _volume);
-    if (opened == null) return;
+    if (opened == null) {
+      _failed = true;
+      return;
+    }
     final id = opened.texture;
     if (_disposed) {
       unawaited(_channel.close(id));
@@ -72,6 +112,7 @@ class WallpaperVideo extends ChangeNotifier implements ClipTexture, ClipListener
     _texture = id;
     _rotation = opened.rotation;
     _channel.listen(id, this);
+    if (opened.showing) clipShowing();
     // The volume may have been set while it opened.
     unawaited(_channel.setVolume(id, _volume));
     _follow();
@@ -85,12 +126,13 @@ class WallpaperVideo extends ChangeNotifier implements ClipTexture, ClipListener
     _follow();
   }
 
-  /// Plays in front, holds where it is behind.
+  /// Plays when active and in front, holds otherwise.
   void _follow() {
     final id = _texture;
-    if (id == null || _disposed || _playing == _front) return;
-    _playing = _front;
-    unawaited(_front ? _channel.play(id) : _channel.pause(id));
+    final want = _front && _active;
+    if (id == null || _disposed || _playing == want) return;
+    _playing = want;
+    unawaited(want ? _channel.play(id) : _channel.pause(id));
   }
 
   @override

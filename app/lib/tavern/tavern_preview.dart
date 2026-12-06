@@ -1054,13 +1054,13 @@ class PreviewTavern implements Tavern, TavernPreview {
   // Editing the tree ----------------------------------------------------------
 
   @override
-  Future<void> selectSibling(String chatId, String nodeId, int index) async {
+  Future<void> selectSibling(String chatId, String nodeId, [int? index]) async {
     final chat = _chats[chatId]!;
     final node = chat.nodes[nodeId]!;
     final siblings = chat.children(node.parent);
     // As the engine: the chosen sibling's ancestors are all chosen too, so
     // any node of the tree can be made current in one call.
-    var at = siblings[index.clamp(0, siblings.length - 1)];
+    var at = index == null ? node : siblings[index.clamp(0, siblings.length - 1)];
     for (;;) {
       chat.chosen[at.parent] = at.id;
       final parent = at.parent;

@@ -66,6 +66,14 @@ void main() {
       expect(regenerablePrompt(ChatState(loading: false, items: [second, live]), live), isNull);
     });
 
+    test('a separately spoken screen line cannot resend the previous human prompt', () {
+      const screen = AssistantChatItem(id: 'a7', seq: 7, text: '赛道的灯亮了。', reasoning: '', screenLine: true);
+      final state = ChatState(loading: false, items: [first, answer, second, last, screen]);
+      expect(regenerablePrompt(state, screen), isNull);
+      expect(regenerablePrompt(state, last), same(second));
+      expect(regenerablePrompt(state, answer), isNull);
+    });
+
     test('a prompt with files cannot be sent again; images can', () {
       final withFile = _user(
         3,

@@ -155,10 +155,10 @@ class _TavernStorybookPageState extends ConsumerState<TavernStorybookPage> {
       _run(() async {
         final png = await _capture();
         final exporter = ref.read(shareExporterProvider);
-        final file = await exporter.write(png);
         if (save) {
-          await exporter.save(file);
+          await exporter.save(png);
         } else {
+          final file = await exporter.write(png);
           await exporter.share(file);
         }
       }, done: save ? saved : null),

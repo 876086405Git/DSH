@@ -27,8 +27,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 /**
  * DSH's accessibility service (same process as the app). While connected it is the MAIN
  * [io.github.ccch1mneyyy.dsh_app.phone.PhoneDriver] and the overlay
- * [io.github.ccch1mneyyy.dsh_app.phone.UserGate]. It reads nothing on its own: the tree is
- * read only when the bridge calls the driver.
+ * [io.github.ccch1mneyyy.dsh_app.phone.UserGate]. The tree is read when the bridge calls
+ * the driver; input callbacks observe the focused window without reading its text.
  */
 class PhoneA11yService : AccessibilityService() {
     internal val clock = EventClock()
@@ -57,8 +57,12 @@ class PhoneA11yService : AccessibilityService() {
         private set
 
     internal fun companionScreenSample(control: io.github.ccch1mneyyy.dsh_app.phone.PhoneControl,
-        excluded: Set<String>, current: () -> Boolean, image: Boolean = false): Map<String, Any?> =
-        companionScreens?.sample(control, excluded, current, image) ?: mapOf("status" to "disconnected")
+        excluded: Set<String>, current: () -> Boolean, sampleId: String, image: Boolean = false): Map<String, Any?> =
+        companionScreens?.sample(control, excluded, current, sampleId, image) ?: mapOf("status" to "disconnected")
+
+    internal fun companionScreenFinish(sampleId: String) { companionScreens?.finish(sampleId) }
+
+    internal fun companionForegroundPackage(): String? = companionScreens?.foregroundPackage()
 
     internal fun companionScreenCurrent(control: io.github.ccch1mneyyy.dsh_app.phone.PhoneControl,
         excluded: Set<String>, packageName: String, requireIdle: Boolean): Boolean =
@@ -123,15 +127,14 @@ class PhoneA11yService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event != null) eventTexts.record(event)
-        clock.tick(event?.packageName, event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
-            event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
+        clock.tick(event?.packageName, event?.eventType)
         if (event != null && event.eventType in setOf(AccessibilityEvent.TYPE_VIEW_CLICKED,
                 AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED,
                 AccessibilityEvent.TYPE_TOUCH_INTERACTION_START)) companionActivityAt = android.os.SystemClock.uptimeMillis()
         // A keyboard coming or going moves the control clear of it.
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) overlay?.onWindowsChanged()
-        // Window changes retire both coordinates and screenshot authorization. Only an identified
-        // window of this service's controls is exempt; switching to DSH itself is still a transition.
+        // Readable images need source/local revalidation; unreadable images retire on a window event.
+        // Only an identified control window is exempt; switching to DSH itself is still a transition.
         if (event != null && invalidatesVisual(event.eventType) {
             overlay?.ownsWindow(event.windowId) == true
         }) driver?.windowChanged()

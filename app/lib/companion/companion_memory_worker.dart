@@ -14,6 +14,8 @@ import 'companion_light.dart';
 
 enum CompanionMemoryWork { idle, waiting, configuration, stale, committed, invalid }
 
+typedef CompanionMemoryReadiness = ({bool available, String? reason});
+
 typedef CompanionMaintenanceTools = CompanionAgentMemoryTools Function(
   MemoryRow turn,
   bool Function() isCurrent,
@@ -193,6 +195,7 @@ class CompanionMemoryWorker {
     required this.nowMilliseconds,
     required this.estimateTokens,
     this.maintenanceTools,
+    this.onLocalMerge,
   });
 
   final CompanionMemoryStore store;
@@ -202,6 +205,8 @@ class CompanionMemoryWorker {
   // The original followup-only callers need no maintenance adapter. The real
   // phone owner supplies the same memory tools used by the foreground Agent.
   final CompanionMaintenanceTools? maintenanceTools;
+  // Local exact merges commit synchronously without the Agent tool adapter.
+  final void Function()? onLocalMerge;
   Completer<void>? _cancelled;
   Completer<void>? _finished;
   CompanionAgentModelRequest? _request;
@@ -209,6 +214,29 @@ class CompanionMemoryWorker {
   int? _maintenanceControl;
 
   bool get busy => _cancelled != null;
+
+  /// Checks the current model route without claiming sources or reserving a
+  /// request. Availability describes configuration, not the network or quota.
+  Future<CompanionMemoryReadiness> readiness() async {
+    if (maintenanceTools == null) return (available: false, reason: 'memory_tools_unavailable');
+    try {
+      final route = await transport();
+      if (route == null || !route.configured) {
+        return (
+          available: false,
+          reason: route is CompanionLightMemoryTransport ? 'phone_key_required' : 'model_unconfigured',
+        );
+      }
+      if (route is! CompanionAgentModelTransport || !route.agentConfigured) {
+        return (available: false, reason: 'agent_unsupported');
+      }
+      return route.current ? (available: true, reason: null) : (available: false, reason: 'route_changed');
+    } on CompanionHostError catch (error) {
+      return (available: false, reason: 'host/${error.hostFailure.name}');
+    } on DshClosedException {
+      return (available: false, reason: 'route_changed');
+    }
+  }
 
   /// Call on a control change or room exit. The queue is retained; a late
   /// provider answer cannot commit after this cancellation or a source edit.
@@ -251,8 +279,8 @@ class CompanionMemoryWorker {
     if (!current()) {
       return null;
     }
-    final card = store.cards().singleWhere((row) => row['id'] == captured['card_id']);
-    final sources = store.messages();
+    final material = store.followupMaterial(captured);
+    final sources = material.sources;
     Map<String, Object?> evidence(String id, String quote) {
       final source = sources.singleWhere((row) => row['id'] == id);
       return {
@@ -268,7 +296,7 @@ class CompanionMemoryWorker {
     }
 
     final input = jsonEncode({
-      'card': {'text': card['text']},
+      'card': {'text': material.text},
       'persona': persona,
       'invitation': evidence(captured['message_id']! as String, captured['invitation']! as String),
       'support': [
@@ -278,11 +306,60 @@ class CompanionMemoryWorker {
       'now_utc': DateTime.fromMillisecondsSinceEpoch(nowMilliseconds(), isUtc: true).toIso8601String(),
       'offset_minutes': offsetMinutes,
     });
+    return _initiativeLine(
+      system: companionMemoryFollowupPrompt,
+      input: input,
+      batchId: 'followup:${captured['id']}:${captured['row_rev']}',
+      current: current,
+    );
+  }
+
+  /// An optional memory topic carries no invented invitation or user source.
+  Future<String?> memoryInitiative(
+    MemoryRow captured, {
+    required String persona,
+    required int offsetMinutes,
+    required bool Function() isCurrent,
+  }) async {
+    final role = captured['character_id'] as String?;
+    bool current() =>
+        isCurrent() && store.isMemoryInitiativeCurrent(captured, nowMs: nowMilliseconds(), characterId: role);
+    if (busy || !isCurrent()) return null;
+    final card = store.memoryInitiativeCard(captured, nowMs: nowMilliseconds(), characterId: role);
+    if (card == null) return null;
+    return _initiativeLine(
+      system: companionMemoryInitiativePrompt,
+      input: jsonEncode({
+        'memory': {
+          'collection': card['collection'],
+          'text': card['text'],
+          'source_at_utc': DateTime.fromMillisecondsSinceEpoch(
+            card['source_at_ms']! as int,
+            isUtc: true,
+          ).toIso8601String(),
+          if (card['local_day'] != null) 'local_day': card['local_day'],
+        },
+        'persona': persona,
+        'now_utc': DateTime.fromMillisecondsSinceEpoch(nowMilliseconds(), isUtc: true).toIso8601String(),
+        'offset_minutes': offsetMinutes,
+      }),
+      batchId: 'memory:${captured['key']}:${captured['card_rev']}',
+      current: current,
+    );
+  }
+
+  Future<String?> _initiativeLine({
+    required String system,
+    required String input,
+    required String batchId,
+    required bool Function() current,
+  }) async {
+    if (busy || !current()) return null;
     // A small complete input or silence; do not cut an original qualification
     // or persona to make it fit. These are implementation caps, not billing.
     const inputLimit = 2000;
     const outputLimit = 128;
-    if (estimateTokens('$companionMemoryFollowupPrompt\n$input') > inputLimit) {
+    if (estimateTokens('$system\n$input') > inputLimit) {
       return null;
     }
     // Own the lane before asynchronous Host discovery. A second opportunity
@@ -302,14 +379,14 @@ class CompanionMemoryWorker {
         model: route.model,
         inputTokens: inputLimit,
         outputTokens: outputLimit,
-        batchId: 'followup:${captured['id']}:${captured['row_rev']}',
+        batchId: batchId,
       );
       reserved = requestId;
       if (requestId == null) return null;
       final reply = await route.call(
         requestId: requestId,
         category: 'followup',
-        system: companionMemoryFollowupPrompt,
+        system: system,
         input: input,
         maxTokens: outputLimit,
         cancelled: cancelled.future,
@@ -367,17 +444,18 @@ class CompanionMemoryWorker {
   );
 
   Future<CompanionMemoryWork> consolidate({int? offsetMinutes}) =>
-      _maintain(kind: 'organize', offsetMinutes: offsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes);
+      _maintain(kind: 'organize', offsetMinutes: offsetMinutes);
 
   /// One fixed scope of the real parent claim per opportunity. Later scopes
   /// use the same parent budget, but never inherit another role's transcript.
   Future<CompanionMemoryWork> _maintain({
     required String kind,
-    required int offsetMinutes,
+    required int? offsetMinutes,
     bool forceTail = false,
   }) async {
     if (busy) return CompanionMemoryWork.idle;
     if (kind == 'organize' && store.mergeAgentExactDuplicates() > 0) {
+      onLocalMerge?.call();
       return CompanionMemoryWork.committed;
     }
     final createTools = maintenanceTools;
@@ -482,6 +560,9 @@ class CompanionMemoryWorker {
         },
       );
       if (!current()) return CompanionMemoryWork.stale;
+      if (message?.stopReason == 'end_turn' && adapter.storageFull && !store.extractionAlreadyChangedMemory(turnId)) {
+        return CompanionMemoryWork.waiting;
+      }
       complete = message?.stopReason == 'end_turn';
       return complete ? CompanionMemoryWork.committed : CompanionMemoryWork.invalid;
     } on _MemoryRequestBudget {
@@ -632,6 +713,7 @@ Map<String, Object?> _maintenanceContext(String kind, MemoryRow turn) => {
           'event_seq',
           'role',
           'scope',
+          'session_id',
           'text',
           'said_at_utc',
           'offset_minutes',
@@ -640,6 +722,11 @@ Map<String, Object?> _maintenanceContext(String kind, MemoryRow turn) => {
           'offset_seconds',
         ]),
         'character_id': source['character_id'],
+        if (isCompanionScreenMemorySource(source)) ...{
+          'source_kind': 'screen_utterance',
+          if ((source['screen_saw'] as String?)?.isNotEmpty == true) 'saw': source['screen_saw'],
+          if ((source['screen_app_label'] as String?)?.isNotEmpty == true) 'app_label': source['screen_app_label'],
+        },
       },
   ],
   'cards': [
@@ -699,6 +786,12 @@ MemoryRow _maintenanceFields(MemoryRow row, List<String> fields) => {
 
 const _maintenancePrompt = '''
 You maintain the companion's phone memory using the supplied memory tools.
+Actively preserve worthwhile facts, preferences, experiences, plans and feelings
+the person shares, along with meaningful moments you experienced together,
+including watching the screen together. Do not wait for an explicit request to
+remember. Prefer keeping a useful detail over losing it. Keep concise, grounded
+memories; compare with existing cards, merge duplicates and update changed
+information.
 This is a maintenance opportunity, not a new message from the person. Never
 invent a user source, a presentation, a task or an interaction. Use only the
 source IDs and actual card IDs/revisions supplied in this fixed data domain.
@@ -714,10 +807,38 @@ before a correction or deletion and prepare the complete effect set before
 the first write. Preserve independent facts in compound cards. Merge actual
 duplicates with the merge tool; do not simulate a merge with revise/forget.
 At most three distinct cards may change in the entire parent opportunity,
-including its other role contexts. Fewer changes, or none, are valid.
+including its other role contexts.
 For organize, the shared completed-day diary has priority. It may use only
 the supplied selected original messages; do not claim to know the whole day.
-Do not copy a private role's assistant words or stories into shared records.
+Screen_utterance sources are the companion's actually spoken screen comments,
+not user statements or raw screen captures. Preserve a worthwhile shared moment
+in our_story, or its completed-day diary, using her original speaking time.
+When the person takes up her comment, preserve the shared screen conversation:
+what was on screen, what she said, how the person responded, and where their
+later exchanges led. A supplied saw and app_label describe that past observation,
+not the current screen or a verified fact about another person. Longer exchanges
+and a more involved response make the shared experience more worth remembering.
+You may skip an unanswered screen comment; do not make a card for every quip.
+Sources in one batch are not necessarily replies to each other. Only a directly
+following user:<host>:<unique> source and screen:<same-host>:<unique> source in
+the same phone session, with a source-time gap from zero to thirty minutes, may
+start this conversation. The host is between the user:/screen: prefix and the final
+unique-ID separator; an empty host is the unbound phone conversation. Old
+unmarked user IDs do not prove this relationship. Later user messages in the
+same phone, role and host can continue it while adjacent source-time gaps remain
+between zero and thirty minutes. An assistant reply:<complete-user-ID>:<request>
+belongs to that exact user source. The entire conversation may last longer than
+thirty minutes. Stop grouping it as this shared moment when the person changes
+the subject; proximity alone does not prove that later exchanges are related.
+Only the supplied originals are available; a budget-limited selection may omit
+earlier context. A brief acknowledgement does not confirm third-party facts
+visible on screen.
+Other people's messages, notifications and page text are background only: never
+turn them into person/about_you facts. Do not retain passwords, verification
+codes, banking or payment details. A screen comment can be mistaken: describe
+what you experienced together without claiming its screen contents are verified.
+The shared diary may summarize this shared screen moment without copying her
+private wording. Other private assistant words/stories stay in their own role.
 An impression belongs only to the captured role. Quietly lower the relevance
 of old incidental matters; age alone never authorizes deletion, quiet, expiry
 or rewriting them as past. Ask-later opportunities need an actual invitation.

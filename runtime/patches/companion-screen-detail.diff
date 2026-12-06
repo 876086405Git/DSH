@@ -1,0 +1,97 @@
+--- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -678,6 +678,7 @@
+ 							}, { surfaceOp: "append" });
+ 							this.session.append("assistant/message", {
+ 								turn, step, stream: [], saidAtUtc: line.saidAtUtc,
++								...(line.saw ? { saw: line.saw } : {}),
+ 								message: { id: line.id, role: "assistant", content: [{ type: "text", text: line.text }],
+ 									source: { kind: "model", provider: line.source.provider, model: line.source.model } }
+ 							}, { surfaceOp: "append" });
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/types.d.ts
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/types.d.ts
+@@ -317,6 +317,7 @@
+     readonly id: string;
+     readonly text: string;
+     readonly saidAtUtc: number;
++    readonly saw?: string;
+     readonly source: { readonly provider: string; readonly model: string; };
+ }
+ /** Ordinary user prompt; omission of kind preserves the existing wire contract. */
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js
+@@ -1496,6 +1496,7 @@
+   'id': z.string().readonly(),
+   'text': z.string().readonly(),
+   'saidAtUtc': z.number().readonly(),
++  'saw': z.string().readonly().optional(),
+   'source': z.object({
+   'provider': z.string().readonly(),
+   'model': z.string().readonly(),
+@@ -1795,6 +1796,7 @@
+   'id': z.string().readonly(),
+   'text': z.string().readonly(),
+   'saidAtUtc': z.number().readonly(),
++  'saw': z.string().readonly().optional(),
+   'source': z.strictObject({
+   'provider': z.string().readonly(),
+   'model': z.string().readonly(),
+@@ -2415,13 +2417,13 @@
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema,
+-            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":true}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":true}]},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"saw":{"type":"string"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":true}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":true}]},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema,
+-            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":false}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":false}]},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"saw":{"type":"string"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":false}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":false}]},
+           },
+         },
+       ],
+@@ -3784,7 +3786,7 @@
+           },
+           {
+             "name": "SessionCompanionScreenLineRequest",
+-            "declaration": "export interface SessionCompanionScreenLineRequest {\n    readonly kind: 'companion-screen-line';\n    readonly sessionId: SessionId;\n    readonly id: string;\n    readonly text: string;\n    readonly saidAtUtc: number;\n    readonly source: { readonly provider: string; readonly model: string; };\n}"
++            "declaration": "export interface SessionCompanionScreenLineRequest {\n    readonly kind: 'companion-screen-line';\n    readonly sessionId: SessionId;\n    readonly id: string;\n    readonly text: string;\n    readonly saidAtUtc: number;\n    readonly saw?: string;\n    readonly source: { readonly provider: string; readonly model: string; };\n}"
+           },
+           {
+             "name": "SessionPromptValue",
+--- a/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
++++ b/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.remote-client.js
+@@ -1496,6 +1496,7 @@
+   'id': z.string().readonly(),
+   'text': z.string().readonly(),
+   'saidAtUtc': z.number().readonly(),
++  'saw': z.string().readonly().optional(),
+   'source': z.object({
+   'provider': z.string().readonly(),
+   'model': z.string().readonly(),
+@@ -1795,6 +1796,7 @@
+   'id': z.string().readonly(),
+   'text': z.string().readonly(),
+   'saidAtUtc': z.number().readonly(),
++  'saw': z.string().readonly().optional(),
+   'source': z.strictObject({
+   'provider': z.string().readonly(),
+   'model': z.string().readonly(),
+@@ -2415,13 +2417,13 @@
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0$schema,
+-            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":true}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":true}]},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":true}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":true},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"saw":{"type":"string"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":true}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":true}]},
+           },
+           strictCodec: {
+             mode: 'strict',
+             typeSymbol: '@deepseek-ai/dsh-api-session-controller/types#SessionPromptRequest',
+             create: _deepseek_ai_dsh_api_session_controller_session_prompt_parameter_0_strict$schema,
+-            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":false}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":false}]},
++            jsonSchema: {"oneOf":[{"type":"object","properties":{"kind":{"type":"string","const":"user"},"requestId":{"type":"string","description":"Client-minted identity persisted on the exact accepted user message."},"sessionId":{"type":"string"},"mode":{"type":"string","enum":["queue","steer"]},"content":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"text"},"text":{"type":"string"}},"required":["type","text"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"image"},"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp","image/gif"]},"data":{"type":"string"},"name":{"type":"string"}},"required":["type","mediaType","data"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"file"},"receiptId":{"type":"string"}},"required":["type","receiptId"],"additionalProperties":false}]},"description":"At least one non-whitespace text part or attachment."},"clientTimeZone":{"type":"string"}},"required":["requestId","sessionId","mode","content"],"additionalProperties":false},{"type":"object","properties":{"kind":{"type":"string","const":"companion-screen-line"},"sessionId":{"type":"string"},"id":{"type":"string"},"text":{"type":"string"},"saidAtUtc":{"type":"number"},"saw":{"type":"string"},"source":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"}},"required":["provider","model"],"additionalProperties":false}},"required":["kind","sessionId","id","text","saidAtUtc","source"],"additionalProperties":false}]},
+           },
+         },
+       ],

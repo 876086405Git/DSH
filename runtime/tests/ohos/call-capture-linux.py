@@ -37,7 +37,7 @@ def main():
                tests + ['call-capture-fixture.mjs', 'call-route-fixture.mjs', 'voice-fixture.mjs', 'call-capture-linux.py']]
     plugins = repo / 'app/ohos/entry/src/main/ets/plugins'
     products = list(plugins.glob('*Voice*.ets')) + [plugins / (name + '.ets') for name in
-               ['CallEnergyGate', 'OhosCallCapture', 'OhosSpeechCall', 'OhosCallRoute', 'SpeechPlugin',
+               ['CallEnergyGate', 'OhosCallCapture', 'OhosSpeechCall', 'OhosSpeechCallBackground', 'OhosCallRoute', 'SpeechPlugin',
                 'OhosPcmStream', 'PcmByteQueue', 'HmsTextToSpeechKit',
                 'PcmStreamTypes', 'OhosSpeechPlayback', 'HmsKits', 'HmsSpeechKit', 'HmsAsrLease']]
     reference = repo / 'app/android/app/src/main/kotlin/ai/dsh/go/SpeechPlugin.kt'

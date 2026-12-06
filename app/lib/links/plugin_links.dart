@@ -1,4 +1,4 @@
-// A plugin's page in the official market: `https://go.dshtui.com/p/<name>`
+// A plugin's page in the official market: `https://go.chimneys.ai/p/<name>`
 // (docs/design/plugin-market.md §6). The page itself is the share host's;
 // its 「用 DSH Go 打开」 hands over `dshgo://go.dshtui.com/p/<name>`, the
 // same scheme as hosted conversation links, and both open the plugin's
@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
 import '../share_hosted/hosted_config.dart' show shareHostOrigin;
+import '../share_hosted/hosted_link.dart' show hostedOrigins;
 import '../state/plugins_state.dart';
 import '../ui/plugins/plugin_detail_sheet.dart' show showMarketPluginSheet;
 import 'app_links.dart';
@@ -27,7 +28,7 @@ String marketPluginLink(String name) => '$shareHostOrigin/p/${Uri.encodeComponen
 String? marketPluginLinkName(Uri uri) {
   final scheme = uri.scheme.toLowerCase();
   if (scheme != 'https' && scheme != appLinkScheme) return null;
-  if (uri.host.toLowerCase() != Uri.parse(shareHostOrigin).host || uri.userInfo.isNotEmpty || uri.hasPort) {
+  if (!hostedOrigins.contains('https://${uri.host.toLowerCase()}') || uri.userInfo.isNotEmpty || uri.hasPort) {
     return null;
   }
   final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
@@ -76,9 +77,19 @@ Future<bool> openMarketPluginLink(BuildContext context, Uri uri) async {
 
 /// Registers `<share host>/p` with [router] (https and `dshgo://` alike).
 /// [LinkHost] calls it. Returns the unregister function.
-VoidCallback registerPluginLinks(LinkRouter router) =>
-    router.registerLinkHandler('${Uri.parse(shareHostOrigin).host}/p', (uri) async {
-      final context = router.context;
-      if (context == null) return false;
-      return openMarketPluginLink(context, uri);
-    });
+VoidCallback registerPluginLinks(LinkRouter router) {
+  Future<bool> open(Uri uri) async {
+    final context = router.context;
+    if (context == null) return false;
+    return openMarketPluginLink(context, uri);
+  }
+
+  final unregister = [
+    for (final origin in hostedOrigins) router.registerLinkHandler('${Uri.parse(origin).host}/p', open),
+  ];
+  return () {
+    for (final remove in unregister) {
+      remove();
+    }
+  };
+}

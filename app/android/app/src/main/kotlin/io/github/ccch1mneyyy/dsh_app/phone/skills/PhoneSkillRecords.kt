@@ -1,17 +1,19 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skills
 
+import io.github.ccch1mneyyy.dsh_app.phone.Json
+
 internal data class PhoneSkillStatus(
     val state: String = "trial", val uses: Long = 0, val recent: List<String> = emptyList(),
     val proven: Boolean = false, val scored: List<String> = emptyList(), val lastAccepted: String? = null,
-    val suspensionReason: String? = null,
+    val suspensionReason: String? = null, val needsRelearn: Boolean = false,
 ) {
     fun record(outcome: String): PhoneSkillStatus {
         if (outcome !in listOf("ok", "miss", "void")) invalidSkill("Invalid outcome.")
         if (state == "suspended") return this
         val history = (recent + outcome).takeLast(5)
-        val window = if (outcome == "void") scored else (scored + outcome).takeLast(3)
+        val window = if (outcome == "void") scored else (scored + outcome).takeLast(5)
         val next = when {
-            outcome == "miss" && window.count { it == "miss" } >= 2 -> "suspended"
+            outcome == "miss" && window.count { it == "miss" } >= 3 -> "suspended"
             outcome == "ok" -> "active"
             else -> state
         }
@@ -27,47 +29,65 @@ internal data class PhoneSkillStatus(
     }
 
     fun toMap() = mapOf("state" to state, "uses" to uses, "recent" to recent, "proven" to proven,
-        "scored" to scored, "lastAccepted" to lastAccepted, "suspensionReason" to suspensionReason)
+        "scored" to scored, "lastAccepted" to lastAccepted, "suspensionReason" to suspensionReason,
+        "needsRelearn" to needsRelearn)
 }
 
 internal data class PhoneSkillSaved(
     val document: PhoneSkillDocument, val source: String, val from: PhoneSkillOrigin?,
     val status: PhoneSkillStatus, val updatedAt: Long, val history: List<Long>, val fingerprint: String,
+    val script: Map<String, Any?>? = null,
 ) {
     val body get() = document.render(status.state, source, from)
     // An outcome may promote a skill while another turn is using the same approved instructions.
-    val readFingerprint get() = skillFingerprint(document.render("trial", "learned", null))
-    fun targetSnapshot() = PhoneSkillBase(document.name, body, fingerprint)
+    val readFingerprint get() = skillContentFingerprint(document.render("trial", "learned", null), script)
+    fun targetSnapshot(): PhoneSkillBase {
+        val rendered = body
+        return PhoneSkillBase(document.name, rendered, skillContentFingerprint(rendered, script))
+    }
     fun toMap(detail: Boolean = true): Map<String, Any?> = buildMap {
         put("name", document.name); put("display", document.display); put("description", document.description)
         put("whenToUse", document.whenToUse); put("apps", document.apps); put("source", source)
         put("state", status.state); put("uses", status.uses); put("recent", status.recent); put("updatedAt", updatedAt)
         put("suspensionReason", status.suspensionReason)
+        put("needsRelearn", status.needsRelearn)
+        put("hasScript", script != null); put("scriptParameters", script?.get("parameters") ?: emptyList<Any>())
         if (from != null) put("learnedFrom", from.toMap())
-        if (detail) { put("body", body); put("sections", document.sections); put("history", history) }
+        if (detail) { put("body", body); put("sections", document.sections); put("history", history); put("script", script) }
     }
 }
 
 internal data class PhoneSkillPending(
     val id: String, val document: PhoneSkillDocument, val from: PhoneSkillOrigin, val createdAt: Long,
     val source: String, val original: String?, val baseFingerprint: String?,
+    val script: Map<String, Any?>? = null,
 ) {
     val kind get() = if (original == null) "new" else "update"
     val body get() = document.render(original?.let { PhoneSkillDocument.metadata(it)["state"] } ?: "trial", source, from)
-    fun targetSnapshot() = PhoneSkillBase(document.name, body, skillFingerprint(body), id)
+    fun targetSnapshot(): PhoneSkillBase {
+        val rendered = body
+        return PhoneSkillBase(document.name, rendered, skillContentFingerprint(rendered, script), id)
+    }
     fun toMap(): Map<String, Any?> = buildMap {
         put("id", id); put("name", document.name); put("kind", kind); put("display", document.display)
         put("description", document.description); put("whenToUse", document.whenToUse); put("apps", document.apps)
-        put("sections", document.sections); put("body", body); put("createdAt", createdAt); put("from", from.toMap())
+        val rendered = body
+        put("sections", document.sections); put("body", rendered); put("createdAt", createdAt); put("from", from.toMap())
+        put("hasScript", script != null); put("scriptParameters", script?.get("parameters") ?: emptyList<Any>())
+        put("script", script)
         if (original != null) {
             put("target", document.name); put("baseFingerprint", baseFingerprint)
-            put("diff", skillLineDiff(original, body))
+            put("diff", skillLineDiff(original, rendered))
         }
     }
 
-    fun disk() = mapOf("id" to id, "body" to body, "createdAt" to createdAt,
-        "original" to original, "baseFingerprint" to baseFingerprint)
+    fun disk(rendered: String) = mapOf("id" to id, "body" to rendered, "createdAt" to createdAt,
+        "original" to original, "baseFingerprint" to baseFingerprint, "script" to script)
 }
+
+/** Keep old document-only identities while binding scripted uses and updates to both artifacts. */
+internal fun skillContentFingerprint(body: String, script: Map<String, Any?>?): String =
+    skillFingerprint(if (script == null) body else Json.write(listOf(body, script)))
 
 internal data class PhoneSkillListing(val skills: List<PhoneSkillSaved>, val drafts: List<PhoneSkillPending>,
     val legacy: List<Map<String, String>>, val archived: List<String>) {

@@ -1,0 +1,204 @@
+# Manual measurements keep replay and the 57-point experiment off the PR path.
+name: Phone delay benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      measurement:
+        description: Measurement to run
+        required: true
+        default: replay
+        type: choice
+        options:
+          - replay
+          - delay-matrix
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  GRADLE_VERSION: 9.3.1
+  TZ: Asia/Shanghai
+
+jobs:
+  benchmark:
+    name: Phone benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DSH_MAVEN_MIRRORS: 0 # The Aliyun mirrors are slow and unreliable from a US runner.
+    steps:
+      # Full history is needed only for this experiment's source-difference hashes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Flutter plugins and local.properties
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+      - name: Android JVM tests and measurement runtime
+        id: android_jvm_tests
+        working-directory: app/android
+        run: >-
+          gradle --stacktrace --no-configuration-cache
+          -I ../../tooling/phone_task_benchmark/ci-runtime.init.gradle
+          -PphoneBenchmarkRuntimeFile="$RUNNER_TEMP/phone-task/gradle-runtime.json"
+          :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
+      - name: Measure the selected phone benchmark
+        if: ${{ !cancelled() }}
+        env:
+          PHONE_BENCHMARK_SOURCE_HEAD: ${{ github.sha }}
+          PHONE_BENCHMARK_JVM_OUTCOME: ${{ steps.android_jvm_tests.outcome }}
+          PHONE_BENCHMARK_MEASUREMENT: ${{ inputs.measurement }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "phone-task"
+          ci = root / "ci"
+          ci.mkdir(parents=True, exist_ok=True)
+          metadata_path = root / "gradle-runtime.json"
+          build = root / "build"
+          results = []
+
+          def git(*args):
+              return subprocess.check_output(["git", *args]).decode().strip()
+
+          checkout = git("rev-parse", "HEAD")
+          source = os.environ["PHONE_BENCHMARK_SOURCE_HEAD"]
+          measurement = os.environ["PHONE_BENCHMARK_MEASUREMENT"]
+          if measurement not in ("replay", "delay-matrix"):
+              raise SystemExit("Choose replay or delay-matrix")
+          parents = git("show", "-s", "--format=%P", "HEAD").split()
+          diffs = []
+          for label, spec in [
+              ("baseline_checkout", "04aab0ac3..." + checkout),
+              ("baseline_event_source", "04aab0ac3..." + source),
+          ]:
+              command = ["git", "diff", "--abbrev=7", spec]
+              data = subprocess.check_output(command)
+              diffs.append({"name": label, "command": command, "sha256": hashlib.sha256(data).hexdigest()})
+          diffs.append({"name": "pull_request_scope", "comparable": False,
+                        "reason": "workflow_dispatch_has_no_pull_request_base"})
+          # These hashes identify source differences, not additional test executions.
+          baseline = git("rev-parse", "04aab0ac3")
+          def follows_baseline(revision):
+              status = subprocess.run(["git", "merge-base", "--is-ancestor", baseline, revision], capture_output=True)
+              if status.returncode not in (0, 1): status.check_returncode()
+              return status.returncode == 0
+          integration = []
+          if follows_baseline(source):
+              nearest = git("rev-list", "--first-parent", "--merges", "--max-count=1", baseline + ".." + source).split()
+              if nearest:
+                  merge = nearest[0]
+                  integration = [("integration_merge", merge), *[
+                      ("integration_parent", p) for p in git("show", "-s", "--format=%P", merge).split()]]
+          else:
+              diffs.append({"name": "integration_merge", "source_head": source, "comparable": False, "reason": "baseline_not_ancestor"})
+          seen = set()
+          for label, revision in integration:
+              if revision in seen: continue
+              seen.add(revision)
+              command = ["git", "diff", "--abbrev=7", "04aab0ac3..." + revision]
+              row = {"name": label, "revision": revision, "command": command, "comparable": follows_baseline(revision)}
+              if row["comparable"]: row["sha256"] = hashlib.sha256(subprocess.check_output(command)).hexdigest()
+              else: row["reason"] = "baseline_not_ancestor"
+              diffs.append(row)
+          provenance = {
+              "checkout_head": checkout, "checkout_tree": git("rev-parse", "HEAD^{tree}"),
+              "checkout_parents": parents, "tested_base": None,
+              "event_name": "workflow_dispatch",
+              "event_source_head": source, "event_source_tree": git("rev-parse", source + "^{tree}"),
+              "event_pull_request_base": None, "diffs": diffs,
+              "jvm_step_outcome": os.environ["PHONE_BENCHMARK_JVM_OUTCOME"],
+              "measurement": measurement,
+          }
+          (ci / "source.json").write_text(json.dumps(provenance, indent=2) + "\n")
+          print("PHONE_BENCHMARK_SOURCE " + json.dumps(provenance), flush=True)
+          if not metadata_path.is_file():
+              unavailable = {"status": "NOT_RUN", "reason": "Gradle Test runtime metadata was not produced"}
+              (ci / "infrastructure-error.json").write_text(json.dumps(unavailable, indent=2) + "\n")
+              print("PHONE_BENCHMARK_UNAVAILABLE " + json.dumps(unavailable), flush=True)
+              raise SystemExit("Gradle Test runtime metadata is missing")
+          metadata = json.loads(metadata_path.read_text())
+          if metadata["source_head"] != checkout or metadata["source_tree"] != provenance["checkout_tree"]:
+              raise SystemExit("Gradle runtime metadata belongs to another checkout")
+
+          def run(name, command):
+              stdout, stderr = ci / (name + ".stdout"), ci / (name + ".stderr")
+              with stdout.open("wb") as out, stderr.open("wb") as err:
+                  completed = subprocess.run(command, stdout=out, stderr=err)
+              row = {
+                  "name": name, "command": command, "exit_code": completed.returncode,
+                  "stdout_sha256": hashlib.sha256(stdout.read_bytes()).hexdigest(),
+                  "stderr_sha256": hashlib.sha256(stderr.read_bytes()).hexdigest(),
+              }
+              results.append(row)
+              (ci / "commands.json").write_text(json.dumps(results, indent=2) + "\n")
+              print("PHONE_BENCHMARK_COMMAND " + json.dumps(row), flush=True)
+              # The matrix prints compact point/boundary JSON and the complete request-count
+              # TSV here. Detailed screen/request payloads remain in the uploaded raw files.
+              print(stdout.read_text(errors="replace"), end="", flush=True)
+              print(stderr.read_text(errors="replace"), end="", file=sys.stderr, flush=True)
+              if completed.returncode != 0:
+                  raise SystemExit(completed.returncode)
+
+          run("python-tests", [sys.executable, "-m", "unittest", "discover",
+              "-s", "tooling/phone_task_benchmark", "-p", "test_*.py"])
+          if measurement == "replay":
+              run("replay-B", [sys.executable, "tooling/phone_task_benchmark/replay.py",
+                  "--native-classpath", str(metadata_path),
+                  "--out", "app/build/reports/phone-task/replay"])
+          else:
+              run("dart-build", [sys.executable, "tooling/phone_task_benchmark/build.py",
+                  "--part", "dart", "--packages", "app/.dart_tool/package_config.json", "--out", str(build)])
+              refinement_points = [
+                  (main_ms, fast_ms)
+                  for main_ms, fast_values in (
+                      (2000, (800, 808, 809, 850, 1050, 1069, 1070, 1100)),
+                      (5000, (1875, 1983, 1984, 2000, 2625, 2677, 2678, 2750)),
+                      (8000, (3200, 3201, 3400, 4200, 4243, 4244, 4400)))
+                  for fast_ms in fast_values
+              ]
+              sys.path.insert(0, str(Path("tooling/phone_task_benchmark").resolve()))
+              from delay_sensitivity import points_for
+              comparison_points = sorted({(main_ms, fast_ms) for _, main_ms, fast_ms in points_for("coarse")} |
+                                         set(refinement_points))
+              run("refinement-matrix", [sys.executable, "tooling/phone_task_benchmark/delay_sensitivity.py",
+                  "--build", str(build), "--native-classpath", str(metadata_path),
+                  "--out", "app/build/reports/phone-task", "--suite", "points", "--include-read-plans",
+                  *[item for main_ms, fast_ms in comparison_points
+                    for item in ("--point", f"{main_ms}:{fast_ms}")]])
+          PY
+      - name: Keep phone task parameters and raw results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-task-benchmark
+          path: |
+            app/build/reports/phone-task/
+            ${{ runner.temp }}/phone-task/gradle-runtime.json
+            ${{ runner.temp }}/phone-task/ci/
+            ${{ runner.temp }}/phone-task/build/dart-inputs.json
+          if-no-files-found: warn
+          retention-days: 7

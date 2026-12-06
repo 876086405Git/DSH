@@ -447,7 +447,10 @@ class SettingsSliderTile extends StatelessWidget {
                 children: [
                   Expanded(child: Text(title, style: settingsTitleStyle(context))),
                   const SizedBox(width: 12),
-                  Text(label(v), style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+                  Text(
+                    label(v),
+                    style: AppType.tabular(theme.textTheme.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
+                  ),
                 ],
               ),
             ),

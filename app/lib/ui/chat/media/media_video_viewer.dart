@@ -43,12 +43,16 @@ class MediaVideoViewerPage extends StatefulWidget {
     required this.files,
     required this.video,
     required this.gallery,
+    this.actions = const [],
   });
   final String sessionId;
   final MediaItem item;
   final ArtifactFiles files;
   final MediaVideoChannel video;
   final MediaChannel gallery;
+
+  /// After 保存到相册 (a file preview's 分享).
+  final List<Widget> actions;
 
   @override
   State<MediaVideoViewerPage> createState() => _MediaVideoViewerPageState();
@@ -68,6 +72,10 @@ class _MediaVideoViewerPageState extends State<MediaVideoViewerPage> with Widget
   bool _external = false;
   bool _commanding = false;
   int _generation = 0;
+  double _speed = 1;
+
+  /// False once the platform says it can't change speed: the control goes.
+  bool _canSpeed = true;
 
   Artifact get _artifact => Artifact(path: widget.item.path, origin: ArtifactOrigin.linked, turn: 0);
 
@@ -124,6 +132,8 @@ class _MediaVideoViewerPageState extends State<MediaVideoViewerPage> with Widget
         _handle = handle;
         _playback.value = (positionMs: 0, durationMs: handle.durationMs, playing: false);
         _loading = false;
+        // A new player starts at normal speed.
+        _speed = 1;
       });
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) await widget.video.play(handle.texture);
       if (!mounted || generation != _generation) return;
@@ -281,12 +291,35 @@ class _MediaVideoViewerPageState extends State<MediaVideoViewerPage> with Widget
                 ),
               ),
               total,
+              if (_canSpeed)
+                TextButton(
+                  key: const ValueKey('media-speed'),
+                  onPressed: _commanding ? null : _nextSpeed,
+                  child: Text(mediaSpeedLabel(_speed)),
+                ),
             ],
           );
         },
       );
     },
   );
+
+  void _nextSpeed() {
+    final next = nextMediaSpeed(_speed);
+    unawaited(
+      _command((texture) async {
+        final changed = await widget.video.speed(texture, next);
+        if (!mounted) return;
+        setState(() {
+          if (changed) {
+            _speed = next;
+          } else {
+            _canSpeed = false;
+          }
+        });
+      }),
+    );
+  }
 
   @override
   void dispose() {
@@ -319,6 +352,7 @@ class _MediaVideoViewerPageState extends State<MediaVideoViewerPage> with Widget
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(AppIcons.save),
             ),
+            ...widget.actions,
           ],
         ),
         body: SafeArea(

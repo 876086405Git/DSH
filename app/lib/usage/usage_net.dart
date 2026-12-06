@@ -18,7 +18,7 @@ import 'usage_ledger.dart';
 const _endpointOverride = String.fromEnvironment('DSH_USAGE_ENDPOINT');
 
 /// The share host's endpoint (services/share-worker), contracts v1 to v3.
-final defaultUsageEndpoint = Uri.parse('https://go.dshtui.com/api/usage/v1');
+final defaultUsageEndpoint = Uri.parse('https://go.chimneys.ai/api/usage/v1');
 
 /// [defaultUsageEndpoint], or the build's override when it is usable.
 Uri get usageEndpoint => usageEndpointFrom(_endpointOverride) ?? defaultUsageEndpoint;

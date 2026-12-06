@@ -3,7 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.pet
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.phone.PromptInputPolicy
-import io.github.ccch1mneyyy.dsh_app.phone.a11y.InjectGuard
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.injectGuard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -202,6 +202,7 @@ internal class BubbleView(context: Context, onTap: () -> Unit) : LinearLayout(co
     }
     private val actions = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
     private var wide = false
+    val showsCompanionLine: Boolean get() = companion && !wide
 
     init {
         orientation = VERTICAL
@@ -391,7 +392,7 @@ internal class GuardedButton(context: Context, private val armedAt: Long) : Text
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             rejected = !PromptInputPolicy.allows(
-                SystemClock.uptimeMillis(), armedAt, isEnabled, InjectGuard.active(),
+                SystemClock.uptimeMillis(), armedAt, isEnabled, injectGuard.active(),
                 event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or 0x2) != 0,
             )
         }
@@ -403,13 +404,13 @@ internal class GuardedButton(context: Context, private val armedAt: Long) : Text
     }
 
     override fun performClick(): Boolean {
-        if (!isEnabled || SystemClock.uptimeMillis() < armedAt || InjectGuard.active()) return false
+        if (!isEnabled || SystemClock.uptimeMillis() < armedAt || injectGuard.active()) return false
         return super.performClick()
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
         if ((action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_LONG_CLICK) &&
-            (SystemClock.uptimeMillis() < armedAt || InjectGuard.active() || !a11y.isTouchExplorationEnabled)
+            (SystemClock.uptimeMillis() < armedAt || injectGuard.active() || !a11y.isTouchExplorationEnabled)
         ) {
             return false
         }

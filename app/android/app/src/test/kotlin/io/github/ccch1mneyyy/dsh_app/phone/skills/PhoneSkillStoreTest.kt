@@ -54,6 +54,28 @@ class PhoneSkillStoreTest {
         assertEquals("[]", File(privateDir, "drafts.json").readText())
     }
 
+    @Test fun staleDiscardLeavesTheReplacementPendingAndStillPrunesExpiredDrafts() {
+        val s = store()
+        val file = File(privateDir, "drafts.json")
+        s.discard("missing")
+        assertFalse(file.exists())
+
+        val old = s.putDraft(document, from)
+        val replacement = s.putDraft(document.copy(display = "Revised"), from, old.targetSnapshot())
+        assertTrue(file.setLastModified(1000L))
+        val unchanged = file.lastModified()
+        s.discard(old.id)
+        assertEquals(unchanged, file.lastModified())
+        assertEquals(replacement.id, store().list().drafts.single().id)
+
+        now += 30L * 24 * 60 * 60 * 1000
+        s.discard(old.id)
+        assertEquals("[]", file.readText())
+        val live = s.putDraft(document, from)
+        s.discard(live.id)
+        assertEquals("[]", file.readText())
+    }
+
     @Test fun readAndEveryWriteUseManagedTextAndAnUnrelatedSkillIsNeverAdopted() {
         val s = store { d ->
             if (d.sections.values.any { "blocked" in it }) throw PhoneSkillProblem("sensitive", "Section")
@@ -113,6 +135,31 @@ class PhoneSkillStoreTest {
         assertEquals("Revised", store().accept(second.id).document.display)
     }
 
+    @Test fun retryingAnAcceptedDraftOnlyAcknowledgesTheSectionsAlreadySaved() {
+        val s = store(PhoneSkillValidation::clean)
+        val draft = s.putDraft(document, from)
+        val edited = document.sections + ("steps" to "Select 12 notes.")
+        val accepted = s.accept(draft.id, edited)
+        assertEquals("Select <parameter> notes.", accepted.document.sections["steps"])
+        val restarted = store(PhoneSkillValidation::clean)
+        assertEquals(accepted, restarted.accept(draft.id))
+        assertEquals(accepted, restarted.accept(draft.id, edited))
+        assertEquals(accepted, restarted.accept(draft.id, accepted.document.sections))
+        error("changed") { restarted.accept(draft.id, document.sections) }
+        assertEquals(accepted, restarted.get(document.name))
+
+        val later = restarted.save(document.name, sections = document.sections)
+        error("changed") { restarted.accept(draft.id, edited) }
+        assertEquals(later, restarted.accept(draft.id, document.sections))
+        assertEquals(later, restarted.accept(draft.id))
+
+        val restored = restarted.restore(document.name)
+        assertEquals(accepted.document.sections, restored.document.sections)
+        error("changed") { restarted.accept(draft.id, document.sections) }
+        assertEquals(restored, restarted.accept(draft.id, edited))
+        assertEquals(restored, restarted.get(document.name))
+    }
+
     @Test fun archiveIsBoundedAndDeletedSkillCanRestoreWithoutAdoptingGuestArchives() {
         val s = store()
         install(s)
@@ -128,19 +175,20 @@ class PhoneSkillStoreTest {
         assertTrue(archive.listFiles()!!.size <= 5)
     }
 
-    @Test fun recentFiveAndLastThreeMissesDriveOnlyActualTransitions() {
+    @Test fun recentFiveAndLastFiveScoredUsesDriveOnlyActualTransitions() {
         val s = store()
         val name = install(s).document.name
         assertEquals("promoted", s.record(name, "ok").change)
-        for (o in listOf("miss", "void", "void", "void", "void", "void")) assertNull(s.record(name, o).change)
+        for (o in listOf("miss", "miss", "void", "void", "void", "void", "void")) assertNull(s.record(name, o).change)
         val last = s.record(name, "miss")
         assertEquals("suspended", last.change)
         assertEquals(listOf("void", "void", "void", "void", "miss"), last.skill.status.recent)
-        assertEquals(8L, last.skill.status.uses)
+        assertEquals(9L, last.skill.status.uses)
         assertTrue(guest().readText().contains("disable-model-invocation: true"))
         assertTrue(guest().readText().contains("user-invocable: false"))
         assertEquals(last.skill.status, s.record(name, "ok").skill.status)
         assertEquals("active", store().setEnabled(name, true).status.state)
+        assertNull(s.record(name, "miss").change)
         assertNull(s.record(name, "miss").change)
         assertEquals("suspended", s.record(name, "miss").change)
         assertFalse(guest().parentFile.resolve(".state.json").readText().contains("session-fixture"))
@@ -161,6 +209,7 @@ class PhoneSkillStoreTest {
         s.setEnabled(name, true)
         s.record(name, "miss")
         s.record(name, "miss")
+        s.record(name, "miss")
         assertEquals("misses", store().list().skills.single().toMap(false)["suspensionReason"])
         s.setEnabled(name, true)
         assertNull(store().get(name).status.suspensionReason)
@@ -172,6 +221,7 @@ class PhoneSkillStoreTest {
         guest().writeText("external bytes")
         assertEquals("suspended", s.setEnabled(name, false).status.state)
         assertEquals("trial", s.setEnabled(name, true).status.state)
+        assertNull(s.record(name, "miss", document).change)
         assertNull(s.record(name, "miss", document).change)
         assertEquals("suspended", s.record(name, "miss", document).change)
         assertEquals("external bytes", guest().readText())
@@ -217,6 +267,7 @@ class PhoneSkillStoreTest {
         val restarted = store().list()
         assertEquals("Updated", restarted.skills.single().document.display)
         assertEquals(restarted.skills.single(), store().accept(draft.id))
+        error("changed") { store().accept(draft.id, document.sections + ("entry" to "Open the folder.")) }
         assertTrue(restarted.drafts.isEmpty())
         assertEquals(1, restarted.skills.single().history.size)
     }

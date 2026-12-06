@@ -35,7 +35,6 @@ class BackgroundPreview(
     private val consumers = LinkedHashMap<Any, Consumer>()
     private var selectedTaskId: Long? = null // Selection survives a not-yet-ready target.
     private var current: BackgroundPreviewTarget? = null
-    private var unsupported: BackgroundPreviewTarget? = null
     private val delivery = BackgroundPreviewDelivery()
     @Volatile private var requestToken = Any()
     private var worker: ExecutorService? = null
@@ -43,8 +42,6 @@ class BackgroundPreview(
     private val pendingOff = LinkedHashSet<BackgroundPreviewTarget>()
     private var cleanupBusy = false
     private var cleanupScheduled = false
-    private var probed: BackgroundPreviewTarget? = null // Accessed only on the serial worker.
-    private var supported = false
     private var scheduled = false
     private var lastPollAt: Long? = null
     private val tick = Runnable { scheduled = false; poll() }
@@ -103,7 +100,6 @@ class BackgroundPreview(
             val old = current
             selectedTaskId = selected
             current = next
-            unsupported = null
             delivery.reset(selected)
             requestToken = Any()
             main.removeCallbacks(tick)
@@ -117,7 +113,7 @@ class BackgroundPreview(
     }
 
     private fun schedule() {
-        if (current == null || current === unsupported || busy || scheduled || pendingOff.isNotEmpty()) return
+        if (current == null || busy || scheduled || pendingOff.isNotEmpty()) return
         scheduled = true
         val wait = lastPollAt?.let { (it + 200 - SystemClock.uptimeMillis()).coerceAtLeast(0) } ?: 0
         main.postDelayed(tick, wait)
@@ -147,7 +143,6 @@ class BackgroundPreview(
             val done = old.driver.previewClosed() || runCatching {
                 old.driver.tryPreview(request(old, false))?.get(Proto.OK) == true
             }.getOrDefault(false)
-            if (probed === old) { probed = null; supported = false }
             main.post {
                 cleanupBusy = false
                 if (done || old.driver.previewClosed()) pendingOff.remove(old)
@@ -182,18 +177,10 @@ class BackgroundPreview(
         busy = true
         lastPollAt = SystemClock.uptimeMillis()
         io().execute {
-            fun wanted() = requestToken === token && target(selected.taskId) === selected && allowed(selected.taskId)
             val result = runCatching {
-                if (!wanted()) return@runCatching null
-                if (probed !== selected) {
-                    val probe = selected.driver.tryPreview(Bundle().apply { putString(Proto.OP, Proto.OP_PROBE) })
-                        ?: return@runCatching null
-                    supported = probe.getBoolean(Proto.OK) && probe.getInt(Proto.PREVIEW_VERSION) == 1
-                    probed = selected
-                }
-                if (!wanted()) return@runCatching null
-                if (!supported) Bundle().apply { putBoolean(Proto.OK, false); putString(Proto.PREVIEW_REASON, "unsupported") }
-                else selected.driver.tryPreview(request(selected, true, after))
+                // The starter already checked the peer's revision. Ask the owned screen for its real result.
+                if (requestToken === token && target(selected.taskId) === selected && allowed(selected.taskId))
+                    selected.driver.tryPreview(request(selected, true, after)) else null
             }.getOrElse { Bundle().apply { putBoolean(Proto.OK, false) } }
             main.post {
                 busy = false
@@ -207,10 +194,7 @@ class BackgroundPreview(
     }
 
     private fun accept(selected: BackgroundPreviewTarget, reply: Bundle) {
-        val value = if (!reply.getBoolean(Proto.OK)) {
-            if (reply.getString(Proto.PREVIEW_REASON) == "unsupported") unsupported = selected
-            delivery.failure()
-        } else delivery.accept(
+        val value = if (!reply.getBoolean(Proto.OK)) delivery.failure() else delivery.accept(
             reply.getString(Proto.PREVIEW_STATE) ?: "unavailable",
             reply.getLong(Proto.PREVIEW_SEQUENCE),
             reply.getInt(Proto.PREVIEW_WIDTH), reply.getInt(Proto.PREVIEW_HEIGHT),

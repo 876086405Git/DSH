@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import 'companion_light.dart';
 import 'companion_memory.dart';
@@ -82,6 +83,9 @@ class CompanionAgentMemoryTools {
   late final String? _characterId;
   late int _knownControlRevision;
   bool _closed = false;
+  bool _storageFull = false;
+
+  bool get storageFull => _storageFull;
 
   bool get isCurrent =>
       !_closed &&
@@ -163,7 +167,7 @@ class CompanionAgentMemoryTools {
     'related': 'Read and grant same-source candidates and required effects for a card; without card, return only stale cleanup IDs.',
     'merge': 'Merge proven duplicate facts or people into card, preserving proofs and consumed followups. Include required dependency updates.',
     'person': 'Save or update a shared person profile with actual names and aliases. Supply card when updating.',
-    'diary': 'Write this completed-day diary from actual user sources. Supply its existing card to update; older diaries use revise or forget.',
+    'diary': 'Write this completed-day diary from actual user sources or shared screen moments. Supply its existing card to update; older diaries use revise or forget.',
     'impression': 'Update this character\'s concise impression, supplying its existing card and only this domain\'s sources or references.',
     'relationship': 'Classify real questions, confiding or answers using supplied original source/display IDs. Never invent events or scores.',
     'quiet': 'Set a supplied card topic to less or never proactive, or restore normal when the user allows it again. The card path requires all affected cards to be supplied and fit the shared budget. Alternatively, restore one quiet control just returned by recall using topic and mode normal, without card. This topic path leaves its cards unchanged and grants no card IDs. After each restoration, use a new recall call to read the next control. Restoring does not reopen old followups.',
@@ -210,6 +214,12 @@ class CompanionAgentMemoryTools {
         input: call.input,
         rankedRecallIds: rankedRecallIds,
       );
+    } on SqliteException catch (error) {
+      if (_originKind == 'extract' && error.resultCode == SqlError.SQLITE_FULL &&
+          call.name != 'recall' && call.name != 'related') {
+        _storageFull = true;
+      }
+      rethrow;
     } on DshRemoteException catch (error) {
       return _failure(error.code);
     } on ArgumentError {
@@ -530,7 +540,7 @@ class CompanionAgentMemoryTools {
     ),
     CompanionAgentTool(
       name: 'diary',
-      description: 'Write a short shared summary for this actual completed-day maintenance claim. Require at least one selected original user message from this exact completed day; shared references may only supplement it. Do not claim complete coverage. The day and timezone come from the claim, not tool arguments. Supply the existing diary for this day to update it; use generic revise/forget for a justified correction of an older diary while preserving its date and evidence.',
+      description: 'Write a short shared summary for this actual completed-day maintenance claim. Require at least one selected original user message or screen utterance from this exact completed day; shared references may only supplement it. Screen contents are background, not third-party facts. Do not claim complete coverage. The day and timezone come from the claim, not tool arguments. Supply the existing diary for this day to update it; use generic revise/forget for a justified correction of an older diary while preserving its date and evidence.',
       inputSchema: {
         'type': 'object',
         'properties': _writeProperties,

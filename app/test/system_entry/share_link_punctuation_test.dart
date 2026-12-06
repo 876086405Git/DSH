@@ -136,7 +136,7 @@ void codecCases() {
       for (final url in [
         gist.appLink.toString(),
         gist.webLink,
-        '${legacyShareLandingUrls.single}#gist=${gist.gistId}&c=${gist.gistSum}',
+        for (final base in legacyShareLandingUrls) '$base#gist=${gist.gistId}&c=${gist.gistSum}',
       ]) {
         final link = IncomingShare(text: '（$url）').shareLink!;
         expect(link.gistId, gist.gistId);

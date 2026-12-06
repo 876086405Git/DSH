@@ -22,6 +22,7 @@ it the app derives GitHub download URLs from the tag and asset names.
 """
 
 import argparse
+from collections import Counter
 import datetime
 import hashlib
 import json
@@ -40,10 +41,15 @@ from build_number import MAX_VERSION_CODE, decode
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLAVORS = ("arm64", "x64")
 FLAVOR_ABI = {"arm64": "arm64-v8a", "x64": "x86_64"}
+CHANNEL_PACKAGES = {"release": "io.github.ccch1mneyyy.dsh_app", "run": "io.github.ccch1mneyyy.dsh_app.run"}
+CHANNEL_PREFIX = {"release": "dsh-go", "run": "dsh-run"}
+CHANNEL_TITLE = {"release": "DSH Go", "run": "DSH Run"}
 REPO = "ccch1mneyyy/dsh-go"
 VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\+(\d+))?$")
 BADGING_RE = re.compile(r"^package: .*?\bversionCode='(\d*)' versionName='([^']*)'", re.MULTILINE)
+PACKAGE_RE = re.compile(r"^package: .*?\bname='([^']*)'", re.MULTILINE)
 CACHE = pathlib.Path.home() / ".cache" / "dshgo-release" / "apk"
+RUN_CACHE = pathlib.Path.home() / ".cache" / "dshgo-release" / "run-apk"
 # A patch this big saves too little to be worth a second download path.
 PATCH_LIMIT = 0.6
 
@@ -94,13 +100,26 @@ def find_aapt2() -> str | None:
     return None
 
 
-def apk_version(aapt2: str, path: pathlib.Path) -> tuple[str, int]:
-    """(versionName, versionCode) as the APK's manifest says."""
+def apk_badging(aapt2: str, path: pathlib.Path) -> tuple[str, str, int]:
+    """(packageName, versionName, versionCode) as the APK's manifest says."""
     out = subprocess.run([aapt2, "dump", "badging", str(path)], capture_output=True, text=True).stdout
     match = BADGING_RE.search(out)
-    if not match:
+    pkg = PACKAGE_RE.search(out)
+    if not match or not pkg:
         raise ReleaseError(f"{path}: aapt2 could not read its manifest")
-    return match.group(2), int(match.group(1) or 0)
+    return pkg.group(1), match.group(2), int(match.group(1) or 0)
+
+
+def apk_version(aapt2: str, path: pathlib.Path) -> tuple[str, int]:
+    """(versionName, versionCode) as the APK's manifest says."""
+    _, version_name, version_code = apk_badging(aapt2, path)
+    return version_name, version_code
+
+
+def check_package(channel: str, flavor: str, package_name: str) -> None:
+    expected = CHANNEL_PACKAGES[channel]
+    if package_name != expected:
+        raise ReleaseError(f"{flavor}: APK package is {package_name!r}, expected {expected!r} for --channel {channel}")
 
 
 def release_build(name: str, expected: int | None, apks: dict[str, tuple[str, int]]) -> int:
@@ -181,7 +200,16 @@ def base_layer_sha256(path: pathlib.Path) -> str | None:
         return digest.hexdigest()
 
 
-def patch_from(old: pathlib.Path, old_version: str, new: pathlib.Path, name: str, out: pathlib.Path) -> dict | None:
+def patch_from(
+    old: pathlib.Path,
+    old_version: str,
+    new: pathlib.Path,
+    name: str,
+    out: pathlib.Path,
+    *,
+    prefix: str = "dsh-go",
+    from_label: str | None = None,
+) -> dict | None:
     """The patch from [old] (version X.Y.Z+N) to the arm64 APK [new] of
     version [name], written to [out]; None, and nothing written, unless it's
     under PATCH_LIMIT of [new]."""
@@ -190,7 +218,8 @@ def patch_from(old: pathlib.Path, old_version: str, new: pathlib.Path, name: str
         new_base = base_layer_sha256(new)
         if new_base is not None and old_base != new_base:
             print(f"WARNING: base layer SHA-256 changed from {old_version}: {old_base} -> {new_base}; delta savings may be reduced")
-    patch = out / f"dsh-go-{name}-from-{old_version.partition('+')[0]}-arm64.dshdelta"
+    label = from_label or old_version.partition("+")[0]
+    patch = out / f"{prefix}-{name}-from-{label}-arm64.dshdelta"
     apk_delta.make(old, new, patch)
     size = patch.stat().st_size
     share = size / new.stat().st_size
@@ -201,8 +230,58 @@ def patch_from(old: pathlib.Path, old_version: str, new: pathlib.Path, name: str
     return {"from": sha256(old), "fromVersion": old_version, "name": patch.name, "size": size, "sha256": sha256(patch)}
 
 
+def unique_delta_labels(bases: list[tuple[pathlib.Path, str, int, str]]) -> list[tuple[pathlib.Path, str, int, str, str]]:
+    """Disambiguate delta filenames when multiple bases share one versionName."""
+    name_counts = Counter(old_name for _, old_name, _, _ in bases)
+    code_counts = Counter((old_name, old_code) for _, old_name, old_code, _ in bases)
+    out = []
+    for old, old_name, old_code, old_sha in bases:
+        if name_counts[old_name] == 1:
+            label = old_name
+        elif code_counts[(old_name, old_code)] == 1:
+            label = f"{old_name}-{old_code}"
+        else:
+            label = f"{old_name}-{old_code}-{old_sha[:8]}"
+        out.append((old, old_name, old_code, old_sha, label))
+    return out
+
+
+def cached_run_apks(cache: pathlib.Path, current_sha: str, count: int) -> list[pathlib.Path]:
+    """Up to [count] newest cached DSH Run arm64 APKs excluding [current_sha]."""
+    if count <= 0 or not cache.is_dir():
+        return []
+    candidates = sorted(cache.glob("dsh-run-*-arm64.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+    out = []
+    seen = {current_sha}
+    for path in candidates:
+        digest = sha256(path)
+        if digest in seen:
+            continue
+        seen.add(digest)
+        out.append(path)
+        if len(out) >= count:
+            break
+    return out
+
+
+def remember_run_apk(cache: pathlib.Path, apk_path: pathlib.Path, *, keep: int = 5) -> None:
+    cache.mkdir(parents=True, exist_ok=True)
+    dest = cache / apk_path.name
+    if dest.resolve() != apk_path.resolve():
+        shutil.copyfile(apk_path, dest)
+    existing = sorted(cache.glob("dsh-run-*-arm64.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for stale in existing[keep:]:
+        stale.unlink(missing_ok=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--channel",
+        choices=("release", "run"),
+        default="release",
+        help="release (DSH Go, default) or run (standalone DSH Run preview track)",
+    )
     parser.add_argument(
         "--version",
         help="X.Y.Z[-pre][+build]; default: app/pubspec.yaml's name. The build number is read from the APKs; "
@@ -216,7 +295,15 @@ def main() -> None:
         type=int,
         default=3,
         metavar="N",
-        help="patches from the arm64 APKs of the N newest releases on GitHub (default 3; 0: none)",
+        help="patches from the N newest earlier arm64 APKs (GitHub for release; local run cache for run; 0: none)",
+    )
+    parser.add_argument(
+        "--delta-apk",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        metavar="PATH",
+        help="explicit previous arm64 APK(s) to generate delta patches from (checked for matching package)",
     )
     parser.add_argument(
         "apks",
@@ -226,6 +313,9 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    channel = args.channel
+    prefix = CHANNEL_PREFIX[channel]
+    app_title = CHANNEL_TITLE[channel]
     full = args.version or pubspec_version()
     match = VERSION_RE.match(full)
     if not match:
@@ -250,7 +340,10 @@ def main() -> None:
     if not aapt2:
         sys.exit("aapt2 not found (Android SDK build-tools): it reads versionName and versionCode from the APKs")
     try:
-        build = release_build(name, expected, {flavor: apk_version(aapt2, path) for flavor, path in sources.items()})
+        badgings = {flavor: apk_badging(aapt2, path) for flavor, path in sources.items()}
+        for flavor, (pkg, _, _) in badgings.items():
+            check_package(channel, flavor, pkg)
+        build = release_build(name, expected, {flavor: (ver, code) for flavor, (_, ver, code) in badgings.items()})
         for flavor, path in sources.items():
             with zipfile.ZipFile(path) as apk:
                 check_abis(flavor, apk.namelist())
@@ -262,7 +355,7 @@ def main() -> None:
     assets = {}
     sums = []
     for flavor, path in sources.items():
-        asset = f"dsh-go-{name}-{flavor}.apk"
+        asset = f"{prefix}-{name}-{flavor}.apk"
         target = args.out / asset
         shutil.copyfile(path, target)
         digest = sha256(target)
@@ -276,16 +369,40 @@ def main() -> None:
     for stale in args.out.glob("*.dshdelta"):
         stale.unlink()
     patches = []
-    if args.delta_from and "arm64" in assets:
+    if "arm64" in assets:
+        new_arm64 = args.out / assets["arm64"]["name"]
         try:
-            for old_tag in previous_releases(tag, args.delta_from):
-                old = published_apk(old_tag, CACHE)
-                old_name, old_code = apk_version(aapt2, old)
-                patch = patch_from(old, f"{old_name}+{old_code}", args.out / assets["arm64"]["name"], name, args.out)
+            delta_bases: list[pathlib.Path] = []
+            if args.delta_apk:
+                for p in args.delta_apk:
+                    if not p.is_file():
+                        raise ReleaseError(f"--delta-apk not found: {p}")
+                    delta_bases.append(p)
+            elif channel == "run":
+                delta_bases = cached_run_apks(RUN_CACHE, assets["arm64"]["sha256"], args.delta_from)
+            elif args.delta_from:
+                delta_bases = [published_apk(old_tag, CACHE) for old_tag in previous_releases(tag, args.delta_from)]
+
+            seen_from = {assets["arm64"]["sha256"]}
+            resolved_bases: list[tuple[pathlib.Path, str, int, str]] = []
+            for old in delta_bases:
+                old_pkg, old_name, old_code = apk_badging(aapt2, old)
+                check_package(channel, "arm64", old_pkg)
+                old_sha = sha256(old)
+                if old_sha in seen_from:
+                    continue
+                seen_from.add(old_sha)
+                resolved_bases.append((old, old_name, old_code, old_sha))
+            for old, old_name, old_code, _, label in unique_delta_labels(resolved_bases):
+                patch = patch_from(
+                    old, f"{old_name}+{old_code}", new_arm64, name, args.out, prefix=prefix, from_label=label,
+                )
                 if patch:
                     patches.append(patch)
         except (ReleaseError, apk_delta.DeltaError) as e:
             sys.exit(str(e))
+        if channel == "run":
+            remember_run_apk(RUN_CACHE, new_arm64)
     sums += [f"{patch['sha256']}  {patch['name']}" for patch in patches]
     (args.out / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8", newline="\n")
 
@@ -293,12 +410,17 @@ def main() -> None:
         "schema": 1,
         "version": f"{name}+{build}",
         "tag": tag,
-        "title": f"DSH Go {name}",
+        "title": f"{app_title} {name}",
         "publishedAt": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "notes": args.notes.read_text(encoding="utf-8").strip() if args.notes else "",
-        "page": f"https://github.com/{REPO}/releases/tag/{tag}",
         "assets": assets,
     }
+    if channel == "run":
+        manifest["channel"] = "run"
+        if args.base_url and "arm64" in assets:
+            manifest["page"] = args.base_url.rstrip("/") + "/" + assets["arm64"]["name"]
+    else:
+        manifest["page"] = f"https://github.com/{REPO}/releases/tag/{tag}"
     if patches:
         manifest["patches"] = {"arm64": patches}
     (args.out / "update.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -307,13 +429,16 @@ def main() -> None:
         built = f"{decode(build):%Y-%m-%d %H:%M} UTC+8"
     except ValueError:
         built = "custom build number"
-    print(f"DSH Go {name}+{build} ({built})")
+    print(f"{app_title} {name}+{build} ({built})")
     print(f"{args.out}:")
     for line in sums:
         print("  " + line)
     print("  update.json")
-    notes = f" --notes-file {args.notes}" if args.notes else ""
-    print(f"\ngh release create {tag} {args.out}/* --repo {REPO} --title 'DSH Go {name}'{notes}")
+    if channel == "run":
+        print(f"\nCF_TOKEN_FILE=<file> services/share-worker/scripts/publish-release.sh {args.out} --run")
+    else:
+        notes = f" --notes-file {args.notes}" if args.notes else ""
+        print(f"\ngh release create {tag} {args.out}/* --repo {REPO} --title 'DSH Go {name}'{notes}")
 
 
 if __name__ == "__main__":

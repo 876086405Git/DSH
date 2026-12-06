@@ -7,12 +7,12 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../common/expand_reveal.dart';
+import '../../common/pressable.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../render/markdown_body.dart';
 import 'chat_card.dart';
 import 'schedule_question_body.dart';
-import 'stream_motion.dart';
 
 typedef QuestionResponder = Future<void> Function(UserQuestionRequest request, List<QuestionAnswer> answers);
 
@@ -369,8 +369,9 @@ class _OptionRow extends StatelessWidget {
     final duration = AppMotion.of(context, AppMotion.quick);
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: StreamPress(
+      child: Pressable(
         enabled: enabled,
+        behavior: HitTestBehavior.translucent,
         child: AnimatedContainer(
           duration: duration,
           curve: AppMotion.std,

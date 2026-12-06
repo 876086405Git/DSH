@@ -31,14 +31,20 @@ try {
     const saved = JSON.parse(await readFile(checkpoint, 'utf8'));
     const { agent } = await f.createAgent(saved.envelope.sessionId, { seed: saved.seed });
     assert.equal(f.ctx.agents.get(agent.id), agent, 'Restore the actual target before checking an old instance');
+    // A seed argument replays these same-ID events; it is not a seeded fork.
+    assert.equal(agent.session.header.isSeeded, false);
+    assert.equal(agent.session.header.parentSession, undefined);
+    assert.equal(agent.session.inheritedEventCount, 0);
     const capability = await http.request(agent.id);
     assert.equal(capability.status, 200);
+    assert.equal(capability.body.memoryMode, 'phone');
     assert.notEqual(capability.body.instanceId, saved.envelope.instanceId);
     const old = await http.request(saved.envelope);
     assert.equal(old.status, 409); assert.equal(old.body.error.code, 'companion/context-restarted');
-    const upgraded = await http.request(phoneEnvelope(capability.body, 'attempt-seeded-upgrade'));
-    assert.equal(upgraded.status, 409); assert.equal(upgraded.body.error.code, 'companion/memory-context-stale');
+    const prepared = await http.request(phoneEnvelope(capability.body, 'prepare-after-history-replay'));
+    assert.equal(prepared.status, 200); assert.equal(prepared.body.memoryMode, 'phone');
     assert.equal(f.requests.length, 0);
+    // This different rpcId must not claim the newly prepared phone block.
     await sendPhone(f, agent, 'plain-replayed-history', golden.empty_query);
     assert.equal(f.requests.length, 1);
     assertPhoneWire(f.requests[0].body, false, golden.empty_query);
@@ -52,7 +58,8 @@ try {
     assertPhoneWire(f.requests[1].body, false, golden.empty_query);
     await writeFile(result, JSON.stringify({ pid: process.pid, instanceId: capability.body.instanceId,
       sessionId: agent.id, oldInstanceStatus: old.status, oldInstanceCode: old.body.error.code,
-      seededUpgradeCode: upgraded.body.error.code, requests: f.requests.map(request => request.body) }));
+      resumedPrepareStatus: prepared.status, resumedMemoryMode: prepared.body.memoryMode,
+      requests: f.requests.map(request => request.body) }));
   }
   assertNoRealNetwork(f);
 } finally {

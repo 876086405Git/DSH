@@ -4,6 +4,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
 import io.github.ccch1mneyyy.dsh_app.phone.VisualScope
 
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageGeometry
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageObservation
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.VisualFrame
@@ -25,7 +26,9 @@ internal data class BackgroundCoordinateRequest(
                 value(Proto.BACKGROUND_COORDINATES) != 1) return null
             val gesture = value(Proto.GESTURE) as? String ?: return null
             if (gesture !in setOf("tap", "long", "swipe") || !keys.containsAll(common) ||
-                keys.any { it !in common && it != Proto.AFTER_LOCAL_VISUAL && (gesture != "swipe" || it !in swipe) }) return null
+                keys.any { it !in common && it != Proto.AFTER_LOCAL_VISUAL && it != Proto.DETAIL &&
+                    (gesture != "swipe" || it !in swipe) }) return null
+            if (Proto.DETAIL in keys && value(Proto.DETAIL) !is Boolean) return null
             if (!BackgroundAfterVisual.validRequest(Proto.OP_COORDINATE, Proto.AFTER_LOCAL_VISUAL in keys,
                     value(Proto.AFTER_LOCAL_VISUAL))) return null
             val nonce = (value(Proto.COORDINATE_OBSERVATION) as? String)?.takeIf { it.isNotEmpty() && it.length <= 128 } ?: return null
@@ -46,13 +49,17 @@ internal data class BackgroundCoordinateRequest(
 internal class BackgroundCoordinateObservation private constructor(
     val nonce: String, val scope: Scope, val window: BackgroundVisualObservation.Window,
     val context: String, val image: ImageObservation,
+    private val nativeContext: BackgroundCoordinateContext?,
 ) {
     data class Scope(val display: Any, val owner: String, val target: PhoneAppIdentity)
     private fun sameScope(current: Scope?): Boolean = current != null && scope.display === current.display &&
         scope.owner == current.owner && scope.target == current.target
     fun matches(current: Scope, window: BackgroundVisualObservation.Window?, context: String?,
-                geometry: ImageGeometry, now: Long): Boolean =
-        sameScope(current) && this.window == window && this.context == context &&
+                geometry: ImageGeometry, now: Long, action: BackgroundCoordinateRequest? = null,
+                nativeContext: BackgroundCoordinateContext? = null): Boolean =
+        sameScope(current) && this.window == window &&
+            (this.context == context || action?.gesture == "tap" &&
+                this.nativeContext?.ordinaryTapMatches(nativeContext, action.x, action.y) == true) &&
             image.geometry == geometry && image.isFresh(now)
 
     fun change(current: Scope?, window: BackgroundVisualObservation.Window?, after: ImageObservation?,
@@ -67,18 +74,18 @@ internal class BackgroundCoordinateObservation private constructor(
 
     companion object {
         fun create(nonce: String, scope: Scope?, window: BackgroundVisualObservation.Window?, context: String?,
-                   image: ImageObservation?, complete: Boolean, hasSecrets: Boolean, hasSensitive: Boolean,
-                   now: Long): BackgroundCoordinateObservation? {
+                   image: ImageObservation?, complete: Boolean, hasSecrets: Boolean,
+                   now: Long, nativeContext: BackgroundCoordinateContext? = null): BackgroundCoordinateObservation? {
             if (scope == null || window == null || context == null || image == null ||
-                !complete || hasSecrets || hasSensitive || !image.isFresh(now)) return null
+                !complete || hasSecrets || !image.isFresh(now)) return null
             if (window.id < 0 || window.left < 0 || window.top < 0 || window.right <= window.left ||
                 window.bottom <= window.top || window.right > image.geometry.width || window.bottom > image.geometry.height) return null
-            return BackgroundCoordinateObservation(nonce, scope, window, context, image)
+            return BackgroundCoordinateObservation(nonce, scope, window, context, image, nativeContext)
         }
     }
 }
 
-/** App-side candidate becomes actionable only when Core retains its image after final filtering. */
+/** App-side candidate becomes actionable only when Core retains its visual observation after final filtering. */
 internal class BackgroundCoordinateImage {
     data class Receipt(val nonce: String, val width: Int, val height: Int) {
         companion object {
@@ -112,6 +119,8 @@ internal class BackgroundCoordinateImage {
     private var scopeScreen: String? = null
     private var scope: VisualScope.Background? = null
     private var targets: Map<Int, VisualBounds> = emptyMap()
+    private var sensitiveTargets: List<BackgroundCoordinateTarget> = emptyList()
+    private var secretBounds: List<VisualBounds> = emptyList()
 
     @Synchronized fun publishScope(screenId: String, known: Boolean, owner: String, target: PhoneAppIdentity?) {
         scopeScreen = screenId
@@ -119,10 +128,22 @@ internal class BackgroundCoordinateImage {
             ?: VisualScope.Background(owner, target, Any()))
     }
     @Synchronized fun scope(screenId: String): VisualScope? = scope.takeIf { scopeScreen == screenId }
+    @Synchronized fun acceptedScope(screenId: String): VisualScope? =
+        scope.takeIf { accepted && receipt != null && screen == screenId && scopeScreen == screenId }
     @Synchronized fun invalidateScope() { scopeScreen = null; scope = null }
     @Synchronized fun targetAt(screenId: String, x: Int, y: Int): Int? =
         if (accepted && screen == screenId && scopeScreen == screenId && scope != null)
             targets.entries.singleOrNull { it.value.contains(x, y) }?.key else null
+    @Synchronized fun secretAlong(screenId: String, x: Int, y: Int, x2: Int = x, y2: Int = y): Boolean =
+        accepted && screen == screenId && secretBounds.any {
+            Box(it.left, it.top, it.right, it.bottom).intersectsSegment(x, y, x2, y2)
+        }
+
+    @Synchronized fun sensitiveTargetAt(screenId: String, x: Int, y: Int): BackgroundCoordinateTarget? =
+        if (accepted && screen == screenId && scopeScreen == screenId && scope != null)
+            sensitiveTargets.filter { it.bounds.contains(x, y) }
+                .minByOrNull { (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top) }
+        else null
 
     companion object {
         fun targets(version: Any?, indices: Any?, bounds: Any?, count: Int, width: Int, height: Int): Map<Int, VisualBounds> {
@@ -143,14 +164,24 @@ internal class BackgroundCoordinateImage {
     private var screen: String? = null
     private var receipt: Receipt? = null
     private var accepted = false
-    @Synchronized fun candidate(screenId: String, value: Receipt?, eligible: Map<Int, VisualBounds> = emptyMap()) {
+    @Synchronized fun candidate(screenId: String, value: Receipt?, eligible: Map<Int, VisualBounds> = emptyMap(),
+                                sensitiveTargets: List<BackgroundCoordinateTarget> = emptyList(),
+                                secretBounds: List<VisualBounds> = emptyList()) {
         screen = screenId; receipt = value; accepted = false; targets = eligible.toMap()
+        this.sensitiveTargets = sensitiveTargets.toList()
+        this.secretBounds = secretBounds.toList()
     }
     @Synchronized fun accept(screenId: String) { if (screen == screenId && receipt != null) accepted = true }
-    @Synchronized fun take(screenId: String): Receipt? {
+    @Synchronized fun isAccepted(screenId: String): Boolean = accepted && screen == screenId && receipt != null
+    @Synchronized fun reject(screenId: String) { if (screen == screenId) clear() }
+    @Synchronized fun take(screenId: String, valid: (Receipt) -> Boolean = { true }): Receipt? {
         val result = receipt.takeIf { accepted && screen == screenId }
+        // Pure argument validation runs against the same receipt that would be consumed.
+        if (result != null && !valid(result)) return null
         clear()
         return result
     }
-    @Synchronized fun clear() { screen = null; receipt = null; accepted = false; targets = emptyMap() }
+    @Synchronized fun clear() {
+        screen = null; receipt = null; accepted = false; targets = emptyMap(); sensitiveTargets = emptyList(); secretBounds = emptyList()
+    }
 }

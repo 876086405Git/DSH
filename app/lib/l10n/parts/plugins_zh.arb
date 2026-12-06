@@ -90,7 +90,7 @@
   "pluginsSettingUnavailable": "这台主机没有这项设置",
   "pluginsSettingsReadOnly": "这台主机的设置是只读的",
   "pluginsImportLocal": "从本地导入",
-  "pluginsImportLocalConfirm": "包名：{name} · 版本：{version}\n\n插件代码会在这台手机的本机引擎中运行。\n\n请只安装你信任的软件包。",
+  "pluginsImportLocalConfirm": "包名：{name} · 版本：{version}\n\n插件代码将在本机引擎中运行，请只安装可信来源的包。",
   "@pluginsImportLocalConfirm": {
     "placeholders": {
       "name": {
@@ -101,9 +101,9 @@
       }
     }
   },
-  "pluginsImportLocalInvalid": "请选择用 npm pack 打包的 .tgz DSH 插件。",
-  "pluginsImportLocalTooLarge": "软件包过大：压缩包不能超过 32 MB，解压后不能超过 128 MB。",
-  "pluginsImportLocalReadFailed": "没能读取或保存软件包，请重新选择文件。",
+  "pluginsImportLocalInvalid": "请选择由 npm pack 生成的 .tgz 插件包。",
+  "pluginsImportLocalTooLarge": "插件包过大：压缩包上限 32 MB，解压后上限 128 MB。",
+  "pluginsImportLocalReadFailed": "读写插件包失败，请重新选择文件。",
   "pluginsImportLocalOnly": "只能导入到本机",
   "pluginsReplaceSkill": "替换同名技能",
   "pluginsReplaceContent": "替换现有内容",
@@ -111,6 +111,7 @@
   "pluginsHostInstallBlocked": "这台主机不能从这里安装插件",
   "pluginsInstallFailed": "安装失败",
   "pluginsAfterRestart": "重启后生效",
+  "pluginsPhoneSkillNotCarried": "已导入文件；手机技能不会随分享生效，要在这台手机上重新学",
   "pluginsSettingsChanged": "设置刚被改过",
   "pluginsWriteFailed": "没能写入",
   "pluginsHostUnreachable": "没能连上主机",
@@ -134,7 +135,7 @@
   "pluginsListReadFailed": "没能读取插件列表",
   "pluginsReadingPlugins": "正在读取插件…",
   "pluginsDshOfficial": "DSH 官方",
-  "pluginsOfficialToggleOnly": "官方组件只能开关，不能卸载；对这台主机上的所有对话生效",
+  "pluginsOfficialToggleOnly": "官方组件只能开关、不能卸载，对这台主机所有对话生效",
   "pluginsOfficial": "官方",
   "pluginsNoThirdParty": "还没装第三方插件",
   "pluginsPluginsDescription": "插件能给 DSH 加工具、记忆和模型",
@@ -222,7 +223,7 @@
     }
   },
   "pluginsRestartRequired": "需要重启引擎",
-  "pluginsRestartExplanation": "「{name}」重启引擎后生效，进行中的回复会中断。",
+  "pluginsRestartExplanation": "重启引擎后「{name}」生效，进行中的回复会中断。",
   "@pluginsRestartExplanation": {
     "placeholders": {
       "name": {
@@ -233,7 +234,7 @@
   "pluginsRestartEngine": "重启引擎",
   "pluginsAllowBuildScripts": "允许构建脚本？",
   "pluginsBuildScriptPackages": "下面这些包要在安装时运行脚本：",
-  "pluginsBuildScriptWarning": "脚本会以 DSH 的权限在{host}上执行，能读写文件、联网。只在你信任这个插件时允许。",
+  "pluginsBuildScriptWarning": "脚本将以 DSH 权限在{host}运行，可读写文件和联网。\n\n仅在你信任此插件时允许。",
   "@pluginsBuildScriptWarning": {
     "placeholders": {
       "host": {
@@ -259,7 +260,7 @@
       }
     }
   },
-  "pluginsUninstallExplanation": "插件会从{host}上移除，它保存的数据和设置不会删除。",
+  "pluginsUninstallExplanation": "将从{host}移除该插件，数据和设置会保留。",
   "@pluginsUninstallExplanation": {
     "placeholders": {
       "host": {
@@ -553,19 +554,19 @@
   "pluginsNotificationsBlocked": "系统已关闭",
   "pluginsTurnedOn": "已开启",
   "pluginsNotifications": "通知",
-  "pluginsNotificationSettingsFailed": "没能打开系统设置。到「设置 → 应用 → DSH Go → 通知」里开启",
+  "pluginsNotificationSettingsFailed": "打不开系统设置，请前往「设置 › 应用 › DSH Go › 通知」开启",
   "pluginsSystemNotificationsOff": "系统通知已关闭",
-  "pluginsBackgroundNoAlerts": "App 在后台时收不到任何提醒",
+  "pluginsBackgroundNoAlerts": "后台运行时收不到任何提醒",
   "pluginsApprovalNotificationsOff": "「等你确认」通知已关闭",
-  "pluginsBackgroundNoApprovalAlerts": "App 在后台时，等你确认不会提醒",
+  "pluginsBackgroundNoApprovalAlerts": "后台运行时，待确认操作不会提醒",
   "pluginsDoneNotificationsOff": "「一轮结束」通知已关闭",
-  "pluginsBackgroundNoDoneAlerts": "App 在后台时，完成或出错不会提醒",
+  "pluginsBackgroundNoDoneAlerts": "后台运行时，任务完成或出错不会提醒",
   "pluginsTurnOn": "去开启",
-  "pluginsNotificationsDescription": "对话完成或需要你时提醒你",
+  "pluginsNotificationsDescription": "完成回复或需要你确认时提醒",
   "pluginsAllowNotifications": "允许通知",
   "pluginsNotificationsAndBanners": "系统通知与顶部横幅",
   "pluginsAlerts": "提醒",
-  "pluginsRemoteAlertsRequirement": "远程主机的提醒需要 App 在运行、连接在线",
+  "pluginsRemoteAlertsRequirement": "接收远程主机提醒，需保持 App 运行且在线",
   "pluginsTurnComplete": "一轮完成",
   "pluginsReplyPreview": "附带回复的开头",
   "pluginsErrorOrStopped": "出错或被停下",
@@ -649,7 +650,7 @@
       }
     }
   },
-  "pluginsLocalPluginUnshareable": "这个插件是本地安装的，无法分享",
+  "pluginsLocalPluginUnshareable": "本地安装的插件无法分享",
   "pluginsSharePlugin": "分享插件",
   "pluginsPluginCount": "{count} 个插件",
   "@pluginsPluginCount": {
@@ -713,7 +714,7 @@
   "pluginsGistPermissionNeeded": "需要 gist 权限",
   "pluginsGenerateGistLink": "用 Gist 生成链接",
   "pluginsShareQrCode": "分享码二维码",
-  "pluginsUpdateCurrentWarning": "会先卸载当前版本，再安装 {to}。如果新版本没装上，插件会处于未安装状态，需要重新安装。",
+  "pluginsUpdateCurrentWarning": "更新会先卸载当前版本，再装 {to}。\n\n若安装失败，插件会被移除，需手动重装。",
   "@pluginsUpdateCurrentWarning": {
     "placeholders": {
       "to": {
@@ -721,7 +722,7 @@
       }
     }
   },
-  "pluginsUpdateVersionWarning": "会先卸载 {from}，再安装 {to}。如果新版本没装上，插件会处于未安装状态，需要重新安装。",
+  "pluginsUpdateVersionWarning": "更新会先卸载 {from}，再装 {to}。\n\n若安装失败，插件会被移除，需手动重装。",
   "@pluginsUpdateVersionWarning": {
     "placeholders": {
       "from": {
@@ -771,7 +772,7 @@
       }
     }
   },
-  "pluginsRelayCommandInstruction": "经 DSH Remote 中转时只能开关插件。在{host}的终端里运行：",
+  "pluginsRelayCommandInstruction": "经 DSH Remote 中转时仅支持开关插件，请在{host}终端运行：",
   "@pluginsRelayCommandInstruction": {
     "placeholders": {
       "host": {
@@ -779,10 +780,10 @@
       }
     }
   },
-  "pluginsPermissionLocalThirdParty": "插件以 DSH 的权限运行：能读写文件、执行命令、读取 API Key 和已授权的手机存储，不受工作区沙箱限制。由第三方提供，DSH 官方未审核。",
-  "pluginsPermissionLocalTrusted": "插件以 DSH 的权限运行：能读写文件、执行命令、读取 API Key 和已授权的手机存储，不受工作区沙箱限制。只装你信任的插件。",
-  "pluginsPermissionRemoteThirdParty": "插件以 DSH 的权限运行：能读写文件、执行命令、读取 API Key，不受工作区沙箱限制。由第三方提供，DSH 官方未审核。",
-  "pluginsPermissionRemoteTrusted": "插件以 DSH 的权限运行：能读写文件、执行命令、读取 API Key，不受工作区沙箱限制。只装你信任的插件。",
+  "pluginsPermissionLocalThirdParty": "插件以 DSH 权限运行，不受工作区沙箱限制：可读写文件、执行命令，读取 API Key 与已授权手机存储。\n由第三方提供，DSH 官方未审核。",
+  "pluginsPermissionLocalTrusted": "插件以 DSH 权限运行，不受工作区沙箱限制：可读写文件、执行命令，读取 API Key 与已授权手机存储。\n请只安装你信任的插件。",
+  "pluginsPermissionRemoteThirdParty": "插件以 DSH 权限运行，不受工作区沙箱限制：可读写文件、执行命令并读取 API Key。\n由第三方提供，DSH 官方未审核。",
+  "pluginsPermissionRemoteTrusted": "插件以 DSH 权限运行，不受工作区沙箱限制：可读写文件、执行命令并读取 API Key。\n请只安装你信任的插件。",
   "pluginsSelectedQrCount": "已选 {count} 项 · 可生成二维码",
   "@pluginsSelectedQrCount": {
     "placeholders": {

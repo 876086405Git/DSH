@@ -85,6 +85,9 @@ class PhoneScreenWorkersTest {
         fun end(session: String) { sessions.admitEnd(session, "run")?.let(sessions::settleEnd) }
         override fun close() { pool.shutdownNow(); main.shutdown(); backgrounds.toList().forEach { it.shutdown() } }
     }
+    private fun probeLane(worker: SerialWorker): SerialWorker.Outcome<Unit> =
+        worker.run(100, 100) {}
+
     private fun waitFor(latch: CountDownLatch) { assertTrue(latch.await(5, TimeUnit.SECONDS)) }
     private fun hold(latch: CountDownLatch, interrupted: CountDownLatch? = null) {
         var cancelled = false
@@ -279,10 +282,10 @@ class PhoneScreenWorkersTest {
         f.cleanup = { error("release unconfirmed") }
         f.end("A")
         assertTrue(task.cleanupFailed); assertSame(old, task.backgroundWorker)
-        assertTrue(old.run(100, 100) { "still retained" } is SerialWorker.Outcome.Done)
+        assertTrue(probeLane(old) is SerialWorker.Outcome.Done)
         f.cleanup = {}; assertTrue(f.sessions.retryCleanup(task.tasks.snapshot().id))
         assertNull(task.backgroundWorker)
-        assertTrue(old.run(100, 100) { error("closed lane ran") } is SerialWorker.Outcome.Failed)
+        assertTrue(probeLane(old) is SerialWorker.Outcome.Failed)
         assertFalse(f.call("B").isError)
         assertFalse(f.call("B", true).isError)
         assertNotSame(old, f.task("B").backgroundWorker)
@@ -292,11 +295,12 @@ class PhoneScreenWorkersTest {
         assertFalse(f.call(null).isError); assertTrue(f.backgrounds.isEmpty())
         assertFalse(f.call(null, true).isError)
         val old = checkNotNull(f.task(null).backgroundWorker)
+        assertTrue(probeLane(old) is SerialWorker.Outcome.Done)
         // Delayed inactive listener: the actual run rollover must still clean the old resource.
         f.legacy.endTask()
         assertFalse(f.call(null).isError)
         assertNull(f.task(null).backgroundWorker); assertEquals(1, f.backgrounds.size)
-        assertTrue(old.run(100, 100) { error("retired lane ran") } is SerialWorker.Outcome.Failed)
+        assertTrue(probeLane(old) is SerialWorker.Outcome.Failed)
         assertFalse(f.call(null, true).isError)
         assertEquals(2, f.backgrounds.size)
         assertNotSame(old, f.task(null).backgroundWorker)

@@ -8,7 +8,7 @@
   "riskAllowForChatBody": "这个对话之后的命令和改动都直接放行，可在输入框上方随时关闭。",
   "riskAllowForChatAction": "全部允许",
   "riskPetOverlayTitle": "显示在其他应用上层？",
-  "riskPetOverlayBody": "要在系统设置里为 DSH Go 打开「显示在其他应用上层」，宠物才能出现在别的 App 上。",
+  "riskPetOverlayBody": "在系统设置给 DSH Go 开「显示在其他应用上层」，宠物就能跨 App 出现。",
   "riskPetOverlayAction": "去设置",
   "askAiTooltip": "问 AI",
   "askAiHelpTitle": "使用帮助",

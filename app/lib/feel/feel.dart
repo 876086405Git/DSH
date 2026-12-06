@@ -6,7 +6,9 @@
 // ios/Runner/FeelChannel.swift), which get every pattern once at startup and
 // play them as the phone's finest effects; without it (HarmonyOS, Android 9
 // and older, tests) each beat is Flutter's own HapticFeedback and there are no
-// sounds. Nothing is felt or heard with the app in the background.
+// sounds. Nothing is felt or heard with the app in the background. Android's
+// sounds play at the media volume (the volume keys set it in the app), iOS's
+// are system sounds at the ringer's; silent or vibrate keeps both quiet.
 
 import 'dart:async';
 import 'dart:io';
@@ -182,8 +184,7 @@ abstract final class Feel {
   /// Done once the stored choices are read (made as [load] starts): [launch] decides with them.
   static Completer<void>? _prefsLoaded;
 
-  /// While there are native sounds: leaving the front drops any the player still holds back until
-  /// they have loaded, so none starts behind the app.
+  /// Leaving the front retires queued feedback before this app is active again.
   static AppLifecycleListener? _lifecycle;
 
   static void _launchSettled() {
@@ -209,7 +210,7 @@ abstract final class Feel {
         final probe = await _channel.invokeMapMethod<String, Object?>('probe');
         _nativeHaptics = probe?['haptics'] == true;
         _nativeSounds = probe?['sounds'] == true;
-        if (_nativeSounds) _lifecycle ??= AppLifecycleListener(onHide: _stopPending, onPause: _stopPending);
+        if (_nativeSounds) _watchPending();
         if (_nativeHaptics) {
           await _channel.invokeMethod<void>('patterns', {
             for (final h in Haptic.values) h.name: [for (final b in h.beats) b.wire],
@@ -226,6 +227,7 @@ abstract final class Feel {
   }
 
   static Future<void> set(FeelPrefs value) async {
+    if (!value.haptics) _cancelTimedBeats();
     prefs.value = value;
     if (value.sounds) unawaited(_loadSounds());
     final stored = await SharedPreferences.getInstance();
@@ -300,11 +302,12 @@ abstract final class Feel {
       if (beat.at == 0) {
         _flutterBeat(beat);
       } else {
+        _watchPending();
         final timers = _beatsToCome.putIfAbsent(kind, () => []);
         late final Timer timer;
         timer = Timer(Duration(milliseconds: beat.at), () {
           timers.remove(timer);
-          _flutterBeat(beat);
+          if (_inFront && prefs.value.haptics) _flutterBeat(beat);
         });
         timers.add(timer);
       }
@@ -316,6 +319,15 @@ abstract final class Feel {
 
   /// The timed beats still to come, by haptic: [hush] cancels the launch's.
   static final _beatsToCome = <Haptic, List<Timer>>{};
+
+  static void _cancelTimedBeats() {
+    for (final timers in _beatsToCome.values) {
+      for (final timer in timers) {
+        timer.cancel();
+      }
+    }
+    _beatsToCome.clear();
+  }
 
   @visibleForTesting
   static set debugTimedBeats(bool value) => _timedBeats = value;
@@ -381,7 +393,14 @@ abstract final class Feel {
     unawaited(_channel.invokeMethod<void>('stop', cue.file).catchError((Object _) {}));
   }
 
-  static void _stopPending() => unawaited(_channel.invokeMethod<void>('stopPending').catchError((Object _) {}));
+  static void _watchPending() {
+    _lifecycle ??= AppLifecycleListener(onHide: _stopPending, onPause: _stopPending);
+  }
+
+  static void _stopPending() {
+    _cancelTimedBeats();
+    if (_nativeSounds) unawaited(_channel.invokeMethod<void>('stopPending').catchError((Object _) {}));
+  }
 
   static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
     null || AppLifecycleState.resumed => true,
@@ -459,11 +478,6 @@ abstract final class Feel {
     _lifecycle = null;
     _prefsLoaded = null;
     _timedBeats = Platform.operatingSystem == 'ohos';
-    for (final timers in _beatsToCome.values) {
-      for (final timer in timers) {
-        timer.cancel();
-      }
-    }
-    _beatsToCome.clear();
+    _cancelTimedBeats();
   }
 }

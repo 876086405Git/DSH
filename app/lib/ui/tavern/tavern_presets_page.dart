@@ -51,7 +51,8 @@ Future<void> importTavernPresets(BuildContext context, WidgetRef ref) async {
   final l10n = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final tavern = ref.read(tavernProvider);
-  for (final file in await ref.read(tavernChatPickerProvider)()) {
+  final picked = await pickTavernFiles(context, ref);
+  for (final file in picked) {
     String notice;
     try {
       final result = await tavern.importPreset(tavernTextOf(file.bytes), fileName: file.fileName);
@@ -67,7 +68,7 @@ Future<void> importTavernPresets(BuildContext context, WidgetRef ref) async {
     }
     messenger?.showBriefNotice(notice);
   }
-  ref.invalidate(tavernPresetSelectionProvider);
+  if (context.mounted) ref.invalidate(tavernPresetSelectionProvider);
 }
 
 /// [presets]' name for [id]; SillyTavern's own for none.

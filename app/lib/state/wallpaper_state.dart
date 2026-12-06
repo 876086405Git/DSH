@@ -28,18 +28,47 @@ final customWallpaperProvider = AsyncNotifierProvider<CustomWallpaperController,
 );
 
 class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
+  int _nextPick = 0;
+  int _latestAcceptedPick = 0;
+  int _useRevision = 0;
+  bool _customSelected = true;
+  Future<void> _pendingSave = Future.value();
+
   @override
   Future<CustomWallpaper?> build() => CustomWallpaper.load();
 
   /// The system picker; the pick becomes the wallpaper in use. Null when it did, else why not
   /// ([LaunchImportProblem.cancelled] included).
   Future<LaunchImportProblem?> choose() async {
-    final previous = await _current;
-    final (wallpaper, problem) = await ref.read(wallpaperImportProvider).pick(previous: previous);
+    final pick = ++_nextPick;
+    final useAtStart = _useRevision;
+    // Read any saved appearance before opening the picker for the first time.
+    if (!state.hasValue) await _current;
+    final (wallpaper, problem) = await ref.read(wallpaperImportProvider).pick();
     if (wallpaper == null) return problem ?? LaunchImportProblem.unreadable;
-    await _store(wallpaper);
+    final current = state.value;
+    if (pick < _latestAcceptedPick) {
+      await WallpaperImport.removeFiles(wallpaper, kept: current);
+      return LaunchImportProblem.cancelled;
+    }
+    _latestAcceptedPick = pick;
+    // Keep current appearance, but use the new picture's framing and the new clip's volume.
+    final selected = wallpaper.copyWith(
+      blur: current?.blur,
+      lighten: current?.lighten,
+      dim: current?.dim,
+      guard: current?.guard,
+      play: current?.play,
+      on: useAtStart == _useRevision || _customSelected,
+    );
+    try {
+      if (!await _store(selected)) return LaunchImportProblem.unreadable;
+    } on Object {
+      // The preferences cache may already use the new path; keep both copies.
+      return LaunchImportProblem.unreadable;
+    }
     // Only now: until the new one is saved, the old file is the one the next launch reads.
-    if (previous != null) await WallpaperImport.removeFiles(previous, kept: wallpaper);
+    if (current != null) await WallpaperImport.removeFiles(current, kept: selected);
     return null;
   }
 
@@ -55,7 +84,10 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
 
   /// The custom one in use (true) or the default backdrop (false); the picture stays either way.
   Future<void> use(bool custom) async {
-    final current = await _current;
+    // A tap on Default also counts while the first ever import is still running.
+    _useRevision++;
+    _customSelected = custom;
+    final current = state.hasValue ? state.value : await _current;
     if (current == null || current.on == custom) return;
     await _store(current.copyWith(on: custom));
   }
@@ -107,9 +139,12 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
     await _store(current.copyWith(play: play));
   }
 
-  Future<void> _store(CustomWallpaper wallpaper) async {
+  Future<bool> _store(CustomWallpaper wallpaper) {
+    // Only this preference's disk writes wait. A slower save must not restore an older file path.
+    final save = _pendingSave.then((_) => CustomWallpaper.save(wallpaper));
+    _pendingSave = save.then<void>((_) {}, onError: (Object _) {});
     state = AsyncData(wallpaper);
-    await CustomWallpaper.save(wallpaper);
+    return save;
   }
 }
 
@@ -118,7 +153,8 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
 final wallpaperImageProvider = FutureProvider.autoDispose.family<ui.Image?, WallpaperFrame>((ref, frame) async {
   final CustomWallpaper? wallpaper;
   try {
-    wallpaper = await ref.watch(customWallpaperProvider.future);
+    // Volume doesn't change the baked poster: ignore audio-only edits.
+    wallpaper = await ref.watch(customWallpaperProvider.selectAsync((w) => w?.copyWith(volume: 0)));
   } catch (_) {
     return null;
   }

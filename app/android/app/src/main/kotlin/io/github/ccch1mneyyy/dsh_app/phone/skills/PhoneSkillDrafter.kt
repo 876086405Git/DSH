@@ -10,7 +10,7 @@ internal object PhoneSkillDrafter {
 
     /** The engine supplies the original goal and final answer as user input to the same auxiliary call. */
     fun prepare(template: String, english: Boolean, trace: PhoneTaskTrace.Snapshot, targets: List<Target>): Request? {
-        if (!trace.canLearn) return null
+        if (trace.textDraftSkip != null) return null
         val apps = trace.steps.filter { it.receipt == PhoneTaskTrace.Receipt.RETURNED_OK }
             .mapNotNull { it.packageName }.distinct()
         val references = targets.mapIndexed { index, target -> "S${index + 1}" to target }.toMap()
@@ -22,6 +22,10 @@ internal object PhoneSkillDrafter {
         val data = mapOf(
             "language" to if (english) "en" else "zh",
             "run_result" to "completed",
+            "summary_gap" to trace.gap?.name,
+            "handoff_continued" to (trace.handoff?.continued == true),
+            "handoff_after_observed_actions" to trace.handoff?.afterObservedActions,
+            "confirmation_not_granted" to trace.confirmationUnresolved,
             "available_tools" to PhoneToolCatalog.names.map { "mcp__phone__" + it },
             "actions" to trace.steps.map { step ->
                 buildMap<String, Any?> {
@@ -53,11 +57,12 @@ internal object PhoneSkillDrafter {
         fun parse(response: String): Proposal? {
             val raw = response.trim()
             if (raw == "SKIP") return null
-            val meta = PhoneSkillDocument.metadata(raw)
+            val input = PhoneSkillDocument.Markdown(raw)
+            val meta = input.metadata
             if (meta.keys.any { it !in modelFields } || meta["source"]?.let { it != "learned" } == true)
                 invalidSkill("Unexpected model metadata.")
             val target = meta["updates"]?.let { references[it] ?: invalidSkill("Unknown update target.") }
-            val parsed = PhoneSkillDocument.parseMarkdown(raw)
+            val parsed = input.document()
             if (parsed.english != english) invalidSkill("Unexpected section language.")
             if (target != null && parsed.name != "phone-update") invalidSkill("Expected an update name.")
             if (target == null && references.values.any { it.document.name == parsed.name }) invalidSkill("Name already exists.")

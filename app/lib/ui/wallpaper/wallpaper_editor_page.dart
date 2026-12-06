@@ -17,11 +17,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../performance/performance_state.dart';
 import '../../state/wallpaper_state.dart';
 import '../../wallpaper/custom_wallpaper.dart';
+import '../../wallpaper/wallpaper_frames.dart';
+import '../../wallpaper/wallpaper_render.dart' show WallpaperBake;
+import '../../wallpaper/wallpaper_video.dart';
 import '../common/pressable.dart';
+import '../launch/launch_overlay.dart' show LaunchUnder;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'wallpaper_backdrop.dart';
 
 Future<void> showWallpaperEditor(BuildContext context, CustomWallpaper wallpaper) => Navigator.of(context).push(
   PageRouteBuilder<void>(
@@ -161,6 +167,19 @@ class _WallpaperEditorPageState extends ConsumerState<WallpaperEditorPage> {
       _transform.value = _matrixFor(screen, framing.$1, framing.$2, framing.$3);
     }
     final hint = Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.onSurface);
+    final lightweight = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
+    final onDevice = WallpaperBackdrop.frameOf(context).copyWith(lightweight: lightweight);
+    final plays =
+        picture != null &&
+        onDevice.plays(widget.wallpaper) &&
+        TickerMode.valuesOf(context).enabled &&
+        !LaunchUnder.covers(context);
+    final clip = plays && widget.wallpaper.video
+        ? (ref.watch<WallpaperVideo>(wallpaperVideoProvider(widget.wallpaper.path))..volume = 0)
+        : null;
+    final frames = plays && !widget.wallpaper.video
+        ? ref.watch(pictureFramesProvider(WallpaperBake.motionSource(widget.wallpaper)))
+        : null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -178,7 +197,31 @@ class _WallpaperEditorPageState extends ConsumerState<WallpaperEditorPage> {
                 boundaryMargin: EdgeInsets.zero,
                 child: SizedBox.fromSize(
                   size: _cover(screen),
-                  child: RawImage(image: picture, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RawImage(image: picture, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+                      if (frames != null)
+                        ValueListenableBuilder<ui.Image?>(
+                          valueListenable: frames,
+                          builder: (context, frame, _) => frame == null
+                              ? const SizedBox.shrink()
+                              : RawImage(image: frame, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+                        ),
+                      if (clip != null)
+                        ListenableBuilder(
+                          listenable: clip,
+                          builder: (context, _) {
+                            final id = clip.texture;
+                            if (id == null) return const SizedBox.shrink();
+                            return RotatedBox(
+                              quarterTurns: clip.quarterTurns,
+                              child: Texture(textureId: id, filterQuality: FilterQuality.medium),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
                 ),
               )
             else

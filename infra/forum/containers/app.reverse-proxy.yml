@@ -59,7 +59,7 @@ env:
   UNICORN_WORKERS: 2
 
   ## 对外访问用的域名，必须与现有代理上配置的域名完全一致
-  DISCOURSE_HOSTNAME: "<<FILL: 论坛域名，如 forum.dshtui.com>>"
+  DISCOURSE_HOSTNAME: "<<FILL: 论坛域名，如 forum.chimneys.ai>>"
 
   ## 访客走的是 https（由现有代理终止）。必须开：
   ## 它决定 Discourse 生成的链接、邮件里的链接、OAuth 回调地址都用 https，
@@ -76,7 +76,7 @@ env:
   DISCOURSE_SMTP_PASSWORD: "<<FILL: SMTP 密码>>"
   DISCOURSE_SMTP_ENABLE_START_TLS: true
   #DISCOURSE_SMTP_FORCE_TLS: true
-  DISCOURSE_NOTIFICATION_EMAIL: "<<FILL: 发件地址，如 noreply@forum.dshtui.com>>"
+  DISCOURSE_NOTIFICATION_EMAIL: "<<FILL: 发件地址，如 noreply@forum.chimneys.ai>>"
   ## 还没有 SMTP 时可以先跳过构建时的邮件检查（之后补上再 rebuild）
   #DISCOURSE_SKIP_EMAIL_SETUP: "1"
 

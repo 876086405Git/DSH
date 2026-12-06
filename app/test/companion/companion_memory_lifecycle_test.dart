@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 const _at = 1795260000123;
@@ -30,6 +32,83 @@ const _usage = <String, Object?>{
   'terminal': 'complete',
   'complete': true,
 };
+
+const _savedBudget = CompanionMemoryBudget(
+  dailyExtractRequests: 1,
+  dailyInputTokens: 10,
+  dailyOutputTokens: 1,
+  monthlyCny: 1,
+);
+const _higherBudget = CompanionMemoryBudget(
+  dailyExtractRequests: 2,
+  dailyInputTokens: 20,
+  dailyOutputTokens: 2,
+  monthlyCny: 1,
+);
+
+/// A failed platform commit may have updated its cache already. The real
+/// SharedPreferences cache and the real Owner remain above this boundary.
+class _BudgetPreferences extends SharedPreferencesStorePlatform {
+  _BudgetPreferences({bool storedBudget = true})
+    : durable = {if (storedBudget) 'flutter.companion_memory_budget': jsonEncode(_savedBudget.toJson())},
+      cached = {if (storedBudget) 'flutter.companion_memory_budget': jsonEncode(_savedBudget.toJson())};
+
+  final Map<String, Object> durable;
+  final Map<String, Object> cached;
+  final writes = <(String, String, Object?)>[];
+  final started = Completer<void>();
+  final release = Completer<bool>();
+  Future<bool> Function(Object? value)? persist;
+
+  @override
+  Future<Map<String, Object>> getAll() async => Map.of(cached);
+
+  @override
+  Future<bool> clear() => throw UnsupportedError('not used by budget settings');
+
+  @override
+  Future<bool> remove(String key) => _commit('remove', key, null);
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) => _commit(type, key, value);
+
+  Future<bool> _commit(String type, String key, Object? value) async {
+    writes.add((type, key, value));
+    if (value == null) {
+      cached.remove(key);
+    } else {
+      cached[key] = value;
+    }
+    if (!started.isCompleted) started.complete();
+    if (!await (persist?.call(value) ?? release.future)) return false;
+    if (value == null) {
+      durable.remove(key);
+    } else {
+      durable[key] = value;
+    }
+    return true;
+  }
+}
+
+_BudgetPreferences _budgetPreferences({bool storedBudget = true}) {
+  final previous = SharedPreferencesStorePlatform.instance;
+  final preferences = _BudgetPreferences(storedBudget: storedBudget);
+  SharedPreferences.resetStatic();
+  SharedPreferencesStorePlatform.instance = preferences;
+  addTearDown(() {
+    SharedPreferences.resetStatic();
+    SharedPreferencesStorePlatform.instance = previous;
+  });
+  return preferences;
+}
+
+String? _budgetRequest(CompanionMemoryStore store) => store.reserveRequest(
+  category: 'extract',
+  provider: 'deepseek',
+  model: 'deepseek-flash',
+  inputTokens: 10,
+  outputTokens: 1,
+);
 
 class _ClosingStore extends CompanionMemoryStore {
   _ClosingStore() : super(sqlite3.openInMemory(), nowMilliseconds: () => _at);
@@ -114,15 +193,264 @@ List<int> _frames(List<MemoryRow> events) =>
 CompanionMemoryOwner _owner(CompanionMemoryStore store) =>
     CompanionMemoryOwner(store, CompanionLocal.at(Directory('/unused-memory-lifecycle')), nowMilliseconds: () => _at);
 
-void _source(CompanionMemoryStore store) => store.submitMessage(
+void _source(CompanionMemoryStore store, {int at = _at}) => store.submitMessage(
   id: 'source',
   sessionId: store.lightSessionId,
   text: '今天咖啡喝无糖。',
-  saidAtUtc: _at,
+  saidAtUtc: at,
   offsetMinutes: 480,
 );
 
 void main() {
+  test('an unavailable maintenance route notifies the memory owner without consuming its source', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    final room = Object();
+    var key = '';
+    _source(store);
+    owner.enter(
+      room,
+      transport: () => CompanionLightMemoryTransport(apiKey: () => key),
+      estimateTokens: estimateCompanionMemoryTokens,
+    );
+    var changes = 0;
+    owner.maintenanceWork.addListener(() => changes++);
+    expect(await owner.extract(room, forceTail: true, offsetMinutes: 480), CompanionMemoryWork.configuration);
+    expect(changes, greaterThan(0), reason: 'the current room must be able to show that maintenance cannot run');
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.configuration);
+    expect(await owner.maintenanceReadiness(), (available: false, reason: 'phone_key_required'));
+    key = 'fixture';
+    expect(await owner.maintenanceReadiness(), (available: true, reason: null));
+    expect(store.messages().single['extraction_state'], 'pending');
+    expect(store.requests(), isEmpty);
+  });
+
+  test('a late maintenance readiness probe cannot describe the replacement room', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    expect(await owner.maintenanceReadiness(), (available: false, reason: 'inactive'));
+    final oldRoute = Completer<CompanionMemoryTransport?>();
+    final oldRoom = Object(), currentRoom = Object();
+    owner.enter(oldRoom, transport: () => oldRoute.future, estimateTokens: estimateCompanionMemoryTokens);
+    final pending = owner.maintenanceReadiness();
+    owner.enter(
+      currentRoom,
+      transport: () => CompanionLightMemoryTransport(apiKey: () => 'fixture'),
+      estimateTokens: estimateCompanionMemoryTokens,
+      ready: false,
+    );
+    oldRoute.complete(CompanionLightMemoryTransport(apiKey: () => 'fixture'));
+    expect(await pending, (available: false, reason: 'room_changed'));
+    expect(await owner.maintenanceReadiness(), (available: false, reason: 'opening'));
+    owner.finishOpening(currentRoom);
+    expect(await owner.maintenanceReadiness(), (available: true, reason: null));
+    owner.leave(currentRoom);
+    expect(await owner.maintenanceReadiness(), (available: false, reason: 'inactive'));
+    expect(owner.lastMaintenanceWork, isNull);
+    expect(store.requests(), isEmpty);
+  });
+
+  test('maintenance readiness preserves an actionable host failure without dispatch', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    owner.enter(
+      Object(),
+      transport: () => throw const CompanionHostError(CompanionHostFailure.disconnected),
+      estimateTokens: estimateCompanionMemoryTokens,
+    );
+    expect(await owner.maintenanceReadiness(), (available: false, reason: 'host/disconnected'));
+    expect(store.requests(), isEmpty);
+  });
+
+  test('a cancelled consolidation does not notify for the replacement room write', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    final entered = Completer<void>();
+    final oldRoute = Completer<CompanionMemoryTransport?>();
+    final oldRoom = Object(), currentRoom = Object();
+    owner.enter(
+      oldRoom,
+      transport: () {
+        entered.complete();
+        return oldRoute.future;
+      },
+      estimateTokens: estimateCompanionMemoryTokens,
+    );
+    var changes = 0;
+    owner.addListener(() => changes++);
+    final pending = owner.consolidate(oldRoom, offsetMinutes: 480);
+    try {
+      await entered.future;
+      owner.enter(
+        currentRoom,
+        transport: () => CompanionLightMemoryTransport(apiKey: () => 'fixture'),
+        estimateTokens: estimateCompanionMemoryTokens,
+      );
+      expect(await owner.extract(currentRoom, forceTail: true), CompanionMemoryWork.idle);
+      expect(owner.lastMaintenanceWork, CompanionMemoryWork.idle);
+      store.saveManual(
+        const CompanionMemory(id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', text: '新房间记下的独立事实。'),
+        expectedRowRev: null, currentValueChange: true, realityKnown: true,
+      );
+      owner.changed();
+      expect(changes, 1);
+      final cards = store.cards();
+
+      oldRoute.complete(CompanionLightMemoryTransport(apiKey: () => 'fixture'));
+      expect(await pending, CompanionMemoryWork.stale);
+      expect(changes, 1, reason: 'the departed operation cannot take credit for the new room write');
+      expect(owner.lastMaintenanceWork, CompanionMemoryWork.idle);
+      expect(store.cards(), cards);
+      expect(store.requests(), isEmpty);
+    } finally {
+      if (!oldRoute.isCompleted) oldRoute.complete(null);
+      await pending;
+    }
+  });
+
+  test('a no-tool consolidation reports completion without a memory notification', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    _source(store, at: _at - 86400000);
+    final route = _DelayedRoute();
+    final room = Object();
+    owner.enter(room, transport: () => route.transport, estimateTokens: estimateCompanionMemoryTokens);
+    var changes = 0;
+    owner.addListener(() => changes++);
+    final pending = owner.consolidate(room, offsetMinutes: 480);
+    await route.started.future;
+    await route.finish();
+    expect(await pending, CompanionMemoryWork.committed);
+    expect(route.calls, 1);
+    expect(route.inputs.single['kind'], 'organize');
+    expect((route.inputs.single['sources'] as List).map((row) => (row as Map)['id']), ['source']);
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.committed);
+    expect(store.cards(), isEmpty);
+    expect(changes, 0, reason: 'end_turn is a maintenance result, not a confirmed card write');
+    expect(store.requests().single['state'], 'finished');
+  });
+
+  test('a local exact consolidation notifies for its merge without a model route', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    _source(store);
+    final batch = store.nextBatch(forceTail: true, estimateTokens: estimateCompanionMemoryTokens)!;
+    final source = batch.sources.single;
+    final proposal = parseExtractionProposal(jsonEncode({
+      'schema_version': 2,
+      'batch_id': batch.id,
+      'covered_message_ids': [source['id']],
+      'completion': 'complete',
+      'operations': [
+        for (var i = 0; i < 2; i++)
+          {
+            'op': 'create', 'kind': 'preference', 'text': source['text'], 'keywords': ['咖啡'],
+            'evidence': [{'message_id': source['id'], 'quote': source['text']}],
+          },
+      ],
+    }), batch);
+    expect(store.commitExtraction(batch, proposal), isTrue);
+    expect(store.cards(), hasLength(2));
+    final room = Object();
+    var discoveries = 0;
+    owner.enter(
+      room,
+      transport: () {
+        discoveries++;
+        return null;
+      },
+      estimateTokens: estimateCompanionMemoryTokens,
+    );
+    var changes = 0;
+    owner.addListener(() => changes++);
+    expect(await owner.consolidate(room, offsetMinutes: 480), CompanionMemoryWork.committed);
+    expect(store.cards(), hasLength(1));
+    expect(store.cards().single['text'], source['text']);
+    expect(changes, 1);
+    expect(discoveries, 0);
+    expect(store.requests(), isEmpty);
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.committed);
+  });
+
+  test('a consolidation notifies its tool write even when the next request fails', () async {
+    final store = _ClosingStore();
+    final owner = _owner(store);
+    addTearDown(() async {
+      owner.dispose();
+      await store.closed.future;
+    });
+    _source(store, at: _at - 86400000);
+    final changes = <List<String>>[];
+    owner.addListener(() => changes.add([for (final row in store.cards()) row['text']! as String]));
+    final bodies = <MemoryRow>[];
+    var changesBeforeFailure = -1;
+    final route = CompanionLightMemoryTransport(
+      apiKey: () => 'fixture',
+      client: () => MockClient((request) async {
+        final body = jsonDecode(request.body) as MemoryRow;
+        bodies.add(body);
+        if (bodies.length > 1) {
+          changesBeforeFailure = changes.length;
+          return http.Response('temporary model failure', 503);
+        }
+        final context = jsonDecode(((body['messages'] as List).first as Map)['content'] as String) as MemoryRow;
+        final source = (context['sources'] as List).single as Map;
+        return http.Response.bytes(_frames([
+          {'type': 'message_start', 'message': {'usage': _usage['start_usage']}},
+          {
+            'type': 'content_block_start', 'index': 0,
+            'content_block': {'type': 'tool_use', 'id': 'remember-source', 'name': 'remember', 'input': <String, Object?>{}},
+          },
+          {
+            'type': 'content_block_delta', 'index': 0,
+            'delta': {
+              'type': 'input_json_delta',
+              'partial_json': jsonEncode({'source': source['id'], 'text': source['text'], 'kind': 'fact'}),
+            },
+          },
+          {'type': 'content_block_stop', 'index': 0},
+          {'type': 'message_delta', 'delta': {'stop_reason': 'tool_use'}, 'usage': _usage['final_usage']},
+          {'type': 'message_stop'},
+        ]), 200, headers: {'content-type': 'text/event-stream; charset=utf-8'});
+      }),
+    );
+    final room = Object();
+    owner.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+    expect(await owner.consolidate(room, offsetMinutes: 480), CompanionMemoryWork.waiting);
+    expect(bodies, hasLength(2));
+    expect(changesBeforeFailure, 1, reason: 'the real tool committed and notified before the failing continuation');
+    expect(store.cards().single['text'], '今天咖啡喝无糖。');
+    expect(changes, [['今天咖啡喝无糖。']], reason: 'one actual write needs no extra completion notification');
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.waiting);
+    expect(store.requests(), hasLength(2));
+    expect(store.requests().every((row) => row['state'] == 'finished'), isTrue);
+    expect(store.requests().map((row) => row['batch_id']).toSet(), hasLength(1));
+  });
+
   test('disposal cancels the worker but waits for its late receipt before closing SQLite', () async {
     final store = _ClosingStore();
     final owner = _owner(store);
@@ -173,12 +501,12 @@ void main() {
     expect(await owner.extract(roomA, forceTail: true, offsetMinutes: 480), CompanionMemoryWork.idle);
     final fresh = owner.extract(roomB, forceTail: true, offsetMinutes: 480);
     await b.started.future;
-    expect((b.inputs.single['sources'] as List).map((row) => (row as Map)['id']), ['source-two']);
+    expect((b.inputs.single['sources'] as List).map((row) => (row as Map)['id']), ['source', 'source-two']);
     await b.finish();
     expect(await fresh, CompanionMemoryWork.committed);
     expect(store.requests(), hasLength(2));
     expect(store.messages().map((row) => row['id']), ['source', 'source-two']);
-    expect(store.messages().first['extraction_state'], 'skipped');
+    expect(store.messages().first['extraction_state'], 'done');
     expect(store.messages().last['extraction_state'], 'done');
     expect(store.cards(), isEmpty);
     owner.dispose();
@@ -236,12 +564,255 @@ void main() {
     client.close();
   });
 
+  for (final throwsError in [false, true]) {
+    test('a ${throwsError ? 'thrown' : 'refused'} budget save keeps the live and reopened allowance', () async {
+      final preferences = _budgetPreferences();
+      final root = Directory.systemTemp.createTempSync('companion-budget-failure');
+      var container = ProviderContainer();
+      addTearDown(() {
+        container.dispose();
+        root.deleteSync(recursive: true);
+      });
+      final owner = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      final spent = _budgetRequest(owner.store)!;
+      owner.store.markRequestSent(spent);
+      owner.store.finishRequest(spent, terminal: 'complete');
+      final receipts = owner.store.requests();
+      expect(_budgetRequest(owner.store), isNull);
+      var changes = 0;
+      owner.addListener(() => changes++);
+
+      final saving = owner.setRequestBudget(_higherBudget).then<Object?>((_) => null, onError: (Object error) => error);
+      await preferences.started.future;
+      const diskError = FileSystemException('budget preferences write failed');
+      if (throwsError) {
+        preferences.release.completeError(diskError);
+      } else {
+        preferences.release.complete(false);
+      }
+      final error = await saving;
+      expect(error, throwsError ? same(diskError) : isA<StateError>());
+      expect(_budgetRequest(owner.store), isNull, reason: 'a failed higher allowance cannot authorize another request');
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      expect(owner.store.requests(), receipts);
+      expect(changes, 0, reason: 'a failed setting did not change the live allowance');
+      expect(preferences.writes.first.$2, 'flutter.companion_memory_budget');
+      expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _savedBudget.toJson());
+
+      // Reuse the actual preferences instance, including its process cache.
+      // Neither resetStatic nor a fresh fake backend may hide a failed save.
+      container.dispose();
+      container = ProviderContainer();
+      final reopened = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+      expect(_budgetRequest(reopened.store), isNull, reason: 'reopening must not activate a rejected cached setting');
+      expect(reopened.requestBudget.toJson(), _savedBudget.toJson());
+      expect(reopened.store.requests(), receipts);
+    });
+  }
+
+  test('two refused allowance changes cannot save the first rejected value while rolling back the second', () async {
+    final preferences = _budgetPreferences();
+    final root = Directory.systemTemp.createTempSync('companion-budget-overlap');
+    final container = ProviderContainer();
+    addTearDown(() {
+      container.dispose();
+      root.deleteSync(recursive: true);
+    });
+    final first = await container.read(companionMemoryOwnerProvider('${root.path}/first').future);
+    final second = await container.read(companionMemoryOwnerProvider('${root.path}/second').future);
+    const other = CompanionMemoryBudget(dailyExtractRequests: 0);
+    final higher = jsonEncode(_higherBudget.toJson());
+    final lower = jsonEncode(other.toJson());
+    final firstReply = Completer<bool>();
+    final secondReply = Completer<bool>();
+    var highAttempts = 0;
+    preferences.persist = (value) {
+      if (value == higher && ++highAttempts == 1) return firstReply.future;
+      if (value == lower) return secondReply.future;
+      return Future.value(true);
+    };
+    final a = expectLater(first.setRequestBudget(_higherBudget), throwsStateError);
+    await preferences.started.future;
+    final b = expectLater(second.setRequestBudget(other), throwsStateError);
+    // A pending platform write already changed the shared preferences cache.
+    // Let the second setter enter before delivering either negative receipt.
+    await Future<void>.delayed(Duration.zero);
+    firstReply.complete(false);
+    await a;
+    secondReply.complete(false);
+    await b;
+    expect(first.requestBudget.toJson(), _savedBudget.toJson());
+    expect(second.requestBudget.toJson(), _savedBudget.toJson());
+    final saved = jsonEncode(_savedBudget.toJson());
+    expect(preferences.durable['flutter.companion_memory_budget'], saved);
+    expect((await SharedPreferences.getInstance()).getString('companion_memory_budget'), saved);
+    final reopened = await container.read(companionMemoryOwnerProvider('${root.path}/reopened').future);
+    expect(reopened.requestBudget.toJson(), _savedBudget.toJson());
+  });
+
+  test('a higher memory allowance activates only after the durable save completes', () async {
+    final preferences = _budgetPreferences();
+    final root = Directory.systemTemp.createTempSync('companion-budget-delay');
+    var container = ProviderContainer();
+    addTearDown(() {
+      container.dispose();
+      root.deleteSync(recursive: true);
+    });
+    final owner = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+    final spent = _budgetRequest(owner.store)!;
+    owner.store.markRequestSent(spent);
+    owner.store.finishRequest(spent, terminal: 'complete');
+    final receipts = owner.store.requests();
+    var changes = 0;
+    owner.addListener(() => changes++);
+    final saving = owner.setRequestBudget(_higherBudget).then<Object?>((_) => null, onError: (Object error) => error);
+    try {
+      await preferences.started.future;
+      expect(_budgetRequest(owner.store), isNull, reason: 'pending persistence is not permission to spend more');
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      expect(owner.store.requests(), receipts);
+      expect(changes, 0);
+      expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _savedBudget.toJson());
+
+      preferences.release.complete(true);
+      expect(await saving, isNull);
+      expect(owner.requestBudget.toJson(), _higherBudget.toJson());
+      expect(changes, 1);
+      final next = _budgetRequest(owner.store);
+      expect(next, isNotNull);
+      owner.store.markRequestSent(next!);
+      owner.store.finishRequest(next, terminal: 'complete');
+      expect(owner.store.requests().singleWhere((row) => row['id'] == spent), receipts.single);
+      expect(_budgetRequest(owner.store), isNull, reason: 'the successfully saved allowance is still finite');
+      expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _higherBudget.toJson());
+
+      container.dispose();
+      container = ProviderContainer();
+      final reopened = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+      expect(reopened.requestBudget.toJson(), _higherBudget.toJson());
+      expect(reopened.store.requests(), hasLength(2));
+      expect(_budgetRequest(reopened.store), isNull);
+    } finally {
+      if (!preferences.release.isCompleted) preferences.release.complete(false);
+      await saving;
+    }
+  });
+
+  test('a failed first budget setting keeps the default and the original save error', () async {
+    final preferences = _budgetPreferences(storedBudget: false);
+    const originalError = FileSystemException('budget save failed');
+    const recoveryError = FileSystemException('budget cache recovery failed');
+    preferences.persist = (value) => value == null ? Future<bool>.error(recoveryError) : preferences.release.future;
+    final root = Directory.systemTemp.createTempSync('companion-budget-first-failure');
+    var container = ProviderContainer();
+    addTearDown(() {
+      container.dispose();
+      root.deleteSync(recursive: true);
+    });
+    final owner = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+    const defaults = CompanionMemoryBudget();
+    final higher = CompanionMemoryBudget(dailyInputTokens: defaults.dailyInputTokens + 1);
+    final saving = owner.setRequestBudget(higher).then<Object?>((_) => null, onError: (Object error) => error);
+    await preferences.started.future;
+    preferences.release.completeError(originalError);
+    expect(await saving, same(originalError));
+    expect(owner.requestBudget.toJson(), defaults.toJson());
+    expect(preferences.durable, isEmpty);
+    expect((await SharedPreferences.getInstance()).getString('companion_memory_budget'), isNull);
+
+    container.dispose();
+    container = ProviderContainer();
+    final reopened = await container.read(companionMemoryOwnerProvider(root.absolute.path).future);
+    expect(reopened.requestBudget.toJson(), defaults.toJson());
+  });
+
+  test('an invalid memory allowance is rejected before any preferences write', () async {
+    final preferences = _budgetPreferences();
+    preferences.release.complete(true);
+    final store = _ClosingStore()..setRequestBudget(_savedBudget);
+    final owner = _owner(store);
+    addTearDown(owner.dispose);
+    final spent = _budgetRequest(store)!;
+    store.markRequestSent(spent);
+    store.finishRequest(spent, terminal: 'complete');
+    final receipts = store.requests();
+    var changes = 0;
+    owner.addListener(() => changes++);
+    for (final invalid in [
+      const CompanionMemoryBudget(dailyExtractRequests: -1),
+      const CompanionMemoryBudget(dailyInputTokens: -1),
+      const CompanionMemoryBudget(dailyOutputTokens: -1),
+      const CompanionMemoryBudget(monthlyCny: -1),
+      const CompanionMemoryBudget(dailyExtractRequests: 9007199254740992),
+      const CompanionMemoryBudget(dailyInputTokens: 9007199254740992),
+      const CompanionMemoryBudget(dailyOutputTokens: 9007199254740992),
+      const CompanionMemoryBudget(monthlyCny: 90071993),
+    ]) {
+      await expectLater(owner.setRequestBudget(invalid), throwsArgumentError);
+      expect(owner.requestBudget.toJson(), _savedBudget.toJson());
+      expect(_budgetRequest(store), isNull);
+      expect(store.requests(), receipts);
+      expect(preferences.writes, isEmpty);
+      expect(changes, 0);
+    }
+    expect(jsonDecode(preferences.durable['flutter.companion_memory_budget']! as String), _savedBudget.toJson());
+  });
+
+  test('saved memory allowance settings survive an owner restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final root = Directory.systemTemp.createTempSync('companion-budget-reopen');
+    final first = ProviderContainer();
+    final owner = await first.read(companionMemoryOwnerProvider(root.absolute.path).future);
+    expect(owner.requestBudget.toJson(), const CompanionMemoryBudget().toJson());
+    const budget = CompanionMemoryBudget(
+      dailyExtractRequests: 3,
+      dailyInputTokens: 12345,
+      dailyOutputTokens: 1234,
+      monthlyCny: 5,
+    );
+    await owner.setRequestBudget(budget);
+    expect(owner.store.requestBudget.toJson(), budget.toJson());
+    expect(
+      owner.store.reserveRequest(
+        category: 'extract',
+        provider: 'configured',
+        model: 'configured',
+        inputTokens: 12346,
+        outputTokens: 0,
+      ),
+      isNull,
+    );
+    first.dispose();
+    final second = ProviderContainer();
+    try {
+      final reopened = await second.read(companionMemoryOwnerProvider(root.absolute.path).future);
+      expect(reopened.requestBudget.toJson(), budget.toJson());
+      expect(
+        reopened.store.reserveRequest(
+          category: 'extract',
+          provider: 'configured',
+          model: 'configured',
+          inputTokens: 12345,
+          outputTokens: 1234,
+        ),
+        isNotNull,
+      );
+    } finally {
+      second.dispose();
+      root.deleteSync(recursive: true);
+    }
+  });
+
   test('one path gives one owner across visits, and an ordinary container restart reopens its archive', () async {
+    SharedPreferences.setMockInitialValues({});
     final root = Directory.systemTemp.createTempSync('companion-owner-reopen');
     final first = ProviderContainer();
     final a = await first.read(companionMemoryOwnerProvider(root.absolute.path).future);
     final b = await first.read(companionMemoryOwnerProvider(Directory(root.path).absolute.path).future);
     expect(identical(a, b), isTrue);
+    expect(a.screenMemoryEnabled, isTrue);
+    await a.setScreenMemoryEnabled(false);
     _source(a.store);
     final archive = a.store.archive['id'];
     first.dispose();
@@ -250,6 +821,9 @@ void main() {
       final reopened = await second.read(companionMemoryOwnerProvider(root.absolute.path).future);
       expect(reopened.store.archive['id'], archive);
       expect(reopened.store.messages().single['id'], 'source');
+      expect(reopened.screenMemoryEnabled, isFalse);
+      await reopened.setScreenMemoryEnabled(true);
+      expect((await SharedPreferences.getInstance()).getBool('companion_screen_memory'), isTrue);
     } finally {
       second.dispose();
       root.deleteSync(recursive: true);

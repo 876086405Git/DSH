@@ -17,6 +17,7 @@ import '../../state/models_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
+import '../common/fluid_bits.dart';
 import '../common/pressable.dart';
 import '../common/segmented_pill.dart';
 import '../common/sheet_title_bar.dart';
@@ -28,6 +29,7 @@ import '../providers/provider_form_page.dart';
 import '../providers/providers_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'composer.dart';
 
 /// 模型名的短写:去掉 "DeepSeek-" 前缀,连字符换空格,首字母大写。
 /// `DeepSeek-V4-Pro` → `V4 Pro`。
@@ -76,7 +78,11 @@ class ComposerModelPill extends ConsumerWidget {
     final effective = selection ?? catalog?.defaultSelection;
     final effort = effective?.reasoningEffort;
     final name = modelShortName(effective, catalog);
-    void open() => showModelSheet(context, current: effective, onSelected: onSelected);
+    final label = effort == null ? name : '$name ${effortLabel(effort)}';
+    void open() {
+      Composer.prepareFooterAction(context);
+      showModelSheet(context, current: effective, onSelected: onSelected);
+    }
     return Semantics(
       button: true,
       label: [
@@ -85,27 +91,38 @@ class ComposerModelPill extends ConsumerWidget {
       ].join(l10n.viewListSeparator),
       excludeSemantics: true,
       onTap: open,
-      child: InkResponse(
-        key: const ValueKey('composer-model'),
-        onTap: open,
-        highlightShape: BoxShape.rectangle,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 36),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: ShapeDecoration(color: colors.onSurface.withValues(alpha: 0.06), shape: const StadiumBorder()),
-          // As wide as its words: the row's free space stays between it and the keys.
-          child: Center(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Text(
-              effort == null ? name : '$name ${effortLabel(effort)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontSize: 12.5,
-                color: colors.onSurface,
-                fontWeight: FontWeight.w400,
+      child: Pressable(
+        behavior: HitTestBehavior.translucent,
+        child: InkResponse(
+          key: const ValueKey('composer-model'),
+          onTap: open,
+          highlightShape: BoxShape.rectangle,
+          borderRadius: AppShape.radiusLg,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: ShapeDecoration(color: colors.onSurface.withValues(alpha: 0.06), shape: const StadiumBorder()),
+            // As wide as its words: the row's free space stays between it and the keys.
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: SmoothSize(
+                duration: AppMotion.of(context, AppMotion.quick),
+                curve: AppMotion.std,
+                alignment: AlignmentDirectional.centerStart,
+                child: FluidTextSwap(
+                  value: label,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontSize: 12.5,
+                      color: colors.onSurface,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

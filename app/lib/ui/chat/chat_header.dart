@@ -57,6 +57,7 @@ class ChatHeader extends ConsumerStatefulWidget {
     this.detail,
     this.trailing,
     this.onOpenDrawer,
+    this.back,
     this.onTitleTap,
     this.onNewChat,
     this.onCall,
@@ -77,6 +78,9 @@ class ChatHeader extends ConsumerStatefulWidget {
   /// Null: the title has the room.
   final Widget? trailing;
   final VoidCallback? onOpenDrawer;
+
+  /// Set when the chat was opened over another page: 「‹」 back to it.
+  final HeaderBack? back;
   final VoidCallback? onTitleTap;
   final VoidCallback? onNewChat;
 
@@ -178,6 +182,7 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                 children: [
                   // A subagent conversation shows 「‹ 上级对话」 here.
                   HeaderLeadSlot(
+                    back: widget.back,
                     menu: !(chrome?.showsMenuKey ?? true)
                         ? const SizedBox.shrink()
                         : SizedBox.square(
@@ -293,25 +298,29 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (widget.onCall case final onCall?)
-                        Padding(
-                          padding: const EdgeInsets.only(left: HeaderTrailingSlot.gap),
-                          child: SizedBox.square(
-                            key: const ValueKey('chat-call'),
-                            dimension: 44,
-                            child: GlassSurface(
-                              tier: GlassTier.chrome,
-                              style: headerButtonStyle,
-                              circle: true,
-                              grouped: true,
-                              onTap: onCall,
-                              child: Tooltip(
-                                message: l10n.speechCallTile,
-                                child: Center(child: Icon(AppIcons.call, size: 21, color: colors.onSurface)),
+                      SmoothSize(
+                        duration: AppMotion.of(context, AppMotion.quick),
+                        child: widget.onCall == null
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(left: HeaderTrailingSlot.gap),
+                                child: SizedBox.square(
+                                  key: const ValueKey('chat-call'),
+                                  dimension: 44,
+                                  child: GlassSurface(
+                                    tier: GlassTier.chrome,
+                                    style: headerButtonStyle,
+                                    circle: true,
+                                    grouped: true,
+                                    onTap: widget.onCall,
+                                    child: Tooltip(
+                                      message: l10n.speechCallTile,
+                                      child: Center(child: Icon(AppIcons.call, size: 21, color: colors.onSurface)),
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        ),
+                      ),
                       SmoothSize(
                         duration: AppMotion.of(context, AppMotion.quick),
                         child: widget.onNewChat == null

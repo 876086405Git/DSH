@@ -18,7 +18,12 @@ export function pcm(value, frames = 1) {
 }
 export function captureFixture(options = {}) {
   const cache = new Map(), capturers = [], events = [], api = [], screenCalls=[],channels=[],streams=[];
-  let inRead = false, current = true, time = 0, released = 0;
+  let inRead = false, current = true, time = 0, released = 0, nextTaskId = 100;
+  const bgTasks = {
+    started: [], stopped: [], cancelListeners: new Set(), suspendListeners: new Set(),
+    cancel(id) { for (const cb of [...this.cancelListeners]) cb({ id }); },
+    suspend(id) { for (const cb of [...this.suspendListeners]) cb({ continuousTaskId: id }); },
+  };
   const check = name => { assert(!inRead, 'audio API inside readData: ' + name); api.push(name); };
   const session = { active: false, device: 1000, devices: [], callbacks: new Set(),
     isAudioSessionActivated() { return this.active; }, getDefaultOutputDevice() { return this.device; },
@@ -80,7 +85,27 @@ export function captureFixture(options = {}) {
     '@ohos.abilityAccessCtrl':{default:{GrantStatus:{PERMISSION_GRANTED:0}, createAtManager:()=>({
       async checkAccessToken(token, permission) { assert.equal(token,321);assert.equal(permission,'ohos.permission.MICROPHONE');
         await options.permission?.();return options.granted===false?-1:0; }
-    })}}
+    })}},
+    '@ohos.app.ability.wantAgent':{default:{
+      OperationType:{START_ABILITY:2}, WantAgentFlags:{CONSTANT_FLAG:1},
+      async getWantAgent(info){ if(options.bgAgentFail) throw Error('wantAgent failed'); return info; }
+    }},
+    '@ohos.resourceschedule.backgroundTaskManager':{default:{
+      BackgroundTaskMode:{MODE_AUDIO_PLAYBACK:2, MODE_AUDIO_RECORDING:3, MODE_TASK_KEEPING:9},
+      ContinuousTaskRequest: class { constructor(){ this.backgroundTaskModes = []; } },
+      on(type, cb){ if(type==='continuousTaskCancel') bgTasks.cancelListeners.add(cb); if(type==='continuousTaskSuspend') bgTasks.suspendListeners.add(cb); },
+      off(type, cb){ if(type==='continuousTaskCancel') bgTasks.cancelListeners.delete(cb); if(type==='continuousTaskSuspend') bgTasks.suspendListeners.delete(cb); },
+      async startBackgroundRunning(context, request){
+        if(options.bgStart) await options.bgStart(request);
+        if(options.bgStartFail) throw Error('continuous task failed');
+        const id = options.bgTaskId !== undefined ? options.bgTaskId : ++nextTaskId;
+        bgTasks.started.push({ context, modes: [...request.backgroundTaskModes], id });
+        return { continuousTaskId: id };
+      },
+      async stopBackgroundRunning(context, id){
+        bgTasks.stopped.push({ context, id });
+      }
+    }}
   };
   function load(name) {
     const path = name.startsWith('/') ? name : resolve(repo,'app/ohos/entry/src/main/ets/plugins',name+'.ets');
@@ -116,7 +141,7 @@ export function captureFixture(options = {}) {
   }
   function speech(){
     const Plugin=load('SpeechPlugin').default,plugin=new Plugin(),messenger={};
-    const context={applicationInfo:{accessTokenId:321}},ui={context},ability={getAbility:()=>ui},engine={getBinaryMessenger:()=>messenger};
+    const context={applicationInfo:{accessTokenId:321,name:'io.github.ccch1mneyyy.dsh_app'},abilityInfo:{name:'EntryAbility'}},ui={context},ability={getAbility:()=>ui},engine={getBinaryMessenger:()=>messenger};
     plugin.onAttachedToEngine(engine);plugin.onAttachedToAbility(ability);Plugin.onForeground(ui);
     const methods=channels.at(-1);
     function request(method,args={}){
@@ -124,7 +149,7 @@ export function captureFixture(options = {}) {
         {success:value=>done.resolve({value}),error:(error,message,details)=>done.resolve({error,message,details}),notImplemented:()=>done.resolve({missing:true})});
       return done.promise;
     }
-    return {plugin,engine,ability,request,background(){Plugin.onBackground(ui);},foreground(){Plugin.onForeground(ui);}};
+    return {plugin,engine,ability,request,background(){Plugin.onBackground(ui);},foreground(){Plugin.onForeground(ui);},destroy(){Plugin.onDestroy(ui);}};
   }
-  return {load,make,call,speech,screen,screenCalls,channels,streams,session,context:{applicationInfo:{accessTokenId:321}},capturers,events,api,retire(){current=false;},get released(){return released;}};
+  return {load,make,call,speech,screen,screenCalls,channels,streams,session,bgTasks,context:{applicationInfo:{accessTokenId:321,name:'io.github.ccch1mneyyy.dsh_app'},abilityInfo:{name:'EntryAbility'}},capturers,events,api,retire(){current=false;},get released(){return released;}};
 }

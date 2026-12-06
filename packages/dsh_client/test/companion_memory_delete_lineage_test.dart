@@ -376,7 +376,7 @@ void main() {
     restoreOldMemorySchema(database, 9);
     expect(database.select("SELECT name FROM sqlite_master WHERE name='memory_card_cleanup_sources'"), isEmpty);
     reopen();
-    expect(database.select('PRAGMA user_version').single['user_version'], 17);
+    expect(database.select('PRAGMA user_version').single['user_version'], 22);
     expect(origins(old['id'] as String), ['old']);
     store.editMessage(id: 'old', expectedSourceRev: 1, text: '我今天不喝咖啡。');
     store.deleteMessage(id: 'old', expectedSourceRev: 2);
@@ -807,6 +807,40 @@ void main() {
     expect(store.messages().singleWhere((row) => row['id'] == 'y')['text'], y['text']);
     expect(store.messages().any((row) => const ['x', 'c'].contains(row['id'])), isFalse);
   });
+
+  for (final punctuation in ['。', '!', '！', '?', '？']) {
+    test('new pending sentence boundary "$punctuation" does not enlarge raw deletion through a single-source card', () {
+      final independent = remember('independent', '我咖啡只喝无糖$punctuation晚饭六点吃。', words: ['晚饭']);
+      final root = remember('root', '我咖啡只喝无糖。');
+      expect(store.cards(), hasLength(2));
+      expect(origins(independent['id'] as String), ['independent']);
+      reopen();
+      store.applyControl(
+        topicIds: [root['topic_id'] as String],
+        targetCardIds: [root['id'] as String],
+        kind: 'forget',
+        deleteChat: true,
+      );
+      reopen();
+      expect(store.messages().any((row) => row['id'] == 'root'), isFalse);
+      if (punctuation == '。') {
+        expect(store.cards(includeInactive: true), isEmpty);
+        expect(store.messages().any((row) => row['id'] == 'independent'), isFalse);
+      } else {
+        expect(store.cards(includeInactive: true).single, allOf(
+          containsPair('id', independent['id']),
+          containsPair('text', independent['text']),
+          containsPair('evidence', independent['evidence']),
+        ));
+        expect(store.messages().single, allOf(
+          containsPair('id', 'independent'),
+          containsPair('text', independent['text']),
+          containsPair('source_rev', 1),
+        ));
+        expect(origins(independent['id'] as String), ['independent']);
+      }
+    });
+  }
 
   for (final punctuation in ['。', '！']) {
     test('a reused historical source with $punctuation keeps its lost role through a new AND proof and merge', () {

@@ -2,17 +2,23 @@ package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
 import android.os.Looper
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWaitClock
 
 /**
  * Counts accessibility events (delivered on the main thread) so a worker thread can
- * wait for the UI to settle after an action: the first change, then a quiet gap.
+ * wait for a new observation after an action without polling the tree.
  * Waiting on the main thread would block event delivery, so there it returns at once.
  */
-internal class EventClock {
+internal class EventClock(private val uptimeMillis: () -> Long = SystemClock::uptimeMillis) : RuntimeWaitClock {
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val lock = Object() // java.lang.Object for wait / notifyAll
 
     @Volatile var count = 0L
+        private set
+
+    /** Last event that can move a coordinate target within its window. */
+    @Volatile var coordinateRevision = 0L
         private set
 
     @Volatile var lastAt = 0L
@@ -24,10 +30,13 @@ internal class EventClock {
     /** Package → [count] at its latest content/text-change event. */
     private val contentAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    fun tick(packageName: CharSequence?, content: Boolean = false) {
+    fun tick(packageName: CharSequence?, eventType: Int?) {
+        val content = eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
         synchronized(lock) {
             count++
-            lastAt = SystemClock.uptimeMillis()
+            if (content || eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) coordinateRevision = count
+            lastAt = uptimeMillis()
             if (packageName != null) {
                 val pkg = packageName.toString()
                 lastPackage = pkg
@@ -44,26 +53,20 @@ internal class EventClock {
     fun contentChangedSince(packageName: String?, since: Long): Boolean =
         packageName != null && (contentAt[packageName] ?: Long.MIN_VALUE) > since
 
-    /**
-     * Waits for the first event after [since] (up to [firstMs]), then until [quietMs] pass
-     * without events; never longer than [maxMs] in total. True if anything happened.
-     */
-    fun settle(since: Long, firstMs: Long, quietMs: Long, maxMs: Long, cancelled: () -> Boolean = { false }): Boolean {
-        if (Looper.myLooper() == Looper.getMainLooper()) return count != since
-        val start = SystemClock.uptimeMillis()
-        val deadline = start + maxMs
+    override fun nowMs(): Long = uptimeMillis()
+
+    override fun stamp(): RuntimeWaitClock.Stamp = synchronized(lock) {
+        RuntimeWaitClock.Stamp(count, lastAt)
+    }
+
+    override fun awaitChange(since: Long, deadlineMs: Long, cancelled: () -> Boolean) {
+        if (Looper.myLooper() == Looper.getMainLooper()) return
         synchronized(lock) {
             while (count == since) {
-                val left = minOf(start + firstMs, deadline) - SystemClock.uptimeMillis()
-                if (left <= 0 || cancelled()) return false
+                val left = deadlineMs - uptimeMillis()
+                if (left <= 0 || cancelled()) return
+                // Cancellation is checked without recapturing the tree between events.
                 lock.wait(minOf(left, 100))
-            }
-            while (true) {
-                val now = SystemClock.uptimeMillis()
-                if (now >= deadline || cancelled()) return true
-                val quietLeft = lastAt + quietMs - now
-                if (quietLeft <= 0) return true
-                lock.wait(minOf(quietLeft, deadline - now, 100).coerceAtLeast(1))
             }
         }
     }
@@ -71,10 +74,10 @@ internal class EventClock {
     /** Sleeps up to [ms] in short slices, waking early on [cancelled]. */
     fun pause(ms: Long, cancelled: () -> Boolean = { false }) {
         if (Looper.myLooper() == Looper.getMainLooper()) return
-        val end = SystemClock.uptimeMillis() + ms
+        val end = uptimeMillis() + ms
         synchronized(lock) {
             while (true) {
-                val left = end - SystemClock.uptimeMillis()
+                val left = end - uptimeMillis()
                 if (left <= 0 || cancelled()) return
                 lock.wait(minOf(left, 50))
             }

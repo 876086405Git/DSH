@@ -7,6 +7,7 @@ import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_app/wallpaper/wallpaper_video.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -96,5 +97,72 @@ void main() {
     expect(find.byType(Texture), findsNWidgets(2));
     expect(tester.widget<Texture>(find.byType(Texture).first).textureId, 9);
     expect(find.byType(ImageFiltered), findsNWidgets(2), reason: 'blurred as the bake is');
+  });
+
+  testWidgets('showing returned from open shows immediately, and early showing events are replayed', (tester) async {
+    var nextId = 20;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      final args = call.arguments as Map<Object?, Object?>;
+      calls.add(call.method);
+      if (call.method == 'open') {
+        final id = nextId++;
+        if (args['path'] == '/early.mp4') {
+          // Simulate a native first-frame callback arriving before open() completes on Dart.
+          await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            channel.name,
+            const StandardMethodCodec().encodeMethodCall(MethodCall('showing', {'texture': id})),
+            (_) {},
+          );
+          return {'texture': id, 'rotation': 0, 'showing': false};
+        }
+        return {'texture': id, 'rotation': 180, 'showing': true};
+      }
+      return null;
+    });
+
+    final instant = WallpaperVideo('/instant.mp4');
+    addTearDown(instant.dispose);
+    await tester.pump();
+    expect(instant.texture, 20, reason: 'showing: true in open reply surfaces immediately');
+    expect(instant.quarterTurns, 2);
+
+    final early = WallpaperVideo('/early.mp4');
+    addTearDown(early.dispose);
+    await tester.pump();
+    expect(early.texture, 21, reason: 'buffered showing callback is replayed on listen()');
+  });
+
+  testWidgets('provider pauses and stays warm briefly across route changes, then closes after linger', (tester) async {
+    final prevLinger = WallpaperVideo.linger;
+    WallpaperVideo.linger = const Duration(seconds: 2);
+    addTearDown(() => WallpaperVideo.linger = prevLinger);
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final sub1 = container.listen(wallpaperVideoProvider('/warm.mp4'), (_, _) {});
+    final first = sub1.read();
+    await tester.pump();
+    await showing(tester);
+    expect(first.texture, 9);
+    expect(calls.where((c) => c.startsWith('open')), hasLength(1));
+
+    // Leaving the chat page pauses without closing the native player.
+    sub1.close();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(calls.last, 'pause');
+    expect(calls.contains('close'), isFalse);
+
+    // Returning within the linger window reuses the exact warm player and resumes immediately.
+    final sub2 = container.listen(wallpaperVideoProvider('/warm.mp4'), (_, _) {});
+    expect(sub2.read(), same(first));
+    await tester.pump();
+    expect(calls.last, 'play');
+    expect(calls.where((c) => c.startsWith('open')), hasLength(1));
+
+    // Leaving for longer than linger closes the native decoder cleanly.
+    sub2.close();
+    await tester.pump(const Duration(seconds: 3));
+    expect(calls.last, 'close');
   });
 }

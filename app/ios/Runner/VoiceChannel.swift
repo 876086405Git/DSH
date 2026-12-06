@@ -494,6 +494,7 @@ final class IOSSpeechChannel: NSObject {
   private let mediaAudio = IOSAudioSessionLease(role: .nativeMedia)
   private var playback: Playback?
   private var callActive = false
+  private var keepInBackground = false
   private var tapInstalled = false
   private var muted = false
   private var bargeIn = true
@@ -503,6 +504,18 @@ final class IOSSpeechChannel: NSObject {
   private var speaking = false
   private var utterance = Data()
   private var oldIdleTimer = false
+
+  /// Main-thread observation for EngineChannel so the local Node engine stays alive
+  /// while an active voice call keeps the audio session running in the background.
+  static var onBackgroundCallChanged: ((Bool) -> Void)?
+  static private(set) var isBackgroundCallActive = false
+
+  private func publishBackgroundCall() {
+    let active = callActive && keepInBackground
+    guard Self.isBackgroundCallActive != active else { return }
+    Self.isBackgroundCallActive = active
+    Self.onBackgroundCallChanged?(active)
+  }
 
   /// A bounded, content-free record of where native playback stopped.
   private func trace(_ stage: String) {
@@ -533,6 +546,11 @@ final class IOSSpeechChannel: NSObject {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
     case "callStart": reply(startCall(args))
+    case "callBackground":
+      let requested = args["on"] as? Bool == true
+      keepInBackground = callActive && requested
+      publishBackgroundCall()
+      reply(keepInBackground)
     case "callStop": stopCall(); reply(nil)
     case "callMute": muted = args["on"] as? Bool == true; reply(nil)
     case "callBargeIn": bargeIn = args["on"] as? Bool != false; reply(nil)
@@ -596,11 +614,14 @@ final class IOSSpeechChannel: NSObject {
       try engine.start()
       guard callAudio.isValid else { throw NoMicrophone() }
       callActive = true
-      muted = false; speaking = false; silenceMilliseconds = 0; utterance = Data()
+      keepInBackground = args["background"] as? Bool == true
+      muted = args["muted"] as? Bool == true
+      speaking = false; silenceMilliseconds = 0; utterance = Data()
       bargeIn = args["bargeIn"] as? Bool != false
       setPause(args["pause"] as? String)
       oldIdleTimer = UIApplication.shared.isIdleTimerDisabled
       UIApplication.shared.isIdleTimerDisabled = true
+      publishBackgroundCall()
       return "ok"
     } catch {
       stopCall()
@@ -611,6 +632,8 @@ final class IOSSpeechChannel: NSObject {
   private func stopCall(error: String? = nil) {
     let wasActive = callActive
     callActive = false
+    keepInBackground = false
+    publishBackgroundCall()
     if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
     stopPlayback(phase: "stopped")
     engine.stop()
@@ -621,7 +644,7 @@ final class IOSSpeechChannel: NSObject {
   }
 
   @objc private func enteredBackground() {
-    if callActive { stopCall(error: "background") }
+    if callActive && !keepInBackground { stopCall(error: "background") }
   }
 
   private func heard(_ pcm: Data, level: Double) {

@@ -347,7 +347,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             return PhoneRegistry.notificationGate?.confirm(request) ?: Decision.DENY
         }
         val decision = try {
-            pending.await(request.timeoutMs + 1_500) ?: run { pending.resolve(Decision.DENY); pending.value!! }
+            pending.await(request.timeoutMs + 1_500) ?: run { pending.resolve(Decision.TIMEOUT); pending.value!! }
         } catch (_: InterruptedException) {
             // The core's stop interrupts the worker: answer STOP and keep the flag for the caller.
             pending.resolve(Decision.STOP)
@@ -1327,16 +1327,25 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         // A visual scope is its own grant: allow visual taps for this task, or only this one step.
         val visual = request.visualScope != null
         val round = !visual && request.allowRound
+        val once = request.appPackages.isEmpty()
         val primary = GuardedButton(service, armedAt).apply {
-            text = AppStrings.get(service, if (visual) R.string.phone_prompt_allow_visual else R.string.overlay_allow_once)
+            text = AppStrings.get(service, when {
+                visual -> R.string.phone_prompt_allow_visual
+                once -> R.string.overlay_allow_once
+                else -> R.string.overlay_allow_round
+            })
             style(this, c.accent, c.onAccent, c)
-            setOnClickListener { decide(if (visual) Decision.ALLOW_VISUAL_FOR_TASK else Decision.ALLOW_ONCE) }
+            setOnClickListener { decide(when {
+                visual -> Decision.ALLOW_VISUAL_FOR_TASK
+                once -> Decision.ALLOW_ONCE
+                else -> Decision.ALLOW_APP_FOR_TASK
+            }) }
         }
         guarded += primary
         card.addView(primary, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(8) })
         val decline = textButton(AppStrings.get(service, R.string.overlay_decline), c.ink, c) { decide(Decision.DENY) }
         decline.background = outlined(c)
-        if (round || visual) {
+        if (round && once || visual) {
             val second = GuardedButton(service, armedAt).apply {
                 text = AppStrings.get(service, if (round) R.string.overlay_allow_round else R.string.overlay_allow_once)
                 style(this, c.accentSoft, c.onAccentSoft, c)
@@ -1358,7 +1367,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         val tick = object : Runnable {
             override fun run() {
                 val left = deadline - SystemClock.uptimeMillis()
-                if (left <= 0) { decide(Decision.DENY); return }
+                if (left <= 0) { decide(Decision.TIMEOUT); return }
                 countdown.text = AppStrings.plural(service, R.plurals.overlay_seconds, ((left + 999) / 1000).toInt(), (left + 999) / 1000)
                 main.postDelayed(this, 1_000)
             }
@@ -1418,13 +1427,18 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             text = reason; textSize = 15f; setTextColor(c.ink); maxLines = 4; ellipsize = TextUtils.TruncateAt.END
             setLineSpacing(0f, 1.25f); setPadding(0, dp(6), 0, dp(2))
         })
-        card.addView(TextView(service).apply {
-            text = AppStrings.get(service, R.string.overlay_handoff_hint); textSize = 12f; setTextColor(c.faint); setPadding(0, 0, 0, dp(6))
-        })
+        // The app stays on the background screen with its progress; the person may bring it over.
+        val takeOverTask = PhoneControl.peek()?.takeOverCandidate()
+        val hint = TextView(service).apply {
+            text = AppStrings.get(service, if (takeOverTask != null) R.string.overlay_handoff_hint_background else R.string.overlay_handoff_hint)
+            textSize = 12f; setTextColor(c.faint); setPadding(0, 0, 0, dp(6))
+        }
+        card.addView(hint)
         fun finish(r: HandoffResult) { if (pending.resolve(r)) main.post { if (pendingHandoff === pending) dismissHandoff() } }
         val row = LinearLayout(service).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(textButton(AppStrings.get(service, R.string.overlay_stop), c.danger, c) { finish(HandoffResult.STOP) })
         row.addView(View(service), LinearLayout.LayoutParams(0, 1, 1f))
+        if (takeOverTask != null) row.addView(takeOverButton(takeOverTask, hint, pending, c))
         val armedAt = SystemClock.uptimeMillis() + ARM_MS
         val go = GuardedButton(service, armedAt).apply {
             text = AppStrings.get(service, R.string.overlay_continue)
@@ -1459,6 +1473,39 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         return true
     }
 
+    /** Moves the handed-off app to the main screen. The card stays: Continue still ends the handoff. */
+    private fun takeOverButton(taskId: Long, hint: TextView, pending: Pending<HandoffResult>, c: OverlayPalette): TextView {
+        val idle = AppStrings.get(service, R.string.overlay_take_over)
+        lateinit var button: TextView
+        fun ready() { button.text = idle; button.isEnabled = true; button.alpha = 1f }
+        fun answered(reply: Map<String, Any?>?) {
+            if (pendingHandoff !== pending) return
+            when (reply?.get("state")) {
+                "moved" -> {
+                    val pkg = (reply?.get("packageName") as? String)?.takeIf { reply?.get("foregroundConfirmed") == true }
+                    hint.text = if (pkg == null) AppStrings.get(service, R.string.overlay_took_over_unconfirmed)
+                        else AppStrings.get(service, R.string.overlay_took_over, PhoneControl.peek()?.label(pkg) ?: pkg)
+                    button.visibility = View.GONE
+                }
+                // An earlier request is still moving it; let that one finish before offering again.
+                "pending" -> main.postDelayed({ if (pendingHandoff === pending && button.visibility == View.VISIBLE) ready() }, 3_000)
+                else -> { hint.text = AppStrings.get(service, R.string.overlay_take_over_failed); ready() }
+            }
+        }
+        button = textButton(idle, c.accent, c) {
+            val control = PhoneControl.peek()
+            if (!button.isEnabled || control == null) return@textButton
+            button.isEnabled = false; button.alpha = 0.55f
+            button.text = AppStrings.get(service, R.string.overlay_taking_over)
+            // The move waits for the task's own lane; keep it off the main thread.
+            Thread({
+                try { control.takeOverBackgroundTask(taskId, joinHandoffOnly = true) { reply -> main.post { answered(reply) } } }
+                catch (_: Exception) { main.post { answered(null) } }
+            }, "dsh-take-over").apply { isDaemon = true }.start()
+        }
+        return button
+    }
+
     private fun dismissHandoff() {
         val card = handoffCard ?: return
         card.tick?.let(main::removeCallbacks)
@@ -1474,7 +1521,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     /**
      * A confirm button that only real fingers can press:
      *  - not in its first [ARM_MS] (a tap already in flight when the card appeared);
-     *  - not while this service is injecting a gesture (InjectGuard);
+     *  - not while this service is injecting a gesture (injectGuard);
      *  - not when the touch came through another window on top (tapjacking, FLAG_WINDOW_IS_OBSCURED);
      *  - ACTION_CLICK from an accessibility service only while touch exploration (TalkBack) is on,
      *    and never while this service is acting itself.
@@ -1505,7 +1552,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
         override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
             if ((action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_LONG_CLICK) &&
-                (!a11y.isTouchExplorationEnabled || InjectGuard.active() || SystemClock.uptimeMillis() < armedAt)) {
+                (!a11y.isTouchExplorationEnabled || injectGuard.active() || SystemClock.uptimeMillis() < armedAt)) {
                 lastGuardVerdict = "accessibility-action"
                 Log.i(TAG, "guarded '$text': refused accessibility click")
                 return false
@@ -1515,7 +1562,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
         private fun rejectReason(event: MotionEvent): String? = when {
             SystemClock.uptimeMillis() < armedAt -> "too-early"
-            InjectGuard.active() && !debugIgnoreInjectGuard -> "injecting"
+            injectGuard.active() && !debugIgnoreInjectGuard -> "injecting"
             event.flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0 -> "obscured"
             else -> null
         }

@@ -29,7 +29,7 @@ function setup() {
   return { ...env, ...ctx };
 }
 const request = (path: string, method = 'GET', headers?: Record<string, string>) =>
-  new Request('https://go.dshtui.com' + path, { method, headers });
+  new Request('https://go.chimneys.ai' + path, { method, headers });
 function upstream(data = docs()) {
   return vi
     .spyOn(globalThis, 'fetch')
@@ -64,7 +64,7 @@ describe('market routes', () => {
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
     expect(f).toHaveBeenCalledTimes(2);
     expect(f.mock.calls[0]![1]).toMatchObject({
-      headers: { Accept: 'application/json', 'User-Agent': 'dshgo-share (+https://go.dshtui.com)' },
+      headers: { Accept: 'application/json', 'User-Agent': 'dshgo-share (+https://go.chimneys.ai)' },
       redirect: 'manual',
     });
     const s = await worker.fetch(request('/market/dsh-go.json'), c.env, c.ctx);
@@ -148,6 +148,7 @@ describe('market routes', () => {
     expect(html).toContain('&lt;script&gt;');
     expect(html).not.toContain('<script>');
     expect(html).toContain('执行命令');
+    // Preserves deep-link compatibility with shipped v1.6.1 clients while v1.6.2+ accepts both hosts.
     expect(html).toContain('dshgo://go.dshtui.com/p/%40scope%2Fplugin');
     expect(html).toContain('href="/download"');
     expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");

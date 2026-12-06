@@ -89,7 +89,7 @@ void main() {
       expect(text, contains('b 之后升级过'));
       expect(text, contains('重新启用：c'));
       expect(text, contains('设置恢复'));
-      expect(text, contains('不需要联网'));
+      expect(text, contains('无需联网'));
     });
   });
 

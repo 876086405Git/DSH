@@ -41,6 +41,9 @@ class OpenSSHKeyPairs {
   /// Raw bytes of the private key section.
   final Uint8List privateKeyBlob;
 
+  /// OpenSSH stores the authentication tag after the length-prefixed ciphertext.
+  final Uint8List? authTag;
+
   /// Whether the private key is encrypted.
   bool get isEncrypted => cipherName != 'none';
 
@@ -51,6 +54,7 @@ class OpenSSHKeyPairs {
     required this.kdfOptions,
     required this.publicKeys,
     required this.privateKeyBlob,
+    this.authTag,
   });
 
   /// Creates an unencrypted [OpenSSHKeyPairs] container.
@@ -59,7 +63,8 @@ class OpenSSHKeyPairs {
     required this.privateKeyBlob,
   })  : cipherName = 'none',
         kdfName = 'none',
-        kdfOptions = null;
+        kdfOptions = null,
+        authTag = null;
 
   /// Creates a passphrase-protected OpenSSH private-key container.
   ///
@@ -147,6 +152,14 @@ class OpenSSHKeyPairs {
     }
 
     final privateKeysBlob = reader.readString();
+    final cipherType = SSHCipherType.fromName(cipher);
+    Uint8List? authTag;
+    if (cipherType != null && cipherType.isAead) {
+      authTag = reader.readToEnd();
+      if (authTag.length != cipherType.aeadTagSize) {
+        throw FormatException('Invalid authentication tag length for $cipher');
+      }
+    }
 
     return OpenSSHKeyPairs(
       cipherName: cipher,
@@ -154,6 +167,7 @@ class OpenSSHKeyPairs {
       kdfOptions: kdfOptions,
       publicKeys: publicKeys,
       privateKeyBlob: privateKeysBlob,
+      authTag: authTag,
     );
   }
 
@@ -224,6 +238,7 @@ class OpenSSHKeyPairs {
     }
 
     writer.writeString(privateKeyBlob);
+    if (authTag != null) writer.writeBytes(authTag!);
     return SSHPem('OPENSSH PRIVATE KEY', {}, writer.takeBytes()).encode(70);
   }
 
@@ -259,8 +274,21 @@ class OpenSSHKeyPairs {
     final iv = Uint8List.view(kdfHash.buffer, cipher.keySize, cipher.ivSize);
 
     try {
+      if (cipher == SSHCipherType.aes128gcm ||
+          cipher == SSHCipherType.aes256gcm) {
+        final params = AEADParameters(
+          KeyParameter(key),
+          cipher.aeadTagSize * 8,
+          iv,
+          Uint8List(0),
+        );
+        final gcm = GCMBlockCipher(AESEngine())..init(false, params);
+        return gcm.process(Uint8List.fromList([...blob, ...?authTag]));
+      }
       final decryptCipher = cipher.createCipher(key, iv, forEncryption: false);
       return decryptCipher.processAll(blob);
+    } on UnsupportedError {
+      rethrow;
     } catch (e) {
       throw SSHKeyDecryptError('Failed to decrypt private key', e);
     }

@@ -14,13 +14,16 @@ import 'package:dsh_app/companion/companion_moves.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_public_lookup.dart';
 import 'package:dsh_app/companion/companion_state.dart';
+import 'package:dsh_app/companion/companion_voice.dart';
 import 'package:dsh_app/companion/companion_voice_source.dart';
 import 'package:dsh_app/companion/companion_widget.dart';
 import 'package:dsh_app/links/launcher_entries.dart';
 import 'package:dsh_app/pets/pet_mood.dart';
 import 'package:dsh_app/pets/pet_signals.dart';
 import 'package:dsh_app/notify/chat_alerts.dart' show companionHostKey;
+import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_settings.dart';
+import 'package:dsh_app/state/chat_state.dart' show chatProvider;
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
@@ -35,6 +38,7 @@ import 'package:dsh_app/ui/companion/companion_chrome.dart';
 import 'package:dsh_app/ui/companion/companion_log.dart';
 import 'package:dsh_app/ui/companion/companion_memory_page.dart';
 import 'package:dsh_app/ui/companion/companion_page.dart';
+import 'package:dsh_app/ui/companion/companion_room_panel.dart';
 import 'package:dsh_app/ui/companion/companion_stage.dart';
 import 'package:dsh_app/ui/companion/companion_tasks_page.dart';
 import 'package:dsh_app/ui/shell/system_entry_host.dart';
@@ -55,8 +59,10 @@ import 'package:dsh_client/dsh_client.dart'
         CompanionHostTasksApi,
         CompanionReminderSpec,
         CompanionMapStore,
+        DshTransportException,
         MemoryBatch,
         MemoryRow,
+        SessionSummary,
         companionMemoryExtractionPrompt,
         isMemoryResponsePreference,
         parseExtractionProposal;
@@ -67,15 +73,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'phone_keeper_fake.dart';
 import 'companion_test_settle.dart';
+import '../../../tooling/companion/offline_http.dart';
 import '../support/companion_notes_peer.dart';
 import '../support/companion_session_peer.dart';
 import '../support/companion_compare_peer.dart';
 import '../support/companion_receipts_peer.dart';
 import '../support/companion_map_platform_peer.dart';
+import '../workshop/support.dart' show workshopCharacter, workshopRuntime, workshopRuntimeDigest, workshopZip;
 
 Widget _app(
   Widget child, {
@@ -132,6 +141,56 @@ class _MapsFullMode extends CompanionModeSetting {
   CompanionMode? build() => CompanionMode.full;
 }
 
+class _ChosenMode extends CompanionModeSetting {
+  _ChosenMode(this.mode);
+  final CompanionMode mode;
+  @override
+  CompanionMode? build() => mode;
+}
+
+/// Only the Host's allocation decision is staged. Binding, restart, preference
+/// persistence and the Page's full-mode log still use their real owners.
+class _RestartLogSessions extends SessionsController {
+  int created = 0;
+  bool failCreate = false;
+  @override
+  Future<List<SessionSummary>> build() async => const [];
+  @override
+  Future<void> refresh() async {}
+  @override
+  Future<String> createForConnection(
+    HostConnection conn, {
+    required bool Function() isCurrent,
+    bool autoApprove = true,
+  }) async {
+    if (!isCurrent()) throw StateError('retired room allocation');
+    if (failCreate) throw const DshTransportException('screen-room-create-failed');
+    return 'screen-room-${++created}';
+  }
+}
+
+class _RestartPreferences extends InMemorySharedPreferencesStore {
+  _RestartPreferences() : super.withData({
+    'flutter.companion_touch_hint_done': true,
+    'flutter.companion_home_hint_done': true,
+  });
+
+  bool refuseNextBinding = false;
+  int bindingWrites = 0;
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == 'flutter.companion_sessions') {
+      bindingWrites++;
+      if (refuseNextBinding) {
+        refuseNextBinding = false;
+        return false;
+      }
+    }
+    return super.setValue(type, key, value);
+  }
+}
+
 class _FindConnection extends Notifier<HostConnection?> {
   @override
   HostConnection? build() => null;
@@ -147,13 +206,14 @@ class _BoundSessions extends CompanionSessions {
   CompanionBinding? ofCharacter(HostRef host, String? sourceKey) => of(host);
   @override
   Future<CompanionBinding> ensureForCharacter(String? sourceKey, {
-    String? memoryArchiveId, int? memoryControlRevision, String? replaceSessionId, String? requireSessionId,
-  }) => ensure(memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision);
+    String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq, String? replaceSessionId, String? requireSessionId,
+  }) => ensure(memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision,
+      memoryHistoryAfterSeq: memoryHistoryAfterSeq);
   @override
   Future<void> forgetCharacter(String? sourceKey) => forget();
 
   @override
-  Future<CompanionBinding> ensure({String? memoryArchiveId, int? memoryControlRevision}) async =>
+  Future<CompanionBinding> ensure({String? memoryArchiveId, int? memoryControlRevision, int? memoryHistoryAfterSeq}) async =>
       CompanionBinding(id, memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision);
 }
 
@@ -748,6 +808,149 @@ void main() {
       return CompanionPackStore(root);
     }
 
+    testWidgets('an open screen settings sheet refreshes access when returning from system settings', (tester) async {
+      SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
+      _resumeApp(tester);
+      const phone = MethodChannel('dsh/phone');
+      const residency = MethodChannel('dsh/companion/always_on');
+      const phoneEvents = MethodChannel('dsh/phone/events');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Map<String, Object?> status(bool connected) => {
+        'enabled': true, 'bridgeListening': true, 'a11y': {'enabled': true, 'serviceConnected': connected},
+      };
+      messenger.setMockMethodCallHandler(phoneEvents, (_) async => null);
+      var access = false;
+      var openedSettings = 0;
+      var reads = 0;
+      messenger.setMockMethodCallHandler(residency, (call) async => {'enabled': false, 'running': false});
+      messenger.setMockMethodCallHandler(phone, (call) async {
+        if (call.method == 'status') return status(false);
+        if (call.method == 'openAccessibilitySettings') {
+          openedSettings++;
+          return true;
+        }
+        if (call.method == 'companionScreenState') {
+          if (call.arguments == null) reads++;
+          return {
+            'generation': 1,
+            'enabled': true,
+            'resident_active': false,
+            'accessibility': access,
+            'projection_active': false,
+            'usage_access': true,
+            'image_capture_os': true,
+            'image_capture_supported': access,
+          };
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(phone, null);
+        messenger.setMockMethodCallHandler(phoneEvents, null);
+        messenger.setMockMethodCallHandler(residency, null);
+      });
+      CompanionStageEvents? events;
+      final room = CompanionPage(
+        storeOverride: installedStore(),
+        stageBuilder: (_, next) {
+          events = next;
+          return const SizedBox.expand();
+        },
+      );
+      final showRoom = ValueNotifier(true);
+      addTearDown(showRoom.dispose);
+      await tester.pumpWidget(_app(ValueListenableBuilder<bool>(
+        valueListenable: showRoom,
+        builder: (_, present, _) => present
+            ? Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => room))
+            : const SizedBox.shrink(),
+      )));
+      (await _stageUp(tester, () => events)).onReady();
+      await _settle(tester);
+      final l10n = L10n.of(tester.element(find.byType(CompanionPage)));
+      Future<void> openScreen() async {
+        final entry = find.text(l10n.companionScreen);
+        await tester.tap(find.byIcon(AppIcons.more));
+        await _settle(tester);
+        await tester.ensureVisible(entry);
+        await tester.pumpAndSettle();
+        await tester.tap(entry);
+        await _settle(tester);
+      }
+
+      await openScreen();
+      final grant = find.text(l10n.companionScreenOpenAccessibility);
+      final projection = find.text(l10n.companionScreenAllowProjection);
+      await _notesVisible(tester, grant);
+      expect(projection, findsOneWidget);
+      await tester.ensureVisible(grant);
+      await tester.pumpAndSettle();
+      await tester.tap(grant);
+      await tester.pump();
+      expect(openedSettings, 1);
+      final beforeReturn = reads;
+      Future<void> returnFromSettings(bool granted) async {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        access = granted; // Native capability changes outside the companion settings stream.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _settle(tester);
+      }
+
+      await returnFromSettings(true);
+      expect(find.text(l10n.companionScreenSwitch), findsOneWidget);
+      final correctOnReturn = grant.evaluate().isEmpty && projection.evaluate().isEmpty;
+      final readOnReturn = reads > beforeReturn;
+      Navigator.of(tester.element(find.text(l10n.companionScreenSwitch))).pop();
+      await _settle(tester);
+      await openScreen();
+      await _notesVisible(tester, find.text(l10n.companionScreenSwitch));
+      expect(grant, findsNothing);
+      expect(projection, findsNothing);
+      await returnFromSettings(false);
+      final correctOnRevocation = grant.evaluate().isNotEmpty && projection.evaluate().isNotEmpty;
+      Navigator.of(tester.element(find.text(l10n.companionScreenSwitch))).pop();
+      await _settle(tester);
+      final afterDismiss = reads;
+      await returnFromSettings(true);
+      expect(reads, afterDismiss, reason: 'the dismissed sheet releases its listener');
+      expect(
+        [correctOnReturn, readOnReturn, correctOnRevocation],
+        [true, true, true],
+        reason: 'the same open sheet mirrors native grants and revocations',
+      );
+      await openScreen();
+      await returnFromSettings(false);
+      final beforeHint = reads;
+      Future<void> pushStatus(bool connected) async {
+        await messenger.handlePlatformMessage(
+          phoneEvents.name, const StandardMethodCodec().encodeSuccessEnvelope(status(connected)), (_) {},
+        );
+        await tester.pump();
+      }
+      await pushStatus(false);
+      expect(reads, beforeHint, reason: 'ordinary phone status updates do not query screen settings');
+      access = true;
+      await pushStatus(true); // Android bound the service after the resume read.
+      await _settle(tester);
+      final lateBindRefreshed = reads > beforeHint && grant.evaluate().isEmpty && projection.evaluate().isEmpty;
+      final afterHint = reads;
+      await pushStatus(true);
+      expect(reads, afterHint, reason: 'unchanged service status does not trigger another read');
+      showRoom.value = false; // The room's Navigator goes away with its modal route still open.
+      await _settle(tester);
+      expect(find.text(l10n.companionScreenSwitch), findsNothing);
+      final afterNavigatorDisposed = reads;
+      await returnFromSettings(true);
+      expect(reads, afterNavigatorDisposed, reason: 'disposing the navigator releases the sheet observer');
+      expect(lateBindRefreshed, isTrue, reason: 'a later native service connection updates the still-open sheet');
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+    });
+
     testWidgets('without a pack it invites you to bring her home', (tester) async {
       final store = CompanionPackStore(root);
       await tester.pumpWidget(_app(CompanionPage(storeOverride: store)));
@@ -758,6 +961,193 @@ void main() {
       );
       expect(find.text('把她接回家'), findsOneWidget);
       expect(find.text('导入素材包'), findsOneWidget);
+    });
+
+    testWidgets('a full restart cancelled by a roster switch does not report an old error in the new room', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
+      final pack = CompanionPackStore(root, expectedRuntime: workshopRuntimeDigest());
+      await settleMixed(
+        tester,
+        pack.install(workshopZip(root, {...workshopRuntime(), ...workshopCharacter(name: '角色 B')}).path),
+      );
+      final bKey = (await settleMixed(tester, pack.characterKey()))!;
+      await settleMixed(
+        tester,
+        pack.install(workshopZip(root, {...workshopRuntime(), ...workshopCharacter(name: '角色 A')}).path),
+      );
+      final aKey = (await settleMixed(tester, pack.characterKey()))!;
+      expect(aKey, isNot(bKey));
+      expect(
+        [for (final entry in await settleMixed(tester, pack.roster())) (entry.key, entry.active)],
+        [(aKey, true), (bKey, false)],
+      );
+
+      final now = DateTime.utc(2026, 12, 2, 8).millisecondsSinceEpoch;
+      final db = sqlite3.open('${root.path}/memory.sqlite');
+      final memory = _RoomMemory2(CompanionMemoryStore(db, nowMilliseconds: () => now), CompanionLocal.at(root));
+      final peer = (await tester.runAsync(NotesPeer.open))!;
+      final host = CompanionSessionPeer(peer.connection);
+      final connection = HostConnection(client: host, isLocal: true);
+      final archiveEntered = Completer<void>();
+      final releaseArchive = Completer<void>();
+      final archiveAnswered = Completer<void>();
+      final archiveRequests = <Map<String, Object?>>[];
+      addTearDown(() async {
+        if (!releaseArchive.isCompleted) releaseArchive.complete();
+        if (archiveEntered.isCompleted) await settleMixed(tester, archiveAnswered.future);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+        await _drained(tester, memory);
+        memory.dispose();
+        await tester.runAsync(host.closeAll);
+        await tester.runAsync(peer.close);
+      });
+      peer.respond = (request, body) async {
+        // The real RPC arguments are inside payload.args, not the envelope.
+        final args = (body?['payload'] as Map?)?['args'] as Map?;
+        final apiRequest = args?['request'] as Map?;
+        final sessionId = apiRequest?['sessionId'];
+        if (request.uri.path == '/api/workspace/archiveSession') {
+          archiveRequests.add(Map<String, Object?>.from(apiRequest!));
+          if (!archiveEntered.isCompleted) archiveEntered.complete();
+          await releaseArchive.future;
+          try {
+            await NotesPeer.json(request, {
+              'type': 'server-response',
+              'rpcId': body!['rpcId'],
+              'result': {
+                'ok': true,
+                'value': {'archivedSessionIds': [sessionId]},
+              },
+            });
+          } finally {
+            if (!archiveAnswered.isCompleted) archiveAnswered.complete();
+          }
+          return;
+        }
+        final value = switch (request.uri.path) {
+          '/api/session/projections' => {'sessionId': sessionId},
+          '/api/agentPresets/list' => {
+            'presets': [{'id': companionPresetId}],
+          },
+          '/api/agentPresets/select' => companionPresetId,
+          _ => null,
+        };
+        if (value == null) {
+          await NotesPeer.json(request, {'error': {'code': 'gateway/not-found'}}, status: 404);
+        } else {
+          await NotesPeer.json(request, {
+            'type': 'server-response',
+            'rpcId': body!['rpcId'],
+            'result': {'ok': true, 'value': value},
+          });
+        }
+      };
+      await settleMixed(tester, memory.migrateLocal());
+      final character = memory.store.ensureCompanionCharacter(sourceKey: aKey)['id']! as String;
+      final phone = memory.store.lightSessionId;
+      const sourceId = 'screen::00000000-0000-4000-8000-000000000019';
+      memory.store.submitMessage(
+        id: sourceId,
+        sessionId: phone,
+        role: 'assistant',
+        text: '角色 A 清空前的屏幕原话。',
+        saidAtUtc: now,
+        offsetMinutes: 0,
+        characterId: character,
+      );
+      CompanionStageEvents? stageEvents;
+      await tester.pumpWidget(
+        _app(
+          CompanionPage(
+            storeOverride: pack,
+            stageBuilder: (_, events) {
+              stageEvents = events;
+              return const SizedBox.expand();
+            },
+          ),
+          connection: connection,
+          extra: [
+            companionModeProvider.overrideWith(_MapsFullMode.new),
+            sessionsProvider.overrideWith(_RestartLogSessions.new),
+            companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+          ],
+        ),
+      );
+      (await _stageUp(tester, () => stageEvents)).onReady();
+      await _until2(tester, () => memory.room != null);
+      final page = tester.state(find.byType(CompanionPage));
+      final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+      final sessions = container.read(companionSessionsProvider.notifier);
+      final allocation = container.read(sessionsProvider.notifier) as _RestartLogSessions;
+      final first = await settleMixed(
+        tester,
+        sessions.ensureForCharacter(
+          aKey,
+          memoryArchiveId: memory.store.archive['id']! as String,
+          memoryControlRevision: memory.store.archive['control_revision']! as int,
+        ),
+      );
+      await tester.tap(find.byIcon(AppIcons.more));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('清空对话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清空对话'));
+      await _settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, '清空对话'));
+      await settleMixed(tester, archiveEntered.future);
+      expect(archiveRequests.single, {'sessionId': first.sessionId, 'stopActivity': false});
+
+      // The clear has already sent its archive request. Change rooms only
+      // through the real roster, while that successful response is held.
+      expect(db.select('SELECT id FROM memory_characters WHERE source_key=?', [bKey]), isEmpty);
+      await tester.tap(find.byIcon(AppIcons.more));
+      final bRow = find.byWidgetPredicate(
+        (widget) => widget is CompanionRosterRow && widget.name == '角色 B' && !widget.active,
+      );
+      await _until2(tester, () => bRow.evaluate().isNotEmpty);
+      await tester.ensureVisible(bRow);
+      await tester.pumpAndSettle();
+      stageEvents = null;
+      await tester.tap(bRow);
+      // Read-only observation: B is registered by Visit.bindCharacter in
+      // the real switch chain, never seeded or selected by this test.
+      await _until2(
+        tester,
+        () => stageEvents != null && db.select('SELECT id FROM memory_characters WHERE source_key=?', [bKey]).isNotEmpty,
+      );
+      stageEvents!.onReady();
+      await _until2(
+        tester,
+        () => find.byWidgetPredicate((widget) => widget is CompanionNamePlate && widget.name == '角色 B').evaluate().isNotEmpty,
+      );
+      expect(tester.state(find.byType(CompanionPage)), same(page));
+      expect((await settleMixed(tester, pack.characterIdentity())).key, bKey);
+      expect(container.read(activeConnectionProvider).value, same(connection));
+      expect(tester.widget<CompanionComposer>(find.byType(CompanionComposer)).busy, isTrue);
+      final error = L10n.of(tester.element(find.byType(CompanionPage))).companionNotConnected;
+      expect(find.text(error), findsNothing);
+
+      releaseArchive.complete();
+      await settleMixed(tester, archiveAnswered.future);
+      await _until2(tester, () => !tester.widget<CompanionComposer>(find.byType(CompanionComposer)).busy);
+      await _settle(tester);
+      expect(find.text(error), findsNothing, reason: 'A was retired; its old clear must not report an engine error in B');
+      expect(archiveRequests, hasLength(1));
+      expect(allocation.created, 2, reason: 'A saved its replacement before the held archive');
+      final keptA = sessions.ofCharacter(HostRef.local, aKey);
+      expect(keptA, isNotNull);
+      expect(keptA!.sessionId, isNot(first.sessionId),
+          reason: 'A keeps its own published room; the late archive does not change B');
+      expect(sessions.ofCharacter(HostRef.local, bKey), isNull);
+      expect(memory.store.lightSessionId, phone);
+      expect(memory.store.messages().any((row) => row['id'] == sourceId), isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      // The real HttpClient's idle connection has a 15-second fake-clock timer.
+      await tester.pump(const Duration(seconds: 16));
     });
 
     testWidgets('assistant waits for the foreground and keeps typing available after microphone denial', (
@@ -854,6 +1244,72 @@ void main() {
       await _settle(tester);
     });
 
+    testWidgets('cold voice readiness survives the first character binding', (tester) async {
+      const channel = MethodChannel('dsh/companion_voice');
+      final readyEntered = Completer<void>();
+      final releaseReady = Completer<bool>();
+      final readyReturned = Completer<void>();
+      final spoken = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'ready' && !readyEntered.isCompleted) {
+          readyEntered.complete();
+          final answer = await releaseReady.future;
+          readyReturned.complete();
+          return answer;
+        }
+        if (call.method == 'speak') spoken.add((call.arguments as Map)['text'] as String);
+        return switch (call.method) {
+          'ready' || 'speak' => true,
+          _ => null,
+        };
+      });
+      try {
+        await tester.pumpWidget(_app(const Scaffold(body: Text('首页'))));
+        final home = tester.element(find.text('首页'));
+        final container = ProviderScope.containerOf(home);
+        final voice = container.read(companionVoiceSettingsProvider.notifier);
+        final saved = await settleMixed(tester, voice.ready());
+        await settleMixed(
+          tester,
+          voice.update(saved.copyWith(on: true, source: CompanionVoiceSource.system, follow: false)),
+        );
+        final pack = installedStore();
+        expect(await settleMixed(tester, pack.characterKey()), isNotNull);
+        CompanionStageEvents? stageEvents;
+        unawaited(
+          Navigator.of(home).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CompanionPage(
+                storeOverride: pack,
+                stageBuilder: (_, events) {
+                  stageEvents = events;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+        final stage = await _stageUp(tester, () => stageEvents);
+        await settleMixed(tester, readyEntered.future);
+        // The stage is built after the Page has published its actual pack role.
+        stage.onReady();
+        await _until2(tester, () => find.text('你好呀，我是鲸鱼娘。以后就住在这里了，请多指教。').evaluate().length == 1);
+        releaseReady.complete(true);
+        await settleMixed(tester, readyReturned.future);
+        await tester.pump(); // Deliver the native reply through the Page's await.
+
+        stage.onTouch('tail', 'tap');
+        await tester.pump(const Duration(milliseconds: 400));
+        final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+        expect(spoken, contains(line));
+      } finally {
+        if (!releaseReady.isCompleted) releaseReady.complete(true);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+
     testWidgets('once the stage is ready: greeting, name, input; touches get a line', (tester) async {
       final commands = <(String, Map<String, Object?>)>[];
       CompanionStageEvents? stageEvents;
@@ -891,6 +1347,363 @@ void main() {
       // Leave cleanly: timers cancelled with the page.
       await tester.pumpWidget(_app(const SizedBox()));
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    for (final mode in [CompanionMode.full, CompanionMode.light]) {
+      testWidgets('a ${mode.name} room uses host speech when its connection arrives', (tester) async {
+        final oldHttp = HttpOverrides.current;
+        HttpOverrides.global = CompanionOfflineHttpOverrides();
+        invalidateDeepSeekSpeech();
+        const voiceChannel = MethodChannel('dsh/companion_voice');
+        NotesPeer? peer;
+        try {
+          final host = (await tester.runAsync(NotesPeer.open))!;
+          peer = host;
+          final otherwise = host.respond;
+          host.respond = (request, body) async {
+            if (request.method == 'GET' && request.uri.path == '/dsh-go/v1/speech') {
+              return NotesPeer.json(request, {'v': 1, 'credential': 'api-key'});
+            }
+            if (request.method == 'POST' && request.uri.path == '/dsh-go/v1/speech/tts') {
+              // The target is dispatch of her visible line, not audio playback.
+              return NotesPeer.json(request, {
+                'error': {'code': 'speech/upstream-unreachable'},
+              }, status: 503);
+            }
+            return otherwise(request, body);
+          };
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+            voiceChannel,
+            (call) async => switch (call.method) {
+              'ready' || 'speak' => true,
+              _ => null,
+            },
+          );
+          final resolutions = <Future<DeepSeekSpeech?>>[];
+          await tester.pumpWidget(
+            _app(
+              const Scaffold(body: Text('首页')),
+              connectionOverride: activeConnectionProvider.overrideWith(
+                (ref) => AsyncData(ref.watch(_findConnectionProvider)),
+              ),
+              extra: [
+                companionModeProvider.overrideWith(() => _ChosenMode(mode)),
+                settingsProvider.overrideWith(() => _Settings('')),
+                companionSpeakerProvider.overrideWith((ref) {
+                  final resolve = ref.watch(deepSeekSpeechProvider);
+                  final speaker = CompanionSpeaker(
+                    ref.watch(companionVoiceProvider),
+                    ref.watch(companionVoiceClientProvider),
+                    ref.watch(companionVoiceFolderProvider),
+                    () {
+                      final work = resolve();
+                      resolutions.add(work);
+                      return work;
+                    },
+                  );
+                  ref.onDispose(speaker.dispose);
+                  return speaker;
+                }),
+              ],
+            ),
+          );
+          final home = tester.element(find.text('首页'));
+          final container = ProviderScope.containerOf(home);
+          final voice = container.read(companionVoiceSettingsProvider.notifier);
+          final saved = await settleMixed(tester, voice.ready());
+          await settleMixed(
+            tester,
+            voice.update(saved.copyWith(on: true, source: CompanionVoiceSource.deepseek, follow: false)),
+          );
+          expect(container.read(activeHostProvider), HostRef.local);
+
+          CompanionStageEvents? stageEvents;
+          unawaited(
+            Navigator.of(home).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CompanionPage(
+                  storeOverride: installedStore(),
+                  stageBuilder: (_, events) {
+                    stageEvents = events;
+                    return const SizedBox.expand();
+                  },
+                ),
+              ),
+            ),
+          );
+          final stage = await _stageUp(tester, () => stageEvents);
+          // Real resolutions before the Host: no Host and no phone key, with
+          // settings already settled before this room was attached.
+          expect(await settleMixed(tester, Future.wait(resolutions.toList())), everyElement(isNull));
+          await tester.pump();
+          stage.onReady();
+          await _until2(tester, () => find.text('你好呀，我是鲸鱼娘。以后就住在这里了，请多指教。').evaluate().length == 1);
+
+          container.read(_findConnectionProvider.notifier).connect(HostConnection(client: host.client, isLocal: true));
+          await tester.pump();
+          // Wait only for actual started work. The old Page starts no new
+          // resolution here, so it still reaches the final dispatch assertion.
+          await settleMixed(tester, Future.wait(resolutions.toList()));
+          await tester.pump();
+          stage.onTouch('tail', 'tap');
+          await tester.pump();
+          final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+          final synthesized = host.calls
+              .where((call) => call.method == 'POST' && call.uri.path == '/dsh-go/v1/speech/tts')
+              .map((call) => call.body?['text']);
+          for (var i = 0; i < 400 && !synthesized.contains(line); i++) {
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(synthesized, contains(line));
+        } finally {
+          try {
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 16));
+            if (peer case final opened?) await tester.runAsync(opened.close);
+          } finally {
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+              voiceChannel,
+              null,
+            );
+            invalidateDeepSeekSpeech();
+            HttpOverrides.global = oldHttp;
+          }
+        }
+      });
+    }
+
+    testWidgets('a voice check that returns after she is first bound still counts', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'companion_touch_hint_done': true,
+        'companion_home_hint_done': true,
+        'companion_mode': 'light',
+        'companion_voice_enabled': true,
+        'companion_voice_v1': '{"source":"deepseek"}',
+      });
+      invalidateDeepSeekSpeech();
+      final previousHttp = HttpOverrides.current;
+      HttpOverrides.global = CompanionOfflineHttpOverrides();
+      final peer = (await tester.runAsync(NotesPeer.open))!;
+      final firstCheck = Completer<void>();
+      final releaseFirst = Completer<void>();
+      final otherwise = peer.respond;
+      peer.respond = (request, body) async {
+        if (request.method == 'GET' && request.uri.path == '/dsh-go/v1/speech') {
+          // The check started with the room is held until she is bound.
+          if (!firstCheck.isCompleted) {
+            firstCheck.complete();
+            await releaseFirst.future;
+          }
+          return NotesPeer.json(request, {'v': 1, 'credential': 'api-key'});
+        }
+        if (request.method == 'POST' && request.uri.path == '/dsh-go/v1/speech/tts') {
+          return NotesPeer.json(request, {
+            'error': {'code': 'speech/upstream-unreachable'},
+          }, status: 503);
+        }
+        return otherwise(request, body);
+      };
+      const channel = MethodChannel('dsh/companion_voice');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'ready' || 'speak' => true,
+          _ => null,
+        },
+      );
+      try {
+        final started = <Future<DeepSeekSpeech?>>[];
+        CompanionStageEvents? stageEvents;
+        await tester.pumpWidget(
+          _app(
+            CompanionPage(
+              storeOverride: installedStore(),
+              // She is bound only after the room's first Host check has started.
+              bundledPack: () async {
+                await firstCheck.future;
+                return null;
+              },
+              stageBuilder: (_, events) {
+                stageEvents = events;
+                return const SizedBox.expand();
+              },
+            ),
+            connection: HostConnection(client: peer.client, isLocal: true),
+            extra: [
+              settingsProvider.overrideWith(() => _Settings('')),
+              companionSpeakerProvider.overrideWith((ref) {
+                final resolve = ref.watch(deepSeekSpeechProvider);
+                final speaker = CompanionSpeaker(
+                  ref.watch(companionVoiceProvider),
+                  ref.watch(companionVoiceClientProvider),
+                  ref.watch(companionVoiceFolderProvider),
+                  () {
+                    final work = resolve();
+                    started.add(work);
+                    return work;
+                  },
+                );
+                ref.onDispose(speaker.dispose);
+                return speaker;
+              }),
+            ],
+          ),
+        );
+        final stage = await _stageUp(tester, () => stageEvents);
+        await settleMixed(tester, firstCheck.future);
+        releaseFirst.complete();
+        await settleMixed(tester, Future.wait(started.toList()));
+        await tester.pump();
+        stage.onReady();
+        await _until2(tester, () => find.text('你好呀，我是鲸鱼娘。以后就住在这里了，请多指教。').evaluate().length == 1);
+        stage.onTouch('tail', 'tap');
+        await tester.pump();
+        final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+        final synthesized = peer.calls
+            .where((call) => call.method == 'POST' && call.uri.path == '/dsh-go/v1/speech/tts')
+            .map((call) => call.body?['text']);
+        for (var i = 0; i < 400 && !synthesized.contains(line); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(synthesized, contains(line));
+      } finally {
+        if (!releaseFirst.isCompleted) releaseFirst.complete();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+        await tester.runAsync(peer.close);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+        invalidateDeepSeekSpeech();
+        HttpOverrides.global = previousHttp;
+      }
+    });
+
+    testWidgets('a late unavailable DeepSeek voice cannot mute the newly ready system voice', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'companion_touch_hint_done': true,
+        'companion_home_hint_done': true,
+        'companion_mode': 'light',
+        'companion_voice_enabled': true,
+        'companion_voice_v1': '{"source":"system"}',
+      });
+      invalidateDeepSeekSpeech();
+      // The Host speech probe opens its own HttpClient, which the widget
+      // binding would answer with 400; let it reach the loopback peer.
+      final previousHttp = HttpOverrides.current;
+      HttpOverrides.global = CompanionOfflineHttpOverrides();
+      final peer = (await tester.runAsync(NotesPeer.open))!;
+      final probeEntered = Completer<void>();
+      final releaseProbe = Completer<void>();
+      final resolverSettled = Completer<void>();
+      final otherwise = peer.respond;
+      peer.respond = (request, body) async {
+        if (request.uri.path != '/dsh-go/v1/speech') return otherwise(request, body);
+        if (!probeEntered.isCompleted) probeEntered.complete();
+        await releaseProbe.future;
+        await NotesPeer.json(request, {'v': 1, 'credential': null});
+      };
+      const channel = MethodChannel('dsh/companion_voice');
+      final spoken = <Map<String, Object?>>[];
+      final greeting = Completer<Map<String, Object?>>();
+      final systemReady = Completer<void>();
+      var readyCalls = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'ready') {
+          // Initial system, DeepSeek's warmPhone, then the newly selected system.
+          if (++readyCalls == 3) systemReady.complete();
+          return true;
+        }
+        if (call.method == 'speak') {
+          final args = Map<String, Object?>.from(call.arguments as Map);
+          spoken.add(args);
+          if (!greeting.isCompleted) greeting.complete(args);
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() async {
+        if (!releaseProbe.isCompleted) releaseProbe.complete();
+        if (probeEntered.isCompleted) await settleMixed(tester, resolverSettled.future);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+        await tester.runAsync(peer.close);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+        invalidateDeepSeekSpeech();
+        HttpOverrides.global = previousHttp;
+      });
+      CompanionStageEvents? stageEvents;
+      await tester.pumpWidget(
+        _app(
+          CompanionPage(
+            storeOverride: installedStore(),
+            stageBuilder: (_, events) {
+              stageEvents = events;
+              return const SizedBox.expand();
+            },
+          ),
+          connection: HostConnection(client: peer.client, isLocal: true),
+          extra: [
+            settingsProvider.overrideWith(() => _Settings('')),
+            companionSpeakerProvider.overrideWith((ref) {
+              final resolve = ref.watch(deepSeekSpeechProvider);
+              final speaker = CompanionSpeaker(
+                ref.watch(companionVoiceProvider),
+                ref.watch(companionVoiceClientProvider),
+                ref.watch(companionVoiceFolderProvider),
+                () async {
+                  try {
+                    // Observe the real HTTP resolver without changing its
+                    // result, exceptions or Speaker.ready implementation.
+                    return await resolve();
+                  } finally {
+                    if (!resolverSettled.isCompleted) resolverSettled.complete();
+                  }
+                },
+              );
+              ref.onDispose(speaker.dispose);
+              return speaker;
+            }),
+          ],
+        ),
+      );
+      final stage = await _stageUp(tester, () => stageEvents);
+      stage.onReady();
+      final first = await settleMixed(tester, greeting.future);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(MethodCall('event', {'type': 'done', 'id': first['id']})),
+        (_) {},
+      );
+      await tester.pump();
+      spoken.clear();
+
+      await tester.tap(find.byIcon(AppIcons.more));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('她的声音'));
+      await tester.tap(find.text('她的声音'));
+      await _settle(tester);
+      await tester.ensureVisible(find.byKey(const ValueKey('voice-source-deepseek')));
+      await tester.tap(find.byKey(const ValueKey('voice-source-deepseek')));
+      await settleMixed(tester, probeEntered.future);
+      await tester.ensureVisible(find.byKey(const ValueKey('voice-source-system')));
+      await tester.tap(find.byKey(const ValueKey('voice-source-system')));
+      await settleMixed(tester, systemReady.future);
+      await tester.pump();
+      expect(resolverSettled.isCompleted, isFalse, reason: 'the old Host check must finish after the new system ready');
+      releaseProbe.complete();
+      await settleMixed(tester, resolverSettled.future);
+      // The resolver's finally precedes Page's await continuation.
+      await tester.pump();
+      await tester.tap(find.byTooltip('返回'));
+      await _settle(tester);
+
+      // This is the actual local touch response, not an Agent/model reply.
+      stage.onTouch('tail', 'tap');
+      await tester.pump();
+      final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+      await _settle(tester);
+      expect(spoken.map((args) => args['text']), contains(line));
     });
 
     testWidgets('the section: her room, what she remembers and her own page share one bar', (tester) async {
@@ -1011,6 +1824,117 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('an open room uses DeepSeek speech after the phone API key is saved', (tester) async {
+      invalidateDeepSeekSpeech();
+      const secureChannel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      const channel = MethodChannel('dsh/companion_voice');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(secureChannel, (_) async => null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'ready' || 'speak' => true,
+          _ => null,
+        },
+      );
+      try {
+        final requests = <http.Request>[];
+        final resolutions = <Future<DeepSeekSpeech?>>[];
+        await tester.pumpWidget(
+          _app(
+            const Scaffold(body: Text('首页')),
+            extra: [
+              settingsProvider.overrideWith(() => _Settings('')),
+              deepSeekSpeechHttpProvider.overrideWithValue(
+                () => MockClient((request) async {
+                  requests.add(request);
+                  return http.Response('controlled speech failure', 503);
+                }),
+              ),
+              companionSpeakerProvider.overrideWith((ref) {
+                final resolve = ref.watch(deepSeekSpeechProvider);
+                final speaker = CompanionSpeaker(
+                  ref.watch(companionVoiceProvider),
+                  ref.watch(companionVoiceClientProvider),
+                  ref.watch(companionVoiceFolderProvider),
+                  () {
+                    final work = resolve();
+                    resolutions.add(work);
+                    return work;
+                  },
+                );
+                ref.onDispose(speaker.dispose);
+                return speaker;
+              }),
+            ],
+          ),
+        );
+        final home = tester.element(find.text('首页'));
+        final container = ProviderScope.containerOf(home);
+        final voice = container.read(companionVoiceSettingsProvider.notifier);
+        final saved = await settleMixed(tester, voice.ready());
+        await settleMixed(
+          tester,
+          voice.update(saved.copyWith(on: true, source: CompanionVoiceSource.deepseek, follow: false)),
+        );
+        CompanionStageEvents? stageEvents;
+        unawaited(
+          Navigator.of(home).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CompanionPage(
+                storeOverride: installedStore(),
+                stageBuilder: (_, events) {
+                  stageEvents = events;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+        final stage = await _stageUp(tester, () => stageEvents);
+        // No Host and no phone key: the real initial preparation has ended,
+        // so it cannot pick up the new key from an older, still-pending probe.
+        expect(await settleMixed(tester, resolutions.single), isNull);
+        await tester.pump();
+        stage.onReady();
+        await _until2(tester, () => find.text('你好呀，我是鲸鱼娘。以后就住在这里了，请多指教。').evaluate().length == 1);
+
+        // Exercise the actual setter on this container; this component test
+        // does not replay the resident/model-picker navigation to the form.
+        await settleMixed(tester, container.read(settingsProvider.notifier).setApiKey('sk-test-voice-api-key'));
+        await tester.pump();
+        // The old Page starts no new resolution. Waiting only for started
+        // work lets it reach the same final synthesis assertion.
+        await settleMixed(tester, Future.wait(resolutions.toList()));
+        await tester.pump();
+        stage.onTouch('tail', 'tap');
+        await tester.pump();
+        final line = tester.widget<CompanionSpeech>(find.byType(CompanionSpeech)).text!;
+        final synthesized = requests
+            .where((request) => request.method == 'POST')
+            .map((request) => (jsonDecode(request.body) as Map)['text']);
+        for (var i = 0; i < 400 && !synthesized.contains(line); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        // Actual DirectDeepSeekSpeech dispatch; the 503 does not claim playback.
+        expect(synthesized, contains(line));
+      } finally {
+        try {
+          // Let the controlled speech failures land before the room goes.
+          for (var i = 0; i < 10; i++) {
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+            await tester.pump();
+          }
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 16));
+        } finally {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(secureChannel, null);
+          invalidateDeepSeekSpeech();
+        }
+      }
     });
 
     testWidgets('a key builds the composer, not her stage; the gate still hears the room is busy', (tester) async {
@@ -1453,6 +2377,566 @@ void main() {
       await _drained(tester, memory);
     });
 
+    testWidgets('a default-mode full restart confirmation is retired when the connection disappears', (tester) async {
+      SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
+      final pack = installedStore();
+      final now = DateTime.utc(2026, 11, 21, 10).millisecondsSinceEpoch;
+      final memory = _RoomMemory2(
+        CompanionMemoryStore(sqlite3.open('${root.path}/memory.sqlite'), nowMilliseconds: () => now),
+        CompanionLocal.at(root),
+      );
+      final peer = (await tester.runAsync(NotesPeer.open))!;
+      final host = CompanionSessionPeer(peer.connection);
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+        await _drained(tester, memory);
+        memory.dispose();
+        await tester.runAsync(host.closeAll);
+        await tester.runAsync(peer.close);
+      });
+      peer.respond = (request, body) async {
+        final args = (body?['payload'] as Map?)?['args'] as Map?;
+        final sessionId = (args?['request'] as Map?)?['sessionId'];
+        final value = switch (request.uri.path) {
+          '/api/session/projections' => {'sessionId': sessionId},
+          '/api/workspace/archiveSession' => {'archivedSessionIds': [sessionId]},
+          '/api/agentPresets/list' => {
+            'presets': [{'id': companionPresetId}],
+          },
+          '/api/agentPresets/select' => companionPresetId,
+          _ => null,
+        };
+        if (value == null) {
+          await NotesPeer.json(request, {
+            'error': {'code': 'gateway/not-found'},
+          }, status: 404);
+        } else {
+          await NotesPeer.json(request, {
+            'type': 'server-response',
+            'rpcId': body!['rpcId'],
+            'result': {'ok': true, 'value': value},
+          });
+        }
+      };
+      await settleMixed(tester, memory.migrateLocal());
+      final key = (await settleMixed(tester, pack.characterKey()))!;
+      final character = memory.store.ensureCompanionCharacter(sourceKey: key)['id']! as String;
+      final phone = memory.store.lightSessionId;
+      final archive = memory.store.archive['id']! as String;
+      const sourceId = 'screen::00000000-0000-0000-0000-000000000001';
+      const original = '断开前这个房间一起看屏时说过的话。';
+      memory.store.submitMessage(
+        id: sourceId,
+        sessionId: phone,
+        role: 'assistant',
+        text: original,
+        saidAtUtc: now,
+        offsetMinutes: 0,
+        characterId: character,
+      );
+      CompanionStageEvents? stageEvents;
+      await tester.pumpWidget(
+        _app(
+          CompanionPage(
+            storeOverride: pack,
+            stageBuilder: (_, events) {
+              stageEvents = events;
+              return const SizedBox.expand();
+            },
+          ),
+          connectionOverride: activeConnectionProvider.overrideWith(
+            (ref) => AsyncData(ref.watch(_findConnectionProvider)),
+          ),
+          extra: [
+            sessionsProvider.overrideWith(_RestartLogSessions.new),
+            companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+          ],
+        ),
+      );
+      final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+      container.read(_findConnectionProvider.notifier).connect(HostConnection(client: host, isLocal: true));
+      await tester.pump();
+      (await _stageUp(tester, () => stageEvents)).onReady();
+      await _until2(tester, () => memory.room != null);
+      expect(container.read(companionModeProvider), isNull);
+      expect(container.read(activeConnectionProvider).value?.client, same(host));
+      final sessions = container.read(companionSessionsProvider.notifier);
+      final first = await settleMixed(
+        tester,
+        sessions.ensureForCharacter(
+          key,
+          memoryArchiveId: archive,
+          memoryControlRevision: memory.store.archive['control_revision']! as int,
+        ),
+      );
+      final allocation = container.read(sessionsProvider.notifier) as _RestartLogSessions;
+      final creates = allocation.created;
+
+      await tester.tap(find.byIcon(AppIcons.more));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('清空对话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清空对话'));
+      await _settle(tester);
+      final confirm = find.widgetWithText(FilledButton, '清空对话');
+      expect(confirm, findsOneWidget);
+
+      // Reset only the connection producer. The real Visit observes full→light
+      // while the same Page and its confirmation dialog remain mounted.
+      container.invalidate(_findConnectionProvider);
+      await tester.pump();
+      await _until2(tester, () => container.read(activeConnectionProvider).value == null);
+      await _settle(tester);
+      expect(container.read(companionModeProvider), isNull);
+      expect(find.byType(CompanionPage), findsOneWidget);
+      expect(confirm, findsOneWidget);
+      expect(memory.store.lightSessionId, phone);
+      expect(sessions.ofCharacter(HostRef.local, key)?.toJson(), first.toJson());
+
+      await tester.tap(confirm);
+      await _until2(tester, () => confirm.evaluate().isEmpty);
+      await _settle(tester);
+      expect(memory.store.lightSessionId, phone, reason: 'the old full-room confirmation cannot clear the phone room');
+      expect(sessions.ofCharacter(HostRef.local, key)?.toJson(), first.toJson());
+      expect(allocation.created, creates);
+      expect(memory.store.archive['id'], archive);
+      final source = memory.store.messages().singleWhere((row) => row['id'] == sourceId);
+      expect(source['session_id'], phone);
+      expect(source['text'], original);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      // The real HttpClient keeps its idle connection on a 15-second fake-clock timer.
+      await tester.pump(const Duration(seconds: 16));
+    });
+
+    for (final failedCreate in [false, true]) {
+      testWidgets(
+        'full restart keeps the phone archive and reopens the ${failedCreate ? 'original' : 'new'} room after ${failedCreate ? 'failed' : 'successful'} creation',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
+          final pack = installedStore();
+          final now = DateTime.utc(2026, 11, 21, 10).millisecondsSinceEpoch;
+          final memory = _RoomMemory2(
+            CompanionMemoryStore(sqlite3.open('${root.path}/memory.sqlite'), nowMilliseconds: () => now),
+            CompanionLocal.at(root),
+          );
+          final peer = (await tester.runAsync(NotesPeer.open))!;
+          final host = CompanionSessionPeer(peer.connection);
+          addTearDown(() async {
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 20));
+            await _drained(tester, memory);
+            memory.dispose();
+            await tester.runAsync(host.closeAll);
+            await tester.runAsync(peer.close);
+          });
+          peer.respond = (request, body) async {
+            if (request.uri.path == '/dsh-go/v1/companion/phone-memory/bind') {
+              expect(body, {
+                'sessionId': 'screen-room-2',
+                'archiveId': memory.store.archive['id'],
+                'controlRevision': memory.store.archive['control_revision'],
+                'historyAfterSeq': memory.store.archive['history_after_seq'],
+              });
+              await NotesPeer.json(request, body!);
+              return;
+            }
+            // RPC envelope: {rpcId, payload: {args: {request: {...}}}}.
+            final args = (body?['payload'] as Map?)?['args'] as Map?;
+            final sessionId = (args?['request'] as Map?)?['sessionId'];
+            final value = switch (request.uri.path) {
+              '/api/session/projections' => {'sessionId': sessionId},
+              '/api/workspace/archiveSession' => {
+                'archivedSessionIds': [sessionId],
+              },
+              '/api/agentPresets/list' => {
+                'presets': [
+                  {'id': companionPresetId},
+                ],
+              },
+              '/api/agentPresets/select' => companionPresetId,
+              _ => null,
+            };
+            if (value == null) {
+              await NotesPeer.json(request, {
+                'error': {'code': 'gateway/not-found'},
+              }, status: 404);
+            } else {
+              await NotesPeer.json(request, {
+                'type': 'server-response',
+                'rpcId': body!['rpcId'],
+                'result': {'ok': true, 'value': value},
+              });
+            }
+          };
+          await settleMixed(tester, memory.migrateLocal());
+          final key = (await settleMixed(tester, pack.characterKey()))!;
+          final character = memory.store.ensureCompanionCharacter(sourceKey: key)['id']! as String;
+          final phone = memory.store.lightSessionId;
+          final archive = memory.store.archive['id']! as String;
+          const sourceId = 'screen::00000000-0000-0000-0000-000000000001';
+          const original = '这是原房间一起看屏时说过的话。';
+          memory.store.submitMessage(
+            id: sourceId,
+            sessionId: phone,
+            role: 'assistant',
+            text: original,
+            saidAtUtc: now,
+            offsetMinutes: 0,
+            characterId: character,
+          );
+          CompanionStageEvents? stageEvents;
+          await tester.pumpWidget(
+            _app(
+              CompanionPage(
+                storeOverride: pack,
+                stageBuilder: (_, events) {
+                  stageEvents = events;
+                  return const SizedBox.expand();
+                },
+              ),
+              connection: HostConnection(client: host, isLocal: true),
+              extra: [
+                companionModeProvider.overrideWith(_MapsFullMode.new),
+                sessionsProvider.overrideWith(_RestartLogSessions.new),
+                companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+              ],
+            ),
+          );
+          (await _stageUp(tester, () => stageEvents)).onReady();
+          await _until2(tester, () => memory.room != null);
+          final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+          final sessions = container.read(companionSessionsProvider.notifier);
+          final allocation = container.read(sessionsProvider.notifier) as _RestartLogSessions;
+          final first = await settleMixed(
+            tester,
+            sessions.ensureForCharacter(
+              key,
+              memoryArchiveId: archive,
+              memoryControlRevision: memory.store.archive['control_revision']! as int,
+            ),
+          );
+          await tester.tap(find.byIcon(AppIcons.history));
+          await _until2(tester, () => find.byType(CompanionLog).evaluate().isNotEmpty);
+          expect(
+            tester.widget<CompanionLog>(find.byType(CompanionLog)).entries.map((entry) => entry.text),
+            contains(original),
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+
+          allocation.failCreate = failedCreate;
+          await tester.tap(find.byIcon(AppIcons.more));
+          await _settle(tester);
+          await tester.ensureVisible(find.text('清空对话'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('清空对话'));
+          await _settle(tester);
+          await tester.tap(find.widgetWithText(FilledButton, '清空对话'));
+          if (failedCreate) {
+            final error = L10n.of(tester.element(find.byType(CompanionPage))).companionSendFailed;
+            await _until2(tester, () => find.text(error).evaluate().isNotEmpty);
+          } else {
+            await _until2(tester, () => sessions.ofCharacter(HostRef.local, key)?.sessionId != first.sessionId);
+          }
+          await _settle(tester);
+          final fresh = sessions.ofCharacter(HostRef.local, key)!;
+          expect(fresh.sessionId, failedCreate ? first.sessionId : 'screen-room-2');
+          expect(fresh.phoneScreenAfterSeq, failedCreate ? 0 : greaterThanOrEqualTo(1));
+          expect(memory.store.lightSessionId, phone);
+          expect(memory.store.archive['id'], archive);
+          expect(memory.store.messages().singleWhere((row) => row['id'] == sourceId)['text'], original);
+
+          // A new Page read, after the public restart action; no phone rows were
+          // removed and the canonical screen:: ID was not rewritten for the Host.
+          await tester.tap(find.byIcon(AppIcons.history));
+          await _until2(tester, () => find.byType(CompanionLog).evaluate().isNotEmpty);
+          final log = tester.widget<CompanionLog>(find.byType(CompanionLog));
+          expect(log.sessionId, fresh.sessionId);
+          expect(log.entries.map((entry) => entry.text), failedCreate ? contains(original) : isNot(contains(original)));
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+          // The real HttpClient keeps its idle connection on a 15-second fake-clock timer.
+          await tester.pump(const Duration(seconds: 16));
+        },
+      );
+    }
+
+    for (final refusedPhoneBinding in [false, true]) {
+      testWidgets(refusedPhoneBinding
+          ? 'full restart still completes when the host refuses the early phone binding'
+          : 'full restart reports a refused binding save without a success greeting', (tester) async {
+        final previousPreferences = SharedPreferencesStorePlatform.instance;
+        final preferences = _RestartPreferences();
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = preferences;
+        addTearDown(() {
+          SharedPreferences.resetStatic();
+          SharedPreferencesStorePlatform.instance = previousPreferences;
+        });
+        final pack = installedStore();
+        final now = DateTime.utc(2026, 11, 21, 10).millisecondsSinceEpoch;
+        final memory = _RoomMemory2(
+          CompanionMemoryStore(sqlite3.open('${root.path}/memory.sqlite'), nowMilliseconds: () => now),
+          CompanionLocal.at(root),
+        );
+        final peer = (await tester.runAsync(NotesPeer.open))!;
+        final host = CompanionSessionPeer(peer.connection);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 20));
+          await _drained(tester, memory);
+          memory.dispose();
+          await tester.runAsync(host.closeAll);
+          await tester.runAsync(peer.close);
+        });
+        var phoneBindings = 0;
+        peer.respond = (request, body) async {
+          if (request.uri.path == '/dsh-go/v1/companion/phone-memory/bind') {
+            phoneBindings++;
+            expect(body, {
+              'sessionId': 'screen-room-2',
+              'archiveId': memory.store.archive['id'],
+              'controlRevision': memory.store.archive['control_revision'],
+              'historyAfterSeq': memory.store.archive['history_after_seq'],
+            });
+            await NotesPeer.json(request, refusedPhoneBinding
+                ? {'error': {'code': 'companion/memory-context-stale'}}
+                : body!, status: refusedPhoneBinding ? 409 : 200);
+            return;
+          }
+          final args = (body?['payload'] as Map?)?['args'] as Map?;
+          final sessionId = (args?['request'] as Map?)?['sessionId'];
+          final value = switch (request.uri.path) {
+            '/api/session/projections' => {'sessionId': sessionId},
+            '/api/workspace/archiveSession' => {'archivedSessionIds': [sessionId]},
+            '/api/agentPresets/list' => {'presets': [{'id': companionPresetId}]},
+            '/api/agentPresets/select' => companionPresetId,
+            _ => null,
+          };
+          if (value == null) {
+            await NotesPeer.json(request, {'error': {'code': 'gateway/not-found'}}, status: 404);
+          } else {
+            await NotesPeer.json(request, {
+              'type': 'server-response',
+              'rpcId': body!['rpcId'],
+              'result': {'ok': true, 'value': value},
+            });
+          }
+        };
+        await settleMixed(tester, memory.migrateLocal());
+        final key = (await settleMixed(tester, pack.characterKey()))!;
+        final character = memory.store.ensureCompanionCharacter(sourceKey: key)['id']! as String;
+        final phone = memory.store.lightSessionId;
+        final archive = memory.store.archive['id']! as String;
+        const sourceId = 'screen::00000000-0000-0000-0000-000000000001';
+        const original = '保存失败时，这句原来的看屏台词仍然在。';
+        memory.store.submitMessage(
+          id: sourceId,
+          sessionId: phone,
+          role: 'assistant',
+          text: original,
+          saidAtUtc: now,
+          offsetMinutes: 0,
+          characterId: character,
+        );
+        final commands = <(String, Map<String, Object?>)>[];
+        CompanionStageEvents? stageEvents;
+        await tester.pumpWidget(_app(
+          CompanionPage(
+            storeOverride: pack,
+            stageBuilder: (_, events) {
+              stageEvents = events;
+              return const SizedBox.expand();
+            },
+            stageController: CompanionStageController(sink: (type, args) => commands.add((type, args))),
+          ),
+          connection: HostConnection(client: host, isLocal: true),
+          extra: [
+            companionModeProvider.overrideWith(_MapsFullMode.new),
+            sessionsProvider.overrideWith(_RestartLogSessions.new),
+            companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+          ],
+        ));
+        (await _stageUp(tester, () => stageEvents)).onReady();
+        await _until2(tester, () => memory.room != null && commands.any((command) => command.$1 == 'say'));
+        final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+        final sessions = container.read(companionSessionsProvider.notifier);
+        final allocation = container.read(sessionsProvider.notifier) as _RestartLogSessions;
+        final first = await settleMixed(tester, sessions.ensureForCharacter(
+          key,
+          memoryArchiveId: archive,
+          memoryControlRevision: memory.store.archive['control_revision']! as int,
+        ));
+        final storedBefore = (await preferences.getAll())['flutter.companion_sessions'];
+        commands.clear();
+        preferences.refuseNextBinding = !refusedPhoneBinding;
+        await tester.tap(find.byIcon(AppIcons.more));
+        await _settle(tester);
+        await tester.ensureVisible(find.text('清空对话'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('清空对话'));
+        await _settle(tester);
+        await tester.tap(find.widgetWithText(FilledButton, '清空对话'));
+        final error = L10n.of(tester.element(find.byType(CompanionPage))).companionSendFailed;
+        await _until2(tester, () => refusedPhoneBinding
+            ? commands.any((command) => command.$1 == 'say')
+            : find.text(error).evaluate().isNotEmpty);
+        await _settle(tester);
+
+        final live = sessions.ofCharacter(HostRef.local, key)!;
+        expect(live.sessionId, 'screen-room-2');
+        expect(live.sessionId, isNot(first.sessionId));
+        expect(live.phoneScreenAfterSeq, greaterThanOrEqualTo(1));
+        expect(allocation.created, 2);
+        expect(phoneBindings, 1, reason: 'binding is attempted once, without a Dsh fallback retry');
+        expect(preferences.bindingWrites, 2, reason: 'neither failure is saved again through Dsh recovery');
+        final saved = (await preferences.getAll())['flutter.companion_sessions'];
+        if (refusedPhoneBinding) {
+          final persisted = (jsonDecode(saved! as String) as Map).values.cast<Map>().single;
+          expect(persisted['id'], live.sessionId, reason: 'a created identity survives phone binding refusal');
+          expect(persisted['phoneScreenAfterSeq'], live.phoneScreenAfterSeq);
+          expect(find.text(error), findsNothing, reason: 'the first real prompt prepares the phone memory instead');
+        } else {
+          expect(saved, storedBefore, reason: 'the refused preference write keeps its original backing');
+          expect(commands.where((command) => command.$1 == 'say'), isEmpty, reason: 'a failed restart must not greet success');
+          expect(find.text(error), findsOneWidget);
+        }
+        expect(memory.store.lightSessionId, phone);
+        expect(memory.store.archive['id'], archive);
+        expect(memory.store.messages().singleWhere((row) => row['id'] == sourceId)['text'], original);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+      });
+    }
+
+    testWidgets('light restart reports a refused binding forget without moving the phone room or greeting success', (tester) async {
+      final previousPreferences = SharedPreferencesStorePlatform.instance;
+      final preferences = _RestartPreferences();
+      SharedPreferences.resetStatic();
+      SharedPreferencesStorePlatform.instance = preferences;
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = previousPreferences;
+      });
+      final pack = installedStore();
+      final now = DateTime.utc(2026, 11, 21, 10).millisecondsSinceEpoch;
+      final memory = _RoomMemory2(
+        CompanionMemoryStore(sqlite3.open('${root.path}/memory.sqlite'), nowMilliseconds: () => now),
+        CompanionLocal.at(root),
+      );
+      final peer = (await tester.runAsync(NotesPeer.open))!;
+      final host = CompanionSessionPeer(peer.connection);
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+        await _drained(tester, memory);
+        memory.dispose();
+        await tester.runAsync(host.closeAll);
+        await tester.runAsync(peer.close);
+      });
+      peer.respond = (request, body) async {
+        final args = (body?['payload'] as Map?)?['args'] as Map?;
+        final sessionId = (args?['request'] as Map?)?['sessionId'];
+        final value = switch (request.uri.path) {
+          '/api/session/projections' => {'sessionId': sessionId},
+          '/api/workspace/archiveSession' => {'archivedSessionIds': [sessionId]},
+          '/api/agentPresets/list' => {'presets': [{'id': companionPresetId}]},
+          '/api/agentPresets/select' => companionPresetId,
+          _ => null,
+        };
+        if (value == null) {
+          await NotesPeer.json(request, {'error': {'code': 'gateway/not-found'}}, status: 404);
+        } else {
+          await NotesPeer.json(request, {
+            'type': 'server-response',
+            'rpcId': body!['rpcId'],
+            'result': {'ok': true, 'value': value},
+          });
+        }
+      };
+      await settleMixed(tester, memory.migrateLocal());
+      final key = (await settleMixed(tester, pack.characterKey()))!;
+      final character = memory.store.ensureCompanionCharacter(sourceKey: key)['id']! as String;
+      final phone = memory.store.lightSessionId;
+      final archive = memory.store.archive['id']! as String;
+      const sourceId = 'screen::00000000-0000-0000-0000-000000000001';
+      const original = '轻量清空保存失败时，这句看屏台词和手机会话都要保留。';
+      memory.store.submitMessage(
+        id: sourceId,
+        sessionId: phone,
+        role: 'assistant',
+        text: original,
+        saidAtUtc: now,
+        offsetMinutes: 0,
+        characterId: character,
+      );
+      final commands = <(String, Map<String, Object?>)>[];
+      CompanionStageEvents? stageEvents;
+      await tester.pumpWidget(_app(
+        CompanionPage(
+          storeOverride: pack,
+          stageBuilder: (_, events) {
+            stageEvents = events;
+            return const SizedBox.expand();
+          },
+          stageController: CompanionStageController(sink: (type, args) => commands.add((type, args))),
+        ),
+        connection: HostConnection(client: host, isLocal: true),
+        extra: [
+          sessionsProvider.overrideWith(_RestartLogSessions.new),
+          companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+        ],
+      ));
+      (await _stageUp(tester, () => stageEvents)).onReady();
+      await _until2(tester, () => memory.room != null && commands.any((command) => command.$1 == 'say'));
+      final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+      final sessions = container.read(companionSessionsProvider.notifier);
+      final allocation = container.read(sessionsProvider.notifier) as _RestartLogSessions;
+      final first = await settleMixed(tester, sessions.ensureForCharacter(
+        key,
+        memoryArchiveId: archive,
+        memoryControlRevision: memory.store.archive['control_revision']! as int,
+      ));
+      commands.clear();
+      await settleMixed(tester, container.read(companionModeProvider.notifier).choose(CompanionMode.light));
+      await _until2(tester, () => commands.any((command) => command.$1 == 'say'));
+      expect(container.read(companionModeProvider), CompanionMode.light);
+      expect(sessions.ofCharacter(HostRef.local, key), same(first));
+      final storedBefore = (await preferences.getAll())['flutter.companion_sessions'];
+      commands.clear();
+      preferences.refuseNextBinding = true;
+
+      await tester.tap(find.byIcon(AppIcons.more));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('清空对话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清空对话'));
+      await _settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, '清空对话'));
+      final error = L10n.of(tester.element(find.byType(CompanionPage))).companionSendFailed;
+      await _until2(tester, () => find.text(error).evaluate().isNotEmpty);
+      await _settle(tester);
+
+      expect(sessions.ofCharacter(HostRef.local, key), same(first), reason: 'the failed forget keeps the saved room');
+      expect(allocation.created, 1, reason: 'light clearing does not allocate another Host room');
+      expect(preferences.bindingWrites, 2, reason: 'the refused forget is not retried');
+      expect((await preferences.getAll())['flutter.companion_sessions'], storedBefore);
+      expect(commands.where((command) => command.$1 == 'say'), isEmpty, reason: 'a failed restart must not greet success');
+      expect(find.text(error), findsOneWidget);
+      expect(tester.widget<CompanionComposer>(find.byType(CompanionComposer)).busy, isFalse);
+      expect(memory.store.lightSessionId, phone);
+      expect(memory.store.archive['id'], archive);
+      final source = memory.store.messages().singleWhere((row) => row['id'] == sourceId);
+      expect(source['text'], original);
+      expect(source['session_id'], phone);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 16));
+    });
+
     group('light mode', () {
       Future<List<(String, Map<String, Object?>)>> openLight(
         WidgetTester tester, {
@@ -1510,6 +2994,92 @@ void main() {
       Future<CompanionMemoryOwner> memoryOf(WidgetTester tester) async {
         final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
         return settleMixed(tester, container.read(companionMemoryOwnerProvider(root.absolute.path).future));
+      }
+
+      for (final result in ['partial', 'empty', 'error']) {
+        testWidgets('a recovered full reply records only words shown in the room: $result', (tester) async {
+          _resumeApp(tester);
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final db = sqlite3.open('${root.path}/memory.sqlite');
+          final memory = _ReceiptMemory(CompanionMemoryStore(db, nowMilliseconds: () => now), CompanionLocal.at(root));
+          final peer = (await tester.runAsync(NotesPeer.open))!;
+          // This older Host has no prompt-context route. The client requires its
+          // actual missing-route code before falling back to a normal prompt.
+          peer.respond = (request, _) => NotesPeer.json(request, {
+            'error': {'code': 'companion/not-found'},
+          }, status: 404);
+          final host = CompanionSessionPeer(peer.connection);
+          final gate = Completer<void>();
+          host.holdBeforeResponse = gate.future;
+          host.dropNext = true;
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete();
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 16));
+            await _drained(tester, memory);
+            memory.dispose();
+            await tester.runAsync(host.closeAll);
+            await tester.runAsync(peer.close);
+          });
+          await openLight(tester, apiKey: '', client: MockClient((_) async => http.Response('', 500)),
+              connection: HostConnection(client: host, isLocal: true),
+              extra: [..._hostRoom, companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory)]);
+          final page = tester.element(find.byType(CompanionPage));
+          final container = ProviderScope.containerOf(page);
+          await settleMixed(tester, container.read(companionInitiativeEnabledProvider.notifier).set(false));
+          const question = '请说一句。', words = '已说完的这一句。';
+          await tester.enterText(find.byType(TextField), question);
+          await tester.pump();
+          await tester.tap(find.byIcon(AppIcons.send).last);
+          await settleMixed(tester, host.firstPrompt.future);
+          final prompt = host.prompts.single;
+          host.journal(prompt.session, 'turn/start', {'turn': 1});
+          host.journal(prompt.session, 'user/message', {
+            'id': 'host-source', 'role': 'user', 'source': {'kind': 'user', 'rpcId': prompt.requestId},
+            'content': [{'type': 'text', 'text': question}],
+          });
+          await _until2(tester, () => container.read(companionAgentProvider).hasSessionReply);
+          final log = host.records[prompt.session]!;
+          void persist(String type, Map<String, Object?> data) => log.add({
+            'seq': log.length, 'time': now + log.length, 'type': type, 'data': data,
+          });
+          if (result != 'empty') {
+            persist('step/start', {'turn': 1, 'step': 1});
+            persist('assistant/message', {'turn': 1, 'step': 1, 'message': {
+              'role': 'assistant', 'id': 'answer', 'source': {'kind': 'model'},
+              'content': [{'type': 'text', 'text': words}],
+            }});
+            persist('step/end', {'turn': 1, 'step': 1});
+          }
+          persist('turn/end', {'turn': 1, 'reason': result == 'error'
+              ? {'kind': 'error', 'error': {'code': 'fixture', 'message': 'fixture error'}}
+              : {'kind': 'interrupted'}});
+          expect(await settleMixed(tester, container.read(chatProvider(prompt.session).notifier).resync()), isTrue);
+          gate.complete();
+          await _drained(tester, memory);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          final restarted = L10n.of(page).activityTraceEngineRestarted;
+          final source = memory.store.messages().singleWhere((row) => row['role'] == 'user');
+          List<Object?> shown() => [for (final r in db.select(
+            "SELECT assistant_source_id FROM memory_affinity_presentations WHERE kind='assistant'"
+          )) r['assistant_source_id']];
+          final expected = [if (result == 'partial') 'reply:${source['id']}:${prompt.requestId}'];
+          if (result != 'error') {
+            expect(find.text(restarted), findsOneWidget);
+            expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+          } else {
+            expect(find.text(restarted), findsNothing);
+          }
+          if (result == 'partial') expect(find.text(words), findsOneWidget);
+          expect(shown(), expected);
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(shown(), expected, reason: 'another frame does not present the same source twice');
+          expect(host.prompts, hasLength(1));
+          await tester.pumpWidget(const SizedBox());
+          await host.mux.close();
+          await tester.pump(const Duration(seconds: 16));
+        });
       }
 
       for (final sameWordsFromWake in [false, true]) {
@@ -2011,7 +3581,7 @@ void main() {
               await _notesVisible(tester, find.byType(CompanionTasksPage));
               expect(find.text(address), findsOneWidget);
               expect(
-                find.text(scenario == 'query-empty' ? '刚才打开的是选择页面，还不能确定地址交给了哪个地图。' : '地址已交给地图打开。'),
+                find.text(scenario == 'query-empty' ? '刚才弹了选择页，还不确定交给哪个地图了。' : '地址已交给地图打开。'),
                 findsOneWidget,
               );
               expect(peer.calls.where((call) => call.method == 'handoff'), hasLength(1));
@@ -4156,7 +5726,7 @@ void main() {
               await tester.pump(const Duration(milliseconds: 500));
               expect(find.byType(CompanionTasksPage), findsOneWidget);
               expect(find.text(findDraft ? '查找目录：/实际笔记' : '笔记在：/实际笔记'), findsOneWidget);
-              expect(find.textContaining('没法确定你离没离开'), findDraft ? findsNothing : findsOneWidget);
+              expect(find.textContaining('判断不了你离没离开'), findDraft ? findsNothing : findsOneWidget);
               expect(find.text('让电脑接着做'), findsNothing);
             } else if (scenario == 'cancel-after-acceptance') {
               await tester.enterText(find.byType(TextField), '别找了');
@@ -7031,14 +8601,14 @@ void main() {
           await _settle(tester);
         }
         expect(adapting, isEmpty);
-        expect(find.textContaining('这个模型要适配一下'), findsOneWidget);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsOneWidget);
         await tester.tap(find.text('适配'));
         final file = File('${root.path}/pack/character/adapter.json');
         for (var i = 0; i < 40 && !commands.any((c) => c.$1 == 'adapter'); i++) {
           await _settle(tester);
         }
         expect(adapting, hasLength(1));
-        expect(find.textContaining('这个模型要适配一下'), findsNothing);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsNothing);
         final asked = ((adapting.single['messages']! as List).single as Map)['content'] as String;
         final requestProbe = (jsonDecode(asked) as Map)['probe'] as Map;
         expect((requestProbe['params'] as List).first, {
@@ -7082,12 +8652,12 @@ void main() {
         for (var i = 0; i < 4; i++) {
           await _settle(tester);
         }
-        expect(find.textContaining('这个模型要适配一下'), findsNothing);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsNothing);
         events.onProbe!(bareProbe);
         for (var i = 0; i < 4; i++) {
           await _settle(tester);
         }
-        expect(find.textContaining('这个模型要适配一下'), findsNothing);
+        expect(find.textContaining('新模型需要用你的模型适配一次'), findsNothing);
         expect(adapting, isEmpty);
 
         await tester.pumpWidget(const SizedBox());

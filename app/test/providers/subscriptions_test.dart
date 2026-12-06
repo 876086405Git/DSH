@@ -542,7 +542,7 @@ void main() {
         await _openSheet(tester, FakeSubscriptionBackend(steps: prompt), os: 'ohos');
         await tester.tap(find.byTooltip('粘贴'));
         await settle(tester);
-        const text = '粘贴窗口尚未结束或仍在关闭，请完成或取消后重试。';
+        const text = '粘贴弹窗还没关好，请先完成或取消再试';
         expect(find.text(text), findsOneWidget);
         await tester.enterText(find.byType(TextField), 'a');
         await settle(tester);

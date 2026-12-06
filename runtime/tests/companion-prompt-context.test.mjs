@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCompanionPromptContext, validatePromptContext } from '../bridge/dsh-go-bridge/lib/companion/prompt-context.js';
 import { renderCompanionProfile, companionFullRules } from '../bridge/dsh-go-bridge/lib/companion/full-persona.js';
+import { apply as applyFullContext } from '../bridge/dsh-go-bridge/lib/companion/full-context.js';
 
 const START = Date.UTC(2026, 10, 8, 5, 20);
 const profile = { persona: 'Literal {{unknown}}', name: '小鲸', callMe: '阿明', moves: '' };
@@ -27,6 +28,50 @@ function fixture() {
   return { service, raw, agent, setTime: value => { now = value; } };
 }
 const fail = (fn, code) => assert.throws(fn, error => error.code === `companion/${code}`);
+
+test('memory guidance stays active with a custom full-mode persona', () => {
+  for (const current of [undefined, { persona: '你是一只猫娘。' }]) {
+    const sections = new Map();
+    applyFullContext({
+      get: name => name === 'dshGoCompanionContext' ? { profile: () => current } : undefined,
+      systemPrompt: {
+        getSectionOrder: name => name, getContextOrder: name => name,
+        section: value => sections.set(value.name, value), context() {},
+      },
+    });
+    if (current) assert.equal(sections.get('deployment:persona-prefix').text({ agent: {} }), current.persona);
+    const rules = sections.get('deployment:persona-suffix').text;
+    assert.match(rules, /主动用 companion_remember/);
+    assert.match(rules, /不用等对方说「记住」/);
+    assert.match(rules, /事实、喜好、计划、心情/);
+    assert.match(rules, /一起看屏/);
+    assert.match(rules, /不重复建卡/);
+    assert.match(rules, /真实点按/);
+  }
+});
+
+test('full-mode prompt preserves earlier screen remarks with either persona', () => {
+  for (const current of [undefined, { persona: '你是一只猫娘。' }]) {
+    const sections = new Map();
+    applyFullContext({
+      get: name => name === 'dshGoCompanionContext' ? { profile: () => current } : undefined,
+      systemPrompt: {
+        getSectionOrder: name => name, getContextOrder: name => name,
+        section: value => sections.set(value.name, value), context() {},
+      },
+    });
+    const rules = sections.get('deployment:persona-suffix').text;
+    const surface = sections.get('app:web-surface').text;
+    assert.match(rules, /开着「陪你看屏幕」时/);
+    assert.match(rules, /会话里没有用户提问、单独出现的你的话.*当时看着屏幕说的/);
+    assert.match(rules, /可以接着聊，不要否认/);
+    assert.doesNotMatch(rules, /不假装已经看到屏幕/);
+    assert.match(surface, /除了你看屏时说过的话，界面没有隐式提供屏幕、DOM 或截图/);
+    assert.match(surface, /只有本轮工具实际返回的内容才是已观察到的结果/);
+    assert.match(rules, /执行操作后的状态要重新观察/);
+    assert.match(rules, /真实点按/);
+  }
+});
 
 test('profile revisions, retry bytes and session isolation', () => {
   const { service } = fixture();
@@ -108,9 +153,8 @@ test('literal hostile text stays data, with strict bounded fields and Unicode li
   service.claim('s', message(), 1);
   assert.equal(service.render('s').split('</companion_context>').length - 1, 1);
   assert(service.render('s').includes('\\u003c/companion_context\\u003e'));
-  // Her own line about the screen is an advertised event kind.
-  assert.equal(service.info('s').screenEvents, true);
-  validatePromptContext(input('s', 'x', { events: [{ ...event(), kind: 'screen', detail: '你看着对方的屏幕主动说了：「又熬夜」' }] }));
+  // Screen lines now live in ordinary session history, not a volatile sidecar.
+  assert.equal(Object.hasOwn(service.info('s'), 'screenEvents'), false);
   // Her persona and names are as long as the person likes.
   validatePromptContext(input('s', 'x', {
     profile: { ...profile, name: '🐋'.repeat(80), persona: '设'.repeat(9000) }, expectedProfileRevision: 0,
@@ -120,6 +164,7 @@ test('literal hostile text stays data, with strict bounded fields and Unicode li
     input('s', 'x', { events: [event(), event()] }),
     input('s', 'x', { events: [{ ...event(), approved: true }] }),
     input('s', 'x', { events: [{ ...event(), kind: 'run-command' }] }),
+    input('s', 'x', { events: [{ ...event(), kind: 'screen' }] }),
     input('s', 'x', { query: '🐋'.repeat(257) }),
     input('s', 'x', { profile }),
   ]) fail(() => validatePromptContext(bad), 'invalid-request');

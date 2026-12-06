@@ -16,6 +16,7 @@ import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.nativemedia.MicArbiter
 import io.github.ccch1mneyyy.dsh_app.nativemedia.NativeTrial
 import io.github.ccch1mneyyy.dsh_app.nativemedia.SpeechGates
@@ -47,8 +48,10 @@ class SpeechPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
 
     private var stream: PcmStream? = null
     private var focus: AudioFocusRequest? = null
+    private var callFocus: AudioFocusRequest? = null
 
     private var capture: CallCapture? = null
+    private var callTitle: String? = null
     private var mic = 0
     private var previousMode: Int? = null
     private var speaker = true
@@ -119,7 +122,15 @@ class SpeechPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                 result.success(null)
             }
             "callStart" -> result.success(
-                startCall(call.argument<Boolean>("bargeIn") ?: true, TurnPause.of(call.argument<String>("pause"))),
+                startCall(
+                    call.argument<Boolean>("bargeIn") ?: true,
+                    TurnPause.of(call.argument<String>("pause")),
+                    call.argument<Boolean>("background") == true,
+                    call.argument<String>("title"),
+                ),
+            )
+            "callBackground" -> result.success(
+                setCallBackground(call.argument<Boolean>("on") == true, call.argument<String>("title")),
             )
             "callPause" -> {
                 capture?.pause = TurnPause.of(call.argument<String>("pause"))
@@ -130,7 +141,9 @@ class SpeechPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                 result.success(null)
             }
             "callMute" -> {
-                capture?.muted = call.argument<Boolean>("on") == true
+                val on = call.argument<Boolean>("on") == true
+                capture?.muted = on
+                VoiceCallService.updateMuted(on)
                 result.success(null)
             }
             "callBargeIn" -> {
@@ -220,7 +233,7 @@ class SpeechPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
 
     // ── Calls ─────────────────────────────────────────────────────────────
 
-    private fun startCall(bargeIn: Boolean, pause: TurnPause): String {
+    private fun startCall(bargeIn: Boolean, pause: TurnPause, background: Boolean, title: String?): String {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return "permission"
         }
@@ -235,15 +248,80 @@ class SpeechPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
             previousMode = am.mode
             runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }
         }
+        requestCallFocus()
         route()
         if (!c.start()) {
             endCall()
             return "microphone"
         }
         capture = c
+        callTitle = title
         keepScreenOn(true)
         syncPlaying()
+        if (background) {
+            val started = startBackgroundService(title, c.muted)
+            if (!started) send("callBackground", "active" to false)
+        }
         return "ok"
+    }
+
+    private fun setCallBackground(on: Boolean, title: String?): Boolean {
+        if (title != null) callTitle = title
+        val c = capture ?: return false
+        if (!on) {
+            VoiceCallService.stop()
+            return false
+        }
+        if (!VoiceCallService.isRunning && !MainActivity.inForeground) return false
+        return startBackgroundService(callTitle, c.muted)
+    }
+
+    private fun startBackgroundService(title: String?, muted: Boolean): Boolean =
+        VoiceCallService.start(context, title, muted, serviceCallbacks)
+
+    private val serviceCallbacks = object : VoiceCallService.Callbacks {
+        override fun onToggleMute() {
+            val c = capture ?: return
+            val next = !c.muted
+            c.muted = next
+            VoiceCallService.updateMuted(next)
+            send("callAction", "action" to "mute", "muted" to next)
+        }
+
+        override fun onHangUp() {
+            if (capture == null) return
+            endCall()
+            send("callAction", "action" to "hangUp")
+        }
+
+        override fun onBackgroundChanged(active: Boolean) {
+            if (capture != null) send("callBackground", "active" to active)
+        }
+    }
+
+    private fun requestCallFocus() {
+        val am = audio ?: return
+        abandonCallFocus()
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener { /* Keep call alive across transient prompts; Capture reports real mic loss. */ }
+            .build()
+        if (runCatching { am.requestAudioFocus(request) }.getOrNull() == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            callFocus = request
+        } else {
+            runCatching { am.abandonAudioFocusRequest(request) }
+        }
+    }
+
+    private fun abandonCallFocus() {
+        val request = callFocus ?: return
+        callFocus = null
+        runCatching { audio?.abandonAudioFocusRequest(request) }
     }
 
     private val captureListener = object : CallCapture.Listener {
@@ -289,6 +367,9 @@ class SpeechPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
 
     @Suppress("DEPRECATION")
     private fun endCall() {
+        VoiceCallService.stop()
+        abandonCallFocus()
+        callTitle = null
         val c = capture
         capture = null
         c?.stop()

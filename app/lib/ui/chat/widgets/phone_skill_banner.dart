@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../runtime/runtime_state.dart';
 import '../../../state/phone_skills_state.dart';
 import '../../../state/phone_state.dart';
 import '../../common/brief_notice.dart';
@@ -27,17 +28,50 @@ class PhoneSkillBanner extends ConsumerStatefulWidget {
 }
 
 class _PhoneSkillBannerState extends ConsumerState<PhoneSkillBanner> {
+  AppLifecycleListener? _lifecycle;
+  Stream<PhoneSkillOutcomeEvent>? _earlyOutcomes;
+  Stream<PhoneSkillEvent>? _source;
   StreamSubscription<PhoneSkillEvent>? _outcomes;
 
-  /// Once the native side has answered (its event channel exists), outcomes for this chat.
-  void _listen() {
-    _outcomes ??= ref.read(phoneChannelProvider).skillEvents.listen((event) {
+  @override
+  void initState() {
+    super.initState();
+    if (PhoneSkillBanner.supported) {
+      _lifecycle = AppLifecycleListener(
+        onResume: () {
+          if (ModalRoute.isCurrentOf(context) == false) return;
+          final listing = ref.read(phoneSkillsProvider);
+          if (listing.hasError &&
+              !listing.hasValue &&
+              !listing.isLoading &&
+              !listing.retrying &&
+              ref.read(localRuntimeProvider).status.installedVersion != null) {
+            // A failed first list released its subscription. Rebuilding reinstates both.
+            ref.invalidate(phoneSkillsProvider);
+          }
+        },
+      );
+    }
+  }
+
+  void _listen({required bool listed}) {
+    final early = ref.read(phoneSkillsProvider.notifier).outcomes;
+    final native = ref.read(phoneChannelProvider).skillEvents;
+    // After a successful list, keep this chat's native subscription through later list failures.
+    if (!listed && _earlyOutcomes == early && _source == native) return;
+    _earlyOutcomes = early;
+    final source = listed ? native : early;
+    if (_source == source) return;
+    unawaited(_outcomes?.cancel());
+    _source = source;
+    _outcomes = source.listen((event) {
       if (event is PhoneSkillOutcomeEvent && event.from.sessionId == widget.sessionId) _note(event);
-    });
+    }, onError: (_) {}); // The listing controller handles malformed events.
   }
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     unawaited(_outcomes?.cancel());
     super.dispose();
   }
@@ -46,25 +80,32 @@ class _PhoneSkillBannerState extends ConsumerState<PhoneSkillBanner> {
     if (!mounted) return;
     final l10n = context.l10n;
     final suspended = event.change == PhoneSkillChange.suspended;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
       SnackBar(
         // A screen reader needs the time to reach 「恢复」.
         persist: MediaQuery.of(context).accessibleNavigation,
         showCloseIcon: MediaQuery.of(context).accessibleNavigation,
         content: Text(suspended ? l10n.phoneSkillSuspended(event.display) : l10n.phoneSkillPromoted(event.display)),
         action: suspended
-            ? SnackBarAction(label: l10n.phoneSkillTurnOn, onPressed: () => unawaited(_turnOn(event.name)))
+            ? SnackBarAction(label: l10n.phoneSkillTurnOn, onPressed: _turnOnAction(event.name, messenger))
             : null,
       ),
     );
   }
 
-  Future<void> _turnOn(String name) async {
-    try {
-      await ref.read(phoneSkillsProvider.notifier).setEnabled(name, true);
-    } on PhoneSkillException catch (e) {
-      if (mounted) showBriefNotice(context, skillErrorText(context, e));
-    }
+  VoidCallback _turnOnAction(String name, ScaffoldMessengerState messenger) {
+    // The messenger can keep the action visible after this chat banner is gone.
+    final scope = context.findAncestorStateOfType<State<UncontrolledProviderScope>>()!;
+    final container = scope.widget.container;
+    return () async {
+      if (!scope.mounted || scope.widget.container != container) return;
+      try {
+        await container.read(phoneSkillsProvider.notifier).setEnabled(name, true);
+      } on PhoneSkillException catch (e) {
+        if (messenger.mounted) messenger.showBriefNotice(skillErrorText(messenger.context, e));
+      }
+    };
   }
 
   @override
@@ -72,7 +113,7 @@ class _PhoneSkillBannerState extends ConsumerState<PhoneSkillBanner> {
     if (!PhoneSkillBanner.supported) return const SizedBox.shrink();
     final hidden = ref.watch(hiddenSkillDraftsProvider);
     final listing = ref.watch(phoneSkillsProvider).value;
-    if (listing != null) _listen();
+    _listen(listed: listing != null);
     final drafts = listing?.drafts ?? const <PhoneSkillDraft>[];
     final mine = drafts.where((d) => d.from.sessionId == widget.sessionId && !hidden.contains(d.id)).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));

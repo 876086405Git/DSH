@@ -5,10 +5,11 @@
   "feelStreamHaptics": "Haptics while replying",
   "feelStreamHapticsHint": "Felt as a reply comes in: words faintly, a new paragraph a little firmer, code crisper, a tap as each tool starts and returns",
   "feelSounds": "UI sounds",
-  "feelSoundsHint": "Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. Quiet while the phone is on silent",
+  "feelSoundsHint": "Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. They follow the media volume (the volume keys set it in the app) and stay quiet while the phone is on silent or vibrate",
+  "feelSoundsHintIos": "Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. They follow the ringer volume and stay quiet in silent mode",
   "feelLaunchSound": "Launch sound",
   "feelLaunchSoundHint": "A short sound with the launch screen when the app opens",
   "searchKwFeelHaptics": "vibration,vibrate,haptics,taptic,touch feedback",
-  "searchKwFeelSounds": "sound,sounds,sound effects,chime,audio,silent",
+  "searchKwFeelSounds": "sound,sounds,sound effects,chime,audio,silent,volume,media volume,ringer",
   "searchKwFeelLaunchSound": "launch sound,startup sound,splash,launch screen,chime"
 }

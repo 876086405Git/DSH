@@ -168,6 +168,7 @@ class CompanionAgentModelRequest {
   bool uncertain = false;
   bool notSentProven = false;
   bool finalized = false;
+  bool emptyResponseCompleted = false;
   String text = '';
 
   Future<CompanionAgentMessage?> read({
@@ -254,6 +255,7 @@ class CompanionAgentModelRequest {
       final result = await future;
       notSentProven = result.dispatched == false;
       if (!isCurrent() || abort.isAborted) return null;
+      emptyResponseCompleted = result.emptyResponseCompleted;
       final message = result.message;
       if (message == null) {
         throw CompanionHostError(

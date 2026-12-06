@@ -51,9 +51,16 @@ class _Exporter extends ShareExporter {
     : super(files: const FilesChannel(), cacheRoot: () async => dir, clock: () => DateTime(2026, 10, 24, 15, 30, 12));
 
   final shared = <ShareParams>[];
-  final saved = <File>[];
+  final saved = <Uint8List>[];
+  var shareCacheWrites = 0;
   Object? saveError;
   Completer<void>? shareGate;
+
+  @override
+  Future<File> write(Uint8List png) {
+    shareCacheWrites++;
+    return super.write(png);
+  }
 
   @override
   Future<void> share(File image, {String? text}) async {
@@ -62,10 +69,10 @@ class _Exporter extends ShareExporter {
   }
 
   @override
-  Future<String> save(File image) async {
+  Future<String> save(Uint8List png) async {
     if (saveError case final error?) throw error;
-    saved.add(image);
-    return 'Download/DSH-Go/${image.uri.pathSegments.last}';
+    saved.add(png);
+    return 'Download/DSH-Go/${fileName()}';
   }
 }
 
@@ -560,7 +567,7 @@ void main() {
     await _key(tester, 'share-to-link');
     await _key(tester, 'share-link-make');
     expect(find.byKey(const ValueKey('share-link-copy')), findsOneWidget);
-    expect(find.textContaining('链接已创建'), findsOneWidget);
+    expect(find.textContaining('链接已生成可用'), findsOneWidget);
   });
   testWidgets('session-only undo restores the link and displays restart warning', (tester) async {
     final panel = await _open(tester, state: _fixture(), reply: 'a6', operatingSystem: 'ohos');
@@ -872,6 +879,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('share-save')));
     await _settle(tester);
     expect(panel.exporter.saved, hasLength(1));
+    expect(panel.exporter.shareCacheWrites, 1, reason: 'only the share sheet uses the share cache');
     expect(find.text('已保存'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();

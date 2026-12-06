@@ -1,3 +1,9 @@
 <resources>
     <string name="companion_assistant_label">DSH Go 小屋伙伴</string>
+    <string name="companion_channel">小屋伙伴</string>
+    <string name="companion_reply">回复</string>
+    <string name="companion_always_here">她一直在</string>
+    <string name="companion_open_task">打开任务</string>
+    <string name="companion_you">你</string>
+    <string name="companion_is_here">她在呢</string>
 </resources>

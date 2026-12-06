@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
+import 'package:dsh_app/companion/companion_screen_origins.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/ui/companion/companion_memory_page.dart';
@@ -121,6 +122,56 @@ void main() {
   tearDown(
     () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null),
   );
+
+  for (final (label, receipt, claims, userHost, pair) in [
+    ('different host', null, ['ssh:a'], 'ssh:b', false),
+    ('same host', null, ['ssh:a'], 'ssh:a', true),
+    ('room inference only', null, <String>[], 'ssh:b', true),
+    ('conflicting old claims', null, ['ssh:a', 'ssh:b'], 'ssh:b', true),
+    ('matching SQLite overrides old claim', 'ssh:b', ['ssh:a'], 'ssh:b', true),
+    ('different SQLite overrides old claim', 'ssh:a', ['ssh:b'], 'ssh:b', false),
+  ]) {
+    test('cold owner pairs a legacy screen reply with row evidence: $label', () async {
+      final root = await Directory.systemTemp.createTemp('companion-reply-host');
+      addTearDown(() => root.delete(recursive: true));
+      const room = 'same:room';
+      const screen = 'screen:$room:00000000-0000-4000-8000-000000000001';
+      const user = 'user:$room:00000000-0000-4000-8000-000000000002';
+      final original = CompanionMemoryStore(sqlite3.open('${root.path}/memory.sqlite'), nowMilliseconds: () => 1000);
+      final role = original.ensureCompanionCharacter(sourceKey: 'whale')['id'] as String;
+      final archive = original.archive['id'] as String;
+      final origins = CompanionScreenOrigins();
+      await origins.ready;
+      MemoryRow extract(CompanionMemoryStore store) {
+        final claim = store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0,
+            estimateTokens: (text) => text.length, forceTail: true)!;
+        return store.beginAgentMaintenance(kind: 'extract', claimId: claim['id'] as String, characterId: role);
+      }
+      try {
+        original.submitMessage(id: screen, sessionId: original.lightSessionId, role: 'assistant', text: '原主机的旁白。',
+            saidAtUtc: 100, offsetMinutes: 0, characterId: role, sourceHostKey: receipt);
+        origins.select(archive: archive, role: role, session: room, host: 'ssh:a', possibleHosts: {'ssh:a'},
+            rows: [{'id': screen}]);
+        for (final host in claims) {
+          origins.record(archive: archive, role: role, session: room, source: screen, host: host);
+        }
+        await origins.settled;
+        final turn = extract(original);
+        original.finishAgentMaintenance(turnId: turn['id'] as String, complete: true);
+      } finally {
+        original.close();
+      }
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final owner = await container.read(companionMemoryOwnerProvider(root.path).future);
+      final store = owner.store;
+      store.submitMessage(id: user, sessionId: store.lightSessionId, role: 'user', text: '看到了。',
+          saidAtUtc: 105, offsetMinutes: 0, characterId: role, sourceHostKey: userHost);
+      final sources = extract(store)['sources'] as List;
+      expect([store.screenMessageAnswered(screen), sources.map((row) => (row as Map)['id']).toList()],
+          [pair, [if (pair) screen, user]]);
+    });
+  }
 
   testWidgets('local consolidation notifies the real memories page when the host has no model route', (tester) async {
     final phone = _Phone();

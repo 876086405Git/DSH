@@ -78,6 +78,7 @@
   "viewUiCategoryLimit": "{first} 个类别，超过上限 {second}",
   "viewUiChildLimit": "超过 {first} 项，后 {second} 项已截断",
   "viewUiChosen": "已选择：{value}",
+  "viewUiChosenOther": "已填写：{value}",
   "viewUiConfirmed": "已确认",
   "viewUiConfirmedValue": "已确认：{value}",
   "viewUiDepthLimit": "第 {first} 层，超过上限 {second} 层",
@@ -115,6 +116,7 @@
   "viewUiFirstSeries": "只画第一组数据",
   "viewUiFirstSeriesCount": "只显示前 {limit} 组数据",
   "viewUiFirstSteps": "已截断：只显示前 {limit} 步",
+  "viewUiFreeTextHint": "其他（自己填）",
   "viewUiGenerating": "正在生成视图",
   "viewUiHiddenItems": "已截断：还有 {count} 项没有显示",
   "viewUiHundredMillion": "{value}亿",
@@ -142,6 +144,7 @@
   "viewUiReplyCancel": "取消：{value}",
   "viewUiReplyChoice": "选择：{value}",
   "viewUiReplyConfirm": "确认：{value}",
+  "viewUiReplyOther": "其他：{value}",
   "viewUiResend": "让它重发",
   "viewUiResendMessage": "上一个 dsh-ui 视图无法显示：{value}。请修正后重发。",
   "viewUiRowLimit": "{first} 行，超过上限 {second}",
@@ -259,11 +262,12 @@
   "viewListSeparator": ", ",
   "viewSemicolonSeparator": "; ",
   "viewUiAvailableTypes": "{first}; available: {second}",
-  "viewUiBytesLimit": "View is {first, plural, =1{second byte} other{{first} bytes}}, exceeding the limit of {second, plural, =1{second byte} other{{second} bytes}}",
+  "viewUiBytesLimit": "View is {first, plural, =1{1 byte} other{{first} bytes}}, exceeding the limit of {second, plural, =1{1 byte} other{{second} bytes}}",
   "viewUiCancelledValue": "Cancelled: {value}",
-  "viewUiCategoryLimit": "{first, plural, =1{second category} other{{first} categories}}, exceeding the limit of {second}",
-  "viewUiChildLimit": "Exceeded {first, plural, =1{second item} other{{first} items}}; last {second, plural, =1{second item truncated} other{{second} items truncated}}",
+  "viewUiCategoryLimit": "{first, plural, =1{1 category} other{{first} categories}}, exceeding the limit of {second}",
+  "viewUiChildLimit": "Exceeded {first, plural, =1{1 item} other{{first} items}}; last {second, plural, =1{1 item truncated} other{{second} items truncated}}",
   "viewUiChosen": "Selected: {value}",
+  "viewUiChosenOther": "Wrote: {value}",
   "viewUiConfirmed": "Confirmed",
   "viewUiConfirmedValue": "Confirmed: {value}",
   "viewUiDepthLimit": "Depth {first} exceeds the limit of {second}",
@@ -301,6 +305,7 @@
   "viewUiFirstSeries": "Drawing only the first series",
   "viewUiFirstSeriesCount": "Showing only the first {limit, plural, =1{1 series} other{{limit} series}}",
   "viewUiFirstSteps": "Truncated: showing only the first {limit, plural, =1{1 step} other{{limit} steps}}",
+  "viewUiFreeTextHint": "Other (type your own)",
   "viewUiGenerating": "Generating view",
   "viewUiHiddenItems": "Truncated: {count, plural, =1{1 more item hidden} other{{count} more items hidden}}",
   "viewUiHundredMillion": "{value}B",
@@ -308,7 +313,7 @@
   "viewUiInvalid": "This view has a formatting error",
   "viewUiInvalidJson": "Invalid JSON ({message})",
   "viewUiInvalidJsonOffset": "Invalid JSON ({message}, near character {offset})",
-  "viewUiItemLimit": "{first, plural, =1{second item} other{{first} items}}, exceeding the limit of {second}",
+  "viewUiItemLimit": "{first, plural, =1{1 item} other{{first} items}}, exceeding the limit of {second}",
   "viewUiJsonRepaired": "Comments or trailing commas ignored",
   "viewUiMillion": "{value}M",
   "viewUiMissingType": "Missing type",
@@ -319,26 +324,27 @@
   "viewUiNoOptions": "No usable options",
   "viewUiNoSeries": "No series to draw",
   "viewUiNoSteps": "No steps to draw",
-  "viewUiNodeLimit": "Exceeded {first, plural, =1{second component} other{{first} components}}; last {second, plural, =1{second item truncated} other{{second} items truncated}}",
+  "viewUiNodeLimit": "Exceeded {first, plural, =1{1 component} other{{first} components}}; last {second, plural, =1{1 item truncated} other{{second} items truncated}}",
   "viewUiNonFiniteValues": "{count, plural, =1{1 non-finite value} other{{count} non-finite values}} left blank",
   "viewUiNotStarted": "Not started",
-  "viewUiOptionLimit": "{first, plural, =1{second option} other{{first} options}}, exceeding the limit of {second}",
+  "viewUiOptionLimit": "{first, plural, =1{1 option} other{{first} options}}, exceeding the limit of {second}",
   "viewUiReplied": "Replied",
   "viewUiReplyAfterEnd": "Choose when the reply is complete",
   "viewUiReplyCancel": "Cancel: {value}",
   "viewUiReplyChoice": "Select: {value}",
   "viewUiReplyConfirm": "Confirm: {value}",
+  "viewUiReplyOther": "Other: {value}",
   "viewUiResend": "Ask to resend",
   "viewUiResendMessage": "The previous dsh-ui view couldn’t be displayed: {value}. Fix it and resend.",
-  "viewUiRowLimit": "{first, plural, =1{second row} other{{first} rows}}, exceeding the limit of {second}",
-  "viewUiSeriesLimit": "{first, plural, =1{second series} other{{first} series}}, exceeding the limit of {second}",
+  "viewUiRowLimit": "{first, plural, =1{1 row} other{{first} rows}}, exceeding the limit of {second}",
+  "viewUiSeriesLimit": "{first, plural, =1{1 series} other{{first} series}}, exceeding the limit of {second}",
   "viewUiSkippedCompare": "Expected {shape}; item skipped",
   "viewUiSkippedItemLabel": "Expected a non-empty string; item skipped",
   "viewUiSkippedRow": "Expected [name, value]; row skipped",
   "viewUiSkippedSeries": "Expected an array of numbers; series skipped",
   "viewUiSkippedStep": "Expected {shape}; step skipped",
   "viewUiSkippedStepLabel": "Expected a string; step skipped",
-  "viewUiStepLimit": "{first, plural, =1{second step} other{{first} steps}}, exceeding the limit of {second}",
+  "viewUiStepLimit": "{first, plural, =1{1 step} other{{first} steps}}, exceeding the limit of {second}",
   "viewUiSummaryBody": "[View] {value}",
   "viewUiSummaryCallout": "Note: {value}",
   "viewUiSummaryChart": "Chart: {summary}",
@@ -350,7 +356,7 @@
   "viewUiSummaryText": "Text: {value}",
   "viewUiSummaryTitleBody": "[View] {first}: {second}",
   "viewUiTenThousand": "{value}K",
-  "viewUiTextLimit": "{first, plural, =1{second character} other{{first} characters}}, exceeding the limit of {second}",
+  "viewUiTextLimit": "{first, plural, =1{1 character} other{{first} characters}}, exceeding the limit of {second}",
   "viewUiTextTruncated": "Truncated: text too long",
   "viewUiTruncated": "Truncated: {value}",
   "viewUiUnavailableCallout": "Can’t display note",
@@ -368,7 +374,7 @@
   "viewUiUnknownComponent": "Unknown component {value}",
   "viewUiUnknownStatus": "Unknown status {value}, drawn as todo; available: done, current, todo, failed",
   "viewUiUnknownTone": "Unknown tone {value}, ignored; available: good, warn, bad",
-  "viewUiValuesCategories": "{first, plural, =1{second value} other{{first} values}} for {second, plural, =1{second category} other{{second} categories}}; extra values dropped, missing values left blank",
+  "viewUiValuesCategories": "{first, plural, =1{1 value} other{{first} values}} for {second, plural, =1{1 category} other{{second} categories}}; extra values dropped, missing values left blank",
   "viewUiYes": "Yes"
  },
  "params": {
@@ -475,6 +481,9 @@
   "viewUiChosen": [
    "value"
   ],
+  "viewUiChosenOther": [
+   "value"
+  ],
   "viewUiConfirmedValue": [
    "value"
   ],
@@ -564,6 +573,9 @@
    "value"
   ],
   "viewUiReplyConfirm": [
+   "value"
+  ],
+  "viewUiReplyOther": [
    "value"
   ],
   "viewUiResendMessage": [

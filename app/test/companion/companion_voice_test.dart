@@ -127,6 +127,26 @@ void main() {
       await pumpEventQueue();
       expect(stops, isEmpty);
     });
+
+    test("a Full room's task counts on its own, not an old stop in the same session", () async {
+      final statuses = StreamController<PhoneStatus>();
+      final stops = <void>[];
+      const full = 'engine-session';
+      final sub = companionPhoneUserStops(statuses.stream, fullSessionId: () => full).listen(stops.add);
+      addTearDown(sub.cancel);
+      Map<String, Object?> run(int id, {bool stopped = false}) => {
+        ...task(full, stopped: stopped, source: stopped ? 'USER' : null),
+        'id': id,
+      };
+      // The previous run, stopped by the person, stays beside the current one.
+      statuses.add(status([run(1, stopped: true), run(2)]));
+      statuses.add(status([run(1, stopped: true), run(2)]));
+      await pumpEventQueue();
+      expect(stops, isEmpty);
+      statuses.add(status([run(1, stopped: true), run(2, stopped: true)]));
+      await pumpEventQueue();
+      expect(stops, hasLength(1));
+    });
   });
 
   group('page', () {

@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
+
 /** What a tool call returns to the model: one text block, optionally an image, and the MCP error flag. */
 class ToolOutput(
     val text: String,
@@ -10,6 +12,13 @@ class ToolOutput(
     // Associated by the native producer with this call only; never serialized into MCP.
     internal var nativeReplyCommit: PhoneReplyCommit? = null
     internal var focusObservation: FocusObservation? = null
+    /** Detailed local execution evidence; excluded from the model's MCP content. */
+    internal var nativePlanResult: PhonePlanResult? = null
+    /** The singleton write or launch was accepted before a sensitive stop; this does not confirm its effect or the foreground target. */
+    internal var sensitiveWriteAcknowledged: Boolean = false
+    internal var nativeInterjections: List<String> = emptyList()
+    internal var openedPackage: String? = null
+    internal var probeFacts: PhoneProbeFacts? = null
 }
 
 /** Host attribution, separate from tool arguments. It is not an approval or a task lease. */
@@ -45,6 +54,7 @@ class McpServer(
     private val call: (name: String, args: Map<String, Any?>, caller: PhoneCaller?) -> ToolOutput,
     private val serverVersion: String = "1",
     private val diagnostics: ((Map<String, Any?>, PhoneCaller?) -> ToolOutput)? = null,
+    private val unavailableTool: ((String) -> ToolOutput?)? = null,
 ) {
     sealed interface Dispatch {
         /** Nothing to send (notification, response, blank line). */
@@ -56,7 +66,8 @@ class McpServer(
             fun ack(): String = result(id, emptyMap<String, Any?>())
         }
 
-        class Call(val id: Any?, val name: String, val args: Map<String, Any?>, val caller: PhoneCaller?, private val server: McpServer) : Dispatch {
+        class Call(val id: Any?, val name: String, val args: Map<String, Any?>, val caller: PhoneCaller?,
+                   private val server: McpServer, val dispatchSeq: Long? = null) : Dispatch {
             /** Runs the tool (blocking) and returns the response line. */
             fun run(handler: ((String, Map<String, Any?>, PhoneCaller?) -> ToolOutput)? = null): String =
                 server.runCall(id, name, args, caller, handler)
@@ -75,7 +86,7 @@ class McpServer(
         is Dispatch.RunEnd, is Dispatch.Skills -> null
     }
 
-    fun dispatch(line: String): Dispatch {
+    fun dispatch(line: String, onToolsList: (() -> Unit)? = null): Dispatch {
         if (line.isBlank()) return Dispatch.None
         val msg = try {
             Json.parse(line)
@@ -99,7 +110,15 @@ class McpServer(
         return when (method) {
             "initialize" -> Dispatch.Reply(result(id, initializeResult(params["protocolVersion"] as? String)))
             "ping" -> Dispatch.Reply(result(id, emptyMap<String, Any?>()))
-            "tools/list" -> Dispatch.Reply(result(id, mapOf("tools" to tools)))
+            "tools/list" -> {
+                val unavailable = unavailableTool
+                val listed = if (unavailable == null) tools else {
+                    // Subscribe before reading availability so a concurrent setting change cannot be lost.
+                    onToolsList?.invoke()
+                    tools.filter { unavailable(it.getValue("name") as String) == null }
+                }
+                Dispatch.Reply(result(id, mapOf("tools" to listed)))
+            }
             "dsh-go/phone-skills" -> Dispatch.Skills(id, params)
             "dsh-go/phone-run-end" -> {
                 val session = PhoneCaller.identifier(params["sessionId"])
@@ -126,7 +145,13 @@ class McpServer(
                     PhoneCaller.parse(meta[PhoneCaller.META_KEY])
                         ?: return Dispatch.Reply(error(id, INVALID_PARAMS, "Invalid phone caller context"))
                 } else null
-                Dispatch.Call(id, name, args, caller, this)
+                unavailableTool?.invoke(name)?.let { return Dispatch.Reply(result(id, toolResult(it))) }
+                // Optional host correlation, never part of caller identity or tool arguments.
+                val dispatchSeq = if (caller != null && name == PhoneToolCatalog.TASK) {
+                    ((meta?.get(PhoneCaller.META_KEY) as? Map<*, *>)?.get("dispatchSeq") as? Long)
+                        ?.takeIf { it in 0L..9_007_199_254_740_991L }
+                } else null
+                Dispatch.Call(id, name, args, caller, this, dispatchSeq)
             }
             else -> Dispatch.Reply(error(id, METHOD_NOT_FOUND, "Method not found"))
         }
@@ -135,7 +160,7 @@ class McpServer(
     private fun initializeResult(requested: String?): Map<String, Any?> = linkedMapOf(
         "protocolVersion" to (requested?.takeIf { it in KNOWN_VERSIONS } ?: LATEST_VERSION),
         "capabilities" to mapOf(
-            "tools" to mapOf("listChanged" to false),
+            "tools" to mapOf("listChanged" to (unavailableTool != null)),
             "experimental" to mapOf(PhoneCaller.META_KEY to mapOf("v" to 1, "taskIsolation" to 1, "parallelLimit" to 1, "runLifecycle" to 1,
                 "backgroundParallelism" to mapOf("v" to 1, "maxLimit" to 3, "defaultLimit" to 1))),
         ),
@@ -157,6 +182,7 @@ class McpServer(
             out.nativeReplyCommit = nativeReplyCommit
         if (nativeReplyCommit != null && out.nativeReplyCommit === nativeReplyCommit)
             nativeReplyCommit.encoded()
+        PhoneCallWork.encoded(nativeReplyCommit, out, line)
         return line
     }
 

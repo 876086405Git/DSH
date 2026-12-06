@@ -619,6 +619,11 @@ private class PetWheelIcons {
                 addCircle(12f, 12f, 2.6f, Path.Direction.CW)
                 moveTo(5f, 19f); lineTo(19f, 5f)
             }
+            PetMenuItem.WATCH -> {
+                // An open eye.
+                moveTo(3f, 12f); quadTo(12f, 3.5f, 21f, 12f); quadTo(12f, 20.5f, 3f, 12f)
+                addCircle(12f, 12f, 2.6f, Path.Direction.CW)
+            }
             PetMenuItem.TUCK -> {
                 // Towards the edge: an arrow up to a line.
                 moveTo(19.5f, 5f); lineTo(19.5f, 19f)

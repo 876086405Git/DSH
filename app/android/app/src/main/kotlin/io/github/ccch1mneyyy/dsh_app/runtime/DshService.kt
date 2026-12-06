@@ -21,6 +21,7 @@ import android.os.PowerManager
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
 
 /** Foreground service that keeps the local DSH process alive in the background. */
 class DshService : Service() {
@@ -264,7 +265,7 @@ class DshService : Service() {
             }
             val notification = Notification.Builder(context, INSTALL_CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_dsh)
-                .setContentTitle(AppStrings.get(context, title))
+                .setContentTitle(PhoneNotificationMarker.label(AppStrings.get(context, title)))
                 .setContentText(AppStrings.get(context, text))
                 .setContentIntent(openApp(context, INSTALL_ALERT_ID))
                 .setAutoCancel(true)
@@ -287,7 +288,7 @@ class DshService : Service() {
             )
             val notification = Notification.Builder(context, ALERT_CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_dsh)
-                .setContentTitle(AppStrings.get(context, R.string.service_stopped_title))
+                .setContentTitle(PhoneNotificationMarker.label(AppStrings.get(context, R.string.service_stopped_title)))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()
@@ -298,7 +299,7 @@ class DshService : Service() {
         private fun buildInstallNotification(context: Context, upgrade: Boolean, percent: Int): Notification =
             Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_dsh)
-                .setContentTitle(AppStrings.APP_NAME)
+                .setContentTitle(PhoneNotificationMarker.label(AppStrings.APP_NAME))
                 .setContentText(if (upgrade) AppStrings.get(context, R.string.service_updating) else AppStrings.get(context, R.string.service_preparing))
                 .setProgress(100, percent.coerceAtLeast(0), percent < 0)
                 .setContentIntent(openApp(context, NOTIFICATION_ID))
@@ -384,7 +385,7 @@ class DshService : Service() {
                     context, 2, phoneStopIntent(context, phoneTask.id),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                builder.addAction(Notification.Action.Builder(null, AppStrings.get(context, R.string.service_stop_phone), stopPhone).build())
+                builder.addAction(Notification.Action.Builder(null, PhoneNotificationMarker.label(AppStrings.get(context, R.string.service_stop_phone)), stopPhone).build())
             }
             // Phone control speaks first; then a voice model download (with its bar).
             val voice = if (phoneLine == null) voiceLine else null
@@ -393,11 +394,11 @@ class DshService : Service() {
             if (voice != null) builder.setOnlyAlertOnce(true)
             return builder
                 .setSmallIcon(R.drawable.ic_stat_dsh)
-                .setContentTitle(AppStrings.APP_NAME)
+                .setContentTitle(PhoneNotificationMarker.label(AppStrings.APP_NAME))
                 .setContentText(phoneLine ?: voice ?: text)
                 .setOngoing(true)
                 .setContentIntent(open)
-                .addAction(Notification.Action.Builder(null, AppStrings.get(context, R.string.service_stop), stop).build())
+                .addAction(Notification.Action.Builder(null, PhoneNotificationMarker.label(AppStrings.get(context, R.string.service_stop)), stop).build())
                 .build()
         }
     }

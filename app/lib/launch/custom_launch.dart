@@ -250,12 +250,12 @@ class CustomLaunch {
     }
   }
 
-  static Future<void> save(CustomLaunch custom) async {
+  static Future<bool> save(CustomLaunch custom) async {
     final prefs = await SharedPreferences.getInstance();
     final json = ContainerPaths.enabled
         ? await (await ContainerPaths.load()).encodeOwned(custom.toJson(), 'launch')
         : custom.toJson();
-    await prefs.setString(prefsKey, jsonEncode(json));
+    return prefs.setString(prefsKey, jsonEncode(json));
   }
 
   static Future<void> clear() async {

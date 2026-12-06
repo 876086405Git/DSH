@@ -135,6 +135,7 @@ void main() {
       expect(find.byKey(const ValueKey('live-model-card')), findsNothing);
       expect(find.text(zh.speechLiveSystemFooter), findsOneWidget);
       expect(find.byKey(const ValueKey('speech-call-barge-in')), findsOneWidget);
+      expect(find.byKey(const ValueKey('speech-call-background')), findsOneWidget);
       expect(find.byKey(const ValueKey('voice-mode-deepseek')), findsOneWidget);
       expect(find.byKey(const ValueKey('voice-mode-cloud')), findsOneWidget);
     });
@@ -144,6 +145,7 @@ void main() {
       expect(find.byKey(const ValueKey('speech-voice')), findsOneWidget);
       expect(find.text(zh.speechLiveSection), findsOneWidget);
       expect(find.byKey(const ValueKey('speech-call-barge-in')), findsOneWidget);
+      expect(find.byKey(const ValueKey('speech-call-background')), findsOneWidget);
     });
 
     test('a mode saved for a remote host is automatic on its own engine', () {

@@ -90,7 +90,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('update-authorize-shizuku')));
     await tester.pump();
     expect(update.calls, ['status', 'permission']);
-    expect(find.textContaining('授权 Shizuku 不等于同意安装'), findsOneWidget);
+    expect(find.textContaining('授权 Shizuku 不等于直接安装'), findsOneWidget);
   });
 
   for (final phase in [UpdateTaskPhase.ready, UpdateTaskPhase.needsPermission, UpdateTaskPhase.failed]) {
@@ -124,7 +124,7 @@ void main() {
     expect(find.text('重试'), findsNothing);
     expect(find.byKey(const ValueKey('update-system-installer')), findsNothing);
     expect(find.byKey(const ValueKey('update-route-system')), findsNothing);
-    expect(find.textContaining('清除本次记录不等于取消系统安装'), findsOneWidget);
+    expect(find.textContaining('不会取消系统安装'), findsOneWidget);
     await tester.ensureVisible(find.text('读取实际安装状态'));
     await tester.tap(find.text('读取实际安装状态'));
     await tester.pump();
@@ -148,7 +148,7 @@ void main() {
     )), english: true);
     expect(find.text('Installation outcome unknown'), findsOneWidget);
     expect(find.text('Read actual installed state'), findsOneWidget);
-    expect(find.textContaining('does not prove failure'), findsOneWidget);
+    expect(find.textContaining('doesn’t mean it failed'), findsOneWidget);
     expect(find.textContaining('1.0.0'), findsOneWidget);
     expect(find.byKey(const ValueKey('update-end-waiting')), findsNothing);
   });

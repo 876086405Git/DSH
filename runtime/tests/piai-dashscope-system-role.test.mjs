@@ -68,6 +68,17 @@ for (const [name, url, compat, role] of [
   ['issue 1139 Qianwen endpoint', 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1', undefined, 'system'],
   // The workspace label is synthetic; the official endpoint uses workspace.region.
   ['workspace endpoint', 'https://sample-workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', undefined, 'system'],
+  ['Coding Plan Beijing endpoint', 'https://coding.dashscope.aliyuncs.com/v1', undefined, 'system'],
+  ['Coding Plan Singapore endpoint', 'https://coding-intl.dashscope.aliyuncs.com/v1', undefined, 'system'],
+  ['Coding Plan trailing slash', 'https://coding.dashscope.aliyuncs.com/v1/', undefined, 'system'],
+  ['Coding Plan normalized HTTPS endpoint', 'https://CODING-INTL.DASHSCOPE.ALIYUNCS.COM:443/v1', undefined, 'system'],
+  ['Coding Plan explicit supportsDeveloperRole true', 'https://coding.dashscope.aliyuncs.com/v1', { supportsDeveloperRole: true }, 'developer'],
+  ['unrelated host with the same path', 'https://example.test/v1', undefined, 'developer'],
+  ['Coding Plan hostname suffix is not official', 'https://coding.dashscope.aliyuncs.com.example.test/v1', undefined, 'developer'],
+  ['Coding Plan nonstandard port is not official', 'https://coding.dashscope.aliyuncs.com:8443/v1', undefined, 'developer'],
+  ['Coding Plan plain HTTP is not official', 'http://coding.dashscope.aliyuncs.com/v1', undefined, 'developer'],
+  ['Coding Plan unrelated path', 'https://coding.dashscope.aliyuncs.com/compatible-mode/v1', undefined, 'developer'],
+  ['Coding Plan proxy path', 'https://coding.dashscope.aliyuncs.com/proxy/v1', undefined, 'developer'],
   ['explicit supportsDeveloperRole true', beijing, { supportsDeveloperRole: true }, 'developer'],
   ['standard OpenAI remains unchanged', openai, undefined, 'developer'],
 ]) {

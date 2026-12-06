@@ -1,11 +1,13 @@
 import 'dart:io';
 
+import 'package:dsh_app/companion/companion_float.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_reminder.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/ui/companion/companion_drawer_row.dart';
 import 'package:dsh_app/ui/companion/companion_tasks_page.dart';
 import 'package:dsh_app/ui/shell/system_entry_host.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -189,6 +191,134 @@ void main() {
     expect(store.tasks(), hasLength(1));
   });
 
+  test('the drawer keeps its next reminder beyond the recent task window', () async {
+    final now = DateTime.now().toUtc();
+    clock = {'utcMs': now.millisecondsSinceEpoch, 'zoneId': 'UTC', 'offsetSeconds': 0};
+    final due = DateTime.utc(now.year, now.month, now.day + 2, 9);
+    final date = due.toIso8601String().substring(0, 10);
+    final original = await source('drawer-reminder', '$date 09:00 UTC提醒我带钥匙。');
+    store.createReminderFromMessage(
+      messageId: original['id']! as String,
+      expectedSourceRev: original['source_rev']! as int,
+      itemNo: 0,
+      roomMode: 'light',
+      executorId: executor,
+      reminder: CompanionReminderSpec(
+        text: '带钥匙',
+        localDate: date,
+        localTime: '09:00',
+        zoneId: 'UTC',
+        offsetSeconds: 0,
+        epochMs: due.millisecondsSinceEpoch,
+      ),
+    );
+    owner = CompanionMemoryOwner(store, CompanionLocal.at(root));
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      paths,
+      (call) async => switch (call.method) {
+        'getApplicationSupportDirectory' => root.path,
+        _ => throw StateError('Unexpected path method ${call.method}'),
+      },
+    );
+    addTearDown(() => binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null));
+    final container = ProviderContainer(
+      overrides: [
+        companionPackNameProvider.overrideWith((ref) async => '测试伙伴'),
+        companionMemoryOwnerProvider('${root.path}/companion').overrideWith((ref) => owner!),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(companionNextReminderProvider, (_, _) {});
+    addTearDown(subscription.close);
+    expect(await container.read(companionNextReminderProvider.future), due.millisecondsSinceEpoch);
+
+    for (var index = 0; index < 100; index++) {
+      clock = {...clock, 'utcMs': (clock['utcMs']! as int) + 1};
+      final message = await source('drawer-map-$index', '打开地图去青桥广场。');
+      store.createMapOpenFromMessage(
+        messageId: message['id']! as String,
+        expectedSourceRev: message['source_rev']! as int,
+        itemNo: 0,
+        roomMode: 'light',
+        executorId: executor,
+        map: const CompanionMapSpec(address: '青桥广场'),
+      );
+    }
+    owner!.changed();
+    await container.pump();
+    expect(await container.read(companionNextReminderProvider.future), due.millisecondsSinceEpoch);
+  });
+
+  test('D a wording amendment preserves the selected repeated-time occurrence', () async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
+      calls.add(call);
+      if (call.method != 'resolve') {
+        return switch (call.method) {
+          'clock' => clock,
+          'capabilities' => {'executorId': executor, 'exact': true, 'notifications': true},
+          'wake' => {'wakeCompleted': true},
+          _ => throw StateError('Unexpected platform method ${call.method}'),
+        };
+      }
+      final args = call.arguments! as Map;
+      final selected = args['selectedOffsetSeconds'] as int?;
+      final offsets = selected == null ? [-25200, -28800] : [selected];
+      return {
+        'kind': selected == null ? 'overlap' : 'unique',
+        'moments': [
+          for (final offset in offsets)
+            {
+              'epochMs':
+                  DateTime.parse('${args['localDate']}T${args['localTime']}Z').millisecondsSinceEpoch - offset * 1000,
+              'offsetSeconds': offset,
+            },
+        ],
+      };
+    });
+    const when = '2026-11-01 01:30 America/Los_Angeles';
+    final created = (await submit(await source('overlap-create', '$when提醒我带伞'))).task;
+    expect((created['wait_reason'], created['epoch_ms']), ('time_overlap', null));
+
+    final choice = await source('overlap-select', '$when提醒我带伞，第二次');
+    final selected = (await reminders.submit(
+      store: store,
+      source: choice,
+      part: (
+        itemNo: 0,
+        raw: choice['text']! as String,
+        command: (operation: 'amend', text: null, when: when, target: null),
+      ),
+      roomMode: 'light',
+      previous: created,
+      selectedOffsetSeconds: -28800,
+      isCurrent: () => true,
+    )).task;
+    expect(
+      (selected['epoch_ms'], selected['offset_seconds']),
+      (DateTime.utc(2026, 11, 1, 9, 30).millisecondsSinceEpoch, -28800),
+    );
+
+    // The editor resubmits the same civil time with new wording, but no offset.
+    final edit = await source('overlap-wording', '$when提醒我带钥匙');
+    final changed = (await reminders.submit(
+      store: store,
+      source: edit,
+      part: (
+        itemNo: 0,
+        raw: edit['text']! as String,
+        command: (operation: 'amend', text: '带钥匙', when: when, target: null),
+      ),
+      roomMode: 'light',
+      previous: selected,
+      isCurrent: () => true,
+    )).task;
+    expect(
+      (changed['reminder_text'], changed['epoch_ms'], changed['offset_seconds']),
+      ('带钥匙', selected['epoch_ms'], selected['offset_seconds']),
+    );
+  });
+
   test('D unresolved amendment and integer cancellation wake the same existing task', () async {
     final created = (await submit(await source('create', _raw))).task;
     registered(created);
@@ -299,7 +429,7 @@ void main() {
 
   // done: the native runner set the alarm anyway and keeps why it cannot ring
   // yet. waiting: an older build stopped before setting it; nothing claims it is.
-  for (final (state, line) in [('done', '设好了，可通知还关着，到点我叫不到你。去系统设置里打开通知就好。'), ('waiting', '好，提醒记下了，还没确认设好。')]) {
+  for (final (state, line) in [('done', '设好啦，但系统通知关着，到点叫不到你。去系统设置打开通知就行。'), ('waiting', '好，提醒记下了，还没确认设好。')]) {
     testWidgets('D a $state reminder with notifications off asks for them and reads again on return', (tester) async {
       final created = (await submit(await source('create', _raw))).task;
       if (state == 'done') registered(created);

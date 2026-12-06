@@ -12,6 +12,8 @@ import '../../state/usage_state.dart';
 import '../../state/subscriptions_state.dart';
 import '../../state/providers_state.dart';
 import '../common/app_sheet.dart';
+import '../common/fluid_bits.dart';
+import '../common/pressable.dart';
 import '../common/sheet_title_bar.dart';
 import '../theme/theme.dart';
 import 'balance_widgets.dart';
@@ -78,38 +80,57 @@ class ContextRing extends StatelessWidget {
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final tone = contextTone(context, fraction);
+    final labelColor = fraction >= 0.6 ? tone : DshColors.of(context).textTertiary;
+    final duration = AppMotion.of(context, AppMotion.standard);
     return Semantics(
       button: onTap != null,
       label: l10n.activityUsageContextSemantics(formatPercent(fraction)),
       excludeSemantics: true,
       onTap: onTap,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 26,
-        child: SizedBox(
-          height: 36,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CustomPaint(
-                  size: const Size.square(15),
-                  painter: _RingPainter(
-                    fraction: fraction,
-                    track: colors.onSurface.withValues(alpha: 0.12),
-                    fill: tone,
-                  ),
+      child: Pressable(
+        enabled: onTap != null,
+        behavior: HitTestBehavior.translucent,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 26,
+          child: SizedBox(
+            height: 36,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: fraction.clamp(0.0, 1.0)),
+                duration: duration,
+                curve: AppMotion.std,
+                builder: (context, value, _) => TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(end: tone),
+                  duration: duration,
+                  curve: AppMotion.std,
+                  builder: (context, animatedTone, _) {
+                    final fill = animatedTone ?? tone;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CustomPaint(
+                          size: const Size.square(15),
+                          painter: _RingPainter(
+                            fraction: value,
+                            track: colors.onSurface.withValues(alpha: 0.12),
+                            fill: fill,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        RollingCount(
+                          formatPercent(fraction),
+                          style: AppType.monoLabel(
+                            color: fraction >= 0.6 ? fill : labelColor,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(width: 5),
-                Text(
-                  formatPercent(fraction),
-                  style: AppType.monoLabel(
-                    color: fraction >= 0.6 ? tone : DshColors.of(context).textTertiary,
-                    weight: FontWeight.w500,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

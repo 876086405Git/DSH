@@ -27,8 +27,8 @@ import 'support.dart';
 const _version = '1.2.0+11011200';
 const _apk = 'dsh-go-1.2.0-arm64.apk';
 const _patchName = 'dsh-go-1.0.0-to-1.2.0-arm64.dshdlt';
-const _feed = 'https://dl.dshtui.com/update.json';
-const _dl = 'https://dl.dshtui.com/download/1.2.0';
+const _feed = 'https://dl.chimneys.ai/update.json';
+const _dl = 'https://dl.chimneys.ai/download/1.2.0';
 const _github = 'https://github.com/ccch1mneyyy/dsh-go/releases/download/v1.2.0';
 
 final _old = utf8.encode('PK the installed 1.0.0, ${'resources ' * 300}${'classes ' * 300}');
@@ -127,7 +127,7 @@ void main() {
     state = c.read(appUpdateProvider);
     expect(state.task, UpdateTaskPhase.ready);
     expect(state.total, _patch.length);
-    expect(state.source, 'dl.dshtui.com');
+    expect(state.source, 'dl.chimneys.ai');
     expect(built().readAsBytesSync(), _new);
     expect(downloads().listSync().map((f) => f.uri.pathSegments.last), [_apk], reason: 'the patch is gone');
     expect(asked(_apk), isEmpty);

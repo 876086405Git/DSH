@@ -107,7 +107,7 @@ final class LaunchChannel {
 // MARK: - dsh/launch_clip
 
 /// The app's clips on a Flutter texture: a custom launch screen's, played once (the last frame
-/// stays), and a video wallpaper, looping. A clip is heard at its volume only while the session is
+/// stays), and a video wallpaper, looping without a seam (AVPlayerLooper). A clip is heard at its volume only while the session is
 /// ambient (the silent switch keeps it quiet, and it mixes with what else plays); when speech or
 /// picture-in-picture has made it `.playback`, which ignores the switch, or at volume 0, it is
 /// muted. Paused, a clip gives its session membership back (background protection may need it); a
@@ -230,11 +230,14 @@ private final class LaunchClip: NSObject, FlutterTexture {
 
   private let asset: AVURLAsset
   private let loop: Bool
-  private let player = AVPlayer()
-  private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-    kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-  ])
+  /// A queue player: a looping clip plays copies of its item one after another
+  /// (AVPlayerLooper), the next one buffered before the seam, so the loop has no pause.
+  private let player = AVQueuePlayer()
+  private var looper: AVPlayerLooper?
+
+  /// Each item that plays has its own output (an output belongs to one item): the looper's copies
+  /// take turns, and the frame comes from the one playing.
+  private var outputs: [ObjectIdentifier: AVPlayerItemVideoOutput] = [:]
 
   /// `latest` is read on the raster thread.
   private let lock = NSLock()
@@ -321,7 +324,8 @@ private final class LaunchClip: NSObject, FlutterTexture {
 
   func prepare(_ done: @escaping (Bool) -> Void) {
     answer = done
-    asset.loadValuesAsynchronously(forKeys: ["playable", "tracks"]) { [weak self] in
+    // The duration too: AVPlayerLooper reads it, and would load it on the main thread.
+    asset.loadValuesAsynchronously(forKeys: ["playable", "tracks", "duration"]) { [weak self] in
       onMain { self?.assetLoaded() }
     }
   }
@@ -329,29 +333,49 @@ private final class LaunchClip: NSObject, FlutterTexture {
   private func assetLoaded() {
     guard !over else { return }
     var failure: NSError?
-    let loaded = asset.statusOfValue(forKey: "tracks", error: &failure) == .loaded && asset.isPlayable
+    let loaded = asset.statusOfValue(forKey: "tracks", error: &failure) == .loaded
+      && asset.statusOfValue(forKey: "duration", error: &failure) == .loaded && asset.isPlayable
     guard loaded, let track = asset.tracks(withMediaType: .video).first else { return reply(false) }
     let item = AVPlayerItem(asset: asset)
     // A phone records turned, with the turn in the track: the texture needs it upright.
     if !track.preferredTransform.isIdentity {
       item.videoComposition = AVVideoComposition(propertiesOf: asset)
     }
-    item.add(output)
     self.item = item
-    let center = NotificationCenter.default
-    center.addObserver(self, selector: #selector(ended), name: .AVPlayerItemDidPlayToEndTime, object: item)
-    center.addObserver(self, selector: #selector(failed), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
-    statusWatch = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+    applyVolume()
+    player.preventsDisplaySleepDuringVideoPlayback = false
+    if loop {
+      let looper = AVPlayerLooper(player: player, templateItem: item)
+      self.looper = looper
+      for copy in looper.loopingPlayerItems { _ = output(for: copy) }
+    } else {
+      _ = output(for: item)
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(ended), name: .AVPlayerItemDidPlayToEndTime, object: item)
+      player.actionAtItemEnd = .pause
+      player.insert(item, after: nil)
+    }
+    statusWatch = player.observe(\.currentItem?.status, options: [.initial, .new]) { [weak self] _, _ in
       onMain { self?.statusChanged() }
     }
-    applyVolume()
-    player.actionAtItemEnd = loop ? .none : .pause
-    player.preventsDisplaySleepDuringVideoPlayback = false
-    player.replaceCurrentItem(with: item)
+  }
+
+  /// [item]'s output, added the first time it is asked for.
+  private func output(for item: AVPlayerItem) -> AVPlayerItemVideoOutput {
+    if let output = outputs[ObjectIdentifier(item)] { return output }
+    let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+    ])
+    item.add(output)
+    outputs[ObjectIdentifier(item)] = output
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(failed), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
+    return output
   }
 
   private func statusChanged() {
-    guard !over, let item else { return }
+    guard !over, let item = player.currentItem else { return }
     switch item.status {
     case .readyToPlay:
       guard !prepared else { return }
@@ -411,10 +435,25 @@ private final class LaunchClip: NSObject, FlutterTexture {
       return waitForSession()
     }
     player.play()
-    if !audio.isValid || over { player.pause(); finish() }
+    if over {
+      player.pause()
+      return
+    }
+    if !audio.isValid {
+      if loop {
+        revoked()
+      } else {
+        player.pause()
+        finish()
+      }
+      return
+    }
+    tick()
   }
 
   @objc private func tick() {
+    guard let item = player.currentItem else { return }
+    let output = self.output(for: item)
     let time = output.itemTime(forHostTime: CACurrentMediaTime())
     guard output.hasNewPixelBuffer(forItemTime: time),
       let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil)
@@ -434,18 +473,10 @@ private final class LaunchClip: NSObject, FlutterTexture {
     onMain { [weak self] in self?.finish() }
   }
 
-  /// Posted on any thread. A looping clip goes round again.
+  /// Posted on any thread: a launch clip has played to its end (a looping one goes round in the
+  /// looper and never gets here).
   @objc private func ended() {
-    onMain { [weak self] in
-      guard let self else { return }
-      if self.loop, !self.over {
-        self.player.seek(to: .zero)
-        // Through play(): back in the output group first, or waiting for it.
-        if self.wantPlay { self.play() }
-      } else {
-        self.finish()
-      }
-    }
+    onMain { [weak self] in self?.finish() }
   }
 
   private func finish() {
@@ -473,7 +504,10 @@ private final class LaunchClip: NSObject, FlutterTexture {
     statusWatch?.invalidate()
     statusWatch = nil
     player.pause()
-    player.replaceCurrentItem(with: nil)
+    looper?.disableLooping()
+    looper = nil
+    player.removeAllItems()
+    outputs = [:]
     item = nil
     lock.lock()
     latest = nil

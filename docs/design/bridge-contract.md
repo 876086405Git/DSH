@@ -28,12 +28,26 @@
 | `native-files` | `/files/{request}/upload`、`/complete`；仍需当前文件选择请求 |
 | `plugin-config` | `/plugin-config`、`/plugin-config/{entryId}` |
 | `session-deletion` | `/sessions/deletion`、`/sessions/delete` |
-| `companion` | companion 状态、events、memories、context、export |
+| `companion` | companion 状态、events、memories、context、export、screen-lines |
 | `companion-prompt-context` | `/companion/prompt-context` |
 | `companion-recall` | `/companion/recall` 及 bind/revoke/bindings |
 | `companion-signals` | `/companion/signals`、`/companion/signals/stream` |
 
 能力只说明协议代码存在。删除前必须重新读取 `/sessions/deletion` 并取得 `supported: true`；回忆、signals、媒体与文件继续检查其既有运行状态、用户同意、归属和当前代次。固定列表既不授权删除，也不表示已经启用任何插件。GET 与 HEAD 都走已有 Connection 认证和 Host/Origin 守卫，响应 `Cache-Control: no-store`；其他方法是 405 `method-not-allowed`。
+
+## 看屏台词
+
+`POST /dsh-go/v1/companion/screen-lines` 仅接受 Host owner，目标必须是完整伙伴预设的会话。请求为 `{sessionId,id,text,saidAtUtc,source:{provider,model}}`；`id` 沿用手机实际展示时的 `screen:<sessionId>:<uuid>`，时间为原说话时刻的 UTC 毫秒，模型来源取自生成那句台词的实际请求。
+
+引擎按台词 id 去重，在当前轮结束、下一轮读取历史前追加普通 assistant 记录。会话格式需要完整 turn/step 信封；因此每条台词会占一个记录中的轮和步骤，但不会启动模型请求或构造用户消息。原说话时间保存在 `data.saidAtUtc`，日志自身的 `event.time` 仍是实际提交时间。压缩与历史窗口使用原有消息规则。
+
+成功响应为 `{ok:true,status}`，状态是 `appended`、`queued`、`duplicate` 或 `dropped`。队列只在当前引擎进程内，App 单次投递，断线和旧接口失败静默结束，不重放。新 bridge 遇到未安装引擎追加接口时返回 503 `companion/screen-lines-unavailable`。App 不为此另发能力或版本探测。完整模式不再发送临时 `screen` context 事件，原 `screenEvents` 声明移除；轻量模式的本地事件行为保留。
+
+此 HTTP 路由沿用现有 carrier 范围：本机与 SSH 可达。非 HTTP carrier 使用现有 `session/prompt` 的独立类型分支，wire args 为 `{request:{kind:"companion-screen-line",sessionId,id,text,saidAtUtc,source:{provider,model}}}`，不带普通 prompt 的 `requestId`、`mode`、`content`。旧引擎的实际 codec 因缺少这三个必需字段而在 dispatch 前拒绝；不能在合法普通 prompt 上只附加一个屏幕标记，因为旧 codec 会丢弃未知字段、继续接受用户输入。
+
+新分支只接受真实 `ctx.invocation.peer.principal.kind === "owner"`，请求里的 provenance 不授予权限，没有 invocation 的直接内部调用也不视作 owner。HTTP 与 RPC 共用 `dshGoCompanionScreenLines` 服务、完整伙伴 preset 校验和原 Agent 队列。普通 queue/steer prompt 保持原路径。RPC 成功仅返回既有 `{accepted:true}` 作为本次请求的处理确认，不承诺台词已经落盘；旧端拒绝或断线由 App 原有台词投递支路静默结束，不退回用户 prompt 或命令，不跨重连重放。
+
+本仓 Relay carrier 已将该 args 通过原 `harness.remote.call` 信封发送，未增加白名单端点。本地验证覆盖真实 codec、Gateway、SessionController、Agent 与 Dart tunnel；外部 Relay Host 的端到端验证为 **NOT_RUN**。它仍要求外部 Host 把该请求原样送入新版引擎，并提供实际 owner Peer；不能用本仓 fake Host 的行为证明外部插件已经支持。
 
 ## 错误形状
 

@@ -67,6 +67,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   late String? _keyFor = widget.existing == null ? null : '${widget.existing!.host}:${widget.existing!.port}';
   bool _obscure = true;
   bool _saving = false;
+  bool _secretsLoaded = false;
 
   /// A problem that isn't about one field (saving failed).
   String? _formError;
@@ -152,7 +153,10 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
     }
     final SshSecrets secrets;
     try {
-      secrets = await ref.read(hostsProvider.notifier).loadSecrets(_id);
+      secrets = await ref.read(hostsProvider.notifier).loadSecrets(_id, throwOnReadError: true);
+    } catch (e) {
+      if (mounted) setState(() => _formError = context.l10n.remoteErrReadKey('$e'));
+      return;
     } finally {
       for (final controller in controllers) {
         controller.removeListener(trackEdits);
@@ -160,6 +164,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
     }
     if (!mounted) return;
     setState(() {
+      _secretsLoaded = true;
       // Text edits (including paste and an explicit clear) win over a late
       // storage read. Selection-only changes still allow the initial load.
       if (!edited.contains(_password)) _password.text = secrets.password ?? '';
@@ -221,7 +226,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
     };
     setState(() {
       _errors = errors;
-      _formError = null;
+      if (!_editing || _secretsLoaded) _formError = null;
     });
     if (errors.isNotEmpty) {
       final first = _F.values.firstWhere(errors.containsKey);
@@ -342,6 +347,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   }
 
   Future<void> _save() async {
+    if (_editing && !_secretsLoaded) return;
     FocusManager.instance.primaryFocus?.unfocus();
     final config = _draft();
     if (config == null) return;
@@ -415,10 +421,15 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     Feel.thud();
-    await ref.read(hostsProvider.notifier).removeSsh(_id);
-    if (mounted) Navigator.of(context).pop();
+    final removed = await ref.read(hostsProvider.notifier).removeSsh(_id);
+    if (!mounted) return;
+    if (!removed) {
+      setState(() => _formError = context.l10n.featuresDeleteFailed);
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   Future<void> _pasteKey() async {

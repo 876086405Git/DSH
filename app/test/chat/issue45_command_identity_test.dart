@@ -38,7 +38,6 @@ void main() {
   late ProviderContainer container;
   TestWidgetsFlutterBinding.ensureInitialized();
   var seq = 0;
-  Future<void> flush() => Future<void>.delayed(const Duration(milliseconds: 60));
   ChatController chat() => container.read(chatProvider('s').notifier);
   List<CommandNotice> commands() => container.read(chatProvider('s')).commands;
   void emit(String type, String id, {String? kind}) => client.events.add(
@@ -50,7 +49,8 @@ void main() {
     }),
   );
 
-  setUp(() {
+  // Build and subscribe inside testWidgets' virtual clock.
+  void setUpChat() {
     seq = 0;
     client = _Client();
     container = ProviderContainer(
@@ -61,7 +61,7 @@ void main() {
       ],
     );
     container.listen(chatProvider('s'), (_, _) {});
-  });
+  }
 
   tearDown(() async {
     container.dispose();
@@ -69,15 +69,16 @@ void main() {
     client.close();
   });
 
-  test('the durable command is shown once while execute is still waiting', () async {
+  testWidgets('the durable command is shown once while execute is still waiting', (tester) async {
+    setUpChat();
     final running = chat().runCommand('/compact');
     emit('command/run', 'host-command');
-    await flush();
+    await tester.pump(const Duration(milliseconds: 60));
     expect(commands().map((command) => command.id), ['host-command']);
     expect(commands().single.done, isFalse);
 
     emit('command/done', 'host-command', kind: 'success');
-    await flush();
+    await tester.pump(const Duration(milliseconds: 60));
     expect(commands().single.done, isTrue);
     client.calls.single.complete(const CommandResult('host-command', true, 'Finished'));
     expect(await running, isTrue);
@@ -85,12 +86,13 @@ void main() {
     expect(commands().single.text, 'Finished');
   });
 
-  test('concurrent commands with identical text keep their distinct host ids', () async {
+  testWidgets('concurrent commands with identical text keep their distinct host ids', (tester) async {
+    setUpChat();
     final first = chat().runCommand('/compact');
     final second = chat().runCommand('/compact');
     emit('command/run', 'one');
     emit('command/run', 'two');
-    await flush();
+    await tester.pump(const Duration(milliseconds: 60));
     expect(commands().map((command) => command.id), ['one', 'two']);
     client.calls[1].complete(const CommandResult('two', true, 'Second'));
     expect(await second, isTrue);
@@ -100,18 +102,20 @@ void main() {
     expect(commands().map((command) => command.success), [false, true]);
   });
 
-  test('a result before the log remains finished when command/run arrives', () async {
+  testWidgets('a result before the log remains finished when command/run arrives', (tester) async {
+    setUpChat();
     final running = chat().runCommand('/compact');
     client.calls.single.complete(const CommandResult('host-command', true, 'Finished'));
     await running;
     emit('command/run', 'host-command');
-    await flush();
+    await tester.pump(const Duration(milliseconds: 60));
     expect(commands(), hasLength(1));
     expect(commands().single.done, isTrue);
     expect(commands().single.seq, 1);
   });
 
-  test('admission failures without host ids still have an inline result', () async {
+  testWidgets('admission failures without host ids still have an inline result', (tester) async {
+    setUpChat();
     final running = chat().runCommand('/unknown');
     client.calls.single.complete(const CommandResult(null, false, 'Unknown command'));
     expect(await running, isFalse);

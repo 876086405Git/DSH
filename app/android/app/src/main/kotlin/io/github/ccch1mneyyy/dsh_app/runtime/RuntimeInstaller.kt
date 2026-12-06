@@ -325,6 +325,18 @@ enum class ResetKeep(val wire: String, val paths: List<String>) {
     }
 }
 
+/** Native skill edits follow the kept projection until restore moves it back into rootfs. */
+internal fun phoneSkillRoot(base: File, sync: () -> Unit = ::syncFilesystems): File {
+    val keep = File(base.parentFile, "runtime-keep")
+    settleReset(base, File(base.parentFile, "runtime.reset"), keep, sync = sync)
+    val rootfs = File(base, "rootfs")
+    // A ready system or an engine transaction still owns its existing home. Legacy swaps
+    // and linked roots keep their original mapping; this does not recover those protocols.
+    if (File(base, "rootfs.version").present() || File(base, "engine.upgrade").present() ||
+        File(base, "home.carry").present() || File(base, "rootfs.old").present() || rootfs.isSymlink()) return rootfs
+    return if (File(keep, "root/.dsh/skills").present()) keep else rootfs
+}
+
 /** The reset's choice of paths, written into the runtime before it is retired. */
 private const val KEEP_LIST = "reset.keep"
 
@@ -342,12 +354,9 @@ class KeepFailed(rel: String) : IllegalStateException("keep: could not move $rel
  */
 internal fun retireRuntime(base: File, retired: File, keep: File, paths: List<String>, sync: () -> Unit = ::syncFilesystems) {
     settleReset(base, retired, keep, sync = sync)
-    if (!base.exists()) {
-        // Nothing to take from; the choice still applies to what an earlier reset kept.
-        pruneKept(keep, paths)
-        prunePhoneSkills(base, paths)
-        return
-    }
+    // A second reset can change an earlier keep before the next installation.
+    // Publish that choice before deleting either kept files or private skills.
+    if (!base.exists()) check(base.mkdirs()) { "could not prepare the runtime reset" }
     val list = File(base, KEEP_LIST)
     list.writeText(paths.joinToString("\n"))
     if (!base.renameTo(retired)) {

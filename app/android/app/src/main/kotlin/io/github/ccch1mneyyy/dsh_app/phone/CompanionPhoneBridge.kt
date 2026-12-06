@@ -29,6 +29,7 @@ internal class CompanionPhoneBridge(
         val callIds = HashSet<String>()
         val endReplies = ArrayList<MethodChannel.Result>()
     }
+    private val domain = PhoneTaskSessions.CompanionDomain()
     private val runs = LinkedHashMap<Key, Run>()
     private val ended = HashSet<Key>()
 
@@ -110,7 +111,7 @@ internal class CompanionPhoneBridge(
             @Suppress("UNCHECKED_CAST")
             val normalized = Json.parse(Json.write(input)) as Map<String, Any?>
             val arguments = if (name == PhoneToolCatalog.SCREEN) normalized + ("image" to false) else normalized
-            control.companionPhoneCall(PhoneCaller(key.session, key.run, callId, 1), name!!, arguments, run.epoch,
+            control.companionPhoneCall(PhoneCaller(key.session, key.run, callId, 1), name!!, arguments, run.epoch, domain,
                 { current(run) }, { reply, publish -> step.set(Step(reply, publish)) })
         } catch (_: Exception) {
             result.success(failure(callId, "手机暂时无法接纳这一条，没有重新排队。")); return // l10n:keep agent error
@@ -159,7 +160,7 @@ internal class CompanionPhoneBridge(
         // Admission is sealed on the MethodChannel thread before any queued
         // call can run. A real stop also invokes the original synchronous stop.
         val settle = try {
-            control.endCompanionPhoneRun(run.key.session, run.key.run, stopped || run.pending > 0)
+            control.endCompanionPhoneRun(run.key.session, run.key.run, stopped || run.pending > 0, domain)
         } catch (_: Exception) {
             run.cleanupFailed = true
             run.cleanupDone = true
@@ -185,6 +186,7 @@ internal class CompanionPhoneBridge(
     }
 
     fun detach() {
+        control.closeCompanionDisplays(domain)
         runs.values.toList().forEach { retire(it, true) }
     }
 

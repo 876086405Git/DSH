@@ -73,6 +73,8 @@ class EntryPluginStub {
   static onForeground() {}
   static onBackground() {}
   static onDestroy() {}
+  static observeBackgroundCall() {}
+  static setVoiceCallBackground() {}
   static applyFrameCache() {}
   setForeground() {}
   attach() {}

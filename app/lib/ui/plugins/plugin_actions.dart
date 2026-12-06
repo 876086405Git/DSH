@@ -249,6 +249,7 @@ Future<void> approveBuildsAndRetry(BuildContext context, PluginInstallJob job) a
           final theme = Theme.of(dialog);
           return AlertDialog(
             title: Text(l10n.pluginsAllowBuildScripts),
+            scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,6 +284,12 @@ Future<void> approveBuildsAndRetry(BuildContext context, PluginInstallJob job) a
       !identical(host?.client.mux.generation, generation) ||
       host?.client.mux.lastReadyGenerationNumber != readyGeneration) {
     _hostChangedNotice(context, messenger, l10n.pluginsOperationHostChanged);
+    return;
+  }
+  // A second archive can have the same package name but a different staged file.
+  if (job.request.localArchive &&
+      (container.read(pluginInstallsProvider)[job.request.name]?.requestId != job.requestId ||
+          container.read(pluginListViewProvider).readOnly)) {
     return;
   }
   unawaited(runPluginInstall(context, job.request.withApprovedBuilds(builds)));

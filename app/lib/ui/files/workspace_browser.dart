@@ -38,7 +38,12 @@ String fileTimeLabel(DateTime at, DateTime now) {
   final local = at.toLocal();
   String two(int v) => v.toString().padLeft(2, '0');
   final hm = '${two(local.hour)}:${two(local.minute)}';
-  final days = DateTime(now.year, now.month, now.day).difference(DateTime(local.year, local.month, local.day)).inDays;
+  // Compare calendar dates independently of daylight-saving day lengths.
+  final days = DateTime.utc(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime.utc(local.year, local.month, local.day)).inDays;
   if (days <= 0) return hm;
   if (days == 1) return appL10n.botsYesterdayTime(hm);
   if (local.year == now.year) return appL10n.monthDay(local);
@@ -287,11 +292,20 @@ class _WorkspaceBrowserState extends ConsumerState<WorkspaceBrowser> with Single
 /// A 44 tall capsule: the magnifier on the left and the clear key on the right
 /// each take a mirrored 44 slot, so the field is as tall empty as filled.
 class WorkspaceSearchField extends StatelessWidget {
-  const WorkspaceSearchField({super.key, required this.controller, required this.onChanged, required this.onClear});
+  const WorkspaceSearchField({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+    this.hint,
+  });
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+
+  /// Defaults to 搜索文件.
+  final String? hint;
 
   static const height = 44.0;
   static const slot = 44.0;
@@ -319,7 +333,7 @@ class WorkspaceSearchField extends StatelessWidget {
           isDense: true,
           filled: true,
           fillColor: dark ? Colors.white.withValues(alpha: 0.07) : scheme.onSurface.withValues(alpha: 0.05),
-          hintText: l10n.botsSearchFiles,
+          hintText: hint ?? l10n.botsSearchFiles,
           hintStyle: theme.textTheme.bodyMedium?.copyWith(color: dsh.textTertiary),
           contentPadding: EdgeInsets.zero,
           prefixIcon: Icon(AppIcons.search, size: 20, color: dsh.textTertiary),

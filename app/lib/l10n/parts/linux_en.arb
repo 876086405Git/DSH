@@ -3,8 +3,8 @@
   "linuxSubtitle": "Run gh, Python, git and other command-line tools on this phone",
   "linuxSwitch": "Turn on Linux",
   "linuxStatus": "Status",
-  "linuxFirstHint": "The first time downloads a 3.5 MB base system and installs it, which takes a minute or two. After that it starts in seconds.",
-  "linuxMemoryNote": "While Linux is on, the app uses roughly 100 MB more memory. Turning it off gives that back; turning it on again then needs the app reopened.",
+  "linuxFirstHint": "First start downloads a ~3.5 MB base system (1–2 min). After that, it starts in seconds.",
+  "linuxMemoryNote": "Uses ~100 MB+ extra memory while on. Turning it off frees that memory, and you'll need to reopen the app to turn it back on.",
   "linuxStateOn": "On",
   "linuxStateOff": "Off",
   "linuxStateInstalling": "Getting ready",
@@ -30,10 +30,10 @@
   },
   "linuxReinstall": "Reinstall Linux",
   "linuxReinstallHint": "Deletes everything inside Linux; turning it on again installs it fresh",
-  "linuxReinstallAfterRestart": "Linux already started in this run of the app. Quit and reopen the app to reinstall",
+  "linuxReinstallAfterRestart": "Linux has already run in this session. Quit and reopen the app to reinstall",
   "linuxReinstallTitle": "Reinstall Linux?",
-  "linuxReinstallBody": "This deletes everything inside Linux: installed software and Python packages, files that exist only inside Linux, and accounts signed in there (such as gh). Files in your chat workspaces aren’t touched.\n\nThe switch stays off; turning it on afterwards downloads and installs Linux again.",
-  "linuxRetainedRefused": "The existing Linux data can’t be used any more (usually after an app update), and the app won’t overwrite it on its own. Tap Reinstall Linux to delete it, then turn Linux on for a fresh install. ({code})",
+  "linuxReinstallBody": "Clears everything inside Linux: installed software, Python packages, Linux-only files, and signed-in accounts (like gh). Chat workspace files stay safe.\n\nThe switch stays off; turning it on again downloads a fresh copy.",
+  "linuxRetainedRefused": "Existing Linux data is no longer compatible (often after an app update) and won’t be overwritten automatically. Tap “Reinstall Linux” to clear it, then turn Linux on again. ({code})",
   "@linuxRetainedRefused": {
     "placeholders": {
       "code": {
@@ -41,7 +41,7 @@
       }
     }
   },
-  "linuxReinstallRestart": "Linux already started in this run of the app, so its data may still be in use. Quit and reopen the app, then tap Reinstall Linux.",
+  "linuxReinstallRestart": "Linux has already run in this session, so its files may still be in use. Quit and reopen the app, then tap “Reinstall Linux”.",
   "linuxReinstallFailed": "Couldn’t reinstall: {code}",
   "@linuxReinstallFailed": {
     "placeholders": {

@@ -157,11 +157,11 @@ void main() {
     String? say(PasteStatus status, {bool shown = false}) => pasteFailureText(PasteResult(status, shown: shown));
     expect(say(PasteStatus.text), isNull);
     expect(say(PasteStatus.cancelled), isNull);
-    expect(say(PasteStatus.empty), '剪贴板中没有可粘贴的文本。');
-    expect(say(PasteStatus.denied), '系统未授予粘贴权限，请重新点击粘贴按钮。');
-    expect(say(PasteStatus.busy), '粘贴窗口尚未结束或仍在关闭，请完成或取消后重试。');
-    expect(say(PasteStatus.readFailed), '无法读取剪贴板，请重试或手动输入。');
-    expect(say(PasteStatus.unavailable), '无法读取剪贴板，请重试或手动输入。');
+    expect(say(PasteStatus.empty), '剪贴板里没有可粘贴的文字');
+    expect(say(PasteStatus.denied), '未获粘贴权限，请再点一次「粘贴」');
+    expect(say(PasteStatus.busy), '粘贴弹窗还没关好，请先完成或取消再试');
+    expect(say(PasteStatus.readFailed), '读不到剪贴板，请重试或手动输入');
+    expect(say(PasteStatus.unavailable), '读不到剪贴板，请重试或手动输入');
     for (final status in PasteStatus.values) {
       expect(say(status, shown: true), isNull, reason: status.name);
     }

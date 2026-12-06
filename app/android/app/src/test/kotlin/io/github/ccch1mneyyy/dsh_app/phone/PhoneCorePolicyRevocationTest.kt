@@ -22,7 +22,9 @@ class PhoneCorePolicyRevocationTest {
     private var asked = 0
     private val main = Driver(PhoneScreen.MAIN)
     private val background = Driver(PhoneScreen.BACKGROUND)
+    private val installedPackage = SafetyRules.OWN_PACKAGE + ".test"
     private val core = PhoneCore(object : PhoneEnv {
+        override val installedPackage = this@PhoneCorePolicyRevocationTest.installedPackage
         override fun enabled() = true
         override fun policies() = policies
         override fun isLocked() = false
@@ -121,9 +123,22 @@ class PhoneCorePolicyRevocationTest {
         } finally { release.countDown(); caller.shutdownNow() }
     }
 
+    @Test fun readingAnOwnAppNeverOffersToWriteItOnEitherDisplay() {
+        policies = PhonePolicies(unlocks = PhoneUnlocks(ownApp = true))
+        for (pkg in listOf(SafetyRules.OWN_PACKAGE, installedPackage)) {
+            for (driver in listOf(main, background)) {
+                driver.packageName = pkg
+                val onBackground = driver.screen == PhoneScreen.BACKGROUND
+                observe(onBackground)
+                assertTrue(tap(onBackground).isError)
+                assertEquals(0, driver.writes)
+            }
+        }
+        assertEquals(0, asked)
+    }
+
     @Test fun newHardRefusalsAfterConfirmationCannotUseTheOldUnlock() {
         val cases = listOf(
-            Triple(SafetyRules.OWN_PACKAGE, false, PhoneUnlocks(ownApp = true)),
             Triple("com.android.settings", false, PhoneUnlocks(systemPages = true)),
             Triple("example.app", true, PhoneUnlocks(secretFields = true)),
         )
@@ -135,7 +150,7 @@ class PhoneCorePolicyRevocationTest {
             assertTrue(tap().isError)
             assertEquals(0, main.writes)
         }
-        assertEquals(3, asked)
+        assertEquals(2, asked)
     }
 
     @Test fun globalWaiverSkipsVisualConfirmationAndItsPolicyCallback() {

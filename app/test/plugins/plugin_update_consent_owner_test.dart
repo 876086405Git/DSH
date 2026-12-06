@@ -77,7 +77,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, '更新到 0.4.0'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.textContaining('会先卸载 0.3.0，再安装 0.4.0'), findsOneWidget);
+      expect(find.textContaining('更新会先卸载 0.3.0，再装 0.4.0'), findsOneWidget);
       if (['other', 'roundtrip', 'no-frame'].contains(mode)) {
         c.read(activeHostProvider.notifier).select(HostRef.ssh('fake-host'));
         c.read(switchConnectionProvider.notifier).set(bh);

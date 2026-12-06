@@ -28,10 +28,13 @@ import '../theme/app_icons.dart';
 import '../theme/semantic_colors.dart';
 
 class CompanionVoicePage extends ConsumerStatefulWidget {
-  const CompanionVoicePage({super.key, this.shared = false});
+  const CompanionVoicePage({super.key, this.shared = false, this.beforePreview});
 
   /// 朗读的声音 (the app's), not hers.
   final bool shared;
+
+  /// Retires the room's pending speech before the preview takes over.
+  final VoidCallback? beforePreview;
 
   @override
   ConsumerState<CompanionVoicePage> createState() => _CompanionVoicePageState();
@@ -258,6 +261,7 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
     // On only with a voice that can be heard: she says hello in it.
     final next = _fromFields(s).copyWith(on: true);
     setState(() => _preview = '');
+    widget.beforePreview?.call();
     final why = await _speaker.preview(_speaking(next), context.l10n.companionVoiceHello);
     if (!mounted) return;
     setState(() => _preview = why ?? 'ok');
@@ -268,6 +272,7 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
     _flush();
     setState(() => _preview = '');
     final hello = widget.shared ? context.l10n.speechVoiceHello : context.l10n.companionVoiceHello;
+    widget.beforePreview?.call();
     final why = await _speaker.preview(_speaking(_fromFields(s)), hello);
     if (mounted) setState(() => _preview = why ?? 'ok');
   }

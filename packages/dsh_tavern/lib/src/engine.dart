@@ -3616,15 +3616,18 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   }
 
   @override
-  Future<void> selectSibling(String chatId, String nodeId, int index) => _operation(() async {
+  Future<void> selectSibling(String chatId, String nodeId, [int? index]) => _operation(() async {
     String? previous;
     late String selected;
+    late int swipeId;
     await _withMutation(chatId, () {
       _store.transaction(() {
-        final parent = _store.node(chatId, nodeId).message.parentId;
+        final target = _store.node(chatId, nodeId).message;
+        final parent = target.parentId;
+        swipeId = index ?? target.siblingIndex;
         previous = parent == null ? _store.chat(chatId).selectedRootId : _store.node(chatId, parent).selectedChildId;
-        _store.selectSibling(chatId, nodeId, index);
-        selected = _store.children(chatId, parent)[index].message.nodeId;
+        _store.selectSibling(chatId, nodeId, swipeId);
+        selected = index == null ? nodeId : _store.children(chatId, parent)[swipeId].message.nodeId;
         _restoreVariables(chatId);
       });
       _liveVariables.remove(chatId);
@@ -3637,7 +3640,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         {
           'oldRef': previous == null ? null : {'chatId': chatId, 'nodeId': previous},
           'newRef': {'chatId': chatId, 'nodeId': selected},
-          'swipeId': index,
+          'swipeId': swipeId,
         },
       ],
     );
@@ -5143,7 +5146,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       }),
     );
     StreamSubscription<({ModelDelta delta, String? text})>? subscription;
-    final requestCancellation = _gameplayRequestCancellation(this, turn.gameplayAdmission, turn.cancellation);
+    final requestCancellation = _ModelRequestCancellation(
+      _gameplayRequestCancellation(this, turn.gameplayAdmission, turn.cancellation),
+    );
     final requestContext = request == null && turn.spreset == null
         ? null
         : ModelRequestContext(
@@ -5317,6 +5322,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       );
       _adoptPromptWindow(turn);
       await completed.future;
+    } catch (_) {
+      requestCancellation.cancel();
+      rethrow;
     } finally {
       requestContext?.closeObservations();
       turn.flushTimer?.cancel();
@@ -6024,6 +6032,26 @@ class _NativeGlobals extends MapBase<String, Object?> {
     } else {
       values.remove(write.key);
     }
+  }
+}
+
+// Aborting a failed response must not mark its whole turn as stopped.
+final class _ModelRequestCancellation extends ModelCancellation {
+  _ModelRequestCancellation(this.parent);
+
+  final ModelCancellation parent;
+  late final Future<void> _whenCancelled = Future.any([parent.whenCancelled, super.whenCancelled]);
+
+  @override
+  bool get isCancelled => parent.isCancelled || super.isCancelled;
+
+  @override
+  Future<void> get whenCancelled => _whenCancelled;
+
+  @override
+  void check() {
+    super.check();
+    parent.check();
   }
 }
 

@@ -82,7 +82,7 @@ void main() {
     expect(find.byKey(const ValueKey('tavern-max-context')), findsNothing);
     expect(find.byKey(const ValueKey('tavern-temperature')), findsNothing);
     expect(find.text('改「长篇小说」的参数'), findsOneWidget);
-    expect(find.textContaining('新对话用「长篇小说」'), findsOneWidget);
+    expect(find.textContaining('新对话默认用「长篇小说」'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('tavern-default-preset-edit')));
     await tester.pumpAndSettle();
@@ -119,7 +119,7 @@ void main() {
     expect(size('chats'), '512 KB');
     expect(size('live2d'), '40 MB');
     expect(size('other'), '2 KB');
-    expect(find.textContaining('换手机或卸载前'), findsOneWidget);
+    expect(find.textContaining('换机或卸载前'), findsOneWidget);
   });
 
   test('the folder is measured by part, all the way down; a missing one is empty', () async {

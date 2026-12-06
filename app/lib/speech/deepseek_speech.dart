@@ -127,6 +127,23 @@ DeepSeekSpeechFailure _bridgeFailure(int status, List<int> body, {required bool 
   return _failureOf(status, account: account);
 }
 
+// Failure diagnostics are bounded separately from the successful PCM stream.
+Future<Uint8List> _speechErrorBody(Stream<List<int>> body) async {
+  const limit = 4096;
+  final bytes = BytesBuilder(copy: false);
+  final reader = StreamIterator<List<int>>(body);
+  try {
+    while (bytes.length < limit && await reader.moveNext().timeout(const Duration(seconds: 20))) {
+      final chunk = reader.current;
+      final room = limit - bytes.length;
+      bytes.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
+    }
+    return bytes.takeBytes();
+  } finally {
+    await reader.cancel();
+  }
+}
+
 /// The message in an error body (`{"error":{"message"}}` or plain text), short.
 String _detail(List<int> body) {
   final text = utf8.decode(body.take(400).toList(), allowMalformed: true).trim();
@@ -191,7 +208,7 @@ class DirectDeepSeekSpeech implements DeepSeekSpeech {
       throw DeepSeekSpeechError(DeepSeekSpeechFailure.network, error.toString().split('\n').first);
     }
     if (response.statusCode != 200) {
-      final body = await response.stream.toBytes().catchError((Object _) => Uint8List(0));
+      final body = await _speechErrorBody(response.stream).catchError((Object _) => Uint8List(0));
       throw DeepSeekSpeechError(_failureOf(response.statusCode, account: false), _detail(body));
     }
     try {

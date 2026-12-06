@@ -78,6 +78,12 @@
     <string name="overlay_timeout_hint">No choice in 30 seconds means Cancel</string>
     <string name="overlay_handoff_title">Your turn</string>
     <string name="overlay_handoff_hint">Tap Continue when you’re done. DSH will take over.</string>
+    <string name="overlay_handoff_hint_background">The app is still on the background screen, right where it was. Take it over on the main screen if you need to.</string>
+    <string name="overlay_take_over">Take over</string>
+    <string name="overlay_taking_over">Moving…</string>
+    <string name="overlay_took_over">%1$s is on the main screen. Tap Continue when you’re done.</string>
+    <string name="overlay_took_over_unconfirmed">Moved to the main screen. Tap Continue when you’re done.</string>
+    <string name="overlay_take_over_failed">Couldn’t move it to the main screen. Try again.</string>
     <string name="overlay_handoff_secret">Passwords and codes are yours to enter</string>
     <string name="overlay_handoff_system">System settings are yours to change</string>
     <string name="overlay_handoff_deny_list">Apps on your hands-off list are yours to use</string>
@@ -139,14 +145,16 @@
     <string name="pet_companion_typing">She’s typing</string>
     <string name="pet_companion_room">Open her room</string>
     <string name="pet_companion_unwatch">Stop watching the screen</string>
+    <string name="pet_companion_watch">Watch the screen with me</string>
     <string name="pet_companion_tuck">Tuck her to the edge</string>
     <string name="pet_companion_hide">Hide her for an hour</string>
     <string name="pet_wheel_talk">Talk</string>
     <string name="pet_wheel_room">Her room</string>
     <string name="pet_wheel_unwatch">Look away</string>
+    <string name="pet_wheel_watch">Watch</string>
     <string name="pet_wheel_tuck">Tuck</string>
     <string name="pet_wheel_hide">Hide 1 h</string>
-    <string name="pet_companion_unwatched">She stopped watching the screen. Turn it back on in her room’s settings.</string>
+    <string name="pet_companion_unwatched">She stopped watching the screen. Long-press her and pick “Watch the screen with me” to bring it back.</string>
     <string name="pet_companion_hidden">She’ll be back in an hour</string>
     <string name="pet_screenshot_unsupported">Screenshots need Android 11 or later.</string>
     <string name="pet_screenshot_accessibility">Enable DSH-Go accessibility in the App’s phone control settings first.</string>
@@ -207,6 +215,7 @@
     <string name="phone_confirm_long_tap">Press and hold “%2$s” in “%1$s”</string>
     <string name="phone_confirm_type">Type “%3$s” in “%2$s” in “%1$s”</string>
     <string name="phone_confirm_submit">, then send / submit</string>
+    <string name="phone_confirm_existing_submit">“%3$s” is already in “%2$s” in “%1$s”. Send / submit only that text</string>
     <string name="phone_confirm_tap_xy">Tap (%2$s, %3$s) on the screenshot in “%1$s”</string>
     <string name="phone_confirm_scroll">Scroll in “%1$s”</string>
     <string name="phone_confirm_key">Press a system key</string>
@@ -305,6 +314,15 @@
     <string name="service_stop">Stop engine</string>
     <string name="service_package_checksum_failed">Runtime verification failed (SHA-256 mismatch). Reinstall the app</string>
     <string name="service_storage_insufficient">Not enough storage: about %1$s MB needed, %2$s MB available</string>
+    <!-- voice call -->
+    <string name="voice_call_channel">Voice call</string>
+    <string name="voice_call_channel_description">Ongoing notification while a voice call runs in the background</string>
+    <string name="voice_call_title">Voice call</string>
+    <string name="voice_call_running">In call · Tap to return</string>
+    <string name="voice_call_muted">Muted · Tap to return</string>
+    <string name="voice_call_mute">Mute</string>
+    <string name="voice_call_unmute">Unmute</string>
+    <string name="voice_call_hang_up">Hang up</string>
     <!-- share -->
     <string name="share_file">File</string>
     <string name="share_image">Image</string>

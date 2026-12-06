@@ -9,12 +9,16 @@ import 'package:dsh_app/speech/speech_settings.dart';
 import 'package:dsh_app/speech/call/voice_call.dart';
 import 'package:dsh_app/speech/voice_cloud.dart';
 import 'package:dsh_app/state/app_notes.dart';
+import 'package:dsh_app/state/streaming_asr_state.dart';
+import 'package:dsh_app/state/streaming_pcm_state.dart';
 import 'package:dsh_app/state/voice_state.dart';
 import 'package:dsh_app/ui/speech/call/call_backdrop.dart';
 import 'package:dsh_app/ui/speech/call/call_parts.dart';
 import 'package:dsh_app/ui/speech/voice_call_page.dart';
 import 'package:dsh_app/state/android_features.dart' show operatingSystemProvider;
 import 'package:dsh_app/ui/speech/call/call_visuals.dart';
+import 'package:dsh_app/voice/streaming_asr.dart';
+import 'package:dsh_app/voice/streaming_pcm.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -491,6 +495,130 @@ void main() {
     expect(again.read(callSettingsProvider).backdrop, CallBackdrop.image);
     expect(again.read(callSettingsProvider).image, '/x/backdrop-1.jpg');
   });
+
+  testWidgets('background call defaults on, survives app pause, and honors in-call switch', (tester) async {
+    final (audio, _) = await pumpCall(tester);
+    expect(audio.calls, contains('callStart:background=true'));
+    expect(audio.calls, contains('callStart:title=周末去哪儿玩'));
+
+    // App paused with background call on: stays alive and listening.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('在听'), findsOneWidget);
+    expect(find.byType(VoiceCallPage), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    // Turning off 后台保持通话 in the call settings sheet drops background keepalive.
+    await tester.tap(find.byKey(const ValueKey('call-backdrop')));
+    await tester.pump(const Duration(milliseconds: 600));
+    final toggle = find.byKey(const ValueKey('call-background'));
+    await tester.ensureVisible(toggle);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(toggle);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(audio.calls, contains('callBackground:false'));
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pump(const Duration(milliseconds: 600));
+
+    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('切到后台时通话会结束'), findsOneWidget);
+    // Advance past the 2.6 s leave delay, then resume so Flutter ticks the pop transition.
+    await tester.pump(const Duration(seconds: 3));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(VoiceCallPage), findsNothing);
+  });
+
+  testWidgets('HarmonyOS live captions restart on resume after retiring in background', (tester) async {
+    final asr = _FakeLiveAsr();
+    final pcm = _FakeLivePcm();
+    addTearDown(() async {
+      await asr.dispose();
+      await pcm.dispose();
+    });
+    await pumpCall(
+      tester,
+      extra: [
+        operatingSystemProvider.overrideWithValue('ohos'),
+        ohosStreamingAsrReadyProvider.overrideWith((_) async => SystemAsrReadiness.ready),
+        streamingAsrProvider.overrideWithValue(asr),
+        streamingPcmCaptureProvider.overrideWithValue(pcm),
+      ],
+    );
+    expect(asr.starts, 1);
+    expect(pcm.starts, 1);
+
+    // Backgrounding retires OH system captions while the background call keeps going.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    asr.fail(StateError('background'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('在听'), findsOneWidget);
+
+    // Returning to foreground recreates LiveWords and resumes live caption delivery.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(asr.starts, 2);
+    expect(pcm.starts, 2);
+    await tester.tap(find.byKey(const ValueKey('call-hang-up')));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  });
+}
+
+class _FakeLiveAsr extends StreamingAsr {
+  final _out = StreamController<StreamingAsrEvent>.broadcast(sync: true);
+  int starts = 0;
+
+  @override
+  Stream<StreamingAsrEvent> get events => _out.stream;
+
+  void fail(Object error) => _out.addError(error);
+
+  @override
+  Future<void> start(StreamingAsrModel model) async => starts++;
+
+  @override
+  Future<void> feed(Uint8List pcm16le) async {}
+
+  @override
+  Future<void> stop({bool finalize = true}) async {}
+
+  @override
+  Future<void> dispose() => _out.close();
+}
+
+class _FakeLivePcm extends StreamingPcmCapture {
+  final _pcmFrames = StreamController<Uint8List>.broadcast(sync: true);
+  final _pcmResets = StreamController<StreamingPcmReset>.broadcast(sync: true);
+  int starts = 0;
+
+  @override
+  Stream<Uint8List> get frames => _pcmFrames.stream;
+
+  @override
+  Stream<StreamingPcmReset> get resets => _pcmResets.stream;
+
+  @override
+  Future<void> start(StreamingPcmSource source) async => starts++;
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {
+    await _pcmFrames.close();
+    await _pcmResets.close();
+  }
 }
 
 /// Her voice's settings, read only once [_gate] opens.

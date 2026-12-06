@@ -46,9 +46,11 @@ String formatThemeHexColor(int argb, {bool includeAlpha = false}) {
   return '#${masked.toRadixString(16).padLeft(8, '0').toUpperCase()}';
 }
 
-enum ThemeSurfacePreset { glass, paper, flat, outlined }
+enum ThemeSurfacePreset { glass, paper, flat, outlined, elevated }
 
-enum ThemeBackdropPattern { none, dots, grid, lines, diagonal, grain }
+enum ThemeBackdropPattern { none, dots, grid, lines, diagonal, grain, cross, waves }
+
+enum ThemeBackdropGradient { vertical, diagonal, horizontal, radial }
 
 enum ThemeGlowLayout { corners, top, bottom, center }
 
@@ -68,9 +70,9 @@ enum ThemeSendButtonStyle { primary, ink, tonal, outlined }
 
 enum ThemeSendButtonShape { circle, squircle, square }
 
-enum ThemeUserBubbleStyle { soft, outlined, accent, minimal }
+enum ThemeUserBubbleStyle { soft, outlined, accent, minimal, gradient }
 
-enum ThemeAssistantStyle { plain, card, leftRule, quote }
+enum ThemeAssistantStyle { plain, card, leftRule, quote, glass }
 
 enum ThemeSuggestionCardStyle { glass, paper, outlined, minimal }
 
@@ -78,7 +80,7 @@ enum ThemeCodeBlockStyle { well, outlined, card }
 
 enum ThemeCodeHeaderStyle { bar, plain }
 
-enum ThemeTurnDivider { none, hairline, dashed, dots }
+enum ThemeTurnDivider { none, hairline, dashed, dots, fade }
 
 enum ThemeHeadingStyle { plain, accent, underline, marker }
 
@@ -589,6 +591,7 @@ class ThemeSurfaceSpec {
     this.patternOpacity = 0.06,
     this.patternScale = 1.0,
     this.glowLayout = ThemeGlowLayout.corners,
+    this.backdropGradient = ThemeBackdropGradient.vertical,
   });
 
   final ThemeSurfacePreset preset;
@@ -609,6 +612,7 @@ class ThemeSurfaceSpec {
   final double patternOpacity;
   final double patternScale;
   final ThemeGlowLayout glowLayout;
+  final ThemeBackdropGradient backdropGradient;
 
   static const _keys = {
     'preset',
@@ -629,6 +633,7 @@ class ThemeSurfaceSpec {
     'patternOpacity',
     'patternScale',
     'glowLayout',
+    'backdropGradient',
   };
 
   factory ThemeSurfaceSpec.parse(Object? raw) {
@@ -682,6 +687,7 @@ class ThemeSurfaceSpec {
       patternOpacity: bounded('patternOpacity', 0, 1) ?? 0.06,
       patternScale: bounded('patternScale', 0.5, 3) ?? 1.0,
       glowLayout: pick('glowLayout', ThemeGlowLayout.values, ThemeGlowLayout.corners),
+      backdropGradient: pick('backdropGradient', ThemeBackdropGradient.values, ThemeBackdropGradient.vertical),
     );
   }
 
@@ -705,6 +711,7 @@ class ThemeSurfaceSpec {
     double? patternOpacity,
     double? patternScale,
     ThemeGlowLayout? glowLayout,
+    ThemeBackdropGradient? backdropGradient,
   }) => ThemeSurfaceSpec(
     preset: preset ?? this.preset,
     chromeBlur: chromeBlur != null ? chromeBlur() : this.chromeBlur,
@@ -724,6 +731,7 @@ class ThemeSurfaceSpec {
     patternOpacity: patternOpacity ?? this.patternOpacity,
     patternScale: patternScale ?? this.patternScale,
     glowLayout: glowLayout ?? this.glowLayout,
+    backdropGradient: backdropGradient ?? this.backdropGradient,
   );
 
   Map<String, Object?> toJson() => {
@@ -745,6 +753,7 @@ class ThemeSurfaceSpec {
     if (patternOpacity != 0.06) 'patternOpacity': patternOpacity,
     if (patternScale != 1.0) 'patternScale': patternScale,
     if (glowLayout != ThemeGlowLayout.corners) 'glowLayout': glowLayout.name,
+    if (backdropGradient != ThemeBackdropGradient.vertical) 'backdropGradient': backdropGradient.name,
   };
 
   @override
@@ -767,7 +776,8 @@ class ThemeSurfaceSpec {
       other.pattern == pattern &&
       other.patternOpacity == patternOpacity &&
       other.patternScale == patternScale &&
-      other.glowLayout == glowLayout;
+      other.glowLayout == glowLayout &&
+      other.backdropGradient == backdropGradient;
 
   @override
   int get hashCode => Object.hash(
@@ -789,6 +799,7 @@ class ThemeSurfaceSpec {
     patternOpacity,
     patternScale,
     glowLayout,
+    backdropGradient,
   );
 }
 
@@ -985,6 +996,7 @@ class ThemeShapeSpec {
     this.composerRadius,
     this.bubblePadH = 16.0,
     this.bubblePadV = 8.0,
+    this.bubbleMaxWidth = 0.82,
   });
 
   final double cornerScale;
@@ -1003,6 +1015,9 @@ class ThemeShapeSpec {
   final double bubblePadH;
   final double bubblePadV;
 
+  /// Max user bubble width as a fraction of the chat column (0.65–0.92).
+  final double bubbleMaxWidth;
+
   static const _keys = {
     'cornerScale',
     'borderWidth',
@@ -1017,6 +1032,7 @@ class ThemeShapeSpec {
     'composerRadius',
     'bubblePadH',
     'bubblePadV',
+    'bubbleMaxWidth',
   };
 
   factory ThemeShapeSpec.parse(Object? raw) {
@@ -1058,6 +1074,7 @@ class ThemeShapeSpec {
       composerRadius: bounded('composerRadius', 0.0, 36.0),
       bubblePadH: bounded('bubblePadH', 10.0, 24.0) ?? 16.0,
       bubblePadV: bounded('bubblePadV', 6.0, 16.0) ?? 8.0,
+      bubbleMaxWidth: bounded('bubbleMaxWidth', 0.65, 0.92) ?? 0.82,
     );
   }
 
@@ -1076,6 +1093,7 @@ class ThemeShapeSpec {
     ValueGetter<double?>? composerRadius,
     double? bubblePadH,
     double? bubblePadV,
+    double? bubbleMaxWidth,
   }) => ThemeShapeSpec(
     cornerScale: cornerScale ?? this.cornerScale,
     borderWidth: borderWidth ?? this.borderWidth,
@@ -1090,6 +1108,7 @@ class ThemeShapeSpec {
     composerRadius: composerRadius != null ? composerRadius() : this.composerRadius,
     bubblePadH: bubblePadH ?? this.bubblePadH,
     bubblePadV: bubblePadV ?? this.bubblePadV,
+    bubbleMaxWidth: bubbleMaxWidth ?? this.bubbleMaxWidth,
   );
 
   Map<String, Object?> toJson() => {
@@ -1106,6 +1125,7 @@ class ThemeShapeSpec {
     if (composerRadius != null) 'composerRadius': composerRadius,
     if (bubblePadH != 16.0) 'bubblePadH': bubblePadH,
     if (bubblePadV != 8.0) 'bubblePadV': bubblePadV,
+    if (bubbleMaxWidth != 0.82) 'bubbleMaxWidth': bubbleMaxWidth,
   };
 
   @override
@@ -1123,7 +1143,8 @@ class ThemeShapeSpec {
       other.codeRadius == codeRadius &&
       other.composerRadius == composerRadius &&
       other.bubblePadH == bubblePadH &&
-      other.bubblePadV == bubblePadV;
+      other.bubblePadV == bubblePadV &&
+      other.bubbleMaxWidth == bubbleMaxWidth;
 
   @override
   int get hashCode => Object.hash(
@@ -1140,6 +1161,7 @@ class ThemeShapeSpec {
     composerRadius,
     bubblePadH,
     bubblePadV,
+    bubbleMaxWidth,
   );
 }
 
@@ -1842,13 +1864,20 @@ class ThemePack {
       glowOpacity: 0.0,
       light: ThemeColorOverrides(
         backdropTop: 0xFFF7F4EC,
-        backdropBottom: 0xFFF5F1E7,
+        backdropBottom: 0xFFF3EEE2,
         surface: 0xFFF7F4EC,
         onSurface: 0xFF1F1D19,
         onSurfaceVariant: 0xFF5A544B,
+        textTertiary: 0xFF7D7467,
         outlineVariant: 0xFFDDD6C8,
+        heading: 0xFF2B221C,
+        link: 0xFF33577A,
+        rule: 0xFFA14732,
         userBubble: 0xFFEAE3D4,
         onUserBubble: 0xFF1F1E1B,
+        userBubbleBorder: 0xFFD9CFBD,
+        composerFill: 0xFFFBF8F1,
+        composerBorder: 0xFFD6CEC0,
         codeWellBg: 0xFFEFEBE1,
         codeWellHeader: 0xFFE7E1D4,
         codeWellFg: 0xFF24211C,
@@ -1865,13 +1894,19 @@ class ThemePack {
       ),
       dark: ThemeColorOverrides(
         backdropTop: 0xFF181614,
-        backdropBottom: 0xFF161412,
+        backdropBottom: 0xFF141210,
         surface: 0xFF181614,
         onSurface: 0xFFECE7DE,
         onSurfaceVariant: 0xFFB4ACA0,
+        textTertiary: 0xFF92897D,
         outlineVariant: 0xFF332E29,
+        heading: 0xFFF2E7D8,
+        rule: 0xFFE4A58C,
         userBubble: 0xFF2F2A25,
         onUserBubble: 0xFFECE9E2,
+        userBubbleBorder: 0xFF423B33,
+        composerFill: 0xFF211E1A,
+        composerBorder: 0xFF3B352E,
         codeWellBg: 0xFF211E1B,
         codeWellHeader: 0xFF282420,
         codeWellFg: 0xFFEAE4DA,
@@ -1935,22 +1970,30 @@ class ThemePack {
     name: '竹韵青瓷',
     titleZh: '竹韵青瓷',
     titleEn: 'Bamboo Celadon',
-    description: '一汪釉色从页面上方晕开，竹叶形的气泡，回复沿着一根青色的竹节往下写。',
+    description: '一汪青瓷釉色自天光晕开，暗浮水波与竹叶气泡，回复循着青竹细线落笔。',
     tags: ['国风', '青瓷', '雅致'],
     palette: ThemePaletteSpec(
       seed: 0xFF2B6A58,
       seedDark: 0xFF7FC7B0,
       tintHue: 162,
       tintChroma: 0.42,
-      glowOpacity: 0.6,
+      glowOpacity: 0.62,
       light: ThemeColorOverrides(
-        backdropTop: 0xFFEEF5F1,
-        backdropBottom: 0xFFF8FAF7,
-        glowPrimary: 0xFFA5D6C5,
-        glowSecondary: 0xFFCDE3E8,
+        backdropTop: 0xFFEBF4EF,
+        backdropBottom: 0xFFF7FAF8,
+        glowPrimary: 0xFFA2D6C4,
+        glowSecondary: 0xFFCBE2E8,
+        chromeFill: 0xCCF4FAF6,
+        textTertiary: 0xFF5D766D,
+        heading: 0xFF194B3E,
+        link: 0xFF1F6A62,
         userBubble: 0xFFD9EAE2,
         onUserBubble: 0xFF14322A,
-        userBubbleBorder: 0xFFB9D6CA,
+        userBubbleBorder: 0xFFB4D3C6,
+        composerFill: 0xE6F7FBF8,
+        composerBorder: 0xFFBDD8CC,
+        sendButton: 0xFF2B6A58,
+        onSendButton: 0xFFF4FAF7,
         rule: 0xFF4E9A82,
         codeWellBg: 0xFFE9F0EC,
         codeWellHeader: 0xFFDFEAE4,
@@ -1963,15 +2006,24 @@ class ThemePack {
         syntaxComment: 0xFF8A9A92,
         syntaxFunction: 0xFF2A5F86,
         syntaxType: 0xFF4F5F9A,
+        patternInk: 0xFF2B6A58,
       ),
       dark: ThemeColorOverrides(
-        backdropTop: 0xFF121A17,
-        backdropBottom: 0xFF17201C,
+        backdropTop: 0xFF111A17,
+        backdropBottom: 0xFF17211D,
         glowPrimary: 0xFF2E6B58,
         glowSecondary: 0xFF2A4E59,
+        chromeFill: 0xCC182420,
+        textTertiary: 0xFF7D978D,
+        heading: 0xFF9BE0C9,
+        link: 0xFF7FC7B0,
         userBubble: 0xFF21332C,
         onUserBubble: 0xFFE4EFEA,
         userBubbleBorder: 0xFF345247,
+        composerFill: 0xE61B2924,
+        composerBorder: 0xFF324F44,
+        sendButton: 0xFF7FC7B0,
+        onSendButton: 0xFF0E261F,
         rule: 0xFF7FC7B0,
         codeWellBg: 0xFF1A2521,
         codeWellHeader: 0xFF202E29,
@@ -1984,6 +2036,7 @@ class ThemePack {
         syntaxComment: 0xFF6E8279,
         syntaxFunction: 0xFF8FBDE0,
         syntaxType: 0xFFA9B4E6,
+        patternInk: 0xFF7FC7B0,
       ),
     ),
     surfaces: ThemeSurfaceSpec(
@@ -1991,7 +2044,11 @@ class ThemePack {
       chromeBlur: 14.0,
       cardOpacity: 0.72,
       hairlineWidth: 0.8,
+      pattern: ThemeBackdropPattern.waves,
+      patternOpacity: 0.045,
+      patternScale: 1.25,
       glowLayout: ThemeGlowLayout.center,
+      backdropGradient: ThemeBackdropGradient.radial,
     ),
     typography: ThemeTypographySpec(
       readingFont: 'serif',
@@ -2011,8 +2068,10 @@ class ThemePack {
       useReadingFontForReply: true,
       suggestionCardStyle: ThemeSuggestionCardStyle.paper,
       codeBlockStyle: ThemeCodeBlockStyle.well,
+      turnDivider: ThemeTurnDivider.fade,
       headingStyle: ThemeHeadingStyle.marker,
       bulletStyle: ThemeBulletStyle.diamond,
+      composerHint: ThemeLocalizedText(zh: '清风落墨…', en: 'Share a thought…'),
     ),
     emptyState: ThemeEmptyStateSpec(
       layout: ThemeEmptyLayout.centered,
@@ -2032,20 +2091,29 @@ class ThemePack {
     name: '极夜终端',
     titleZh: '极夜终端',
     titleEn: 'Terminal Noir',
-    description: '切角线框、淡淡的坐标网格、全等宽排版，每句话前面带一个提示符。',
+    description: '切角荧光线框、精密工程坐标网格、全等宽排版，每句话自带终端提示符。',
     tags: ['终端', '等宽', '极简'],
     palette: ThemePaletteSpec(
       seed: 0xFF0D736A,
       seedDark: 0xFF2DD4BF,
       tintHue: 192,
       tintChroma: 0.16,
-      glowOpacity: 0.14,
+      glowOpacity: 0.16,
       light: ThemeColorOverrides(
         backdropTop: 0xFFF2F5F4,
-        backdropBottom: 0xFFEDF1F0,
+        backdropBottom: 0xFFECF1F0,
+        chromeFill: 0xF0F4F7F6,
+        textTertiary: 0xFF5E7370,
         userBubble: 0xFFE3ECEA,
         onUserBubble: 0xFF102422,
+        userBubbleBorder: 0xFF9DC4BE,
+        composerFill: 0xFFF8FAFA,
+        composerBorder: 0xFF8FB8B2,
+        sendButton: 0xFF0D736A,
+        onSendButton: 0xFFF2FBF9,
         heading: 0xFF0D736A,
+        link: 0xFF0D736A,
+        rule: 0xFF0D736A,
         codeWellBg: 0xFFE7ECEB,
         codeWellHeader: 0xFFDBE3E1,
         codeWellBorder: 0xFFC2CFCC,
@@ -2060,15 +2128,24 @@ class ThemePack {
         patternInk: 0xFF0D736A,
       ),
       dark: ThemeColorOverrides(
-        backdropTop: 0xFF0C1113,
-        backdropBottom: 0xFF10161A,
-        surface: 0xFF0C1113,
+        backdropTop: 0xFF0B1012,
+        backdropBottom: 0xFF10171B,
+        surface: 0xFF0B1012,
+        chromeFill: 0xF00E1518,
         onSurface: 0xFFE2ECEB,
-        outlineVariant: 0xFF253338,
-        userBubble: 0xFF142326,
+        onSurfaceVariant: 0xFF94AEB0,
+        textTertiary: 0xFF668085,
+        outlineVariant: 0xFF25353B,
+        userBubble: 0xFF142428,
         onUserBubble: 0xFFD9F3EE,
+        userBubbleBorder: 0xFF2A5B57,
+        composerFill: 0xFF10181C,
+        composerBorder: 0xFF29494C,
+        sendButton: 0xFF2DD4BF,
+        onSendButton: 0xFF06201E,
         heading: 0xFF2DD4BF,
         link: 0xFF5EEAD4,
+        rule: 0xFF2DD4BF,
         codeWellBg: 0xFF11181B,
         codeWellHeader: 0xFF182125,
         codeWellFg: 0xFFDCEBE9,
@@ -2088,7 +2165,8 @@ class ThemePack {
       preset: ThemeSurfacePreset.outlined,
       hairlineWidth: 1.0,
       pattern: ThemeBackdropPattern.grid,
-      patternOpacity: 0.05,
+      patternOpacity: 0.055,
+      patternScale: 1.1,
     ),
     typography: ThemeTypographySpec(uiFont: 'mono', readingFont: 'mono', headingFont: 'mono', readingLineHeight: 1.5),
     shapes: ThemeShapeSpec(
@@ -2136,7 +2214,7 @@ class ThemePack {
     name: '落樱手账',
     titleZh: '落樱手账',
     titleEn: 'Sakura Journal',
-    description: '手账的点阵纸、带小尾巴的气泡，每条回复是一张贴上去的便签。',
+    description: '斜向樱粉柔光与点阵手账纸，带小尾巴的气泡，每条回复像贴好的精美便签。',
     tags: ['手账', '卡片', '柔和'],
     palette: ThemePaletteSpec(
       seed: 0xFFB85A7C,
@@ -2146,14 +2224,24 @@ class ThemePack {
       glowOpacity: 0.85,
       light: ThemeColorOverrides(
         backdropTop: 0xFFFDF5F8,
-        backdropBottom: 0xFFFAF0F4,
+        backdropBottom: 0xFFF9EEF4,
         glowPrimary: 0xFFF5BFD3,
         glowSecondary: 0xFFE3D2F6,
+        chromeFill: 0xD4FFF7FA,
+        textTertiary: 0xFF8E6E7B,
+        heading: 0xFF943D5E,
+        link: 0xFFB85A7C,
+        rule: 0xFFD987A5,
         userBubble: 0xFFF6E2EA,
         onUserBubble: 0xFF361A26,
+        userBubbleBorder: 0xFFEDC9D8,
         assistantBubble: 0xFFFFFAFC,
         onAssistantBubble: 0xFF2A1D23,
         assistantBorder: 0xFFF1D3DF,
+        composerFill: 0xE8FFF8FB,
+        composerBorder: 0xFFEDD0DC,
+        sendButton: 0xFFA6466A,
+        onSendButton: 0xFFFFF8FA,
         codeWellBg: 0xFFFBF1F5,
         codeWellHeader: 0xFFF6E4EC,
         codeWellBorder: 0xFFEFD3DE,
@@ -2168,15 +2256,25 @@ class ThemePack {
         patternInk: 0xFFB85A7C,
       ),
       dark: ThemeColorOverrides(
-        backdropTop: 0xFF1C1519,
-        backdropBottom: 0xFF22191E,
+        backdropTop: 0xFF1B1418,
+        backdropBottom: 0xFF23191F,
         glowPrimary: 0xFF7D3E56,
         glowSecondary: 0xFF56426B,
+        chromeFill: 0xCC241A1F,
+        textTertiary: 0xFF9F8491,
+        heading: 0xFFF6BCD2,
+        link: 0xFFF2A7C3,
+        rule: 0xFFD985A7,
         userBubble: 0xFF392630,
         onUserBubble: 0xFFF6E6ED,
+        userBubbleBorder: 0xFF593A49,
         assistantBubble: 0xFF261D22,
         onAssistantBubble: 0xFFF0E4E9,
-        assistantBorder: 0xFF41303A,
+        assistantBorder: 0xFF45333D,
+        composerFill: 0xE6281D23,
+        composerBorder: 0xFF4B3641,
+        sendButton: 0xFFF2A7C3,
+        onSendButton: 0xFF331420,
         codeWellBg: 0xFF2A1F25,
         codeWellHeader: 0xFF33262D,
         codeWellBorder: 0xFF46333C,
@@ -2194,10 +2292,12 @@ class ThemePack {
     surfaces: ThemeSurfaceSpec(
       preset: ThemeSurfacePreset.glass,
       cardOpacity: 0.78,
+      rimOpacity: 0.9,
       shadowOpacity: 0.5,
       pattern: ThemeBackdropPattern.dots,
-      patternOpacity: 0.12,
+      patternOpacity: 0.11,
       patternScale: 0.8,
+      backdropGradient: ThemeBackdropGradient.diagonal,
     ),
     typography: ThemeTypographySpec(readingLineHeight: 1.6),
     shapes: ThemeShapeSpec(cornerScale: 1.32, borderWidth: 0.6, turnGap: 24.0, bubbleCorners: ThemeBubbleCorners.tail),
@@ -2209,7 +2309,9 @@ class ThemePack {
       assistantStyle: ThemeAssistantStyle.card,
       suggestionCardStyle: ThemeSuggestionCardStyle.glass,
       codeBlockStyle: ThemeCodeBlockStyle.card,
+      turnDivider: ThemeTurnDivider.fade,
       headingStyle: ThemeHeadingStyle.marker,
+      bulletStyle: ThemeBulletStyle.diamond,
       composerHint: ThemeLocalizedText(zh: '写点什么…', en: 'Write something…'),
     ),
     emptyState: ThemeEmptyStateSpec(
@@ -2226,24 +2328,33 @@ class ThemePack {
     name: '琥珀咖啡馆',
     titleZh: '琥珀咖啡馆',
     titleEn: 'Amber Café',
-    description: '头顶一盏暖灯，燕麦色的实面，回复像写在杯垫上的一段话。',
+    description: '头顶一盏琥珀暖灯，浮雕燕麦卡片配细腻纸纹，回复像写在杯垫上的一段话。',
     tags: ['暖调', '舒适', '卡片'],
     palette: ThemePaletteSpec(
       seed: 0xFF9A5B1F,
       seedDark: 0xFFE8B272,
       tintHue: 52,
       tintChroma: 0.45,
-      glowOpacity: 0.6,
+      glowOpacity: 0.62,
       light: ThemeColorOverrides(
         backdropTop: 0xFFFBF6EE,
-        backdropBottom: 0xFFF4EBDC,
+        backdropBottom: 0xFFF2E8D8,
         glowPrimary: 0xFFF0CFA6,
         glowSecondary: 0xFFEADBC4,
+        chromeFill: 0xFFFFFAF1,
+        textTertiary: 0xFF826E5B,
+        heading: 0xFF7B4414,
+        link: 0xFF9A5B1F,
         userBubble: 0xFFF0E2CC,
         onUserBubble: 0xFF2C1E12,
+        userBubbleBorder: 0xFFE2CEB1,
         assistantBubble: 0xFFFFFBF4,
         onAssistantBubble: 0xFF271D15,
         assistantBorder: 0xFFE6D8C0,
+        composerFill: 0xFFFFFCF6,
+        composerBorder: 0xFFE3D4BC,
+        sendButton: 0xFF9A5B1F,
+        onSendButton: 0xFFFFF9F0,
         rule: 0xFFC98A3C,
         codeWellBg: 0xFFF2E9DA,
         codeWellHeader: 0xFFE9DEC9,
@@ -2256,17 +2367,27 @@ class ThemePack {
         syntaxComment: 0xFF9A8E7C,
         syntaxFunction: 0xFF3E5F7A,
         syntaxType: 0xFF7A4A63,
+        patternInk: 0xFF6B4423,
       ),
       dark: ThemeColorOverrides(
-        backdropTop: 0xFF1A1511,
-        backdropBottom: 0xFF1F1914,
+        backdropTop: 0xFF191410,
+        backdropBottom: 0xFF211A14,
         glowPrimary: 0xFF704922,
         glowSecondary: 0xFF4F3D2D,
+        chromeFill: 0xFF231C16,
+        textTertiary: 0xFF978675,
+        heading: 0xFFF0C68E,
+        link: 0xFFE8B272,
         userBubble: 0xFF33271D,
         onUserBubble: 0xFFF3E9DE,
+        userBubbleBorder: 0xFF4C3A2B,
         assistantBubble: 0xFF241D17,
         onAssistantBubble: 0xFFEDE4D9,
-        assistantBorder: 0xFF3A2E23,
+        assistantBorder: 0xFF3E3125,
+        composerFill: 0xFF261E17,
+        composerBorder: 0xFF453629,
+        sendButton: 0xFFE8B272,
+        onSendButton: 0xFF2B1A09,
         rule: 0xFFE8B272,
         codeWellBg: 0xFF221B15,
         codeWellHeader: 0xFF2B221A,
@@ -2279,16 +2400,25 @@ class ThemePack {
         syntaxComment: 0xFF857868,
         syntaxFunction: 0xFF9FBAD0,
         syntaxType: 0xFFD2A8C2,
+        patternInk: 0xFFE8C9A0,
       ),
     ),
-    surfaces: ThemeSurfaceSpec(preset: ThemeSurfacePreset.flat, hairlineWidth: 0.8, glowLayout: ThemeGlowLayout.top),
+    surfaces: ThemeSurfaceSpec(
+      preset: ThemeSurfacePreset.elevated,
+      hairlineWidth: 0.8,
+      shadowOpacity: 0.75,
+      pattern: ThemeBackdropPattern.grain,
+      patternOpacity: 0.035,
+      glowLayout: ThemeGlowLayout.top,
+      backdropGradient: ThemeBackdropGradient.diagonal,
+    ),
     typography: ThemeTypographySpec(
       readingFont: 'serif',
       headingFont: 'serif',
       readingLineHeight: 1.64,
       headingWeight: 700,
     ),
-    shapes: ThemeShapeSpec(cornerScale: 1.1, borderWidth: 0.8, turnGap: 24.0),
+    shapes: ThemeShapeSpec(cornerScale: 1.1, borderWidth: 0.8, turnGap: 24.0, bubbleMaxWidth: 0.80),
     components: ThemeComponentSpec(
       headerStyle: ThemeHeaderStyle.minimal,
       composerStyle: ThemeComposerStyle.solidPaper,
@@ -2301,6 +2431,8 @@ class ThemePack {
       codeBlockStyle: ThemeCodeBlockStyle.well,
       turnDivider: ThemeTurnDivider.hairline,
       headingStyle: ThemeHeadingStyle.underline,
+      bulletStyle: ThemeBulletStyle.square,
+      composerHint: ThemeLocalizedText(zh: '慢慢聊…', en: 'Take a seat…'),
     ),
     emptyState: ThemeEmptyStateSpec(
       layout: ThemeEmptyLayout.compact,

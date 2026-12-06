@@ -365,6 +365,11 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
 
   /// Gives up any backoff and connects again now.
   void retry() {
+    if (host.kind == HostKind.ssh && !ref.read(hostsProvider).loaded) {
+      // Loading the config makes the current observer build the matching link.
+      unawaited(ref.read(hostsProvider.notifier).ready);
+      return;
+    }
     final link = ref.read(hostLinkProvider(host));
     if (link == null) return;
     final phase = link.status.phase;
@@ -599,7 +604,7 @@ AsyncValue<HostConnection?> _connectionForHost(Ref ref, HostRef host) {
       final known = ref.watch(hostsProvider.select((s) => !s.loaded || s.sshById(host.id) != null));
       if (!known) return ref.watch(localConnectionProvider);
       final loaded = ref.watch(hostsProvider.select((s) => s.loaded));
-      if (!loaded) return const AsyncLoading();
+      if (!loaded) return ref.watch(hostsProvider.select((s) => s.readError)) ?? const AsyncLoading();
       return ref.watch(remoteConnectionProvider(host));
     case HostKind.relay:
       return ref.watch(remoteConnectionProvider(host));

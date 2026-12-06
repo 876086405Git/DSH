@@ -6,18 +6,18 @@
   "speechVoiceTitle": "Reading voice",
   "speechVoiceHello": "Hello, this is the reading voice.",
   "speechVoiceDeepseek": "DeepSeek",
-  "speechVoiceDeepseekHint": "Paid by your signed-in DeepSeek account; the API key in Settings when signed out or when the account can't pay for speech. Nothing to set up",
-  "speechVoiceDeepseekFooter": "Billed by the number of characters read; see the DeepSeek platform for prices. Code blocks, tables and link addresses are left out.",
+  "speechVoiceDeepseekHint": "Bills your DeepSeek account first, falling back to your API key in Settings. No setup needed",
+  "speechVoiceDeepseekFooter": "Billed per character read (see the DeepSeek platform for pricing). Code blocks, tables, and links are skipped.",
   "speechVoiceStella": "Stella (female)",
   "speechVoiceTide": "Tide (male)",
   "speechVoiceStellaShort": "Stella",
   "speechVoiceTideShort": "Tide",
   "speechVoiceFollow": "Same as read aloud",
-  "speechVoiceFollowHint": "The reading voice in Settings › Voice",
-  "speechNotSetUp": "The reading voice isn't set up yet. See Settings › Voice",
+  "speechVoiceFollowHint": "Uses the voice in Settings › Voice",
+  "speechNotSetUp": "No reading voice set—check Settings › Voice",
   "speechNoCredential": "Sign in to DeepSeek or add an API key in Settings first",
-  "speechAccountUnusable": "Your signed-in account can't pay for DeepSeek speech here: the DSH you're connected to is older (updating fixes it), or you're going through DSH Remote. Add a DeepSeek API key in Settings to use it",
-  "speechSignIn": "Your DeepSeek account can't pay for speech (sign-in expired, or speech takes only an API key). Sign in again, or add an API key in Settings",
+  "speechAccountUnusable": "Your DeepSeek account can't use voice directly.\nAdd an API key in Settings.",
+  "speechSignIn": "DeepSeek account can't use speech (sign-in expired or API key required). Sign in again or add an API key",
   "speechUnauthorized": "The DeepSeek API key was refused. Check it in Settings",
   "speechBalance": "Not enough DeepSeek balance",
   "speechRateLimited": "Too many requests. Try again shortly",
@@ -28,7 +28,7 @@
   "speechNetwork": "Can't reach the speech service. Check the network",
   "speechReadFailed": "Couldn't read it aloud",
   "speechListenFailed": "Couldn't recognize it",
-  "speechCloudNotice": "Your voice is sent to DeepSeek to be recognized. To recognize on the phone, switch to the voice model.",
+  "speechCloudNotice": "Audio is sent to DeepSeek. Switch to the voice model to keep it on-device.",
   "speechCloudNotSetUp": "No cloud recognition service is set up",
   "speechCallTile": "Voice call",
   "speechCallSection": "Voice calls",
@@ -51,6 +51,8 @@
   "speechCallCutEarly": "(I cut you off before you said anything; I didn't hear that answer.)",
   "speechCallCue": "Thinking sound",
   "speechCallCueHint": "A soft chime when an answer is slow to start",
+  "speechCallBackground": "Keep call in background",
+  "speechCallBackgroundHint": "Keep talking when switching apps or locking the screen; ends if turned off or restricted by the system",
   "speechLiveSection": "Live captions",
   "speechLiveName": "Streaming recognizer",
   "speechLiveSystemName": "System recognizer (Mandarin)",
@@ -65,8 +67,8 @@
       }
     }
   },
-  "speechLiveSystemFooter": "Captions and barge-in detection run on the phone through the HarmonyOS recognizer; the text sent to the AI still comes from the recognition chosen above, and a cloud choice uploads the recording.",
-  "speechLiveAbsentNote": "Download it and calls show your words as you speak, and stop sooner when you cut in. About {mb}; it runs on the phone",
+  "speechLiveSystemFooter": "Live captions and barge-in run locally on HarmonyOS.\n\nText sent to AI still uses the recognizer above (cloud uploads audio).",
+  "speechLiveAbsentNote": "Shows words as you speak and reacts faster when you cut in. About {mb}, runs locally on your phone",
   "@speechLiveAbsentNote": {
     "placeholders": {
       "mb": {
@@ -83,8 +85,8 @@
     }
   },
   "speechLiveBlocked": "Off",
-  "speechLiveBlockedNote": "It crashed on this phone, so live captions are off; calls work as before. Delete it and download again to try once more.",
-  "speechLiveFooter": "Captions and cut-ins run on the phone; the text sent to the AI still comes from the recognition chosen above, and cloud recognition uploads the recording.",
+  "speechLiveBlockedNote": "Live captions crashed on this phone and were turned off (calls still work). Delete and redownload to retry.",
+  "speechLiveFooter": "Live captions and barge-in run on-device.\n\nText sent to AI still uses the recognizer above (cloud uploads audio).",
   "speechLiveDeleteTitle": "Delete the streaming recognizer?",
   "speechLiveDeleteBody": "Calls will stop showing live captions. You can download it again any time.",
   "speechCallStarting": "Connecting",
@@ -96,8 +98,8 @@
   "speechCallEnded": "Call ended",
   "speechCallEndPermission": "No microphone permission",
   "speechCallEndMicrophone": "The microphone is busy or can't be opened",
-  "speechCallEndNoRecognizerSignedIn": "A call needs a way to recognize speech. Your signed-in account can't pay for DeepSeek speech here (the DSH you're connected to is older, or you're going through DSH Remote): add a DeepSeek API key in Settings, or download the voice model in Settings › Voice",
-  "speechCallEndNoRecognizer": "A call needs a recognizer that takes recordings: sign in to DeepSeek, add an API key, or download the voice model",
+  "speechCallEndNoRecognizerSignedIn": "Can't recognize call audio: your signed-in account can't pay for DeepSeek speech on this connection (older DSH or via DSH Remote).\n\nAdd a DeepSeek API key in Settings, or download the voice model in Settings › Voice.",
+  "speechCallEndNoRecognizer": "Calls need speech recognition: sign in to DeepSeek, add an API key, or download the voice model.",
   "speechCallEndBackground": "Calls end when the app goes to the background",
   "speechCallEndFailed": "Recording failed; the call has ended",
   "speechCallSendFailed": "That didn't go through. Say it again",
@@ -134,5 +136,5 @@
   "speechCallVisualRing": "Ring",
   "speechCallVisualMono": "Line",
   "speechCallVisualGlass": "Orb",
-  "speechInsecure": "That service's address isn't https; the key can't be sent that way"
+  "speechInsecure": "Service URL isn't HTTPS—won't send your key."
 }

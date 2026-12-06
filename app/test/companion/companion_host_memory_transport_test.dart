@@ -7,6 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'package:dsh_app/companion/companion_host_memory_transport.dart';
+import 'package:dsh_app/companion/companion_context.dart';
+import 'package:dsh_app/companion/companion_local.dart';
+import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
 
 const _path = '/dsh-go/v1/companion/auxiliary';
@@ -469,6 +472,21 @@ MemoryRow _pendingFollowup(CompanionMemoryStore store) {
 }
 
 void main() {
+  test('a legacy host reports missing agent support without a model request', () async {
+    final host = await _Host.start();
+    addTearDown(host.close);
+    final store = CompanionMemoryStore(sqlite3.openInMemory(), nowMilliseconds: () => _time);
+    final owner = CompanionMemoryOwner(store, CompanionLocal.at(Directory('/unused-host-readiness')));
+    addTearDown(owner.dispose);
+    final room = Object();
+    owner.enter(room, transport: host.transport, estimateTokens: estimateCompanionMemoryTokens);
+    expect(await owner.maintenanceReadiness(), (available: false, reason: 'agent_unsupported'));
+    expect(await owner.extract(room, forceTail: true), CompanionMemoryWork.configuration);
+    expect(owner.lastMaintenanceWork, CompanionMemoryWork.configuration);
+    expect(host.posts, isEmpty);
+    expect(store.requests(), isEmpty);
+  });
+
   for (final rejected in [false, true]) {
     test(
       'B03 full followup ${rejected ? "old-host rejection is silent" : "uses the real auxiliary HTTP and ledger"}',
@@ -782,14 +800,14 @@ void main() {
         expect(store.archive['cursor_seq'], cursorBefore);
         expect(store.followups().single['state'], 'pending', reason: 'a rejected request is not a shown question');
         expect(host.posts, hasLength(1), reason: 'no replay or automatic fallback');
-        // Exactly 3000 new output tokens fit only if the prior preflight is
+        // The full output allowance fits only if the prior preflight is
         // proven unsent. An uncertain followup retains its 128-token hold.
         final next = store.reserveRequest(
           category: 'extract',
           provider: route.provider,
           model: route.model,
           inputTokens: 1,
-          outputTokens: 3000,
+          outputTokens: store.requestBudget.dailyOutputTokens,
         );
         expect(next, uncertain ? isNull : isNotNull);
       });

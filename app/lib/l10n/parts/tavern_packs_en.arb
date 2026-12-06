@@ -2,16 +2,46 @@
   "tavernPacks": "Gameplay packs",
   "tavernPacksSubtitle": "A pack takes effect once added globally, to a character or to a chat.",
   "tavernPacksEmpty": "No gameplay packs yet",
-  "tavernPacksEmptyNote": "Import a .dshpack file. Importing only keeps it: nothing is turned on and no character is made.",
+  "tavernPacksEmptyNote": "Import a .dshpack file. Importing only saves it—nothing activates or creates characters automatically.",
   "tavernPackImport": "Import pack",
   "tavernPackInstalled": "Imported {title} {version}",
-  "@tavernPackInstalled": {"placeholders": {"title": {"type": "String"}, "version": {"type": "String"}}},
+  "@tavernPackInstalled": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "tavernPackAlreadyInstalled": "{title} {version} is already installed with the same content",
-  "@tavernPackAlreadyInstalled": {"placeholders": {"title": {"type": "String"}, "version": {"type": "String"}}},
+  "@tavernPackAlreadyInstalled": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "tavernPackVersionCount": "{n} versions",
-  "@tavernPackVersionCount": {"placeholders": {"n": {"type": "int"}}},
+  "@tavernPackVersionCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "tavernPackWithdrawnShort": "{version} (withdrawn)",
-  "@tavernPackWithdrawnShort": {"placeholders": {"version": {"type": "String"}}},
+  "@tavernPackWithdrawnShort": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "tavernPackWithdrawnLabel": "Withdrawn",
   "tavernPackShowWithdrawn": "Show withdrawn versions",
   "tavernPackScopeGlobal": "On everywhere",
@@ -19,12 +49,18 @@
   "tavernPackScopeChat": "This chat's packs",
   "tavernPackForCardSubtitle": "Used by every chat with this card",
   "tavernPackBindingsSubtitle": "Changes take effect when saved; preview to see what they compose into",
-  "tavernPackOrderNote": "Composed top to bottom; the preview shows which pack wins each field. Tap a row to change its version, order or characters.",
+  "tavernPackOrderNote": "Applied top to bottom—preview shows which pack wins conflicts. Tap a row to switch versions, reorder, or bind.",
   "tavernPackAdd": "Add a pack",
   "tavernPackUnsaved": "Not saved",
   "tavernPackResetPending": "Once-only state resets on save",
   "tavernPackCastMappedCount": "{n} characters linked",
-  "@tavernPackCastMappedCount": {"placeholders": {"n": {"type": "int"}}},
+  "@tavernPackCastMappedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "tavernPackRemovedBindings": "Removed",
   "tavernPackPickVersion": "Change version",
   "tavernPackMoveUp": "Move up",
@@ -34,7 +70,13 @@
   "tavernPackRemoveBinding": "Remove",
   "tavernPackSaved": "Saved",
   "tavernPackUnanswered": "No answer: {reason}. Saving again retries the same operation",
-  "@tavernPackUnanswered": {"placeholders": {"reason": {"type": "String"}}},
+  "@tavernPackUnanswered": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "tavernPackVersion": "Version",
   "tavernPackAddGlobal": "Turn on everywhere",
   "tavernPackAddNote": "For one character or chat: add it on the character page or the stage panel",
@@ -43,26 +85,56 @@
   "tavernPackCastFromCard": "Full character card",
   "tavernPackCastImportAction": "Import as character",
   "tavernPackCastImportTitle": "Import {name} as a new character?",
-  "@tavernPackCastImportTitle": {"placeholders": {"name": {"type": "String"}}},
-  "tavernPackCastImportNote": "A new character goes into the library. Changing this pack's version later won't replace it.",
+  "@tavernPackCastImportTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tavernPackCastImportNote": "Creates a new character in your library; switching pack versions later won’t overwrite it.",
   "tavernPackCastImported": "Imported {name}",
-  "@tavernPackCastImported": {"placeholders": {"name": {"type": "String"}}},
+  "@tavernPackCastImported": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "tavernPackCastNotAdopted": "No character was made this time",
   "tavernPackCastUnknown": "Not confirmed yet ({state}); check the library in a moment",
-  "@tavernPackCastUnknown": {"placeholders": {"state": {"type": "String"}}},
+  "@tavernPackCastUnknown": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
   "tavernPackCastMapping": "Linked characters",
   "tavernPackCastMapped": "Linked",
   "tavernPackResources": "Resources",
   "tavernPackIssueCount": "{n} notes",
-  "@tavernPackIssueCount": {"placeholders": {"n": {"type": "int"}}},
+  "@tavernPackIssueCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "tavernPackDeclaration": "Declaration check",
-  "tavernPackDeclarationNote": "What the import found. Installed doesn't mean every block runs; conditional and opaque parts depend on the case.",
+  "tavernPackDeclarationNote": "Import check: installed blocks may not all run; conditional and opaque parts depend on runtime context.",
   "tavernPackNothingNoted": "Nothing to note",
   "tavernPackExportOriginal": "Export the original file",
   "tavernPackWithdraw": "Withdraw this version",
   "tavernPackWithdrawTitle": "Withdraw {version}?",
-  "@tavernPackWithdrawTitle": {"placeholders": {"version": {"type": "String"}}},
-  "tavernPackWithdrawNote": "It can't be chosen anew; places already using it stay as they are. The file and its history are kept and can still be exported.",
+  "@tavernPackWithdrawTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "tavernPackWithdrawNote": "Blocks new picks of this version without breaking existing bindings; files and history stay exportable.",
   "tavernPackPreview": "Preview",
   "tavernPackPreviewSubtitle": "Composed with the current changes; nothing is saved or run",
   "tavernPackPreviewSources": "Sources",
@@ -81,17 +153,32 @@
   "tavernPackCardExportSubtitle": "Preview first; export once nothing blocks it",
   "tavernPackExportFormat": "Format",
   "tavernPackExportCopyMedia": "Include the card's images",
-  "tavernPackExportFlattenNote": "Inside a single card, scope, order, budget and timing may behave differently than here",
+  "tavernPackExportFlattenNote": "Flattening into one card may slightly change scope, order, budget, and timing.",
   "tavernPackExportNoResources": "The packs on for this card have no resources a card can carry",
   "tavernPackExportFindings": "Preview",
   "tavernPackExportMappings": "{ids} identities and {resources} resources rewritten",
-  "@tavernPackExportMappings": {"placeholders": {"ids": {"type": "int"}, "resources": {"type": "int"}}},
+  "@tavernPackExportMappings": {
+    "placeholders": {
+      "ids": {
+        "type": "int"
+      },
+      "resources": {
+        "type": "int"
+      }
+    }
+  },
   "tavernPackExportGo": "Export",
   "tavernPackExportPreviewFirst": "Preview first",
   "tavernPackExportBlocked": "Something blocks the export",
   "tavernPackDraftExport": "Export as pack",
   "tavernPackDraftExportSubtitle": "A new .dshpack from this draft's character definition and all {n} changes",
-  "@tavernPackDraftExportSubtitle": {"placeholders": {"n": {"type": "int"}}},
+  "@tavernPackDraftExportSubtitle": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "tavernPackDraftId": "Pack ID",
   "tavernPackDraftRoots": "State paths to include",
   "tavernPackDraftRootsHint": "e.g. /hp /items; empty for all of it",
@@ -102,7 +189,7 @@
   "tavernPackOperationConflict": "This operation's ID was already used; please do it again",
   "tavernPackVersionNotFound": "Version not found",
   "tavernPackVersionRemoved": "This version is withdrawn and can't be chosen anew",
-  "tavernPackTimerConflict": "This upgrade changes sticky or cooldown settings: reset once-only state with it, or add a new instance",
+  "tavernPackTimerConflict": "Upgrade changed sticky/cooldown settings: reset once-only state or add a new instance.",
   "tavernPackTargetGone": "The character, chat or binding is gone",
   "tavernPackAuthorityConflict": "The character's source changed; refresh and confirm again",
   "tavernPackCastUnproven": "Can't confirm this character was imported from this pack",

@@ -147,6 +147,22 @@ class BackgroundControl private constructor(context: Context) {
     @Volatile var onPreviewChanged: () -> Unit = {}
     @Volatile internal var localOcrAllowed: (PhoneAppIdentity) -> Boolean = { false }
 
+    internal fun hasTask(owner: PhoneTasks.Owner): Boolean = taskResource.find(owner) != null
+
+    internal fun ownsTask(owner: PhoneTasks.Owner): Boolean = taskResource.owned(owner) != null
+
+    internal fun handoffToMain(owner: PhoneTasks.Owner, allowed: () -> Boolean): BackgroundTaskHandoff {
+        val (driver, changed) = synchronized(this) {
+            val record = taskResource.owned(owner)
+                ?: return BackgroundTaskHandoff(HandoffMoveState.NOT_MOVED, reason = "displayUnavailable")
+            record.sealed = true
+            record.driver.seal()
+            record.driver to withdrawPreviewTarget(record.driver)
+        }
+        if (changed) onPreviewChanged()
+        return driver.handoffToMain(allowed)
+    }
+
     fun previewTarget(taskId: Long): BackgroundPreviewTarget? = previewTargets[taskId]
 
     /** Memory publication only; callers notify after releasing controller locks. */
@@ -191,16 +207,7 @@ class BackgroundControl private constructor(context: Context) {
     // upgraded install must not keep a stuck record around. Deleting a missing file is a no-op.
     init { recovery.execute { runCatching { app.deleteSharedPreferences("phone-background-resources") } } }
 
-    /**
-     * Drops [peer] after a release it could not confirm: its screens may still exist, and they
-     * belong to that privileged process. Disconnecting ends the process, the system reclaims
-     * them, and the next use connects again. Never blocks later use, success or not.
-     *
-     * Every other task record still on [peer] leaves its slot too: its screen goes with the
-     * process, and a record left behind would pin [peer] as the bound channel, so no new task
-     * could connect until that task ended. Its sealed driver fails its next call with the
-     * usual "admission was stopped" error; that task's next driver lookup starts a fresh record.
-     */
+    /** Disconnect a failed settings or self-check channel after its exclusive use. */
     internal fun discardPeer(peer: PrivilegedChannel) {
         var withdrawn = false
         val changed = synchronized(this) {
@@ -389,8 +396,7 @@ class BackgroundControl private constructor(context: Context) {
                 }
             }
             try {
-                // An unconfirmed release disconnects its channel; it never holds the switch back.
-                if (changing) endTask()
+                if (changing && !releaseTaskScreens(null)) return transportBusy()
                 val (selection, transition, previewChanged) = synchronized(this) {
                     synchronized(keepGuard) {
                         if (!mayStart() || selectionChange != null) return keepFailure("selectionChanged")
@@ -720,6 +726,7 @@ class BackgroundControl private constructor(context: Context) {
                 record = taskResource.acquire(owner, peer, peer.backgroundLimit, ::allowed) {
                     BackgroundDisplay(
                         channelProvider = { peer },
+                        installedPackage = app.packageName,
                         mayUse = { currentOwner() && !interruptRequested },
                         admitUse = { action -> admitOwner { check(!interruptRequested); action() } },
                         viewport = viewport,
@@ -747,12 +754,16 @@ class BackgroundControl private constructor(context: Context) {
         if (changed) onPreviewChanged()
     }
 
-    /**
-     * Seal the whole batch before releasing any member. Every record leaves its slot: a release
-     * that is not confirmed disconnects that channel instead of keeping the slot (and the switch,
-     * and every later task) waiting on a receipt that may never come.
-     */
+    internal fun parkSealedTask(taskId: Long): Boolean = synchronized(this) {
+        taskResource.cleanupCandidates().singleOrNull { it.owner.taskId == taskId }?.driver?.parkSealed() == true
+    }
+
+    /** An outstanding receipt keeps the original sealed screen available for cleanup retry. */
     fun endTask(expectedTaskId: Long? = null) {
+        check(releaseTaskScreens(expectedTaskId)) { "Task screen release is unconfirmed" }
+    }
+
+    private fun releaseTaskScreens(expectedTaskId: Long?): Boolean {
         var previewChanged = false
         val captured = synchronized(this) {
             taskResource.seal(expectedTaskId).onEach {
@@ -761,12 +772,10 @@ class BackgroundControl private constructor(context: Context) {
             }
         }
         if (previewChanged) onPreviewChanged()
-        for (record in captured) {
-            if (!record.driver.release()) discardPeer(record.peer)
-            taskResource.complete(record)
-        }
+        val released = taskResource.releaseSealed(captured) { it.release() }
         if (captured.isNotEmpty()) notifyChanged()
         finishInterrupt()
+        return released
     }
 
     /** Keep the gate closed until the logical stop batch has committed outside controller locks. */

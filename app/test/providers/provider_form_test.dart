@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:dsh_app/phone/operator/phone_operator_credentials.dart';
 import 'package:dsh_app/state/providers_state.dart';
 import 'package:dsh_app/ui/common/segmented_pill.dart';
 import 'package:dsh_app/ui/common/sheet_title_bar.dart';
@@ -15,6 +16,7 @@ import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../shell/golden_harness.dart' show goldenApp, loadGoldenFonts;
 import 'support.dart';
@@ -147,6 +149,7 @@ Future<void> _manualModel(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('late discovery preserves an endpoint edited while loading', (tester) async {
     final backend = _DelayedDiscovery();
     await _open(tester, backend);
@@ -293,7 +296,7 @@ void main() {
       await _type(tester, 'Base URL', 'https://gw.example.com/v1');
       await _type(tester, 'API Key', 'sk-test');
       await _openHeaders(tester);
-      expect(find.textContaining('不参与日志脱敏'), findsOneWidget);
+      expect(find.textContaining('不做日志脱敏'), findsOneWidget);
       await _addHeader(tester, ' x-opencode-session ', 'session-1');
       await _tapVisible(tester, find.text('获取模型'));
       expect(backend.calls.firstWhere((call) => call.$1 == 'discover').$2['headers'], {
@@ -306,6 +309,8 @@ void main() {
       expect(backend.calls.firstWhere((call) => call.$1 == 'create').$2['headers'], {
         'x-opencode-session': 'session-1',
       });
+      final binding = await const PhoneOperatorCredentialStore().read('custom-gw-example');
+      expect(binding?.endpointFor(backend.profiles.single, 'sk-test'), isNotNull);
       expect(find.text('result: custom-gw-example'), findsOneWidget);
     });
 
@@ -601,6 +606,8 @@ void main() {
         'key': 'sk-gw-123',
       });
       expect(vault.data, {'custom-my-gateway': 'sk-gw-123'});
+      final binding = await const PhoneOperatorCredentialStore().read('custom-my-gateway');
+      expect(binding?.endpointFor(backend.profiles.single, 'sk-gw-123'), isNotNull);
       expect(find.text('result: custom-my-gateway'), findsOneWidget);
     });
 
@@ -699,6 +706,29 @@ void main() {
   });
 
   group('edit', () {
+    testWidgets('retry after a partially saved edit keeps the existing credential reference', (tester) async {
+      const profile = ProviderProfile(
+        route: 'custom-already-here',
+        displayName: 'Existing',
+        api: 'openai-completions',
+        baseUrl: 'https://gw.example.com/v1',
+        apiKeyEnv: 'MY_EXISTING_CREDENTIAL',
+        models: [ProviderModelSpec(id: 'm1')],
+      );
+      final backend = FakeProviderBackend(profiles: const [profile])..storeKeyError = StateError('unavailable');
+      await _open(tester, backend, existing: CustomProvider.fromProfile(profile));
+      await _type(tester, 'API Key', 'sk-retry');
+      await tester.tap(find.text('保存'));
+      await settle(tester);
+      expect(find.textContaining('渠道已保存'), findsOneWidget);
+      backend.storeKeyError = null;
+      await tester.tap(find.text('保存'));
+      await settle(tester);
+      expect(backend.stored, {'MY_EXISTING_CREDENTIAL': 'sk-retry'});
+      expect(backend.profiles.single.route, profile.route);
+      expect(backend.callNames, isNot(contains('create')));
+    });
+
     for (final (api, base) in [
       (ProviderApi.openaiCompletions, 'https://gw.example.com/tenant/chat/completions'),
       (ProviderApi.openaiResponses, 'https://gw.example.com/tenant/responses'),

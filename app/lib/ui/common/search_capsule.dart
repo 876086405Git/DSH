@@ -80,23 +80,32 @@ class SearchCapsule extends StatelessWidget {
           prefixIconConstraints: BoxConstraints.tightFor(width: slot, height: height),
           suffixIcon: ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
-            builder: (context, value, _) => value.text.isEmpty
-                ? SizedBox(width: slot, height: height)
-                : Semantics(
-                    button: true,
-                    label: l10n.commonClear,
-                    onTap: onClear,
-                    excludeSemantics: true,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
+            builder: (context, value, _) => AnimatedSwitcher(
+              duration: AppMotion.of(context, AppMotion.quick),
+              switchInCurve: AppMotion.std,
+              switchOutCurve: AppMotion.std,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(scale: Tween(begin: 0.8, end: 1.0).animate(anim), child: child),
+              ),
+              child: value.text.isEmpty
+                  ? SizedBox(key: const ValueKey('empty'), width: slot, height: height)
+                  : Semantics(
+                      key: const ValueKey('clear'),
+                      button: true,
+                      label: l10n.commonClear,
                       onTap: onClear,
-                      child: SizedBox(
-                        width: slot,
-                        height: height,
-                        child: Icon(AppIcons.clear, size: 18, color: dsh.textTertiary),
+                      excludeSemantics: true,
+                      child: Pressable(
+                        onTap: onClear,
+                        child: SizedBox(
+                          width: slot,
+                          height: height,
+                          child: Icon(AppIcons.clear, size: 18, color: dsh.textTertiary),
+                        ),
                       ),
                     ),
-                  ),
+            ),
           ),
           suffixIconConstraints: BoxConstraints.tightFor(width: slot, height: height),
           border: capsule,

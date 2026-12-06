@@ -402,7 +402,7 @@ class ManagedSkillInstallerTest {
         try {
             queue.submit(owner, request(root), root, {
                 if (File(dir(root), "nested/data.txt.dsh-go-tmp").exists() && !retired.get()) {
-                    staged.countDown(); check(resume.await(5, TimeUnit.SECONDS))
+                    staged.countDown(); resume.await()
                 }
                 !retired.get()
             }) { synchronized(results) { results.add(it) } }

@@ -240,6 +240,34 @@ class PhoneAndroidShellTest {
         assertEquals("confirmationUnavailable", PhoneAndroidShell.confirmationError(Decision.UNAVAILABLE))
     }
 
+    @Test fun unansweredApprovalIsDistinctFromUserDenialAndCommandTimeout() {
+        Fixture().use { f ->
+            f.decision = Decision.TIMEOUT
+            val out = f.call()
+            val result = Json.parse(out.text) as Map<*, *>
+            assertTrue(out.isError)
+            assertEquals("confirmationTimeout", result["errorCode"])
+            assertEquals("用户未回应确认卡；命令没有执行。", result["message"])
+            assertEquals(false, result["started"])
+            assertEquals(false, result["timedOut"])
+            assertEquals(false, result["cancelled"])
+            assertEquals(1, f.asks.size)
+            assertEquals(120_000L, f.asks.single().timeoutMs)
+            assertEquals(0, f.dispatches)
+        }
+        Fixture().use { f ->
+            f.result = receipt() + mapOf("errorCode" to "timeout", "timedOut" to true)
+            val out = f.call()
+            val result = Json.parse(out.text) as Map<*, *>
+            assertTrue(out.isError)
+            assertEquals("timeout", result["errorCode"])
+            assertEquals(true, result["started"])
+            assertEquals(true, result["timedOut"])
+            assertFalse(result.containsKey("message"))
+            assertEquals(1, f.dispatches)
+        }
+    }
+
     @Test fun backendAndActualUidMustBeRecognizedBeforeAsking() {
         for ((backend, uid) in listOf("adb" to 2000, "shizuku" to 0, "shizuku" to 2000,
                 "adb" to 0, "adb" to 10000, "shizuku" to -1, "unknown" to 0)) Fixture().use { f ->
@@ -363,8 +391,14 @@ class PhoneAndroidShellTest {
             val sessions = PhoneTaskSessions(System::currentTimeMillis, ids::incrementAndGet,
                 { tasks, _ -> PhoneCore(f.env, tasks, f.log, f.core.worker) }, f.tasks, f.core)
             try {
-                val admission = sessions.admit(PhoneCaller("session-shell", "run", "call", 1))
-                assertFalse(sessions.run(admission, PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to "id")).isError)
+                val server = McpServer(PhoneToolCatalog.listJson(), { _, _, _ -> error("unexpected dispatch") })
+                val request = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                    "name":"android_shell","arguments":{"command":"id","timeout_ms":5000},
+                    "_meta":{"dsh-go/phone-caller":{"v":1,"sessionId":"session-shell","runId":"run","callId":"call","runLifecycle":1}}}}"""
+                val dispatch = server.dispatch(request) as McpServer.Dispatch.Call
+                assertEquals(PhoneCaller("session-shell", "run", "call", 1), dispatch.caller)
+                assertFalse(sessions.run(sessions.admit(dispatch.caller), dispatch.name, dispatch.args).isError)
+                assertEquals(5000L, f.capturedTimeout)
                 val task = sessions.all().single { it.sessionId == "session-shell" }
                 assertTrue(task.holdsUnknownApp)
                 assertTrue(task.heldApps.isEmpty())

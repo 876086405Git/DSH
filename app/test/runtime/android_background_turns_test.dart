@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dsh_app/runtime/android_background_turns.dart';
 import 'package:dsh_app/runtime/background_protection.dart';
@@ -57,6 +58,10 @@ List<SessionSummary> _running(String id) => [
 ];
 
 void main() {
+  // The session lifecycle reads the phone channel; without a native host it reports not ready.
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // The binding answers every HttpClient request with 400; the companion host below is real.
+  HttpOverrides.global = null;
   test('keeps only current local work, never restoring a finished turn from a late snapshot', () async {
     final host = await CompanionSignalTestHost.start();
     addTearDown(host.close);

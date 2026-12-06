@@ -3,28 +3,81 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../runtime/runtime_state.dart';
 import 'phone_state.dart';
+
+// Until the first list succeeds, deliver each live outcome before that event can refresh the listing.
+final _skillOutcomesProvider = Provider<StreamController<PhoneSkillOutcomeEvent>>((ref) {
+  final outcomes = StreamController<PhoneSkillOutcomeEvent>.broadcast(sync: true);
+  ref.onDispose(outcomes.close);
+  return outcomes;
+});
 
 /// 手机技能 (docs/design/phone-skills.md §6): the learned skills, the drafts
 /// waiting for the person, and the 「从做过的事里学」 switch, as the native side
 /// keeps them. A new draft or a promotion / suspension reloads the listing.
 class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
   PhoneChannel get _channel => ref.read(phoneChannelProvider);
+  Stream<PhoneSkillOutcomeEvent> get outcomes => ref.read(_skillOutcomesProvider).stream;
 
   @override
   Future<PhoneSkillListing> build() async {
-    // Without the native side (other platforms, widget tests) the listing fails here and
-    // nothing subscribes to the event channel, which has no handler there either.
-    final listing = await _channel.listSkills();
-    if (!ref.mounted) return listing;
-    final sub = _channel.skillEvents.listen((_) => unawaited(reload()));
-    ref.onDispose(sub.cancel);
-    return listing;
+    final owner = ref;
+    // Installation can make a previously unreadable skill home available after
+    // the initial retries are exhausted. Ordinary engine starts do not reread it.
+    owner.watch(localRuntimeProvider.select((s) => s.status.installedVersion));
+    final channel = owner.read(phoneChannelProvider);
+    final outcomes = owner.read(_skillOutcomesProvider);
+    var initialRead = true;
+    var changed = false;
+    var refreshing = false;
+    Future<void> refresh() async {
+      if (initialRead || refreshing) {
+        changed = true;
+        return;
+      }
+      refreshing = true;
+      try {
+        // Events received during one read need one more snapshot after it.
+        do {
+          changed = false;
+          await reload();
+        } while (changed && owner.mounted);
+      } finally {
+        refreshing = false;
+      }
+    }
+
+    StreamSubscription<PhoneSkillEvent> listen() {
+      final sub = channel.skillEvents.listen((event) {
+        if (event is PhoneSkillOutcomeEvent) outcomes.add(event);
+        refresh();
+      }, onError: (_) => refresh());
+      owner.onDispose(sub.cancel);
+      return sub;
+    }
+
+    // A registered event source can start before the snapshot. Other hosts first establish that the native channel exists.
+    final early = channel.canListenBeforeSkillListing ? listen() : null;
+    late final PhoneSkillListing listing;
+    try {
+      listing = await channel.listSkills();
+    } catch (_) {
+      // Release the listener now. The original list error starts the retry timer.
+      unawaited(early?.cancel());
+      rethrow;
+    }
+    if (!owner.mounted) return listing;
+    initialRead = false;
+    if (early == null) listen();
+    return changed ? channel.listSkills() : listing;
   }
 
   Future<void> reload() async {
-    final next = await AsyncValue.guard(_channel.listSkills);
-    if (ref.mounted) state = next;
+    final owner = ref;
+    final channel = owner.read(phoneChannelProvider);
+    final next = await AsyncValue.guard(channel.listSkills);
+    if (owner.mounted) state = next;
   }
 
   Future<void> setLearn(bool on) async {
@@ -33,7 +86,7 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
   }
 
   Future<PhoneSkill> accept(String draftId, {PhoneSkillSections? edited}) =>
-      _then(_channel.acceptSkill(draftId, edited: edited));
+      _then(_channel.acceptSkill(draftId, edited: edited), reloadOnChanged: true);
 
   Future<void> discard(String draftId) => _then(_channel.discardSkill(draftId));
 
@@ -43,19 +96,36 @@ class PhoneSkillsController extends AsyncNotifier<PhoneSkillListing> {
     String? description,
     String? whenToUse,
     PhoneSkillSections? sections,
+    Map<String, String>? sectionEdits,
   }) => _then(
-    _channel.saveSkill(name, display: display, description: description, whenToUse: whenToUse, sections: sections),
+    _channel.saveSkill(name, display: display, description: description, whenToUse: whenToUse,
+        sections: sections, sectionEdits: sectionEdits),
   );
 
   Future<PhoneSkill> setEnabled(String name, bool on) => _then(_channel.setSkillEnabled(name, on));
 
-  Future<PhoneSkill> restore(String name) => _then(_channel.restoreSkill(name));
+  Future<PhoneSkill> restore(String name, {int? expectedVersion}) =>
+      _then(_channel.restoreSkill(name, expectedVersion: expectedVersion));
+
+  Future<PhoneSkill> removeScript(String name) => _then(_channel.removeScript(name));
+
+  Future<PhoneSkill> renameScriptParameter(String name, String parameter, String newName, {SkillWireMap? expectedTarget}) =>
+      _then(_channel.renameScriptParameter(name, parameter, newName, expectedTarget: expectedTarget));
 
   Future<void> delete(String name) => _then(_channel.deleteSkill(name));
 
-  Future<T> _then<T>(Future<T> action) async {
-    final result = await action;
-    await reload();
+  Future<T> _then<T>(Future<T> action, {bool reloadOnChanged = false}) async {
+    final owner = ref;
+    final T result;
+    try {
+      result = await action;
+    } on PhoneSkillException catch (e) {
+      // A guest state mirror can report IO after the authoritative record is committed.
+      // Accept can prune an expired draft before reporting a conflict.
+      if (owner.mounted && (e.code == 'io' || (reloadOnChanged && e.code == 'changed'))) await reload();
+      rethrow;
+    }
+    if (owner.mounted) await reload();
     return result;
   }
 }

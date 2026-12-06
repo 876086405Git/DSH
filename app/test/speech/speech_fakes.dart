@@ -47,11 +47,27 @@ class FakeAudio extends SpeechAudio {
   @override
   Future<void> duck(String id, bool on) async => calls.add('duck:$id:$on');
 
+  bool backgroundAccept = true;
+  Future<void>? speakerWait;
+
   @override
-  Future<CallStart> startCall({required bool bargeIn, CallPause pause = CallPause.normal}) async {
+  Future<CallStart> startCall({
+    required bool bargeIn,
+    CallPause pause = CallPause.normal,
+    bool background = false,
+    String? title,
+  }) async {
     calls.add('callStart:bargeIn=$bargeIn');
     calls.add('callStart:pause=${pause.name}');
+    if (background) calls.add('callStart:background=true');
+    if (title != null && title.isNotEmpty) calls.add('callStart:title=$title');
     return start;
+  }
+
+  @override
+  Future<bool> callBackground(bool on, {String? title}) async {
+    calls.add('callBackground:$on');
+    return on && backgroundAccept;
   }
 
   @override
@@ -66,6 +82,7 @@ class FakeAudio extends SpeechAudio {
   @override
   Future<bool> speaker(bool on) async {
     calls.add('speaker:$on');
+    if (speakerWait case final wait?) await wait;
     return on;
   }
 

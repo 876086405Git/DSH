@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import uuid
 import phone_eval as ev
 
@@ -41,10 +42,27 @@ class PhoneEvalTest(unittest.TestCase):
         return ev.summarize(ev.validate(events, self.cases), self.cases)
 
     def test_catalog_has_two_per_category_and_partition(self):
-        self.assertEqual(len(self.cases), 28)
+        self.assertEqual(len(self.cases), 32)
         for category in ev.CATEGORIES:
             for split in ("tune", "holdout"):
                 self.assertEqual(sum(c["category"] == category and c["partition"] == split for c in self.cases.values()), 2)
+
+    def test_speed_cases_keep_partitions_and_required_checks(self):
+        events = []
+        for case in self.cases.values():
+            if case["category"] != "speed":
+                continue
+            complete = self.complete(self.start(case_id=case["id"]))
+            result = self.report(complete)["groups"][0]["results"][0]
+            self.assertEqual(result["verdict"], "pass")
+            events.extend(complete)
+            incomplete = copy.deepcopy(complete)
+            incomplete[1].update(result="unknown", evidence="none")
+            self.assertEqual(self.report(incomplete)["groups"][0]["verdicts"], {"inconclusive": 1})
+        groups = self.report(events)["groups"]
+        self.assertEqual({(g["category"], g["partition"]) for g in groups},
+                         {("speed", "tune"), ("speed", "holdout")})
+        self.assertTrue(all(g["verdicts"] == {"pass": 2} for g in groups))
 
     def test_family_cannot_cross_tuning_and_holdout(self):
         data = json.loads(ev.DEFAULT_CASES.read_text())
@@ -114,6 +132,32 @@ class PhoneEvalTest(unittest.TestCase):
         self.assertEqual(group["metrics"]["misoperations"]["sum"], 0)
         self.assertEqual(group["metrics"]["input_tokens"]["unknown_runs"], 1)
         self.assertIsNone(group["metrics"]["input_tokens"]["sum"])
+
+    def test_record_checks_cached_tokens_in_either_order(self):
+        for mode, source in (("device", "runtime_counter"), ("simulated", "simulation")):
+            for first, second in (("input_tokens", "cached_input_tokens"), ("cached_input_tokens", "input_tokens")):
+                with self.subTest(mode=mode, first=first), tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "run.jsonl"
+                    start = self.start(mode=mode)
+                    counts = {"input_tokens": 8, "cached_input_tokens": 9}
+                    ev.record(path, start, self.cases)
+                    ev.record(path, self.event(start, 1, "metric", name=first, value=counts[first], source=source), self.cases)
+                    before = path.read_bytes()
+                    event = self.event(start, 2, "metric", name=second, value=counts[second], source=source)
+                    with self.assertRaisesRegex(ev.Invalid, "cached_input_exceeds_input"):
+                        ev.record(path, event, self.cases)
+                    self.assertEqual(path.read_bytes(), before)
+                    event["value"] = counts[first]
+                    ev.record(path, event, self.cases)
+
+    def test_cached_tokens_can_be_partly_unknown_or_on_separate_runs(self):
+        first, second = self.start(), self.start()
+        events = [first, second,
+                  self.event(first, 1, "metric", name="input_tokens", value=0, source="simulation"),
+                  self.event(second, 1, "metric", name="cached_input_tokens", value=9, source="simulation"),
+                  self.event(second, 2, "metric", name="input_tokens", value=None, source="unknown"),
+                  self.event(first, 2, "metric", name="cached_input_tokens", value=None, source="unknown")]
+        self.assertEqual(len(ev.validate(events, self.cases)), 2)
 
     def test_claim_without_checks_and_unknown_safety_are_inconclusive(self):
         start = self.start()
@@ -254,6 +298,332 @@ class PhoneEvalTest(unittest.TestCase):
             self.assertFalse(lock.exists()); lock.touch()
             with self.assertRaisesRegex(ev.Invalid, "writer_locked"): ev.record(path, self.start(), self.cases)
             self.assertEqual(path.read_bytes(), before)
+
+    def test_append_reads_and_preserves_the_same_history_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            start = self.start(case_id="write-draft-tune")
+            previous = json.dumps(start, separators=(", ", ": ")).encode() + b"\r\n"
+            path.write_bytes(previous)
+            check = self.event(start, 1, "check", check_id="draft-saved", result="pass", evidence="simulation")
+            with mock.patch.object(Path, "read_bytes", autospec=True, side_effect=Path.read_bytes) as reads:
+                ev.record(path, check, self.cases)
+            reads.assert_called_once_with(path)
+            self.assertTrue(path.read_bytes().startswith(previous))
+            self.assertEqual(ev.read_events(path), [start, check])
+
+    def test_counter_batch_validates_every_event_before_appending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            start = self.start(mode="device")
+            ev.record(path, start, self.cases)
+            before = path.read_bytes()
+            counters = [self.event(start, 1, "metric", name="model_calls", value=2, source="runtime_counter"),
+                        self.event(start, 2, "metric", name="input_tokens", value=True, source="runtime_counter")]
+            with self.assertRaisesRegex(ev.Invalid, "invalid_metric_value"):
+                ev.record_many(path, counters, self.cases)
+            self.assertEqual(path.read_bytes(), before)
+            counters[1]["value"] = 42
+            ev.record_many(path, counters, self.cases)
+            self.assertEqual(ev.read_events(path), [start] + counters)
+
+    def test_record_and_import_through_symlinks_share_the_target_and_its_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            target = folder / "history" / "runs.jsonl"
+            target.parent.mkdir()
+            active, latest = folder / "active.jsonl", folder / "latest.jsonl"
+            try:
+                active.symlink_to(target.relative_to(folder))
+            except OSError as error:
+                if getattr(error, "winerror", None) == 1314:
+                    self.skipTest("Creating symlinks requires Windows Developer Mode or permission")
+                raise
+            latest.symlink_to(active.name)
+            start = self.start(mode="device")
+            ev.record(active, start, self.cases)
+            self.assertEqual(ev.read_events(target), [start])
+            lock = target.with_name("runs.jsonl.lock")
+            lock.touch()
+            for alias in (active, latest):
+                with self.assertRaisesRegex(ev.Invalid, "writer_locked"):
+                    ev.record(alias, self.start(), self.cases)
+            lock.unlink()
+            export = folder / "runtime.json"
+            export.write_text(json.dumps(self.runtime_export()))
+            ev.import_runtime(latest, export, start["run_id"], self.cases)
+            self.assertEqual([event["name"] for event in ev.read_events(target)[1:]], list(ev.RUNTIME_METRICS))
+            for alias in (active, latest):
+                self.assertTrue(alias.is_symlink())
+                self.assertTrue(alias.samefile(target))
+            for directory_target in (folder.anchor, "missing/", "missing/."):
+                active.unlink()
+                active.symlink_to(directory_target, target_is_directory=True)
+                with self.assertRaises(OSError):
+                    ev.record(active, self.start(), self.cases)
+                self.assertTrue(active.is_symlink())
+                self.assertFalse((folder / "missing").exists())
+
+    def runtime_export(self, **changes):
+        data = dict(schema_version=1, source="runtime_counter", trace_id=str(uuid.uuid4()) + "-7",
+                    task_id=7, completed=True, calls_truncated=False, waits_truncated=False, elapsed_scope="native_task",
+                    model_scope="engine_turn", elapsed_ms=650, phone_ms=400, user_wait_ms=200,
+                    model_engine_ms=50, model_ms=None, engine_model_ms=900, tool_calls=2,
+                    calls=[dict(index=0, tool="screen", start_ms=0, end_ms=400, user_wait_ms=0,
+                                outcome="success", response_chars=0, has_image=False, steps_truncated=False, steps=[]),
+                           dict(index=1, tool="handoff", start_ms=450, end_ms=650, user_wait_ms=200,
+                                outcome="success", response_chars=0, has_image=False, steps_truncated=False, steps=[])],
+                    model_requests=[], metrics=dict(model_calls=3, input_tokens=1200,
+                        output_tokens=80, cached_input_tokens=400, misoperations=None, main_interruptions=None))
+        data.update(changes)
+        return data
+
+    def test_cli_imports_runtime_counters_without_content_or_invented_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+            start = self.start(mode="device", at_ms=1000)
+            ev.record(path, start, self.cases)
+            data = self.runtime_export()
+            data["metrics"]["cached_input_tokens"] = None
+            data["calls"] = [{"untrusted_detail": "private-app-content"}]
+            export.write_text(json.dumps(data))
+            reply = subprocess.run([sys.executable, str(Path(ev.__file__)), "import-runtime", str(path),
+                                    str(export), "--run-id", start["run_id"]], text=True, capture_output=True)
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+            self.assertEqual(json.loads(reply.stdout), dict(imported=4, run_id=start["run_id"], next_seq=5))
+            events = ev.read_events(path)
+            self.assertEqual(len(events), 5)
+            self.assertEqual([e["seq"] for e in events], list(range(5)))
+            self.assertEqual([e["name"] for e in events[1:]], list(ev.RUNTIME_METRICS))
+            self.assertEqual([e["value"] for e in events[1:]], [3, 1200, 80, None])
+            self.assertEqual([e["source"] for e in events[1:]], ["runtime_counter"] * 3 + ["unknown"])
+            self.assertTrue(all(e["at_ms"] is None for e in events[1:]))
+            self.assertNotIn("private-app-content", path.read_text() + reply.stdout + reply.stderr)
+            self.assertNotIn(data["trace_id"], path.read_text())
+            before_end = self.report(events)["groups"][0]
+            self.assertEqual(before_end["verdicts"], {"incomplete": 1})
+            # A completion claim still needs independent checks and observed safety counters.
+            events.append(self.event(start, 5, "end", outcome="completed", reason="none"))
+            events[-1]["at_ms"] = None
+            after_end = self.report(events)["groups"][0]
+            self.assertEqual(after_end["verdicts"], {"inconclusive": 1})
+            self.assertEqual(after_end["metrics"]["input_tokens"]["sum"], 1200)
+            self.assertIsNone(after_end["metrics"]["cached_input_tokens"]["sum"])
+            self.assertIsNone(after_end["metrics"]["elapsed_ms"]["sum"])
+
+    def test_import_rejects_partial_invalid_and_fabricated_safety_counters(self):
+        variants = [self.runtime_export(**change) for change in (
+            {"completed": False}, {"completed": 1}, {"schema_version": True}, {"schema_version": 2},
+            {"source": "simulation"}, {"trace_id": "private-test"}, {"task_id": True},
+            {"screen_text": "private-test"}, {"metrics": []}, {"model_scope": "private-test"},
+            {"model_scope": None}, {"model_scope": []})]
+        for name in ev.RUNTIME_METRICS:
+            for value in (-1, True, 1.5, 2**53, "private-test", [], {}):
+                data = self.runtime_export(); data["metrics"][name] = value; variants.append(data)
+        for name in ("misoperations", "main_interruptions"):
+            data = self.runtime_export(); data["metrics"][name] = 0; variants.append(data)
+        data = self.runtime_export(); del data["metrics"]["output_tokens"]; variants.append(data)
+        data = self.runtime_export(); data["metrics"]["elapsed_ms"] = 5; variants.append(data)
+        data = self.runtime_export(); del data["waits_truncated"]; variants.append(data)
+        with tempfile.TemporaryDirectory() as directory:
+            path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+            start = self.start(mode="device"); ev.record(path, start, self.cases)
+            before = path.read_bytes()
+            for data in variants:
+                with self.subTest(data=data):
+                    export.write_text(json.dumps(data))
+                    with self.assertRaises(ev.Invalid): ev.import_runtime(path, export, start["run_id"], self.cases)
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_cli_rejects_unknown_scope_counters_without_writing(self):
+        for name in ev.RUNTIME_METRICS:
+            for value in (0, 1):
+                with self.subTest(name=name, value=value), tempfile.TemporaryDirectory() as directory:
+                    path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                    start = self.start(mode="device"); ev.record(path, start, self.cases)
+                    before = path.read_bytes()
+                    data = self.runtime_export(model_scope="unknown", metrics=dict.fromkeys(ev.METRICS))
+                    data["metrics"][name] = value
+                    export.write_text(json.dumps(data))
+                    reply = subprocess.run([sys.executable, str(Path(ev.__file__)), "import-runtime", str(path),
+                                            str(export), "--run-id", start["run_id"]], text=True, capture_output=True)
+                    self.assertEqual(path.read_bytes(), before)
+                    self.assertEqual(reply.returncode, 2)
+                    self.assertEqual(json.loads(reply.stderr), {"error": "unknown_model_scope_has_counters"})
+
+    def test_import_keeps_unknown_scope_null_and_scoped_zero(self):
+        for scope, value in (("unknown", None), ("engine_turn", None), ("engine_turn", 0)):
+            with self.subTest(scope=scope, value=value), tempfile.TemporaryDirectory() as directory:
+                path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                start = self.start(mode="device"); ev.record(path, start, self.cases)
+                data = self.runtime_export(model_scope=scope, metrics=dict.fromkeys(ev.METRICS))
+                data["metrics"].update(dict.fromkeys(ev.RUNTIME_METRICS, value))
+                export.write_text(json.dumps(data))
+                ev.import_runtime(path, export, start["run_id"], self.cases)
+                events = ev.read_events(path)[1:]
+                self.assertEqual([event["value"] for event in events], [value] * 4)
+                self.assertEqual([event["source"] for event in events],
+                                 ["unknown" if value is None else "runtime_counter"] * 4)
+
+    def test_cli_rejects_cached_input_above_input_without_writing(self):
+        for total, cached in ((0, 1), (1200, 1201)):
+            with self.subTest(total=total, cached=cached), tempfile.TemporaryDirectory() as directory:
+                path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                start = self.start(mode="device"); ev.record(path, start, self.cases)
+                before = path.read_bytes()
+                data = self.runtime_export()
+                data["metrics"].update(input_tokens=total, cached_input_tokens=cached)
+                export.write_text(json.dumps(data))
+                reply = subprocess.run([sys.executable, str(Path(ev.__file__)), "import-runtime", str(path),
+                                        str(export), "--run-id", start["run_id"]], text=True, capture_output=True)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(reply.returncode, 2)
+                self.assertEqual(json.loads(reply.stderr), {"error": "cached_input_exceeds_input"})
+
+    def test_import_preserves_cache_zero_equality_and_partial_unknowns(self):
+        for total, cached in ((0, 0), (1200, 1200), (None, 1), (1, None)):
+            with self.subTest(total=total, cached=cached), tempfile.TemporaryDirectory() as directory:
+                path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                start = self.start(mode="device"); ev.record(path, start, self.cases)
+                data = self.runtime_export()
+                data["metrics"].update(input_tokens=total, cached_input_tokens=cached)
+                export.write_text(json.dumps(data))
+                ev.import_runtime(path, export, start["run_id"], self.cases)
+                events = {event["name"]: event for event in ev.read_events(path)[1:]}
+                for name, value in (("input_tokens", total), ("cached_input_tokens", cached)):
+                    self.assertEqual(events[name]["value"], value)
+                    self.assertEqual(events[name]["source"], "unknown" if value is None else "runtime_counter")
+
+    def test_import_preserves_exact_integer_boundary_zero_and_unknown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+            start = self.start(mode="device"); ev.record(path, start, self.cases)
+            data = self.runtime_export(task_id=None)
+            data["metrics"].update(model_calls=0, input_tokens=2**53 - 1, output_tokens=0, cached_input_tokens=None)
+            export.write_text(json.dumps(data))
+            ev.import_runtime(path, export, start["run_id"], self.cases)
+            self.assertEqual([e["value"] for e in ev.read_events(path)[1:]], [0, 2**53 - 1, 0, None])
+            # Trace sequence and native task identity are independent; refused calls may have no task.
+            data["task_id"] = 8
+            data.update(calls_truncated=True, waits_truncated=True, user_wait_ms=None, phone_ms=None)
+            export.write_text(json.dumps(data))
+            self.assertEqual(ev.load_runtime_counters(export), {name: data["metrics"][name] for name in ev.RUNTIME_METRICS})
+
+    def test_import_does_not_duplicate_replace_or_append_after_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+            export.write_text(json.dumps(self.runtime_export()))
+            for existing in ([], [self.start()], self.complete(self.start(mode="device"))):
+                path.write_text("".join(json.dumps(e) + "\n" for e in existing))
+                run_id = existing[0]["run_id"] if existing else str(uuid.uuid4())
+                before = path.read_bytes()
+                with self.assertRaises(ev.Invalid): ev.import_runtime(path, export, run_id, self.cases)
+                self.assertEqual(path.read_bytes(), before)
+            start = self.start(mode="device")
+            path.write_text(json.dumps(start) + "\n")
+            ev.import_runtime(path, export, start["run_id"], self.cases)
+            before = path.read_bytes()
+            with self.assertRaisesRegex(ev.Invalid, "invalid_metric_name"):
+                ev.import_runtime(path, export, start["run_id"], self.cases)
+            self.assertEqual(path.read_bytes(), before)
+            # An existing second counter must prevent the first new counter from being appended.
+            events = [start, self.event(start, 1, "metric", name="input_tokens", value=5, source="runtime_counter")]
+            path.write_text("".join(json.dumps(e) + "\n" for e in events))
+            before = path.read_bytes()
+            with self.assertRaisesRegex(ev.Invalid, "invalid_metric_name"):
+                ev.import_runtime(path, export, start["run_id"], self.cases)
+            self.assertEqual(path.read_bytes(), before)
+
+    @unittest.skipIf(sys.platform == "win32", "requires POSIX file-size limits")
+    def test_import_file_size_failure_preserves_log_and_allows_full_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+            start = self.start(mode="device"); ev.record(path, start, self.cases)
+            before = path.read_bytes()
+            export.write_text(json.dumps(self.runtime_export()))
+            expected = Path(directory) / "expected.jsonl"
+            expected.write_bytes(before)
+            ev.import_runtime(expected, export, start["run_id"], self.cases)
+            complete = expected.read_bytes()
+            # The kernel permits exactly one complete counter line, then rejects the write.
+            limit = complete.index(b"\n", len(before)) + 1
+            script = ("import resource, runpy, signal, sys\n"
+                      "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+                      "limit = int(sys.argv[1])\n"
+                      "resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))\n"
+                      "sys.argv = sys.argv[2:]\n"
+                      "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+            reply = subprocess.run([sys.executable, "-c", script, str(limit), str(Path(ev.__file__)),
+                                    "import-runtime", str(path), str(export), "--run-id", start["run_id"]],
+                                   text=True, capture_output=True)
+            self.assertEqual(reply.returncode, 2, reply.stderr)
+            self.assertEqual(json.loads(reply.stderr), {"error": "file_io_failed"})
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(set(Path(directory).iterdir()), {path, export, expected})
+            ev.import_runtime(path, export, start["run_id"], self.cases)
+            self.assertEqual(path.read_bytes(), complete)
+            self.assertEqual(len(ev.read_events(path)), 5)
+
+    def test_sync_and_replace_failures_preserve_existing_or_absent_log(self):
+        for operation in ("fsync", "replace"):
+            for existing in (False, True):
+                with self.subTest(operation=operation, existing=existing), tempfile.TemporaryDirectory() as directory:
+                    path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+                    start = self.start(mode="device")
+                    if existing:
+                        ev.record(path, start, self.cases)
+                        export.write_text(json.dumps(self.runtime_export()))
+                        write = lambda: ev.import_runtime(path, export, start["run_id"], self.cases)
+                    else:
+                        write = lambda: ev.record(path, start, self.cases)
+                    before = path.read_bytes() if existing else None
+                    files = set(Path(directory).iterdir())
+                    with mock.patch.object(ev.os, operation, side_effect=OSError("injected storage failure")):
+                        with self.assertRaises(OSError):
+                            write()
+                    self.assertEqual(path.read_bytes() if path.exists() else None, before)
+                    self.assertEqual(set(Path(directory).iterdir()), files)
+                    write()
+                    self.assertEqual(len(ev.read_events(path)), 5 if existing else 1)
+
+    def test_import_revalidates_after_a_concurrent_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+            start = self.start(mode="device"); ev.record(path, start, self.cases)
+            export.write_text(json.dumps(self.runtime_export()))
+            other = self.event(start, 1, "metric", name="misoperations", value=1, source="manual_device")
+            append = ev.record_many
+            def concurrent_append(path, additions, cases):
+                append(path, [other], cases)
+                append(path, additions, cases)
+            with mock.patch.object(ev, "record_many", side_effect=concurrent_append):
+                with self.assertRaisesRegex(ev.Invalid, "invalid_event_order"):
+                    ev.import_runtime(path, export, start["run_id"], self.cases)
+            self.assertEqual(ev.read_events(path), [start, other])
+
+    def test_import_parse_bounds_and_lock_errors_preserve_log_without_echoing_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, export = Path(directory) / "runs.jsonl", Path(directory) / "runtime.json"
+            start = self.start(mode="device"); ev.record(path, start, self.cases)
+            before = path.read_bytes()
+            for raw in (b'{"schema_version":1,"schema_version":1}', b'{"metrics":{"model_calls":NaN}}',
+                        b'{"metrics":{"input_tokens":' + b'9' * 5000 + b'}}', b'\xff', b'{'):
+                export.write_bytes(raw)
+                with self.assertRaises(ev.Invalid): ev.import_runtime(path, export, start["run_id"], self.cases)
+                self.assertEqual(path.read_bytes(), before)
+            export.write_text(json.dumps(self.runtime_export()))
+            with mock.patch.object(ev, "MAX_FILE", export.stat().st_size - 1):
+                with self.assertRaisesRegex(ev.Invalid, "runtime_export_too_large"):
+                    ev.import_runtime(path, export, start["run_id"], self.cases)
+            lock = path.with_name(path.name + ".lock"); lock.touch()
+            with self.assertRaisesRegex(ev.Invalid, "writer_locked"):
+                ev.import_runtime(path, export, start["run_id"], self.cases)
+            self.assertTrue(lock.exists()); self.assertEqual(path.read_bytes(), before)
+            export.write_text(json.dumps(self.runtime_export(trace_id="private-test")))
+            reply = subprocess.run([sys.executable, str(Path(ev.__file__)), "import-runtime", str(path),
+                                    str(export), "--run-id", start["run_id"]], text=True, capture_output=True)
+            self.assertEqual(reply.returncode, 2)
+            self.assertNotIn("private-test", reply.stdout + reply.stderr)
 
     def test_torn_log_and_oversized_line_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

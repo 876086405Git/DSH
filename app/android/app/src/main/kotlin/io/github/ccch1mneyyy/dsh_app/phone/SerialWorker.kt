@@ -72,8 +72,15 @@ class SerialWorker internal constructor(
         return Executors.newSingleThreadExecutor { r -> Thread(r, "$name-$gen").apply { isDaemon = true } }
     }
 
-    /** Runs [job] on the worker; blocks the caller until it finishes or overruns. */
-    fun <T> run(budgetMs: Long, maxTotalMs: Long, owner: Any? = null, job: (Scope) -> T): Outcome<T> {
+    /**
+     * Runs [job] on the worker; blocks the caller until it finishes or overruns.
+     * [callerDeadlineReached] reads an existing admission fact when caller interruption is
+     * observed. It must be nonblocking: later expiry cannot rewrite the captured outcome.
+     */
+    fun <T> run(budgetMs: Long, maxTotalMs: Long, owner: Any? = null,
+                callerDeadlineReached: () -> Boolean = { false }, job: (Scope) -> T): Outcome<T> {
+        fun callerInterruption(queued: Boolean = false): Outcome<Nothing> =
+            if (callerDeadlineReached()) Outcome.TimedOut(queued = queued) else Outcome.Interrupted
         val admittedEpoch = synchronized(retirementLock) { retirementEpoch }
         val scope = Scope(clock)
         val submitted = clock()
@@ -135,16 +142,17 @@ class SerialWorker internal constructor(
                             else { admission = AdmissionState.CANCELLED; true }
                         }
                         if (cancelledBeforeStart) {
+                            val interrupted = if (Thread.currentThread().isInterrupted) callerInterruption(queued = true) else null
                             future.cancel(false)
-                            return Outcome.TimedOut(queued = true)
+                            return interrupted ?: Outcome.TimedOut(queued = true)
                         }
                     }
                     continue
                 }
                 if (scope.charged(state.second, t) > budgetMs || t - submitted > maxTotalMs) {
                     future.cancel(true)
-                    abandonIfStuck(exec, finished)
-                    return if (Thread.currentThread().isInterrupted) Outcome.Interrupted else Outcome.TimedOut(queued = false)
+                    val interrupted = abandonIfStuck(exec, finished) { callerInterruption() }
+                    return interrupted ?: if (Thread.currentThread().isInterrupted) callerInterruption() else Outcome.TimedOut(queued = false)
                 }
             } catch (e: ExecutionException) {
                 val cause = e.cause ?: e
@@ -154,9 +162,10 @@ class SerialWorker internal constructor(
                 // This is an unexecuted call, not a user stop of a running operation.
                 return if (synchronized(retirementLock) { admission != AdmissionState.RUNNING }) Outcome.TimedOut(queued = true) else Outcome.Interrupted
             } catch (e: InterruptedException) {
+                val interrupted = callerInterruption()
                 future.cancel(true)
                 Thread.currentThread().interrupt()
-                return Outcome.Interrupted
+                return interrupted
             }
         }
     }
@@ -194,13 +203,17 @@ class SerialWorker internal constructor(
     }
 
     /** Cancellation completes the Future before its body exits; wait for this job's own finally. */
-    private fun abandonIfStuck(exec: ExecutorService, finished: CountDownLatch) {
-        if (finished.count == 0L) return
-        try {
-            if (awaitFinished(finished)) return
+    private fun abandonIfStuck(exec: ExecutorService, finished: CountDownLatch,
+                               callerInterruption: () -> Outcome<Nothing>): Outcome<Nothing>? {
+        if (finished.count == 0L) return null
+        val interrupted = try {
+            if (awaitFinished(finished)) return null
+            null
         } catch (_: InterruptedException) {
-            // Cancellation of the caller must not skip this job's retirement check.
+            // Capture the caller's cause before restoring its flag or waiting for retirement.
+            val outcome = callerInterruption()
             Thread.currentThread().interrupt()
+            outcome
         }
         synchronized(retirementLock) {
             // The job can finish as its grace period expires. Its successor may reuse the same
@@ -212,6 +225,7 @@ class SerialWorker internal constructor(
                 shutdown(exec)
             }
         }
+        return interrupted
     }
 
     companion object {

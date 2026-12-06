@@ -55,16 +55,35 @@ class PhoneTaskJournalTest {
         assertEquals(emptyList<Any>(), (Json.parse(disk.value!!) as Map<*, *>)["records"])
     }
 
-    @Test fun corruptionUnknownVersionAndReadFailureRequireRealRetry() {
-        for (bad in listOf("{}", "{\"version\":2,\"records\":[]}", "{\"version\":1,\"records\":[{}]}")) {
-            val disk = Store().apply { value = bad }; val j = journal(disk)
-            assertEquals(PhoneTaskJournal.STORAGE_MESSAGE, j.refusal()); assertEquals("loadFailed", j.status()["error"])
-            disk.value = null; assertFalse(j.load()) // Failed load is not silently reinterpreted by a getter.
-            assertTrue(j.retryStorage()); assertNull(j.refusal())
-        }
+    @Test fun invalidRecordRequiresAnExplicitAcknowledgementAndSuccessfulWrite() {
+        val bad = "{invalid"
+        val disk = Store().apply { value = bad }; val j = journal(disk)
+        assertEquals(PhoneTaskJournal.STORAGE_MESSAGE, j.refusal())
+        assertEquals("corrupt", j.status()["state"])
+        val token = j.status()["batchToken"] as String
+        assertFalse(j.retryStorage())
+        assertFalse(j.acknowledge("stale"))
+        assertEquals(0, disk.writes)
+        disk.fail = true
+        assertFalse(j.acknowledge(token))
+        assertEquals(bad, disk.value)
+        assertEquals(token, j.status()["batchToken"])
+        assertEquals("writeFailed", j.status()["error"])
+        disk.fail = false
+        assertTrue(j.acknowledge(token))
+        assertFalse(j.acknowledge(token))
+        assertNull(j.refusal())
+        assertNull(journal(disk, processB).refusal())
+    }
+
+    @Test fun storageReadFailureStillRequiresARetryAndOffersNoRebuild() {
         var unavailable = true
-        val j = PhoneTaskJournal({ if (unavailable) error("disk unavailable") else null }, { true }, processA)
-        assertFalse(j.load()); unavailable = false; assertTrue(j.retryStorage())
+        val j = PhoneTaskJournal({ if (unavailable) error("disk unavailable") else null }, { error("unexpected write") }, processA)
+        assertFalse(j.load())
+        assertEquals("loadFailed", j.status()["error"])
+        assertNull(j.status()["batchToken"])
+        unavailable = false
+        assertTrue(j.retryStorage())
     }
 
     @Test fun unchangedOwnerTokenDoesNotWriteTwiceAndLateClearCannotRemoveSuccessor() {

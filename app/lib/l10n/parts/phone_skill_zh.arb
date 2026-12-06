@@ -134,5 +134,244 @@
     }
   },
   "phoneSkillUndo": "撤销",
-  "searchKwPhoneSkills": "技能、学会、熟练、沉淀、存成技能、做法"
+  "searchKwPhoneSkills": "技能、学会、熟练、沉淀、存成技能、做法",
+  "phoneSkillScriptTitle": "回放脚本",
+  "phoneSkillScriptStepCount": "{count} 步",
+  "@phoneSkillScriptStepCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSkillScriptParameters": "参数",
+  "phoneSkillScriptStepsTitle": "步骤",
+  "phoneSkillScriptParamFrom": "来自「{label}」输入框",
+  "@phoneSkillScriptParamFrom": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillScriptNote": "脚本是从你成功做过的一次任务里学来的。回放时手机按顺序执行，哪一步对不上就停下，交给模型接着做。",
+  "phoneSkillScriptRelearn": "应用更新过。下次回放偏离时会重新学。",
+  "phoneSkillStepOpen": "打开{app}",
+  "@phoneSkillStepOpen": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepTap": "点{target}",
+  "@phoneSkillStepTap": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepLongPress": "长按{target}",
+  "@phoneSkillStepLongPress": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepType": "在{target}输入{text}",
+  "@phoneSkillStepType": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepTypeFocused": "输入{text}",
+  "@phoneSkillStepTypeFocused": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepSubmit": "并提交",
+  "phoneSkillStepScroll": "向{dir}滑",
+  "@phoneSkillStepScroll": {
+    "placeholders": {
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepKey": "按{key}",
+  "@phoneSkillStepKey": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepWait": "等到{condition}",
+  "@phoneSkillStepWait": {
+    "placeholders": {
+      "condition": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepCollect": "采集{target}里的内容",
+  "@phoneSkillStepCollect": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepCollectUntil": "采集{target}里的内容，直到出现{until}",
+  "@phoneSkillStepCollectUntil": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "until": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepRead": "读一下屏幕",
+  "phoneSkillStepOptional": "（有就做）",
+  "phoneSkillStepExpect": "应看到：{condition}",
+  "@phoneSkillStepExpect": {
+    "placeholders": {
+      "condition": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionExists": "出现{target}",
+  "@phoneSkillConditionExists": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionGone": "{target}消失",
+  "@phoneSkillConditionGone": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionApp": "进入{app}",
+  "@phoneSkillConditionApp": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionChanged": "界面变化",
+  "phoneSkillConditionTextEquals": "{target}显示为{text}",
+  "@phoneSkillConditionTextEquals": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionOr": "或",
+  "phoneSkillConditionAnd": "且",
+  "phoneSkillQuoted": "「{text}」",
+  "@phoneSkillQuoted": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillTargetAny": "某个控件",
+  "phoneSkillTargetFocused": "当前输入框",
+  "phoneSkillTargetWithin": "{container}里的{target}",
+  "@phoneSkillTargetWithin": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "container": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillTargetIndex": "第 {n} 个{target}",
+  "@phoneSkillTargetIndex": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSkillRoleButton": "按钮",
+  "phoneSkillRoleInput": "输入框",
+  "phoneSkillRoleList": "列表",
+  "phoneSkillRoleTab": "标签",
+  "phoneSkillRoleSwitch": "开关",
+  "phoneSkillRoleCheckbox": "勾选框",
+  "phoneSkillRoleImage": "图片",
+  "phoneSkillRoleLink": "链接",
+  "phoneSkillDirUp": "上",
+  "phoneSkillDirDown": "下",
+  "phoneSkillDirLeft": "左",
+  "phoneSkillDirRight": "右",
+  "phoneSkillKeyBack": "返回键",
+  "phoneSkillKeyHome": "主页键",
+  "phoneSkillKeyEnter": "回车",
+  "phoneSkillConditionGroup": "（{text}）",
+  "@phoneSkillConditionGroup": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepPageCap": "，最多翻 {pages} 页",
+  "@phoneSkillStepPageCap": {
+    "placeholders": {
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSkillStepScrollIn": "在{target}里向{dir}滑",
+  "@phoneSkillStepScrollIn": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillScriptRemove": "不再自动回放",
+  "phoneSkillScriptRemoveTitle": "不再自动回放这个技能？",
+  "phoneSkillScriptRemoveBody": "脚本会删掉，技能留着，之后由模型一步步做。想找回，可以在技能详情里点「恢复上一版」。",
+  "phoneSkillScriptRemoveConfirm": "不再回放",
+  "phoneSkillScriptRemoved": "已改为由模型一步步做",
+  "phoneSkillScriptRenameTitle": "参数名",
+  "phoneSkillScriptRenameHint": "模型回放时用这个名字传值",
+  "phoneSkillScriptRenamed": "已改名",
+  "phoneSkillScriptGone": "这个技能已经没有回放脚本了。"
 }

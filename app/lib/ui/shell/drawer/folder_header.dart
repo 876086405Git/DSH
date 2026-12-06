@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/drawer_view_state.dart';
 import '../../common/expand_reveal.dart';
+import '../../common/pressable.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import 'folder_mark.dart';
@@ -47,53 +48,58 @@ class DrawerFolderHeader extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          customBorder: Squircle.border(AppShape.md),
-          child: SizedBox(
-            height: SessionTile.height,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  FolderMarkGlyph.of(folder, size: mark),
-                  const SizedBox(width: SessionTile.folderIndent - mark),
-                  Expanded(
-                    child: Text(
-                      folder.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontSize: 15,
-                        height: 1.4,
-                        color: theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.w500,
+      child: Pressable(
+        scale: 0.985,
+        behavior: HitTestBehavior.translucent,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            splashFactory: rowSplash(context),
+            customBorder: Squircle.border(AppShape.md),
+            child: SizedBox(
+              height: SessionTile.height,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    FolderMarkGlyph.of(folder, size: mark),
+                    const SizedBox(width: SessionTile.folderIndent - mark),
+                    Expanded(
+                      child: Text(
+                        folder.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontSize: 15,
+                          height: 1.4,
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                  if (count > 0) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      '$count',
-                      style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: colors.textTertiary)),
+                    if (count > 0) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        '$count',
+                        style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: colors.textTertiary)),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    // The chevron's glyph sits ~5 inside its box; 4 out puts its
+                    // ink on the line where the rows' markers end.
+                    Transform.translate(
+                      offset: const Offset(chevronNudge, 0),
+                      child: AnimatedRotation(
+                        turns: open ? 0 : -0.25,
+                        duration: AppMotion.of(context, AppMotion.collapse),
+                        curve: AppMotion.collapseCurve,
+                        child: Icon(AppIcons.expand, size: 18, color: colors.textTertiary),
+                      ),
                     ),
                   ],
-                  const SizedBox(width: 4),
-                  // The chevron's glyph sits ~5 inside its box; 4 out puts its
-                  // ink on the line where the rows' markers end.
-                  Transform.translate(
-                    offset: const Offset(chevronNudge, 0),
-                    child: AnimatedRotation(
-                      turns: open ? 0 : -0.25,
-                      duration: AppMotion.of(context, AppMotion.collapse),
-                      curve: AppMotion.collapseCurve,
-                      child: Icon(AppIcons.expand, size: 18, color: colors.textTertiary),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

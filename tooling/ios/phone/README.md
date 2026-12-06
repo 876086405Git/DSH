@@ -30,8 +30,12 @@ in `docs/guide/`. User-guide changes must be regenerated with
 
 ## Shared schemas and iOS descriptions
 
-`catalog.json` retains the pinned Android tool names/input schemas and exact
-asset bytes (`ec04e096af7d632e86f9b0e39a28fbf7f74042e1df7b46db825b5cb7bbfe810e`).
+`runtime/ios/phone/catalog.json` retains 13 tools from a historical Android
+catalog. Its pinned asset SHA256 is
+`ec04e096af7d632e86f9b0e39a28fbf7f74042e1df7b46db825b5cb7bbfe810e`.
+The current Android catalog has additional tools and parameters; the two full
+catalogs are not byte-identical. `android_shell`, `diagnostics`, `calendar_list`,
+`run`, and `task` are Android-only and are not registered by this iOS plugin.
 Registration uses `descriptions.mjs` for iOS-specific instructions instead of
 advertising Android accessibility, a separate background display, Shizuku/ADB,
 or unsupported Android intents. A new catalog tool without an explicit iOS
@@ -47,6 +51,7 @@ only, with a separate restore flow for temporary CoreDevice text input.
 ## Validation
 
 ```sh
+python3 tooling/ios/phone/check-catalog.py --repo .  # Kotlin compiler and JRE on PATH
 node --test runtime/ios/phone/bridge.test.mjs runtime/tests/ios-phone-descriptions.test.mjs
 python3 tooling/ios/engine-smoke/test-engine-background.py  # macOS Foundation
 bash tooling/ios/pet-overlay-tests/contract.sh
@@ -54,9 +59,31 @@ bash tooling/ios/pet-overlay-tests/contract.sh
 
 `registry-check.mjs` exercises the actual ToolRuntime/MCP adapter with the
 native linked-binding fixture prepared by `build-native-check.py`; it requires
-that fixture and the locked DSH dependencies. `check-catalog.py` separately
-compiles the unchanged Android catalog inputs with Kotlin/JRE and verifies the
-static JSON bytes; it does not assert that iOS has Android's capabilities.
+that fixture and the locked DSH dependencies.
+
+`check-catalog.py` first verifies the pinned iOS asset hash, then compiles the
+actual Android `PhoneToolCatalog.kt` and `Json.kt` with Kotlin/JRE. The catalog
+references two `DiagnosticsTool` constants; the script copies the actual
+`NAME` and `SECTIONS` declarations verbatim into a temporary constants-only
+source so Android platform dependencies are not needed for this check.
+`--kotlinc` and `--java` can select explicit executable paths.
+
+The check compares all 13 shared tool schemas. It removes string-valued
+`description` annotations recursively, while retaining the real
+`intent.description` parameter. It permits only these historical differences:
+
+- The five Android-only tools listed above may be present. An unknown tool or
+  a missing shared tool fails the check.
+- Android's optional literal targets `tap.text`, `type.target_text`, and
+  `scroll.text` are omitted for comparison. Their known relaxed `required`
+  lists are checked before restoring the historical numbered-target
+  requirements: `screen,id`; `screen,id,text`; and `screen,direction`.
+- Android's `tap_xy.action`, `x2`, `y2`, and `duration_ms` extensions are
+  omitted for comparison.
+
+Every other field, including types, enums, required fields and
+`additionalProperties`, must match. The check does not claim that iOS has
+Android's capabilities or register Android-only additions on iOS.
 
 A desktop DVT screenshot or a fixture pass does not establish on-device
 RPPairing/PiP/input operation. Record device results separately in

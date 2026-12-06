@@ -12,6 +12,8 @@ import 'package:dsh_app/ui/share_hosted/hosted_links_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../chat/support/harness.dart';
 import '../secrets/hosted_storage_recovery_test.dart' show FaultStorage;
@@ -139,7 +141,7 @@ void main() {
     );
     await pumpFrames(tester, 6);
     expect(find.text(_links[1].title), findsOneWidget);
-    expect(find.textContaining('尚未保存'), findsOneWidget);
+    expect(find.textContaining('未保存'), findsOneWidget);
   });
   testWidgets('undo save failure restores the row and warns about restart instead of deleting', (tester) async {
     usePhoneView(tester);
@@ -178,6 +180,37 @@ void main() {
     expect(hostedExpiryText(_links[3], _now), '已过期');
     expect(hostedExpiryText(_link('A000000005', 't', expires: DateTime(2026, 10, 25, 20)), _now), '今天到期');
     expect(hostedExpiryText(_link('M000000006', 't', expires: DateTime(2027, 1, 3, 9)), _now), '2027 年 1 月 3 日到期');
+  });
+
+  test('expiry wording uses calendar dates and preserves expiry instants across daylight saving changes', () {
+    if (!tz.timeZoneDatabase.isInitialized) tzdata.initializeTimeZones();
+    final previous = tz.local;
+    addTearDown(() => tz.setLocalLocation(previous));
+    final zone = tz.getLocation('America/New_York');
+    tz.setLocalLocation(zone);
+    DateTime at(int month, int day, [int hour = 9, int minute = 5]) =>
+        tz.TZDateTime(zone, 2026, month, day, hour, minute);
+
+    expect(at(3, 9, 0, 0).difference(at(3, 8, 0, 0)).inHours, 23);
+    expect(at(11, 2, 0, 0).difference(at(11, 1, 0, 0)).inHours, 25);
+    for (final (now, expires, expected) in [
+      (at(3, 8), at(3, 9), '明天到期'),
+      (at(3, 7), at(3, 9), '3 月 9 日到期'),
+      (at(11, 1), at(11, 2), '明天到期'),
+    ]) {
+      expect(expires.toLocal(), same(expires));
+      expect(linkExpiryText(expires, now), expected, reason: '$now / $expires');
+    }
+
+    // The later instant has an earlier wall-clock time during the repeated hour.
+    final earlier = tz.TZDateTime.from(DateTime.utc(2026, 11, 1, 5, 45), zone);
+    final later = tz.TZDateTime.from(DateTime.utc(2026, 11, 1, 6, 15), zone);
+    expect(earlier.hour, 1);
+    expect(later.hour, 1);
+    expect(linkExpiryText(later, earlier), '今天到期');
+    expect(_link('A000000007', 't', expires: later).isExpired(earlier), isFalse);
+    expect(linkExpiryText(earlier, later), '已过期');
+    expect(_link('A000000008', 't', expires: earlier).isExpired(later), isTrue);
   });
 
   testWidgets('lists every link with its expiry', (tester) async {

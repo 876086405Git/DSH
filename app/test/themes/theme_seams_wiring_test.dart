@@ -13,6 +13,7 @@ import 'package:dsh_app/ui/chat/render/markdown_blocks.dart';
 import 'package:dsh_app/ui/chat/render/markdown_body.dart';
 import 'package:dsh_app/ui/chat/widgets/assistant_message.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart';
+import 'package:dsh_app/ui/chat/widgets/quote_chip.dart';
 import 'package:dsh_app/ui/chat/widgets/user_bubble.dart';
 import 'package:dsh_app/ui/chat/widgets/whale_tail.dart';
 import 'package:dsh_app/ui/common/status_dot.dart';
@@ -471,6 +472,39 @@ void main() {
     )) {
       expect(icon.color, theme.colorScheme.primary);
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('gradient bubble, custom max width, glass reply card and fade divider wire through cleanly', (
+    tester,
+  ) async {
+    const modern = ThemePack(
+      id: 'modern-test',
+      name: 'Modern',
+      palette: ThemePaletteSpec(light: ThemeColorOverrides(assistantBubble: 0xFF111111, onAssistantBubble: 0xFFFFFFFF)),
+      surfaces: ThemeSurfaceSpec(
+        preset: ThemeSurfacePreset.elevated,
+        backdropGradient: ThemeBackdropGradient.diagonal,
+        pattern: ThemeBackdropPattern.cross,
+      ),
+      shapes: ThemeShapeSpec(bubbleMaxWidth: 0.7),
+      components: ThemeComponentSpec(
+        userBubbleStyle: ThemeUserBubbleStyle.gradient,
+        assistantStyle: ThemeAssistantStyle.glass,
+        turnDivider: ThemeTurnDivider.fade,
+      ),
+    );
+    await _pump(tester, modern, const UserBubble(text: '> 引用前文\n\n渐变气泡测试'));
+    final bubbleDeco = _decorationOf<ShapeDecoration>(tester, find.byType(UserBubble));
+    expect(bubbleDeco.gradient, isA<LinearGradient>());
+    final quote = tester.widget<BubbleQuote>(find.byType(BubbleQuote));
+    expect(quote.color, isNotNull);
+
+    await _pump(tester, modern, AssistantMessage(item: assistant(2, '毛玻璃回复测试')));
+    final glass = tester.widget<GlassSurface>(
+      find.descendant(of: find.byType(AssistantMessage), matching: find.byType(GlassSurface)),
+    );
+    expect(glass.style?.fallbackFill, const Color(0xFF111111));
     expect(tester.takeException(), isNull);
   });
 }

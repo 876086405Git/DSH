@@ -21,7 +21,7 @@ object Proto {
     const val OP_REPLAY_NAVIGATION = "replayNavigation"
     const val NAVIGATION = "navigation"
     // A running service whose revision differs is refused at connect and replaced (see the starters).
-    const val REVISION = "dsh-vdisplay-4"
+    const val REVISION = "dsh-vdisplay-12"
 
     // request keys
     const val OP = "op"
@@ -47,8 +47,43 @@ object Proto {
     const val EXPECT_ROLE = "expectRole"
     const val EXPECT_LABEL = "expectLabel"
     const val EXPECT_VIEW_ID = "expectViewId"
+    /** Optional real native identity, independent of screenshot coordinate receipts. */
+    const val ELEMENT_MATCH_VERSION = "elementMatchVersion"
+    const val EXPECT_WINDOW_ID = "expectWindowId"
+    const val EXPECT_BOUNDS = "expectBounds"
+    const val EXPECT_KIND = "expectKind"
+    const val EXPECT_CLASS_NAME = "expectClassName"
+    const val EXPECT_CHECKED = "expectChecked"
+    const val EXPECT_MATCH_COUNT = "expectMatchCount"
+    const val EXPECT_CAPTURE_COMPLETE = "expectCaptureComplete"
+    const val EXPECT_LABEL_HASH = "expectLabelHash"
+    /** OP_OBSERVE only: match this native reference on the same read, without input authorization. */
+    const val OBSERVE_TARGET_VERSION = "observeTargetVersion"
+    const val OBSERVE_TARGET_RESULT = "observeTargetResult"
+    const val OBSERVE_TARGET_INDEX = "observeTargetIndex"
+    const val OBSERVE_TARGET_COUNT = "observeTargetCount"
+    const val OBSERVE_TARGET_INCOMPLETE = "observeTargetIncomplete"
+    const val OBSERVE_TARGET_PREVIOUS_COUNT = "observeTargetPreviousCount"
+    const val OBSERVE_TARGET_REPLACED_LABEL = "observeTargetReplacedLabel"
+    const val DISPATCH_SELECTOR = "dispatchSelector"
+    const val DISPATCH_TARGET_AUTHORIZATION = "dispatchTargetAuthorization"
+    /** The peer has selected this current target but has not dispatched any input. */
+    const val DISPATCH_TARGET_RECHECK = "dispatchTargetRecheck"
+    const val DISPATCH_TARGET_INDEX = "dispatchTargetIndex"
+    const val DISPATCH_TARGET_FACTS = "dispatchTargetFacts"
+    const val DISPATCH_TARGET_CANDIDATES = "dispatchTargetCandidates"
+    const val DISPATCH_TARGET_AMBIGUOUS = "dispatchTargetAmbiguous"
+    const val DISPATCH_TARGET_MISSING = "dispatchTargetMissing"
     const val TEXT = "text"
     const val SUBMIT = "submit"
+    /** `text` only: submit consent depended on this same field remaining search. */
+    const val REQUIRE_SEARCH_SUBMIT = "requireSearchSubmit"
+    /** Prepared `text` only: G1 must retain the original target and it must remain focused. */
+    const val REQUIRE_PREPARED_FOCUS = "requirePreparedFocus"
+    /** One native text call awaiting ordinary submit consent; returned and consumed only once. */
+    const val PENDING_SEARCH_SUBMIT = "pendingSearchSubmit"
+    const val SEARCH_SUBMIT_INPUT_APPLIED = "searchSubmitInputApplied"
+    const val SEARCH_SUBMIT_TARGET = "searchSubmitTarget"
 
     /** `text` only: the person allowed password / code inputs (absent, as from an older app: no). */
     const val ALLOW_SECRET = "allowSecret"
@@ -56,6 +91,10 @@ object Proto {
     const val DIR = "dir"
     const val WANT_IMAGE = "image"
     const val DETAIL = "detail"
+    /** Private auxiliary tap only; integer 1 requests revalidation on its existing fresh tree. */
+    const val LOCAL_DISMISS = "localDismiss"
+    /** Absolute elapsedRealtime in the same device boot, never a duration to restart at receipt. */
+    const val ACTION_DEADLINE_ELAPSED_MS = "actionDeadlineElapsedMs"
 
     // ops
     const val OP_PREVIEW = "preview"
@@ -103,6 +142,16 @@ object Proto {
     // Optional local summary only; independent of image delivery.
     const val LOCAL_VISUAL = "localVisual"
     const val AFTER_LOCAL_VISUAL = "afterLocalVisual"
+    /** Opt-in: the App runs the shared waiter instead of the peer's fixed post-action sleep. */
+    const val RUNTIME_WAIT = "runtimeWait"
+    /** Ordinary element actions only: reuse their existing native tree for a passive diagnostic. */
+    const val CAPTURE_DISPATCH_OBSERVATION = "captureDispatchObservation"
+    const val DISPATCH_OBSERVATION = "dispatchObservation"
+    const val DISPATCH_OBSERVATION_VERSION = "dispatchObservationVersion"
+    const val DISPATCH_CLIPPED_SOURCE_TARGET = "dispatchClippedSourceTarget"
+    const val DISPATCH_CLIPPED_SOURCES = "dispatchClippedSources"
+    const val DISPATCH_HAS_SECRETS = "dispatchHasSecrets"
+    const val DISPATCH_READ_PACKAGES = "dispatchReadPackages"
     const val AFTER_VISUAL = "afterVisual"
     const val VISUAL_CHANGE = "visualChange"
     const val COORDINATE_SCOPE_VERSION = "coordinateScopeVersion"
@@ -110,10 +159,16 @@ object Proto {
     const val COORDINATE_TARGETS_VERSION = "coordinateTargetsVersion"
     const val COORDINATE_TARGET_INDICES = "coordinateTargetIndices"
     const val COORDINATE_TARGET_BOUNDS = "coordinateTargetBounds"
+    const val COORDINATE_SENSITIVE_INDICES = "coordinateSensitiveIndices"
+    const val COORDINATE_SENSITIVE_BOUNDS = "coordinateSensitiveBounds"
+    const val COORDINATE_SENSITIVE_WORDS = "coordinateSensitiveWords"
     const val BACKGROUND_COORDINATES = "backgroundCoordinates"
     const val COORDINATE_OBSERVATION = "coordinateObservation"
     const val COORDINATE_WIDTH = "coordinateWidth"
     const val COORDINATE_HEIGHT = "coordinateHeight"
+    // Response-only same-request native tree captured before coordinate injection.
+    const val COORDINATE_BEFORE = "coordinateBefore"
+    const val COORDINATE_BEFORE_VERSION = "coordinateBeforeVersion"
     const val OP_COORDINATE = "coordinate"
     const val GESTURE = "gesture"
     const val X = "x"
@@ -128,6 +183,8 @@ object Proto {
     const val RELEASE_RECEIPT = "releaseReceipt"
     const val TASK_SCOPE_EMPTY = "taskScopeEmpty"
     const val OP_RELEASE = "release"
+    const val OP_HANDOFF_TO_MAIN = "handoffToMain"
+    const val HANDOFF_STATE = "handoffState"
     const val OP_DESTROY = "destroy"
     const val OP_COLLECT_SYSTEM_IME = "collectSystemIme"
     const val IME_PID = "imePid"
@@ -156,6 +213,8 @@ object Proto {
     const val PORTRAIT = "portrait"
     const val KEYBOARD_UP = "keyboardUp"
     const val IMAGE_OMITTED = "imageOmitted"
+    /** Capture produced no usable image; the same observation still has native elements. */
+    const val IMAGE_UNAVAILABLE = "imageUnavailable"
     const val APP_LABEL = "appLabel"
     const val FG_PKG = "foregroundPkg"
     // The app the task opened (request), and where it is when it is not the one on top (reply:
@@ -168,16 +227,25 @@ object Proto {
     // parallel element arrays (index i ↔ element id i+1)
     const val A_ROLE = "role"
     const val A_LABEL = "label"
+    const val A_LABEL_HASH = "labelHash"
+    const val A_CLASS_NAME = "nativeClassName"
+    const val A_MATCH_COUNT = "matchCount"
+    const val A_INPUT_LABEL = "inputLabel"
     const val A_VIEW_ID = "viewId"
     const val A_STATES = "states"       // states joined by \u0001
     const val A_FLAGS = "flags"         // bit0 password, 1 secret, 2 editable, 3 clickable,
     //                                     4 longClickable, 5 scrollable, 6 sensitiveWord, 7 focused
     const val A_REGION = "region"       // 0 top, 1 middle, 2 bottom
     const val A_INDENT = "indent"
-    /** Optional detailed-observation fields. Absence on older peers means unknown. */
+    /** Optional observation fields. Absence on older peers means unknown; bounds remain detail-only. */
     const val A_BOUNDS = "bounds" // flattened left, top, right, bottom for each emitted element
+    const val A_WINDOW_ID = "nativeWindowId"
+    const val A_NATIVE_BOUNDS = "nativeBounds"
+    /** -1 is not checkable; 0/1 are the actual native unchecked/checked state. */
+    const val A_CHECKED = "nativeChecked"
     const val ELEMENT_OVERFLOW = "elementOverflow" // read primary elements minus emitted prefix
     const val TREE_COMPLETE = "treeComplete" // bounded accessibility/privacy scan only
+    const val NATIVE_READ = "nativeRead" // optional local traversal coverage, not image/coordinate evidence
 
     const val FLAG_PASSWORD = 1
     const val FLAG_SECRET = 1 shl 1
@@ -187,25 +255,44 @@ object Proto {
     const val FLAG_SCROLLABLE = 1 shl 5
     const val FLAG_SENSITIVE = 1 shl 6
     const val FLAG_FOCUSED = 1 shl 7
+    /** Positive raw description check, emitted only from a complete single window without secrets. */
+    const val FLAG_DISMISS_DESCRIPTION_SAFE = 1 shl 8
+    const val FLAG_SEARCH_FIELD = 1 shl 9
 }
 
 /** Stable reason codes → one short Chinese sentence for the model (after Phase's set). */
 object Reasons {
-    fun of(code: String?, detail: String?, textAccepted: Boolean = false): String {
+    fun of(code: String?, detail: String?, textAccepted: Boolean = false, actionAttempted: Boolean? = null): String {
+        // Only this native matching failure supplies a complete, already masked sentence.
+        if (code == "targetMatchRefused" && !textAccepted && actionAttempted == false && detail != null) return detail
         if (textAccepted) {
             // l10n:keep agent input receipt
             if (code == "treeCleanupPending") return "输入框已接受文字请求，但树连接清理未确认。请先结束任务或重试清理，不要自动重复输入或提交。"
             val after = when (code) {
                 // l10n:keep agent input receipt
-                "textTargetChanged" -> "随后输入框或焦点发生变化"
+                "textTargetChanged", "preparedFocusChanged" -> "随后输入框或焦点发生变化"
                 // l10n:keep agent input receipt
                 "textReadbackMismatch" -> "回读与预期不一致"
+                // l10n:keep agent input receipt
+                "textSearchChanged" -> "输入框已不再是搜索框，未发起键盘提交"
+                "textSubmitUnconfirmed" -> "已尝试原输入框的键盘提交，但系统未确认" // l10n:keep agent input receipt
+                // l10n:keep agent input receipt
+                "deadlineReached" -> "后续操作前已到截止时间"
                 // l10n:keep agent input receipt
                 else -> "后续核验或提交未确认"
             }
             // No text/readback is included, and an accepted request is not a verified write.
             // l10n:keep agent input receipt
             return "输入框已接受文字请求，但$after。请先重新观察，不要自动重复输入或提交。"
+        }
+        if (actionAttempted == true && code in setOf("staleSnapshot", "foregroundChanged", "targetMatchRefused", "inputNotDispatched"))
+            return of("inputRejected")
+        if (code == "deadlineReached") {
+            // Focus alone can have happened even when SET_TEXT was never accepted.
+            // l10n:keep agent action receipt
+            return if (actionAttempted != false) "已到截止时间，已停止后续操作；此前操作可能已有部分效果，请先核对，不要自动重试。"
+                // l10n:keep agent action receipt
+                else "已到截止时间，这一步尚未开始执行。"
         }
         return withDetail(of(code), detail)
     }
@@ -243,6 +330,8 @@ object Reasons {
         // l10n:keep privileged protocol
         "displayUnsupported" -> "此系统不支持所需的独立焦点虚拟屏，未改用主屏"
         // l10n:keep privileged protocol
+        "taskScreenRetained" -> "后台屏已保留，尚未释放；用户可以在主屏接手。"
+        // l10n:keep privileged protocol
         "displayReleaseFailed" -> "未收到后台屏资源释放的完整回执"
         // l10n:keep privileged protocol
         "displayMissing" -> "本次任务还没有后台屏，请先启动目标应用"
@@ -264,6 +353,12 @@ object Reasons {
         "frameNotReady" -> "画面尚未就绪；稍后仅重新读屏，不要重放刚才动作"
         // l10n:keep privileged protocol
         "staleSnapshot" -> "后台屏快照已过期，请重新观察后再操作"
+        // l10n:keep native target receipt
+        "targetMatchRefused" -> "目标已改变，这次没有执行；看新屏幕再选。"
+        // l10n:keep native target receipt
+        "dispatchTargetRecheck" -> "当前目标需要重新核对原有授权，这次尚未执行。"
+        // l10n:keep native target receipt
+        "dispatchTargetUnverified" -> "后台通道未返回目标核对结果，无法确认这次动作；请更新并重新连接后观察，不要自动重复动作。"
         // l10n:keep privileged protocol
         "elementMissing" -> "该元素已不在后台屏当前界面上"
         // l10n:keep privileged protocol
@@ -273,9 +368,13 @@ object Reasons {
         // l10n:keep privileged protocol
         "treeCleanupPending" -> "后台屏树连接清理未确认，请先结束任务或重试清理；不要自动重复刚才动作"
         // l10n:keep privileged protocol
+        "preparedFocusChanged" -> "焦点已变，没有继续输入或提交；请核对新屏幕。"
+        // l10n:keep privileged protocol
         "textFocusMissing" -> "后台屏上没有已聚焦的输入框"
         // l10n:keep privileged protocol
         "textTargetChanged" -> "后台屏输入框或焦点已改变，未继续输入"
+        // l10n:keep privileged protocol
+        "textSearchChanged" -> "后台屏输入框已不再是搜索框，未输入或提交。请重新观察并确认提交"
         // l10n:keep privileged protocol
         "textRequiresManual" -> "此输入框需要用户手动输入"
         // l10n:keep privileged protocol
@@ -284,6 +383,12 @@ object Reasons {
         "inputApiUnavailable" -> "此系统没有可用的后台屏输入接口，无法点按或输入"
         // l10n:keep privileged protocol
         "inputRejected" -> "未能确认后台屏输入结果；动作可能已发出，请重新观察，不要重复动作"
+        // l10n:keep agent screen result
+        "inputNotDispatched" -> "没有发出后台屏输入，可以按新屏幕重新选择后重试"
+        // l10n:keep agent screen result
+        "targetChanged" -> "后台屏目标已变化，没有继续操作；请按新屏幕重新选择"
+        // l10n:keep agent screen result
+        "targetUnavailable" -> "当前无法读取后台屏目标；请重新读屏后再操作"
         // l10n:keep privileged protocol
         "screenshotFailed" -> "未取得后台屏画面，可重新观察；不要重放已派发的动作"
         // l10n:keep privileged protocol
@@ -294,6 +399,8 @@ object Reasons {
         "invalidArguments" -> "后台屏动作参数无效"
         // l10n:keep privileged protocol
         "cancelled" -> "后台屏操作已停止，已派发动作不代表已撤销"
+        // l10n:keep agent action receipt
+        "deadlineReached" -> "已到截止时间，已停止继续操作"
         // l10n:keep privileged protocol
         "timeout" -> "后台屏操作超时，已派发动作不代表已撤销"
         // l10n:keep privileged protocol

@@ -285,14 +285,16 @@ test('stateless text history and DSH stream blocks, usage and stop', async () =>
   assert.equal(headers.Authorization, 'Bearer ' + fakeToken)
   assert.match(headers['user-agent'], /^deepseek-harness\//)
   const payload = JSON.parse(body)
-  assert.deepEqual(Object.keys(payload).sort(), ['input', 'instructions', 'model', 'store', 'stream'])
+  assert.deepEqual(Object.keys(payload).sort(), ['input', 'model', 'store', 'stream'])
   assert.equal(payload.model, model)
   assert.equal(payload.store, false)
   assert.equal(payload.stream, true)
-  assert.equal(payload.instructions, 'Keep replies concise.')
-  assert.deepEqual(payload.input.map((item) => item.role), ['developer', 'user', 'assistant', 'developer', 'user'])
-  assert.deepEqual(payload.input[2].content, [{ type: 'output_text', text: 'Hi Sam', annotations: [] }])
-  assert.ok(!('id' in payload.input[2]))
+  assert.deepEqual(payload.input[0], {
+    type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'Keep replies concise.' }],
+  })
+  assert.deepEqual(payload.input.map((item) => item.role), ['developer', 'developer', 'user', 'assistant', 'developer', 'user'])
+  assert.deepEqual(payload.input[3].content, [{ type: 'output_text', text: 'Hi Sam', annotations: [] }])
+  assert.ok(!('id' in payload.input[3]))
   assert.deepEqual(chunks, [
     { type: 'block-start', index: 0, blockType: 'text' },
     { type: 'text-delta', index: 0, text: 'Hello!' },
@@ -371,10 +373,14 @@ test('declares a local function and replays its matching call and result', async
     ? sse(toolStart, argDelta, toolEnd, complete)
     : sse(started, delta, ended, complete))
   const tools = [{ name: 'echo', description: 'Echo a value', parameters: { type: 'object', properties: { value: { type: 'number' } }, required: ['value'] } }]
-  const chunks = await collect(adapter.stream({ ...options, tools }))
+  const withTools = { ...options, tools, messages: [message('system', 'Use tools when needed.'), ...options.messages] }
+  const chunks = await collect(adapter.stream(withTools))
   const first = JSON.parse(requests[0].body)
   assert.ok(!('tools' in first))
-  assert.deepEqual(first.input[0], {
+  assert.deepEqual(first.input.map(({ type, role }) => type === 'additional_tools' ? type : role),
+    ['developer', 'additional_tools', 'user'])
+  assert.deepEqual(first.input[0], { role: 'developer', content: 'Use tools when needed.' })
+  assert.deepEqual(first.input[1], {
     type: 'additional_tools', role: 'developer', tools: [{ ...tools[0], type: 'function', strict: false }],
   })
   const call = chunks.find(({ type }) => type === 'block-end').block
@@ -383,11 +389,13 @@ test('declares a local function and replays its matching call and result', async
     type: 'tool-call-delta', index: 0, id: 'call_1', name: 'echo', argumentsDelta: '{"value":',
   })
   assert.equal(chunks.at(-1).reason.kind, 'tool-calls')
-  await collect(adapter.stream({ ...options, tools, messages: [
-    ...options.messages, { role: 'assistant', source: { provider, model }, content: [call] },
+  await collect(adapter.stream({ ...withTools, messages: [
+    ...withTools.messages, { role: 'assistant', source: { provider, model }, content: [call] },
     { ...message('tool', '7'), toolCallId: call.id },
   ] }))
-  assert.deepEqual(JSON.parse(requests[1].body).input.slice(-2), [
+  const second = JSON.parse(requests[1].body)
+  assert.deepEqual(second.input.slice(0, first.input.length), first.input)
+  assert.deepEqual(second.input.slice(first.input.length), [
     { type: 'function_call', call_id: 'call_1', name: 'echo', arguments: '{"value":7}' },
     { type: 'function_call_output', call_id: 'call_1', output: '7' },
   ])

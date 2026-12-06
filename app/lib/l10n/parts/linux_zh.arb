@@ -3,8 +3,8 @@
   "linuxSubtitle": "在手机里运行 gh、Python、git 等命令行工具",
   "linuxSwitch": "开启 Linux",
   "linuxStatus": "状态",
-  "linuxFirstHint": "第一次开启会下载约 3.5 MB 的基础系统并安装，大约一两分钟；之后再开几秒就好。",
-  "linuxMemoryNote": "开着 Linux 时 App 大约多占 100 MB 以上内存；关掉开关会把这部分还给系统，之后要重新打开 App 才能再开启。",
+  "linuxFirstHint": "首次开启需下载约 3.5 MB 基础系统，耗时一两分钟；之后几秒就能启动。",
+  "linuxMemoryNote": "开启后大约多占 100 MB 以上内存；关闭即可释放，但需要重新打开 App 才能再次开启。",
   "linuxStateOn": "已开启",
   "linuxStateOff": "未开启",
   "linuxStateInstalling": "正在准备",
@@ -30,10 +30,10 @@
   },
   "linuxReinstall": "重新安装 Linux",
   "linuxReinstallHint": "删除 Linux 里的全部内容，再开启时全新安装",
-  "linuxReinstallAfterRestart": "这次运行已经启动过 Linux：完全退出并重新打开 App 后才能重新安装",
+  "linuxReinstallAfterRestart": "本次启动已运行过 Linux，请完全退出并重开 App 后再重装",
   "linuxReinstallTitle": "重新安装 Linux？",
-  "linuxReinstallBody": "会删除 Linux 里的全部内容：装过的软件和 Python 包、只存在 Linux 里的文件，以及在 Linux 里登录过的账号（比如 gh）。对话工作区里的文件不受影响。\n\n开关保持关闭；之后打开会重新下载并安装。",
-  "linuxRetainedRefused": "原来的 Linux 数据没法继续用了（常见于 App 更新之后），App 不会自动覆盖它。点「重新安装 Linux」删除后再开启，即可全新安装。（{code}）",
+  "linuxReinstallBody": "将清空 Linux 内所有数据：已装软件与 Python 包、仅存于 Linux 的文件，以及其中的账号登录态（如 gh）。对话工作区文件不受影响。\n\n重装后开关保持关闭，下次开启会重新下载安装。",
+  "linuxRetainedRefused": "旧的 Linux 数据已不兼容（常见于 App 更新后），为防误删不会自动覆盖。请点「重新安装 Linux」清除后重新开启。（{code}）",
   "@linuxRetainedRefused": {
     "placeholders": {
       "code": {
@@ -41,7 +41,7 @@
       }
     }
   },
-  "linuxReinstallRestart": "这次运行已经启动过 Linux，数据可能仍被占用。完全退出并重新打开 App 后，再点「重新安装 Linux」。",
+  "linuxReinstallRestart": "本次启动已运行过 Linux，数据可能仍被占用。请彻底退出并重开 App，再点「重新安装 Linux」。",
   "linuxReinstallFailed": "没能重新安装：{code}",
   "@linuxReinstallFailed": {
     "placeholders": {

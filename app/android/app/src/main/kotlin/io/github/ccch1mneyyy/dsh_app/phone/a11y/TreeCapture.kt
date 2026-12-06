@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
+
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
 import android.os.Build
@@ -57,7 +59,20 @@ internal class Capture(
     val typedTransitions: Long? = null,
     /** Delivered events for the same read; independent of the window-transition counter. */
     val typedEvents: Long? = null,
+    /** Node visits, including metadata root reads and invisible nodes; repeated reads count again. */
+    val visitedNodes: Int = 0,
+    /** Window-event revision from before this enumeration, also used while the image is captured. */
+    val imageTransitions: Long? = null,
+    /** Every on-screen content window was scanned, including windows below an opaque front. */
+    val targetComplete: Boolean = false,
+    /** Main driver's abort generation sampled before the enumeration. */
+    val driverGeneration: Long? = null,
+    /** A content window could be missing entirely, independently of child traversal limits. */
+    val mayOmitTargetWindows: Boolean = !targetComplete,
 ) {
+    val imagePackages: Set<String>? = if (imageWindows.any { it.packageName.isNullOrBlank() }) null
+        else imageWindows.mapNotNull { it.packageName }.toSet() + windows.mapNotNull { it.packageName }
+
     fun native(ref: Int): AccessibilityNodeInfo? = natives.getOrNull(ref)
 
     fun windowBounds(id: Int): Box? = windows.firstOrNull { it.id == id }?.bounds
@@ -87,6 +102,8 @@ internal object TreeCapture {
     private class State(val deadline: Long, val typedTransitions: Long?, val typedEvents: Long?, val eventTexts: EventTexts?) {
         val natives = ArrayList<AccessibilityNodeInfo>(256)
         var count = 0
+        var visitedNodes = 0
+        var contentWindows = 0
         var typedFresh = true
         var truncated = false
         var partial = false
@@ -94,7 +111,8 @@ internal object TreeCapture {
         val rect = Rect()
     }
 
-    fun capture(service: AccessibilityService, screen: Box, ownPackage: String, budgetMs: Long, typedTransitions: Long? = null, typedEvents: Long? = null): Capture {
+    fun capture(service: AccessibilityService, screen: Box, ownPackage: String, budgetMs: Long, typedTransitions: Long? = null,
+                typedEvents: Long? = null, imageTransitions: Long? = null, driverGeneration: Long? = null): Capture {
         val st = State(SystemClock.uptimeMillis() + budgetMs, typedTransitions, typedEvents, (service as? PhoneA11yService)?.eventTexts)
         val all = try { service.windows } catch (_: Throwable) { null }
         val sorted = all.orEmpty().sortedByDescending { it.layer }
@@ -119,10 +137,14 @@ internal object TreeCapture {
                     }
                     AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> {
                         val root = w.root
-                        try { refreshTyped(root, st); if (root?.packageName?.toString() != ownPackage) complete = false }
+                        try {
+                            if (root != null) st.visitedNodes++
+                            refreshTyped(root, st)
+                            if (root?.packageName?.toString() != ownPackage) { complete = false; occlusions += box }
+                        }
                         finally { root?.let(::release) }
                     }
-                    else -> complete = false // IME, divider, magnifier or unknown overlay.
+                    else -> { complete = false; occlusions += box } // IME, divider, magnifier or unknown overlay.
                 }
             }
             Triple(apps.singleOrNull(), complete && apps.size == 1, occlusions.toList())
@@ -138,24 +160,7 @@ internal object TreeCapture {
         try {
             // Do not let the content loop's MAX_WINDOWS/opaque-front exits erase
             // known display-image sources. Only package metadata is read here.
-            for (w in all.orEmpty()) {
-                w.getBoundsInScreen(st.rect)
-                val bounds = Box(st.rect.left, st.rect.top, st.rect.right, st.rect.bottom)
-                if (bounds.intersect(screen).isEmpty) continue
-                var pkg: String? = null
-                if (!Thread.currentThread().isInterrupted && SystemClock.uptimeMillis() < st.deadline) {
-                    try {
-                        // API 33 permits no prefetch. Older getRoot may prefetch
-                        // internally; this code never inspects child/text data.
-                        val root = if (Build.VERSION.SDK_INT >= 33) w.getRoot(0) else w.root
-                        try { refreshTyped(root, st); pkg = root?.packageName?.toString()?.takeIf { it.isNotBlank() } }
-                        finally { root?.let(::release) }
-                    } catch (_: Exception) {
-                        // A failed root lookup establishes no package identity.
-                    }
-                }
-                imageWindows += CapturedImageWindow(w.id, w.type, pkg)
-            }
+            imageWindows += imageWindowMetadata(all.orEmpty(), screen, st)
             for (w in sorted) {
                 when (w.type) {
                     AccessibilityWindowInfo.TYPE_INPUT_METHOD -> continue
@@ -181,6 +186,7 @@ internal object TreeCapture {
                         }
                         break
                     }
+                    st.partial = true
                     continue
                 }
                 refreshTyped(root, st)
@@ -207,6 +213,7 @@ internal object TreeCapture {
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT < 33) all.orEmpty().forEach { runCatching { it.recycle() } }
         }
+        val allTargetWindowsRead = all != null && chosen.isNotEmpty() && chosen.size == st.contentWindows
         return Capture(
             windows = chosen,
             natives = st.natives,
@@ -226,7 +233,57 @@ internal object TreeCapture {
             imageWindows = imageWindows.toList(),
             typedTransitions = st.typedTransitions.takeIf { st.typedFresh },
             typedEvents = st.typedEvents.takeIf { st.typedFresh },
+            visitedNodes = st.visitedNodes,
+            imageTransitions = imageTransitions,
+            driverGeneration = driverGeneration,
+            targetComplete = allTargetWindowsRead &&
+                !st.truncated && !st.partial && hidden == null && unreadable == null,
+            mayOmitTargetWindows = !allTargetWindowsRead,
         )
+    }
+
+    /** Only an event after capture needs this second window list; never walks child/text nodes. */
+    fun imagePackages(service: AccessibilityService, screen: Box, budgetMs: Long,
+                      shot: Shot, ownPackage: String): Pair<Set<String>?, Int>? {
+        val all = try { service.windows } catch (_: Exception) { return null } ?: return null
+        val st = State(SystemClock.uptimeMillis() + budgetMs, null, null, null)
+        try {
+            val packages = try {
+                val windows = imageWindowMetadata(all, screen, st)
+                if (Thread.currentThread().isInterrupted || SystemClock.uptimeMillis() >= st.deadline) null
+                else ImageReadSources.windowPackages(windows, shot, ownPackage)
+            } catch (e: InterruptedException) { throw e }
+              catch (_: Exception) { null }
+            return packages to st.visitedNodes
+        } finally {
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT < 33) all.forEach { runCatching { it.recycle() } }
+        }
+    }
+
+    private fun imageWindowMetadata(all: List<AccessibilityWindowInfo>, screen: Box, st: State): List<CapturedImageWindow> = buildList {
+        val screenArea = screen.area.coerceAtLeast(1)
+        for (w in all) {
+            w.getBoundsInScreen(st.rect)
+            val bounds = Box(st.rect.left, st.rect.top, st.rect.right, st.rect.bottom)
+            if (bounds.intersect(screen).isEmpty) continue
+            if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
+                w.type == AccessibilityWindowInfo.TYPE_SYSTEM && bounds.intersect(screen).area.toDouble() / screenArea >= 0.5)
+                st.contentWindows++
+            var pkg: String? = null
+            if (!Thread.currentThread().isInterrupted && SystemClock.uptimeMillis() < st.deadline) {
+                try {
+                    // API 33 permits no prefetch. Older getRoot may prefetch internally;
+                    // the image source check itself never inspects child/text data.
+                    val root = if (Build.VERSION.SDK_INT >= 33) w.getRoot(0) else w.root
+                    try { if (root != null) st.visitedNodes++; refreshTyped(root, st); pkg = root?.packageName?.toString()?.takeIf { it.isNotBlank() } }
+                    finally { root?.let(::release) }
+                } catch (_: Exception) {
+                    // A failed root lookup establishes no package identity.
+                }
+            }
+            add(CapturedImageWindow(w.id, w.type, pkg))
+        }
     }
 
     /** Package of the top-most application / full-screen system window, without reading the tree. */
@@ -271,6 +328,7 @@ internal object TreeCapture {
     }
 
     private fun convert(node: AccessibilityNodeInfo, depth: Int, st: State, refresh: Boolean = true): UiNode? {
+        st.visitedNodes++
         if (refresh) refreshTyped(node, st)
         if (!node.isVisibleToUser) { release(node); return null }
         node.getBoundsInScreen(st.rect)
@@ -281,6 +339,7 @@ internal object TreeCapture {
 
         val rawChildren = node.childCount
         val children = ArrayList<UiNode>(rawChildren)
+        val subtreeRead = SubtreeRead(rawChildren)
         if (depth < MAX_DEPTH) {
             for (i in 0 until rawChildren) {
                 if (st.count >= MAX_NODES || SystemClock.uptimeMillis() > st.deadline) { st.truncated = true; break }
@@ -288,9 +347,13 @@ internal object TreeCapture {
                 if (child == null) {
                     st.visualComplete = false
                     st.partial = true
+                    subtreeRead.child(false)
                     continue
                 }
-                convert(child, depth + 1, st)?.let(children::add)
+                val converted = convert(child, depth + 1, st)
+                // Null here is a known invisible node; failed/missing child slots took the branch above.
+                subtreeRead.child(converted?.subtreeReadComplete ?: true)
+                converted?.let(children::add)
             }
         } else if (rawChildren > 0) st.truncated = true
 
@@ -302,7 +365,8 @@ internal object TreeCapture {
         val range = node.rangeInfo
         val showingHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
         // An empty node text may only be what the app hands accessibility (see EventTexts).
-        val text = node.text?.toString().let { own ->
+        val nativeText = node.text?.toString()
+        val text = nativeText.let { own ->
             if (!own.isNullOrEmpty() || showingHint || node.isPassword) own
             else st.eventTexts?.text(node)?.takeIf { it.isNotEmpty() } ?: own
         }
@@ -334,6 +398,9 @@ internal object TreeCapture {
             children = children,
             rawChildCount = rawChildren,
             actionClick = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+            subtreeReadComplete = subtreeRead.complete,
+            packageName = node.packageName?.toString(),
+            notificationMarker = PhoneNotificationMarker.onChrome(node.viewIdResourceName, node.isEditable, nativeText, node.contentDescription),
         )
     }
 }

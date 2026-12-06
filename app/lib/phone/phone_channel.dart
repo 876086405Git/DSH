@@ -4,7 +4,9 @@
 // (MissingPluginException → "未就绪") or failing (PlatformException → a reason).
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
@@ -540,7 +542,7 @@ class PhoneTaskInterruption {
   final String? batchToken;
   final String? error;
   bool get visible => state != 'ready' || count > 0;
-  bool get canAcknowledge => state == 'ready' && count > 0 && batchToken != null;
+  bool get canAcknowledge => batchToken != null && (state == 'corrupt' || state == 'ready' && count > 0);
 
   static PhoneTaskInterruption parse(Object? raw) {
     if (raw == null) return const PhoneTaskInterruption(); // Older native modules.
@@ -550,16 +552,16 @@ class PhoneTaskInterruption {
     final count = raw['count'];
     final token = raw['batchToken'];
     final error = raw['error'];
-    if (state is! String || !const ['loading', 'ready', 'error'].contains(state) ||
+    if (state is! String || !const ['loading', 'ready', 'error', 'corrupt'].contains(state) ||
         count is! int || count < 0 || count > 256) {
       return invalid;
     }
-    if (state == 'ready') {
-      if (error != null || (count == 0 && token != null)) return invalid;
-      if (count > 0 && (token is! String ||
-          !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(token))) {
-        return invalid;
-      }
+    final hasToken = token is String &&
+        RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(token);
+    if (state == 'corrupt') {
+      if (count != 0 || !hasToken || (error != null && error != 'writeFailed')) return invalid;
+    } else if (state == 'ready') {
+      if (error != null || (count == 0 ? token != null : !hasToken)) return invalid;
     } else if (token != null || (state == 'loading' && (error != null || count != 0)) ||
         (state == 'error' && error != 'loadFailed' && error != 'writeFailed')) {
       return invalid;
@@ -987,7 +989,8 @@ enum PhoneConfirmMode {
 /// [confirmMode] go back over the wire; [labels] and the defaults are optional
 /// extras the native side may send. [unlocks] never rides along: it changes
 /// only through [PhoneChannel.setUnlock], so a stale copy can't lift or
-/// restore a rule.
+/// restore a rule. [localOcrEnabled] and [autoDismissEnabled] also use
+/// separate single-field updates.
 class PhonePolicies {
   const PhonePolicies({
     this.denyPackages = const [],
@@ -1000,6 +1003,7 @@ class PhonePolicies {
     this.confirmMode = PhoneConfirmMode.ask,
     this.unlocks = const {},
     this.localOcrEnabled,
+    this.autoDismissEnabled,
   });
 
   factory PhonePolicies.fromMap(Map<Object?, Object?> m) {
@@ -1019,6 +1023,7 @@ class PhonePolicies {
       defaultConfirm: _strings(defaults['confirmEveryWritePackages']),
       confirmMode: PhoneConfirmMode.parse(m['confirmMode']),
       localOcrEnabled: _maybeFlag(m['localOcrEnabled']),
+      autoDismissEnabled: _maybeFlag(m['autoDismissEnabled']),
       // Only an explicit true lifts a rule.
       unlocks: {
         for (final u in PhoneUnlock.values)
@@ -1049,6 +1054,9 @@ class PhonePolicies {
   /// Missing, malformed or unread native settings remain unknown.
   final bool? localOcrEnabled;
 
+  /// Native dismissal policy; null until a Boolean value is read successfully.
+  final bool? autoDismissEnabled;
+
   Map<String, Object?> toWire() => {
     'denyPackages': denyPackages,
     'confirmEveryWritePackages': confirmEveryWritePackages,
@@ -1068,6 +1076,7 @@ class PhonePolicies {
     confirmMode: mode,
     unlocks: unlocks,
     localOcrEnabled: localOcrEnabled,
+    autoDismissEnabled: autoDismissEnabled,
   );
 
   PhonePolicies withUnlock(PhoneUnlock unlock, bool on) => PhonePolicies(
@@ -1081,6 +1090,7 @@ class PhonePolicies {
     confirmMode: confirmMode,
     unlocks: on ? {...unlocks, unlock} : ({...unlocks}..remove(unlock)),
     localOcrEnabled: localOcrEnabled,
+    autoDismissEnabled: autoDismissEnabled,
   );
 
   PhonePolicies withLocalOcrEnabled(bool? enabled) => PhonePolicies(
@@ -1094,6 +1104,21 @@ class PhonePolicies {
     confirmMode: confirmMode,
     unlocks: unlocks,
     localOcrEnabled: enabled,
+    autoDismissEnabled: autoDismissEnabled,
+  );
+
+  PhonePolicies withAutoDismissEnabled(bool? enabled) => PhonePolicies(
+    denyPackages: denyPackages,
+    confirmEveryWritePackages: confirmEveryWritePackages,
+    alwaysAllowEnabled: alwaysAllowEnabled,
+    alwaysAllowPackages: alwaysAllowPackages,
+    labels: labels,
+    defaultDeny: defaultDeny,
+    defaultConfirm: defaultConfirm,
+    confirmMode: confirmMode,
+    unlocks: unlocks,
+    localOcrEnabled: localOcrEnabled,
+    autoDismissEnabled: enabled,
   );
 
   AppRule ruleFor(String package) {
@@ -1136,6 +1161,7 @@ class PhonePolicies {
       confirmMode: confirmMode,
       unlocks: unlocks,
       localOcrEnabled: localOcrEnabled,
+      autoDismissEnabled: autoDismissEnabled,
     );
   }
 
@@ -1151,6 +1177,7 @@ class PhonePolicies {
     confirmMode: confirmMode,
     unlocks: unlocks,
     localOcrEnabled: localOcrEnabled,
+    autoDismissEnabled: autoDismissEnabled,
   );
 }
 
@@ -1293,9 +1320,13 @@ class PhonePreviewFrame {
 /// Typed wrapper over the private phone method, status, and preview channels.
 class PhoneChannel {
   PhoneChannel({MethodChannel? methods, EventChannel? events, EventChannel? preview})
-    : _methods = methods ?? const MethodChannel('dsh/phone'),
+    : canListenBeforeSkillListing = events != null || (!kIsWeb && Platform.isAndroid),
+      _methods = methods ?? const MethodChannel('dsh/phone'),
       _pushes = events == null ? _defaultPushes : _eventStream(events),
       _preview = preview ?? const EventChannel('dsh/phone/preview');
+
+  /// The Android host registers PhonePlugin before Dart starts. An injected event channel supplies its own source.
+  final bool canListenBeforeSkillListing;
 
   final MethodChannel _methods;
   final EventChannel _preview;
@@ -1398,14 +1429,24 @@ class PhoneChannel {
   Future<void> discardSkill(String draftId) => _skill<void>('skills.discard', (_) {}, {'draftId': draftId});
 
   Future<PhoneSkill> saveSkill(String name, {String? display, String? description, String? whenToUse,
-      PhoneSkillSections? sections}) => _skill('skills.save', PhoneSkill.fromMap, {
-    'name': name, 'display': ?display, 'description': ?description, 'whenToUse': ?whenToUse, 'sections': ?sections?.toMap(),
+      PhoneSkillSections? sections, Map<String, String>? sectionEdits}) => _skill('skills.save', PhoneSkill.fromMap, {
+    'name': name, 'display': ?display, 'description': ?description, 'whenToUse': ?whenToUse,
+    'sections': ?sections?.toMap(), 'sectionEdits': ?sectionEdits,
   });
 
   Future<PhoneSkill> setSkillEnabled(String name, bool on) =>
       _skill('skills.setEnabled', PhoneSkill.fromMap, {'name': name, 'on': on});
 
-  Future<PhoneSkill> restoreSkill(String name) => _skill('skills.restore', PhoneSkill.fromMap, {'name': name});
+  Future<PhoneSkill> restoreSkill(String name, {int? expectedVersion}) => _skill('skills.restore', PhoneSkill.fromMap, {
+    'name': name, 'expectedVersion': ?expectedVersion,
+  });
+
+  Future<PhoneSkill> removeScript(String name) => _skill('skills.removeScript', PhoneSkill.fromMap, {'name': name});
+
+  Future<PhoneSkill> renameScriptParameter(String name, String parameter, String newName, {SkillWireMap? expectedTarget}) =>
+      _skill('skills.renameScriptParameter', PhoneSkill.fromMap, {
+        'name': name, 'parameter': parameter, 'newName': newName, 'expectedTarget': ?expectedTarget,
+      });
 
   Future<void> deleteSkill(String name) => _skill<void>('skills.delete', (_) {}, {'name': name});
 
@@ -1519,6 +1560,9 @@ class PhoneChannel {
   Future<bool> setLocalOcrEnabled(bool enabled) =>
       _bool('setPolicies', {'localOcrEnabled': enabled});
 
+  Future<bool> setAutoDismissEnabled(bool enabled) =>
+      _bool('setPolicies', {'autoDismissEnabled': enabled});
+
   /// Lifts or restores one hard rule, and nothing else (`setPolicies` keeps
   /// what it isn't sent).
   Future<bool> setUnlock(PhoneUnlock unlock, bool on) => _bool('setPolicies', {
@@ -1540,6 +1584,22 @@ class PhoneChannel {
   }
 
   Future<bool> stopTask({int? taskId}) => _bool('stopTask', taskId == null ? null : {'taskId': taskId});
+
+  Future<Map<String, Object?>?> parkedBackgroundDisplay(int taskId) async {
+    try {
+      return await _methods.invokeMapMethod<String, Object?>('parkedBackgroundDisplay', {'taskId': taskId});
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<bool> localTurnStarted(int launch, String sessionId) =>
+      _bool('localTurnStarted', {'launch': launch, 'sessionId': sessionId});
+
+  Future<bool> localSessionRemoved(int launch, String sessionId) =>
+      _bool('localSessionRemoved', {'launch': launch, 'sessionId': sessionId});
 
   Future<bool> retryTaskCleanup(int taskId) => _bool('retryTaskCleanup', {'taskId': taskId});
 

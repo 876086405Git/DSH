@@ -14,7 +14,7 @@ import 'chat_state.dart';
 
 /// The prompt 「重新回答」 sends again for [reply]; null when it is not
 /// offered:
-/// * [reply] is not the conversation's last word (only notices may follow
+/// * [reply] is not the conversation's last word (only notices or screen lines may follow
 ///   it), or it is still streaming;
 /// * a turn is running or messages wait to be sent;
 /// * the prompt carried files: DSH serves image bytes back
@@ -31,6 +31,8 @@ UserChatItem? regenerablePrompt(ChatState state, AssistantChatItem reply) {
   var at = items.length - 1;
   for (; at >= 0; at--) {
     final item = items[at];
+    // An independently spoken screen line has no human prompt to resend.
+    if (item is AssistantChatItem && item.screenLine) continue;
     if (item is AssistantChatItem && item.id == reply.id) break;
     if (item is! NoticeChatItem) return null;
   }

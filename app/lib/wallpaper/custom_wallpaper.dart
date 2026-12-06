@@ -277,12 +277,12 @@ class CustomWallpaper {
     }
   }
 
-  static Future<void> save(CustomWallpaper wallpaper) async {
+  static Future<bool> save(CustomWallpaper wallpaper) async {
     final prefs = await SharedPreferences.getInstance();
     final json = ContainerPaths.enabled
         ? await (await ContainerPaths.load()).encodeOwned(wallpaper.toJson(), 'wallpaper')
         : wallpaper.toJson();
-    await prefs.setString(prefsKey, jsonEncode(json));
+    return prefs.setString(prefsKey, jsonEncode(json));
   }
 
   @override

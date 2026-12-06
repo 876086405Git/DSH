@@ -200,6 +200,7 @@ piai-tool-call-id.diff
 piai-bedrock-usage-evidence.diff
 empty-tool-name-replay.diff
 piai-dashscope-system-role.diff
+piai-google-tool-signature.diff
 companion-phone-memory-request.diff
 companion-auxiliary-single-request.diff
 companion-chat-usage-receipts.diff
@@ -230,6 +231,13 @@ ohos-skill-root-events.diff
 ohos-piai-empty-models.diff
 projection-current-state.diff
 brotli-packed-dictionary.diff
+companion-screen-lines.diff
+companion-screen-lines-rpc.diff
+phone-task-call-run-id.diff
+phone-model-minimum-reasoning.diff
+phone-task-dispatch-seq.diff
+companion-screen-detail.diff
+companion-screen-line-checkpoint.diff
 # HarmonyOS-only overlays (pins.json targetSets.ohos), after the whole common chain.
 ohos-attachment-publication.diff
 ohos-attachment-diagnostic.diff

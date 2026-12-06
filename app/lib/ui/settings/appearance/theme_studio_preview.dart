@@ -260,6 +260,16 @@ class _TurnDividerPainter extends CustomPainter {
         for (final dx in const [-8.0, 0.0, 8.0]) {
           canvas.drawCircle(Offset(size.width / 2 + dx, y), 1.5, paint);
         }
+      case ThemeTurnDivider.fade:
+        final rect = Rect.fromLTWH(gutter, y - 0.5, math.max(1, right - gutter), 1);
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = LinearGradient(
+              colors: [color.withValues(alpha: 0), color, color, color.withValues(alpha: 0)],
+              stops: const [0.0, 0.22, 0.78, 1.0],
+            ).createShader(rect),
+        );
     }
   }
 

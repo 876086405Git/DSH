@@ -18,23 +18,28 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
     private val changes = CompanionScreenChange()
     private var previousText: String? = null
     private var previousPackage: String? = null
+    private data class Pending(val id: String, val packageName: String, val text: String, val grid: ByteArray)
+    @Volatile private var pending: Pending? = null
     @Volatile private var closed = false
 
-    fun close() { closed = true; shooter.close() }
+    fun close() { closed = true; pending = null; shooter.close() }
 
     fun sample(control: PhoneControl, excluded: Set<String>, current: () -> Boolean,
-               image: Boolean = false): Map<String, Any?> {
+               sampleId: String, image: Boolean = false): Map<String, Any?> {
+        pending = null
         fun live() = !closed && current() && PhoneA11yService.instance === service && !control.isLocked()
         if (!live()) return skipped("inactive")
         if (control.shownControls() != null) return skipped("phone_busy")
         val fresh = Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
         val cap = TreeCapture.capture(service, screenBox(), service.packageName, 1200)
         try {
-            if (!live() || !permitted(cap, control, excluded)) { changes.clear(); return skipped("protected") }
+            fun blocked(reason: String) = mapOf("status" to reason, "package_name" to cap.packageName)
+            if (!live() || !permitted(cap, control, excluded)) { changes.clear(); return blocked("protected") }
             val pkg = cap.packageName!!
+            val appLabel = control.label(pkg)?.let(ScreenMask::mask)
             val title = cap.windows.mapNotNull { it.title }.joinToString(" · ")
             val id = "companion-screen"
-            val formatted = ScreenFormat.format(ScreenInput(id, null, pkg, cap.screen.width,
+            val formatted = ScreenFormat.formatCompanion(ScreenInput(id, appLabel, pkg, cap.screen.width,
                 cap.screen.height, cap.keyboardShown, cap.windows))
             val textChanged = previousPackage != pkg || previousText != formatted.text
             var due = false
@@ -55,9 +60,7 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                     due && (readLocal || imageQualified)
                 })
             if (!live() || shot.secure || shot.error != null || shot.luminanceGrid == null) return skipped("capture_unavailable")
-            previousPackage = pkg
-            previousText = formatted.text
-            if (!due) return skipped("unchanged")
+            if (!due) return blocked("unchanged")
             // A second tree read prevents an already-observed app/page transition
             // during asynchronous screenshot/OCR from being returned as current.
             val checkFresh = Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
@@ -65,24 +68,26 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
             try {
                 if (!live() || !permitted(check, control, excluded) || check.packageName != pkg ||
                     check.windows.map { it.id } != cap.windows.map { it.id }) return skipped("changed")
-                if (formatted.poorTree && (!readLocal || !checkFresh || !ocrQualified(check))) return skipped("ocr_unavailable")
+                if (formatted.poorTree && (!readLocal || !checkFresh || !ocrQualified(check))) return blocked("ocr_unavailable")
                 if (imageQualified && (!checkFresh || !ocrQualified(check) ||
                     shot.capturedWindowId != cap.windows.single().id)) return skipped("changed")
             } finally { check.recycle() }
             val text: String
             val method: String
             if (formatted.poorTree) {
-                if (epoch == null || ocr.enabledEpoch() != epoch) return skipped("ocr_unavailable")
-                val recognized = shot.localText as? LocalOcrResult.Recognized ?: return skipped("ocr_unavailable")
+                if (epoch == null || ocr.enabledEpoch() != epoch) return blocked("ocr_unavailable")
+                val recognized = shot.localText as? LocalOcrResult.Recognized ?: return blocked("ocr_unavailable")
                 val lines = recognized.lines.map { it.text }
                 if (lines.isEmpty() || lines.any { SafetyRules.isSecret(it) || ScreenMask.mask(it) != it } ||
-                    ProtectedPages.isProtected(pkg, lines.take(8))) return skipped("protected")
+                    ProtectedPages.isProtected(pkg, lines.take(8))) return blocked("protected")
                 text = lines.joinToString("\n").take(3000)
                 method = "ocr"
             } else {
                 text = formatted.text
                 method = "tree"
             }
+            // Local recall uses the same masked, budgeted text without row grammar.
+            val elementTexts = if (method == "tree") formatted.companionElementTexts else null
             val geometry = shot.geometry
             val imageBytes = companionScreenImage(shot.bytes?.takeIf { imageQualified && it.isNotEmpty() &&
                 it.size <= 512 * 512 * 4 && shot.mime == "image/jpeg" &&
@@ -92,19 +97,31 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                 image = imageBytes, imageMime = if (imageBytes == null) null else shot.mime,
                 readPackages = cap.windows.mapNotNull { it.packageName }.toSet(),
                 imageReadPackages = if (imageBytes == null) emptySet() else setOf(pkg)))
-            if (!live() || filtered.text != text) return skipped("protected")
+            if (!live() || filtered.text != text) return blocked("protected")
             val picture = if (imageBytes != null && filtered.image === imageBytes && geometry != null &&
                 ocr.enabledEpoch() == epoch)
                 mapOf("mime_type" to "image/jpeg", "width" to geometry.width, "height" to geometry.height,
                     "bytes" to imageBytes) else null
+            pending = Pending(sampleId, pkg, formatted.text, shot.luminanceGrid)
             return mapOf("status" to "observed", "observed_at_ms" to System.currentTimeMillis(),
-                "package_name" to pkg, "window_title" to ScreenMask.mask(title),
-                "capture_method" to method, "text" to text,
+                "package_name" to pkg, "app_label" to appLabel, "window_title" to ScreenMask.mask(title),
+                "capture_method" to method, "text" to text, "element_texts" to elementTexts,
                 "busy" to busy(cap)) + if (image) mapOf("image" to picture,
                     "image_status" to if (picture != null) "available" else if (!imageQualified)
                         "source_metadata_unavailable" else "capture_unavailable") else emptyMap()
         } finally { cap.recycle() }
     }
+
+    fun finish(sampleId: String) {
+        val read = pending?.takeIf { it.id == sampleId } ?: return
+        pending = null
+        previousPackage = read.packageName
+        previousText = read.text
+        changes.read(read.grid, SystemClock.uptimeMillis())
+    }
+
+    fun foregroundPackage(): String? = if (closed || PhoneA11yService.instance !== service) null
+        else TreeCapture.foregroundPackage(service, screenBox())
 
     fun permitsCurrent(control: PhoneControl, excluded: Set<String>, packageName: String, requireIdle: Boolean): Boolean {
         if (closed || PhoneA11yService.instance !== service || control.isLocked() || control.shownControls() != null) return false

@@ -19,6 +19,7 @@ import android.os.Looper
 import android.provider.Settings
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
 import io.github.ccch1mneyyy.dsh_app.theme.ThemeAccent
 import java.security.SecureRandom
 
@@ -94,7 +95,7 @@ class ChatNotifier(private val app: Context) {
         val public = Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(ThemeAccent.notificationColor(app))
-            .setContentTitle(AppStrings.APP_NAME)
+            .setContentTitle(PhoneNotificationMarker.label(AppStrings.APP_NAME))
             .setContentText(post.publicText)
             .build()
         val (title, text) = when {
@@ -105,7 +106,7 @@ class ChatNotifier(private val app: Context) {
         val builder = Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(ThemeAccent.notificationColor(app))
-            .setContentTitle(title)
+            .setContentTitle(PhoneNotificationMarker.label(title))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(if (locked || processing) text else post.fullText ?: text))
             .setWhen(postedAt)
@@ -126,7 +127,7 @@ class ChatNotifier(private val app: Context) {
         }
         if (post.canApprove && !locked && !processing) {
             for ((label, decision) in listOf(AppStrings.get(app, R.string.notify_decline) to "rejected", AppStrings.get(app, R.string.notify_allow_once) to "allowed-once")) {
-                val action = Notification.Action.Builder(null, label, actionIntent(post, decision))
+                val action = Notification.Action.Builder(null, PhoneNotificationMarker.label(label), actionIntent(post, decision))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) action.setAuthenticationRequired(true)
                 builder.addAction(action.build())
             }
@@ -269,13 +270,13 @@ class ChatNotifier(private val app: Context) {
         val public = Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(ThemeAccent.notificationColor(app))
-            .setContentTitle(AppStrings.APP_NAME)
+            .setContentTitle(PhoneNotificationMarker.label(AppStrings.APP_NAME))
             .setContentText(AppStrings.plural(app, R.plurals.notify_reminders, count, count))
             .build()
         val summary = Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(ThemeAccent.notificationColor(app))
-            .setContentTitle(if (keyguard.isKeyguardLocked) AppStrings.APP_NAME else title)
+            .setContentTitle(PhoneNotificationMarker.label(if (keyguard.isKeyguardLocked) AppStrings.APP_NAME else title))
             .setContentText(AppStrings.plural(app, R.plurals.notify_reminder_count, count, count))
             .setGroup(tag)
             .setGroupSummary(true)
@@ -369,7 +370,7 @@ class ChatNotifier(private val app: Context) {
         val builder = Notification.Builder(app, CHANNEL_ATTENTION)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(ThemeAccent.notificationColor(app))
-            .setContentTitle(if (keyguard.isKeyguardLocked) AppStrings.APP_NAME else post?.title ?: AppStrings.APP_NAME)
+            .setContentTitle(PhoneNotificationMarker.label(if (keyguard.isKeyguardLocked) AppStrings.APP_NAME else post?.title ?: AppStrings.APP_NAME))
             .setContentText(text)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)

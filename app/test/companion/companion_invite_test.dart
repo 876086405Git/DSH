@@ -12,6 +12,8 @@ import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_context.dart' show estimateCompanionMemoryTokens;
 import 'package:dsh_app/companion/companion_state.dart' show companionLightClientProvider;
+import 'package:dsh_app/companion/companion_voice.dart';
+import 'package:dsh_app/companion/companion_voice_source.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/companion_agent_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
@@ -19,6 +21,7 @@ import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/companion/companion_chrome.dart';
 import 'package:dsh_app/ui/companion/companion_page.dart';
 import 'package:dsh_app/ui/companion/companion_stage.dart';
+import 'package:dsh_app/ui/companion/companion_voice_page.dart';
 import 'package:dsh_app/ui/theme/app_theme.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_client/companion.dart';
@@ -181,6 +184,7 @@ class _FollowupPreparation extends CompanionInitiative {
     required void Function(String) hide,
     bool nightCareEnabled = false,
     String? followupId,
+    MemoryRow? memoryCandidate,
     Future<bool> Function()? prepare,
     void Function()? cancelPrepare,
     Future<bool> Function(CompanionInitiativeDisplay)? deliver,
@@ -197,6 +201,7 @@ class _FollowupPreparation extends CompanionInitiative {
     hide: hide,
     nightCareEnabled: nightCareEnabled,
     followupId: followupId,
+    memoryCandidate: memoryCandidate,
     cancelPrepare: cancelPrepare,
     deliver: deliver,
     retainDelivery: retainDelivery,
@@ -225,11 +230,13 @@ class _FollowupPreparation extends CompanionInitiative {
 }
 
 class _Room {
-  _Room(this.tester, this.root, {this.capturePreparation = true});
+  _Room(this.tester, this.root, {this.capturePreparation = true, this.sections = false, this.voiceClient});
 
   final WidgetTester tester;
   final Directory root;
   final bool capturePreparation;
+  final bool sections;
+  final http.Client Function()? voiceClient;
   late _FollowupPreparation preparation;
   final phone = FakePhoneKeeper(state: FakePhoneKeeper.snapshotOf());
   final commands = <(String, Map<String, Object?>)>[];
@@ -300,6 +307,7 @@ class _Room {
               return owner;
             }),
           settingsProvider.overrideWith(() => _Settings(apiKey)),
+          if (voiceClient case final client?) companionVoiceClientProvider.overrideWithValue(client),
           companionLightClientProvider.overrideWithValue(
             () => MockClient((request) async {
               final body = jsonDecode(request.body) as Map<String, Object?>;
@@ -326,6 +334,7 @@ class _Room {
           supportedLocales: L10n.supportedLocales,
           locale: const Locale('zh'),
           home: CompanionPage(
+            sections: sections,
             storeOverride: CompanionPackStore(root),
             stageBuilder: (controller, stage) {
               events = stage;
@@ -811,6 +820,7 @@ void main() {
   testWidgets('B03 actual auxiliary usage exhausting the shared output budget suppresses the Page wording POST', (
     tester,
   ) async {
+    const budget = CompanionMemoryBudget(dailyOutputTokens: 3000);
     var maintenanceCalls = 0;
     final room = _Room(tester, root)
       ..maintenanceAnswer = (body) async {
@@ -827,7 +837,10 @@ void main() {
         // each physical Messages request reports its actual fixed usage.
         return _generated('这轮没有新增记忆。', outputTokens: 720);
       };
-    await room.open(seed: _seedFollowup);
+    await room.open(seed: (memory) {
+      memory.store.setRequestBudget(budget);
+      _seedFollowup(memory);
+    });
     // The room's worker belongs to its process-level visit, which a test cannot
     // name. Run the same owner's real extraction under a stand-in room, then
     // hand the owner back to a fresh actual visit for the wording opportunity.
@@ -853,7 +866,7 @@ void main() {
     }
     room.memory.leave(standIn);
     await room.close();
-    await room.open();
+    await room.open(seed: (memory) => memory.store.setRequestBudget(budget));
     expect(maintenanceCalls, 4);
     expect(room.requests, hasLength(4));
     expect(
@@ -935,12 +948,8 @@ void main() {
           }
           chats.add(body);
           if (chats.length == 1) {
-            expect(jsonEncode(body['messages']), contains(_cardId!));
             return _toolUse('call-plan', state == 'cancelled' ? 'cancel' : 'postpone', {'card': _cardId!});
           }
-          final results = (((body['messages']! as List).last as Map)['content']! as List).cast<Map>();
-          expect(results.single['tool_use_id'], 'call-plan');
-          expect(jsonDecode(results.single['content']! as String), containsPair('applied', true));
           return _generated('好，那就不问啦。');
         };
       await room.open(seed: _seedFollowup);
@@ -952,6 +961,12 @@ void main() {
       await tester.tap(find.byIcon(AppIcons.send).last);
       await room.settle();
       expect(chats, hasLength(2));
+      // The transport converts callback failures into network errors, so check
+      // both captured requests after it has returned to the test.
+      expect(jsonEncode(chats.first['messages']), contains(_cardId!));
+      final results = (((chats.last['messages']! as List).last as Map)['content']! as List).cast<Map>();
+      expect(results.single['tool_use_id'], 'call-plan');
+      expect(jsonDecode(results.single['content']! as String), containsPair('applied', true));
       expect(room.memory.store.cards().single['plan_state'], state);
       await room.wait(const Duration(minutes: 2));
       expect(find.text(_followup), findsNothing);
@@ -1016,6 +1031,85 @@ void main() {
     expect(calls.where((call) => call.method == 'stop').length, greaterThan(stops));
     expect(room.memory.store.initiativeRecord()!['signalAtMs'], hasLength(1));
     await room.close();
+  });
+
+  testWidgets('a failed same-source preview releases room speech for the next memory question', (tester) async {
+    const reply = '我在听，慢慢说。';
+    final chatEntered = Completer<void>();
+    final chatReply = Completer<http.Response>();
+    final speechEntered = Completer<void>();
+    final speechReply = Completer<http.Response>();
+    http.Response unavailable() => http.Response('controlled voice failure', 503);
+    const channel = MethodChannel('dsh/companion_voice');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      // External speech is configured; there is no native fallback voice.
+      return call.method == 'ready' ? false : null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final room =
+        _Room(
+            tester,
+            root,
+            capturePreparation: false,
+            sections: true,
+            voiceClient: () => MockClient((request) async {
+              if ((jsonDecode(request.body) as Map)['input'] == reply) {
+                if (!speechEntered.isCompleted) speechEntered.complete();
+                return speechReply.future;
+              }
+              return unavailable();
+            }),
+          )
+          ..answer = (body) async {
+            if (_requestKind(body) == 'followup') return _conversationReply(body);
+            if (!chatEntered.isCompleted) chatEntered.complete();
+            return chatReply.future;
+          };
+    // The existing explicit invitation supplies the later question; it is
+    // not a screen-derived memory. Her opening greeting remains voice-off.
+    await room.open(seed: _seedFollowup);
+    try {
+      final voice = room.container.read(companionVoiceSettingsProvider.notifier);
+      await settleMixed(tester, voice.ready());
+      await settleMixed(
+        tester,
+        voice.update(const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.openai)),
+      );
+      await room.settle();
+      await tester.enterText(find.byType(TextField), '我想和你聊一会儿');
+      await tester.pump();
+      await tester.tap(find.byIcon(AppIcons.send).last);
+      await settleMixed(tester, chatEntered.future);
+
+      await tester.tap(find.text('她').last);
+      await room.settle();
+      await tester.ensureVisible(find.text('她的声音'));
+      await tester.tap(find.text('她的声音'));
+      await room.settle();
+      expect(find.byType(CompanionVoicePage), findsOneWidget);
+      // This ordinary reply arrives only after her voice page covers the
+      // room. Its real Speaker fetch starts, but never reaches native play.
+      chatReply.complete(_generated(reply));
+      await settleMixed(tester, speechEntered.future);
+
+      // No field or source changes. Even an unsuccessful preview stops the
+      // shared Speaker queue and must retire the room's pending sentence.
+      await tester.scrollUntilVisible(find.text('试听'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('试听'));
+      await room.settle();
+      expect(find.text('没成功：HTTP 503 controlled voice failure'), findsOneWidget);
+      speechReply.complete(unavailable());
+      await room.settle();
+      await tester.tap(find.byTooltip('返回'));
+      await room.settle();
+      await tester.tap(find.text('小屋'));
+      await room.settle();
+      await room.waitForFollowup();
+    } finally {
+      if (!chatReply.isCompleted) chatReply.complete(_generated(reply));
+      if (!speechReply.isCompleted) speechReply.complete(unavailable());
+      await room.close();
+    }
   });
 
   testWidgets('after a quiet while she asks, silently; yes takes her to the cushion once', (tester) async {

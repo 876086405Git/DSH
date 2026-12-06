@@ -1,6 +1,7 @@
 // The whole-turn fold (DSH Web's foldCompletedTurns, dsh-TUI's settled groups)
 // for the native chat list.
 
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -10,6 +11,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../chat_rows.dart';
 import 'stream_row.dart';
+import 'tool_images.dart';
 
 /// 一轮结束后收起的过程:一行安静的摘要,点开在下面按原样列出思考、
 /// 工具调用和中间消息,左边一道细线表示"属于这一轮"([StreamThread])。
@@ -59,6 +61,19 @@ String turnProcessLabel(TurnProcessRow row) {
     if (row.messages > 0) appL10n.chatTurnMessages(row.messages),
     if (row.toolCalls == 0 && row.messages == 0 && thoughts > 0) appL10n.chatTurnThoughts(thoughts),
   ].join(' · ');
+}
+
+Iterable<ToolChatItem> _toolsInRows(List<ChatRow> rows) sync* {
+  for (final row in rows) {
+    switch (row) {
+      case ToolCallRow(:final item):
+        yield item;
+      case ToolGroupRow(:final tools):
+        yield* tools;
+      default:
+        break;
+    }
+  }
 }
 
 class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStateMixin {
@@ -155,26 +170,37 @@ class _TurnProcessState extends State<TurnProcess> with SingleTickerProviderStat
     final label = turnProcessLabel(widget.row);
     final rows = widget.row.rows;
     final open = _open;
+    final stripImages = open ? const <ToolImageRef>[] : collectToolImageRefs(_toolsInRows(rows));
 
-    final header = Semantics(
-      button: true,
-      expanded: open,
-      label: label,
-      excludeSemantics: true,
+    final header = StreamRowFrame(
       onTap: _toggle,
-      child: StreamRowFrame(
-        onTap: _toggle,
-        child: Row(
-          children: [
-            StreamLead(child: Icon(AppIcons.completed, size: 18, color: DshColors.of(context).textTertiary)),
-            const SizedBox(width: StreamRow.gap),
-            Expanded(
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: StreamRow.label(context)),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              expanded: open,
+              label: label,
+              excludeSemantics: true,
+              onTap: _toggle,
+              child: Row(
+                children: [
+                  StreamLead(child: Icon(AppIcons.completed, size: 18, color: DshColors.of(context).textTertiary)),
+                  const SizedBox(width: StreamRow.gap),
+                  Expanded(
+                    child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: StreamRow.label(context)),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 4),
-            StreamChevron(open: open),
+          ),
+          if (stripImages.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            ToolImageStrip(images: stripImages),
           ],
-        ),
+          const SizedBox(width: 4),
+          ExcludeSemantics(child: StreamChevron(open: open)),
+        ],
       ),
     );
 

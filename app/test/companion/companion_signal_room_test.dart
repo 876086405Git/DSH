@@ -5,6 +5,7 @@
 //
 // The host is the SDK's loopback signal host (real HTTP, real mux), the alert
 // tracker is the real one, and its deliveries go on the real pet event bus.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -36,11 +37,97 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import '../../../packages/dsh_client/test/support/companion_signal_host.dart';
 import 'initiative_memory.dart';
 
 const _done = '这一轮已完成。';
+
+class _UnavailablePaceRead extends InMemorySharedPreferencesStore {
+  _UnavailablePaceRead(bool enabled)
+    : super.withData({
+        'flutter.companion_initiative_enabled': enabled,
+        'flutter.companion_initiative_pace': 'chatty',
+      });
+
+  bool unavailable = true;
+  int failures = 0;
+  int settingWrites = 0;
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    if (unavailable) {
+      failures++;
+      throw StateError('preferences unavailable');
+    }
+    return super.getAll();
+  }
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) {
+    if (key == 'flutter.companion_initiative_enabled' || key == 'flutter.companion_initiative_pace') {
+      settingWrites++;
+    }
+    return super.setValue(type, key, value);
+  }
+}
+
+class _PacePreferences extends InMemorySharedPreferencesStore {
+  _PacePreferences()
+    : super.withData({
+        'flutter.companion_touch_hint_done': true,
+        'flutter.companion_home_hint_done': true,
+        'flutter.companion_initiative_enabled': false,
+      });
+
+  final snapshots = <Map<String, Object>>[];
+  Future<void> _writes = Future<void>.value();
+  bool record = false;
+  bool rejectPace = false;
+  Completer<void>? pauseNextChoiceWrite;
+  bool paused = false;
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) {
+    final write = _writes.then((_) async {
+      final pause = pauseNextChoiceWrite;
+      if (pause != null && key.startsWith('flutter.companion_initiative_')) {
+        pauseNextChoiceWrite = null;
+        paused = true;
+        await pause.future;
+      }
+      final saved = rejectPace && key == 'flutter.companion_initiative_pace'
+          ? false
+          : await super.setValue(type, key, value);
+      if (record) snapshots.add(await getAll());
+      return saved;
+    });
+    _writes = write.then<void>((_) {});
+    return write;
+  }
+}
+
+_PacePreferences _installPacePreferences() {
+  final previous = SharedPreferencesStorePlatform.instance;
+  final prefs = _PacePreferences();
+  SharedPreferences.resetStatic();
+  SharedPreferencesStorePlatform.instance = prefs;
+  addTearDown(() {
+    SharedPreferences.resetStatic();
+    SharedPreferencesStorePlatform.instance = previous;
+  });
+  return prefs;
+}
+
+Future<void> _pickPace(WidgetTester tester, String label) async {
+  await tester.tap(find.byIcon(AppIcons.more));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('她多主动'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
 
 class _ModelSettings extends SettingsController {
   @override
@@ -317,7 +404,7 @@ void main() {
             matching: find.byType(Switch),
           ),
         );
-        expect(find.textContaining('不会发给模型'), findsOneWidget);
+        expect(find.textContaining('不发给模型'), findsOneWidget);
         expect(row('留意别的对话').value, isTrue);
         expect(row('提一句').value, isTrue);
         expect(row('用声音说出来').value, isFalse);
@@ -366,6 +453,110 @@ void main() {
       await room.close();
     }
   });
+
+  for (final reject in [false, true]) {
+    testWidgets('a cold room restores a permitted menu choice (pace write rejected: $reject)', (tester) async {
+      final prefs = _installPacePreferences()..rejectPace = reject;
+      final room = _Room(tester, root);
+      await room.open();
+      try {
+        await room.wait(const Duration(seconds: 8));
+        expect(room.container.read(companionInitiativeEnabledProvider), isFalse);
+        prefs.record = true;
+        await _pickPace(tester, '常常');
+        prefs.record = false;
+      } finally {
+        await room.close();
+      }
+      expect(prefs.snapshots, isNotEmpty);
+      final restored = <CompanionInitiativePace?>[];
+      for (final disk in prefs.snapshots) {
+        SharedPreferences.setMockInitialValues(disk);
+        final cold = ProviderContainer();
+        try {
+          cold.read(companionInitiativeEnabledProvider);
+          cold.read(companionInitiativePaceProvider);
+          await tester.pump();
+          final enabled = cold.read(companionInitiativeEnabledProvider);
+          expect(enabled, isNotNull);
+          restored.add(enabled! ? cold.read(companionInitiativePaceProvider) : null);
+        } finally {
+          cold.dispose();
+        }
+      }
+      expect(restored, everyElement(isIn([null, CompanionInitiativePace.often])));
+      expect(restored.last, reject ? isNull : CompanionInitiativePace.often);
+    });
+  }
+
+  testWidgets('a later quiet choice stays quiet after a previous pace write completes', (tester) async {
+    final prefs = _installPacePreferences();
+    final room = _Room(tester, root);
+    final release = Completer<void>();
+    await room.open();
+    try {
+      await room.wait(const Duration(seconds: 8));
+      prefs.pauseNextChoiceWrite = release;
+      await _pickPace(tester, '常常');
+      expect(prefs.paused, isTrue);
+      await _pickPace(tester, '安静');
+      expect(room.container.read(companionInitiativeEnabledProvider), isFalse);
+      release.complete();
+      await tester.pumpAndSettle();
+    } finally {
+      if (!release.isCompleted) release.complete();
+      await room.close();
+    }
+    SharedPreferences.resetStatic();
+    final cold = ProviderContainer();
+    addTearDown(cold.dispose);
+    cold.read(companionInitiativeEnabledProvider);
+    cold.read(companionInitiativePaceProvider);
+    await tester.pump();
+    expect(cold.read(companionInitiativeEnabledProvider), isFalse);
+    expect(cold.read(companionInitiativePaceProvider), CompanionInitiativePace.often);
+  });
+
+  for (final savedOn in [true, false]) {
+    testWidgets('opening the pace menu recovers saved settings after a failed read (enabled: $savedOn)', (tester) async {
+      final room = _Room(tester, root);
+      await room.open();
+      try {
+        await room.wait(const Duration(seconds: 8));
+        final previous = SharedPreferencesStorePlatform.instance;
+        final disk = _UnavailablePaceRead(savedOn);
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = disk;
+        addTearDown(() {
+          SharedPreferences.resetStatic();
+          SharedPreferencesStorePlatform.instance = previous;
+        });
+        // Start both setting owners against the failed read in this open room.
+        room.container.invalidate(companionInitiativeEnabledProvider);
+        room.container.invalidate(companionInitiativePaceProvider);
+        room.container.read(companionInitiativeEnabledProvider);
+        room.container.read(companionInitiativePaceProvider);
+        await tester.pump();
+        expect(disk.failures, greaterThan(0));
+        expect(room.container.read(companionInitiativeEnabledProvider), isNull);
+
+        disk.unavailable = false;
+        await tester.tap(find.byIcon(AppIcons.more));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('她多主动'));
+        await tester.pumpAndSettle();
+        expect(room.container.read(companionInitiativeEnabledProvider), savedOn);
+        expect(room.container.read(companionInitiativePaceProvider), CompanionInitiativePace.chatty);
+        expect(disk.settingWrites, 0, reason: 'opening reads the historical choice');
+        await tester.tap(find.text('常常'));
+        await tester.pumpAndSettle();
+        expect(room.container.read(companionInitiativeEnabledProvider), isTrue);
+        expect(room.container.read(companionInitiativePaceProvider), CompanionInitiativePace.often);
+      } finally {
+        await room.close();
+      }
+    });
+  }
 
   testWidgets('another conversation ends: she holds it until you have been quiet, then says it once', (tester) async {
     final posts = <Map<String, Object?>>[];

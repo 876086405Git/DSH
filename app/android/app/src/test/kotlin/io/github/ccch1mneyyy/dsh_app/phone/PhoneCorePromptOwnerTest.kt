@@ -5,11 +5,14 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRoute
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillOutcomes
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillDrafts
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillNavigationWitness
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDispatch
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
 import io.github.ccch1mneyyy.dsh_app.runtime.PhoneSkillBundleReader
 import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,6 +23,8 @@ class PhoneCorePromptOwnerTest {
     private var confirm: () -> Decision = { Decision.ALLOW_ONCE }
     private var handoff: () -> HandoffResult = { HandoffResult.CONTINUE }
     private val handoffCauses = mutableListOf<HandoffCause?>()
+    private var handoffNote: String? = null
+    private var handoffPrompt: String? = null
     private var gateAvailable = true
     private var locked = false
     private var reviewRequired = false
@@ -32,12 +37,12 @@ class PhoneCorePromptOwnerTest {
     private var deferStatus = false
     private val queuedStatuses = mutableListOf<() -> Unit>()
     private var lookup: () -> Unit = {}
+    private var notificationPackage: AppEntry? = null
     private var beforeResolve: () -> Unit = {}
     private var freshTarget: Either<String, SystemTarget> = Either.Right(SystemTarget.Known(AppEntry("Example", PhoneAppIdentity("example.app", 10123))))
     private var prepareSystem: () -> Unit = {}
     private var afterRejectedStart: () -> Unit = {}
     private var afterStart: () -> Unit = {}
-    private var settle: () -> Unit = {}
     private var launchResult = SysResult(true, "launched")
     private var preparedTarget: SystemTarget = SystemTarget.Known(AppEntry("Example", PhoneAppIdentity("example.app", 10123)))
     private var preparedPackage: String? = null
@@ -57,7 +62,7 @@ class PhoneCorePromptOwnerTest {
         override fun isLocked() = locked
         override fun gate() = if (!gateAvailable) null else object : UserGate {
             override fun confirm(request: ConfirmRequest): Decision { focusRequests += request; asked++; confirmedPackages += request.packageName; return confirm() }
-            override fun handoff(reason: String, timeoutMs: Long): HandoffResult { asked++; return handoff() }
+            override fun handoff(reason: String, timeoutMs: Long): HandoffResult { asked++; handoffPrompt = reason; return handoff() }
             override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?): HandoffResult {
                 handoffCauses += cause
                 return handoff(reason, timeoutMs)
@@ -74,11 +79,12 @@ class PhoneCorePromptOwnerTest {
         override fun backgroundUnavailable() = "unavailable"
         override fun zone() = ZoneId.of("UTC")
         override fun notifyFix(kind: String) {}
-        override fun beforeHandoff(screen: PhoneScreen, owner: PhoneTasks.Owner): String? { beforeHandoff(owner); return null }
-        override fun sleep(ms: Long) { settle() }
+        override fun beforeHandoff(screen: PhoneScreen, owner: PhoneTasks.Owner): String? { beforeHandoff(owner); return handoffNote }
+        override fun sleep(ms: Long) = error("Launch settling must use the driver wait")
         override fun system() = object : SystemApi {
             override fun apps(): List<AppEntry> { lookup(); return listOf(AppEntry("Example", PhoneAppIdentity("example.app", 10123))) }
             override fun isInstalled(pkg: String) = true
+            override fun notificationSettingsPackage(pkg: String) = notificationPackage?.takeIf { it.packageName == pkg }
             override fun prepareLaunch(app: AppEntry): Either<String, SystemLaunch> {
                 beforeResolve()
                 return when (val resolved = freshTarget) {
@@ -135,6 +141,17 @@ class PhoneCorePromptOwnerTest {
                 }
                 override fun close() { focusCloses++ }
             })
+        }
+        var awaitCalls = 0
+        var awaiting: () -> RuntimeDispatch? = { null }
+        override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch? {
+            awaitCalls++
+            return awaiting()
+        }
+        val registeredScreens = mutableListOf<String>()
+        override fun commitReturnedObservation(screenId: String): Boolean {
+            registeredScreens += screenId
+            return true
         }
         var reads = 0
         var writes = 0
@@ -252,6 +269,69 @@ class PhoneCorePromptOwnerTest {
     private fun shareIntent() = core.call(PhoneToolCatalog.INTENT,
         mapOf("kind" to "share", "app" to "example.app", "text" to "example"))
 
+    @Test fun intentConfirmationCrossingTheParentDeadlineCannotStart() =
+        intentAtParentDeadline(remainingAtStart = 0L, expectedDecision = "timeout")
+
+    @Test fun intentConfirmationWithinTheParentDeadlineStillStartsOnce() =
+        intentAtParentDeadline(remainingAtStart = 20L, expectedDecision = "ok")
+
+    @Test fun intentPreparationCrossingTheParentDeadlineCannotStart() =
+        intentAtParentDeadline(remainingAtStart = 0L, expectedDecision = "timeout", expireBeforeCommit = true)
+
+    @Test fun intentCancellationBeforeTheParentDeadlineKeepsItsCause() =
+        intentAtParentDeadline(remainingAtStart = 0L, expectedDecision = "stopped", cancelled = true)
+
+    private fun intentAtParentDeadline(remainingAtStart: Long, expectedDecision: String,
+                                       expireBeforeCommit: Boolean = false, cancelled: Boolean = false) {
+        val remaining = AtomicLong(20L)
+        var recordedDeadline: Boolean? = null
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        var startBoundaries = 0
+        if (!expireBeforeCommit) preparedTarget = SystemTarget.Unknown
+        confirm = {
+            assertTrue(tasks.isCurrent(owner))
+            assertFalse(Thread.currentThread().isInterrupted)
+            if (cancelled) recordedDeadline = false
+            remaining.set(remainingAtStart)
+            Decision.ALLOW_ONCE
+        }
+        prepareSystem = {
+            startBoundaries++
+            assertTrue(tasks.isCurrent(owner))
+            assertFalse(Thread.currentThread().isInterrupted)
+            if (expireBeforeCommit) remaining.set(remainingAtStart)
+        }
+        val call = (core.prepareCall(PhoneToolCatalog.INTENT,
+            mapOf("kind" to "settings", "page" to "wifi"), owner) as Either.Right).value
+        // Advance only the admission budget; a positive fixed clock keeps worker polling
+        // from cancelling first and preserves Scope.userWait's waitingSince sentinel.
+        val executionWorker = SerialWorker("intent-deadline", { 1L }, { it.await(1, TimeUnit.SECONDS) })
+        val result = try {
+            core.call(call, executionWorker, remainingMs = remaining::get, deadlineReached = { recordedDeadline })
+        } finally { executionWorker.shutdown() }
+        val diagnostic = "decision=${core.log.last()?.decision}, starts=$intents, reads=${main.reads}, " +
+            "waits=${main.awaitCalls}, confirms=$asked, boundary=$startBoundaries, text=${result.text}"
+        val expectedStarts = if (expectedDecision == "ok") 1 else 0
+        assertEquals(diagnostic, 1, startBoundaries)
+        assertEquals(diagnostic, if (expireBeforeCommit) 0 else 1, asked)
+        assertTrue(diagnostic, tasks.isCurrent(owner))
+        assertEquals(diagnostic, expectedStarts, intents)
+        assertEquals(diagnostic, 0, launches + urls)
+        assertEquals(diagnostic, expectedStarts, main.reads)
+        assertEquals(diagnostic, expectedStarts, main.awaitCalls)
+        assertEquals(diagnostic, 0, background.reads + background.awaitCalls)
+        assertEquals(diagnostic, expectedDecision, core.log.last()?.decision)
+        assertEquals(diagnostic, expectedStarts == 0, result.isError)
+        if (expectedStarts == 1) {
+            assertSame(preparedPlan, startedPlan)
+            assertTrue(diagnostic, result.text.contains("attempted"))
+        } else {
+            assertNull(startedPlan)
+            assertFalse(diagnostic, result.text.contains("attempted"))
+            assertEquals(diagnostic, expectedDecision == "timeout", result.text.contains("总期限"))
+        }
+    }
+
     @Test fun everySystemEntryUsesOneManualReviewAndNeverRepeatsTheLaunch() {
         reviewRequired = true
         for (call in listOf(::openApp, ::openUrl, ::shareIntent)) {
@@ -292,6 +372,25 @@ class PhoneCorePromptOwnerTest {
         assertEquals(1, launches)
         assertEquals(1, asked)
         assertEquals(0, main.reads)
+    }
+
+    @Test fun unavailableManualReviewKeepsTheAttemptWithoutStoppingOrRetrying() =
+        unresolvedManualReview(HandoffResult.UNAVAILABLE, "review-unavailable")
+
+    @Test fun dismissedManualReviewPreservesTheAttemptWithoutStoppingOrRetrying() =
+        unresolvedManualReview(HandoffResult.DISMISSED, "review-dismissed")
+
+    private fun unresolvedManualReview(outcome: HandoffResult, decision: String) {
+        reviewRequired = true
+        handoff = { outcome }
+        val result = openApp()
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("launched"))
+        assertEquals(decision, core.log.last()?.decision)
+        assertEquals(1, launches)
+        assertEquals(1, asked)
+        assertEquals(0, main.reads)
+        assertFalse(tasks.isStopped())
     }
 
     @Test fun interruptedManualReviewPreservesTheAttempt() {
@@ -511,6 +610,36 @@ class PhoneCorePromptOwnerTest {
         assertEquals(0, launches + urls + intents)
     }
 
+    @Test fun pauseBeforeAppStartPreventsTheSystemDispatch() = pausedSystemStart(call = ::openApp)
+
+    @Test fun pauseBeforeUrlStartPreventsTheSystemDispatch() = pausedSystemStart(call = ::openUrl)
+
+    @Test fun pauseBeforeIntentStartPreventsTheSystemDispatch() = pausedSystemStart(call = ::shareIntent)
+
+    @Test fun pauseBeforePlanOpenPreventsTheSystemDispatch() {
+        confirm = { Decision.ALLOW_APP_FOR_TASK }
+        pausedSystemStart(confirmations = 1) {
+            core.call(PhoneToolCatalog.RUN, mapOf("steps" to listOf(
+                mapOf("do" to "open", "app" to "example.app"))))
+        }
+    }
+
+    private fun pausedSystemStart(confirmations: Int = 0, call: () -> ToolOutput) {
+        var reached = 0
+        prepareSystem = {
+            reached++
+            assertTrue(tasks.setPausedIfCurrent(checkNotNull(tasks.activeOwner()), true))
+        }
+        val result = call()
+        assertEquals("the final system start boundary must be reached", 1, reached)
+        assertEquals("a paused task must not submit a system start", 0, launches + urls + intents)
+        assertTrue(result.text, result.isError)
+        assertTrue(tasks.isPaused)
+        assertEquals(0, main.reads + background.reads)
+        assertEquals(0, main.awaitCalls + background.awaitCalls)
+        assertEquals(confirmations, asked)
+    }
+
     @Test fun aCommittedLateStartCannotRenameOrReadTheSuccessor() {
         afterStart = { replace(); tasks.setApp("successor") }
         assertTrue(openApp().isError)
@@ -582,10 +711,96 @@ class PhoneCorePromptOwnerTest {
         assertEquals(1, intents)
     }
 
+    @Test fun backgroundRetentionNoteIsVisibleBeforeTheUserContinues() {
+        assertFalse(core.call(PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+        handoffNote = "后台屏和 Example 保留在原处。"
+        handoff = {
+            assertEquals("后台屏和 Example 保留在原处。\nUser input", handoffPrompt)
+            assertEquals(0, main.reads)
+            HandoffResult.CONTINUE
+        }
+        val result = handoffCall()
+        assertFalse(result.text, result.isError)
+        assertTrue(result.text.contains(checkNotNull(handoffNote)))
+        assertEquals(1, main.reads)
+    }
+
+    @Test fun localTakeoverDuringAnOpenCardSharesTheWaitAndReadsMainAfterTransfer() {
+        val gateEntered = CountDownLatch(1)
+        val personContinues = CountDownLatch(1)
+        val transferEntered = CountDownLatch(1)
+        val transferReturned = CountDownLatch(1)
+        val pool = Executors.newCachedThreadPool()
+        var moves = 0
+        handoff = {
+            gateEntered.countDown()
+            assertTrue(personContinues.await(5, TimeUnit.SECONDS))
+            HandoffResult.CONTINUE
+        }
+        try {
+            val call = pool.submit<ToolOutput> { handoffCall() }
+            assertTrue(gateEntered.await(5, TimeUnit.SECONDS))
+            val owner = checkNotNull(tasks.activeOwner())
+            val move = pool.submit<Boolean> {
+                core.duringHandoff(owner) {
+                    moves++
+                    transferEntered.countDown()
+                    assertTrue(transferReturned.await(5, TimeUnit.SECONDS))
+                    true
+                }
+            }
+            assertTrue(transferEntered.await(5, TimeUnit.SECONDS))
+            personContinues.countDown()
+            assertEquals(0, main.reads)
+            transferReturned.countDown()
+            assertTrue(move.get(5, TimeUnit.SECONDS))
+            assertFalse(call.get(5, TimeUnit.SECONDS).isError)
+            assertFalse(core.duringHandoff(owner) { moves++; true })
+            assertEquals(1, moves)
+            assertEquals(1, asked)
+            assertEquals(1, main.reads)
+        } finally {
+            transferReturned.countDown()
+            personContinues.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun joiningAnExistingCardRequiresAReadableMainAfterContinue() {
+        handoff = {
+            val owner = checkNotNull(tasks.activeOwner())
+            assertTrue(core.duringHandoff(owner) { true })
+            boundMain = object : PhoneDriver by main { override fun availability() = Availability(false) }
+            HandoffResult.CONTINUE
+        }
+        val result = handoffCall()
+        assertTrue(result.text, result.isError)
+        assertTrue(tasks.isPaused)
+        assertFalse(tasks.isStopped())
+        assertEquals("unconfirmed", core.log.last()?.decision)
+    }
+
     @Test fun currentHandoffContinuesAndReadsTheCurrentScreen() {
         assertFalse(handoffCall().isError)
         assertEquals(1, asked)
         assertEquals(1, main.reads)
+    }
+
+    @Test fun unavailableHandoffDoesNotClaimAUserStopOrContinueTheStep() =
+        unresolvedHandoff(HandoffResult.UNAVAILABLE, "refused:no-gate")
+
+    @Test fun dismissedHandoffDoesNotGrantContinuationOrStartAStopHold() =
+        unresolvedHandoff(HandoffResult.DISMISSED, "dismissed")
+
+    private fun unresolvedHandoff(outcome: HandoffResult, decision: String) {
+        handoff = { outcome }
+        val result = handoffCall()
+        assertTrue(result.isError)
+        assertEquals(decision, core.log.last()?.decision)
+        assertEquals(1, asked)
+        assertEquals(0, main.reads + main.writes)
+        assertTrue(tasks.isActive)
+        assertFalse(tasks.isStopped())
     }
 
     @Test fun replacedTaskCannotContinueOldHandoffOrReadItsSuccessor() {
@@ -651,7 +866,7 @@ class PhoneCorePromptOwnerTest {
     @Test fun missingTapXYObservationNamesTheActualRequiredParameter() {
         val result = core.call(PhoneToolCatalog.TAP_XY, mapOf("x" to 1, "y" to 2))
         assertTrue(result.isError)
-        assertEquals("缺少 observation（屏幕号，如 s7）。先调用 screen 拿到屏幕号。", result.text)
+        assertEquals("缺少 observation（屏幕号，如 s7）。先核对本任务最近一次实际返回的截图编号。需要新图时，主屏用 screen(image:true)，后台用 screen(image:true, background:true)。", result.text)
         assertEquals(0, asked)
         assertEquals(0, main.writes)
     }
@@ -659,9 +874,21 @@ class PhoneCorePromptOwnerTest {
     @Test fun screenIsNotAnAliasForTapXYObservation() {
         val result = core.call(PhoneToolCatalog.TAP_XY, mapOf("screen" to "s1", "x" to 1, "y" to 2))
         assertTrue(result.isError)
-        assertEquals("缺少 observation（屏幕号，如 s7）。先调用 screen 拿到屏幕号。", result.text)
+        assertEquals("缺少 observation（屏幕号，如 s7）。先核对本任务最近一次实际返回的截图编号。需要新图时，主屏用 screen(image:true)，后台用 screen(image:true, background:true)。", result.text)
         assertEquals(0, asked)
         assertEquals(0, main.writes)
+    }
+
+    @Test fun invalidImageNumberOffersBothImageRoutesWithoutReadingOrSending() {
+        val result = core.call(PhoneToolCatalog.TAP_XY, mapOf("observation" to "?", "x" to 1, "y" to 2))
+        assertTrue(result.isError)
+        assertTrue(result.text.contains("先核对本任务最近一次实际返回的截图编号。需要新图时，主屏用 screen(image:true)，后台用 screen(image:true, background:true)。"))
+        val focus = core.call(PhoneCore.FOCUS_TEXT, mapOf("observation" to "?", "text" to "hello"))
+        assertTrue(focus.isError)
+        assertEquals("屏幕号「?」不对：主屏以 s 开头（如 s7），后台屏以 b 开头（如 b3）。先调用 screen 拿到屏幕号。", focus.text)
+        assertEquals(0, asked)
+        assertEquals(0, main.reads + background.reads)
+        assertEquals(0, main.writes + background.writes)
     }
 
     @Test fun otherRequiredScreenArgumentsKeepTheirExistingName() {
@@ -762,13 +989,14 @@ class PhoneCorePromptOwnerTest {
     }
 
     @Test fun stoppingDuringSettlePreservesTheReturnedSystemResultWithoutReading() {
-        settle = { tasks.stop("stop during settle") }
+        main.awaiting = { tasks.stop("stop during settle"); null }
         val result = openApp()
         assertTrue(result.isError)
         assertTrue(result.text.startsWith(PhoneTasks.STOPPED_MESSAGE))
         assertTrue(result.text.contains("launched"))
         assertNull(result.image)
         assertEquals(1, launches)
+        assertEquals(1, main.awaitCalls)
         assertEquals(0, main.reads)
         assertEquals("stopped", core.log.last()!!.decision)
         assertTrue(core.log.last()!!.summary.contains("已尝试"))
@@ -776,15 +1004,64 @@ class PhoneCorePromptOwnerTest {
     }
 
     @Test fun interruptedSettlePreservesTheReturnedSystemResult() {
-        settle = { throw InterruptedException("settle interrupted") }
+        main.awaiting = { throw InterruptedException("settle interrupted") }
         val result = openApp()
         assertTrue(result.isError)
         assertTrue(result.text.startsWith(PhoneTasks.STOPPED_MESSAGE))
         assertTrue(result.text.contains("launched"))
+        assertNull(result.image)
         assertEquals(1, launches)
+        assertEquals(1, main.awaitCalls)
         assertEquals(0, main.reads)
         assertEquals("stopped", core.log.last()!!.decision)
         assertTrue(core.log.last()!!.summary.contains("已尝试"))
+    }
+
+    @Test fun boundStoppingDuringSettlePreservesTheReturnedSystemResultWithoutReading() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.awaiting = { tasks.stop("stop during settle"); null }
+        assertStoppedSystemReceipt(openApp())
+    }
+
+    @Test fun boundInterruptedSettlePreservesTheReturnedSystemResultWithoutReading() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.awaiting = { throw InterruptedException("settle interrupted") }
+        assertStoppedSystemReceipt(openApp())
+    }
+
+    @Test fun boundSystemReceiptDoesNotCarryAnEarlierScreenAfterStop() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.observedText = "OLD_PRIVATE_SCREEN [1] Continue"
+        main.observedImage = byteArrayOf(1, 2, 3)
+        boundMain!!.observe(detail = false, image = true)
+        main.reads = 0
+        main.awaiting = { tasks.stop("stop during settle"); null }
+        val result = openApp()
+        assertStoppedSystemReceipt(result)
+        assertFalse(result.text.contains("OLD_PRIVATE_SCREEN"))
+        assertFalse(result.text.contains("[1]"))
+    }
+
+    private fun assertStoppedSystemReceipt(result: ToolOutput) {
+        assertTrue(result.text, result.isError)
+        assertTrue(result.text, result.text.startsWith(PhoneTasks.STOPPED_MESSAGE))
+        assertTrue(result.text, result.text.contains("launched"))
+        assertNull(result.image)
+        assertNull(result.openedPackage)
+        assertEquals(1, launches)
+        assertEquals(1, main.awaitCalls)
+        assertEquals(0, main.reads)
+        assertEquals("stopped", core.log.last()!!.decision)
+        assertTrue(core.log.last()!!.summary.contains("已尝试"))
+        assertFalse(core.log.last()!!.summary.contains("launched"))
+        val plan = checkNotNull(result.nativePlanResult)
+        assertEquals(io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED, plan.outcome)
+        assertNull(plan.screen)
+        assertTrue(plan.candidates.isEmpty())
+        assertTrue(plan.steps.all { it.resolved == null && it.output == null })
     }
 
     @Test fun aFailedSystemReturnIsPreservedWhenItsOwnerWasReplaced() {
@@ -825,6 +1102,20 @@ class PhoneCorePromptOwnerTest {
         assertTrue(core.call(PhoneToolCatalog.INTENT, mapOf("kind" to "settings", "page" to "wifi")).isError)
         assertEquals(0, urls + intents)
         assertNull(startedPlan)
+    }
+
+    @Test fun ordinarySettingsIgnoreAnAppHintButAppNotificationSettingsRequireItsSubject() {
+        var lookups = 0
+        lookup = { lookups++ }
+        val settings = mapOf("kind" to "settings", "app" to "not.installed")
+        assertFalse(core.call(PhoneToolCatalog.INTENT, settings + ("page" to "wifi")).isError)
+        assertEquals(IntentSpec.Settings("wifi", null), (startedPlan as TestSystemLaunch).spec)
+        assertEquals(0, lookups)
+        assertEquals(1, intents)
+
+        assertTrue(core.call(PhoneToolCatalog.INTENT, settings + ("page" to "app_notifications")).isError)
+        assertEquals(1, lookups)
+        assertEquals(1, intents)
     }
 
     @Test fun settingsSubjectIsNotUsedAsTheHandlerAndChooserHasNoInventedApp() {
@@ -904,6 +1195,16 @@ class PhoneCorePromptOwnerTest {
         assertFalse(openUrl().isError)
         assertEquals(2, asked)
         assertEquals(1, urls)
+    }
+
+    @Test fun notificationSettingsKeepTheExactPackageWhenAnotherLaunchableAppMatchesItsName() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        fun prepare(query: String) = core.prepareCall(PhoneToolCatalog.INTENT,
+            mapOf("kind" to "settings", "page" to "app_notifications", "app" to query), owner)
+        notificationPackage = AppEntry("com.vendor.example", PhoneAppIdentity("com.vendor.example", 10234))
+        assertEquals(notificationPackage, (prepare("com.vendor.example") as Either.Right).value.requestedApp)
+        assertTrue(prepare("com.missing.example") is Either.Left)
+        assertEquals("example.app", (prepare("Exam") as Either.Right).value.requestedApp?.packageName)
     }
 
     @Test fun refreshedMainHandlerIsCheckedBeforeDispatch() {
@@ -1155,7 +1456,7 @@ class PhoneCorePromptOwnerTest {
     @Test fun secureCollectedScreenCannotExposeTheSeparatelyReturnedItems() {
         for (driver in listOf(main, background)) {
             driver.collectSnapshot = ScreenSnapshot("${driver.screen.prefix}2", "late collected screen",
-                "Example", "example.app", secure = true, image = byteArrayOf(1), imageMime = "image/png")
+                "Example", "example.app", hidden = true, image = byteArrayOf(1), imageMime = "image/png")
             val result = collectCall("${driver.screen.prefix}1")
             assertTrue(result.isError)
             assertFalse(result.text.contains("late collected item"))
@@ -1248,7 +1549,16 @@ class PhoneCorePromptOwnerTest {
             assertEquals(1, driver.collects)
         }
     }
-    @Test fun finalCollectionBatchAndAttachedScreenUseTheSamePolicySnapshot() {
+    @Test fun finalCollectionBatchAndAttachedScreenUseTheSamePolicySnapshot() =
+        checkFinalCollection(CollectionDelivery.REVOKED)
+
+    @Test fun anAllowedCollectionRegistersItsSelectedScreen() = checkFinalCollection(CollectionDelivery.ALLOWED)
+
+    @Test fun anExpiredCollectionDoesNotRegisterItsEncodedScreen() = checkFinalCollection(CollectionDelivery.EXPIRED)
+
+    private enum class CollectionDelivery { ALLOWED, REVOKED, EXPIRED }
+
+    private fun checkFinalCollection(delivery: CollectionDelivery) {
         for (driver in listOf(main, background)) {
             policyRead = null
             policies = PhonePolicies()
@@ -1256,23 +1566,46 @@ class PhoneCorePromptOwnerTest {
             driver.collectSnapshot = ScreenSnapshot("${driver.screen.prefix}2", "late collected screen",
                 "Example", "example.app", image = byteArrayOf(1, 2, 3), imageMime = "image/png",
                 readPackages = linkedSetOf("example.app", "other.app"))
+            var encoded = false
             var finalReads = 0
             var original: PhoneTasks.Owner? = null
             driver.collecting = {
                 original = checkNotNull(tasks.activeOwner())
                 policyRead = {
                     finalReads++
-                    if (finalReads == 1) PhonePolicies()
-                    else PhonePolicies(denyPackages = listOf("other.app"))
+                    if (encoded && delivery == CollectionDelivery.REVOKED) PhonePolicies(denyPackages = listOf("other.app"))
+                    else PhonePolicies()
                 }
             }
-            val result = collectCall("${driver.screen.prefix}1")
+            val ticket = PhoneReplyCommit()
+            val args = mapOf("screen" to "${driver.screen.prefix}1", "list" to 1, "max_pages" to 3)
+            val server = McpServer(emptyList(), { _, _, _ -> error("use the prepared collect") })
+            val call = McpServer.Dispatch.Call(1, PhoneToolCatalog.COLLECT, args, null, server)
+            lateinit var result: ToolOutput
+            var readsWhenEncoded = 0
+            val work = PhoneCallWork({
+                call.runWithCommit(ticket) { name, fields, _ -> core.call(name, fields).also { result = it } }
+                    .also {
+                        readsWhenEncoded = finalReads
+                        encoded = true
+                    }
+            }, remainingMs = { if (encoded && delivery == CollectionDelivery.EXPIRED) 0L else 100L },
+                expiredReply = { call.run { _, _, _ -> ToolOutput("collection deadline", true) } }, nativeReplyCommit = ticket)
+            val selected = checkNotNull(work.run())
+            val sent = delivery != CollectionDelivery.EXPIRED
+            assertEquals(sent, "late collected item" in selected)
+            assertEquals(sent, "late collected screen" in selected)
+            assertEquals(sent, "\"data\":\"AQID\"" in selected)
+            assertEquals(!sent, "collection deadline" in selected)
+            assertEquals(1, readsWhenEncoded)
             assertFalse(result.text, result.isError)
             assertTrue(result.text.contains("late collected item"))
             assertTrue(result.text.contains("late collected screen"))
             assertArrayEquals(byteArrayOf(1, 2, 3), result.image)
             assertEquals("ok", core.log.last()!!.decision)
-            assertEquals(1, finalReads)
+            assertEquals(if (sent) 2 else 1, finalReads)
+            val registered = if (delivery == CollectionDelivery.ALLOWED) listOf("${driver.screen.prefix}2") else emptyList()
+            assertEquals(registered, driver.registeredScreens)
             assertTrue(tasks.isCurrent(checkNotNull(original)))
             assertFalse(tasks.isStopped())
             assertEquals(1, driver.collects)
@@ -1547,12 +1880,16 @@ class PhoneCorePromptOwnerTest {
         assertEquals(0, main.focusInputs)
     }
 
-    @Test fun focusRejectsBroadConsentAndClosesCapturedPlan() {
+    @Test fun focusAcceptsAppRoundConsentAndClosesEachCapturedPlan() {
         committedFocusScreen()
         confirm = { Decision.ALLOW_APP_FOR_TASK }
-        assertTrue(focusCall().isError)
-        assertEquals(0, main.focusInputs)
-        assertEquals(1, main.focusCloses)
+        assertFalse(focusCall().isError)
+        committedFocusScreen()
+        assertFalse(focusCall().isError)
+        assertEquals(1, asked)
+        assertTrue(focusRequests.single().allowRound)
+        assertEquals(2, main.focusInputs)
+        assertEquals(2, main.focusCloses)
         assertFalse(tasks.isStopped())
     }
 
@@ -1669,6 +2006,62 @@ class PhoneCorePromptOwnerTest {
         val key = PhoneSkillOutcomes.Key(fixture.second.request.name, fixture.second.request.revision, fixture.second.bundle.routeSha256)
         assertEquals(1L, fixture.third.counts(key)!!.successes)
     }
+    @Test fun replaySuccessfulClickReportsVerifiedThroughTheResultOutput() {
+        val fixture = replayFixture()
+        val out = executeReplay(fixture, bind = true)
+        assertFalse(out.text, out.isError)
+        assertEquals(1, main.writes)
+        assertEquals(PhoneSkillOutcomes.Outcome.SUCCESS, fixture.first.finish(fixture.second, true, 1L))
+        fixture.first.retryAccounting(fixture.third)
+        val output = PhoneSkillReplaySelections.output(fixture.first.snapshot(fixture.second))
+        assertFalse(output.text, output.isError)
+        val result = Json.parse(output.text) as Map<*, *>
+        assertEquals("succeeded", result["state"])
+        assertEquals(1L, result["completedSteps"])
+        assertEquals("verified", result["stepDispatch"])
+        val key = PhoneSkillOutcomes.Key(fixture.second.request.name, fixture.second.request.revision, fixture.second.bundle.routeSha256)
+        assertEquals(1L, fixture.third.counts(key)!!.successes)
+    }
+    @Test fun replayLaterUnverifiedClickReportsDispatchAfterAnEarlierVerifiedStep() {
+        val step = PhoneSkillRoute.Step(PhoneSkillRoute.Op.SELECT_OPTION, "app1", PhoneScreen.MAIN,
+            "navigation", "bottom-tabs", PhoneSkillRoute.Value.OptionLiteral("more"), PhoneSkillRoute.Post.OptionSelected)
+        val route = PhoneSkillRoute.Route("phone-task-" + "1".repeat(32), "2".repeat(32), "markor-navigation-v1",
+            listOf("app1"), emptyList(), listOf(step, step))
+        val fixture = replayFixture(preparedRoute = route)
+        val first = checkNotNull(main.replayPlan)
+        val second = object : SkillReplayPlan {
+            override val before = first.before.copy(id = "sReplaySecond")
+            override val target = checkNotNull(first.target).copy(screenId = before.id)
+            override val alreadySatisfied = false
+            override var attempted = false
+            override val post = SkillReplayPost.UNKNOWN
+            override fun perform(allowed: () -> Boolean): ActionResult {
+                check(allowed())
+                attempted = true
+                main.writes++
+                return ActionResult(true, "post unavailable", before)
+            }
+            override fun close() { }
+        }
+        // A later preparation owns a fresh plan; its attempt cannot inherit the first post proof.
+        main.replayPlan = object : SkillReplayPlan by first {
+            override fun perform(allowed: () -> Boolean) = first.perform(allowed).also { main.replayPlan = second }
+        }
+        val out = executeReplay(fixture, bind = true)
+        assertTrue(out.text, out.isError)
+        assertEquals(2, main.writes)
+        assertEquals(PhoneSkillOutcomes.Outcome.UNKNOWN, fixture.first.finish(fixture.second, false, 1L))
+        fixture.first.retryAccounting(fixture.third)
+        val output = PhoneSkillReplaySelections.output(fixture.first.snapshot(fixture.second))
+        assertTrue(output.text, output.isError)
+        val result = Json.parse(output.text) as Map<*, *>
+        assertEquals("unknown", result["state"])
+        assertEquals(1L, result["completedSteps"])
+        assertEquals("dispatched", result["stepDispatch"])
+        val key = PhoneSkillOutcomes.Key(fixture.second.request.name, fixture.second.request.revision, fixture.second.bundle.routeSha256)
+        assertEquals(0L, fixture.third.counts(key)!!.successes)
+        assertEquals(PhoneSkillOutcomes.Outcome.UNKNOWN, fixture.third.counts(key)!!.last)
+    }
     @Test fun replayLatePolicyDenialStopsTheOriginalSingleAttempt() {
         val fixture = replayFixture(beforeAttempt = { policies = PhonePolicies(denyPackages = listOf("example.app")) })
         assertTrue(executeReplay(fixture).isError)
@@ -1710,7 +2103,7 @@ class PhoneCorePromptOwnerTest {
     @Test fun foreignObservationCollectIsARealLedgerRefusalWithoutPhysicalCollectionOrStop() {
         val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
         boundMain = PhoneTaskObservations(tasks).bind(main, owner)
-        boundMain!!.observe(false, false)
+        boundMain!!.observe(false, false).also { boundMain!!.commitReturnedObservation(it.id) }
         val result = collectCall("s999")
         assertTrue(result.text, result.isError)
         assertTrue(result.text.contains("屏幕编号不属于本任务"))
@@ -1724,7 +2117,7 @@ class PhoneCorePromptOwnerTest {
     @Test fun currentLedgerAllowsAnActuallyEmptyCollectionAndKeepsNormalPartialResults() {
         val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
         boundMain = PhoneTaskObservations(tasks).bind(main, owner)
-        boundMain!!.observe(false, false)
+        boundMain!!.observe(false, false).also { boundMain!!.commitReturnedObservation(it.id) }
         main.collectScreen = false
         main.collectItems = emptyList()
         main.collectPages = 0

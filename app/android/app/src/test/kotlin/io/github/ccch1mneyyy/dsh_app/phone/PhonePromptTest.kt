@@ -57,6 +57,28 @@ class PhonePromptTest {
         assertEquals(PromptOutcome.ALLOW_APP, t.await().outcome)
     }
 
+    @Test fun planApplicationNotificationMustOpenTheSameFullCardBeforeApproval() {
+        val packages = (1..16).map { "example.app$it." + "segment".repeat(34) }.toSet()
+        val text = packages.joinToString("\n") { "Application with a long display name · $it" }
+        assertTrue(text.length > 4096)
+        val request = ConfirmRequest(text, null, null, false, appPackages = packages)
+        val content = PromptContent(PromptKind.NATIVE_CONFIRM, text, request)
+        val ticket = arbiter.begin(null, source, content, 30_000) { true }!!
+        val notification = shown(ticket, PromptSurface.NOTIFICATION)
+        assertFalse(notification.choose(PromptChoice.ALLOW_APP))
+        assertTrue(ticket.live)
+        assertEquals(listOf(PromptChoice.OPEN, PromptChoice.REJECT), content.notificationChoices)
+        // The existing native OPEN route retires this presentation, not the ticket.
+        notification.retire()
+        val full = shown(ticket, PromptSurface.APP)
+        assertEquals(text, full.ticket.content.text)
+        assertEquals(packages, full.ticket.content.native!!.appPackages)
+        assertFalse(notification.choose(PromptChoice.ALLOW_APP))
+        assertTrue(full.choose(PromptChoice.ALLOW_APP))
+        assertEquals(PromptOutcome.ALLOW_APP, ticket.finalResult().outcome)
+        assertEquals(PromptSurface.APP, ticket.finalResult().presented)
+    }
+
     @Test fun aOnceOnlyNativeRequestRejectsAnUnlistedRoundChoice() {
         val request = ConfirmRequest("once", "App", "example.app", false, allowRound = false)
         val t = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "once", request), 30_000) { true }!!
@@ -89,6 +111,50 @@ class PhonePromptTest {
         assertTrue(native.live)
         native.stop()
         assertNotNull(arbiter.begin("engine", source, content(), 30_000) { true })
+    }
+
+    @Test fun aCompletedQuestionDoesNotBlockAdmissionWhileItsReleaseCallbackWaits() {
+        val release = CountDownLatch(1)
+        var duringCheck: (() -> Unit)? = null
+        var firstOutcome: PromptOutcome? = null
+        val first = begin("first") { duringCheck?.invoke(); true }
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val completed = worker.submit {
+                check(release.await(2, TimeUnit.SECONDS))
+                first.unavailable()
+            }
+            duringCheck = {
+                duringCheck = null
+                release.countDown()
+                // The result is committed before completion callbacks reacquire the slot lock.
+                firstOutcome = first.await().outcome
+            }
+            val second = arbiter.begin("second", Any(), content(), 30_000) { true }
+            completed.get(2, TimeUnit.SECONDS)
+            assertEquals(PromptOutcome.UNAVAILABLE, firstOutcome)
+            assertNotNull(second)
+            assertSame(second, arbiter.current())
+            assertTrue(second!!.live)
+            assertNull(arbiter.begin("third", source, content(), 30_000) { true })
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+        }
+    }
+
+    @Test fun expiringAnOldQuestionDoesNotRemoveItsReentrantSuccessor() {
+        val first = begin("first")
+        var successor: PromptTicket? = null
+        first.onFinished {
+            successor = arbiter.begin("from-callback", Any(), content(), 30_000) { true }
+        }
+        now = first.deadline
+        assertNull(arbiter.begin("competing", source, content(), 30_000) { true })
+        assertEquals(PromptOutcome.TIMEOUT, first.finalResult().outcome)
+        assertNotNull(successor)
+        assertSame(successor, arbiter.current())
+        assertTrue(successor!!.live)
     }
 
     @Test fun concurrentRequestsStillHaveOneWinner() {
@@ -127,6 +193,48 @@ class PhonePromptTest {
         assertEquals(PromptOutcome.TIMEOUT, t.finalResult().outcome)
     }
 
+    @Test fun nativeConfirmationCanBeAnsweredAfterThirtySecondsOnEverySurface() {
+        for (surface in listOf(PromptSurface.OVERLAY, PromptSurface.NOTIFICATION, PromptSurface.APP)) {
+            val request = ConfirmRequest("step", "Example", "example.app", false)
+            val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
+                request.timeoutMs) { true }!!
+            val p = shown(ticket, surface)
+            now += 30_000
+            assertTrue(ticket.live)
+            assertTrue(p.choose(PromptChoice.ALLOW_ONCE))
+            assertEquals(PromptOutcome.ALLOW_ONCE, ticket.finalResult().outcome)
+        }
+    }
+
+    @Test fun nativeConfirmationTimesOutAtTwoMinutesOnEverySurface() {
+        for (surface in listOf(PromptSurface.OVERLAY, PromptSurface.NOTIFICATION, PromptSurface.APP)) {
+            val request = ConfirmRequest("step", "Example", "example.app", false)
+            val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
+                request.timeoutMs) { true }!!
+            val p = shown(ticket, surface)
+            now += 119_999
+            assertTrue(ticket.live)
+            now++
+            assertFalse(p.choose(PromptChoice.ALLOW_ONCE))
+            assertEquals(PromptOutcome.TIMEOUT, ticket.finalResult().outcome)
+        }
+    }
+
+    @Test fun nativeConfirmationFallbackKeepsTheOriginalTwoMinuteDeadline() {
+        val request = ConfirmRequest("step", "Example", "example.app", false)
+        val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
+            request.timeoutMs) { true }!!
+        val overlay = shown(ticket)
+        now += 90_000
+        overlay.retire()
+        val app = shown(ticket, PromptSurface.APP)
+        assertEquals(30_000L, ticket.remainingMs)
+        assertFalse(overlay.choose(PromptChoice.ALLOW_ONCE))
+        now += 30_000
+        assertFalse(app.choose(PromptChoice.ALLOW_ONCE))
+        assertEquals(PromptOutcome.TIMEOUT, ticket.finalResult().outcome)
+    }
+
     @Test fun aLateTouchIsRejectedAtTheDeadline() {
         val t = begin(); val p = shown(t); now += 30_000
         assertFalse(p.choose(PromptChoice.ALLOW_ONCE))
@@ -143,17 +251,102 @@ class PhonePromptTest {
         assertEquals(PromptSurface.APP, t.finalResult().presented)
     }
 
+    @Test fun dismissedNotificationCannotCloseTheAppPresentationThatReplacedIt() {
+        val ticket = begin(kind = PromptKind.HANDOFF)
+        val notification = shown(ticket, PromptSurface.NOTIFICATION)
+        assertTrue(notification.live)
+        notification.retire()
+        val app = shown(ticket, PromptSurface.APP)
+        assertFalse(notification.dismiss())
+        assertTrue(app.choose(PromptChoice.STOP))
+        assertEquals(PromptResult(PromptOutcome.STOPPED, PromptSurface.APP), ticket.finalResult())
+    }
+
+    @Test fun dismissalRechecksTheDeadlineWhenItFinishes() {
+        var advanceAfterRead = false
+        val clocked = PromptArbiter({ now.also { if (advanceAfterRead) now++ } })
+        val ticket = clocked.begin(null, source, content(PromptKind.REVIEW), 30_000) { true }!!
+        val app = shown(ticket, PromptSurface.APP)
+        now = ticket.deadline - 1
+        advanceAfterRead = true
+        app.dismiss()
+        assertEquals(PromptResult(PromptOutcome.TIMEOUT, PromptSurface.APP), ticket.finalResult())
+    }
+
+    @Test fun onlyAShownPresentationCanDismissOnceBeforeTheDeadline() {
+        val ticket = begin(kind = PromptKind.REVIEW)
+        val app = ticket.attempt(PromptSurface.APP)!!
+        var replies = 0
+        ticket.onFinished { replies++ }
+        assertFalse(app.dismiss())
+        assertTrue(app.markShown())
+        now = ticket.deadline - 1
+        assertTrue(app.dismiss())
+        assertFalse(app.dismiss())
+        assertEquals(1, replies)
+        assertEquals(PromptResult(PromptOutcome.DISMISSED, PromptSurface.APP), ticket.finalResult())
+    }
+
     @Test fun failedPresentationDoesNotClaimToHaveBeenShown() {
         val t = begin(); val overlay = t.attempt(PromptSurface.OVERLAY)!!; overlay.retire()
         t.unavailable()
         assertEquals(PromptSurface.NONE, t.finalResult().presented)
     }
 
+    @Test fun failedAppFallbackUsesTheOriginalDeadlineOnlyForAPreviouslyShownTicket() {
+        for (wasShown in listOf(false, true)) for (offset in listOf(-1L, 0L, 1L)) {
+            val ticket = begin("request-$wasShown-$offset")
+            val notice = ticket.attempt(PromptSurface.NOTIFICATION)!!
+            if (wasShown) assertTrue(notice.markShown())
+            notice.retire()
+            val app = ticket.attempt(PromptSurface.APP)!!
+            now = ticket.deadline + offset
+            app.retire()
+            ticket.unavailable()
+            val presented = if (wasShown) PromptSurface.NOTIFICATION else PromptSurface.NONE
+            val expected = if (wasShown && offset >= 0) PromptResult(PromptOutcome.TIMEOUT, presented)
+                else PromptResult(PromptOutcome.UNAVAILABLE, presented, "unavailable")
+            assertEquals(expected, ticket.finalResult())
+        }
+    }
+
     @Test fun callbacksAndRemovalRunOnceDespiteMultipleRetirements() {
-        val t = begin(); var count = 0; t.onFinished { count++ }
-        t.stop(); t.unavailable(); t.dismiss(); now += 60_000; t.check()
+        val t = begin(); val p = shown(t); var count = 0; t.onFinished { count++ }
+        t.stop(); t.unavailable(); p.dismiss(); now += 60_000; t.check()
         assertEquals(1, count)
         var late = 0; t.onFinished { late++ }; assertEquals(1, late)
+    }
+
+    @Test fun activityDetachRetiresOnlyTheStillShownAppDialog() {
+        val first = begin("first")
+        val overlay = shown(first)
+        first.activityDetached()
+        assertTrue(overlay.live)
+        val pendingApp = first.attempt(PromptSurface.APP)!!
+        first.activityDetached()
+        assertTrue(pendingApp.markShown())
+        first.activityDetached()
+        assertEquals(PromptResult(PromptOutcome.STOPPED, PromptSurface.APP, "stale"), first.finalResult())
+
+        val second = begin("second")
+        val notice = shown(second, PromptSurface.NOTIFICATION)
+        first.activityDetached()
+        second.activityDetached()
+        assertTrue(notice.live)
+    }
+
+    @Test fun expiredDialogDetachKeepsItsTimeoutAndLeavesTheNextTicketAlone() {
+        val old = begin("old")
+        shown(old, PromptSurface.APP)
+        now = old.deadline
+        val next = begin("new")
+        val dialog = shown(next, PromptSurface.APP)
+        old.activityDetached()
+        assertEquals(PromptResult(PromptOutcome.TIMEOUT, PromptSurface.APP), old.finalResult())
+        assertTrue(dialog.live)
+        now = next.deadline
+        next.activityDetached()
+        assertEquals(PromptResult(PromptOutcome.TIMEOUT, PromptSurface.APP), next.finalResult())
     }
 
     @Test fun exactPluginOwnerDetachDoesNotCancelAnotherOwner() {
@@ -168,6 +361,53 @@ class PhonePromptTest {
         assertFalse(p.choose(PromptChoice.ALLOW_ONCE))
         assertEquals(PromptOutcome.STOPPED, t.finalResult().outcome)
         assertNull(tasks.beforeTaskOwner())
+    }
+
+    @Test fun preToolPromptCanBindWhenTheStatusReportsIdleBeforeTheSweep() {
+        var time = 1_000L
+        val tasks = PhoneTasks(clock = { time })
+        val old = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        assertTrue(tasks.confirmIfCurrent(old, "example.app", waiveTask = true))
+        val ended = mutableListOf<PhoneTasks.Snapshot>()
+        tasks.addListener { ended += it }
+
+        time += tasks.idleMs
+        assertTrue(tasks.snapshot().active)
+        assertNull(tasks.beforeTaskOwner())
+        time++
+        assertFalse(tasks.snapshot().active)
+        val owner = checkNotNull(tasks.beforeTaskOwner())
+        assertEquals(listOf(old.taskId), ended.map { it.id })
+        assertFalse(ended.single().active)
+        assertFalse(tasks.expireIdle())
+        assertTrue(tasks.isCurrent(owner))
+        assertFalse(tasks.isCurrent(old))
+        assertFalse(tasks.isApproved("example.app"))
+        assertFalse(tasks.isWaived)
+
+        val ticket = begin { tasks.isCurrent(owner) }
+        assertTrue(shown(ticket).choose(PromptChoice.ALLOW_ONCE))
+        assertEquals(PromptOutcome.ALLOW_ONCE, ticket.finalResult().outcome)
+        assertFalse(tasks.isApproved("example.app"))
+        tasks.begin()
+        assertEquals(PromptOutcome.STOPPED, ticket.finalResult().outcome)
+    }
+
+    @Test fun preToolPromptCannotAdoptANewLifetimeCreatedByAnIdleListener() {
+        var time = 1_000L
+        val tasks = PhoneTasks(clock = { time })
+        val old = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        tasks.addListener { state ->
+            if (!state.active && state.id == old.taskId) {
+                tasks.begin()
+                assertTrue(tasks.finish())
+            }
+        }
+        time += tasks.idleMs + 1
+        assertNull(tasks.beforeTaskOwner())
+        assertFalse(tasks.snapshot().active)
+        assertNotEquals(old.taskId, tasks.snapshot().id)
+        assertNotNull(tasks.beforeTaskOwner())
     }
 
     @Test fun preToolPromptRetiresOnEngineLossEvenWithNoActiveTask() {

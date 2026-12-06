@@ -636,7 +636,7 @@ void main() {
 
       await tester.tap(find.text('she'));
       await tester.pumpAndSettle();
-      expect(_inSheet('没能卸载。她正在用着，先离开伙伴小屋或关掉悬浮窗再试。'), findsOneWidget);
+      expect(_inSheet('没能卸载。她正在使用中，先退出「伙伴小屋」或关闭悬浮窗再试。'), findsOneWidget);
       // Trying again is the person's call, and goes through the question again.
       expect(_sheetUninstall, findsOneWidget);
       expect(bench.installed.uninstalled, isEmpty);

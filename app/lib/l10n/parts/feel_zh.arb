@@ -5,10 +5,11 @@
   "feelStreamHaptics": "回复输出时轻震",
   "feelStreamHapticsHint": "回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下",
   "feelSounds": "界面音效",
-  "feelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响",
+  "feelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；跟随媒体音量，在 App 里按音量键就能调，手机静音或振动时不响",
+  "feelSoundsHintIos": "发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；跟随铃声音量，静音模式下不响",
   "feelLaunchSound": "启动音",
   "feelLaunchSoundHint": "打开 App 时，启动画面配一段短音",
   "searchKwFeelHaptics": "震动,振动,触感,触觉,马达,线性马达,haptic",
-  "searchKwFeelSounds": "声音,音效,提示音,完成提示,静音,sound",
+  "searchKwFeelSounds": "声音,音效,提示音,完成提示,静音,音量,媒体音量,铃声,sound",
   "searchKwFeelLaunchSound": "启动音,开机音,启动音效,启动动画,开屏,launch sound"
 }

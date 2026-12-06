@@ -12,6 +12,7 @@ import android.content.Intent
 import android.util.Log
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
 
 /**
  * LADB-style pairing helper: a heads-up notification carrying a [RemoteInput] text box, so the
@@ -30,17 +31,17 @@ object AdbPairingNotification {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, AppStrings.get(context, R.string.pairing_channel), NotificationManager.IMPORTANCE_HIGH))
-        val remoteInput = RemoteInput.Builder(CODE_KEY).setLabel(AppStrings.get(context, R.string.pairing_code)).build()
+        val remoteInput = RemoteInput.Builder(CODE_KEY).setLabel(PhoneNotificationMarker.label(AppStrings.get(context, R.string.pairing_code))).build()
         val submit = Intent(ACTION_SUBMIT).setPackage(context.packageName)
         val pending = PendingIntent.getBroadcast(
             context, 0, submit, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-        val action = Notification.Action.Builder(0, AppStrings.get(context, R.string.pairing_enter), pending)
+        val action = Notification.Action.Builder(0, PhoneNotificationMarker.label(AppStrings.get(context, R.string.pairing_enter)), pending)
             .addRemoteInput(remoteInput)
             .setAllowGeneratedReplies(false)
             .build()
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_dsh)
-            .setContentTitle(AppStrings.get(context, R.string.pairing_title))
+            .setContentTitle(PhoneNotificationMarker.label(AppStrings.get(context, R.string.pairing_title)))
             .setContentText(AppStrings.get(context, R.string.pairing_text))
             .setOngoing(true)
             .addAction(action)
@@ -69,7 +70,7 @@ object AdbPairingNotification {
             NOTIFICATION_ID,
             Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_dsh)
-                .setContentTitle(AppStrings.get(context, R.string.pairing_title))
+                .setContentTitle(PhoneNotificationMarker.label(AppStrings.get(context, R.string.pairing_title)))
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)

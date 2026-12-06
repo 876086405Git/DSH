@@ -6,18 +6,18 @@
   "speechVoiceTitle": "朗读的声音",
   "speechVoiceHello": "你好，这是朗读的声音。",
   "speechVoiceDeepseek": "DeepSeek",
-  "speechVoiceDeepseekHint": "登录的 DeepSeek 账号付费；没登录，或账号不能用于语音时，用设置里的 API Key。不用另外配置",
-  "speechVoiceDeepseekFooter": "按朗读的字数计费，价格见 DeepSeek 开放平台。读出前会去掉代码块、表格和链接地址。",
+  "speechVoiceDeepseekHint": "优先用 DeepSeek 账号扣费，不可用时自动切到设置里的 API Key，免配置",
+  "speechVoiceDeepseekFooter": "按朗读字数计费（详见 DeepSeek 开放平台）；朗读前会自动跳过代码块、表格和链接。",
   "speechVoiceStella": "海星（女声）",
   "speechVoiceTide": "暗潮（男声）",
   "speechVoiceStellaShort": "海星",
   "speechVoiceTideShort": "暗潮",
   "speechVoiceFollow": "跟朗读一样",
-  "speechVoiceFollowHint": "用设置 › 语音里朗读的声音",
-  "speechNotSetUp": "朗读的声音还没设置好，去设置 › 语音看看",
+  "speechVoiceFollowHint": "同「设置 › 语音」的朗读声音",
+  "speechNotSetUp": "还没选朗读声音，去「设置 › 语音」看看",
   "speechNoCredential": "要先登录 DeepSeek 账号，或在设置里填 API Key",
-  "speechAccountUnusable": "已登录的账号在这里付不了 DeepSeek 语音：当前连接的 DSH 版本较旧（更新后就行），或正经 DSH Remote 中继连接。在设置里填 DeepSeek API Key 就能用",
-  "speechSignIn": "DeepSeek 账号用不了语音（可能登录过期，或语音只认 API Key）。重新登录，或在设置里填上 API Key",
+  "speechAccountUnusable": "当前 DeepSeek 账号无法直接用语音。\n请在设置里填 API Key。",
+  "speechSignIn": "DeepSeek 账号暂不能用语音（登录过期或需 API Key）。请重登，或在设置填 API Key",
   "speechUnauthorized": "DeepSeek API Key 无效，请在设置里检查",
   "speechBalance": "DeepSeek 余额不足",
   "speechRateLimited": "请求太频繁，稍后再试",
@@ -28,7 +28,7 @@
   "speechNetwork": "连不上语音服务，请检查网络",
   "speechReadFailed": "朗读失败",
   "speechListenFailed": "识别失败",
-  "speechCloudNotice": "语音会发给 DeepSeek 识别。想在手机上识别，可以换成语音模型。",
+  "speechCloudNotice": "语音会发往 DeepSeek 识别；想本地识别，可换语音模型。",
   "speechCloudNotSetUp": "还没设置云端识别服务",
   "speechCallTile": "语音通话",
   "speechCallSection": "语音通话",
@@ -51,6 +51,8 @@
   "speechCallCutEarly": "（你刚开口我就打断了你，这条回答我没听到。）",
   "speechCallCue": "思考提示音",
   "speechCallCueHint": "回答一时没出声时，轻响一声表示还在想",
+  "speechCallBackground": "后台保持通话",
+  "speechCallBackgroundHint": "切到其他应用或锁屏时继续通话；关闭后或系统收回后台权限时会结束",
   "speechLiveSection": "实时字幕",
   "speechLiveName": "流式识别模型",
   "speechLiveSystemName": "系统识别（普通话）",
@@ -65,8 +67,8 @@
       }
     }
   },
-  "speechLiveSystemFooter": "字幕和插话判断由鸿蒙系统识别在手机上完成；发给 AI 的文字仍由上面选的识别方式给出，选了云端识别录音就会上传。",
-  "speechLiveAbsentNote": "下载后，通话时一边说一边出字，插话也停得更快。约 {mb}，在手机上运行",
+  "speechLiveSystemFooter": "实时字幕和插话判断由鸿蒙系统本地完成。\n\n发给 AI 的文字仍用上方所选方式，选云端时会上传录音。",
+  "speechLiveAbsentNote": "下载后支持通话边说边出字、插话打断更灵敏。约 {mb}，纯本地运行",
   "@speechLiveAbsentNote": {
     "placeholders": {
       "mb": {
@@ -83,8 +85,8 @@
     }
   },
   "speechLiveBlocked": "已停用",
-  "speechLiveBlockedNote": "在这台手机上运行时出过问题，实时字幕已停用，通话照常。删除后重新下载可以再试。",
-  "speechLiveFooter": "字幕和插话判断在手机上完成；发给 AI 的文字仍由上面选的识别方式给出，选了云端识别录音就会上传。",
+  "speechLiveBlockedNote": "在本机运行时异常，实时字幕已停用（不影响通话）。可删除后重新下载再试。",
+  "speechLiveFooter": "实时字幕和插话判断均在本地完成。\n\n发给 AI 的文字仍用上方所选方式，选云端时会上传录音。",
   "speechLiveDeleteTitle": "删除流式识别模型？",
   "speechLiveDeleteBody": "删除后通话不再显示实时字幕，随时可以重新下载。",
   "speechCallStarting": "正在接通",
@@ -96,8 +98,8 @@
   "speechCallEnded": "通话已结束",
   "speechCallEndPermission": "没有麦克风权限",
   "speechCallEndMicrophone": "麦克风被占用或打不开",
-  "speechCallEndNoRecognizerSignedIn": "通话要能识别录音。已登录的账号在这里付不了 DeepSeek 语音（当前连接的 DSH 版本较旧，或经 DSH Remote 中继）：在设置里填 DeepSeek API Key，或在设置 › 语音里下载语音模型",
-  "speechCallEndNoRecognizer": "通话需要能识别录音的方式：登录 DeepSeek 账号、填 API Key，或下载语音模型",
+  "speechCallEndNoRecognizerSignedIn": "无法识别通话录音：当前连接不支持用已登录账号付 DeepSeek 语音（DSH 版本较旧或正走 DSH Remote）。\n\n请填写 DeepSeek API Key，或在「设置 › 语音」下载语音模型。",
+  "speechCallEndNoRecognizer": "通话需要语音识别：登录 DeepSeek 账号、填 API Key 或下载语音模型。",
   "speechCallEndBackground": "切到后台时通话会结束",
   "speechCallEndFailed": "录音出错，通话已结束",
   "speechCallSendFailed": "没发出去，再说一次",
@@ -134,5 +136,5 @@
   "speechCallVisualRing": "光环",
   "speechCallVisualMono": "细线",
   "speechCallVisualGlass": "光球",
-  "speechInsecure": "这个云端服务的地址不是 https，Key 不能这样发出去"
+  "speechInsecure": "服务地址非 HTTPS，为防泄露不会发送 Key。"
 }

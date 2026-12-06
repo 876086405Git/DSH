@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/pets/pet_library.dart';
 import 'package:dsh_app/pets/pet_pack.dart';
+import 'package:dsh_app/share_hosted/hosted_config.dart';
 import 'package:dsh_app/workshop/workshop_client.dart';
 import 'package:dsh_app/workshop/workshop_models.dart';
 import 'package:dsh_app/workshop/workshop_receipt.dart';
@@ -56,12 +57,17 @@ void main() {
   Directory folder(String id) => Directory('${petsRoot.path}/user-$id');
   File receiptFile(String id) => File('${folder(id).path}/$workshopReceiptName');
   File manifest(String id) => File('${folder(id).path}/pack.json');
-  WorkshopReceipt receipt(String id, {String version = '1.0.0'}) => WorkshopReceipt(kind: 'pet', id: id,
-    version: version, sha256: workshopMeta(id: id)['sha256'] as String, origin: workshopTestOrigin);
+  WorkshopReceipt receipt(String id, {String version = '1.0.0', Uri? origin}) => WorkshopReceipt(
+    kind: 'pet',
+    id: id,
+    version: version,
+    sha256: workshopMeta(id: id)['sha256'] as String,
+    origin: origin ?? workshopTestOrigin,
+  );
 
-  Future<void> installPet(String id, {bool tracked = true, String version = '1.0.0'}) async {
+  Future<void> installPet(String id, {bool tracked = true, String version = '1.0.0', Uri? origin}) async {
     final zip = workshopZip(temp, {'pack.json': utf8.encode(jsonEncode(workshopPet(id: id))), 'idle.png': workshopPng()});
-    expect((await pets.install(zip, workshop: tracked ? receipt(id, version: version) : null)).id, 'user-$id');
+    expect((await pets.install(zip, workshop: tracked ? receipt(id, version: version, origin: origin) : null)).id, 'user-$id');
   }
 
   Future<void> seed() async {
@@ -217,6 +223,35 @@ void main() {
       expect(http.requests, isEmpty);
     });
   }
+
+  test('installed official packs can update across the domain migration', () async {
+    final current = Uri.parse(shareHostOrigin);
+    final legacy = Uri.parse(legacyShareHostOrigin);
+    client.close();
+    client = WorkshopClient(origin: current, cacheFile: File('${temp.path}/catalog.json'), http: http);
+    useLibrary(pets);
+
+    await installPet('cat', origin: legacy);
+    await installPet('dog');
+    final newer = WorkshopCatalog.fromJson(workshopCatalogJson(entries: [
+      workshopEntryJson(metadata: workshopMeta(id: 'cat', version: '1.1.0')),
+      workshopEntryJson(metadata: workshopMeta(id: 'dog', version: '1.1.0')),
+    ]));
+
+    final browse = await repository.states(newer);
+    expect(browse.singleWhere((row) => row.entry.metadata.id == 'cat').updateAvailable, isTrue);
+    expect(browse.singleWhere((row) => row.entry.metadata.id == 'dog').installed, isNull);
+    final installed = await repository.installedStates(newer);
+    expect(installed.singleWhere((row) => row.installed.localId == 'user-cat').updateAvailable, isTrue);
+    expect(installed.singleWhere((row) => row.installed.localId == 'user-dog').unavailable, 'workshop_other_origin');
+
+    await installPet('cat', version: '1.1.0', origin: current);
+    expect((await pets.workshopReceipt('user-cat'))!.same(receipt('cat', version: '1.1.0', origin: current)), isTrue);
+    await expectLater(
+      workshopCheckReplacement(folder('cat'), receipt('cat', origin: legacy), replaceExisting: false),
+      workshopError('workshop_downgrade'),
+    );
+  });
 
   test('a broken pack removal target cannot delete a later replacement', () async {
     await installPet('cat');

@@ -28,9 +28,9 @@
   "chatContinuedInNewChat": "已在新对话中继续",
   "chatReadOriginalImageFailed": "读取原图失败，请重试",
   "chatRegenerateFailed": "重新回答失败",
-  "chatRegeneratedInNewChat": "已在新对话中重新回答",
-  "chatOpenedInNewChatReattach": "已在新对话中打开，附件需重新添加",
-  "chatOpenedInNewChat": "已在新对话中打开",
+  "chatRegeneratedInNewChat": "正在重新回答",
+  "chatOpenedInNewChatReattach": "发送后保留为新版本，附件需重新添加",
+  "chatOpenedInNewChat": "正在编辑，发送后保留为新版本",
   "chatForkQueuedLeft": "{message}（{left} 条排队消息未能带走）",
   "@chatForkQueuedLeft": {
     "placeholders": {
@@ -78,7 +78,7 @@
       }
     }
   },
-  "chatAttachmentPermission": "没有权限，可在系统设置中开启",
+  "chatAttachmentPermission": "缺少权限，去系统设置里开启",
   "chatOpenAttachmentFailed": "没能打开附件",
   "chatReadFailed": "读取失败",
   "chatReadImageFailed": "没能读取图片",
@@ -131,7 +131,7 @@
   "chatResumeGoal": "恢复",
   "chatResumeGoalHint": "继续自动推进",
   "chatClearGoal": "清除目标",
-  "chatGoalHint": "要完成什么",
+  "chatGoalHint": "想完成什么目标？",
   "chatClearGoalTitle": "清除目标？",
   "chatTodoCurrent": "正在：{content}",
   "@chatTodoCurrent": {
@@ -531,11 +531,13 @@
   "chatSubmit": "提交",
   "chatSelectText": "选择文字",
   "chatRegenerate": "重新回答",
+  "chatPreviousReplyVersion": "上一版回答",
+  "chatNextReplyVersion": "下一版回答",
   "chatBranchFromHere": "从这里分叉",
   "chatEditAndResend": "编辑后重发",
-  "chatRegenerateHint": "在新对话中重新生成，原对话不变",
+  "chatRegenerateHint": "保留原回答，在同一对话里切换版本",
   "chatBranchHint": "在新对话中继续，原对话不变",
-  "chatEditResendHint": "在新对话中改写，图片和文件需重新添加；原对话不变",
+  "chatEditResendHint": "在输入框修改，重发后可切换版本；附件需重新添加",
   "chatSaveToPhotos": "保存到相册",
   "chatCopyAll": "全部复制",
   "chatRequestRetrying": "请求失败，正在重试",
@@ -566,7 +568,7 @@
       }
     }
   },
-  "chatProviderKeyMissing": "这个模型渠道还没有密钥",
+  "chatProviderKeyMissing": "该渠道还没填 API Key",
   "chatDeepSeekKeyMissing": "还没有 DeepSeek API Key",
   "chatOutputLimitReached": "已达单次输出上限",
   "chatTurnBlocked": "本轮已被拦截",
@@ -601,7 +603,7 @@
   "chatViewOriginal": "查看原文",
   "chatViewTranslation": "查看译文",
   "chatTranslating": "正在翻译",
-  "chatToolFailures": "{label},{count} 个失败",
+  "chatToolFailures": "{label}，{count} 个失败",
   "@chatToolFailures": {
     "placeholders": {
       "label": {

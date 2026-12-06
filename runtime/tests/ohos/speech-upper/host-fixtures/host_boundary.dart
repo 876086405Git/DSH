@@ -30,6 +30,7 @@ class CompanionSpeaker {
   set settings(CompanionVoiceSettings next) {}
   String? lastError;
   Stream<CompanionVoiceEvent> get events => const Stream.empty();
+  Stream<void> get stops => const Stream.empty();
   Future<bool> ready(CompanionVoiceSettings next) async => false;
   Future<bool> warmPhone() async => false;
   Future<String?> preview(CompanionVoiceSettings next, String text) async => throw UnimplementedError();

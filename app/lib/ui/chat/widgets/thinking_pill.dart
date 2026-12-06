@@ -717,7 +717,11 @@ class _TranslatableReasoningState extends ConsumerState<_TranslatableReasoning> 
   @override
   void initState() {
     super.initState();
-    _listen(widget.holder.controller);
+    final controller = widget.holder.controller;
+    if (controller != null && widget.holder.language == reasoningUiLanguage) {
+      controller.update(widget.text, running: widget.active);
+    }
+    _listen(controller);
   }
 
   @override

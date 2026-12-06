@@ -1,18 +1,93 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
+import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageGeometry
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageObservation
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrResult
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrVisual
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.VisualFrame
 import org.junit.Assert.*
 import org.junit.Test
 
 class BackgroundCoordinatesTest {
+    @Test fun sameAcceptedImageRetainsBothNativeActionFactsAndOcrSecretRegions() {
+        val image = BackgroundCoordinateImage()
+        val action = BackgroundCoordinateTarget.from(301, VisualBounds(60, 60, 90, 90),
+            VisualBounds(0, 0, 100, 200), "支付", null, null, null)!!
+        val privateText = LocalOcrResult.Recognized(listOf(
+            LocalOcrResult.Line("密码", 5, 10, 30, 30), LocalOcrResult.Line("Cedar-9", 40, 10, 95, 30)))
+        val regions = LocalOcrVisual.redactions(privateText, 100, 200, 100, 200).secretBounds
+            .map { VisualBounds(it.left, it.top, it.right, it.bottom) }
+        image.publishScope("b1", true, "owner", PhoneAppIdentity("example.app", 10123))
+        image.candidate("b1", BackgroundCoordinateImage.Receipt("nonce", 100, 200),
+            sensitiveTargets = listOf(action), secretBounds = regions)
+        assertNull(image.sensitiveTargetAt("b1", 70, 70))
+        assertFalse(image.secretAlong("b1", 50, 20))
+        image.accept("b1")
+        assertEquals(action, image.sensitiveTargetAt("b1", 70, 70))
+        assertTrue(image.secretAlong("b1", 50, 20))
+        assertFalse(image.secretAlong("b1", 70, 70))
+        assertNotNull(image.take("b1"))
+        assertNull(image.sensitiveTargetAt("b1", 70, 70))
+        assertFalse(image.secretAlong("b1", 50, 20))
+    }
+
+    @Test fun ocrSecretRegionsBelongOnlyToTheAcceptedCandidate() {
+        val image = BackgroundCoordinateImage()
+        val receipt = BackgroundCoordinateImage.Receipt("nonce", 100, 200)
+        val region = io.github.ccch1mneyyy.dsh_app.phone.VisualBounds(10, 20, 30, 40)
+        image.candidate("b1", receipt, secretBounds = listOf(region))
+        assertFalse(image.secretAlong("b1", 15, 25))
+        image.accept("b1")
+        assertTrue(image.secretAlong("b1", 15, 25))
+        assertFalse(image.secretAlong("b1", 30, 25))
+        assertFalse(image.secretAlong("b2", 15, 25))
+        assertNotNull(image.take("b1"))
+        assertFalse(image.secretAlong("b1", 15, 25))
+        image.candidate("b2", receipt)
+        image.accept("b2")
+        assertFalse(image.secretAlong("b2", 15, 25))
+    }
+
+    @Test fun replacingOrClearingTheCoordinateImageDropsItsOcrRegions() {
+        val image = BackgroundCoordinateImage()
+        val receipt = BackgroundCoordinateImage.Receipt("nonce", 100, 200)
+        val regions = mutableListOf(io.github.ccch1mneyyy.dsh_app.phone.VisualBounds(10, 20, 30, 40))
+        image.candidate("b1", receipt, secretBounds = regions)
+        regions.clear()
+        image.accept("b1")
+        assertTrue(image.secretAlong("b1", 15, 25))
+        image.candidate("b2", receipt)
+        image.accept("b2")
+        assertFalse(image.secretAlong("b1", 15, 25))
+        assertFalse(image.secretAlong("b2", 15, 25))
+        image.candidate("b3", receipt, secretBounds = listOf(io.github.ccch1mneyyy.dsh_app.phone.VisualBounds(10, 20, 30, 40)))
+        image.accept("b3"); image.clear()
+        assertFalse(image.secretAlong("b3", 15, 25))
+    }
+
+    @Test fun crossingSwipeUsesTheSameAcceptedSecretRegionsAsMainScreenPoints() {
+        val image = BackgroundCoordinateImage()
+        image.candidate("b1", BackgroundCoordinateImage.Receipt("nonce", 100, 100),
+            secretBounds = listOf(io.github.ccch1mneyyy.dsh_app.phone.VisualBounds(10, 20, 30, 40)))
+        assertFalse(image.secretAlong("b1", 0, 30, 40, 30))
+        image.accept("b1")
+        assertFalse(image.secretAlong("b1", 0, 30))
+        assertFalse(image.secretAlong("b1", 40, 30))
+        assertTrue(image.secretAlong("b1", 0, 30, 40, 30))
+        assertTrue(image.secretAlong("b1", 40, 30, 0, 30))
+        assertFalse(image.secretAlong("b1", 0, 35, 15, 55))
+        assertFalse(image.secretAlong("b2", 0, 30, 40, 30))
+        image.take("b1")
+        assertFalse(image.secretAlong("b1", 0, 30, 40, 30))
+    }
+
     private val scope = BackgroundCoordinateObservation.Scope(Any(), "owner", PhoneAppIdentity("example.app", 1010123))
     private val window = BackgroundVisualObservation.Window(7, 0, 0, 48, 48)
     private fun image(at: Long = 100, color: Int = 0xff303030.toInt()) = ImageObservation(
-        ImageGeometry(0, 0, 1f, 1f, 48, 48), at, VisualFrame.capture(48, 48) { _, row -> row.fill(color) })
-    private fun observed() = BackgroundCoordinateObservation.create("nonce", scope, window, "canvas-root-context", image(), true, false, false, 100)!!
+        ImageGeometry(0, 0, 1f, 1f, 48, 48), at, VisualFrame.capture(48, 48) { _, row -> row.fill(color) }, readableTree = true)
+    private fun observed() = BackgroundCoordinateObservation.create("nonce", scope, window, "canvas-root-context", image(), true, false, 100)!!
     private fun request(gesture: String = "tap") = mutableMapOf<String, Any?>(
         Proto.OP to Proto.OP_COORDINATE, Proto.OWNER to "owner", Proto.PKG to "example.app",
         Proto.TARGET_IDENTITY_VERSION to 1, Proto.TARGET_UID to 1010123,
@@ -32,12 +107,37 @@ class BackgroundCoordinatesTest {
         assertNull(parse(request().apply { put(Proto.COORDINATE_OBSERVATION, "") }))
     }
 
-    @Test fun afterVisualIsTheOnlyNewOptionalCoordinateFieldAndMustBeExactVersionOne() {
+    @Test fun afterVisualMustBeExactVersionOneAndCannotRequestAnImage() {
         assertNotNull(parse(request() + (Proto.AFTER_LOCAL_VISUAL to 1)))
         for (bad in listOf<Any?>(null, true, 1L, "1", 0, 2))
             assertNull(parse(request() + (Proto.AFTER_LOCAL_VISUAL to bad)))
         assertNull(parse(request() + (Proto.AFTER_VISUAL to "reply-only")))
         assertNull(parse(request() + (Proto.AFTER_LOCAL_VISUAL to 1) + (Proto.WANT_IMAGE to true)))
+    }
+
+    @Test fun aDetailedPostReadAcceptsOnlyABooleanWithoutChangingCoordinateAuthority() {
+        for (gesture in listOf("tap", "long", "swipe")) {
+            val fields = request(gesture).apply {
+                if (gesture == "swipe") { put(Proto.X2, 47); put(Proto.Y2, 0) }
+            }
+            val original = checkNotNull(parse(fields))
+            for (detail in listOf(false, true)) {
+                assertEquals(original, parse(fields + (Proto.DETAIL to detail)))
+                assertEquals(original, parse(fields + (Proto.DETAIL to detail) + (Proto.AFTER_LOCAL_VISUAL to 1)))
+            }
+            for (bad in listOf<Any?>(null, 1, 1L, "true")) assertNull(parse(fields + (Proto.DETAIL to bad)))
+            assertNull(parse(fields + (Proto.DETAIL to true) + ("displayId" to 8)))
+            assertNull(parse(fields + (Proto.DETAIL to true) + (Proto.WANT_IMAGE to true)))
+            assertNull(parse(fields + (Proto.DETAIL to true) - Proto.COORDINATE_OBSERVATION))
+        }
+    }
+
+    @Test fun runtimeWaitCannotBypassTheOriginalCoordinateAllowance() {
+        assertNull(parse(request() + (Proto.RUNTIME_WAIT to 1)))
+        assertNull(parse(request() + (Proto.RUNTIME_WAIT to 1) + (Proto.AFTER_LOCAL_VISUAL to 1)))
+        for (bad in listOf<Any?>(null, true, 1L, "1", 0, 2))
+            assertNull(parse(request() + (Proto.RUNTIME_WAIT to bad)))
+        assertNull(parse(request() + (Proto.RUNTIME_WAIT to 1) + (Proto.WANT_IMAGE to true)))
     }
 
     @Test fun swipeHasBoundedDurationAndEveryEndpointMustFitTheOriginalImage() {
@@ -52,13 +152,13 @@ class BackgroundCoordinatesTest {
 
     @Test fun readableCanvasDoesNotNeedEmittedElementsButIncompleteOrPrivateEvidenceCannotAuthorize() {
         assertNotNull(observed()) // Eligibility has no element-count condition: a complete canvas root is valid.
-        assertNull(BackgroundCoordinateObservation.create("n", scope, null, "ctx", image(), true, false, false, 100))
-        assertNull(BackgroundCoordinateObservation.create("n", scope, window, null, image(), true, false, false, 100))
-        assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", null, true, false, false, 100))
-        for ((complete, secret, sensitive) in listOf(Triple(false, false, false), Triple(true, true, false), Triple(true, false, true))) {
-            assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", image(), complete, secret, sensitive, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, null, "ctx", image(), true, false, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, window, null, image(), true, false, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", null, true, false, 100))
+        for ((complete, secret) in listOf(false to false, true to true)) {
+            assertNull(BackgroundCoordinateObservation.create("n", scope, window, "ctx", image(), complete, secret, 100))
         }
-        assertNull(BackgroundCoordinateObservation.create("n", scope, window.copy(right = 49), "ctx", image(), true, false, false, 100))
+        assertNull(BackgroundCoordinateObservation.create("n", scope, window.copy(right = 49), "ctx", image(), true, false, 100))
     }
 
     @Test fun ownerFullUidDisplayWindowContextGeometryAndMonotonicExpiryAllBindTheObservation() {
@@ -67,7 +167,9 @@ class BackgroundCoordinatesTest {
                   context: String = "canvas-root-context", geometry: ImageGeometry = image().geometry, now: Long = 100) =
             observed.matches(current, win, context, geometry, now)
         assertTrue(match(now = 30_100))
-        assertFalse(match(now = 30_101)); assertFalse(match(now = 99))
+        assertTrue(match(now = 30_101))
+        assertTrue(match(now = 90_100))
+        assertFalse(match(now = 90_101)); assertFalse(match(now = 99))
         assertFalse(match(current = scope.copy(display = Any())))
         assertFalse(match(current = scope.copy(owner = "new-owner")))
         assertFalse(match(current = scope.copy(target = scope.target.copy(uid = 123))))
@@ -134,6 +236,24 @@ class BackgroundCoordinatesTest {
         val before = result(wire + (Proto.OK to false) + (Proto.ACTION_ATTEMPTED to false))!!
         assertFalse(before.attempted); assertFalse(before.ok)
         assertEquals("unavailable", result(wire + (Proto.VISUAL_CHANGE to "PRIVATE_TEXT"))!!.change)
+    }
+
+    @Test fun anEmptyImageNeedsAcceptedCoordinatesWithoutDiscardingItsAppScope() {
+        val state = BackgroundCoordinateImage()
+        state.publishScope("b1", true, "resource", PhoneAppIdentity("example.app", 10123))
+        val scope = checkNotNull(state.scope("b1"))
+        state.candidate("b1", null); state.accept("b1")
+        assertNull(state.acceptedScope("b1"))
+        state.candidate("b1", BackgroundCoordinateImage.Receipt("nonce", 40, 40))
+        assertNull(state.acceptedScope("b1"))
+        state.accept("b1")
+        assertEquals(scope, state.acceptedScope("b1"))
+        assertNull(state.acceptedScope("other"))
+        assertNotNull(state.take("b1"))
+        assertNull(state.acceptedScope("b1"))
+        assertEquals(scope, state.scope("b1"))
+        state.accept("b1")
+        assertNull(state.acceptedScope("b1"))
     }
 
     @Test fun optionalNativeTargetsAreBoundedAndNeedTheAcceptedImage() {

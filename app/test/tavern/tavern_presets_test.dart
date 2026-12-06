@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dsh_app/tavern/tavern_preview.dart';
@@ -30,6 +32,7 @@ Future<List<List<TavernChatFile>>> _open(
   WidgetTester tester,
   PreviewTavern tavern, {
   List<TavernChatFile> picked = const [],
+  Future<List<TavernChatFile>> Function()? picker,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(390, 844) * 2;
@@ -40,7 +43,7 @@ Future<List<List<TavernChatFile>>> _open(
     ProviderScope(
       overrides: [
         tavernProvider.overrideWith((ref) => tavern),
-        tavernChatPickerProvider.overrideWithValue(() async => picked),
+        tavernChatPickerProvider.overrideWithValue(picker ?? () async => picked),
         tavernChatSinkProvider.overrideWithValue((files) async => shared.add(files)),
       ],
       child: MaterialApp(
@@ -105,6 +108,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(_defaultMark('tavern-preset-st'), findsOneWidget);
     expect((await tavern.presetSelection()).defaultPresetId, isNull);
+  });
+
+  testWidgets('a read failure after leaving the preset page stays quiet', (tester) async {
+    final tavern = PreviewTavern(tick: Duration.zero);
+    final picked = Completer<List<TavernChatFile>>();
+    var pickerOpened = false;
+    await _open(
+      tester,
+      tavern,
+      picker: () {
+        pickerOpened = true;
+        return picked.future;
+      },
+    );
+    await tester.tap(find.byKey(const ValueKey('tavern-preset-import')));
+    expect(pickerOpened, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    picked.completeError(const FileSystemException('read failed'));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(await tavern.listPresets(), isEmpty);
   });
 
   testWidgets('export hands over the source as it came; delete asks first', (tester) async {

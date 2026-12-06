@@ -1,6 +1,8 @@
 # A PR runs what it touches; a push to main runs everything, which also catches
 # whatever the path filters below miss. `CI OK` is the one result to look at.
 # External PRs are closed by pr-gate.yml and spend no runner here.
+# A PR from a pro/ work branch only runs Flutter analyze: its slices land through
+# a batch PR from land/, which runs the full set.
 name: CI
 
 on:
@@ -14,6 +16,9 @@ permissions:
   contents: read
 
 concurrency:
+  # A newer push to a pull request supersedes its older run. On main every run
+  # finishes: cancelling there meant a burst of pushes left main with no result.
+  # A queued main run is still replaced by a newer queued one.
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -25,19 +30,31 @@ env:
 
 jobs:
   changes:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    # A draft PR runs nothing: nobody is merging it yet, and its CI would take
+    # a runner from a branch that is.
+    if: >
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.draft == false)
+    # The first job gates every other one, so it gets a local runner of its own
+    # (dsh-go-light) instead of waiting behind another run's long jobs.
+    runs-on: ${{ vars.CI_RUNNER && 'dsh-go-light' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      app: ${{ github.event_name != 'pull_request' || steps.filter.outputs.app == 'true' }}
-      startup_policy: ${{ github.event_name != 'pull_request' || steps.filter.outputs.startup_policy == 'true' }}
-      packages: ${{ github.event_name != 'pull_request' || steps.filter.outputs.packages == 'true' }}
-      runtime: ${{ github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true' }}
-      memory: ${{ github.event_name != 'pull_request' || steps.filter.outputs.memory == 'true' }}
-      ios_runtime: ${{ steps.filter.outputs.ios_runtime }}
+      # app gates Flutter analyze, the one job a pro/ PR keeps; every other area is off for it.
+      app: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.app == 'true' }}
+      app_tests: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.app == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      android: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.android == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      startup_policy: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.startup_policy == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      packages: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.packages == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      # The packages whose tests a pull request runs; a push (or an empty file list) runs all four.
+      dart_packages: ${{ steps.scope.outputs.all == 'true' && 'dsh_client dsh_remote dsh_tavern dartssh2' || format('{0} {1} {2} {3}', steps.filter.outputs.pkg_client == 'true' && 'dsh_client' || '', steps.filter.outputs.pkg_remote == 'true' && 'dsh_remote' || '', steps.filter.outputs.pkg_tavern == 'true' && 'dsh_tavern' || '', steps.filter.outputs.pkg_ssh == 'true' && 'dartssh2' || '') }}
+      runtime: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      memory: ${{ (steps.scope.outputs.all == 'true' || steps.filter.outputs.memory == 'true') && !startsWith(github.head_ref, 'pro/') }}
+      ios_runtime: ${{ steps.filter.outputs.ios_runtime == 'true' && !startsWith(github.head_ref, 'pro/') }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -45,22 +62,37 @@ jobs:
         with:
           # The paths outside each area's own are files its tests read.
           filters: |
+            any: '**'
             ci: &ci .github/workflows/ci.yml
             app: [*ci, 'app/**', 'tooling/companion/**', 'packages/**', 'sdk/plugin-kit/**', 'runtime/tests/direct/**', 'site/share/**', 'docs/guide/**', 'THIRD_PARTY_NOTICES.md', 'tooling/fixtures/diagnostic-redaction.json']
             startup_policy: [*ci, 'app/android/**', 'runtime/tests/direct/**', '**/.gitattributes']
+            # The JVM tests read only the Android project; the plugins come from the pubspec.
+            android: [*ci, 'app/android/**', 'app/pubspec.*', 'tooling/phone_compare.py']
             packages: [*ci, 'packages/**']
-            runtime: [*ci, 'runtime/**', 'app/assets/islands/island.js', 'app/test/plugins/islands/support/island_page_harness.mjs', 'app/assets/engine/auth/**', 'packages/dsh_client/test/fixtures/companion_signal_results.json', 'app/ohos/entry/src/main/ets/runtime/**', 'app/ohos/entry/src/main/ets/entryability/EntryAbility.ets', 'app/ohos/entry/src/main/ets/phone/PhoneBridge.ets', 'tooling/ohos/**', 'examples/**', 'sdk/plugin-kit/**', 'app/tool/engine_auth/**', 'app/test/plugin_config/fixtures/**', 'app/test/media/fixtures/**', 'app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/SafeMode.kt', 'app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneGuest.kt']
+            # dsh_remote depends on dsh_client and dartssh2; nothing else depends on another.
+            pkg_client: [*ci, 'packages/dsh_client/**']
+            pkg_remote: [*ci, 'packages/dsh_remote/**', 'packages/dsh_client/**', 'packages/dartssh2/**']
+            pkg_tavern: [*ci, 'packages/dsh_tavern/**']
+            pkg_ssh: [*ci, 'packages/dartssh2/**']
+            runtime: [*ci, 'runtime/**', 'app/android/app/src/main/assets/phone/**', 'app/assets/islands/island.js', 'app/test/plugins/islands/support/island_page_harness.mjs', 'app/assets/engine/auth/**', 'packages/dsh_client/test/fixtures/companion_signal_results.json', 'app/ohos/entry/src/main/ets/runtime/**', 'app/ohos/entry/src/main/ets/entryability/EntryAbility.ets', 'app/ohos/entry/src/main/ets/phone/PhoneBridge.ets', 'tooling/ohos/**', 'examples/**', 'sdk/plugin-kit/**', 'app/tool/engine_auth/**', 'app/test/plugin_config/fixtures/**', 'app/test/media/fixtures/**', 'app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/SafeMode.kt', 'app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhoneGuest.kt']
             memory: [*ci, 'tooling/companion/**', 'tooling/test_companion_memory_replay.py', 'packages/dsh_client/lib/**', 'packages/dsh_client/pubspec.*', 'packages/dsh_client/test/companion*.dart', 'packages/dsh_client/test/support/**', 'packages/dsh_client/tool/companion_memory_replay_test.dart', 'app/lib/companion/**', 'app/lib/ui/companion/**', 'app/lib/l10n/parts/companion_*.arb', 'app/pubspec.*', 'app/test/companion/**', 'app/test/support/**', 'app/test/flutter_test_config.dart', 'app/tool/companion_memory_replay_test.dart', 'runtime/bridge/dsh-go-bridge/lib/companion/**', 'runtime/tests/companion*.test.mjs', 'runtime/tests/fixtures/companion*.mjs', 'runtime/patches/companion*.diff', 'runtime/locks/**', 'runtime/lib/rtbuild.py']
+            # The simulator regression takes about 25 minutes on macOS, so a pull request
+            # runs it only for files the iOS build owns. Every push to main runs
+            # ios-compile.yml in full (runtime/, packages/, app/), which catches the rest
+            # within half an hour of the merge.
             ios_runtime:
-              - *ci
               - '.github/workflows/ios-compile.yml'
-              - 'runtime/**'
+              - 'runtime/ios/**'
               - 'tooling/ios/**'
               - 'app/ohos/entry/src/main/cpp/**'
               - 'app/ohos/entry/src/main/ets/runtime/RuntimeCore.ets'
               - 'app/ios/**'
               - 'app/integration_test/ios_engine_check.dart'
-              - 'packages/dsh_client/**'
+      # A pull request whose file list GitHub has not computed yet (just opened) comes
+      # back with no files, and every filter above false would skip every test while
+      # CI OK still passed. No file list means run everything, as a push does.
+      - id: scope
+        run: echo "all=${{ github.event_name != 'pull_request' || steps.filter.outputs.any != 'true' }}" >> "$GITHUB_OUTPUT"
 
   ios-runtime:
     name: iOS runtime regression
@@ -73,7 +105,8 @@ jobs:
   checks:
     name: Generated files, tooling, SDK, web
     needs: changes
-    runs-on: ubuntu-24.04
+    if: ${{ !startsWith(github.head_ref, 'pro/') }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - &checkout
@@ -96,7 +129,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
-          for dir in tooling runtime/tests app/tool; do
+          for dir in tooling tooling/phone_task_benchmark runtime/tests app/tool; do
             "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s "$dir" -p 'test_*.py'
           done
       - name: OHOS gate runner contract
@@ -118,7 +151,7 @@ jobs:
     name: Flutter analyze
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -127,6 +160,8 @@ jobs:
       - *checkout
       - *node
       - &flutter
+        # The local runner already has Flutter 3.47.7 on PATH and FLUTTER_ROOT set.
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -147,14 +182,28 @@ jobs:
   flutter:
     name: Flutter ${{ matrix.shard }}
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app_tests == 'true'
+    # Compiling a test file is one thread on one frontend_server, so the only
+    # lever is more shards, and GitHub-hosted runners scale out where the local
+    # box stops. All twelve run there: each starts within a minute or two and has
+    # 16 GiB to itself. On the local box three shards fit in memory at best, waited
+    # behind the other local jobs, and downloaded native libraries over a flaky link.
+    # 1421 files over twelve shards is about 118 each.
+    # The companion page test alone takes about 400 s, longer than any shard, so it
+    # runs in two parts of its own (page: 0-1), each about as long as a shard, and the
+    # shards leave it out. Every hosted job counts against the account's concurrency.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        page: [none]
+        include:
+          - { shard: page-0, page: 0 }
+          - { shard: page-1, page: 1 }
     env:
+      SPLIT_TEST: test/companion/companion_page_test.dart
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
       NOTO_CJK_VERSION: 1:20230817+repack1-3
       NOTO_EMOJI_VERSION: v2.051
@@ -177,8 +226,9 @@ jobs:
           path: ~/test-fonts
           key: test-fonts-${{ env.NOTO_CJK_VERSION }}-${{ env.NOTO_EMOJI_VERSION }}
       - &download-fonts
+        # The local runner already has these exact fonts.
         name: Download the fonts
-        if: steps.fonts.outputs.cache-hit != 'true'
+        if: steps.fonts.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         working-directory: ${{ runner.temp }}
         run: |
           sudo apt-get update -q
@@ -190,12 +240,14 @@ jobs:
           echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
       - &save-fonts
         name: Save the fonts
-        if: steps.fonts.outputs.cache-hit != 'true'
+        if: steps.fonts.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/test-fonts
           key: ${{ steps.fonts.outputs.cache-primary-key }}
       - &install-fonts
+        # The local runner already installed them under /usr/share/fonts.
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         name: Install the fonts
         run: |
           sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
@@ -213,7 +265,8 @@ jobs:
           path: ~/test-shells
           key: test-shells-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}
       - name: Download the shells
-        if: steps.shells.outputs.cache-hit != 'true'
+        # fish/zsh are installed on the local runner already.
+        if: steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends --download-only fish zsh
@@ -221,12 +274,13 @@ jobs:
           echo "$ImageVersion" > ~/test-shells/image
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp {} ~/test-shells/ \;
       - name: Save the shells
-        if: steps.shells.outputs.cache-hit != 'true'
+        if: steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/test-shells
           key: ${{ steps.shells.outputs.cache-primary-key }}
       - name: Install the shells
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         run: |
           debs=(~/test-shells/*.deb)
           [ ! -e "${debs[0]}" ] || sudo dpkg -i "${debs[@]}"
@@ -236,11 +290,14 @@ jobs:
       # files that was four fifths of a shard. A pull request runs them as bundles
       # (tool/bundle_tests.py): one compile and one process for a directory's files. A file
       # that fails in its bundle is run again by itself, and that result is the one that counts.
+      # A hosted runner has four cores and 16 GiB to itself: four testers at a time.
       - name: Test this shard's bundles
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.page == 'none'
         run: |
-          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/3 > "$RUNNER_TEMP/targets.txt"
+          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/12 --without "$SPLIT_TEST" > "$RUNNER_TEMP/targets.txt"
           flutter test --no-pub --concurrency=4 --reporter github --file-reporter "json:$RUNNER_TEMP/bundles.json" $(cat "$RUNNER_TEMP/targets.txt") && exit
+          # No report means flutter test stopped before any test (a build hook, say); its output above says why.
+          test -s "$RUNNER_TEMP/bundles.json" || exit 1
           python3 tool/bundle_tests.py --failed "$RUNNER_TEMP/bundles.json" > "$RUNNER_TEMP/again.txt"
           echo "::group::Failed in a bundle, run again alone"
           cat "$RUNNER_TEMP/again.txt"
@@ -251,9 +308,13 @@ jobs:
       # main runs every file by itself, as a pull request did before the bundles: the result
       # the bundles are held to.
       # Split by file, not with --total-shards: that still compiles every file on every shard.
-      - name: Test every third file
-        if: github.event_name != 'pull_request'
-        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | sort | awk 'NR % 3 == ${{ matrix.shard }}')
+      - name: Test this shard's files one by one
+        if: github.event_name != 'pull_request' && matrix.page == 'none'
+        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | grep -vxF "$SPLIT_TEST" | sort | awk 'NR % 12 == ${{ matrix.shard }}')
+      # One compile, half the tests: flutter test --total-shards splits the cases.
+      - name: Test half of the companion page
+        if: matrix.page != 'none'
+        run: flutter test --no-pub --reporter github --total-shards 2 --shard-index ${{ matrix.page }} "$SPLIT_TEST"
       - name: Keep golden diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -275,19 +336,26 @@ jobs:
       - *checkout
       - *flutter
       - name: Dependencies, and OpenSSH for the transport interoperability tests
+        env:
+          PACKAGES: ${{ needs.changes.outputs.dart_packages }}
         run: |
-          for pkg in dsh_client dsh_remote dsh_tavern; do
-            (cd "packages/$pkg" && dart pub get --enforce-lockfile)
+          for pkg in $PACKAGES; do
+            if [ "$pkg" = dartssh2 ]; then
+              (cd packages/dartssh2 && PUB_HOSTED_URL=https://pub.dev dart pub get)
+            else
+              (cd "packages/$pkg" && dart pub get --enforce-lockfile)
+            fi
           done
-          (cd packages/dartssh2 && PUB_HOSTED_URL=https://pub.dev dart pub get)
           # The runner image has sshd; apt only if one day it does not (its mirror can stall for minutes).
           command -v sshd > /dev/null || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends openssh-server; }
           sudo mkdir -p /run/sshd
       # The packages share nothing and dsh_tavern alone is most of the time: side by side, each
       # with its own log, printed in order afterwards.
-      - name: Analyze and test the four packages side by side
+      - name: Analyze and test the packages side by side
+        env:
+          PACKAGES: ${{ needs.changes.outputs.dart_packages }}
         run: |
-          names=(dsh_client dsh_remote dsh_tavern dartssh2)
+          read -ra names <<< "$PACKAGES"
           pids=()
           for pkg in "${names[@]}"; do
             (
@@ -319,19 +387,28 @@ jobs:
           done
           exit "$failed"
 
+  # The memory replay reads the engine report these unit tests write, so it runs in the
+  # same job: no artifact round trip through GitHub (which the local runner's link drops
+  # now and then), and no second checkout and queue.
   runtime:
-    name: Runtime and bridge
+    name: Runtime, bridge and memory replay
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 40
     env:
       UV_USE_IO_URING: 0
+      DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
+      NOTO_CJK_VERSION: 1:20230817+repack1-3
+      NOTO_EMOJI_VERSION: v2.051
     steps:
       - *checkout
       - *node
+      # On the local runner npm ci from its own npm cache takes seconds, while saving this
+      # cache to GitHub over its link took three minutes whenever the key changed.
       - name: Restore the patched DSH and pnpm prefixes
         id: runtime-prefixes
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -355,7 +432,7 @@ jobs:
           npm ci --prefix "$pnpm_prefix" --ignore-scripts --no-audit --no-fund
       # Save before tests: some tests deliberately modify their disposable prefix.
       - name: Save the prepared prefixes
-        if: steps.runtime-prefixes.outputs.cache-hit != 'true'
+        if: steps.runtime-prefixes.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -391,8 +468,10 @@ jobs:
           OHOS_TEST_ZLIB_ADDON="$RUNNER_TEMP/ohos-test-zlib.node" node --test tooling/ohos/tests/lifecycle-host.test.mjs tooling/ohos/tests/transient-task.test.mjs tooling/ohos/tests/runtime-channel.test.mjs
           python3 -I runtime/tests/test_patch_dsh.py
           python3 -I runtime/tests/test_bridge_dependencies.py
+      # Evidence for people, not a check: a dropped upload must not fail the job.
       - name: Keep actual engine replay evidence
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: companion-engine-replay
@@ -409,43 +488,64 @@ jobs:
         run: |
           bash runtime/tests/run-guard-tests.sh "$DSH_PREFIX"
           bash runtime/tests/run-native-tests.sh "$DSH_PREFIX"
-
-  memory-replay:
-    name: Companion memory offline replay
-    needs: [changes, runtime]
-    if: always() && needs.changes.outputs.memory == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
-      NOTO_CJK_VERSION: 1:20230817+repack1-3
-      NOTO_EMOJI_VERSION: v2.051
-    steps:
-      - *checkout
-      - *flutter
-      - *restore-fonts
-      - *download-fonts
-      - *save-fonts
-      - *install-fonts
+      # The replay runs even when a runtime test above failed, as it did as a job of its own.
+      - name: Set up Flutter for the replay
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && !startsWith(runner.name, 'dshgo-arch') }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Restore the fonts the goldens were drawn with
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && !startsWith(runner.name, 'dshgo-arch') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/test-fonts
+          key: test-fonts-${{ env.NOTO_CJK_VERSION }}-${{ env.NOTO_EMOJI_VERSION }}
+      - name: Download and install the fonts
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && !startsWith(runner.name, 'dshgo-arch') }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [ ! -e ~/test-fonts/NotoColorEmoji.ttf ]; then
+            sudo apt-get update -q
+            apt-get download fonts-noto-cjk="$NOTO_CJK_VERSION" fonts-noto-cjk-extra="$NOTO_CJK_VERSION"
+            for deb in fonts-noto-cjk*.deb; do dpkg-deb -x "$deb" unpacked; done
+            mkdir -p ~/test-fonts
+            cp unpacked/usr/share/fonts/opentype/noto/NotoSansCJK-{Regular,Bold,Light}.ttc ~/test-fonts/
+            curl -fsSL --retry 3 -o ~/test-fonts/NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/$NOTO_EMOJI_VERSION/fonts/NotoColorEmoji.ttf"
+            echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  $HOME/test-fonts/NotoColorEmoji.ttf" | sha256sum -c -
+          fi
+          sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
+          sudo install -Dm644 ~/test-fonts/NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf
+      # checkout cleans .dart_tool, and the sqlite3 build hook would fetch its library from
+      # GitHub again on every run; the local runner's link drops that download now and then.
+      # The hook reuses a file whose hash matches and writes through a temporary file, so a
+      # per-runner directory outside the checkout keeps one good copy.
+      - name: Keep native hook downloads on the local runner
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && startsWith(runner.name, 'dshgo-arch') }}
+        run: |
+          for dir in app packages/dsh_client; do
+            keep="$HOME/.cache/dsh-ci/$RUNNER_NAME/hooks-shared/$dir"
+            mkdir -p "$keep" "$dir/.dart_tool/hooks_runner"
+            rm -rf "$dir/.dart_tool/hooks_runner/shared"
+            ln -s "$keep" "$dir/.dart_tool/hooks_runner/shared"
+          done
       # Package resolution, native hooks and localization generation are explicit
       # preparation. The replay's product HTTP guard starts inside its test bundles.
       - name: Prepare replay dependencies and localization
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' }}
         run: |
           (cd packages/dsh_client && PUB_HOSTED_URL=https://pub.flutter-io.cn dart pub get --enforce-lockfile)
           (cd app && flutter pub get --enforce-lockfile && python3 tool/l10n_merge.py --no-gen && flutter gen-l10n)
-      - name: Read actual engine evidence from this run
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: companion-engine-replay
-          path: ${{ runner.temp }}/companion-engine
       - name: Replay fifteen fixtures without a model service
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' }}
         run: >-
           python3 tooling/companion/replay-memory.py
-          --engine-report "$RUNNER_TEMP/companion-engine/companion-engine.xml"
+          --engine-report "$RUNNER_TEMP/companion-engine.xml"
           --output "$RUNNER_TEMP/companion-memory-replay"
       - name: Keep replay results and raw evidence
-        if: always()
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: companion-memory-replay
@@ -455,15 +555,24 @@ jobs:
 
   android:
     name: Android JVM
+    # Gradle starts several JVMs (~4.5 GB). On the hosted runner it runs beside
+    # the Flutter shards instead of after them, and costs this machine no memory.
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       DSH_MAVEN_MIRRORS: 0 # The Aliyun mirrors are slow and unreliable from a US runner.
     steps:
       - *checkout
+      # The local runner sits on the same network as Aliyun, so it keeps the
+      # mirrors on; a US-hosted runner pays for them and turns them off.
+      - name: Use the Aliyun mirrors on the local runner
+        if: startsWith(runner.name, 'dshgo-arch')
+        run: echo "DSH_MAVEN_MIRRORS=1" >> "$GITHUB_ENV"
       - &java
+        # The local runner already has Temurin 17 through JAVA_HOME.
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -482,6 +591,33 @@ jobs:
       # minute, and the JVM tests read none of it.
       - working-directory: app/android
         run: gradle --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
+      - name: Compare simulated phone wait policies
+        run: |
+          python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-baseline.tsv app/build/reports/phone-benchmark/core-runtime.tsv --format tsv --output app/build/reports/phone-benchmark/core-wait-comparison.tsv
+          python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-baseline-events.tsv app/build/reports/phone-benchmark/core-runtime-events.tsv --format tsv --output app/build/reports/phone-benchmark/core-wait-event-comparison.tsv
+      - name: Compare simulated phone request strategies
+        run: |
+          python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-runtime.tsv app/build/reports/phone-benchmark/plan-runtime.tsv --format tsv --output app/build/reports/phone-benchmark/plan-comparison.tsv
+          python3 tooling/phone_compare.py app/build/reports/phone-benchmark/core-runtime-events.tsv app/build/reports/phone-benchmark/plan-runtime-events.tsv --format tsv --output app/build/reports/phone-benchmark/plan-event-comparison.tsv
+          python3 tooling/phone_compare.py app/build/reports/phone-benchmark/plan-refusal-single.tsv app/build/reports/phone-benchmark/plan-refusal-run.tsv --format tsv --output app/build/reports/phone-benchmark/plan-refusal-comparison.tsv
+      - name: Collection public-result report
+        if: always()
+        run: |
+          if test -f app/build/reports/phone-benchmark/collect-until-attempt.json; then
+            cat app/build/reports/phone-benchmark/collect-until-attempt.json
+          else
+            printf 'Collection benchmark NOT_RUN: no report was produced.\n'
+          fi
+      - name: Simulated phone counters
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-device-benchmark
+          path: |
+            app/build/reports/phone-benchmark/*.tsv
+            app/build/reports/phone-benchmark/collect-until-attempt.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Two minutes that need kotlinc and a JVM but nothing of Flutter or Gradle: on a runner of
   # its own they come off the Android job, the longest one left.
@@ -489,7 +625,7 @@ jobs:
     name: Android startup policy
     needs: changes
     if: needs.changes.outputs.startup_policy == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04  # needs kotlinc, which the local runner does not have
     timeout-minutes: 10
     steps:
       - *checkout
@@ -499,14 +635,16 @@ jobs:
 
   ci-ok:
     name: CI OK
-    if: always()
-    needs: [changes, checks, analyze, flutter, dart, runtime, memory-replay, android, startup-policy, ios-runtime]
-    runs-on: ubuntu-24.04
+    # Skipped together with the rest on a draft; otherwise it fails on the
+    # skipped dependencies below.
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: [changes, checks, analyze, flutter, dart, runtime, android, startup-policy, ios-runtime]
+    runs-on: ${{ vars.CI_RUNNER && 'dsh-go-light' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - if: >-
           needs.changes.result != 'success' || contains(needs.*.result, 'failure') ||
           contains(needs.*.result, 'cancelled') ||
-          (needs.changes.outputs.memory == 'true' && needs.memory-replay.result != 'success') ||
+          (needs.changes.outputs.memory == 'true' && needs.runtime.result != 'success') ||
           (github.event_name == 'pull_request' && needs.changes.outputs.ios_runtime == 'true' && needs.ios-runtime.result != 'success')
         run: exit 1

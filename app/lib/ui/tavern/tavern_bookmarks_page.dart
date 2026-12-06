@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:dsh_tavern/dsh_tavern.dart' show TavernFailure, TavernModelException;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,8 +35,12 @@ class TavernBookmarksPage extends ConsumerWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final page = Navigator.of(context);
     try {
-      await container.read(tavernProvider).selectSibling(chatId, mark.nodeId, mark.siblingIndex);
-    } on Object {
+      await container.read(tavernProvider).selectSibling(chatId, mark.nodeId);
+    } on Object catch (error) {
+      if (error case TavernModelException(kind: TavernFailure.busy, detail: 'backup_capture_in_progress')) {
+        messenger?.showBriefNotice(l10n.tavernBackingUp);
+        return;
+      }
       messenger?.showBriefNotice(l10n.tavernBookmarkGone);
       await container.read(tavernBookmarksProvider(chatId).notifier).remove(mark.nodeId);
       return;

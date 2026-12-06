@@ -289,7 +289,7 @@ void main() {
       });
       await pumpEventQueue();
       var now = container.read(pluginInstallsProvider)['novel-writer']!;
-      expect(now.phaseLabel, '换用npmmirror 镜像下载（第 2/2 个源）');
+      expect(now.phaseLabel, '改用「npmmirror 镜像」下载（第 2/2 个源）');
       expect(now.log, 'Progress: resolved 1\n');
       expect(now.cancellable, isTrue);
 

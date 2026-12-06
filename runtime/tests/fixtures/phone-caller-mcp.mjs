@@ -34,7 +34,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     case 'tools/list':
       result = { tools: button ? [{ name: 'tap', description: 'Press the synthetic button', inputSchema: {
         type: 'object', properties: { screen: { type: 'string' }, id: { type: 'integer' } }, required: ['screen', 'id'],
-      } }] : [{ name: 'screen', description: 'Synthetic caller probe', inputSchema: { type: 'object' } }] };
+      } }] : ['screen', 'task'].map(name => ({ name, description: 'Synthetic caller probe', inputSchema: { type: 'object' } })) };
       break;
     case 'tools/call':
       if (button) {

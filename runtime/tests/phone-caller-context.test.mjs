@@ -14,6 +14,7 @@ const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
 const { NativeToolExecutor } = await load('dsh-tool-executor-native');
 const { PtcExecutor } = await load('dsh-tool-executor-ptc');
+const { executeToolBatch } = await import(pathToFileURL(join(base, 'dsh-tools/lib/types/batch.js')));
 let serial = 0;
 
 async function fixture(t, { enabled = true, supported = true, lifecycle = false, reconnect = false, extra = [], toolCallTimeoutMs } = {}) {
@@ -80,6 +81,146 @@ test('shared MCP client keeps two Agents and each turn separate, arguments canno
   assert.notEqual(next.caller.runId, one.caller.runId);
 });
 
+test('direct task start records the host caller and skipped calls never acquire it', async t => {
+  const f = await fixture(t), a = await f.create(), starts = [], results = [];
+  a.ctx.on('session/event', (subject, event) => {
+    if (subject !== a.session) return;
+    if (event.type === 'tool/call') starts.push(event);
+    if (event.type === 'tool/result') results.push(event);
+  });
+  const call = { id: 'same', name: 'mcp__phone__task', arguments: '{"goal":"fixture","phoneRunId":"forged","dispatchSeq":999}' };
+  const execute = (turn, signal) => f.native.execute({ agent: a, calls: [call], log: { turn, step: 1 }, signal });
+  for (const [turn, id] of [[1, 'same'], [2, 'same'], [2, 'other']]) {
+    call.id = id;
+    const batch = await execute(turn, new AbortController().signal);
+    const peer = JSON.parse(batch.results[0].result.value.content[0].text);
+    assert.equal(starts.at(-1).data.phoneRunId, peer.caller.runId);
+    assert.equal(peer.caller.dispatchSeq, starts.at(-1).seq);
+    assert.equal('dispatchSeq' in starts.at(-1).data, false);
+    assert.equal(peer.args.dispatchSeq, 999, 'model arguments stay separate from private attribution');
+    assert.notEqual(peer.args.phoneRunId, peer.caller.runId);
+    assert.deepEqual(results.at(-1).sourceEventSeqs, [starts.at(-1).seq]);
+  }
+  assert.equal(starts[0].seq, 0, 'the first durable call is a valid dispatch identity');
+  assert.notEqual(starts[0].data.phoneRunId, starts[1].data.phoneRunId);
+  assert.equal(starts[1].data.phoneRunId, starts[2].data.phoneRunId);
+  assert.notEqual(starts[1].data.callId, starts[2].data.callId);
+  let upload;
+  f.ctx.provide('deepseekLlmApiExtensions', { register: (name, contributor) => {
+    assert.equal(name, 'dsh_session_log');
+    upload = contributor;
+  } });
+  const { SessionLogDeepSeekService } = await load('dsh-session-log-deepseek');
+  await f.ctx.plugin(SessionLogDeepSeekService, { enabled: { get: () => true }, maxBytes: 65536 });
+  const publicCalls = upload.prepare({ sessionId: a.session.id }).value.events.filter(e => e.type === 'tool/call');
+  assert.equal(publicCalls.length, 3);
+  for (const [i, entry] of publicCalls.entries()) {
+    const { phoneRunId, ...expected } = starts[i].data;
+    assert.equal(typeof phoneRunId, 'string');
+    assert.deepEqual(entry.data, expected);
+    assert.equal(a.session.eventAt(starts[i].seq).data.phoneRunId, phoneRunId);
+  }
+  await execute(3, AbortSignal.abort());
+  assert.equal(starts.length, 4);
+  assert.equal('phoneRunId' in starts.at(-1).data, false);
+  await f.run(a, 4);
+  assert.equal('phoneRunId' in starts.at(-1).data, false);
+});
+
+for (const implementation of ['native', 'batch module']) test(`each direct task keeps its own durable sequence across exclusive group boundaries: ${implementation}`, async t => {
+  const f = await fixture(t), a = await f.create(), starts = [], results = [];
+  a.ctx.on('session/event', (subject, event) => {
+    if (subject !== a.session) return;
+    if (event.type === 'tool/call') starts.push(event);
+    if (event.type === 'tool/result') results.push(event);
+  });
+  const calls = ['task', 'screen', 'task'].map(name => ({
+    id: 'same', name: `mcp__phone__${name}`, arguments: '{"goal":"same","dispatchSeq":999}',
+  }));
+  const input = { agent: a, calls, log: { turn: 1, step: 1 }, signal: new AbortController().signal };
+  const batch = implementation === 'native' ? await f.native.execute(input)
+    : await executeToolBatch(input, f.native.pipeline, () => 1);
+  const peers = batch.results.map(({ result }) => {
+    assert.equal(result.isError, false);
+    return JSON.parse(result.value.content[0].text);
+  });
+  assert.deepEqual(starts.map(event => event.seq), [0, 2, 4]);
+  assert.deepEqual(peers.map(peer => peer.caller.dispatchSeq), [0, undefined, 4]);
+  assert.equal(new Set(peers.map(peer => peer.caller.runId)).size, 1);
+  for (const [index, result] of results.entries()) {
+    assert.deepEqual(result.sourceEventSeqs, [starts[index].seq]);
+    assert.equal('dispatchSeq' in starts[index].data, false);
+    assert.deepEqual(peers[index].args, { goal: 'same', dispatchSeq: 999 });
+  }
+});
+
+test('identical overlapping task calls retain their own sequence when prepare completes in reverse order', async t => {
+  const f = await fixture(t), a = await f.create(), starts = [];
+  a.ctx.on('session/event', (subject, event) => {
+    if (subject === a.session && event.type === 'tool/call') starts.push(event);
+  });
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const prepare = f.native.pipeline.prepare.bind(f.native.pipeline);
+  let first = true;
+  f.native.pipeline.prepare = async input => {
+    if (first) { first = false; entered.resolve(); await release.promise; }
+    return prepare(input);
+  };
+  const execute = () => f.native.execute({ agent: a,
+    calls: [{ id: 'same', name: 'mcp__phone__task', arguments: '{"goal":"same"}' }],
+    log: { turn: 1, step: 1 }, signal: new AbortController().signal,
+  });
+  const earlier = execute();
+  await entered.promise;
+  try {
+    const later = await execute();
+    release.resolve();
+    const old = await earlier;
+    const peers = [old, later].map(batch => JSON.parse(batch.results[0].result.value.content[0].text));
+    assert.deepEqual(starts.map(event => event.seq), [0, 1]);
+    assert.deepEqual(peers.map(peer => peer.caller.dispatchSeq), [0, 1]);
+    const [{ dispatchSeq: oldSeq, ...oldCaller }, { dispatchSeq: newSeq, ...newCaller }] = peers.map(peer => peer.caller);
+    assert.deepEqual(oldCaller, newCaller, 'all pre-existing caller fields are deliberately identical');
+    assert.notEqual(oldSeq, newSeq);
+    assert.deepEqual(peers[0].args, peers[1].args);
+  } finally { release.resolve(); }
+});
+
+test('a task cancelled in prepare cannot donate its sequence to the next identical dispatch', async t => {
+  const f = await fixture(t), a = await f.create(), starts = [], results = [];
+  a.ctx.on('session/event', (subject, event) => {
+    if (subject !== a.session) return;
+    if (event.type === 'tool/call') starts.push(event);
+    if (event.type === 'tool/result') results.push(event);
+  });
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const prepare = f.native.pipeline.prepare.bind(f.native.pipeline);
+  const dispatch = f.native.pipeline.dispatch.bind(f.native.pipeline);
+  let first = true, dispatched = 0;
+  f.native.pipeline.prepare = async input => {
+    if (first) { first = false; entered.resolve(); await release.promise; }
+    return prepare(input);
+  };
+  f.native.pipeline.dispatch = exec => { dispatched++; return dispatch(exec); };
+  const execute = signal => f.native.execute({ agent: a,
+    calls: [{ id: 'same', name: 'mcp__phone__task', arguments: '{"goal":"same"}' }],
+    log: { turn: 1, step: 1 }, signal,
+  });
+  const abort = new AbortController(), earlier = execute(abort.signal);
+  await entered.promise;
+  abort.abort(); release.resolve();
+  const old = await earlier;
+  assert.equal(old.results[0].result.isError, true);
+  assert.equal(dispatched, 0);
+  const later = await execute(new AbortController().signal);
+  assert.equal(later.results[0].result.isError, false);
+  assert.equal(dispatched, 1);
+  assert.deepEqual(starts.map(event => event.seq), [0, 2]);
+  assert.deepEqual(results.map(event => event.sourceEventSeqs), [[0], [2]]);
+  const peer = JSON.parse(later.results[0].result.value.content[0].text);
+  assert.equal(peer.caller.dispatchSeq, 2);
+});
+
 test('a delayed call keeps its admitted turn while a later turn completes', async t => {
   const f = await fixture(t), a = await f.create();
   const entered = Promise.withResolvers(), release = Promise.withResolvers();
@@ -114,11 +255,51 @@ test('PTC inherits the outer caller through the real nested binding, with its ow
     },
     release() {},
   });
+  const starts = [];
+  a.ctx.on('session/event', (subject, event) => {
+    if (subject === a.session && event.type === 'tool/call') starts.push(event.data);
+  });
   const native = await f.run(a, 1);
   const ptc = await f.run(a, 1, {}, true, new PtcExecutor(f.ctx));
   assert.equal(ptc.caller.sessionId, a.session.id);
   assert.equal(ptc.caller.runId, native.caller.runId);
   assert.equal(ptc.caller.callId, `${ptc.id}:ptc:1`);
+  assert.equal(ptc.caller.dispatchSeq, undefined);
+  assert.equal(native.caller.dispatchSeq, undefined);
+  assert.equal(starts.at(-1).name, 'run_code');
+  assert.equal('phoneRunId' in starts.at(-1), false);
+});
+
+test('a nested PTC task has no direct durable dispatch sequence', async t => {
+  const f = await fixture(t), a = await f.create();
+  f.ctx.provide('workingDirectory', { ensure: async () => process.cwd() });
+  f.ctx.provide('ptcRuntime', {
+    language: 'typescript', programFormat: 'function-body', resolve: request => request,
+    async run(request) {
+      const value = await request.bindings[0].functions.mcp__phone__task({ goal: 'nested', dispatchSeq: 999 });
+      return { logs: [], value };
+    },
+    release() {},
+  });
+  const peer = await f.run(a, 1, {}, true, new PtcExecutor(f.ctx));
+  assert.equal(peer.caller.dispatchSeq, undefined);
+  assert.equal(peer.caller.callId, `${peer.id}:ptc:1`);
+  assert.equal(peer.args.dispatchSeq, 999);
+});
+
+test('direct task without host logging or private negotiation keeps legacy metadata', async t => {
+  for (const options of [{}, { enabled: false }, { supported: false }]) {
+    const f = await fixture(t, options), a = await f.create();
+    for (const log of [undefined, { turn: 1, step: 1 }]) {
+      if (log !== undefined && options.enabled !== false && options.supported !== false) continue;
+      const batch = await f.native.execute({ agent: a,
+        calls: [{ id: 'same', name: 'mcp__phone__task', arguments: '{}' }],
+        ...(log === undefined ? {} : { log }), signal: new AbortController().signal,
+      });
+      assert.equal(batch.results[0].result.isError, false);
+      assert.equal(JSON.parse(batch.results[0].result.value.content[0].text).caller, null);
+    }
+  }
 });
 
 test('no host Agent/log, no opt-in, or old server capability preserves legacy wire', async t => {

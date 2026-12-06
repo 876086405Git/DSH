@@ -14,6 +14,7 @@ import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
+import '../common/app_dialog.dart';
 import '../common/brief_notice.dart';
 import '../phone/phone_widgets.dart';
 
@@ -88,7 +89,7 @@ Future<void> showResetOutcome(BuildContext context, RuntimeResetFailure failure)
     RuntimeResetCommitState.notCommitted => (l10n.harmonyResetNotCommittedTitle, l10n.harmonyResetNotCommittedBody),
   };
   final container = ProviderScope.containerOf(context, listen: false);
-  final again = await showDialog<bool>(
+  final again = await showAppDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
       title: Text(title),

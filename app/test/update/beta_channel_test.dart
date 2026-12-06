@@ -1,4 +1,4 @@
-// Builds with a channel token include go.dshtui.com/beta in their checks
+// Builds with a channel token include go.chimneys.ai/beta in their checks
 // and download from it with the token; the token never goes anywhere else.
 
 import 'dart:convert';
@@ -18,12 +18,12 @@ import 'support.dart';
 
 const _token = 'dshc_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
 const _auth = 'Bearer $_token';
-const _feed = 'https://go.dshtui.com/beta/update.json';
+const _feed = 'https://go.chimneys.ai/beta/update.json';
 const _api = 'https://api.github.com/repos/ccch1mneyyy/dsh-go/releases/latest';
 const _apk = 'dsh-go-1.2.0-arm64.apk';
-const _betaApk = 'https://go.dshtui.com/beta/1.2.0/$_apk';
+const _betaApk = 'https://go.chimneys.ai/beta/1.2.0/$_apk';
 const _githubApk = 'https://github.com/ccch1mneyyy/dsh-go/releases/download/v1.2.0/$_apk';
-const _dlFeed = 'https://dl.dshtui.com/update.json';
+const _dlFeed = 'https://dl.chimneys.ai/update.json';
 const _githubFeed = 'https://github.com/ccch1mneyyy/dsh-go/releases/latest/download/update.json';
 
 final _bytes = utf8.encode('PK pretend this is the 1.2.0 beta for arm64');
@@ -35,13 +35,13 @@ String _manifest({List<int>? apk}) => jsonEncode({
   'tag': 'v1.2.0',
   'notes': '### 中文\n\n- 内测\n\n### English\n\n- Beta',
   'notesByLocale': {'zh': '- 内测', 'en': '- Beta'},
-  'page': 'https://go.dshtui.com/beta',
+  'page': 'https://go.chimneys.ai/beta',
   'assets': {
     'arm64': {
       'name': _apk,
       'size': (apk ?? _bytes).length,
       'sha256': sha256.convert(apk ?? _bytes).toString(),
-      'url': _betaApk,
+      'url': '/beta/1.2.0/$_apk',
     },
   },
 });
@@ -56,7 +56,7 @@ Route _guarded(Route inner) => (url, headers) {
 void _expectTokenOnlyOnChannel(FakeHttp http) {
   for (final (url, headers) in http.requests) {
     final carries = headers.values.any((v) => v.contains(_token));
-    expect(carries, url.host == 'go.dshtui.com' && url.path.startsWith('/beta/'), reason: '$url');
+    expect(carries, url.host == 'go.chimneys.ai' && url.path.startsWith('/beta/'), reason: '$url');
   }
 }
 
@@ -64,16 +64,26 @@ void main() {
   final sources = buildUpdateSources(channelToken: _token);
 
   group('channel', () {
+    test('the same manifest uses each official channel host and its token', () {
+      for (final origin in ['https://go.dshtui.com', 'https://go.chimneys.ai']) {
+        final sources = buildUpdateSources(channelToken: _token, channelOrigin: origin);
+        final release = parseUpdateManifest(jsonDecode(_manifest()), base: sources.channel!.manifest);
+        final download = sources.downloadUrls([release.apks[ApkFlavor.arm64]!.url]).single;
+        expect(download.url.toString(), '$origin/beta/1.2.0/$_apk');
+        expect(download.headers, {'authorization': 'Bearer $_token'});
+      }
+    });
+
     test('needs a token and an HTTPS origin', () {
       expect(UpdateChannel.tryCreate(token: ''), isNull);
       expect(UpdateChannel.tryCreate(token: '  '), isNull);
-      expect(UpdateChannel.tryCreate(token: _token, origin: 'http://go.dshtui.com'), isNull);
-      expect(UpdateChannel.tryCreate(token: _token, origin: 'https://go.dshtui.com/beta'), isNull);
+      expect(UpdateChannel.tryCreate(token: _token, origin: 'http://go.chimneys.ai'), isNull);
+      expect(UpdateChannel.tryCreate(token: _token, origin: 'https://go.chimneys.ai/beta'), isNull);
       expect(
         UpdateChannel.tryCreate(token: _token, origin: 'http://127.0.0.1:8787')!.manifest.toString(),
         'http://127.0.0.1:8787/beta/update.json',
       );
-      final channel = UpdateChannel.tryCreate(token: ' $_token\n', origin: 'https://go.dshtui.com/')!;
+      final channel = UpdateChannel.tryCreate(token: ' $_token\n', origin: 'https://go.chimneys.ai/')!;
       expect(channel.manifest.toString(), _feed);
       expect(channel.headers, {'authorization': _auth});
       expect(channel.toString(), isNot(contains(_token)));
@@ -84,12 +94,12 @@ void main() {
       expect(channel.covers(Uri.parse(_betaApk)), isTrue);
       expect(channel.covers(Uri.parse(_feed)), isTrue);
       for (final other in [
-        'http://go.dshtui.com/beta/1.2.0/$_apk',
-        'https://go.dshtui.com:8443/beta/1.2.0/$_apk',
+        'http://go.chimneys.ai/beta/1.2.0/$_apk',
+        'https://go.chimneys.ai:8443/beta/1.2.0/$_apk',
         'https://evil.example/beta/1.2.0/$_apk',
-        'https://go.dshtui.com.evil.example/beta/x.apk',
-        'https://go.dshtui.com/download/1.2.0/$_apk',
-        'https://go.dshtui.com/beta',
+        'https://go.chimneys.ai.evil.example/beta/x.apk',
+        'https://go.chimneys.ai/download/1.2.0/$_apk',
+        'https://go.chimneys.ai/beta',
         _githubApk,
       ]) {
         expect(channel.covers(Uri.parse(other)), isFalse, reason: other);
@@ -116,13 +126,13 @@ void main() {
       final urls = sources.downloadUrls([Uri.parse(_betaApk), Uri.parse(_githubApk)]);
       expect(urls.map((u) => u.url.toString()), [
         _betaApk,
-        'https://dl.dshtui.com/download/1.2.0/$_apk',
+        'https://dl.chimneys.ai/download/1.2.0/$_apk',
         _githubApk,
         'https://ghfast.top/$_githubApk',
         'https://gh-proxy.com/$_githubApk',
       ]);
       expect(urls.first.headers, {'authorization': _auth});
-      expect(urls.first.label, 'go.dshtui.com');
+      expect(urls.first.label, 'go.chimneys.ai');
       expect(urls.skip(1).every((u) => u.headers.isEmpty), isTrue);
     });
   });
@@ -142,7 +152,7 @@ void main() {
       expect(found.endpoint.mirrorId, isNull);
       expect(found.release.version.toString(), '1.2.0+10261200');
       expect(found.release.apks[ApkFlavor.arm64]!.url.toString(), _betaApk);
-      expect(found.release.pageUrl.toString(), 'https://go.dshtui.com/beta');
+      expect(found.release.pageUrl.toString(), 'https://go.chimneys.ai/beta');
     });
 
     test('a newer public release wins over an older reachable beta channel', () async {
@@ -214,7 +224,7 @@ void main() {
     });
 
     test('SHA256SUMS from the channel carries the token', () async {
-      const sums = 'https://go.dshtui.com/beta/1.2.0/SHA256SUMS';
+      const sums = 'https://go.chimneys.ai/beta/1.2.0/SHA256SUMS';
       final hex = sha256.convert(_bytes).toString();
       final http = FakeHttp({sums: _guarded((_, _) => textResponse('$hex  $_apk\n'))});
       expect(await fetchSha256FromSums(http, sources.downloadUrls([Uri.parse(sums)]), _apk), hex);
@@ -257,7 +267,7 @@ void main() {
       expect(c.read(appUpdateProvider).latest!.version.name, '1.2.0');
       await controller.startDownload();
       expect(c.read(appUpdateProvider).task, UpdateTaskPhase.ready);
-      expect(c.read(appUpdateProvider).source, 'go.dshtui.com');
+      expect(c.read(appUpdateProvider).source, 'go.chimneys.ai');
       await controller.install();
       expect(installer.calls, containsAllInOrder(['inspect', 'install']));
       expect(http.urls, [_feed, _dlFeed, _githubFeed, _api, _betaApk]);

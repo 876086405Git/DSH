@@ -14,6 +14,8 @@ import 'package:dsh_app/ui/plugins/native/composer_capsules.dart';
 import 'package:dsh_app/ui/plugins/native/composer_strip.dart';
 import 'package:dsh_app/ui/plugins/native/native_composer_bar.dart';
 import 'package:dsh_app/ui/plugins/native/native_panel.dart';
+import 'package:dsh_app/ui/theme/glass.dart';
+import 'package:dsh_app/ui/theme/surfaces.dart';
 import 'package:dsh_app/ui_config/ui_config.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
@@ -269,7 +271,7 @@ void main() {
       final bridge = await allowed(tester);
       await tapAndAllow(tester);
       expect(bridge.invocations, isEmpty);
-      expect(find.text('无法读取剪贴板，请重试或手动输入。'), findsOneWidget);
+      expect(find.text('读不到剪贴板，请重试或手动输入'), findsOneWidget);
     });
 
     testWidgets('an empty clipboard goes on without one, as on Android; the toast has said it', (tester) async {
@@ -378,6 +380,51 @@ void main() {
     await pumpFrames(tester);
     expect(tester.getSize(find.byType(NativeComposerBar)).height, CapsuleMetrics.height + CapsuleMetrics.below);
     expect(find.byKey(const ValueKey('pill')), findsOneWidget);
+  });
+
+  testWidgets('Android status and scrolling capsules stay translucent without backdrop filters', (tester) async {
+    usePhoneView(tester);
+    final bridge = FakeBridge(contributions([usagePlugin()]));
+    final many = [for (var i = 0; i < 8; i++) UiQuickAction(label: 'Long shortcut $i', action: UiSendAction('t$i'))];
+    await tester.pumpWidget(
+      bar(
+        bridge,
+        quick: many,
+        os: 'android',
+        leading: const GlassSurface(tier: GlassTier.chrome, child: SizedBox(width: 100)),
+      ),
+    );
+    await pumpFrames(tester);
+    bridge.socket.push({
+      't': 'data',
+      'sub': bridge.socket.subOf('cost')!['sub'],
+      'rev': '1',
+      'data': {'text': 'Usage today'},
+    });
+    await pumpFrames(tester);
+
+    final strip = find.byType(ComposerStrip);
+    final row = find.byType(ComposerCapsuleRow);
+    expect(strip, findsOneWidget);
+    final scroll = tester.state<ScrollableState>(find.descendant(of: row, matching: find.byType(Scrollable)));
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    final filters = find.byType(BackdropFilter);
+    final capsules = find.byType(ComposerCapsule);
+    expect(find.descendant(of: strip, matching: filters), findsNothing);
+    expect(find.descendant(of: capsules, matching: filters), findsNothing);
+    final fill = DshSurfaces.of(tester.element(row)).chrome.fill;
+    expect(fill.a, lessThan(1));
+    final tint = find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.decoration is ShapeDecoration &&
+          (widget.decoration as ShapeDecoration).color == fill,
+    );
+    expect(find.descendant(of: strip, matching: tint), findsOneWidget);
+    expect(capsules, findsWidgets);
+    expect(find.descendant(of: capsules, matching: tint), findsNWidgets(capsules.evaluate().length));
+    // The pinned control still samples the backdrop: blur is not globally off.
+    expect(find.descendant(of: row, matching: filters), findsOneWidget);
   });
 
   testWidgets('a reply generating: the bar steps aside', (tester) async {

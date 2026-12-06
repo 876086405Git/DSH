@@ -2,7 +2,11 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import android.os.Bundle
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
+import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
+import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -116,6 +120,26 @@ class BackgroundDisplayTest {
         assertStale("b7")
     }
 
+    @Test fun internalCollectionScrollOnTheHostNeverReachesTheChannel() {
+        val installed = "${SafetyRules.OWN_PACKAGE}.side"
+        for (pkg in listOf(SafetyRules.OWN_PACKAGE, installed)) {
+            val display = withLastElement(pkg, installed)
+            @Suppress("UNCHECKED_CAST")
+            val collecting = BackgroundDisplay::class.java.getDeclaredField("collecting")
+                .apply { isAccessible = true }.get(display) as ThreadLocal<Boolean>
+            collecting.set(true)
+            try {
+                val scroll = PhoneAction.Scroll("b7", null, PhoneAction.Direction.DOWN)
+                val result = display.perform(scroll)
+                assertFalse(result.ok)
+                assertTrue(result.stoppedBeforeWrite)
+                assertEquals(SafetyRules.OWN_APP_NO_PAGING, result.message)
+                assertEquals(PhoneTasks.STOPPED_MESSAGE, display.perform(scroll) { false }.message)
+                assertTrue(display.perform(scroll.copy(screenId = "b6")).staleSnapshot)
+            } finally { collecting.remove() }
+        }
+    }
+
     @Test fun collectRejectsAnOldOrInvalidatedScreenBeforeItsFirstObservation() {
         val display = withLastElement()
         BackgroundDisplay::class.java.getDeclaredField("currentTarget").apply {
@@ -136,71 +160,111 @@ class BackgroundDisplayTest {
         assertStale("b7")
     }
 
-    @Test fun onePageCollectUsesOnlyTheSelectedScrollableSubtree() {
-        val display = withLists()
-        val left = display.collect("b7", 2, 1, "right")
-        assertEquals(listOf("left", "nested"), left.items)
-        assertEquals(1, left.pages)
-        assertEquals("pageLimit", left.stopReason)
-        assertNull(left.screen)
-        assertEquals("untilMatched", display.collect("b7", 2, 1, "nested").stopReason)
-        assertEquals(listOf("right"), display.collect("b7", 6, 1, null).items)
-        assertNotNull(display.target("b7", 6))
-        val empty = display.collect("b7", 9, 1, null)
-        assertEquals(emptyList<String>(), empty.items)
-        assertEquals(1, empty.pages)
-        assertEquals("pageLimit", empty.stopReason)
-    }
-
-    @Test fun onePageCollectRejectsMissingAndNonScrollableTargets() {
-        val display = withLists()
-        for ((id, reason) in listOf(0 to "elementMissing", 99 to "elementMissing", 1 to "inputRejected", 8 to "inputRejected")) {
-            val error = assertThrows(IllegalStateException::class.java) { display.collect("b7", id, 1, null) }
-            assertEquals(Reasons.of(reason), error.message)
-        }
-        val stale = assertThrows(IllegalStateException::class.java) { display.collect("b6", 2, 1, null) }
-        assertEquals(Reasons.of("staleSnapshot"), stale.message)
-        assertNotNull(display.target("b7", 2))
-    }
-
-    private fun withLists(): BackgroundDisplay {
+    @Test fun aNativeInvocationReferenceSurvivesCacheTurnoverButCannotBeRenewedOrReopened() {
         val display = withLastElement()
-        BackgroundDisplay::class.java.getDeclaredField("currentTarget").apply {
-            isAccessible = true
-            set(display, PhoneAppIdentity("example.opened", 10123))
+        setNativeScreens(display, "b2", "b1")
+        var open = true
+        val reference = checkNotNull(display.nativeReference("b1") { open })
+        setNativeScreens(display, "b4", "b3")
+        assertNull(display.target("b1", 1))
+        display.withRuntimeWait(RuntimeWait({ 100L }, nativeReference = reference)) {
+            assertNotNull(display.target("b1", 1))
+            assertNull(display.nativeReference("b1") { true })
         }
-        val elements = listOf(
-            Element(1, "文本", "header", Region.MIDDLE),
-            Element(2, "列表", "", Region.MIDDLE, isScrollable = true),
-            Element(3, "文本", "left", Region.MIDDLE, indent = 1),
-            Element(4, "列表", "left", Region.MIDDLE, indent = 1, isScrollable = true),
-            Element(5, "文本", "nested", Region.MIDDLE, indent = 2),
-            Element(6, "列表", "", Region.MIDDLE, isScrollable = true),
-            Element(7, "文本", "right", Region.MIDDLE, indent = 1),
-            Element(8, "列表", "not scrollable", Region.MIDDLE),
-            Element(9, "文本", "", Region.MIDDLE, isScrollable = true),
-        )
-        BackgroundDisplay::class.java.getDeclaredField("lastElements").apply {
-            isAccessible = true
-            set(display, elements)
+        // An inactive supplied reference cannot fall back to an ordinary resident id.
+        setNativeScreens(display, "b1")
+        open = false
+        assertNotNull(display.target("b1", 1))
+        display.withRuntimeWait(RuntimeWait({ 100L }, nativeReference = reference)) {
+            assertNull(display.target("b1", 1))
+            assertNull(display.runtimeFrame("b1"))
         }
-        return display
     }
 
-    private fun withLastElement(): BackgroundDisplay {
+    @Test fun anInvalidatedNativeReferenceDoesNotReviveWhenTheSameIdReturns() {
+        val display = withLastElement()
+        setNativeScreens(display, "b7")
+        val reference = checkNotNull(display.nativeReference("b7") { true })
+        assertThrows(IllegalStateException::class.java) { display.requireObservation(false, "treeUnavailable", null) }
+        setNativeScreens(display, "b7")
+        assertNotNull(display.nativeReference("b7") { true })
+        display.withRuntimeWait(RuntimeWait({ 100L }, nativeReference = reference)) {
+            assertNull(display.target("b7", 1))
+        }
+    }
+
+    @Test fun aNativeReferenceFromAnotherDriverCannotUseItsSameNumberedScreen() {
+        val first = withLastElement()
+        val second = withLastElement()
+        setNativeScreens(first, "b7")
+        setNativeScreens(second, "b7")
+        val reference = checkNotNull(first.nativeReference("b7") { true })
+        second.withRuntimeWait(RuntimeWait({ 100L }, nativeReference = reference)) {
+            assertNull(second.target("b7", 1))
+            assertNull(second.runtimeFrame("b7"))
+        }
+        assertNotNull(second.target("b7", 1))
+    }
+
+    @Test fun aNumberedLookupKeepsItsScreenWhileANewerScreenTakesItsRowNumber() {
+        val display = withLastElement()
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        // Hold the lookup after it has selected the retained screen, before it reads row 1.
+        val original = object : AbstractList<Element>() {
+            override val size = 1
+            override fun get(index: Int): Element {
+                require(index == 0)
+                entered.countDown()
+                check(resume.await(5, TimeUnit.SECONDS))
+                return Element(1, "按钮", "original", Region.MIDDLE)
+            }
+        }
+        setNativeScreens(display, "b7", rows = { original })
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val lookup = pool.submit<String?> { display.target("b7", 1)?.label }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            setNativeScreens(display, "b8", "b7", rows = { id ->
+                listOf(Element(1, "按钮", if (id == "b8") "replacement" else "original", Region.MIDDLE))
+            })
+            resume.countDown()
+            assertEquals("original", lookup.get(5, TimeUnit.SECONDS))
+            assertEquals("replacement", display.target("b8", 1)?.label)
+            assertEquals("original", display.target("b7", 1)?.label)
+        } finally { resume.countDown(); pool.shutdownNow() }
+    }
+
+    /** Seed already-published native facts; these cases exercise real lookup/revocation, not Bundle decoding. */
+    private fun setNativeScreens(display: BackgroundDisplay, vararg ids: String, packageName: String = "example.opened",
+                                 rows: (String) -> List<Element> = { listOf(Element(1, "按钮", "确定", Region.MIDDLE,
+                                     packageName = packageName)) }) {
+        val app = PhoneAppIdentity(packageName, 10123)
+        val fact = BackgroundRuntime.Fact(Element(1, "按钮", "确定", Region.MIDDLE, packageName = app.packageName),
+            clickable = true, longClickable = false, focused = false)
+        val frames = ids.map { id -> BackgroundRuntime.frame(ScreenSnapshot(id, "screen $id", null, app.packageName),
+            listOf(fact), complete = true, hidden = 0, portrait = true, keyboardUp = false) }
+        fun set(name: String, value: Any?) = BackgroundDisplay::class.java.getDeclaredField(name).apply {
+            isAccessible = true
+            set(display, value)
+        }
+        fun constructor(name: String) = BackgroundDisplay::class.java.declaredClasses.single { it.simpleName == name }
+            .declaredConstructors.single().apply { isAccessible = true }
+        val native = constructor("NativeScreen")
+        val elements = ids.map(rows)
+        set("numberedScreens", frames.mapIndexed { i, frame -> native.newInstance(frame, elements[i], app) })
+        set("latest", constructor("Observation").newInstance(frames.first(), elements.first(), null))
+        set("currentTarget", app)
+    }
+
+    private fun withLastElement(packageName: String = "example.opened", installed: String = SafetyRules.OWN_PACKAGE): BackgroundDisplay {
         val display = BackgroundDisplay(
+            installedPackage = installed,
             mayUse = { true },
             admitUse = { action -> action(); true },
             channelProvider = { error("response validation must not start a connection") },
         )
-        BackgroundDisplay::class.java.getDeclaredField("lastScreenId").apply {
-            isAccessible = true
-            set(display, "b7")
-        }
-        BackgroundDisplay::class.java.getDeclaredField("lastElements").apply {
-            isAccessible = true
-            set(display, listOf(Element(1, "按钮", "确定", Region.MIDDLE)))
-        }
+        setNativeScreens(display, "b7", packageName = packageName)
         return display
     }
 

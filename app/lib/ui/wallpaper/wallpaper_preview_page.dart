@@ -4,8 +4,11 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../performance/performance_state.dart';
+import '../../state/wallpaper_state.dart';
 import '../chat/chat_header.dart' show ChatHeader;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -40,12 +43,26 @@ class WallpaperPreviewPage extends StatelessWidget {
 
 /// A short conversation laid out as the chat lays out its own: the header's pieces, a question,
 /// an answer, the composer.
-class WallpaperSampleChat extends StatelessWidget {
+class WallpaperSampleChat extends ConsumerWidget {
   const WallpaperSampleChat({super.key});
 
-  @override
-  Widget build(BuildContext context) {
+  String _subtitle(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final stored = ref.watch(customWallpaperProvider).value;
+    if (stored == null || !stored.on || (!stored.video && !stored.animated)) return l10n.wallpaperPreview;
+    final lightweight = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
+    final frame = WallpaperBackdrop.frameOf(context).copyWith(lightweight: lightweight);
+    if (frame.plays(stored)) return l10n.wallpaperPreview;
+    if (!stored.play) return l10n.wallpaperPreviewPaused;
+    if (!frame.motion) return l10n.wallpaperPreviewReducedMotion;
+    if (stored.video && lightweight) return l10n.wallpaperPreviewLightweight;
+    return l10n.wallpaperPreview;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final subtitle = _subtitle(context, ref);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
@@ -136,7 +153,9 @@ class WallpaperSampleChat extends StatelessWidget {
                           style: theme.textTheme.titleSmall?.copyWith(fontSize: 15, height: 1.3),
                         ),
                         Text(
-                          l10n.wallpaperPreview,
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
                             fontSize: 11,
                             height: 1.25,

@@ -129,7 +129,7 @@ extension CompanionAffinityStore on CompanionMemoryStore {
       if (tickets.isEmpty ||
           tickets.single['character_id'] != characterId ||
           tickets.single['kind'] != (kind == 'answered_question' ? 'question' : 'followup') ||
-          (tickets.single['presented_at_ms'] as int) > atMs) {
+          !_presentationPrecedesAnswer(tickets.single, sourceId!, atMs)) {
         throw _conflict;
       }
     }
@@ -180,6 +180,17 @@ extension CompanionAffinityStore on CompanionMemoryStore {
       [characterId, kind, eventId, atMs, offsetMinutes, sourceId, presentationId],
     );
     _addAffinityDay(characterId, atMs, offsetMinutes, column, 1);
+  }
+
+  bool _presentationPrecedesAnswer(MemoryRow ticket, String answerId, int atMs) {
+    if ((ticket['presented_at_ms'] as int) > atMs) return false;
+    final questionId = ticket['assistant_source_id'];
+    if (questionId == null) return true;
+    // A clock correction can put the opening remark at or after the shown question's wall time.
+    return _db.select('''
+      SELECT 1 FROM memory_messages question, memory_messages answer
+      WHERE question.id=? AND answer.id=? AND question.first_seq>answer.first_seq
+    ''', [questionId, answerId]).isEmpty;
   }
 
   MemoryRow? companionAffinity({required String characterId}) {

@@ -5,6 +5,7 @@
 // Regenerate with
 // `flutter test --update-goldens test/chat/activity_strip_golden_test.dart`.
 
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/run_pulse.dart';
 import 'package:dsh_app/ui/chat/activity_copy.dart';
 import 'package:dsh_app/ui/chat/run_info.dart';
@@ -298,6 +299,42 @@ void main() {
       pulse.observe(UnknownEvent(71, runInfoTestDispatched, 'compaction/end', const {}));
       await pumpFrames(tester, 3);
       expect(find.text('跑'), findsOneWidget);
+    });
+
+    testWidgets('tip slot stays one 36dp line', (tester) async {
+      final a = act(ActivityKind.thinking, '思考中', ago: const Duration(seconds: 5));
+      await pumpSheet(tester, [ActivityStrip(activity: a, speedLevel: 2, operatingSystem: 'ohos')]);
+      final expected = activityFlavor(a, now, operatingSystem: 'ohos')!;
+      expect(expected.source, FlavorSource.tip);
+      expect(tipPhrasesFor('ohos'), contains(expected.text));
+      expect(find.text(expected.text), findsOneWidget);
+      expect(tester.getSize(find.byType(ActivityStrip)).height, 36);
+    });
+
+    testWidgets('the slot forwards operatingSystemProvider to the strip', (tester) async {
+      final pulse = RunPulse();
+      addTearDown(pulse.dispose);
+      final harness = ChatHarness(session: 's1', states: {'s1': runInfoState()});
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(780, 400);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        testApp(
+          const Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: ActivityStripSlot(sessionId: 's1'),
+            ),
+          ),
+          overrides: [
+            ...harness.overrides,
+            runPulseProvider('s1').overrideWithValue(pulse),
+            operatingSystemProvider.overrideWithValue('ios'),
+          ],
+        ),
+      );
+      await pumpFrames(tester, 3);
+      expect(tester.widget<ActivityStrip>(find.byType(ActivityStrip)).operatingSystem, 'ios');
     });
   });
 

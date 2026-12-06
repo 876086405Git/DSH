@@ -75,7 +75,7 @@ integration('fixture 7 actual process restart rejects old instance and never res
   assert.notEqual(first.pid, second.pid); assert.notEqual(first.instanceId, second.instanceId);
   assert.equal(first.sessionId, second.sessionId);
   assert.equal(second.oldInstanceStatus, 409); assert.equal(second.oldInstanceCode, 'companion/context-restarted');
-  assert.equal(second.seededUpgradeCode, 'companion/memory-context-stale');
+  assert.equal(second.resumedPrepareStatus, 200); assert.equal(second.resumedMemoryMode, 'phone');
   assert.equal(first.requests.length, 1); assert.equal(second.requests.length, 2);
   assertPhoneWire(first.requests[0], true, golden.query);
   for (const body of second.requests) assertPhoneWire(body, false, golden.empty_query);

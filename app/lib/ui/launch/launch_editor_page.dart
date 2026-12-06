@@ -127,9 +127,11 @@ class _LaunchEditorPageState extends ConsumerState<LaunchEditorPage> {
       Navigator.of(context).pop();
       return;
     }
-    final (zoom, alignX, alignY) = _framing(screen);
     final navigator = Navigator.of(context);
-    await ref.read(customLaunchProvider.notifier).frame(zoom: zoom, alignX: alignX, alignY: alignY);
+    if (ref.read(customLaunchProvider).value?.path == widget.custom.path) {
+      final (zoom, alignX, alignY) = _framing(screen);
+      await ref.read(customLaunchProvider.notifier).frame(zoom: zoom, alignX: alignX, alignY: alignY);
+    }
     navigator.pop();
   }
 

@@ -15,6 +15,7 @@ import 'package:dsh_app/ui/common/app_sheet.dart';
 import 'package:dsh_app/ui/common/display_image.dart';
 import 'package:dsh_app/ui/onboarding/runtime_choice.dart';
 import 'package:dsh_app/runtime/local_footprint.dart';
+import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/ui/pets/pet_sprite.dart';
 import 'package:dsh_app/ui/plugins/plugin_widgets.dart';
 import 'package:dsh_app/ui/settings/performance_page.dart';
@@ -38,6 +39,11 @@ class _Language extends AppLanguageController {
   final AppLanguage language;
   @override
   AppLanguage build() => language;
+}
+
+class _AvailableRuntime extends LocalRuntimeController {
+  @override
+  LocalRuntimeState build() => const LocalRuntimeState(loaded: true);
 }
 
 Future<ProviderContainer> mount(
@@ -389,7 +395,10 @@ void main() {
       tester,
       RuntimeChoiceView(onLocal: () => local++, onRemote: () => remote++),
       channel: channel,
-      overrides: [localFootprintProvider.overrideWith((ref) async => const LocalFootprint(totalMemoryMb: 8192))],
+      overrides: [
+        localFootprintProvider.overrideWith((ref) async => const LocalFootprint(totalMemoryMb: 8192)),
+        localRuntimeProvider.overrideWith(_AvailableRuntime.new),
+      ],
     );
     await tester.pumpAndSettle();
     expect(find.text(appL10n.performanceRemoteHint), findsOneWidget);

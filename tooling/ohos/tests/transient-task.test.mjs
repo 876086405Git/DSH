@@ -166,3 +166,20 @@ test('enabling while background needs a fresh current busy ACK and does not trus
   f.owner.retire();await flush();
  }
 });
+
+test('active voice call keeps idle local engine granted in background and revokes on hang-up without taskEnabled',async t=>{
+ const f=setup(t,context,false);
+ f.owner.setVoiceCallActive(true);
+ // Still in foreground: foreground flag alone authorizes; no premature continuous write.
+ assert.equal(f.s.foreground,1);assert.equal(f.s.phase,0);
+ // Going to background while idle immediately grants continuous admission without spending suspend/compute quota.
+ f.owner.observe(false);
+ assert.equal(f.s.foreground,0);assert.equal(f.s.phase,7);
+ assert.equal(osTask.requests.length,0);assert.equal(continuous.requests.length,0);
+ assert.equal(f.owner.continuousActive(),false);assert.equal(f.owner.canPausePolling(),false);
+ // Returning to foreground restores foreground flag; backgrounding again re-grants continuous admission.
+ f.owner.observe(true);assert.equal(f.s.foreground,1);assert.equal(f.s.phase,4);
+ f.owner.observe(false);assert.equal(f.s.foreground,0);assert.equal(f.s.phase,7);
+ // Hang-up or OS revocation immediately revokes the call grant.
+ f.owner.setVoiceCallActive(false);assert.equal(f.s.foreground,0);assert.equal(f.s.phase,4);
+});

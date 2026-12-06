@@ -3,7 +3,7 @@
 // See THIRD_PARTY_NOTICES.md.
 // Local changes: blocking calls with timeouts; clickable-ancestor lookup before the gesture
 // fallback; directional scrolls; IME enter; injected gestures pass through the overlay and are
-// recorded in InjectGuard so its confirm buttons can refuse them.
+// recorded in injectGuard so its confirm buttons can refuse them.
 
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
@@ -19,19 +19,12 @@ import android.os.SystemClock
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import io.github.ccch1mneyyy.dsh_app.phone.ActionDeadline
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** When this service last injected input; the overlay's guarded buttons ignore touches inside it. */
-internal object InjectGuard {
-    @Volatile var until = 0L
-        private set
-
-    fun mark(durationMs: Long) { until = maxOf(until, SystemClock.uptimeMillis() + durationMs + 400) }
-
-    fun active() = SystemClock.uptimeMillis() < until
-}
+internal val injectGuard = InjectionWindow(SystemClock::uptimeMillis)
 
 internal class Actuator(private val service: AccessibilityService, private val overlay: ControlOverlay) {
     private val gestureThread = HandlerThread("dsh-a11y-gesture").apply { start() }
@@ -40,21 +33,25 @@ internal class Actuator(private val service: AccessibilityService, private val o
 
     enum class Via { NODE, ANCESTOR, GESTURE }
 
-    class Outcome(val accepted: Boolean, val via: Via?)
+    class Outcome(val accepted: Boolean, val via: Via?, val attempted: Boolean = false)
 
     fun close() { gestureThread.quitSafely() }
 
     /** Try one node action; use a tap gesture only when neither node nor ancestor offers one. */
-    fun click(node: AccessibilityNodeInfo, bounds: Box, screen: Box, long: Boolean, allowed: () -> Boolean): Outcome {
+    fun click(node: AccessibilityNodeInfo, bounds: Box, screen: Box, long: Boolean,
+              deadline: ActionDeadline? = null, allowed: (AccessibilityNodeInfo?) -> Boolean): Outcome {
         val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         fun able(n: AccessibilityNodeInfo) = n.isEnabled && if (long) n.isLongClickable else n.isClickable
         // A node click is our input too: confirm cards refuse accessibility clicks while it lasts.
-        InjectGuard.mark(0)
+        injectGuard.mark(0)
         if (able(node)) {
-            if (!allowed()) return Outcome(false, null)
+            if (!allowed(node) || deadline?.permits() == false) return Outcome(false, null)
+            injectGuard.mark(0, dispatch = true)
             val ok = node.performAction(action)
-            return Outcome(ok, if (ok) Via.NODE else null)
+            return Outcome(ok, if (ok) Via.NODE else null, attempted = true)
         }
+        // A disabled control does nothing; its clickable row would be a different target.
+        if (!node.isEnabled) return Outcome(false, null)
         // A text inside a clickable row: a finger there would hit the row.
         val rect = Rect()
         var parent: AccessibilityNodeInfo? = node.parent
@@ -62,18 +59,22 @@ internal class Actuator(private val service: AccessibilityService, private val o
         while (parent != null && depth < 4) {
             parent.getBoundsInScreen(rect)
             if (able(parent) && rect.contains(bounds.centerX, bounds.centerY)) {
-                if (!allowed()) return Outcome(false, null)
+                if (!allowed(parent) || deadline?.permits() == false) return Outcome(false, null)
+                injectGuard.mark(0, dispatch = true)
                 val ok = parent.performAction(action)
-                return Outcome(ok, if (ok) Via.ANCESTOR else null)
+                return Outcome(ok, if (ok) Via.ANCESTOR else null, attempted = true)
             }
             parent = parent.parent
             depth++
         }
         val point = visiblePoint(bounds, screen) ?: return Outcome(false, null)
-        val ok = tap(point.first, point.second, long, start = { send -> allowed() && send() })
+        var attempted = false
+        val ok = tap(point.first, point.second, long, start = { send ->
+            allowed(null) && deadline?.permits() != false && run { attempted = true; send() }
+        })
         // Ordinary fallback keeps await's throw-and-clear interruption contract.
         if (Thread.interrupted()) throw InterruptedException()
-        return Outcome(ok, if (ok) Via.GESTURE else null)
+        return Outcome(ok, if (ok) Via.GESTURE else null, attempted)
     }
 
     /** A point of [bounds] that is on screen, preferring the centre. */
@@ -96,19 +97,22 @@ internal class Actuator(private val service: AccessibilityService, private val o
 
     /**
      * Dispatches and waits for the gesture. The overlay is made untouchable first so the
-     * stroke reaches the app underneath, never the overlay; InjectGuard covers the
+     * stroke reaches the app underneath, never the overlay; injectGuard covers the
      * time it is in flight.
      */
     fun gesture(description: GestureDescription, durationMs: Long, start: ((() -> Boolean) -> Boolean)? = null): Boolean {
         overlay.setPassThrough(true)
         try {
-            InjectGuard.mark(durationMs)
+            injectGuard.mark(durationMs)
             val latch = CountDownLatch(1)
             var completed = false
-            val send = { service.dispatchGesture(description, object : AccessibilityService.GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) { completed = true; latch.countDown() }
-                override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
-            }, gestureHandler) }
+            val send = {
+                injectGuard.mark(durationMs, dispatch = true)
+                service.dispatchGesture(description, object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) { completed = true; latch.countDown() }
+                    override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
+                }, gestureHandler)
+            }
             val sent = if (start == null) send() else start(send)
             if (!sent) return false
             try { latch.await(durationMs + 2_000, TimeUnit.MILLISECONDS) }
@@ -121,35 +125,41 @@ internal class Actuator(private val service: AccessibilityService, private val o
             }
             return completed
         } finally {
-            InjectGuard.mark(0)
+            injectGuard.mark(0)
             overlay.setPassThrough(false)
         }
     }
 
-    fun coordinateStart(current: () -> Boolean, admission: ((() -> Boolean) -> Boolean), send: () -> Boolean): Boolean {
-        val ticket = CoordinateDispatch(Thread.currentThread(), current, admission, send)
+    fun coordinateStart(current: () -> Boolean, admission: ((() -> Boolean) -> Boolean),
+                        deadline: ActionDeadline? = null, revalidate: () -> Boolean = { true }, send: () -> Boolean): Boolean {
+        val ticket = CoordinateDispatch(Thread.currentThread(), current, admission, deadline, revalidate, send)
         if (!main.post(ticket)) ticket.cancelQueued()
         return ticket.awaitStart(2_000)
     }
 
-    fun setText(node: AccessibilityNodeInfo, text: String, allowed: () -> Boolean): Boolean {
+    fun setText(node: AccessibilityNodeInfo, text: String, deadline: ActionDeadline? = null,
+                allowed: () -> Boolean): Boolean {
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!node.isFocused) {
-            if (!allowed()) return false
+            if (!allowed() || deadline?.permits() == false) return false
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         }
-        if (!allowed()) return false
+        if (!allowed() || deadline?.permits() == false) return false
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    fun hasNativeScroll(scrollBits: Int, horizontal: Boolean, direction: PhoneAction.Direction): Boolean =
+        scrollAction(scrollBits, horizontal, direction) != null
+
     /** Node scroll action for [direction] if the node offers one, else a swipe inside [bounds]. */
-    fun scroll(node: AccessibilityNodeInfo?, scrollBits: Int, horizontal: Boolean, bounds: Box, screen: Box, direction: PhoneAction.Direction, allowed: () -> Boolean): Outcome {
+    fun scroll(node: AccessibilityNodeInfo?, scrollBits: Int, horizontal: Boolean, bounds: Box, screen: Box,
+               direction: PhoneAction.Direction, deadline: ActionDeadline? = null, allowed: (AccessibilityNodeInfo?) -> Boolean): Outcome {
         if (node != null) {
             val action = scrollAction(scrollBits, horizontal, direction)
             if (action != null) {
-                if (!allowed()) return Outcome(false, null)
+                if (!allowed(node) || deadline?.permits() == false) return Outcome(false, null)
                 val ok = node.performAction(action)
-                return Outcome(ok, if (ok) Via.NODE else null)
+                return Outcome(ok, if (ok) Via.NODE else null, attempted = true)
             }
         }
         // Keep clear of the status bar and the gesture-navigation strip at the bottom.
@@ -159,7 +169,10 @@ internal class Actuator(private val service: AccessibilityService, private val o
         val cy = area.centerY
         val dy = area.height * 3 / 10
         val dx = area.width * 3 / 10
-        val start: (() -> Boolean) -> Boolean = { send -> allowed() && send() }
+        var attempted = false
+        val start: (() -> Boolean) -> Boolean = { send ->
+            allowed(null) && deadline?.permits() != false && run { attempted = true; send() }
+        }
         val ok = when (direction) {
             // DOWN = show what is below: the finger moves up.
             PhoneAction.Direction.DOWN -> swipe(cx, cy + dy, cx, cy - dy, start = start)
@@ -168,7 +181,7 @@ internal class Actuator(private val service: AccessibilityService, private val o
             PhoneAction.Direction.LEFT -> swipe(cx - dx, cy, cx + dx, cy, start = start)
         }
         if (Thread.interrupted()) throw InterruptedException()
-        return Outcome(ok, if (ok) Via.GESTURE else null)
+        return Outcome(ok, if (ok) Via.GESTURE else null, attempted)
     }
 
     private fun scrollAction(bits: Int, horizontal: Boolean, direction: PhoneAction.Direction): Int? = when (direction) {
@@ -194,12 +207,13 @@ internal class Actuator(private val service: AccessibilityService, private val o
         }
     }
 
-    fun global(key: PhoneAction.GlobalKey): Boolean = service.performGlobalAction(
-        when (key) {
+    fun global(key: PhoneAction.GlobalKey, deadline: ActionDeadline? = null, allowed: () -> Boolean): Boolean {
+        val action = when (key) {
             PhoneAction.GlobalKey.BACK -> AccessibilityService.GLOBAL_ACTION_BACK
             PhoneAction.GlobalKey.HOME -> AccessibilityService.GLOBAL_ACTION_HOME
             PhoneAction.GlobalKey.RECENTS -> AccessibilityService.GLOBAL_ACTION_RECENTS
             PhoneAction.GlobalKey.NOTIFICATIONS -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
-        },
-    )
+        }
+        return allowed() && deadline?.permits() != false && service.performGlobalAction(action)
+    }
 }

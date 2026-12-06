@@ -184,6 +184,64 @@ void main() {
       expect(checkedOut?.pinned, (repo: const GitHubRepo('octo', 'app'), number: 42));
     });
 
+    group('the selected remote has an explicit pushurl', () {
+      Future<GitHubRepo?> pushed(String pushUrl, String rules) async {
+        final host = _host({
+          '/w/.git/HEAD': 'ref: refs/heads/topic',
+          '/w/.git/config':
+              '[remote "origin"]\n  url = https://github.com/upstream/app\n'
+              '  pushurl = $pushUrl\n$rules',
+        });
+        return (await readWorkspaceGit(host.read, '/w'))?.head;
+      }
+
+      test('expands a repository-local alias, retaining all insteadOf values for its base', () async {
+        const rules = '[url "git@github.com:fork/"]\n  insteadOf = work:\n  insteadOf = other:\n';
+        expect(await pushed('work:app.git', rules), const GitHubRepo('fork', 'app'));
+        expect(await pushed('other:two.git', rules), const GitHubRepo('fork', 'two'));
+        expect(await pushed('WORK:app.git', rules), isNull);
+      });
+
+      test('checks the final host after the longest matching rewrite', () async {
+        const rules =
+            '[url "https://gitlab.com/"]\n  insteadOf = https://github.com/\n'
+            '[url "https://github.com/fork/"]\n  insteadOf = https://github.com/special/\n';
+        expect(await pushed('https://github.com/special/app.git', rules), const GitHubRepo('fork', 'app'));
+        expect(await pushed('https://github.com/ordinary/app.git', rules), isNull);
+      });
+
+      test('an insteadOf on the header line participates in longest-prefix selection', () async {
+        const rules =
+            '[url "https://gitlab.com/"]\n  insteadOf = https://github.com/\n'
+            '[url "https://github.com/team/"] insteadOf = https://github.com/team/\n';
+        expect(await pushed('https://github.com/team/app', rules), const GitHubRepo('team', 'app'));
+      });
+
+      test('a bare or commented header still takes its entry from the next line', () async {
+        for (final suffix in ['', ' # insteadOf = work:', ' ; insteadOf = work:']) {
+          final rules = '[url "https://github.com/team/"]$suffix\n  insteadOf = repo:\n';
+          expect(await pushed('repo:app', rules), const GitHubRepo('team', 'app'));
+          expect(await pushed('work:app', rules), isNull);
+        }
+      });
+
+      test('equal matches use the first base even when its section was reopened', () async {
+        const rules =
+            '[url "https://github.com/first/"]\n  insteadOf = unrelated:\n'
+            '[url "https://github.com/second/"]\n  insteadOf = work:\n'
+            '[url "https://github.com/first/"]\n  insteadOf = work:\n';
+        expect(await pushed('work:app.git', rules), const GitHubRepo('first', 'app'));
+      });
+
+      test('rewrites once and ignores pushInsteadOf for an explicit pushurl', () async {
+        const rules =
+            '[url "nested:"]\n  insteadOf = work:\n'
+            '[url "https://github.com/fork/"]\n  insteadOf = nested:\n  pushInsteadOf = push:\n';
+        expect(await pushed('work:app.git', rules), isNull);
+        expect(await pushed('push:app.git', rules), isNull);
+      });
+    });
+
     test('nothing for a detached HEAD, another host, or no checkout', () async {
       expect(
         await readWorkspaceGit(_host({'/w/.git/HEAD': '3f2c0e1d\n', '/w/.git/config': _config}).read, '/w'),

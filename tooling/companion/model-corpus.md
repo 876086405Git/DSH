@@ -16,8 +16,11 @@ is needed. The JSON has a developer-report format, not the App adapter format.
 ## Exact code and input provenance
 
 The default stage is `app/assets/companion/stage.js`, pinned to the reviewed
-SHA-256 `23630d8eeb0c2ce2cc414b25de6c6c4de60a80c08a5812666a0d9ea43c5afceb`
-(the Workshop cover pass adds a one-shot render mode outside the replayed slice.
+SHA-256 `d596253f01d7164198e0b3ba1284af5618b445f8a984994ff2f3527eec5d2c01`
+(the customizable room backdrop pass adds `backdrop=custom` / `stage.command({type: 'backdrop'})`
+outside the replayed `STANDARD`…`encodePath` slice.
+The previous stage `23630d8eeb0c2ce2cc414b25de6c6c4de60a80c08a5812666a0d9ea43c5afceb` added
+the Workshop cover pass's one-shot render mode outside the replayed slice.
 The previous stage `298b4fda879242c21220e653af74857b209bec7160eb51c3fab86ff019d41927` contained
 the companion performance pass: render rate, the water's motion and the float
 window's bounds; then dropping the redundant parameter snapshot in `tick` and the

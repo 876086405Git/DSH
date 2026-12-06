@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
+import 'pressable.dart';
 import 'status_dot.dart';
 import 'smooth_size.dart';
 
@@ -157,11 +158,14 @@ class StatusChip extends StatelessWidget {
       ),
     );
     if (onTap != null) {
-      chip = Material(
-        type: MaterialType.transparency,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onTap, child: chip),
+      chip = Pressable(
+        behavior: HitTestBehavior.translucent,
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(onTap: onTap, child: chip),
+        ),
       );
     }
     return Semantics(

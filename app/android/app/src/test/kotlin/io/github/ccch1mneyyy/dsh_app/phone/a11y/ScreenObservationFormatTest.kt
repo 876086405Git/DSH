@@ -17,6 +17,23 @@ class ScreenObservationFormatTest {
     private fun format(windows: List<UiWindow>, id: String, keyboard: Boolean? = false) =
         ScreenFormat.format(ScreenInput(id, "Example", "example.app", 400, 800, keyboard, windows))
 
+    @Test fun originalListNeedsItsOwnWindowAndPackageOnTheFreshFirstPage() {
+        val box = Box(0, 0, 320, 640)
+        fun window(id: Int, pkg: String?) = UiWindow(id, WindowKind.APP, pkg, null, box,
+            UiNode(className = "ScrollView", viewId = "list", scrollable = true, bounds = box,
+                children = listOf(UiNode(text = "row", bounds = box))))
+        fun original(pkg: String?) = ScreenFormat.index(listOf(window(7, pkg))).first().element
+        val list = original("one.app")
+        assertTrue(ScreenFormat.hasListSource(listOf(window(9, "two.app"), window(7, "one.app")), list))
+        assertFalse(ScreenFormat.hasListSource(listOf(window(9, "one.app"), window(7, "two.app")), list))
+        assertFalse(ScreenFormat.hasListSource(listOf(window(7, "one.app"), window(7, "two.app")), list))
+        assertFalse(ScreenFormat.hasListSource(listOf(window(7, null)), list))
+        for (pkg in listOf(null, "")) {
+            assertFalse(ScreenFormat.hasListSource(listOf(window(7, pkg)), original(pkg)))
+            assertFalse(ScreenFormat.hasListSource(listOf(window(7, "one.app")), original(pkg)))
+        }
+    }
+
     @Test fun inputTextChangesTheObservationButNotTheTargetIdentity() {
         val beforeWindows = windows("old value")
         val afterWindows = windows("new value")
@@ -41,6 +58,69 @@ class ScreenObservationFormatTest {
         val contentOnly = format(windows(text + "b"), "s2")
         assertNotEquals(before.elements.first().observationKey, contentOnly.elements.first().observationKey)
     }
+
+    @Test fun aSelectedStateCannotBeHiddenByASeparatorInTheDescription() {
+        assertStateDescriptionTransition(false, "已选|忙", true, "忙")
+    }
+
+    @Test fun clearingSelectedStateCannotBeHiddenByASeparatorInTheDescription() {
+        assertStateDescriptionTransition(true, "忙", false, "已选|忙")
+    }
+
+    @Test fun unchangedStateDescriptionsKeepTheCompactDigest() {
+        for ((selected, description) in listOf(false to "已选|忙", true to "忙")) {
+            val beforeWindows = stateWindows(selected, description)
+            val afterWindows = stateWindows(selected, description)
+            val before = format(beforeWindows, "s1")
+            val after = format(afterWindows, "s2")
+            val beforeObservation = observation(beforeWindows)
+            val afterObservation = observation(afterWindows)
+            val canReuse = afterObservation.comparableTo(beforeObservation) &&
+                afterObservation.sameContext(beforeObservation) &&
+                afterObservation.keyboardShown == beforeObservation.keyboardShown
+            assertTrue(canReuse)
+            assertFalse(afterObservation.changedFrom(beforeObservation))
+            val text = ScreenDigest.text("s1", before, "s2", after,
+                canReuse = canReuse, observationChanged = afterObservation.changedFrom(beforeObservation))
+            assertTrue(text, text.contains("（与 s1 相同，编号不变）"))
+            assertFalse(text, text.contains("[1]"))
+        }
+    }
+
+    private fun assertStateDescriptionTransition(beforeSelected: Boolean, beforeDescription: String,
+                                                afterSelected: Boolean, afterDescription: String) {
+        val beforeWindows = stateWindows(beforeSelected, beforeDescription)
+        val afterWindows = stateWindows(afterSelected, afterDescription)
+        val before = format(beforeWindows, "s1")
+        val after = format(afterWindows, "s2")
+        val beforeRow = before.text.lines().single { it.trimStart().startsWith("[1] ") }
+        val afterRow = after.text.lines().single { it.trimStart().startsWith("[1] ") }
+        assertNotEquals(beforeRow, afterRow)
+        val beforeObservation = observation(beforeWindows)
+        val afterObservation = observation(afterWindows)
+        val canReuse = afterObservation.comparableTo(beforeObservation) &&
+            afterObservation.sameContext(beforeObservation) &&
+            afterObservation.keyboardShown == beforeObservation.keyboardShown
+        assertTrue(canReuse)
+        val text = ScreenDigest.text("s1", before, "s2", after,
+            canReuse = canReuse, observationChanged = afterObservation.changedFrom(beforeObservation))
+        assertTrue(text, text.lines().contains(afterRow))
+        assertFalse(text, text.contains("（与 s1 相同，编号不变）"))
+        assertTrue(afterObservation.changedFrom(beforeObservation))
+        assertFalse(text, text.contains("Stable 1"))
+    }
+
+    private fun stateWindows(selected: Boolean, description: String): List<UiWindow> {
+        val button = UiNode(className = "android.widget.Button", text = "项目", clickable = true,
+            selected = selected, stateDesc = description, bounds = Box(0, 100, 400, 150))
+        val stable = (1..5).map { i -> UiNode(text = "Stable $i",
+            bounds = Box(0, 200 + i * 60, 400, 250 + i * 60)) }
+        return listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame,
+            UiNode(bounds = frame, children = listOf(button) + stable)))
+    }
+
+    private fun observation(windows: List<UiWindow>) =
+        ScreenObservation("example.app", windows, frame, false, false, false, ScreenFormat.observationKeys(windows))
 
     @Test fun passwordsAndCodesNeverEnterObservationSignatures() {
         for ((password, hint) in listOf(true to "Password", false to "验证码")) {
@@ -78,9 +158,163 @@ class ScreenObservationFormatTest {
         val after = screen(Scroll.BACKWARD, "s2")
         assertEquals(before.elements.first().fingerprint, after.elements.first().fingerprint)
         val text = ScreenDigest.text("s1", before, "s2", after)
-        assertTrue(text, text.contains("列表 [1] 可上滑"))
+        assertTrue(text, text.contains("列表 [1] \"\" · 可上滑"))
         assertFalse(text, text.contains("Item 1"))
     }
+
+    @Test fun itemIdentitySeparatesItsLabelAndViewId() {
+        assertIdentityBoundaryChanged(ElementKind.ITEM, "北|门", "card", "北", "门|card")
+    }
+
+    @Test fun inputIdentitySeparatesItsNameAndViewId() {
+        assertIdentityBoundaryChanged(ElementKind.INPUT, "北|门", "card", "北", "门|card")
+    }
+
+    @Test fun listIdentitySeparatesItsViewIdAndDescription() {
+        assertIdentityBoundaryChanged(ElementKind.LIST, "北", "card|门", "门|北", "card")
+    }
+
+    @Test fun aMissingViewIdDoesNotAliasTheLiteralNullTag() {
+        for (kind in listOf(ElementKind.ITEM, ElementKind.INPUT, ElementKind.LIST)) {
+            val before = format(identityWindows(kind, "北", null), "s1").elements.first()
+            val after = ScreenFormat.index(identityWindows(kind, "北", "null"))
+            assertNull("$kind matched a missing viewId to the literal null tag",
+                after.firstOrNull { it.fingerprint == before.fingerprint })
+        }
+    }
+
+    @Test fun unchangedIdentitiesKeepTheirTargetsAndCompactDigests() {
+        for (kind in listOf(ElementKind.ITEM, ElementKind.INPUT, ElementKind.LIST)) {
+            val beforeWindows = identityWindows(kind, "北", "card")
+            val afterWindows = identityWindows(kind, "北", "card")
+            val before = format(beforeWindows, "s1")
+            val after = format(afterWindows, "s2")
+            val target = before.elements.first()
+            val match = ScreenFormat.index(afterWindows).single { it.fingerprint == target.fingerprint }
+            assertEquals(target.fullText, match.fullText)
+            val beforeObservation = identityObservation(beforeWindows)
+            val afterObservation = identityObservation(afterWindows)
+            val canReuse = afterObservation.comparableTo(beforeObservation) &&
+                afterObservation.sameContext(beforeObservation) &&
+                afterObservation.keyboardShown == beforeObservation.keyboardShown
+            assertTrue(canReuse)
+            assertFalse(afterObservation.changedFrom(beforeObservation))
+            val text = ScreenDigest.text("s1", before, "s2", after,
+                canReuse = canReuse, observationChanged = afterObservation.changedFrom(beforeObservation))
+            assertTrue(text, text.contains("（与 s1 相同，编号不变）"))
+            assertFalse(text, text.contains("[1]"))
+        }
+    }
+
+    @Test fun aListCanStillBeFollowedWhenOnlyItsBoundsMove() {
+        val original = ScreenFormat.index(identityWindows(ElementKind.LIST, "北", "card|门"))
+        val before = original.first()
+        val movedBounds = Box(0, 60, 400, 800)
+        val fresh = ScreenFormat.index(identityWindows(ElementKind.LIST, "北", "card|门", movedBounds))
+        assertNull(fresh.firstOrNull { it.fingerprint == before.fingerprint })
+        val followed = ScreenFormat.ListFollower(before, original, true).follow(fresh, true)
+        assertNotNull(followed)
+        assertEquals(ElementKind.LIST, followed!!.kind)
+        assertEquals(movedBounds, followed.bounds)
+    }
+
+    private fun listWindows(vararg tops: Int, packageName: String? = "example.app",
+                            descriptions: List<String> = emptyList()): List<UiWindow> {
+        val nodes = tops.mapIndexed { index, top ->
+            UiNode(ref = index + 1, className = "android.widget.ScrollView", desc = descriptions.getOrElse(index) { "Results" },
+                viewId = "results", scrollable = true, bounds = Box(0, top, 400, top + 300),
+                children = listOf(UiNode(text = "Row $index", bounds = Box(0, top + 10, 100, top + 40))))
+        }
+        return listOf(UiWindow(1, WindowKind.APP, packageName, null, frame, UiNode(bounds = frame, children = nodes)))
+    }
+
+    private fun listFollower(windows: List<UiWindow>, complete: Boolean = true): ScreenFormat.ListFollower {
+        val index = ScreenFormat.index(windows)
+        return ScreenFormat.ListFollower(index.first { it.kind == ElementKind.LIST }, index, complete)
+    }
+
+    @Test fun movingAListNeedsUniqueCompleteIdentityOnBothPagesAndActualOverlap() {
+        fun match(original: List<UiWindow>, current: List<UiWindow>, oldComplete: Boolean = true,
+                  newComplete: Boolean = true): IndexedElement? {
+            val target = listFollower(original, oldComplete)
+            return target.follow(ScreenFormat.index(current), newComplete)
+        }
+        val initial = listWindows(20)
+        assertEquals(1, match(initial, listWindows(80))?.ref)
+        assertEquals(2, match(initial, listWindows(20, 80, descriptions = listOf("Promotions", "Results")))?.ref)
+        assertNull(match(initial, listWindows(20, 420, descriptions = listOf("Promotions", "Results"))))
+        assertNull(match(initial, listWindows(80, 120)))
+        assertNull(match(initial, listWindows(80, 500)))
+        assertNull(match(listWindows(20, 500), listWindows(80)))
+        assertNull(match(initial, listWindows(80), oldComplete = false))
+        assertNull(match(initial, listWindows(80), newComplete = false))
+        assertNull(match(initial, listWindows(320)))
+        assertNull(match(initial, listWindows(20, 20)))
+        assertNull(match(initial, listWindows(20, packageName = "other.example")))
+        assertNull(match(initial, listWindows(80, packageName = "other.example")))
+        assertNull(match(listWindows(20, packageName = null), listWindows(20, packageName = null)))
+        assertNull(match(initial, listWindows(80, packageName = null)))
+        assertEquals(1, match(initial, listWindows(20), oldComplete = false, newComplete = false)?.ref)
+    }
+
+    @Test fun followingAListUsesTheLastMatchedPositionAndCannotBorrowASiblingsIdentity() {
+        fun follow(vararg pages: List<UiWindow>, middleComplete: Boolean = true): List<Int?> {
+            val target = listFollower(listWindows(20))
+            return pages.mapIndexed { index, windows ->
+                target.follow(ScreenFormat.index(windows), index != 0 || middleComplete)?.ref
+            }
+        }
+        // A stays at 20 while B appears at 180; only B remains on the next page.
+        assertEquals(listOf(1, null), follow(listWindows(20, 180), listWindows(180)))
+        // A moved to 80; B now occupies its old position. Only A at 80 is the last exact match.
+        assertEquals(listOf(1, 2), follow(listWindows(80), listWindows(20, 80)))
+        assertEquals(listOf(1, null), follow(listWindows(20), listWindows(80), middleComplete = false))
+        assertEquals(listOf(1, 1), follow(listWindows(80), listWindows(130)))
+    }
+
+    private fun assertIdentityBoundaryChanged(kind: ElementKind, beforeName: String, beforeViewId: String,
+                                              afterName: String, afterViewId: String) {
+        val beforeWindows = identityWindows(kind, beforeName, beforeViewId)
+        val afterWindows = identityWindows(kind, afterName, afterViewId)
+        val before = format(beforeWindows, "s1")
+        val after = format(afterWindows, "s2")
+        val prefix = if (kind == ElementKind.LIST) "列表 [1] " else "[1] "
+        val beforeRow = before.text.lines().single { it.trimStart().startsWith(prefix) }
+        val afterRow = after.text.lines().single { it.trimStart().startsWith(prefix) }
+        assertNotEquals(beforeRow, afterRow)
+        assertNull("$kind changed identity still matched its old fingerprint",
+            ScreenFormat.index(afterWindows).firstOrNull { it.fingerprint == before.elements.first().fingerprint })
+        val beforeObservation = identityObservation(beforeWindows)
+        val afterObservation = identityObservation(afterWindows)
+        val canReuse = afterObservation.comparableTo(beforeObservation) &&
+            afterObservation.sameContext(beforeObservation) &&
+            afterObservation.keyboardShown == beforeObservation.keyboardShown
+        assertTrue(canReuse)
+        assertTrue(afterObservation.changedFrom(beforeObservation))
+        val text = ScreenDigest.text("s1", before, "s2", after,
+            canReuse = canReuse, observationChanged = afterObservation.changedFrom(beforeObservation))
+        assertTrue(text, text.lines().contains(afterRow))
+        assertFalse(text, text.contains("（与 s1 相同，编号不变）"))
+        assertFalse(text, text.contains("Stable 1"))
+    }
+
+    private fun identityWindows(kind: ElementKind, name: String, viewId: String?, listBounds: Box = frame): List<UiWindow> {
+        val stable = (1..5).map { i -> UiNode(text = "Stable $i",
+            bounds = Box(0, 200 + i * 60, 400, 250 + i * 60)) }
+        val target = when (kind) {
+            ElementKind.ITEM -> UiNode(className = "android.widget.Button", text = name, viewId = viewId,
+                clickable = true, bounds = Box(0, 100, 400, 150))
+            ElementKind.INPUT -> UiNode(className = "android.widget.EditText", desc = name, viewId = viewId,
+                text = "draft value", editable = true, bounds = Box(0, 100, 400, 150))
+            ElementKind.LIST -> UiNode(className = "android.widget.ScrollView", desc = name, viewId = viewId,
+                scrollable = true, scroll = Scroll.FORWARD, bounds = listBounds, children = stable)
+        }
+        val root = if (kind == ElementKind.LIST) target else UiNode(bounds = frame, children = listOf(target) + stable)
+        return listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame, root))
+    }
+
+    private fun identityObservation(windows: List<UiWindow>) =
+        ScreenObservation("example.app", windows, frame, false, false, false, ScreenFormat.observationKeys(windows))
 
     @Test fun budgetHiddenObservationChangeCannotClaimTheScreenIsIdentical() {
         fun capture(lastLabel: String): List<UiWindow> {

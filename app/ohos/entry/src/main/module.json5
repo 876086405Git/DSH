@@ -26,7 +26,7 @@
         "orientation": "auto_rotation_restricted",
         "exported": true,
         "launchType": "singleton",
-        "backgroundModes": ["audioPlayback"],
+        "backgroundModes": ["audioPlayback", "audioRecording"],
         "metadata": [
           {
             "name": "ohos.ability.shortcuts",

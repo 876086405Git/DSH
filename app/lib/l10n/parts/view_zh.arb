@@ -48,7 +48,7 @@
   "viewArtifactConverting": "正在转换为 PDF 预览…",
   "viewArtifactImageFailed": "无法显示这张图片",
   "viewArtifactPhoneOpen": "用手机上的应用打开",
-  "viewArtifactPdfFailed": "无法打开这个 PDF，试试用其他应用打开",
+  "viewArtifactPdfFailed": "打不开这个 PDF，换其他应用试试",
   "viewArtifactPages": "共 {count} 页",
   "@viewArtifactPages": {
     "placeholders": {
@@ -94,7 +94,7 @@
   "viewBalanceChecking": "正在查询余额…",
   "viewBalanceCheckFailed": "暂时无法查询余额",
   "viewBalanceNoAlert": "不提醒",
-  "viewBalanceBannerHidden": "本次运行不再显示余额提醒",
+  "viewBalanceBannerHidden": "本次打开不再提醒余额",
   "viewBalanceTurnOff": "不再提醒",
   "viewBalanceBelow": "低于 {value}",
   "@viewBalanceBelow": {
@@ -657,14 +657,14 @@
   "viewTipSteer": "生成中长按发送键，可以插话、排队或打断",
   "viewTipMidRun": "AI 干活时也能发消息，它下一步就会看到",
   "viewTipSlash": "输入 / 唤出指令：压缩上下文、切换模型等",
-  "viewTipMention": "输入 @ 可以引用工作区里的文件或别的对话",
+  "viewTipMention": "输入 @ 可直接引用工作区文件或别的对话",
   "viewTipReplyMenu": "长按 AI 的回复，可以复制、引用或重新生成",
   "viewTipEditResend": "长按自己的消息，可以改写后重发，原对话不动",
   "viewTipQuote": "选中回复里的一段，点「引用」就只追问那一段",
   "viewTipTitleDetails": "点顶部的对话标题，能看改动、文件和终端",
   "viewTipContextRing": "发送键旁的小圆环是上下文用量，点开看详情",
   "viewTipDrawerMenu": "长按侧栏里的对话，可以置顶、改名或归档",
-  "viewTipSearch": "主机支持时，搜索对话还能搜到聊天内容，不只是标题",
+  "viewTipSearch": "支持全文搜索的主机，连聊天内容也能一起搜",
   "viewTipSettingsSearch": "长按侧栏的设置键，可以直接搜索设置项",
   "viewTipQuickPanel": "在对话页向左滑，打开快捷入口",
   "viewTipFolderNewChat": "长按侧栏的文件夹，可以直接在里面开新对话",
@@ -677,7 +677,7 @@
   "viewTipImageZoom": "看图时双击放大、双指缩放，长按可以保存",
   "viewTipQueuedRecall": "排队中的消息可以撤回到输入框再改",
   "viewTipKeyboard": "接了键盘：Ctrl+Enter 发送，连按两次 Esc 停止",
-  "viewTipShareIn": "在别的 App 里分享文字或图片给 DSH Go，会填进新对话",
+  "viewTipShareIn": "从别的 App 分享文字或图片给 DSH Go，直接开新对话",
   "viewTipShareSelect": "分享对话时长按再滑动，可以一次选中多条消息",
   "viewTipChartDrag": "回复里的图表可以左右拖动，看每个点的数值",
   "viewTipCopyPath": "改动卡里长按某个文件，可以复制它的路径",
@@ -830,7 +830,7 @@
   "viewModelEnterKey": "填写 API Key",
   "viewModelAddProvider": "添加其他渠道",
   "viewModelNone": "暂无可用模型",
-  "viewModelKeyHint": "Key 可能尚未生效或已失效",
+  "viewModelKeyHint": "Key 可能还没生效或已过期",
   "viewModelManageProviders": "管理渠道",
   "viewContinuePrompt": "接着附件里这段对话聊：",
   "viewContinueRange": "第 {first}–{second} 轮，共 {third} 轮",
@@ -1383,5 +1383,29 @@
   "viewUiDialectKindMap": "地图",
   "viewUiDialectKindOther": "这部分",
   "viewUiDialectInvalid": "这块内容在网页版查看",
-  "viewUiDialectNote": "在网页版查看"
+  "viewUiDialectNote": "在网页版查看",
+  "viewShowSource": "看源码",
+  "viewShowRendered": "看效果",
+  "viewPageClosed": "网页已关闭",
+  "viewPreviewBackdrop": "换背景",
+  "viewAudioUnsupported": "当前设备无法直接播放这段音频",
+  "viewZipSummary": "{count} 个文件 · 解压后 {size}",
+  "@viewZipSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "viewZipFilter": "筛选文件",
+  "viewZipNoMatch": "没有匹配的文件",
+  "viewZipEmpty": "压缩包是空的",
+  "viewZipUnreadable": "读不出压缩包里的目录",
+  "viewZipEncrypted": "已加密",
+  "viewAudioBack": "后退 15 秒",
+  "viewAudioForward": "前进 15 秒",
+  "viewPlaybackSpeed": "播放速度"
 }

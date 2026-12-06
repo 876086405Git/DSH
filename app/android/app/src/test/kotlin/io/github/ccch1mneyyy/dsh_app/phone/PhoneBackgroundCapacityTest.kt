@@ -10,7 +10,7 @@ import org.junit.Test
 
 /** Actual registry, preparation, Core, owner ledger and workers; only device services are fake. */
 class PhoneBackgroundCapacityTest {
-    private class Fixture : AutoCloseable {
+    private class Fixture(val park: ((Long) -> Boolean)? = null) : AutoCloseable {
         val time = AtomicLong(1_000)
         private val ids = AtomicLong()
         val worker = SerialWorker("capacity-main", time::get) { false }
@@ -69,7 +69,7 @@ class PhoneBackgroundCapacityTest {
         val sessions = PhoneTaskSessions(time::get, ids::incrementAndGet,
             { tasks, _ -> core(tasks) }, legacy, core(legacy), { changed() }, settleResources = { cleanup(it) },
             createBackgroundWorker = { SerialWorker("capacity-background", time::get) { false }.also { backgroundWorkers += it } },
-            backgroundCapacity = { limit }, prepareBackground = { task, owner -> prepare(task, owner) })
+            backgroundCapacity = { limit }, parkScreen = park, prepareBackground = { task, owner -> prepare(task, owner) })
         fun task(session: String) = sessions.all().single { it.sessionId == session }
         fun open(session: String, target: PhoneAppIdentity = a): ToolOutput = sessions.run(
             sessions.admit(PhoneCaller(session, "run", "call", runLifecycle = 1)), PhoneToolCatalog.OPEN,
@@ -100,6 +100,152 @@ class PhoneBackgroundCapacityTest {
         }
         fun end(session: String) { sessions.admitEnd(session, "run")?.let(sessions::settleEnd) }
         override fun close() { pool.shutdownNow(); worker.shutdown(); backgroundWorkers.toList().forEach { it.shutdown() } }
+    }
+
+    @Test fun onlyAnAttributedBackgroundHolderCanEnterTheParkingCallback() {
+        val attempts = mutableListOf<Long>()
+        Fixture(park = { attempts += it; true }).use { f ->
+            val released = mutableListOf<Long>()
+            f.cleanup = { released += it }
+            assertFalse(f.screen("main-only").isError)
+            val mainId = f.task("main-only").tasks.snapshot().id
+            f.end("main-only")
+            val call = f.sessions.admit(null)
+            val legacy = checkNotNull(call.task)
+            assertFalse(f.sessions.run(call, PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+            val legacyId = legacy.tasks.snapshot().id
+            f.sessions.finish(legacy)
+            assertTrue(attempts.isEmpty())
+            assertEquals(listOf(mainId, legacyId), released)
+            assertTrue(f.sessions.parkedDisplays().isEmpty())
+        }
+    }
+
+    @Test fun parkedScreenHasNoRunAuthorityAndStaysInCapacityUntilItsOriginalCleanupReceipt() {
+        Fixture(park = { true }).use { f ->
+            f.capacity(2)
+            val releases = mutableListOf<Long>()
+            f.cleanup = { releases += it }
+            assertFalse(f.open("A").isError)
+            val task = f.task("A")
+            val owner = checkNotNull(task.tasks.activeOwner())
+            f.end("A")
+            assertFalse(task.tasks.isCurrent(owner))
+            assertNull(task.backgroundWorker)
+            assertEquals(emptyList<Long>(), releases)
+            assertEquals(1, f.sessions.backgroundHeldSlots())
+            assertEquals("A", f.sessions.parkedDisplay(owner.taskId)?.get("sessionId"))
+            val next = PhoneCaller("A", "next", "call", runLifecycle = 1)
+            var preparations = 0
+            f.prepare = { _, _ -> preparations++; null }
+            f.time.addAndGet(PhoneTaskSessions.PARK_IDLE_MS - 1)
+            val attempted = f.sessions.run(f.sessions.admit(next), PhoneToolCatalog.SCREEN, mapOf("background" to true))
+            assertTrue(attempted.isError)
+            assertEquals(0, preparations)
+            assertEquals(1, f.sessions.backgroundHeldSlots())
+            f.time.incrementAndGet()
+            f.sessions.expireParkedDisplays()
+            assertTrue(releases.isEmpty())
+            assertFalse(f.sessions.sessionRemoved(100, "A"))
+            assertTrue(f.sessions.sessionRemoved(0, "another"))
+            assertTrue(releases.isEmpty())
+            f.time.addAndGet(PhoneTaskSessions.PARK_IDLE_MS - 1)
+            f.cleanup = { releases += it; error("unconfirmed") }
+            f.sessions.expireParkedDisplays()
+            assertEquals(listOf(owner.taskId), releases)
+            assertEquals(true, f.sessions.parkedDisplay(owner.taskId)?.get("cleanupFailed"))
+            assertEquals(1, f.sessions.backgroundHeldSlots())
+            f.sessions.expireParkedDisplays()
+            assertEquals(1, releases.size)
+            f.cleanup = { releases += it }
+            assertTrue(f.sessions.retryCleanup(owner.taskId))
+            assertEquals(listOf(owner.taskId, owner.taskId), releases)
+            assertNull(f.sessions.parkedDisplay(owner.taskId))
+            assertEquals(0, f.sessions.backgroundHeldSlots())
+        }
+    }
+
+    @Test fun aFailedStopOrScreenOffCleanupNeverReopensTheRetiredRunOrItsDriver() {
+        for (screenOff in listOf(false, true)) Fixture(park = { true }).use { f ->
+            assertFalse(f.open("chat").isError)
+            val original = f.task("chat")
+            val old = checkNotNull(original.tasks.activeOwner())
+            f.end("chat")
+            f.cleanup = { error("still present") }
+            if (screenOff) f.sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
+            else assertTrue(f.sessions.stopParked(old.taskId))
+            assertFalse(original.tasks.isCurrent(old))
+            assertEquals(true, f.sessions.parkedDisplay(old.taskId)?.get("cleanupFailed"))
+            assertEquals(1, f.sessions.backgroundHeldSlots())
+            var prepares = 0
+            f.prepare = { _, _ -> prepares++; null }
+            val later = f.sessions.admit(PhoneCaller("chat", "later", "call", 1))
+            val result = f.sessions.run(later, PhoneToolCatalog.SCREEN, mapOf("background" to true))
+            assertTrue(result.isError)
+            assertEquals(0, prepares)
+        }
+    }
+
+    @Test fun textOnlyTurnExtendsIdleOnceAndAFiredCloseCannotBeRevivedOrSentTwice() {
+        Fixture(park = { true }).use { f ->
+            val releases = mutableListOf<Long>()
+            f.cleanup = { releases += it }
+            assertFalse(f.open("chat").isError)
+            val id = f.task("chat").tasks.snapshot().id
+            f.end("chat")
+            f.time.addAndGet(PhoneTaskSessions.PARK_IDLE_MS - 1)
+            assertFalse(f.sessions.localTurnStarted(4, "chat"))
+            assertTrue(f.sessions.localTurnStarted(0, "chat"))
+            f.time.incrementAndGet()
+            f.sessions.expireParkedDisplays()
+            assertTrue(releases.isEmpty())
+            f.time.addAndGet(PhoneTaskSessions.PARK_IDLE_MS - 1)
+            assertFalse(f.sessions.localTurnStarted(0, "chat"))
+            val due = mutableListOf<() -> Unit>()
+            f.sessions.expireParkedDisplays { due += it }
+            f.sessions.expireParkedDisplays { due += it }
+            f.sessions.sessionRemoved(0, "chat")
+            assertEquals(1, due.size)
+            assertTrue(releases.isEmpty())
+            assertEquals(true, f.sessions.parkedDisplay(id)?.get("releasing"))
+            due.single().invoke()
+            assertEquals(listOf(id), releases)
+            assertEquals(0, f.sessions.backgroundHeldSlots())
+        }
+    }
+
+    @Test fun parkedLocalAndCompanionScreensOnlyRespondToTheirOwnHostCloseOrGlobalStop() {
+        Fixture(park = { true }).use { f ->
+            f.capacity(3)
+            val releases = mutableListOf<Long>()
+            f.cleanup = { releases += it }
+            val domain = PhoneTaskSessions.CompanionDomain()
+            fun run(session: String, source: PhoneTaskSessions.CompanionDomain?): Long {
+                val caller = PhoneCaller(session, "run", "call", runLifecycle = 1)
+                val admission = f.sessions.admitFrom(caller, companionDomain = source)
+                assertFalse(f.sessions.run(admission, PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+                val id = checkNotNull(admission.task).tasks.snapshot().id
+                val ended = checkNotNull(f.sessions.admitEndFrom(session, "run", companionDomain = source))
+                f.sessions.settleEnd(ended)
+                return id
+            }
+            val chat = run("chat", null)
+            val companion = run("companion:room", domain)
+            assertEquals(2, f.sessions.backgroundHeldSlots())
+            f.sessions.sessionRemoved(0, "companion:room")
+            f.sessions.closeCompanionDisplays(PhoneTaskSessions.CompanionDomain())
+            assertTrue(releases.isEmpty())
+            f.sessions.sessionRemoved(0, "chat")
+            assertEquals(listOf(chat), releases)
+            assertNull(f.sessions.admit(PhoneCaller("chat", "late", "call", 1)).task)
+            f.sessions.closeCompanionDisplays(domain)
+            assertNull(f.sessions.admitFrom(PhoneCaller("companion:room", "late", "call", 1), companionDomain = domain).task)
+            assertEquals(listOf(chat, companion), releases)
+            val final = run("other", null)
+            f.sessions.stopAll("screen off", PhoneTasks.StopSource.SCREEN_OFF)
+            assertEquals(listOf(chat, companion, final), releases)
+            assertEquals(0, f.sessions.backgroundHeldSlots())
+        }
     }
 
     @Test fun threeAppOpensKeepThreeOriginalLanesAndFourthWaitsWithoutTakingMain() {

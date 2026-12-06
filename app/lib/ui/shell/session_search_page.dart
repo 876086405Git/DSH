@@ -14,6 +14,8 @@ import '../../state/sessions_state.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
+import '../common/pressable.dart';
+import '../common/scroll_edge_fade.dart';
 import '../common/side_insets.dart';
 import '../common/status_dot.dart';
 import '../theme/app_icons.dart';
@@ -223,10 +225,12 @@ class _SessionSearchPageState extends ConsumerState<SessionSearchPage> {
                   ),
                 ),
                 Expanded(
-                  child: _SearchBody(
-                    now: widget.now,
-                    archivedOnly: widget.archivedOnly,
-                    onPick: (id) => Navigator.of(context).pop(id),
+                  child: ScrollEdgeFade(
+                    child: _SearchBody(
+                      now: widget.now,
+                      archivedOnly: widget.archivedOnly,
+                      onPick: (id) => Navigator.of(context).pop(id),
+                    ),
                   ),
                 ),
               ],
@@ -535,77 +539,95 @@ class SearchResultTile extends StatelessWidget {
       ].join(l10n.shellSemanticsSeparator),
       excludeSemantics: true,
       onTap: onTap,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: shape,
-          child: Ink(
-            decoration: ShapeDecoration(
-              color: current ? sessionSelectionColor(context) : Colors.transparent,
-              shape: shape,
-            ),
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: HighlightedText(
-                        title,
-                        ranges: session.title == null ? const [] : matchRanges(title, terms),
-                        maxLines: 1,
-                        style: theme.textTheme.bodyLarge!.copyWith(
-                          fontSize: 15,
-                          height: 1.4,
-                          color: result.archived ? scheme.onSurfaceVariant : scheme.onSurface,
-                          fontWeight: current ? FontWeight.w600 : FontWeight.w500,
-                        ),
-                        highlight: hit,
-                      ),
-                    ),
-                    if (session.running) ...[const SizedBox(width: 8), const StatusDot(tone: StatusTone.busy, size: 7)],
-                    const SizedBox(width: 10),
-                    Text(
-                      date,
-                      style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: colors.textTertiary)),
-                    ),
-                  ],
-                ),
-                if (folder != null) ...[
-                  const SizedBox(height: 2),
+      child: Pressable(
+        scale: 0.985,
+        behavior: HitTestBehavior.translucent,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            splashFactory: rowSplash(context),
+            customBorder: shape,
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(session.sessionId),
+              tween: Tween(end: current ? 1 : 0),
+              duration: AppMotion.of(context, AppMotion.quick),
+              curve: AppMotion.std,
+              builder: (context, t, child) {
+                final fill = sessionSelectionColor(context);
+                return Ink(
+                  decoration: ShapeDecoration(
+                    color: fill.withValues(alpha: fill.a * t),
+                    shape: shape,
+                  ),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+                  child: child,
+                );
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Row(
                     children: [
-                      Icon(AppIcons.workspace, size: 13, color: colors.textTertiary),
-                      const SizedBox(width: 4),
-                      Flexible(
+                      Expanded(
                         child: HighlightedText(
-                          folder,
-                          ranges: matchRanges(folder, terms),
+                          title,
+                          ranges: session.title == null ? const [] : matchRanges(title, terms),
                           maxLines: 1,
-                          style: theme.textTheme.bodySmall!.copyWith(color: colors.textTertiary),
+                          style: theme.textTheme.bodyLarge!.copyWith(
+                            fontSize: 15,
+                            height: 1.4,
+                            color: result.archived ? scheme.onSurfaceVariant : scheme.onSurface,
+                            fontWeight: current ? FontWeight.w600 : FontWeight.w500,
+                          ),
                           highlight: hit,
                         ),
                       ),
+                      if (session.running) ...[
+                        const SizedBox(width: 8),
+                        const StatusDot(tone: StatusTone.busy, size: 7),
+                      ],
+                      const SizedBox(width: 10),
+                      Text(
+                        date,
+                        style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: colors.textTertiary)),
+                      ),
                     ],
                   ),
-                ],
-                if (excerpt != null) ...[
-                  const SizedBox(height: 3),
-                  HighlightedText(
-                    excerpt.text,
-                    ranges: excerpt.ranges,
-                    maxLines: 2,
-                    style: theme.textTheme.bodySmall!.copyWith(
-                      fontSize: 13,
-                      height: 1.45,
-                      color: scheme.onSurfaceVariant,
+                  if (folder != null) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Icon(AppIcons.workspace, size: 13, color: colors.textTertiary),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: HighlightedText(
+                            folder,
+                            ranges: matchRanges(folder, terms),
+                            maxLines: 1,
+                            style: theme.textTheme.bodySmall!.copyWith(color: colors.textTertiary),
+                            highlight: hit,
+                          ),
+                        ),
+                      ],
                     ),
-                    highlight: hit,
-                  ),
+                  ],
+                  if (excerpt != null) ...[
+                    const SizedBox(height: 3),
+                    HighlightedText(
+                      excerpt.text,
+                      ranges: excerpt.ranges,
+                      maxLines: 2,
+                      style: theme.textTheme.bodySmall!.copyWith(
+                        fontSize: 13,
+                        height: 1.45,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      highlight: hit,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -654,8 +676,9 @@ class HighlightedText extends StatelessWidget {
 /// `yyyy/M/d`.
 String searchDateLabel(DateTime at, DateTime now) {
   final local = at.toLocal();
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(local.year, local.month, local.day);
+  // Compare calendar dates on a fixed-length day axis, including across DST.
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final day = DateTime.utc(local.year, local.month, local.day);
   final diff = today.difference(day).inDays;
   if (diff <= 0) return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   if (diff == 1) return appL10n.commonYesterday;

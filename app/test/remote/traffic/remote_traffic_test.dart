@@ -17,6 +17,7 @@ import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/notify_state.dart' show callChatProvider;
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:flutter/material.dart';
@@ -200,6 +201,30 @@ void main() {
     final chat = _chat(tester, 'S0');
     expect(chat.syncing, isFalse);
     expect(chat.running, isFalse);
+    await app.close();
+  });
+
+  testWidgets('active remote voice call keeps assistant stream past quiet interval and restores quiet after hang-up', (
+    tester,
+  ) async {
+    final app = await _open(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(HomeShell)));
+    const host = HostRef.relay('mac', name: '家里的 Mac');
+    container.read(callChatProvider.notifier).set((host: host, sessionId: 'S0'));
+    await tester.pump();
+
+    app.meter.reset();
+    app.lifecycle([AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    await app.wait(const Duration(minutes: 1), step: const Duration(seconds: 5));
+    await app.host.runTurn('S0', () => app.wait(const Duration(seconds: 1)), steps: 4);
+    expect(app.meter.count('item session/follow:assistant-stream'), greaterThan(0));
+
+    // Ending the call while still backgrounded restores the 30 s quiet policy.
+    app.meter.reset();
+    container.read(callChatProvider.notifier).set(null);
+    await app.wait(const Duration(minutes: 1), step: const Duration(seconds: 5));
+    await app.host.runTurn('S0', () => app.wait(const Duration(seconds: 1)), steps: 4);
+    expect(app.meter.count('item session/follow:assistant-stream'), 0);
     await app.close();
   });
 

@@ -32,6 +32,7 @@ import '../companion/companion_page.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
 import '../common/pressable.dart';
+import '../common/scroll_edge_fade.dart';
 import '../common/smooth_size.dart';
 import '../common/read_list_status.dart';
 import '../common/status_dot.dart';
@@ -228,7 +229,7 @@ class SessionsDrawer extends ConsumerWidget {
         child: const DrawerFilterBar(),
       ),
     ];
-    final list = _EdgeFade(
+    final list = ScrollEdgeFade(
       child: _SessionList(onClose: onClose, now: now),
     );
 
@@ -452,35 +453,6 @@ class _ViewOptionsKey extends ConsumerWidget {
   }
 }
 
-/// Soft top and bottom edges on the list, so rows fade into the header and
-/// the identity bar instead of being cut. At rest nothing is under either fade
-/// (the list's own padding is deeper).
-class _EdgeFade extends StatelessWidget {
-  const _EdgeFade({required this.child});
-
-  final Widget child;
-
-  static const _top = 10.0;
-  static const _bottom = 16.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) {
-        final h = rect.height <= 0 ? 1.0 : rect.height;
-        return LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: const [Color(0x00000000), Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
-          stops: [0, (_top / h).clamp(0.0, 0.5), (1 - _bottom / h).clamp(0.5, 1.0), 1],
-        ).createShader(rect);
-      },
-      child: child,
-    );
-  }
-}
-
 class _SessionList extends ConsumerWidget {
   const _SessionList({required this.onClose, this.now});
 
@@ -570,8 +542,9 @@ class _SessionList extends ConsumerWidget {
   ) async {
     final title = sessionTitle(s);
     final workspaces = ref.read(workspacesProvider);
-    final pinned = workspaces.pinnedSessionIds.contains(s.sessionId);
-    final inFolder = ref.read(drawerViewProvider).folderOf.containsKey(s.sessionId);
+    final organization = ref.read(drawerOrganizationProvider);
+    final pinned = organization.isPinned(s.sessionId);
+    final inFolder = organization.folderIdFor(s.sessionId) != null;
     final action = await showAppSheet<String>(
       context,
       isScrollControlled: true,
@@ -641,7 +614,10 @@ class _SessionList extends ConsumerWidget {
       case 'pin' || 'unpin':
         try {
           final notifier = ref.read(workspacesProvider.notifier);
-          await (action == 'pin' ? notifier.pinSession(s.sessionId) : notifier.unpinSession(s.sessionId));
+          for (final id in organization.pinTargets(s.sessionId)) {
+            if (!context.mounted || deletionOwner?.isCurrent(ref) != true) return;
+            await (action == 'pin' ? notifier.pinSession(id) : notifier.unpinSession(id));
+          }
         } catch (_) {
           messenger?.showSnackBar(
             SnackBar(content: Text(action == 'pin' ? appL10n.shellPinFailed : appL10n.shellUnpinFailed)),
@@ -710,35 +686,40 @@ class DsBotDrawerRow extends ConsumerWidget {
       ].join(l10n.shellSemanticsSeparator),
       onTap: onTap,
       excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: shape,
-          child: SizedBox(
-            height: 44,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  Icon(AppIcons.bot, size: 20, color: scheme.onSurfaceVariant),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'DS Bot',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontSize: 15,
-                        height: 1.4,
-                        color: scheme.onSurface,
-                        fontWeight: FontWeight.w500,
+      child: Pressable(
+        scale: 0.985,
+        behavior: HitTestBehavior.translucent,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            splashFactory: rowSplash(context),
+            customBorder: shape,
+            child: SizedBox(
+              height: 44,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    Icon(AppIcons.bot, size: 20, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'DS Bot',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontSize: 15,
+                          height: 1.4,
+                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                  if (running) ...[const SizedBox(width: 10), const StatusDot(tone: StatusTone.busy, size: 7)],
-                  if (unread > 0) ...[const SizedBox(width: 10), UnreadBadge(unread)],
-                ],
+                    if (running) ...[const SizedBox(width: 10), const StatusDot(tone: StatusTone.busy, size: 7)],
+                    if (unread > 0) ...[const SizedBox(width: 10), UnreadBadge(unread)],
+                  ],
+                ),
               ),
             ),
           ),

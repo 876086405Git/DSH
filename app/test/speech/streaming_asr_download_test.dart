@@ -88,6 +88,25 @@ void main() {
     expect(await File(model.encoder).readAsBytes(), files['e.onnx']);
   });
 
+  test('cancelling before connecting keeps the part without contacting a host', () async {
+    final store = StreamingAsrModelStore(dir, manifest: manifest([host.origin]));
+    final part = File('${dir.path}/e.onnx.part');
+    final saved = files['e.onnx']!.sublist(0, 1000);
+    await part.writeAsBytes(saved);
+
+    final downloading = store.download();
+    final stopping = store.cancel();
+    await expectLater(downloading, throwsA(isA<StreamingAsrDownloadCancelled>()));
+    await stopping;
+    expect(host.ranges, isEmpty);
+    expect(await part.readAsBytes(), saved);
+
+    final model = await store.download();
+    expect(host.ranges.first, 'bytes=1000-');
+    expect(host.ranges, hasLength(4));
+    expect(await File(model.encoder).readAsBytes(), files['e.onnx']);
+  });
+
   test('a host that fails gives way to the next', () async {
     final down = await _Host.start(files)
       ..failWith = HttpStatus.serviceUnavailable;

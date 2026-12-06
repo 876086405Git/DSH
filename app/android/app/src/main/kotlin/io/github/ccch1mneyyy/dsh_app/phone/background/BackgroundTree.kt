@@ -2,6 +2,8 @@ package io.github.ccch1mneyyy.dsh_app.phone.background
 
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import io.github.ccch1mneyyy.dsh_app.phone.SensitiveWords
+import java.security.MessageDigest
+import java.util.Base64
 
 // The compact screen text format, shared with the main-screen reader. Pure Kotlin:
 // an [Element] model plus [render], role words, sensitive-word detection and number
@@ -43,6 +45,27 @@ data class Element(
     /** Raw accessibility scrollability; role text alone does not establish a container. */
     val isScrollable: Boolean = false,
     val bounds: ElementBounds? = null,
+    /** Native input name, kept separate from a label that may display entered text. */
+    val inputLabel: String? = null,
+    /** Native search field classification carried in the existing element flags. */
+    val isSearchField: Boolean = false,
+    /** Native identity used only for dispatch; not the runtime's local window group. */
+    val nativeWindowId: Int? = null,
+    val nativeBounds: ElementBounds? = null,
+    val nativeChecked: Boolean? = null,
+    /** Hash of the complete masked native label, before display clipping. */
+    val nativeLabelHash: String? = null,
+    /** Same-capture multiplicity before the emitted prefix is capped. */
+    val nativeIdentityCount: Int? = null,
+    /** Native capture completeness, before the wire prefix is capped. */
+    val nativeCaptureComplete: Boolean = false,
+    /** Raw native class; only list matching uses it. Empty retains an unknown native class. */
+    val nativeClassName: String? = null,
+    /** Same-dispatch literal projection only; never part of ordinary screen arrays or identity. */
+    internal val selectorRecordable: Boolean? = null,
+    /** Public canonical target from this same selection, separate from the requested predicate. */
+    internal val selectorResolved: io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanSelector.Literal? = null,
+    internal val selectorResolvedRecordable: Boolean? = null,
 )
 
 object BackgroundTree {
@@ -59,7 +82,8 @@ object BackgroundTree {
         var textBytes = 1024L
         var wireBytes = 1024L
         for ((index, element) in elements.take(600).withIndex()) {
-            val strings = listOf(element.role, element.label, element.viewId.orEmpty()) + element.states
+            val strings = listOf(element.role, element.label, element.viewId.orEmpty(), element.inputLabel.orEmpty()) +
+                listOfNotNull(element.nativeLabelHash) + element.states
             // Check length before UTF-8 conversion; never shorten an action fingerprint.
             if (strings.any { it.length > 4096 }) return index
             val nextWire = strings.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() + it.length * 2L + 16 } + 64
@@ -100,6 +124,30 @@ object BackgroundTree {
         else -> redact(cap(text))
     }
 
+    /** The dispatch identity uses the full masked name; only the displayed label is capped. */
+    fun labelHash(text: String, name: String, filled: Boolean, password: Boolean, secret: Boolean): String {
+        val full = when {
+            password -> ""
+            secret -> if (filled) "$name ${SafetyRules.MASK}".trim() else name
+            else -> text
+        }
+        val clean = redact(full.replace('\n', ' ').replace('\r', ' ').trim())
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (char in clean) {
+            digest.update((char.code ushr 8).toByte())
+            digest.update(char.code.toByte())
+        }
+        return Base64.getEncoder().encodeToString(digest.digest())
+    }
+
+    /** Only text explicitly reported as a shown hint can supply an input name. */
+    fun inputLabel(description: String?, hint: String?, text: String?, showingHint: Boolean, viewId: String?): String? {
+        val name = sequenceOf(description, hint, text.takeIf { showingHint },
+            viewId?.substringAfterLast(":id/")?.substringAfterLast('/'))
+            .firstOrNull { !it.isNullOrBlank() } ?: return null
+        return cap(redact(name)).takeIf { it.isNotBlank() }
+    }
+
     /** Mask bank-card / ID-card runs to «银行卡 ****1234» style. Pure. */
     fun redact(text: String): String {
         var out = text
@@ -118,13 +166,17 @@ object BackgroundTree {
     }
 
     fun cap(text: String, max: Int = LINE_CAP): String {
-        val clean = text.replace('\n', ' ').trim()
-        return if (clean.length <= max) clean else clean.take(max - 1) + "…"
+        val clean = text.replace('\n', ' ').replace('\r', ' ').trim()
+        if (clean.length <= max) return clean
+        var end = max - 1
+        if (end > 0 && Character.isHighSurrogate(clean[end - 1]) && Character.isLowSurrogate(clean[end])) end--
+        return clean.take(end) + "…"
     }
 
     /**
      * Render the screen text. [screenId] e.g. "b1"; background screens carry the 后台屏 marker.
-     * [overflow] is the count dropped past [SCREEN_CAP]; when > 0 a trailing hint is appended.
+     * [overflow] counts native prefix omissions, or is unknown; [omittedByHost] counts decoded
+     * elements omitted by the publisher. [treeComplete] describes the bounded scan only.
      */
     fun render(
         screenId: String,
@@ -134,9 +186,10 @@ object BackgroundTree {
         elements: List<Element>,
         background: Boolean,
         poorTree: Boolean,
-        overflow: Int = 0,
+        overflow: Int? = null,
         detailed: Boolean = false,
         treeComplete: Boolean? = null,
+        omittedByHost: Int = 0,
     ): String {
         val header = buildString {
             // l10n:keep model screen format and matchers
@@ -163,12 +216,28 @@ object BackgroundTree {
             }
             lines.add(renderLine(e))
         }
-        // l10n:keep model screen format and matchers
-        if (overflow > 0) {
-            // l10n:keep model screen format
-            if (detailed) lines.add("（本次已读取的元素中另有 $overflow 项未列出；未列出的元素没有可用编号）")
-            else lines.add("  …另有 $overflow 项，用 collect 或 scroll")
+        val totalOverflow = overflow?.toLong()?.plus(omittedByHost)
+        // The scan and serialization prefix describe this observation independently.
+        // l10n:keep-begin bounded observation facts for the model and legacy consumer
+        if (background) {
+            val scan = when (treeComplete) {
+                true -> "树扫描完整"
+                false -> "树扫描未完整"
+                null -> "树扫描未知"
+            }
+            val omitted = when {
+                totalOverflow == null && omittedByHost > 0 -> "至少 $omittedByHost 项已读元素未列出，总数未知"
+                totalOverflow == null -> "已读元素省略数未知"
+                totalOverflow > 0 -> "另有 $totalOverflow 项已读元素未列出"
+                else -> "已读元素全列出"
+            }
+            lines.add("（$scan；$omitted）")
         }
+        if (totalOverflow != null && totalOverflow > 0) {
+            if (detailed) lines.add("（本次已读取的元素中另有 $totalOverflow 项未列出；未列出的元素没有可用编号）")
+            else if (!background) lines.add("  …另有 $totalOverflow 项，用 collect 或 scroll")
+        }
+        // l10n:keep-end
         // This is the bounded accessibility scan, never a claim about all app/web content.
         // l10n:keep model screen format
         if (detailed && treeComplete == false) lines.add("（控件树扫描未完整结束；未读取的节点数量未知）")

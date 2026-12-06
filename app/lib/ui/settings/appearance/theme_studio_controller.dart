@@ -2,6 +2,7 @@
 // session, and the checks that run before a save.
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color;
 
@@ -14,6 +15,7 @@ import '../../../pets/pet_name_alias.dart';
 import '../../../themes/theme_library.dart';
 import '../../../themes/theme_pack.dart';
 import '../../../themes/theme_pack_validator.dart';
+import '../../theme/accent.dart';
 import 'theme_packs_section.dart' show themeImportProblemText;
 
 enum ThemeFontRole { ui, reading, heading, code }
@@ -75,14 +77,28 @@ class ThemeStudioController extends ChangeNotifier {
 
   late ThemePack _pack;
   late final ThemePack _opened;
+  final List<({ThemePack pack, bool titlesEdited, Map<String, Uint8List> assets})> _history = [];
+  static const _maxUndo = 30;
   Set<String> _onDisk = const {};
   bool _titlesEdited = false;
   Directory? _staging;
   int _staged = 0;
 
+  /// A clean, override-free canvas so creators can build a theme from scratch without inherited tokens.
+  static const blankTemplate = ThemePack(
+    id: 'blank-canvas',
+    name: '纯净空白',
+    titleZh: '纯净空白',
+    titleEn: 'Blank Canvas',
+    description: 'Clean default surfaces with no pre-filled overrides.',
+  );
+
   /// The draft. Its [ThemePack.id] is the public ID as typed, and its folder is still the template's, so files
   /// the draft keeps referencing are carried over on save.
   ThemePack get pack => _pack;
+
+  /// Whether at least one prior edit can be undone.
+  bool get canUndo => _history.isNotEmpty;
 
   /// Files picked in this session, by the name the draft references them under.
   final Map<String, Uint8List> assets = {};
@@ -155,10 +171,153 @@ class ThemeStudioController extends ChangeNotifier {
     );
   }
 
-  void update(ThemePack next) {
+  void _pushUndo() {
+    _history.add((pack: _pack, titlesEdited: _titlesEdited, assets: Map<String, Uint8List>.of(assets)));
+    if (_history.length > _maxUndo) _history.removeAt(0);
+  }
+
+  void _syncStagedAssets(Map<String, Uint8List> previous) {
+    final folder = _staging;
+    if (folder == null) return;
+    final keys = {...previous.keys, ...assets.keys};
+    for (final name in keys) {
+      final before = previous[name];
+      final after = assets[name];
+      if (identical(before, after)) continue;
+      final file = File('${folder.path}/$name');
+      try {
+        if (after != null) {
+          file.writeAsBytesSync(after);
+        } else if (_onDisk.contains(name) && _pack.folderPath != null) {
+          File('${_pack.folderPath}/$name').copySync(file.path);
+        } else if (file.existsSync()) {
+          file.deleteSync();
+        }
+        evictThemeImage(file);
+        _staged++;
+      } on FileSystemException {
+        // Preview keeps going if temp staging cannot update this file.
+      }
+    }
+  }
+
+  void update(ThemePack next, {bool record = true}) {
+    if (record && next != _pack) _pushUndo();
     _pack = next;
     error = null;
     notifyListeners();
+  }
+
+  /// Steps back one edit in this session, restoring draft fields, title-edit state, and staged assets.
+  void undo() {
+    if (_history.isEmpty) return;
+    final prevAssets = Map<String, Uint8List>.of(assets);
+    final entry = _history.removeLast();
+    _pack = entry.pack;
+    _titlesEdited = entry.titlesEdited;
+    assets
+      ..clear()
+      ..addAll(entry.assets);
+    _syncStagedAssets(prevAssets);
+    error = null;
+    notifyListeners();
+  }
+
+  /// Replaces only the visual specs from [template] while keeping the draft's identity and metadata.
+  void applyTemplate(ThemePack template) {
+    update(
+      _pack.copyWith(
+        palette: template.palette,
+        surfaces: template.surfaces,
+        typography: template.typography,
+        shapes: template.shapes,
+        components: template.components,
+        emptyState: template.emptyState,
+      ),
+    );
+  }
+
+  /// Clears custom overrides in one brightness so every colour derives cleanly from the accent and tint.
+  void clearColorOverrides({required bool dark}) => palette(
+    (p) => dark ? p.copyWith(dark: const ThemeColorOverrides()) : p.copyWith(light: const ThemeColorOverrides()),
+  );
+
+  /// Re-harmonizes both light and dark colours purely from the current accent seed and tint settings.
+  void harmonizeFromSeed() => palette(
+    (p) => p.copyWith(seedDark: () => null, light: const ThemeColorOverrides(), dark: const ThemeColorOverrides()),
+  );
+
+  /// Generates a fresh, readable, harmonious combination of hue, surface material, backdrop feel and bubbles.
+  void randomizeLook([math.Random? rng]) {
+    final r = rng ?? math.Random();
+    final hue = r.nextInt(360).toDouble();
+    final chroma = 0.08 + r.nextDouble() * 0.05;
+    final derived = AppAccent.derive(AppAccent.hueColor(hue, chroma: chroma));
+    const presets = [
+      ThemeSurfacePreset.glass,
+      ThemeSurfacePreset.elevated,
+      ThemeSurfacePreset.paper,
+      ThemeSurfacePreset.outlined,
+    ];
+    const gradients = ThemeBackdropGradient.values;
+    const patterns = [
+      ThemeBackdropPattern.none,
+      ThemeBackdropPattern.dots,
+      ThemeBackdropPattern.cross,
+      ThemeBackdropPattern.waves,
+      ThemeBackdropPattern.grain,
+    ];
+    const bubbles = [
+      ThemeUserBubbleStyle.soft,
+      ThemeUserBubbleStyle.outlined,
+      ThemeUserBubbleStyle.accent,
+      ThemeUserBubbleStyle.gradient,
+    ];
+    const replies = [
+      ThemeAssistantStyle.plain,
+      ThemeAssistantStyle.card,
+      ThemeAssistantStyle.leftRule,
+      ThemeAssistantStyle.glass,
+    ];
+    const dividers = [ThemeTurnDivider.none, ThemeTurnDivider.hairline, ThemeTurnDivider.dots, ThemeTurnDivider.fade];
+    final preset = presets[r.nextInt(presets.length)];
+    final pattern = patterns[r.nextInt(patterns.length)];
+    final crisp = preset == ThemeSurfacePreset.paper || preset == ThemeSurfacePreset.outlined;
+    update(
+      _pack.copyWith(
+        palette: ThemePaletteSpec(
+          seed: derived.seed.toARGB32(),
+          seedDark: derived.seedDark.toARGB32(),
+          tintHue: hue,
+          tintChroma: 0.35 + r.nextDouble() * 0.45,
+          glowOpacity: preset == ThemeSurfacePreset.paper ? 0.0 : (0.35 + r.nextDouble() * 0.45),
+        ),
+        surfaces: _pack.surfaces.copyWith(
+          preset: preset,
+          chromeBlur: () => null,
+          sheetBlur: () => null,
+          cardOpacity: () => null,
+          pillOpacity: () => null,
+          hairlineWidth: () => null,
+          rimOpacity: () => null,
+          shadowOpacity: () => null,
+          pattern: pattern,
+          patternOpacity: pattern == ThemeBackdropPattern.grain ? 0.045 : 0.07,
+          backdropGradient: gradients[r.nextInt(gradients.length)],
+          glowLayout: ThemeGlowLayout.values[r.nextInt(ThemeGlowLayout.values.length)],
+        ),
+        shapes: _pack.shapes.copyWith(
+          cornerScale: crisp ? 0.75 : (0.95 + r.nextDouble() * 0.35),
+          borderWidth: crisp ? 1.0 : 0.6,
+          bubbleCorners: ThemeBubbleCorners.values[r.nextInt(ThemeBubbleCorners.values.length)],
+        ),
+        components: _pack.components.copyWith(
+          userBubbleStyle: bubbles[r.nextInt(bubbles.length)],
+          assistantStyle: replies[r.nextInt(replies.length)],
+          turnDivider: dividers[r.nextInt(dividers.length)],
+        ),
+      ),
+    );
   }
 
   void fail(String message) {
@@ -219,13 +378,27 @@ class ThemeStudioController extends ChangeNotifier {
   /// Titles win over the name wherever a theme is listed, so a rename drops the ones it inherited; titles typed
   /// in this session are the user's and stay.
   void setName(String name) {
-    _pack = _pack.copyWith(name: name);
-    if (_titlesEdited) {
-      update(_pack);
-    } else {
-      setMeta(titleZh: () => null, titleEn: () => null);
-      _titlesEdited = false;
-    }
+    final p = _pack;
+    final next = _titlesEdited
+        ? p.copyWith(name: name)
+        : ThemePack(
+            id: p.id,
+            name: name,
+            description: p.description,
+            tags: p.tags,
+            author: p.author,
+            license: p.license,
+            source: p.source,
+            palette: p.palette,
+            surfaces: p.surfaces,
+            typography: p.typography,
+            shapes: p.shapes,
+            components: p.components,
+            emptyState: p.emptyState,
+            folderPath: p.folderPath,
+            assetRevision: p.assetRevision,
+          );
+    update(next);
   }
 
   void setColor(String key, int? argb, {required bool dark}) => palette(
@@ -244,18 +417,31 @@ class ThemeStudioController extends ChangeNotifier {
   );
 
   /// The quick bubble field also picks a readable text colour; the full colour list sets each on its own.
-  void setUserBubble(int? argb) {
+  void setUserBubble(int? argb, {bool dark = false}) {
     int? ink;
     if (argb != null) {
       final luminance = Color(argb).computeLuminance();
       ink = (luminance + 0.05) * (luminance + 0.05) > 0.15 ? 0xFF1F1E1B : 0xFFF7F7F7;
     }
-    palette((p) => p.copyWith(light: p.light.withToken('userBubble', argb).withToken('onUserBubble', ink)));
+    palette((p) {
+      final next = (dark ? p.dark : p.light).withToken('userBubble', argb).withToken('onUserBubble', ink);
+      return dark ? p.copyWith(dark: next) : p.copyWith(light: next);
+    });
   }
 
-  /// The quick page colour is flat: both ends of the backdrop gradient.
+  /// Sets the top end of the backdrop; if the bottom previously matched top (flat), keeps them in sync.
   void setBackdropColor(int? argb, {required bool dark}) => palette((p) {
-    final next = (dark ? p.dark : p.light).withToken('backdropTop', argb).withToken('backdropBottom', argb);
+    final current = dark ? p.dark : p.light;
+    final flat = current.backdropTop == current.backdropBottom;
+    var next = current.withToken('backdropTop', argb);
+    if (flat) next = next.withToken('backdropBottom', argb);
+    return dark ? p.copyWith(dark: next) : p.copyWith(light: next);
+  });
+
+  /// Sets only the bottom end of the backdrop gradient (null clears back to following top/default).
+  void setBackdropBottom(int? argb, {required bool dark}) => palette((p) {
+    final current = dark ? p.dark : p.light;
+    final next = current.withToken('backdropBottom', argb);
     return dark ? p.copyWith(dark: next) : p.copyWith(light: next);
   });
 
@@ -322,19 +508,23 @@ class ThemeStudioController extends ChangeNotifier {
     ThemeImageSlot.userAvatar => _pack.components.userAvatar,
   };
 
-  void setImage(ThemeImageSlot slot, String? name) => switch (slot) {
-    ThemeImageSlot.backdrop => surfaces((s) => s.copyWith(backdropImage: () => name)),
-    ThemeImageSlot.hero => emptyState(
-      (e) => e.copyWith(
+  ThemePack _withImage(ThemeImageSlot slot, String? name) => switch (slot) {
+    ThemeImageSlot.backdrop => _pack.copyWith(surfaces: _pack.surfaces.copyWith(backdropImage: () => name)),
+    ThemeImageSlot.hero => _pack.copyWith(
+      emptyState: _pack.emptyState.copyWith(
         heroImage: () => name,
         heroStyle: name != null
             ? ThemeHeroStyle.customImage
-            : (e.heroStyle == ThemeHeroStyle.customImage ? ThemeHeroStyle.badge : null),
+            : (_pack.emptyState.heroStyle == ThemeHeroStyle.customImage ? ThemeHeroStyle.badge : null),
       ),
     ),
-    ThemeImageSlot.assistantAvatar => components((c) => c.copyWith(assistantAvatar: () => name)),
-    ThemeImageSlot.userAvatar => components((c) => c.copyWith(userAvatar: () => name)),
+    ThemeImageSlot.assistantAvatar => _pack.copyWith(
+      components: _pack.components.copyWith(assistantAvatar: () => name),
+    ),
+    ThemeImageSlot.userAvatar => _pack.copyWith(components: _pack.components.copyWith(userAvatar: () => name)),
   };
+
+  void setImage(ThemeImageSlot slot, String? name) => update(_withImage(slot, name));
 
   Future<void> pickImage(ThemeImageSlot slot) async {
     try {
@@ -365,9 +555,10 @@ class ThemeStudioController extends ChangeNotifier {
     } on ThemeValidationException catch (e) {
       return fail(_t('这张图片没通过检查（${e.code}）。', 'This image did not pass the check (${e.code}).'));
     }
+    _pushUndo();
     assets[name] = bytes;
     _stage(name, bytes);
-    setImage(slot, name);
+    update(_withImage(slot, name), record: false);
   }
 
   /// The file name [bytes] go under, starting from [base]: the name they already have when this

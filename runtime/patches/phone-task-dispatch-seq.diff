@@ -1,0 +1,42 @@
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js
+@@ -130,6 +130,10 @@
+ 		const call = group[index];
+ 		callSeqs[index] = settlement.start(call.block);
+ 		started++;
++		const dispatchSeq = callSeqs[index];
++		if (call.exec.name === "mcp__phone__task" && call.exec.phoneCaller !== void 0) {
++			call.exec = { ...call.exec, phoneCaller: Object.freeze({ ...call.exec.phoneCaller, dispatchSeq }) };
++		}
+ 		const prepared = await pipeline.prepare(call.exec);
+ 		throwSchedulerFailure();
+ 		switch (prepared.kind) {
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/types/batch.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/batch.js
+@@ -143,6 +143,10 @@
+         const call = group[index];
+         callSeqs[index] = settlement.start(call.block);
+         started++;
++        const dispatchSeq = callSeqs[index];
++        if (call.exec.name === "mcp__phone__task" && call.exec.phoneCaller !== undefined) {
++            call.exec = { ...call.exec, phoneCaller: Object.freeze({ ...call.exec.phoneCaller, dispatchSeq }) };
++        }
+         const prepared = await pipeline.prepare(call.exec);
+         throwSchedulerFailure();
+         switch (prepared.kind) {
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
+@@ -175,7 +175,12 @@
+     /** The agent on whose behalf the call runs (set by the agent loop). */
+     readonly agent?: Agent;
+     /** Captured by the host batch; PTC inherits it independently of model arguments. */
+-    readonly phoneCaller?: Readonly<{ sessionId: string; runId: string }>;
++    readonly phoneCaller?: Readonly<{
++        sessionId: string;
++        runId: string;
++        /** Durable tool/call sequence for this direct phone task; absent for nested calls. */
++        dispatchSeq?: number;
++    }>;
+     /** Step admission shared by Native and PTC dispatch. Conditional tools require it. */
+     readonly toolSet?: ResolvedToolSet;
+     /**

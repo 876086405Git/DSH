@@ -69,6 +69,24 @@ void main() {
     expect(find.text('任务记录尚未确认，请重试'), findsOneWidget);
   });
 
+  testWidgets('only a captured corrupt record can be rebuilt', (tester) async {
+    final native = FakePhoneNative(status: {
+      ...phoneStatus(),
+      'taskInterruption': {...interruption(state: 'corrupt', count: 0), 'batchToken': batch},
+    });
+    native.onAcknowledgeInterruption = (token) async {
+      expect(token, batch);
+      native.status = {...native.status, 'taskInterruption': interruption(count: 0)};
+      return true;
+    };
+    await pumpPhone(tester, const PhoneControlScreen(), native: native);
+    await tester.tap(find.text('重建记录'));
+    await settlePhone(tester);
+    expect(native.callsOf('acknowledgeTaskInterruption').single.arguments, {'batchToken': batch});
+    expect(native.callsOf('retryTaskInterruptionStorage'), isEmpty);
+    expect(find.byKey(const ValueKey('phone-task-interruption')), findsNothing);
+  });
+
   testWidgets('storage error invokes a real retry and loading cannot acknowledge', (tester) async {
     final native = FakePhoneNative(status: {...phoneStatus(), 'taskInterruption': interruption(state: 'loading', count: 0)});
     native.onRetryInterruption = () async {

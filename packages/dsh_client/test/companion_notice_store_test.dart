@@ -276,7 +276,7 @@ void main() {
     expect(() => db.execute("UPDATE memory_cards SET collection='recent'"), throwsA(isA<SqliteException>()));
     expect(() => db.execute("UPDATE memory_requests SET category='notice'"), throwsA(isA<SqliteException>()));
     reopen();
-    expect(db.select('PRAGMA user_version').single['user_version'], 17);
+    expect(db.select('PRAGMA user_version').single['user_version'], 22);
     expect(db.select('PRAGMA foreign_key_check'), isEmpty);
     expect(store.cards(), cards);
     expect(store.requests(), receipts);
@@ -300,16 +300,24 @@ void main() {
     expect(store.requests().singleWhere((row) => row['id'] == triage)['category'], 'notice');
   });
 
-  test('a future v18 file is refused without changing its version', () {
+  test('a future v23 file is refused without changing its version or original messages', () {
     final path = '${directory.path}/future.sqlite';
-    final future = sqlite3.open(path)..execute('PRAGMA user_version=18');
+    final prepared = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => now);
+    final original = prepared.submitMessage(id: 'future-source', sessionId: prepared.lightSessionId,
+        text: '明天带伞。', saidAtUtc: now, offsetMinutes: 0);
+    prepared.close();
+    final future = sqlite3.open(path)..execute('PRAGMA user_version=23');
     expect(
       () => CompanionMemoryStore(future, nowMilliseconds: () => now),
       throwsA(isA<DshRemoteException>().having((e) => e.code, 'code', 'companion/newer-store')),
     );
     final read = sqlite3.open(path);
     try {
-      expect(read.select('PRAGMA user_version').single['user_version'], 18);
+      expect(read.select('PRAGMA user_version').single['user_version'], 23);
+      final unchanged = read.select('SELECT * FROM memory_messages WHERE id=?', [original['id']]).single;
+      for (final field in ['text', 'source_rev', 'first_seq']) {
+        expect(unchanged[field], original[field]);
+      }
     } finally {
       read.close();
     }

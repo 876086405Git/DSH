@@ -64,7 +64,7 @@ class PhoneEngineExitTest {
                 if (Thread.currentThread().isInterrupted) return CollectResult(emptyList(), page - 1, "已停止", null)
                 scrolls.incrementAndGet()
                 scrolling.countDown()
-                CountDownLatch(1).await(700, TimeUnit.MILLISECONDS) // settle
+                CountDownLatch(1).await() // Engine stop interrupts the in-flight page.
             }
             return CollectResult(listOf("item"), maxPages, "达到页数上限", null)
         }

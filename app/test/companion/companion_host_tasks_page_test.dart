@@ -351,7 +351,7 @@ void main() {
         await open(tester, id);
         await visible(tester, '在这里继续');
         expect(posted, isEmpty);
-        expect(find.text('留在这里时，我请电脑继续做。离开后会请它先停，回来再核对进度。'), findsOneWidget);
+        expect(find.text('你在的时候让电脑继续干，离开就先停，回来再核对进度。'), findsOneWidget);
         await tester.ensureVisible(find.text('在这里继续'));
         await tester.tap(find.text('在这里继续'));
         final foreground = memory.settled;
@@ -604,7 +604,7 @@ void main() {
         expect(failure, isNull);
         await tester.tap(find.byTooltip('刷新'));
         await settleMixed(tester, memory.settled);
-        await visible(tester, '留在这里时，我请电脑继续做。离开后会请它先停，回来再核对进度。');
+        await visible(tester, '你在的时候让电脑继续干，离开就先停，回来再核对进度。');
         expect(memory.store.hostTask(id)!['state'], 'waiting');
         expect(memory.store.hostTask(id)!['applied_host_receipt_seq'], 1);
         expect(find.text('还没确认电脑现在的进度，先刷新看看。'), findsNothing);
@@ -615,7 +615,7 @@ void main() {
         expect(memory.store.hostTask(id)!['state'], 'waiting');
         expect(memory.store.hostTask(id)!['snapshot'], waiting);
         expect(find.text('还没确认电脑现在的进度，先刷新看看。'), findsNothing);
-        expect(find.text('留在这里时，我请电脑继续做。离开后会请它先停，回来再核对进度。'), findsOneWidget);
+        expect(find.text('你在的时候让电脑继续干，离开就先停，回来再核对进度。'), findsOneWidget);
         expect(posts, 1);
       } finally {
         if (!exchange.release.isCompleted) exchange.release.complete();
@@ -958,16 +958,16 @@ void main() {
             .cast<MemoryRow>()
             .where((row) => row['textLayerOnly'] == true)
             .length;
-        expect(find.text('这里只读取了 PDF 的文字层，图片里的日期或其他字段没有核实。'), findsNWidgets(pdfs));
+        expect(find.text('只读了 PDF 文字层，图片里的日期和字段没法核实。'), findsNWidgets(pdfs));
         if (result == 'all-changed') {
           expect(stored['state'], 'failed');
           expect(artifacts, isEmpty);
-          expect(find.text('这四张目前没有可用于成表的已核实字段，没有创建空表。'), findsOneWidget);
+          expect(find.text('这四张票里没核出可填字段，就没建空表。'), findsOneWidget);
           expect(find.text('这四张我都没读到可核实的字段，没有创建空表。'), findsNothing);
           expect(find.text('四份里，0 份有已核实的字段。'), findsOneWidget);
           expect(find.text('新表已经写好，还有几项没核实，表里已说明。'), findsNothing);
-          expect(find.text('发布前没能核准还是原来的那份，这行不能当作已核实。'), findsNWidgets(4));
-          expect(find.text('日期：未核：发布前没能核准还是原来的那份，这行不能当作已核实。'), findsNWidgets(4));
+          expect(find.text('交卷前没确认还是原件，这行暂不标已核实。'), findsNWidgets(4));
+          expect(find.text('日期：未核：交卷前没确认还是原件，这行暂不标已核实。'), findsNWidgets(4));
           final originalRead = (snapshot['steps']! as List<Object?>).cast<MemoryRow>().first;
           final originalReport =
               ((originalRead['result']! as MemoryRow)['completion']! as MemoryRow)['report']! as MemoryRow;
@@ -1006,7 +1006,7 @@ void main() {
           pushed.next = Completer<void>();
           await tester.tap(button);
           if (result == 'changed-artifact') {
-            await visible(tester, '现在没能打开当时那份表。原来的完成记录仍保留，不会自动重做。');
+            await visible(tester, '现在打不开那份表了；完成记录还留着，不会自动重做。');
             expect(find.byType(SheetTable), findsNothing);
             expect(pushed.next!.isCompleted, isFalse);
           } else if (result == 'leave-during-download') {
@@ -1766,7 +1766,7 @@ void main() {
           expect(find.text('最后我们再想一想。\n'), findsOneWidget);
           expect(find.text('这次核到 2 组文字变化，列出其中 2 组。'), findsOneWidget);
           if (result == 'no-model') {
-            expect(find.text('下面按原文顺序列出已核的改动，还没排出重练重点。'), findsOneWidget);
+            expect(find.text('按原文顺序列出已核改动，重练重点还没排。'), findsOneWidget);
             expect(find.text('排练建议'), findsNothing);
             expect(find.text('还没准备好排练建议，下面保留已核的文字变化。'), findsOneWidget);
           } else {
@@ -2458,7 +2458,7 @@ void main() {
       expect(peer.calls.map((call) => call.method), ['GET']);
       expect(peer.calls.single.uri.path, '$notesPath/$id');
       expect(peer.calls.single.uri.queryParameters, {'hostStoreId': snapshot['hostStoreId']});
-      expect(find.text('这一层的文件名已检查完，能否打开见下面的结果。查找时后来加入的文件可能不在结果里。'), findsOneWidget);
+      expect(find.text('这一层的文件名都查完了，能否打开见下方（搜索中途新增的文件可能没扫到）。'), findsOneWidget);
       expect(find.text('这次没能全找完，已找到的稿件和没查完的地方在下面。'), findsOneWidget);
       expect(find.text(r'unsafe\name.md'), findsOneWidget);
       expect(find.text('ordinary.md'), findsOneWidget);

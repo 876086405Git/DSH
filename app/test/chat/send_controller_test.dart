@@ -137,6 +137,18 @@ void main() {
   ChatState state() => container.read(chatProvider('s1'));
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
 
+  Future<void> waitForChat(bool Function(ChatState) ready) async {
+    final completed = Completer<void>();
+    final subscription = container.listen(chatProvider('s1'), (_, next) {
+      if (!completed.isCompleted && ready(next)) completed.complete();
+    }, fireImmediately: true);
+    try {
+      await completed.future;
+    } finally {
+      subscription.close();
+    }
+  }
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     client = _FakeClient();
@@ -293,7 +305,7 @@ void main() {
 
     test('running: queue waits; interrupt stops first, then sends', () async {
       client.events.add(const SessionStatusEvent('s1', true));
-      await settle();
+      await waitForChat((next) => next.running);
 
       await chat().send('之后再说', mode: SendMode.queue);
       expect(client.calls, ['prompt:queue:之后再说']);
@@ -303,7 +315,7 @@ void main() {
       // wake (#1762).
       client.calls.clear();
       final sending = chat().send('停一下', mode: SendMode.interrupt, attachments: [file]);
-      await settle();
+      await waitForChat((next) => next.stopping);
       expect(client.calls, ['upload:notes.md', 'cancel']);
       expect(state().stopping, isTrue);
       client.events.add(const SessionStatusEvent('s1', false));
@@ -465,7 +477,7 @@ void main() {
     expect(client.uploads, isEmpty);
     expect(client.prompts, hasLength(1));
     expect(state().pending, isEmpty);
-    expect(state().error, '当前模型未声明支持图片。请换模型，或把自定义模型的输入类型设为「文本和图片」再发');
+    expect(state().error, '模型未声明识图。请换模型，或将其输入设为「文本和图片」后再发');
   });
 
 
@@ -1305,18 +1317,6 @@ void main() {
     PendingPrompt bubble(String text) => state().pending.firstWhere((p) => p.text == text);
 
     setUp(() => seq = 0);
-
-    Future<void> waitForChat(bool Function(ChatState) ready) async {
-      final completed = Completer<void>();
-      final subscription = container.listen(chatProvider('s1'), (_, next) {
-        if (!completed.isCompleted && ready(next)) completed.complete();
-      }, fireImmediately: true);
-      try {
-        await completed.future;
-      } finally {
-        subscription.close();
-      }
-    }
 
     /// A running turn with [steps] (interjections) and [turns] (queued)
     /// sent from here and placed in the inbox as `i-<text>`; their request

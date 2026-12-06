@@ -1,0 +1,1 @@
+{"version":1,"revision":1,"steps":[{"do":"type","text":{"parameter":"query"},"on":{"view_id":"com.example.notes:id/search","role":"input"}}],"parameters":[{"name":"query","label":"Search"}],"apps":[{"package":"com.example.notes","version":1}]}

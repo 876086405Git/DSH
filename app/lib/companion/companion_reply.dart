@@ -36,6 +36,9 @@ const _emotions = {
   'worried': 'worried',
 };
 
+/// The stage face for one of her built-in English or Chinese emotion names.
+String? companionEmotionName(String name) => _emotions[name] ?? _emotions[name.toLowerCase()];
+
 const _actions = {
   '点头': 'nod',
   'nod': 'nod',
@@ -245,7 +248,7 @@ class CompanionReplyStream {
     final kind = m[1]!.toLowerCase();
     final name = m[2]!;
     if (kind == '表情' || kind == 'emotion') {
-      final hers = _emotions[name] ?? _emotions[name.toLowerCase()];
+      final hers = companionEmotionName(name);
       final own = hers == null ? _own(emotions, name) : null;
       if (hers != null) marks.add(CompanionMark(CompanionMarkKind.emotion, hers));
       if (own != null) marks.add(CompanionMark(CompanionMarkKind.emotion, own, native: true));

@@ -52,17 +52,35 @@ class ImageObservationTest {
         assertEquals(1015 to 2029, nonInteger.toScreen(649, 1299))
     }
 
+    @Test fun secretRegionsStayBoundToTheirImageWhileTheNeighborRetainsItsOcrPoint() {
+        val result = LocalOcrResult.Recognized(listOf(
+            LocalOcrResult.Line("验证码 123456", 20, 40, 40, 60),
+            LocalOcrResult.Line("继续", 100, 100, 140, 120)))
+        val masks = LocalOcrVisual.redactions(result, 480, 800, geometry.width, geometry.height)
+        val observation = ImageObservation(geometry, 1_000, frame(), masks.secretBounds)
+        val shot = Shot(null, null, geometry, false, null, 1_000, observation, result, 480, 800,
+            io.github.ccch1mneyyy.dsh_app.phone.VisualBounds(20, 80, 500, 880))
+        assertEquals(listOf(Box(10, 20, 20, 30)), observation.secretBounds)
+        assertEquals(observation.secretBounds, shot.visualText()!!.secretBounds)
+        assertEquals(50 to 50, shot.visualText()!!.numbered(1, 7, "sample.app").elements.single().coordinate)
+        assertTrue(ImageObservation(geometry, 2_000, frame()).secretBounds.isEmpty())
+    }
+
     @Test fun expiryUsesCaptureTimeAndDoesNotAllowFutureOrOlderFrames() {
-        val old = ImageObservation(geometry, 1_000, frame())
+        val old = ImageObservation(geometry, 1_000, frame(), readableTree = true)
         assertFalse(old.isFresh(999))
         assertTrue(old.isFresh(1_000))
         assertTrue(old.isFresh(31_000))
-        assertFalse(old.isFresh(31_001))
+        assertTrue(old.isFresh(31_001))
+        assertTrue(old.isFresh(91_000))
+        assertFalse(old.isFresh(91_001))
         assertTrue(old.sameViewportAs(ImageObservation(geometry, 2_000, frame()), 2_000))
         assertFalse(old.sameViewportAs(ImageObservation(geometry, 900, frame()), 2_000))
         assertFalse(old.sameViewportAs(ImageObservation(geometry, 2_001, frame()), 2_000))
         // A fresh verification frame cannot renew an expired original screenshot.
-        assertFalse(old.sameViewportAs(ImageObservation(geometry, 31_001, frame()), 31_001))
+        assertTrue(old.sameViewportAs(ImageObservation(geometry, 31_001, frame()), 31_001))
+        assertTrue(old.sameViewportAs(ImageObservation(geometry, 91_000, frame()), 91_000))
+        assertFalse(old.sameViewportAs(ImageObservation(geometry, 91_001, frame()), 91_001))
     }
 
     @Test fun unrelatedPixelChangesDoNotInvalidateTheViewport() {
@@ -101,6 +119,17 @@ class ImageObservationTest {
         assertEquals(VisualFrame.Change.UNCHANGED, before.changeFrom(frame()))
     }
 
+    @Test fun onePercentChangeIncludesExactlyThresholdBrightnessDifferences() {
+        val before = frame(48, 48) { _, _ -> 0xff202020.toInt() }
+        fun changed(count: Int, gray: Int) = frame(48, 48) { x, y ->
+            if (y * 48 + x < count) 0xff000000.toInt() or (gray * 0x010101) else 0xff202020.toInt()
+        }.changeFrom(before)
+        assertEquals(VisualFrame.Change.UNCHANGED, changed(23, 48))
+        assertEquals(VisualFrame.Change.CHANGED, changed(24, 48))
+        assertEquals(VisualFrame.Change.CHANGED, changed(24, 16))
+        assertEquals(VisualFrame.Change.UNCHANGED, changed(24, 47))
+    }
+
     @Test fun capturesOwnTheirSamplesAndHandleScreensSmallerThanTheSamplingGrid() {
         val rowSource = IntArray(8) { 0xff202020.toInt() }
         val before = VisualFrame.capture(8, 8) { _, row -> rowSource.copyInto(row) }
@@ -108,5 +137,21 @@ class ImageObservationTest {
         val after = VisualFrame.capture(8, 8) { _, row -> rowSource.copyInto(row) }
         assertEquals(VisualFrame.Change.UNCHANGED, before.changeFrom(frame(8, 8) { _, _ -> 0xff202020.toInt() }))
         assertEquals(VisualFrame.Change.CHANGED, after.changeFrom(before))
+    }
+
+    @Test fun bindingAReadableTreeKeepsSecretRegionsAndTheOriginalExpiry() {
+        val secret = Box(4, 5, 20, 21)
+        val image = ImageObservation(geometry, 1_000, frame(), secretBounds = listOf(secret))
+        val readable = image.forTree(true)
+        assertEquals(listOf(secret), readable.secretBounds)
+        assertEquals(1_000L, readable.capturedUptimeMs)
+        assertSame(image.frame, readable.frame)
+        assertSame(image.geometry, readable.geometry)
+        assertTrue(readable.isFresh(91_000))
+        assertFalse(readable.isFresh(91_001))
+        val unreadable = readable.forTree(false)
+        assertEquals(listOf(secret), unreadable.secretBounds)
+        assertTrue(unreadable.isFresh(31_000))
+        assertFalse(unreadable.isFresh(31_001))
     }
 }

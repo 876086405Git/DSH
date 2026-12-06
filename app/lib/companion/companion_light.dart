@@ -18,7 +18,13 @@ const companionLightEndpoint = 'https://api.deepseek.com/anthropic/v1/messages';
 
 /// The fast model of the official route (text and images); thinking off, so a
 /// line comes back as quickly as she would say it.
-const companionLightModel = 'deepseek-flash';
+/// The DeepSeek models she can talk with in light mode, cheapest first.
+const companionLightModels = ['deepseek-flash', 'deepseek-v4-pro'];
+
+/// Her light-mode model for every phone request (chat, screen, memory,
+/// notices, lookup): the person's choice in 伙伴小屋, set by
+/// `companionAgentProvider` from the app's settings.
+String companionLightModel = companionLightModels.first;
 
 /// One verbatim transcript line. Request-only context is assembled separately.
 class CompanionLine {
@@ -73,7 +79,7 @@ List<CompanionLine> companionLightContext(Iterable<CompanionLine> lines, {int wi
 
 enum CompanionLightFailure { noKey, badKey, busy, network, server }
 
-enum CompanionHostFailure { disconnected, modelUnavailable, unavailable, busy, requestFailed, deviceConflict, retryClosed, selectionChanged }
+enum CompanionHostFailure { disconnected, modelUnavailable, unavailable, busy, requestFailed, deviceConflict, retryClosed, selectionChanged, interrupted }
 
 // Host failures keep their route identity through the Agent's existing error
 // channel. In particular they never ask for a phone-only DeepSeek key.

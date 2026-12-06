@@ -10,8 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../../state/android_features.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/run_pulse.dart';
+import '../../common/fluid_bits.dart';
 import '../../pets/pet_perch.dart';
 import '../../theme/theme.dart';
 import '../activity_copy.dart';
@@ -100,6 +102,7 @@ class _ActivityStripSlotState extends ConsumerState<ActivityStripSlot> with Sing
     final sessionId = widget.sessionId;
     final activity = ref.watch(runActivityProvider(sessionId));
     final pulse = ref.watch(runPulseProvider(sessionId));
+    final operatingSystem = ref.watch(operatingSystemProvider);
     return ListenableBuilder(
       listenable: pulse,
       builder: (context, _) {
@@ -133,6 +136,7 @@ class _ActivityStripSlotState extends ConsumerState<ActivityStripSlot> with Sing
                   onTap: shown == null ? null : widget.onTap,
                   todoProgress: widget.todoProgress,
                   whale: occupied != PerchKind.strip,
+                  operatingSystem: operatingSystem,
                 ),
               ),
             ),
@@ -156,6 +160,7 @@ class ActivityStrip extends StatefulWidget {
     this.whaleColor,
     this.todoProgress = true,
     this.whale = true,
+    this.operatingSystem,
   });
 
   final RunActivity activity;
@@ -175,6 +180,9 @@ class ActivityStrip extends StatefulWidget {
 
   /// 左端的鲸尾。宠物站在胶囊上时收起(位置一起收掉,左右内边距相等)。
   final bool whale;
+
+  /// 当前运行平台(`operatingSystemProvider`),用于混入对应平台的专属技巧。
+  final String? operatingSystem;
 
   /// 长按后统计显示多久。
   static const statsFor = Duration(seconds: 4);
@@ -263,6 +271,7 @@ class _ActivityStripState extends State<ActivityStrip> {
                         activity: a,
                         elapsed: elapsed,
                         stats: _statsTimer == null ? null : _stats(a, widget.tokensPerSecond?.call() ?? 0),
+                        operatingSystem: widget.operatingSystem,
                       ),
                     ),
                   ),
@@ -295,11 +304,12 @@ class _ActivityStripState extends State<ActivityStrip> {
 
 /// 标题 + 第二段(工具目标 / 自述 / 文案 / 统计)+ 本轮用时。
 class _Line extends StatelessWidget {
-  const _Line({required this.activity, required this.elapsed, this.stats});
+  const _Line({required this.activity, required this.elapsed, this.stats, this.operatingSystem});
 
   final RunActivity activity;
   final Duration? elapsed;
   final String? stats;
+  final String? operatingSystem;
 
   // Leave the transition unkeyed so AnimatedSwitcher assigns each fade its own key.
   // The same activity can return while an older copy is still fading out.
@@ -314,7 +324,7 @@ class _Line extends StatelessWidget {
 
     // Three tiers: what (title, onSurface 600) › on what (detail, secondary)
     // › colour (narration secondary, fun copy and the clock tertiary).
-    final flavor = stats != null ? null : activityFlavor(a, runClock());
+    final flavor = stats != null ? null : activityFlavor(a, runClock(), operatingSystem: operatingSystem);
     final secondary = colors.onSurfaceVariant;
     final body = theme.textTheme.bodySmall?.copyWith(height: 1.3);
     final spans = <TextSpan>[
@@ -401,12 +411,14 @@ class TodoProgress extends StatelessWidget {
     final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
     final fraction = total == 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    final duration = AppMotion.of(context, AppMotion.standard);
+    final barColor = fraction >= 1 ? dsh.success : colors.primary;
     return Semantics(
       label: l10n.chatTodoProgress(done, total),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          RollingCount(
             showLabel ? l10n.chatProgress(done, total) : '$done/$total',
             style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(fontSize: 12, color: dsh.textTertiary)),
           ),
@@ -416,14 +428,18 @@ class TodoProgress extends StatelessWidget {
             height: 3,
             alignment: Alignment.centerLeft,
             decoration: ShapeDecoration(color: colors.onSurface.withValues(alpha: 0.10), shape: const StadiumBorder()),
-            child: FractionallySizedBox(
-              widthFactor: fraction,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: fraction >= 1 ? dsh.success : colors.primary,
-                  shape: const StadiumBorder(),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: fraction),
+              duration: duration,
+              curve: AppMotion.std,
+              builder: (context, value, _) => FractionallySizedBox(
+                widthFactor: value,
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: AppMotion.std,
+                  height: 3,
+                  decoration: ShapeDecoration(color: barColor, shape: const StadiumBorder()),
                 ),
-                child: const SizedBox(height: 3),
               ),
             ),
           ),

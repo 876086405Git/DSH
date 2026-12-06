@@ -65,7 +65,7 @@ class HostedLink {
   final bool deleting;
 
   /// `https://<host>/c/<id>#k=<key>`.
-  String get url => '$origin/c/$id#k=$key';
+  String get url => '${currentShareHostOrigin(origin)}/c/$id#k=$key';
 
   bool isExpired(DateTime now) => expiresAt != null && !now.isBefore(expiresAt!);
 
@@ -121,7 +121,7 @@ class HostedLink {
 
 /// Share hosts whose links the app opens itself (a link names where its
 /// ciphertext is, so only our own hosts are fetched from).
-const hostedOrigins = [shareHostOrigin];
+const hostedOrigins = [shareHostOrigin, legacyShareHostOrigin];
 
 /// The id and key in a hosted link: `https://<host>/c/<id>#k=<key>`, or the
 /// same as an app link, `dshgo://<host>/c/<id>#k=<key>` (what the web viewer's

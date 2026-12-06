@@ -189,7 +189,14 @@ class SerialWorkerTimeoutOwnerTest {
 
     @Test fun interruptedGraceDoesNotRetireAnAlreadyFinishedJobsSuccessor() = interruptedGrace(true)
 
-    private fun interruptedGrace(finishBeforeInterrupt: Boolean) {
+    @Test fun admissionDeadlineDuringGraceKeepsTimeoutAndRetiresTheStuckJob() =
+        interruptedGrace(false, deadlineAtInterrupt = true)
+
+    @Test fun expiryAfterGraceInterruptionCannotReplaceTheCapturedStop() =
+        interruptedGrace(false, expireOnRestore = true)
+
+    private fun interruptedGrace(finishBeforeInterrupt: Boolean, deadlineAtInterrupt: Boolean = false,
+                                 expireOnRestore: Boolean = false) {
         val clock = AtomicLong(1_000)
         val firstEntered = CountDownLatch(1)
         val secondSubmitted = CountDownLatch(1)
@@ -202,6 +209,9 @@ class SerialWorkerTimeoutOwnerTest {
         val secondResult = AtomicReference<SerialWorker.Outcome<String>>()
         val escaped = AtomicReference<Throwable>()
         val callerInterrupted = AtomicBoolean()
+        val deadline = AtomicBoolean(deadlineAtInterrupt)
+        val deadlineReads = AtomicInteger()
+        val selfInterrupts = AtomicInteger()
         val worker = SerialWorker("grace-interrupt", clock::get) {
             if (finishBeforeInterrupt) {
                 releaseFirst.countDown()
@@ -214,9 +224,13 @@ class SerialWorkerTimeoutOwnerTest {
         }
         val original = ControlledExecutor(clock, firstEntered, secondSubmitted) {}
         install(worker, original)
-        val firstCaller = Thread {
+        val firstCaller = object : Thread(Runnable {
             try {
-                firstResult.set(worker.run(10, 100_000) {
+                firstResult.set(worker.run(10, 100_000, callerDeadlineReached = {
+                    deadlineReads.incrementAndGet()
+                    assertFalse("the real await has cleared the observed interrupt", Thread.currentThread().isInterrupted)
+                    deadline.get()
+                }) {
                     firstEntered.countDown()
                     while (releaseFirst.count != 0L) {
                         try { releaseFirst.await() } catch (_: InterruptedException) { /* hold A */ }
@@ -226,6 +240,14 @@ class SerialWorkerTimeoutOwnerTest {
                 callerInterrupted.set(Thread.currentThread().isInterrupted)
             } catch (error: Throwable) { escaped.set(error) }
             finally { firstDone.countDown() }
+        }) {
+            override fun interrupt() {
+                super.interrupt()
+                // The first self-interrupt enters the real await; the second restores its flag.
+                if (Thread.currentThread() === this && selfInterrupts.incrementAndGet() == 2 && expireOnRestore) {
+                    deadline.set(true)
+                }
+            }
         }
         val secondCaller = Thread {
             try {
@@ -240,7 +262,12 @@ class SerialWorkerTimeoutOwnerTest {
             firstCaller.start(); await(firstEntered)
             secondCaller.start(); await(firstDone)
             assertNull("grace interruption must be returned, not escape run", escaped.get())
-            assertSame(SerialWorker.Outcome.Interrupted, firstResult.get())
+            if (deadlineAtInterrupt) {
+                val result = firstResult.get()
+                assertTrue(result is SerialWorker.Outcome.TimedOut && !result.queued)
+            } else assertSame(SerialWorker.Outcome.Interrupted, firstResult.get())
+            assertEquals("classify the observed interruption only once", 1, deadlineReads.get())
+            if (expireOnRestore) assertTrue("expiry must occur while the flag is restored", deadline.get())
             assertTrue("caller interruption must be restored", callerInterrupted.get())
             if (finishBeforeInterrupt) {
                 assertSame(original, executor(worker))

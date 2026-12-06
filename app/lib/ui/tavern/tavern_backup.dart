@@ -38,7 +38,7 @@ final tavernBackupShareProvider = Provider<Future<void> Function(String path, St
 /// swap it.
 final tavernBackupPickerProvider = Provider<Future<String?> Function()>(
   (ref) =>
-      () async => (await FilePicker.pickFiles()).firstOrNull?.path,
+      () async => (await FilePicker.pickFile())?.path,
 );
 
 /// Restores the ZIP at a path over the tavern: the engine closed first, and

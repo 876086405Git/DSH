@@ -160,6 +160,16 @@ void main() {
       expect(MirroredSideInsets.cutoutInset(on(size, [cutout(const Rect.fromLTRB(750, 170, 790, 230))])), 50);
     });
 
+    test('top and bottom cameras leave the landscape width available', () {
+      const size = Size(1440, 960);
+      final top = cutout(const Rect.fromLTRB(654, 0, 786, 18));
+      final bottom = cutout(const Rect.fromLTRB(654, 932, 786, 950));
+      final left = cutout(const Rect.fromLTRB(10, 450, 50, 510));
+      expect(MirroredSideInsets.cutoutInset(on(size, [top])), 0);
+      expect(MirroredSideInsets.cutoutInset(on(size, [bottom])), 0);
+      expect(MirroredSideInsets.cutoutInset(on(size, [top, left])), 50);
+    });
+
     test('counts for nothing upright, or when it is not a cutout', () {
       expect(MirroredSideInsets.cutoutInset(on(const Size(400, 800), [cutout(const Rect.fromLTRB(180, 10, 220, 50))])), 0);
       final fold = DisplayFeature(

@@ -28,8 +28,14 @@ internal class VisualFrame private constructor(
     /** Small animation/caret changes do not establish a visible page change or task success. */
     fun changeFrom(other: VisualFrame): Change {
         if (width != other.width || height != other.height) return Change.UNAVAILABLE
-        val changed = samples.indices.count { abs(samples[it] - other.samples[it]) >= 16 }
-        return if (changed * 100 >= samples.size) Change.CHANGED else Change.UNCHANGED
+        var changed = 0
+        for (i in samples.indices) {
+            if (abs(samples[i] - other.samples[i]) >= 16) {
+                changed++
+                if (changed * 100 >= samples.size) return Change.CHANGED
+            }
+        }
+        return Change.UNCHANGED
     }
 
     companion object {
@@ -54,16 +60,31 @@ internal class VisualFrame private constructor(
     }
 }
 
-internal class ImageObservation(val geometry: ImageGeometry, val capturedUptimeMs: Long, val frame: VisualFrame) {
-    fun isFresh(nowUptimeMs: Long): Boolean = nowUptimeMs - capturedUptimeMs in 0..TTL_MS
+internal class ImageObservation(val geometry: ImageGeometry, val capturedUptimeMs: Long, val frame: VisualFrame,
+    /** Known OCR secret fields in this image's pixels, retained even for text-only observations. */
+    val secretBounds: List<Box> = emptyList(), val readableTree: Boolean = false) {
+    val ttlMs: Long get() = if (readableTree) TTL_MS else UNREADABLE_TTL_MS
+    fun isFresh(nowUptimeMs: Long): Boolean = nowUptimeMs - capturedUptimeMs in 0..ttlMs
+
+    /** The peer captures pixels before its existing tree read; binding that read never renews the image. */
+    fun forTree(readable: Boolean): ImageObservation =
+        ImageObservation(geometry, capturedUptimeMs, frame, secretBounds = secretBounds, readableTree = readable)
 
     /** Time and viewport only. The caller separately checks the existing tree/window context. */
     fun sameViewportAs(current: ImageObservation, nowUptimeMs: Long): Boolean =
         isFresh(nowUptimeMs) && current.isFresh(nowUptimeMs) &&
             current.capturedUptimeMs >= capturedUptimeMs && geometry == current.geometry
 
+    /** After a local tree check, keep the original pixel mapping even if verification captured a different viewport. */
+    fun reusablePoint(current: ImageObservation, x: Int, y: Int, nowUptimeMs: Long): Pair<Int, Int>? =
+        if (isFresh(nowUptimeMs) && current.isFresh(nowUptimeMs) && current.capturedUptimeMs >= capturedUptimeMs)
+            geometry.toScreen(x, y) else null
+
     fun changeFrom(previous: ImageObservation): VisualFrame.Change =
         if (geometry == previous.geometry) frame.changeFrom(previous.frame) else VisualFrame.Change.UNAVAILABLE
 
-    companion object { const val TTL_MS = 30_000L }
+    companion object {
+        const val TTL_MS = 90_000L
+        const val UNREADABLE_TTL_MS = 30_000L
+    }
 }

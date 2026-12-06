@@ -318,6 +318,30 @@ class _AssistantMessageState extends State<AssistantMessage> {
           ],
         ),
       ),
+      ThemeAssistantStyle.glass => SizedBox(
+        width: double.infinity,
+        child: Builder(
+          builder: (context) {
+            final card = DshSurfaces.of(context).card;
+            final customFill = themeStyle.assistantBubble;
+            final fallbackFill = customFill == null
+                ? card.fallbackFill
+                : Color.alphaBlend(customFill, card.fallbackFill);
+            return GlassSurface(
+              tier: GlassTier.card,
+              borderRadius: BorderRadius.all(Radius.circular(themeStyle.cardRadius)),
+              style: card.copyWith(
+                fill: customFill ?? card.fill,
+                fallbackFill: fallbackFill,
+                hairline: themeStyle.assistantBorder ?? card.hairline,
+                hairlineWidth: themeStyle.borderWidth,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: child,
+            );
+          },
+        ),
+      ),
     };
     final tag = themeRoleTag(context, themeStyle, user: false);
     if (tag == null) return body;
@@ -505,13 +529,29 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
     _arm();
   }
 
+  void _syncBreath() {
+    if (!_shown) return;
+    if (AppMotion.reduced(context)) {
+      _breath.stop();
+      _breath.value = 1;
+    } else if (!_breath.isAnimating) {
+      unawaited(_breath.repeat(reverse: true));
+    }
+  }
+
   void _arm() {
     _wait?.cancel();
     _wait = Timer(_StallDot._after, () {
       if (!mounted) return;
       setState(() => _shown = true);
-      unawaited(_breath.repeat(reverse: true));
+      _syncBreath();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncBreath();
   }
 
   @override

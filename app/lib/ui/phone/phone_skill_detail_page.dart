@@ -14,6 +14,7 @@ import '../features/feature_kit.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'phone_skill_script_page.dart';
 import 'phone_skills_page.dart';
 import 'phone_widgets.dart';
 
@@ -31,18 +32,25 @@ List<(String, String Function(PhoneSkillSections))> skillSections(BuildContext c
 
 /// One skill (§6.3): what it is, how it has gone, its five sections as DSH
 /// reads them; 改一改, 在对话里用, 恢复上一版, 删除.
-class PhoneSkillDetailPage extends ConsumerWidget {
+class PhoneSkillDetailPage extends ConsumerStatefulWidget {
   const PhoneSkillDetailPage({super.key, required this.name});
 
   final String name;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PhoneSkillDetailPage> createState() => _PhoneSkillDetailPageState();
+}
+
+class _PhoneSkillDetailPageState extends ConsumerState<PhoneSkillDetailPage> {
+  bool _restoring = false;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final detail = ref.watch(phoneSkillDetailProvider(name));
-    final skill = detail.value;
+    final detail = ref.watch(phoneSkillDetailProvider(widget.name));
+    final skill = detail.hasError ? null : detail.value;
     if (skill == null) {
       return AppPage.list(
         title: l10n.phoneSkillsTitle,
@@ -55,7 +63,7 @@ class PhoneSkillDetailPage extends ConsumerWidget {
                   title: skillErrorText(context, e),
                   titleMaxLines: 3,
                   trailing: TextButton(
-                    onPressed: () => ref.invalidate(phoneSkillDetailProvider(name)),
+                    onPressed: () => ref.invalidate(phoneSkillDetailProvider(widget.name)),
                     child: Text(l10n.commonRetry),
                   ),
                 ),
@@ -101,6 +109,25 @@ class PhoneSkillDetailPage extends ConsumerWidget {
         ),
         const SizedBox(height: 20),
         ListPageCard(title: l10n.phoneSkillFieldWhen, children: [_SectionText(skill.whenToUse)]),
+        if (skill.script case final script?) ...[
+          const SizedBox(height: 16),
+          ListPageCard(
+            children: [
+              ListPageRow(
+                key: const ValueKey('phone-skill-script'),
+                icon: AppIcons.play,
+                title: l10n.phoneSkillScriptTitle,
+                subtitle: [
+                  l10n.phoneSkillScriptStepCount(script.steps.length),
+                  for (final parameter in script.parameters) '〔${parameter.name}〕',
+                ].join(l10n.viewListSeparator),
+                onTap: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => PhoneSkillScriptPage(name: skill.name))),
+              ),
+            ],
+          ),
+        ],
         if (sections != null)
           for (final (title, read) in skillSections(context)) ...[
             const SizedBox(height: 16),
@@ -134,7 +161,7 @@ class PhoneSkillDetailPage extends ConsumerWidget {
                 key: const ValueKey('phone-skill-restore'),
                 icon: AppIcons.history,
                 title: l10n.phoneSkillRestore,
-                onTap: () => unawaited(_restore(context, ref, skill)),
+                onTap: () => unawaited(_restore(skill)),
               ),
             ListPageRow(
               key: const ValueKey('phone-skill-delete'),
@@ -155,12 +182,22 @@ class PhoneSkillDetailPage extends ConsumerWidget {
   static bool _exists(WidgetRef ref, String name) =>
       ref.read(phoneSkillsProvider).value?.skills.any((s) => s.name == name) ?? true;
 
-  Future<void> _restore(BuildContext context, WidgetRef ref, PhoneSkill skill) async {
+  Future<void> _restore(PhoneSkill displayed) async {
+    if (_restoring) return;
+    final detail = ref.read(phoneSkillDetailProvider(widget.name));
+    if (detail.isLoading || detail.hasError || !identical(detail.value, displayed)) return;
+    _restoring = true;
     try {
-      await ref.read(phoneSkillsProvider.notifier).restore(skill.name);
-      if (context.mounted) showBriefNotice(context, context.l10n.phoneSkillRestored);
+      await ref.read(phoneSkillsProvider.notifier).restore(displayed.name, expectedVersion: displayed.history.first);
+      if (!mounted) return;
+      await ref.read(phoneSkillDetailProvider(widget.name).future);
+      if (mounted) showBriefNotice(context, context.l10n.phoneSkillRestored);
     } on PhoneSkillException catch (e) {
-      if (context.mounted) showBriefNotice(context, skillErrorText(context, e));
+      if (!mounted) return;
+      if (e.code == 'changed') await ref.read(phoneSkillsProvider.notifier).reload();
+      if (mounted) showBriefNotice(context, skillErrorText(context, e));
+    } finally {
+      _restoring = false;
     }
   }
 }
@@ -314,24 +351,35 @@ class _PhoneSkillEditPageState extends ConsumerState<PhoneSkillEditPage> {
   Future<void> _save() async {
     final notifier = ref.read(phoneSkillsProvider.notifier);
     final skill = widget.skill;
+    final route = ModalRoute.of(context);
+    PhoneSkill? accepted;
     setState(() => _saving = true);
     try {
       if (skill != null) {
+        String? changed(TextEditingController field, String original) {
+          final value = field.text.trim();
+          return value == original.trim() ? null : value;
+        }
+        final original = _from.toMap();
+        final sectionEdits = _sections.toMap()..removeWhere((key, text) => text == original[key]!.trim());
         await notifier.save(
           skill.name,
-          display: _display.text.trim(),
-          description: _description.text.trim(),
-          whenToUse: _when.text.trim(),
-          sections: _sections,
+          display: changed(_display, skill.display),
+          description: changed(_description, skill.description),
+          whenToUse: changed(_when, skill.whenToUse),
+          sectionEdits: sectionEdits.isEmpty ? null : sectionEdits,
         );
-        if (mounted) showBriefNotice(context, context.l10n.phoneSkillSaved);
       } else {
-        final saved = await notifier.accept(widget.draft!.id, edited: _sections);
-        if (mounted) showBriefNotice(context, context.l10n.phoneSkillAccepted(saved.display));
+        accepted = await notifier.accept(widget.draft!.id, edited: _sections);
       }
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted || route?.isCurrent == false) return;
+      showBriefNotice(
+        context,
+        accepted == null ? context.l10n.phoneSkillSaved : context.l10n.phoneSkillAccepted(accepted.display),
+      );
+      Navigator.of(context).pop();
     } on PhoneSkillException catch (e) {
-      if (mounted) showBriefNotice(context, skillErrorText(context, e));
+      if (mounted && route?.isCurrent != false) showBriefNotice(context, skillErrorText(context, e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

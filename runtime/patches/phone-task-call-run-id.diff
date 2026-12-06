@@ -1,0 +1,129 @@
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js
+@@ -52,7 +52,7 @@
+ 		phoneCaller = Object.freeze({ sessionId: agent.session.id, runId: `${epoch}:${input.log.turn}` });
+ 	}
+ 	if (maxParallelToolCalls !== void 0 && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) throw new RangeError("maxParallelToolCalls must be a positive integer");
+-	const settlement = new BatchSettlement(input, pipeline.tools.dshGoCompanionResults);
++	const settlement = new BatchSettlement(input, pipeline.tools.dshGoCompanionResults, phoneCaller?.runId);
+ 	try {
+ 		const planned = toolCalls.map((block) => ({
+ 			block,
+@@ -204,14 +204,16 @@
+ 	input;
+ 	results = [];
+ 	contexts = [];
+-	constructor(input, companionResults) {
++	constructor(input, companionResults, phoneRunId) {
+ 		this.input = input;
++		this.phoneRunId = phoneRunId;
+ 		this.companionResults = companionResults;
+ 	}
+-	start(block) {
++	start(block, skipped = false) {
+ 		if (this.input.log === void 0) return void 0;
+ 		const { agent, log: { turn, step } } = this.input;
+ 		return agent.session.append("tool/call", {
++			...!skipped && block.name === "mcp__phone__task" && this.phoneRunId !== void 0 ? { phoneRunId: this.phoneRunId } : {},
+ 			turn,
+ 			step,
+ 			callId: block.id,
+@@ -260,7 +262,7 @@
+ 					code: TOOL_ABORTED_BEFORE_DISPATCH
+ 				}
+ 			}
+-		}, this.start(block));
++		}, this.start(block, true));
+ 	}
+ 	result(concluded = this.results.some(({ result }) => result.concludesTurn === true)) {
+ 		return {
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/types/batch.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/batch.js
+@@ -52,7 +52,7 @@
+     if (maxParallelToolCalls !== undefined && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) {
+         throw new RangeError('maxParallelToolCalls must be a positive integer');
+     }
+-    const settlement = new BatchSettlement(input);
++    const settlement = new BatchSettlement(input, phoneCaller?.runId);
+     try {
+         // Inputs are distinct because tools/execute wrappers may replace `exec.signal`.
+         const planned = toolCalls.map(block => ({
+@@ -223,15 +223,17 @@
+     input;
+     results = [];
+     contexts = [];
+-    constructor(input) {
++    constructor(input, phoneRunId) {
+         this.input = input;
+-    }
+-    start(block) {
++        this.phoneRunId = phoneRunId;
++    }
++    start(block, skipped = false) {
+         if (this.input.log === undefined)
+             return undefined;
+         const { agent, log: { turn, step } } = this.input;
+         // oxlint-disable-next-line typescript/no-non-null-assertion -- ToolBatchInput requires agent whenever log is provided
+         return agent.session.append('tool/call', {
++            ...(!skipped && block.name === 'mcp__phone__task' && this.phoneRunId !== undefined ? { phoneRunId: this.phoneRunId } : {}),
+             turn, step, callId: block.id, name: block.name, arguments: block.arguments,
+         }).seq;
+     }
+@@ -261,7 +263,7 @@
+                 message: 'tool call aborted before dispatch',
+                 info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH },
+             },
+-        }, this.start(block));
++        }, this.start(block, true));
+     }
+     result(concluded = this.results.some(({ result }) => result.concludesTurn === true)) {
+         return { results: this.results, additionalContexts: this.contexts, concluded };
+--- a/node_modules/@deepseek-ai/dsh-session/lib/types/types.d.ts
++++ b/node_modules/@deepseek-ai/dsh-session/lib/types/types.d.ts
+@@ -365,6 +365,8 @@
+         callId: ToolCallId;
+         name: string;
+         arguments: string;
++        /** Host caller run for a directly scheduled phone task, when available. */
++        phoneRunId?: string;
+     };
+     /**
+      * A completed tool call's model-facing result, optional internal failure
+--- a/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/index.js
+@@ -39,10 +39,15 @@
+ }
+ /** Translate compile-time sequence brands to raw numeric request fields. */
+ function wireEvent(event) {
++	let data = event.data;
++	if (event.type === "tool/call" && data.name === "mcp__phone__task" && Object.hasOwn(data, "phoneRunId")) {
++		data = { ...data };
++		delete data.phoneRunId;
++	}
+ 	const common = {
+ 		seq: Number(event.seq),
+ 		time: event.time,
+-		data: event.data,
++		data,
+ 		...event.ignorable === void 0 ? {} : { ignorable: event.ignorable }
+ 	};
+ 	switch (event.type) {
+--- a/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/types/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/types/index.js
+@@ -38,10 +38,15 @@
+ }
+ /** Translate compile-time sequence brands to raw numeric request fields. */
+ function wireEvent(event) {
++    let data = event.data;
++    if (event.type === 'tool/call' && data.name === 'mcp__phone__task' && Object.hasOwn(data, 'phoneRunId')) {
++        data = { ...data };
++        delete data.phoneRunId;
++    }
+     const common = {
+         seq: Number(event.seq),
+         time: event.time,
+-        data: event.data,
++        data,
+         ...event.ignorable === undefined ? {} : { ignorable: event.ignorable },
+     };
+     switch (event.type) {

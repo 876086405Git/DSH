@@ -10,6 +10,18 @@ import org.junit.Test
 class SystemDispatchTest {
     private fun tasks() = PhoneTasks(clock = { 1_000L }).apply { begin() }
 
+    @Test fun aPausedOwnerCannotStartButCanResumeTheSameTask() {
+        val tasks = tasks()
+        val owner = checkNotNull(tasks.activeOwner())
+        val dispatch = tasks.systemDispatch(owner)
+        assertTrue(tasks.setPausedIfCurrent(owner, true))
+        assertTrue(tasks.isCurrent(owner))
+        assertFalse(dispatch.commitStart())
+        assertTrue(tasks.setPausedIfCurrent(owner, false))
+        assertTrue(dispatch.commitStart())
+        assertFalse(dispatch.commitStart())
+    }
+
     @Test fun stopDuringPreparationRefusesTheOriginalOwner() {
         val tasks = tasks()
         val dispatch = tasks.systemDispatch(tasks.activeOwner()!!)

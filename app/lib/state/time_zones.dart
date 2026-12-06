@@ -1,20 +1,20 @@
 // IANA time zones for the run-time editor: the phone's own zone (the
 // default, like the official page's system zone), the zone list with UTC
 // offsets and Chinese city names, and wall-clock math in any zone. Rules come
-// from `package:timezone` (10-year window), the same IANA data the Host's
-// Temporal uses.
+// from the default IANA database in `package:timezone` so they cover the
+// editor's selectable dates and recurring-task preview.
 
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:timezone/data/latest_10y.dart' as tzdata;
+import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../l10n/l10n.dart';
 
 bool _ready = false;
 
-/// Loads the zone rules once (a few milliseconds).
+/// Loads the zone rules once.
 void ensureTimeZones() {
   if (_ready) return;
   tzdata.initializeTimeZones();
@@ -232,7 +232,8 @@ tz.TZDateTime? inZone(DateTime instant, String zone) {
 }
 
 /// The instant of a wall-clock time in [zone]; null for an unknown zone or a
-/// time the zone skips (a DST gap), which the Host also skips.
+/// time the zone skips (a DST gap). Repeated times use the earlier occurrence,
+/// matching the Host.
 DateTime? zonedInstant(String zone, int year, int month, int day, int hour, int minute, [int second = 0]) {
   final location = zoneLocation(zone);
   if (location == null) return null;
@@ -240,5 +241,13 @@ DateTime? zonedInstant(String zone, int year, int month, int day, int hour, int 
   if (at.year != year || at.month != month || at.day != day || at.hour != hour || at.minute != minute) {
     return null;
   }
-  return DateTime.fromMillisecondsSinceEpoch(at.millisecondsSinceEpoch, isUtc: true);
+  final wall = DateTime.utc(year, month, day, hour, minute, second).millisecondsSinceEpoch;
+  var earliest = at.millisecondsSinceEpoch;
+  for (final timeZone in location.zones) {
+    final candidate = wall - timeZone.offset.inMilliseconds;
+    if (candidate < earliest && location.timeZone(candidate).offset == timeZone.offset) {
+      earliest = candidate;
+    }
+  }
+  return DateTime.fromMillisecondsSinceEpoch(earliest, isUtc: true);
 }

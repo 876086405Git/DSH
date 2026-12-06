@@ -754,7 +754,9 @@ Future<ImportResult> applyImport(
         await point.backupAgentsMd(backup);
         await files.writeImportedAgentsMd(step.text!);
       }
-      set(step.id, StepStatus.done);
+      // A phone skill's replay script is not adopted on another phone: it has to be learned there again.
+      final phoneScript = step.skill?.files.containsKey('script.json') ?? false;
+      set(step.id, phoneScript ? StepStatus(ImportStepState.done, appL10n.pluginsPhoneSkillNotCarried) : StepStatus.done);
     } catch (_) {
       set(step.id, StepStatus(ImportStepState.failed, appL10n.pluginsFileWriteFailed));
     }

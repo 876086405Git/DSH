@@ -17,6 +17,8 @@ export class TransientTaskOwner {
   private owner: number;
   private foreground: boolean;
   private taskEnabled: boolean = false;
+  private voiceCallActive: boolean = false;
+  private voiceCallGranted: boolean = false;
   private retired: boolean = false;
   private grant: number = 0;
   private requestId: number | null = null;
@@ -49,10 +51,31 @@ export class TransientTaskOwner {
     this.taskEnabled = enabled;
     this.continuous?.stop();
     // Enabling in the background still needs a fresh authenticated busy ACK.
-    this.awaitingActivity = enabled && !this.foreground && this.owner !== 0 && this.continuous?.eligible() === true;
+    this.awaitingActivity = enabled && !this.foreground && !this.voiceCallGranted &&
+      this.owner !== 0 && this.continuous?.eligible() === true;
     try {
       if (this.awaitingActivity) this.requestedAt = this.host.lifecycleSnapshot().nowMs;
       this.wake();
+    } catch (_) { this.failure = 'ohos_transient_native_failed'; this.retire(); }
+  }
+
+  setVoiceCallActive(active: boolean): void {
+    if (this.retired || this.voiceCallActive === active) return;
+    this.voiceCallActive = active;
+    try {
+      if (active) {
+        if (!this.foreground && this.owner !== 0) {
+          this.release();
+          this.grantVoiceCall();
+          this.wake();
+        }
+      } else if (this.voiceCallGranted) {
+        this.revokeVoiceCall();
+        this.awaitingActivity = !this.foreground && this.owner !== 0 &&
+          this.taskEnabled && this.continuous?.eligible() === true;
+        if (this.awaitingActivity) this.requestedAt = this.host.lifecycleSnapshot().nowMs;
+        this.wake();
+      }
     } catch (_) { this.failure = 'ohos_transient_native_failed'; this.retire(); }
   }
 
@@ -72,10 +95,31 @@ export class TransientTaskOwner {
     this.foreground = foreground; this.idleAccepted = false;
     // Synchronous shared native state changes before any OS cancellation.
     this.host.lifecycleUpdate('foreground', this.owner, 0, foreground ? 1 : 0);
+    this.voiceCallGranted = false;
     this.release(); this.activityBusy = false;
-    this.awaitingActivity = !foreground && (freshBusy || (this.taskEnabled && this.continuous?.eligible() === true)) && this.owner !== 0;
+    if (!foreground && this.voiceCallActive && this.owner !== 0) {
+      this.awaitingActivity = false;
+      this.grantVoiceCall();
+    } else {
+      this.awaitingActivity = !foreground && (freshBusy || (this.taskEnabled && this.continuous?.eligible() === true)) && this.owner !== 0;
+    }
     this.requestedAt = before.nowMs;
     this.wake();
+  }
+
+  private grantVoiceCall(): void {
+    if (this.retired || this.foreground || this.owner === 0 || !this.voiceCallActive || this.voiceCallGranted) return;
+    if (this.host.lifecycleUpdate('continuous', this.owner, 0, 1) === 1) {
+      this.voiceCallGranted = true;
+      this.awaitingActivity = false;
+    }
+  }
+
+  private revokeVoiceCall(): void {
+    if (!this.voiceCallGranted) return;
+    this.voiceCallGranted = false;
+    try { this.host.lifecycleUpdate('continuous', this.owner, 0, 0); }
+    catch (_) { this.failure = 'ohos_transient_native_failed'; }
   }
 
   private request(): void {
@@ -152,7 +196,7 @@ export class TransientTaskOwner {
 
   retire(): void {
     if (this.retired) return;
-    this.retired = true; this.awaitingActivity = false; this.idleAccepted = false;
+    this.retired = true; this.awaitingActivity = false; this.idleAccepted = false; this.voiceCallGranted = false;
     try { this.host.lifecycleUpdate('retire', this.owner, 0, 0); }
     catch (_) { this.failure = 'ohos_transient_native_failed'; }
     this.release();
@@ -179,7 +223,7 @@ export class TransientTaskOwner {
 
   canPausePolling(): boolean {
     if (this.retired || this.foreground || !this.idleAccepted || this.awaitingActivity || this.grant !== 0 ||
-        this.continuous?.active() === true || this.cleanupPending()) return false;
+        this.voiceCallGranted || this.continuous?.active() === true || this.cleanupPending()) return false;
     try {
       const current: HostLifecycleSnapshot = this.host.lifecycleSnapshot();
       return current.ownerGeneration === this.owner && current.available === 1 && current.clockFailed === 0 &&

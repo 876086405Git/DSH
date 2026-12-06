@@ -447,6 +447,9 @@ class RemoteAccount {
   Map<String, _Pin>? _pins;
   ({_Credentials owner, Future<String> result})? _refreshing;
   _ActiveConnection? _active;
+  int _connectEpoch = 0;
+  Future<void>? _retiringConnection;
+  bool _closed = false;
   final Map<String, DateTime> _directCooldown = {};
   final Map<String, DateTime> _turnCooldown = {};
   final Map<String, String> _networkHints = {};
@@ -687,11 +690,12 @@ class RemoteAccount {
   /// A newer committed sign-in retires further cleanup from this logout;
   /// a revoke or storage delete already issued cannot be undone here.
   Future<void> logout({bool revokeDevice = true}) async {
+    ++_connectEpoch;
     final epoch = _storageState.signInEpoch;
     bool isCurrent() => epoch == _storageState.signInEpoch;
     await _restore();
     if (!isCurrent()) return;
-    await _active?.close();
+    await _retireConnection(_active);
     if (!isCurrent()) return;
     final credentials = _credentials;
     if (revokeDevice && credentials != null) {
@@ -1149,6 +1153,15 @@ class RemoteAccount {
   /// The client of the active connection, if any.
   DshClient? get activeClient => _active?.client;
 
+  // A newer selection or account teardown must also wait for the old
+  // connection when the first switch has already removed it from _active.
+  Future<void>? _retireConnection(_ActiveConnection? connection) {
+    if (connection != null) {
+      _retiringConnection ??= connection.close().whenComplete(() => _retiringConnection = null);
+    }
+    return _retiringConnection;
+  }
+
   /// Connects to [host] with end-to-end Noise encryption, directly
   /// ([peerConnector]) or through the Server Relay, and returns a ready
   /// [DshClient] (first `$events` generation received). The client
@@ -1171,11 +1184,22 @@ class RemoteAccount {
     Duration healthTimeout = const Duration(seconds: 10),
     DshTracer? tracer,
   }) async {
+    final epoch = ++_connectEpoch;
+    void requireCurrent() {
+      if (epoch != _connectEpoch || _closed) {
+        throw const RemoteConnectException(
+          RemoteFailure('CLIENT_CLOSED', 'The connection owner closed.', retryable: false),
+        );
+      }
+    }
+
     final historyMode = _HistoryMode(compactHistory);
     await _restore();
+    requireCurrent();
     final previous = _active;
     _active = null;
-    await previous?.close();
+    await _retireConnection(previous);
+    requireCurrent();
     late final RemoteTunnelCarrier carrier;
     carrier = RemoteTunnelCarrier(
       hostId: host.id,
@@ -1204,6 +1228,7 @@ class RemoteAccount {
     try {
       final outcome = await Future.any<Object?>([ready, failFast.future]);
       if (outcome is RemoteFailure) throw RemoteConnectException(outcome);
+      requireCurrent();
       return client;
     } on Object catch (error) {
       ready.ignore();
@@ -1654,9 +1679,11 @@ class RemoteAccount {
 
   /// Closes the active connection and the HTTP client.
   Future<void> close() async {
-    await _active?.close();
+    _closed = true;
+    await _retireConnection(_active);
     _active = null;
-    await _connectionStates.close();
+    // A paused state observer must not retain the account's HTTP client.
+    unawaited(_connectionStates.close());
     api.close();
   }
 

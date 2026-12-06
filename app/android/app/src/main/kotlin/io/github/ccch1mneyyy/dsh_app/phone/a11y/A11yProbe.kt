@@ -14,7 +14,8 @@ import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import io.github.ccch1mneyyy.dsh_app.phone.AppVisibility
 import io.github.ccch1mneyyy.dsh_app.phone.ConfirmRequest
-import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneProbeCommand
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneProbeRun
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import java.io.File
 import java.util.concurrent.Executors
@@ -43,6 +44,25 @@ internal class A11yProbe(private val service: PhoneA11yService, private val driv
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "dsh-a11y-probe") }
     private val dir = File(service.filesDir, "a11y-probe").apply { mkdirs() }
 
+    private val control = PhoneControl.get(service)
+    @Volatile private var attached = true
+    private val replies = ProbeReplyFiles(dir) { attached && PhoneA11yService.instance === service }
+    private var managed: PhoneProbeRun? = null
+    private var explicitBeginId: Long? = null
+
+    @Synchronized private fun managedRun(): PhoneProbeRun {
+        check(attached)
+        return managed ?: control.newDebugProbeRun().also { managed = it }
+    }
+
+    private fun closeManaged(detaching: Boolean = false): Boolean {
+        val old = synchronized(this) {
+            if (detaching) attached = false
+            managed.also { managed = null }
+        }
+        return old?.close() == true
+    }
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val seq = intent.getIntExtra("seq", 0)
@@ -67,44 +87,27 @@ internal class A11yProbe(private val service: PhoneA11yService, private val driv
 
     fun unregister() {
         runCatching { service.unregisterReceiver(receiver) }
+        closeManaged(detaching = true)
         executor.shutdownNow()
     }
 
     private fun run(seq: Int, cmd: String, a: Args) {
+        if (cmd in PhoneProbeCommand.names || cmd == "target") {
+            managedCommand(seq, cmd, a)
+            return
+        }
         if (cmd == "navigation-material") {
             // Never enter the generic body/Throwable logging or image output path below.
             try {
                 PhoneControl.get(service).collectNavigationMaterial(driver, seq) { bytes ->
-                    val tmp = File(dir, "last.tmp")
-                    tmp.writeBytes(bytes)
-                    check(tmp.renameTo(File(dir, "last.txt")))
+                    replies.publishText(bytes)
                 }
             } catch (_: Exception) { /* No exception text or stale body is exported. */ }
             return
         }
         val t0 = SystemClock.uptimeMillis()
-        var image: ByteArray? = null
         val out = try {
             when (cmd) {
-                "screen" -> driver.observe(a.b("detail"), a.b("image")).let { s ->
-                    image = s.image
-                    "id=${s.id} pkg=${s.packageName} secure=${s.secure} poor=${s.poorTree} image=${s.image?.size ?: 0}B ${s.imageMime ?: ""}\n${s.text}"
-                }
-                "target" -> driver.target(a.s("sid")!!, a.i("id")!!).toString()
-                "tap" -> result(driver.perform(PhoneAction.Tap(a.s("sid")!!, a.i("id")!!, a.b("long"))))
-                "type" -> result(driver.perform(PhoneAction.Type(a.s("sid")!!, a.i("id")!!, a.s("text") ?: "", a.b("submit"))))
-                "scroll" -> result(driver.perform(PhoneAction.Scroll(a.s("sid")!!, a.i("id"), PhoneAction.Direction.valueOf((a.s("dir") ?: "down").uppercase()))))
-                "key" -> result(driver.perform(PhoneAction.Key(a.s("sid") ?: "s0", PhoneAction.GlobalKey.valueOf((a.s("key") ?: "back").uppercase()))))
-                "tapxy" -> result(driver.perform(PhoneAction.TapXY(a.s("sid")!!, a.i("x")!!, a.i("y")!!)))
-                "open" -> {
-                    val pkg = a.s("pkg")!!
-                    val output = PhoneControl.get(service).core.call("open", mapOf("app" to pkg))
-                    "ok=${!output.isError} msg=${output.text}"
-                }
-                "collect" -> driver.collect(a.s("sid")!!, a.i("id")!!, a.i("pages") ?: 10, a.s("until")).let { r ->
-                    "pages=${r.pages} stop=${r.stopReason} items=${r.items.size}\n" + r.items.joinToString("\n") { "- $it" } +
-                        "\n----\n${r.screen?.text}"
-                }
                 "fg" -> "fg=${driver.foregroundPackage()} availability=${driver.availability()} enabled=${PhoneA11yService.isEnabled(service)}"
                 "status" -> { overlay.status(a.s("text")); "ok" }
                 "confirm" -> overlay.confirm(ConfirmRequest(a.s("sentence") ?: AppStrings.get(service, R.string.overlay_probe_confirm), a.s("app"), null, a.b("first"), (a.i("ms") ?: 30_000).toLong())).name
@@ -120,7 +123,11 @@ internal class A11yProbe(private val service: PhoneA11yService, private val driv
                         "requested=true callback=pending before=$before"
                     }
                 }
-                "begin" -> PhoneControl.get(service).tasks.let { t -> t.begin(); t.snapshot().toMap().toString() }
+                "begin" -> {
+                    closeManaged()
+                    control.tasks.begin()
+                    control.tasks.snapshot().also { explicitBeginId = it.id }.toMap().toString()
+                }
                 "finish" -> finish(a.s("session"), a.s("host"), a.intent.getBooleanExtra("reopen", true))
                 "palette" -> {
                     overlay.debugDark = when (a.s("mode")) { "dark" -> true; "light" -> false; else -> null }
@@ -157,15 +164,25 @@ internal class A11yProbe(private val service: PhoneA11yService, private val driv
             "ERROR ${e.javaClass.simpleName}: ${e.message}"
         }
         val text = "seq=$seq cmd=$cmd ms=${SystemClock.uptimeMillis() - t0}\n$out\n"
-        image?.let { File(dir, "last.jpg").writeBytes(it) }
-        val tmp = File(dir, "last.tmp")
-        tmp.writeText(text)
-        tmp.renameTo(File(dir, "last.txt"))
-        text.chunked(3_000).forEach { Log.i(TAG, it) }
+        if (replies.publishText(text.toByteArray(Charsets.UTF_8))) text.chunked(3_000).forEach { Log.i(TAG, it) }
     }
 
-    private fun result(r: io.github.ccch1mneyyy.dsh_app.phone.ActionResult) =
-        "ok=${r.ok} msg=${r.message}\n----\n${r.screen?.let { "id=${it.id}\n${it.text}" }}"
+    private fun managedCommand(seq: Int, cmd: String, args: Args) {
+        val start = SystemClock.uptimeMillis()
+        val command = if (cmd == "target") null else try {
+            PhoneProbeCommand.from(cmd, args::s, args::i, args::b)
+        } catch (_: IllegalArgumentException) { null }
+        replies.publish(seq, cmd, { SystemClock.uptimeMillis() - start }, { closeManaged() }) {
+            if (cmd == "target") {
+                (managedRun().target(args.s("sid"), args.i("id")) ?: "target unavailable") to null
+            } else if (command == null) {
+                "ok=false msg=invalid arguments" to null
+            } else {
+                val reply = managedRun().call(command)
+                reply.body(cmd) to reply.image
+            }
+        }
+    }
 
     /**
      * Shows a confirm card, then injects a tap on 允许一次 through this service's own
@@ -205,7 +222,14 @@ internal class A11yProbe(private val service: PhoneA11yService, private val driv
     /** The native half of `finishTask`: close, then (app in the background) reopen and wait to see it. */
     private fun finish(session: String?, host: String?, reopen: Boolean): String {
         val control = PhoneControl.get(service)
-        val closed = control.finishTask()
+        val managedClosed = closeManaged()
+        val legacy = explicitBeginId
+        explicitBeginId = null
+        val closed = when {
+            legacy != null -> control.finishTask(legacy) || managedClosed
+            managedClosed -> true
+            else -> control.finishTask()
+        }
         if (!closed || !reopen || AppVisibility.visible) return "closed=$closed opened=${AppVisibility.visible} launched=false"
         val launched = control.reopen(session, host)
         val deadline = SystemClock.uptimeMillis() + 3_000

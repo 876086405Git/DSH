@@ -1,0 +1,78 @@
+{
+  "plan": {
+    "steps": [
+      {
+        "do": "open",
+        "app": "com.example.shop"
+      },
+      {
+        "do": "tap",
+        "on": {
+          "screen": "s1",
+          "id": 7
+        }
+      },
+      {
+        "do": "type",
+        "text": "private-query-417",
+        "submit": true
+      }
+    ]
+  },
+  "result": {
+    "outcome": "done",
+    "steps": [
+      {
+        "step": 1,
+        "do": "open"
+      },
+      {
+        "step": 2,
+        "do": "tap",
+        "resolved": {
+          "text": "搜索",
+          "role": "input",
+          "view_id": "com.example.shop:id/search"
+        }
+      },
+      {
+        "step": 3,
+        "do": "type",
+        "resolved": {
+          "view_id": "com.example.shop:id/query",
+          "role": "input"
+        },
+        "text_parameter": "搜索"
+      }
+    ]
+  },
+  "observations": [
+    {
+      "step": 1,
+      "observedExpect": {
+        "exists": {
+          "text": "搜索",
+          "role": "input"
+        }
+      }
+    },
+    {
+      "step": 2,
+      "observedExpect": {
+        "exists": {
+          "view_id": "com.example.shop:id/query",
+          "role": "input"
+        }
+      }
+    },
+    {
+      "step": 3,
+      "observedExpect": {
+        "exists": {
+          "text": "综合",
+          "role": "tab"
+        }
+      }
+    }
+  ]
+}

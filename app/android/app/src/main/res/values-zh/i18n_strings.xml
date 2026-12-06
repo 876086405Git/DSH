@@ -75,6 +75,12 @@
     <string name="overlay_timeout_hint">30 秒内不选，按「取消」处理</string>
     <string name="overlay_handoff_title">需要你来操作</string>
     <string name="overlay_handoff_hint">完成后点「继续」，DSH 接着做。</string>
+    <string name="overlay_handoff_hint_background">应用还停在后台屏，进度都在。要亲自操作就点「在主屏接手」。</string>
+    <string name="overlay_take_over">在主屏接手</string>
+    <string name="overlay_taking_over">正在搬过来…</string>
+    <string name="overlay_took_over">%1$s 已在主屏打开，操作完点「继续」。</string>
+    <string name="overlay_took_over_unconfirmed">已搬到主屏，操作完点「继续」。</string>
+    <string name="overlay_take_over_failed">没能搬到主屏，可以再试一次。</string>
     <string name="overlay_handoff_secret">密码和验证码需要你来输入</string>
     <string name="overlay_handoff_system">系统设置需要你来操作</string>
     <string name="overlay_handoff_deny_list">不碰名单里的 App 需要你来操作</string>
@@ -134,14 +140,16 @@
     <string name="pet_companion_typing">她在输入</string>
     <string name="pet_companion_room">去她的小屋</string>
     <string name="pet_companion_unwatch">先别看屏幕</string>
+    <string name="pet_companion_watch">再陪我看屏幕</string>
     <string name="pet_companion_tuck">收到屏幕边上</string>
     <string name="pet_companion_hide">隐藏一小时</string>
     <string name="pet_wheel_talk">聊两句</string>
     <string name="pet_wheel_room">去小屋</string>
     <string name="pet_wheel_unwatch">别看屏幕</string>
+    <string name="pet_wheel_watch">陪我看</string>
     <string name="pet_wheel_tuck">收到边上</string>
     <string name="pet_wheel_hide">隐藏一会</string>
-    <string name="pet_companion_unwatched">她不看屏幕了，想让她再看，去小屋的设置里打开</string>
+    <string name="pet_companion_unwatched">她不看屏幕了，想让她再看，长按她选「再陪我看屏幕」</string>
     <string name="pet_companion_hidden">一小时后她再出来</string>
     <string name="pet_screenshot_unsupported">截图需要 Android 11 或更新版本。</string>
     <string name="pet_screenshot_accessibility">请先在 App 的手机操控设置中开启 DSH-Go 无障碍服务。</string>
@@ -202,6 +210,7 @@
     <string name="phone_confirm_long_tap">在「%1$s」长按「%2$s」</string>
     <string name="phone_confirm_type">在「%1$s」的「%2$s」输入：\"%3$s\"</string>
     <string name="phone_confirm_submit">，然后发送 / 提交</string>
+    <string name="phone_confirm_existing_submit">「%1$s」的「%2$s」里已经输入了：\"%3$s\"。只发送 / 提交这些文字</string>
     <string name="phone_confirm_tap_xy">在「%1$s」点截图上的位置 (%2$s, %3$s)</string>
     <string name="phone_confirm_scroll">在「%1$s」滚动</string>
     <string name="phone_confirm_key">按系统键</string>
@@ -298,6 +307,15 @@
     <string name="service_stop">停止引擎</string>
     <string name="service_package_checksum_failed">运行时包校验失败（sha256 不匹配），请重新安装 App</string>
     <string name="service_storage_insufficient">存储空间不足：需要约 %1$s MB，当前可用 %2$s MB</string>
+    <!-- voice call -->
+    <string name="voice_call_channel">语音通话</string>
+    <string name="voice_call_channel_description">语音通话在后台保持连接与收音时的常驻通知</string>
+    <string name="voice_call_title">语音通话</string>
+    <string name="voice_call_running">通话中 · 点按返回</string>
+    <string name="voice_call_muted">已静音 · 点按返回</string>
+    <string name="voice_call_mute">静音</string>
+    <string name="voice_call_unmute">取消静音</string>
+    <string name="voice_call_hang_up">挂断</string>
     <!-- share -->
     <string name="share_file">文件</string>
     <string name="share_image">图片</string>
