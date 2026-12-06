@@ -264,6 +264,47 @@ class _Phone {
 }
 
 void main() {
+  for (final end in ['tool_use', 'max_tokens', 'connection closed']) {
+    test('a memory tool split over Messages data lines keeps its original terminal: $end', () async {
+      final phone = _Phone();
+      const source = 'envelope-source';
+      const words = '车票收进了蓝信封。';
+      phone.say(source, words);
+      var posts = 0;
+      final worker = phone.withHttp((request) async {
+        posts++;
+        if (posts > 1) return _reply('记好了。');
+        final tool = _tool('remember', jsonEncode({'source': source, 'text': words}));
+        final stream = StringBuffer();
+        for (final line in const LineSplitter().convert(tool.body)) {
+          if (!line.startsWith('data: ')) continue;
+          final event = jsonDecode(line.substring(6)) as Map<String, Object?>;
+          if (event['type'] == 'message_delta' && end == 'max_tokens') {
+            (event['delta'] as Map)['stop_reason'] = end;
+          }
+          if (event['type'] == 'message_stop' && end == 'connection closed') continue;
+          for (final data in const JsonEncoder.withIndent(' ').convert(event).split('\n')) {
+            stream.writeln('data: $data');
+          }
+          stream.writeln();
+        }
+        return http.Response.bytes(utf8.encode(stream.toString()), 200, headers: {'content-type': 'text/event-stream'});
+      });
+      await worker.extract(forceTail: true, offsetMinutes: 480);
+      final complete = end == 'tool_use';
+      expect(posts, complete ? 2 : 1);
+      expect(phone.store.cards().map((card) => card['text']), complete ? [words] : isEmpty);
+      final requests = phone.store.requests();
+      expect(requests, hasLength(posts));
+      final expectedTerminal = end == 'max_tokens' ? 'max_tokens' : (complete ? 'complete' : 'incomplete');
+      expect(requests.map((row) => row['terminal']), everyElement(expectedTerminal));
+      for (final row in requests) {
+        expect(row['input_uncached'], 20);
+        expect(row['output_tokens'], 12);
+      }
+    });
+  }
+
   // Retained legacy Store API: use the actual app input estimator.
   test('legacy replacement retires an edited pending original outside its complete batch', () async {
     final directory = await Directory.systemTemp.createTemp('companion-legacy-replaced-source-');

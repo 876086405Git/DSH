@@ -203,13 +203,15 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
             JOIN memory_messages m ON m.id=p.assistant_source_id JOIN memory_events e ON e.seq=m.event_seq
             WHERE p.character_id=? AND m.character_id=? AND m.session_id=?
               AND m.scope='real' AND m.role='assistant' AND m.first_seq>? AND m.first_seq<?
-              AND p.presented_at_ms<=? ORDER BY m.first_seq DESC LIMIT 1
+              AND (p.answer_from_seq<=? OR (p.answer_from_seq IS NULL AND p.presented_at_ms<=?))
+              ORDER BY m.first_seq DESC LIMIT 1
           ''',
             [
               user['character_id'],
               user['character_id'],
               user['session_id'],
               meta['history_after_seq'],
+              user['first_seq'],
               user['first_seq'],
               user['said_at_utc'],
             ],
@@ -1172,10 +1174,12 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     final users = sources.where((row) => row['role'] == 'user').toList();
     if (users.isEmpty) return const [];
     final latest = users.map((row) => row['said_at_utc'] as int).reduce(math.max);
+    final latestSeq = users.map((row) => row['first_seq'] as int).reduce(math.max);
     final result = <MemoryRow>[];
     for (final ticket in _db.select(
-      'SELECT * FROM memory_affinity_presentations WHERE character_id=? AND presented_at_ms<=? ORDER BY presented_at_ms,id',
-      [characterId, latest],
+      'SELECT * FROM memory_affinity_presentations WHERE character_id=? '
+      'AND (answer_from_seq<=? OR (answer_from_seq IS NULL AND presented_at_ms<=?)) ORDER BY presented_at_ms,id',
+      [characterId, latestSeq, latest],
     )) {
       if (ticket['assistant_source_id'] != null) {
         if (sourceIds.contains(ticket['assistant_source_id'])) result.add(Map<String, Object?>.from(ticket));

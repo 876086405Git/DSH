@@ -445,10 +445,22 @@ Stream<String> _streamCompanionMessage({
         .transform(const LineSplitter())
         // A reply that stops arriving is a failed one, not a slow one.
         .timeout(const Duration(seconds: 45));
+    final dataLines = <String>[];
     await for (final line in events) {
-      if (!line.startsWith('data:')) continue;
-      final data = line.substring(5).trim();
-      if (data.isEmpty || data == '[DONE]') continue;
+      if (line.isNotEmpty) {
+        if (line == 'data') {
+          dataLines.add('');
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(line.startsWith('data: ') ? 6 : 5));
+        }
+        continue;
+      }
+      // An SSE event ends at a blank line. EOF alone cannot confirm a
+      // trailing message_stop, and a JSON value may span several data fields.
+      if (dataLines.isEmpty) continue;
+      final data = dataLines.join('\n');
+      dataLines.clear();
+      if (data.trim() == '[DONE]') continue;
       final Object? event;
       try {
         event = jsonDecode(data);

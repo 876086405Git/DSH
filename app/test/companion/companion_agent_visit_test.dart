@@ -3102,6 +3102,65 @@ void main() {
     );
   }
 
+  for (final shape in ['single', 'multiline', 'missing usage', 'truncated', 'unterminated stop']) {
+    test('screen classification reads Messages SSE event boundaries: $shape', () async {
+      const words = '原来蓝信封就在门边。';
+      final compact = _message(words: jsonEncode({'scene': 'reading', 'quip': words}));
+      final wire = StringBuffer();
+      for (final line in const LineSplitter().convert(compact.body)) {
+        if (!line.startsWith('data: ')) continue;
+        final event = jsonDecode(line.substring(6)) as Map<String, Object?>;
+        final type = event['type'];
+        if (shape == 'truncated' && type == 'message_stop') continue;
+        if (shape == 'missing usage') {
+          if (type == 'message_start') (event['message'] as Map).remove('usage');
+          if (type == 'message_delta') event.remove('usage');
+        } else if (type == 'message_delta') {
+          (event['usage'] as Map)['vendor'] = {'route': '屏幕🌧️'};
+        }
+        final json = shape == 'single' || type == 'message_stop'
+            ? jsonEncode(event)
+            : const JsonEncoder.withIndent('  ').convert(event);
+        wire.write('event: $type\r\n');
+        for (final part in json.split('\n')) {
+          wire.write('data: $part\r\n');
+        }
+        if (shape != 'unterminated stop' || type != 'message_stop') wire.write('\r\n');
+      }
+      final visit = await _Visit.open([
+        http.Response.bytes(utf8.encode(wire.toString()), 200, headers: {'content-type': 'text/event-stream; charset=utf-8'}),
+      ]);
+      final ambient = _AmbientUi();
+      final resident = _screenStoryResident(visit, ambient);
+      try {
+        final result = await visit.agent.classifyScreen(context: {
+          'type': 'screen_observation', 'observed_at_ms': _now, 'app_label': '阅读',
+          'package_name': 'test.reader', 'capture_method': 'tree', 'text': '蓝信封',
+        });
+        expect(visit.requests, hasLength(1));
+        final row = visit.memory.store.requests().single;
+        final usage = row['raw_usage'] as Map;
+        final cut = shape == 'truncated' || shape == 'unterminated stop';
+        expect(result?.reading['quip'], cut ? isNull : words);
+        expect(row['terminal'], cut ? 'incomplete' : 'complete');
+        if (shape == 'missing usage') {
+          expect(usage['start_usage'], isNull);
+          expect(usage['final_usage'], isNull);
+          expect(row['input_uncached'], isNull);
+          expect(row['output_tokens'], isNull);
+        } else {
+          expect((usage['start_usage'] as Map?)?['input_tokens'], 12);
+          expect((usage['final_usage'] as Map?)?['vendor'], {'route': '屏幕🌧️'});
+          expect(row['input_uncached'], 12);
+          expect(row['output_tokens'], 8);
+        }
+      } finally {
+        resident.close();
+        await visit.close();
+      }
+    });
+  }
+
   test('a glance uses relationship, three relevant cards and the local weekday before deciding what to say', () async {
     final at = DateTime.utc(2026, 11, 22, 16, 5).millisecondsSinceEpoch;
     final visit = await _Visit.open([_message(words: jsonEncode({

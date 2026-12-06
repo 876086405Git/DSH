@@ -612,6 +612,78 @@ void main() {
     expect(store.messages().single['text'], raw);
   });
 
+  for (final edited in [false, true]) {
+    test('a new exclusion keeps the current clause rule on the same source (edited: $edited)', () {
+      final saved = seed('蓝色 信封。');
+      const current = '旁注。蓝色 信封！另一个蓝字。蓝色\u2028信封！最后一句。';
+      say('mixed', current);
+      store.deleteCard(id: saved['id'] as String, expectedRowRev: 1);
+      if (edited) {
+        store.editMessage(id: 'mixed', expectedSourceRev: 1, text: current.replaceFirst('旁注', '本页旁注'));
+      }
+      reopen();
+      final view = store.nextBatch(forceTail: true, estimateTokens: (text) => text.length)!.sources;
+      final parts = view.singleWhere((row) => row['id'] == 'mixed')['quote_parts'] as List<String>;
+      expect(parts, [edited ? '本页旁注。' : '旁注。', '！另一个蓝字。蓝色\u2028信封！最后一句。']);
+    });
+  }
+
+  group('clause exclusions saved before Unicode line breaks became boundaries', () {
+    setUp(() {
+      // The released matcher produced all the rows in this export by deleting a real card.
+      final fixture = File('test/fixtures/companion_legacy_clause_exclusions.sql');
+      database.execute(fixture.readAsStringSync());
+      reopen();
+    });
+
+    for (final (source, space, stop) in [('ls', '\u2028', '！'), ('ps', '\u2029', '？'), ('vt', '\v', '!'), ('ff', '\f', '?')]) {
+      for (final edited in [false, true]) {
+        test('$source keeps the deleted clause after cold open (unrelated edit: $edited)', () {
+          final old = database.select('SELECT excluded_facts FROM memory_events WHERE message_id=? AND source_rev=1', [source]).single;
+          expect(jsonDecode(old['excluded_facts'] as String), [{'text': '蓝色 信封。', 'after_seq': 7}]);
+          final pencil = edited ? '底层放橙色铅笔。' : '底层放黑色铅笔。';
+          final original = '地图上有艘船。蓝色$space信封$stop$pencil';
+          if (edited) {
+            store.editMessage(id: source, expectedSourceRev: 1, text: original);
+          }
+          reopen();
+          expect(store.messages().singleWhere((row) => row['id'] == source)['text'], original);
+          final batch = store.nextBatch(forceTail: true, estimateTokens: (text) => text.length)!;
+          final rendered = batch.sources.singleWhere((row) => row['id'] == source);
+          final claim = store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0, forceTail: true, estimateTokens: (text) => text.length)!;
+          final t = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id'] as String);
+          final agent = (t['sources'] as List).cast<MemoryRow>().singleWhere((row) => row['id'] == source);
+          expect(agent['text'], rendered['text']);
+          expect(agent['text'], contains('地图上有艘船'));
+          expect(agent['text'], contains(pencil));
+          expect(agent['text'], isNot(contains('蓝色')));
+          final turn = t['id'] as String;
+          expect(call(turn, 'repeat', 'remember', {'text': '蓝色 信封。', 'source': source}).code, 'source_fact_forgotten');
+          expect(call(turn, 'pencil', 'remember', {'text': pencil, 'source': source}).applied, isTrue);
+          store.finishAgentMaintenance(turnId: turn, complete: true);
+          reopen();
+          expect(store.cards().map((row) => row['text']), [pencil]);
+        });
+      }
+    }
+
+    test('an intervening break cannot use two different clause rules at once', () {
+      const changed = '地图上有艘船\u2028蓝色\u2029信封！底层放黑色铅笔。';
+      store.editMessage(id: 'ls', expectedSourceRev: 1, text: changed);
+      reopen();
+      final visible = store.nextBatch(forceTail: true, estimateTokens: (text) => text.length)!.sources;
+      expect(visible.singleWhere((row) => row['id'] == 'ls')['text'], changed);
+    });
+
+    test('a newly quoted title does not inherit the removed occurrence', () {
+      const changed = '地图上有艘船。书名是《序。蓝色\u2028信封！后记》。底层放黑色铅笔。';
+      store.editMessage(id: 'ls', expectedSourceRev: 1, text: changed);
+      reopen();
+      final visible = store.nextBatch(forceTail: true, estimateTokens: (text) => text.length)!.sources;
+      expect(visible.singleWhere((row) => row['id'] == 'ls')['text'], changed);
+    });
+  });
+
   group('pending withdrawals recorded by v19', () {
     const title = '《前句。 I like tea。 后句》';
     const original = '$title 开场。 I like tea。 I swim.';
@@ -5436,7 +5508,7 @@ void main() {
     final before = store.archive;
     restoreOldMemorySchema(database, 14);
     reopen();
-    expect(database.select('PRAGMA user_version').single['user_version'], 23);
+    expect(database.select('PRAGMA user_version').single['user_version'], 24);
     expect(store.cards(), [card]);
     expect(store.archive, before);
     expect(database.select('SELECT * FROM memory_agent_turns'), isEmpty);
@@ -7136,7 +7208,7 @@ void main() {
       if (correction == 'years') {
         restoreOldMemorySchema(database, 20);
         reopen();
-        expect(database.select('PRAGMA user_version').single['user_version'], 23);
+        expect(database.select('PRAGMA user_version').single['user_version'], 24);
       }
       now = corrected - day;
       say('corrected-yesterday', '昨天一起练了吉他。');
@@ -7879,6 +7951,141 @@ void main() {
     expect(database.select('SELECT * FROM memory_initiative_spends'), isEmpty);
   });
 
+  test('a displayed question remains answerable when the wall clock moves back before its frame', () {
+    final role = character('local:scoreboard');
+    final opening = sayAs('user::opening', '看屏上这两队。', role);
+    final question = sayAs('assistant::question', '你看好哪一队？', role, role: 'assistant');
+    now -= const Duration(hours: 1).inMilliseconds;
+    final shownAt = now;
+    store.recordCompanionPresentation(
+      characterId: role, presentationId: 'frame', kind: 'assistant',
+      assistantSourceId: question['id']! as String, presentedAtMs: shownAt,
+    );
+    now += 1000;
+    final answer = sayAs('user::answer', '我看好客队。', role);
+    reopen();
+    final claim = store.nextAgentMaintenance(
+      kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
+    )!;
+    final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String, characterId: role);
+    CompanionAgentMemoryResult classify(MemoryRow source) => call(
+      turn['id']! as String, source['id']! as String, 'relationship',
+      {'kind': 'answered_question', 'source': source['id'], 'presentation': 'frame'},
+    );
+    expect(classify(opening).code, 'presentation_not_current');
+    expect(classify(answer).applied, isTrue);
+    expect(database.select('SELECT presented_at_ms FROM memory_affinity_presentations').single['presented_at_ms'],
+        shownAt);
+    expect(database.select("SELECT source_id FROM memory_affinity_events WHERE kind='answered_question'")
+        .map((row) => row['source_id']), [answer['id']]);
+  });
+
+  test('a v23 rollback copy can upgrade again with its original question boundary', () {
+    final role = character('local:scoreboard');
+    final question = sayAs('question', '你看好哪队？', role, role: 'assistant');
+    final early = sayAs('early', '我还没选好。', role);
+    store.recordCompanionPresentation(
+      characterId: role, presentationId: 'frame', kind: 'assistant',
+      assistantSourceId: question['id']! as String, presentedAtMs: now,
+    );
+    // The rollback copy keeps the nullable column and lets v23 write its named columns.
+    database.userVersion = 23;
+    now -= const Duration(hours: 1).inMilliseconds;
+    final answer = sayAs('answer', '客队。', role);
+    reopen();
+    final claim = store.nextAgentMaintenance(
+      kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
+    )!;
+    final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String, characterId: role);
+    CompanionAgentMemoryResult classify(MemoryRow source) => call(
+      turn['id']! as String, source['id']! as String, 'relationship',
+      {'kind': 'answered_question', 'source': source['id'], 'presentation': 'frame'},
+    );
+    expect(classify(early).code, 'presentation_not_current');
+    expect(classify(answer).applied, isTrue);
+    expect(database.userVersion, 24);
+  });
+
+  test('a migrated question keeps its old answer evidence without adopting a later frame boundary', () {
+    final role = character('local:scoreboard');
+    final question = sayAs('old-question', '你看好哪队？', role, role: 'assistant');
+    store.recordCompanionPresentation(
+      characterId: role, presentationId: 'old-frame', kind: 'assistant',
+      assistantSourceId: question['id']! as String, presentedAtMs: now,
+    );
+    final shownAt = now;
+    now += 1000;
+    final answer = sayAs('old-answer', '客队。', role);
+    restoreOldMemorySchema(database, 23);
+    reopen();
+    expect(database.userVersion, 24);
+    final claim = store.nextAgentMaintenance(
+      kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
+    )!;
+    final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String, characterId: role);
+    expect(call(turn['id']! as String, 'answer', 'relationship', {
+      'kind': 'answered_question', 'source': answer['id'], 'presentation': 'old-frame',
+    }).applied, isTrue);
+    expect(database.select('SELECT presented_at_ms FROM memory_affinity_presentations').single['presented_at_ms'],
+        shownAt);
+  });
+
+  for (final rollback in [Duration.zero, const Duration(hours: 1)]) {
+    test('a question frame separates an intervening message from its actual answer across $rollback', () {
+      final role = character('local:scoreboard');
+      final question = sayAs('assistant::question', '这场谁会赢？', role, role: 'assistant');
+      final early = sayAs('user::early', '我先翻一页。', role);
+      now -= rollback.inMilliseconds;
+      store.recordCompanionPresentation(
+        characterId: role, presentationId: 'frame', kind: 'assistant',
+        assistantSourceId: question['id']! as String, presentedAtMs: now,
+      );
+      now -= rollback.inMilliseconds;
+      final late = sayAs('user::answer', '我觉得是客队。', role);
+      reopen();
+      final claim = store.nextAgentMaintenance(
+        kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
+      )!;
+      final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String, characterId: role);
+      CompanionAgentMemoryResult classify(MemoryRow source) => call(
+        turn['id']! as String, source['id']! as String, 'relationship',
+        {'kind': 'answered_question', 'source': source['id'], 'presentation': 'frame'},
+      );
+      expect(classify(early).code, 'presentation_not_current');
+      expect(classify(late).applied, isTrue);
+      expect(
+        () => store.recordCompanionInteraction(
+          characterId: role, eventId: 'early', kind: 'answered_question',
+          atMs: early['said_at_utc']! as int, offsetMinutes: 0,
+          sourceId: early['id']! as String, presentationId: 'frame',
+        ),
+        throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', 'companion/conflict')),
+      );
+      expect(database.select("SELECT source_id FROM memory_affinity_events WHERE kind='answered_question'")
+          .map((row) => row['source_id']), [late['id']]);
+    });
+  }
+
+  test('an answer remains in the maintenance turn when its wall time precedes the displayed question', () {
+    final role = character('local:scoreboard');
+    final question = sayAs('question', '这场谁会赢？', role, role: 'assistant');
+    store.recordCompanionPresentation(
+      characterId: role, presentationId: 'frame', kind: 'assistant',
+      assistantSourceId: question['id']! as String, presentedAtMs: now,
+    );
+    now -= const Duration(hours: 1).inMilliseconds;
+    final answer = sayAs('answer', '客队。', role);
+    reopen();
+    final claim = store.nextAgentMaintenance(
+      kind: 'extract', offsetMinutes: 0, estimateTokens: (text) => text.length, forceTail: true,
+    )!;
+    final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String, characterId: role);
+    expect((turn['presentations'] as List).single, containsPair('id', 'frame'));
+    expect(call(turn['id']! as String, 'actual-answer', 'relationship', {
+      'kind': 'answered_question', 'source': answer['id'], 'presentation': 'frame',
+    }).applied, isTrue);
+  });
+
   for (final rollback in [Duration.zero, const Duration(hours: 1)]) {
     test('an earlier utterance cannot answer a later question after a clock change of $rollback', () {
       final role = character('local:dialogue');
@@ -8027,7 +8234,7 @@ void main() {
       expect(database.select('PRAGMA user_version').single['user_version'], 15);
       expect(database.select('PRAGMA foreign_key_check'), isEmpty);
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 23);
+      expect(database.select('PRAGMA user_version').single['user_version'], 24);
       expect(database.select('PRAGMA foreign_key_check'), isEmpty);
       expect(store.archive, archive);
       expect(store.cards(), beforeCard);
@@ -8044,6 +8251,157 @@ void main() {
       expect(database.select('SELECT * FROM memory_agent_maintenance_claims'), isEmpty);
     },
   );
+
+  for (final bindHost in [false, true]) {
+    test('late final measurements survive another segment or a subsequent host import (host: $bindHost)', () {
+      final start = DateTime.utc(2026, 12, 18, 7, 59, 10).millisecondsSinceEpoch;
+      const offset = -480;
+      MemoryRow run(bool delayed) {
+        final path = '${directory.path}/${delayed ? 'late' : 'direct'}.sqlite';
+        final db = sqlite3.open(path);
+        final owner = CompanionMemoryStore(db, nowMilliseconds: () => start);
+        final role = owner.ensureCompanionCharacter(sourceKey: 'local:companion')['id'] as String;
+        final peerDb = sqlite3.open(path);
+        final peer = CompanionMemoryStore(peerDb, nowMilliseconds: () => start);
+        peerDb.execute('PRAGMA busy_timeout=0');
+        void checkpoint(CompanionMemoryStore target, String segment, int anchor, int elapsed) {
+          target.recordCompanionPresence(characterId: role, segmentId: segment, startedAtMs: anchor,
+            elapsedMs: elapsed, offsetMinutes: offset, finalCheckpoint: true);
+        }
+        final through = start + Duration.millisecondsPerDay + 61000;
+        try {
+          expect(owner.importCompanionAffinity(characterId: role, sourceKind: 'phone', sourceId: 'phone',
+            closeness: .0287, observedAtMs: start, offsetMinutes: offset), isTrue);
+          checkpoint(owner, 'midnight', start, delayed ? 35000 : 155000);
+          final other = start + 4 * Duration.millisecondsPerHour;
+          if (!delayed && !bindHost) {
+            checkpoint(owner, 'evening', other, 71000);
+          }
+          final errors = <int>[];
+          var offered = false;
+          if (delayed) {
+            db.trace = SqliteTraceCallback((event) {
+              if (offered || event is! SqliteTraceStatement || event.sql?.trim() != 'COMMIT') return 0;
+              offered = true;
+              final finals = [
+                if (!bindHost) ('midnight', start, 95000),
+                if (!bindHost) ('evening', other, 71000),
+                ('midnight', start, 155000),
+              ];
+              for (final (segment, anchor, elapsed) in finals) {
+                try {
+                  checkpoint(peer, segment, anchor, elapsed);
+                } on SqliteException catch (error) {
+                  errors.add(error.resultCode);
+                }
+              }
+              return 0;
+            }, row: false, profile: false);
+          }
+          owner.settleCompanionAffinity(nowMs: through, offsetMinutes: offset);
+          db.trace = null;
+          if (delayed) {
+            expect(errors, List.filled(bindHost ? 1 : 3, SqlError.SQLITE_BUSY));
+          }
+          if (bindHost) {
+            expect(owner.importCompanionAffinity(characterId: role, sourceKind: 'host', sourceId: 'host',
+              closeness: .048, observedAtMs: through, offsetMinutes: offset), isTrue);
+          }
+        } finally {
+          peer.close();
+          owner.close();
+        }
+        final coldDb = sqlite3.open(path);
+        final cold = CompanionMemoryStore(coldDb, nowMilliseconds: () => start);
+        try {
+          cold.settleCompanionAffinity(nowMs: through, offsetMinutes: offset);
+          final score = cold.companionAffinity(characterId: role)!;
+          return {
+            for (final name in ['score_milli', 'peak_milli', 'tier', 'floor_milli', 'settled_through_day']) name: score[name],
+            'days': [for (final row in coldDb.select(
+              'SELECT companionship_ms FROM memory_affinity_days WHERE character_id=? ORDER BY local_day', [role]))
+              row['companionship_ms']],
+          };
+        } finally {
+          cold.close();
+        }
+      }
+      expect(run(true), run(false));
+    });
+  }
+
+  for (final suffix in ['presence.sqlite', 'presence-settle.sqlite']) {
+    test('daily affinity still settles with unavailable auxiliary file $suffix', () {
+      final role = character('local:available-main');
+      final start = DateTime.utc(2026, 11, 20, 12).millisecondsSinceEpoch;
+      store.recordCompanionPresence(
+        characterId: role,
+        segmentId: 'afternoon',
+        startedAtMs: start,
+        elapsedMs: 125000,
+        offsetMinutes: 0,
+      );
+      Directory('${directory.path}/memory.sqlite.$suffix').createSync();
+      final nextDay = start + Duration.millisecondsPerDay;
+      final settled = store.settleCompanionAffinity(nowMs: nextDay, offsetMinutes: 0).single;
+      expect(settled['settled_through_day'], '2026-11-20');
+      expect(settled['score_milli'] as int, greaterThan(0));
+      reopen();
+      expect(store.companionAffinity(characterId: role)!['score_milli'], settled['score_milli']);
+      expect(store.settleCompanionAffinity(nowMs: nextDay, offsetMinutes: 0), isEmpty);
+    });
+  }
+
+  for (final duringCommit in [false, true]) {
+    test('daily affinity includes a final checkpoint arriving during settlement (commit: $duringCommit)', () {
+      now = DateTime.utc(2026, 11, 20, 12).millisecondsSinceEpoch;
+      final start = now, baseline = character('local:ordinary'), delayed = character('local:delayed');
+      void checkpoint(CompanionMemoryStore target, String role, int elapsed) {
+        target.recordCompanionPresence(characterId: role, segmentId: 'afternoon', startedAtMs: start,
+          elapsedMs: elapsed, offsetMinutes: 0, finalCheckpoint: true);
+      }
+      checkpoint(store, baseline, 125000);
+      checkpoint(store, delayed, 65000);
+      final peerDb = sqlite3.open('${directory.path}/memory.sqlite');
+      final peer = CompanionMemoryStore(peerDb, nowMilliseconds: () => now);
+      peerDb.execute('PRAGMA busy_timeout=0');
+      now += Duration.millisecondsPerDay;
+      var offered = false;
+      int? errorCode;
+      database.trace = SqliteTraceCallback((event) {
+        if (offered || event is! SqliteTraceStatement) return 0;
+        final sql = event.sql?.trim() ?? '';
+        if (duringCommit ? sql == 'COMMIT' : sql.startsWith('UPDATE memory_affinity SET score_milli')) {
+          offered = true;
+          try {
+            checkpoint(peer, delayed, 125000);
+          } on SqliteException catch (error) {
+            errorCode = error.resultCode;
+          }
+        }
+        return 0;
+      }, row: false, profile: false);
+      try {
+        store.settleCompanionAffinity(nowMs: now, offsetMinutes: 0);
+      } finally {
+        database.trace = null;
+        peer.close();
+      }
+      expect(offered, isTrue);
+      expect(errorCode, SqlError.SQLITE_BUSY);
+      for (var read = 0; read < 2; read++) {
+        reopen();
+        store.settleCompanionAffinity(nowMs: now, offsetMinutes: 0);
+        expect(database.select('SELECT companionship_ms FROM memory_affinity_days ORDER BY character_id')
+          .map((row) => row['companionship_ms']), [125000, 125000]);
+        final ordinary = store.companionAffinity(characterId: baseline)!;
+        final restored = store.companionAffinity(characterId: delayed)!;
+        for (final field in ['score_milli', 'peak_milli', 'tier', 'floor_milli', 'settled_through_day']) {
+          expect(restored[field], ordinary[field], reason: field);
+        }
+      }
+    });
+  }
 
   test('actual presence and source facts settle once, keep today open and recover without bypassing the daily cap', () {
     now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
@@ -8290,7 +8648,7 @@ void main() {
         }
         restoreOldMemorySchema(database, 22);
         reopen();
-        expect(database.userVersion, 23);
+        expect(database.userVersion, 24);
         final retry = claim();
         database.execute('PRAGMA cache_size=8');
         database.execute('PRAGMA shrink_memory');

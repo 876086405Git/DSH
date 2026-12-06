@@ -548,7 +548,7 @@ void main() {
       store.close();
       database = sqlite3.open(path);
       store = CompanionMemoryStore(database, nowMilliseconds: () => now, createId: createId);
-      expect(database.select('PRAGMA user_version').single['user_version'], 23);
+      expect(database.select('PRAGMA user_version').single['user_version'], 24);
       final columns = {for (final row in database.select('PRAGMA table_info(memory_messages)')) row['name']: row};
       expect(columns.keys, containsAll(['screen_saw', 'screen_app_label']));
       for (final field in ['screen_saw', 'screen_app_label']) {
@@ -573,7 +573,7 @@ void main() {
       store.close();
       database = sqlite3.open(path);
       store = CompanionMemoryStore(database, nowMilliseconds: () => now, createId: createId);
-      expect(database.select('PRAGMA user_version').single['user_version'], 23);
+      expect(database.select('PRAGMA user_version').single['user_version'], 24);
       final reopened = store.messages().singleWhere((row) => row['id'] == shown['id']);
       for (final field in ['text', 'source_rev', 'first_seq', 'screen_saw', 'screen_app_label']) {
         expect(reopened[field], shown[field]);
