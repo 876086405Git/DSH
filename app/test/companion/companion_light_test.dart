@@ -456,17 +456,29 @@ void main() {
     test('Light accepts consecutive 192 KiB events across UTF-8 and CRLF chunk boundaries', () async {
       const limit = 192 * 1024;
       final prefix = 'data: ${jsonEncode(_text('界'))}';
-      final padding = ' ' * (limit - utf8.encode(prefix).length);
+      final padding = ' ' * (limit - utf8.encode(prefix).length - 2);
       final bytes = utf8.encode('$prefix$padding\r\n\r\n$prefix$padding\r\n\r\ndata: {"type":"message_stop"}\n\n');
       final insideRune = bytes.indexOf(0xe7) + 1;
       final client = MockClient.streaming((_, _) async => http.StreamedResponse(
-        Stream.fromIterable([bytes.sublist(0, insideRune), bytes.sublist(insideRune, limit + 1),
-          bytes.sublist(limit + 1)]), 200,
+        Stream.fromIterable([bytes.sublist(0, insideRune), bytes.sublist(insideRune, limit - 1),
+          bytes.sublist(limit - 1)]), 200,
       ));
       final result = await _heard(client);
       expect(result.error, isNull);
       expect(result.words, '界界');
       expect(result.usage.single.complete, isTrue);
+    });
+
+    test('a local field includes each byte of its line ending', () async {
+      const field = [0x78, 0x79];
+      for (final ending in [[10], [13], [13, 10]]) {
+        final chunks = [field, ...ending.map((byte) => [byte])];
+        final size = field.length + ending.length;
+        final exact = companionMessageBytesForTest(Stream.fromIterable(chunks), maxBytes: size);
+        expect(await exact.expand((bytes) => bytes).toList(), [...field, ...ending]);
+        final short = companionMessageBytesForTest(Stream.fromIterable(chunks), maxBytes: size - 1);
+        await expectLater(short.drain<void>(), throwsA(isA<CompanionLightError>()));
+      }
     });
 
     test('an idle timeout after the size check reaches the response body', () async {

@@ -127,11 +127,51 @@ class CompanionScreenPace {
   // 二比一一度领先 the second 一 starts the next word.
   static const _hanDigit = '零〇一二两三四五六七八九';
   static const _hanSide = '(?:[$_hanDigit十百千万亿]*[十百千万亿](?:[零〇]?[$_hanDigit])?|[$_hanDigit])';
+  static const _scoreStart = '(?<![$_scoreNumerals])([$_scoreNumerals]+)$_scoreSpace比$_scoreSpace';
   static final _number = RegExp(
-    '(?<![$_scoreNumerals])([$_scoreNumerals]+)$_scoreSpace比$_scoreSpace([0-9]+|$_hanSide)|'
+    '$_scoreStart([0-9]+|$_hanSide)|'
     r'[-−]?(?:[0-9]+(?:[.,:][0-9]+)*|(?<![.．])\.[0-9]+)',
     unicode: true,
   );
+
+  // 二十分 can be twenty points or two followed by the word 十分. Only
+  // split the score when the other clause identifies the same predicate.
+  static const _beforeAdverb = r'(?=十分(?!钟|制|之|出(?:胜负|高下|输赢))\p{Script=Han})';
+  static final _scoreBoundary = RegExp('$_scoreStart([0-9]+|$_hanSide$_beforeAdverb|$_hanSide)|[0-9]+:[0-9]+', unicode: true);
+  static final _followingDegree = RegExp(
+    '$_scoreSpace[，,]?$_scoreSpace(?:十分|很|非常|特别|格外|相当|尤为|极其|极为|颇为|分外|更加|挺)',
+    unicode: true,
+  );
+
+  static final _clauseBreak = RegExp(r'[，。！？；!?;\n]|[.,](?![0-9])');
+
+  static ({String text, bool sameWording}) _separateScoreWords(String text, String other) {
+    if (!text.contains('十分')) return (text: text, sameWording: true);
+    String subject(String line, int at) => _words(line.substring(0, at).split(_clauseBreak).last);
+    String predicate(String line, int at) => line.substring(at).split(_clauseBreak).first.trim();
+    final peers = _scoreBoundary.allMatches(other).iterator;
+    var sameWording = true;
+    final separated = text.replaceAllMapped(_scoreBoundary, (match) {
+      final score = match[0]!;
+      if (!peers.moveNext() || match[1] == null || !text.startsWith('十分', match.end)) return score;
+      final peer = peers.current;
+      if (subject(text, match.start) != subject(other, peer.start)) return score;
+      final peerScore = _number.matchAsPrefix(other, peer.start)!;
+      final degree = _followingDegree.matchAsPrefix(other, peerScore.end);
+      if (degree == null) return score;
+      if (predicate(text, match.end + 2) != predicate(other, degree.end)) return score;
+
+      // Both clauses describe the same team and predicate. If the shorter
+      // score agrees, 十分 is the degree word in front of that predicate.
+      final peerValue = _numbers(peerScore[0]!);
+      if (_numbers(score) == peerValue) return '$score ';
+      // A full score can leave 分胶着, which cannot stand for 很胶着
+      // just because the lines share a long introduction or trailing clause.
+      sameWording = false;
+      return score;
+    });
+    return (text: separated, sameWording: sameWording);
+  }
 
   // Only a score label licenses dropping display padding or separator spaces.
   // A clock or duration with the same printed digits keeps its existing meaning.
@@ -249,7 +289,11 @@ class CompanionScreenPace {
     final words = _words(current);
     for (final old in earlier.toList().reversed) {
       final previous = _withoutClockTimes(old);
-      if (_alike(_words(previous), words)) return _numbers(previous) == _numbers(current);
+      final oldScore = _separateScoreWords(previous, current);
+      final newScore = _separateScoreWords(current, previous);
+      if (_alike(_words(oldScore.text), newScore.text == current ? words : _words(newScore.text))) {
+        return oldScore.sameWording && newScore.sameWording && _numbers(oldScore.text) == _numbers(newScore.text);
+      }
     }
     return null;
   }

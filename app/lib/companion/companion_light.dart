@@ -407,9 +407,9 @@ const _messageEventTooLarge = CompanionLightError(CompanionLightFailure.server, 
 // that stops would hang. The controller hands cancel, pause and resume to the
 // body directly. Frames already found in a chunk are delivered before the
 // overflow error, so a reader that stops at message_stop never sees it.
-Stream<List<int>> _boundedMessageBytes(Stream<List<int>> source) {
+Stream<List<int>> _boundedMessageBytes(Stream<List<int>> source, {int maxBytes = _maxMessageEventBytes}) {
   var eventBytes = 0, commentBytes = 0;
-  var atLineStart = true, comment = false, afterCR = false;
+  var atLineStart = true, comment = false, afterCR = false, afterFieldCR = false;
   late final StreamSubscription<List<int>> upstream;
   final controller = StreamController<List<int>>(sync: true);
   void read(List<int> chunk) {
@@ -418,28 +418,27 @@ Stream<List<int>> _boundedMessageBytes(Stream<List<int>> source) {
       final byte = chunk[i];
       if (afterCR && byte == 10) {
         afterCR = false;
-        continue;
-      }
-      afterCR = byte == 13;
-      if (afterCR || byte == 10) {
-        if (atLineStart || comment) {
-          if (atLineStart) eventBytes = 0;
-          // Deliver each complete frame on its own. Comment heartbeats never accumulate.
-          controller.add(chunk.sublist(start, i + 1));
-          start = i + 1;
-        } else {
-          // Count one separator between field lines for LF, CR or CRLF.
-          eventBytes++;
+        if (!afterFieldCR) continue;
+        // The LF completes the preceding field's CRLF, even in another chunk.
+      } else {
+        afterCR = byte == 13;
+        if (afterCR || byte == 10) {
+          final field = !atLineStart && !comment;
+          afterFieldCR = afterCR && field;
+          if (!field) {
+            if (atLineStart) eventBytes = 0;
+            controller.add(chunk.sublist(start, i + 1));
+            start = i + 1;
+          }
+          atLineStart = true;
+          if (!field) continue;
+        } else if (atLineStart) {
+          comment = byte == 0x3a; // SSE comment prefix ':'.
+          commentBytes = 0;
+          atLineStart = false;
         }
-        atLineStart = true;
-        continue;
       }
-      if (atLineStart) {
-        comment = byte == 0x3a; // SSE comment prefix ':'
-        commentBytes = 0;
-        atLineStart = false;
-      }
-      if ((comment ? ++commentBytes : ++eventBytes) > _maxMessageEventBytes) {
+      if ((comment ? ++commentBytes : ++eventBytes) > maxBytes) {
         controller.addError(_messageEventTooLarge);
         unawaited(upstream.cancel());
         unawaited(controller.close());
@@ -460,7 +459,8 @@ Stream<List<int>> _boundedMessageBytes(Stream<List<int>> source) {
 }
 
 @visibleForTesting
-Stream<List<int>> companionMessageBytesForTest(Stream<List<int>> source) => _boundedMessageBytes(source);
+Stream<List<int>> companionMessageBytesForTest(Stream<List<int>> source, {int maxBytes = _maxMessageEventBytes}) =>
+    _boundedMessageBytes(source, maxBytes: maxBytes);
 
 Stream<String> _streamCompanionMessage({
   required http.Client client,

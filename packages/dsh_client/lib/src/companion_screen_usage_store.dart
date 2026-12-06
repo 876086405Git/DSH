@@ -33,36 +33,52 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
       archive_id TEXT NOT NULL, request_id TEXT NOT NULL, provider TEXT NOT NULL,
       model TEXT NOT NULL, raw_usage TEXT NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(archive_id, request_id)
     )''');
-    final receipt = [archiveId, requestId, provider, model, jsonEncode(payload)];
-    journal.execute('INSERT OR IGNORE INTO $table VALUES(?,?,?,?,?,?)', [...receipt, _screenUsageChecksum(receipt)]);
+    final identity = [archiveId, requestId, provider, model];
+    if (_sameReceiptPayload(_savedUsageReceipt(journal, table, identity), payload)) return;
+    // A different payload or route for this primary key aborts the entire
+    // journal transaction. An equivalent retry keeps the original bytes.
+    final receipt = [...identity, jsonEncode(payload)];
+    journal.execute('INSERT INTO $table VALUES(?,?,?,?,?,?)', [...receipt, _screenUsageChecksum(receipt)]);
+  }
+
+  String? _savedUsageReceipt(Database journal, String table, List<Object?> identity) {
+    final saved = journal.select('''SELECT raw_usage,checksum FROM $table
+      WHERE archive_id=? AND request_id=? AND provider=? AND model=?''', identity);
+    if (saved.isEmpty) return null;
+    final stored = saved.single['raw_usage'];
+    return stored is String && _screenUsageChecksum([...identity, stored]) == saved.single['checksum'] ? stored : null;
   }
 
   /// The Host proved this request never left preflight. Keep its observed
   /// receipt and release the reservation in one primary transaction.
   void recordUnsentUsage(String id, Map<String, Object?> usage) => _transaction(() {
-    final row = _request(id);
-    if (row['state'] == 'released' && row['terminal'] == 'not_sent' && row['raw_usage'] == jsonEncode(usage)) return;
-    if (row['sent_at_ms'] != null) throw _conflict;
-    _recordUnsentUsage(row, usage);
+    _recordUnsentUsage(_request(id), usage);
   });
 
   void _recordUnsentUsage(Row row, Map<String, Object?> usage) {
-    _recordUsage(row, usage);
-    _db.execute("UPDATE memory_requests SET state='released',terminal='not_sent' WHERE id=?", [row['id']]);
+    if (row['sent_at_ms'] != null || (row['state'] == 'released' && row['terminal'] != 'not_sent')) throw _conflict;
+    // Startup can release an unsent reservation before its journal is read.
+    // The Host proof also owns the usage, with no inferred dispatch timestamp.
+    _storeUsage(row, usage);
+    if (row['state'] != 'released') {
+      _db.execute("UPDATE memory_requests SET state='released',terminal='not_sent' WHERE id=?", [row['id']]);
+    }
   }
 
   void retryDeferredScreenUsage() {
     _withScreenUsageJournal(create: false, (journal) {
       final archiveId = archive['id']! as String;
+      final tables = journal.select("SELECT name FROM sqlite_master WHERE type='table'").map((row) => row['name']).toSet();
+      final disputed = <String>{};
       for (final table in ['receipts', 'confirmed_receipts', 'unsent_receipts']) {
-        if (journal.select("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [table]).isNotEmpty) {
-          _replayScreenUsage(journal, table, archiveId);
+        if (tables.contains(table)) {
+          _replayScreenUsage(journal, table, archiveId, disputed, hasUnsentProofs: tables.contains('unsent_receipts'));
         }
       }
     });
   }
 
-  void _replayScreenUsage(Database journal, String table, String archiveId) {
+  void _replayScreenUsage(Database journal, String table, String archiveId, Set<String> disputed, {required bool hasUnsentProofs}) {
     for (final saved in journal.select('SELECT * FROM $table WHERE archive_id=?', [archiveId])) {
       final binding = [
         saved['archive_id'],
@@ -72,6 +88,8 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
         saved['raw_usage'],
       ];
       if (binding.any((value) => value is! String) || _screenUsageChecksum(binding) != saved['checksum']) continue;
+      final requestId = saved['request_id'] as String;
+      if (table == 'unsent_receipts' && disputed.contains(requestId)) continue;
       final payload = jsonDecode(saved['raw_usage'] as String);
       // Earlier journals contain only the provider receipt. Only an observed
       // Host dispatch frame supplies a send time alongside that receipt.
@@ -84,6 +102,7 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
       if (usage == null) continue;
       final terminal = usage['terminal'];
       if (terminal is! String || (usage['usage_semantics'] != null && usage['usage_semantics'] is! String)) continue;
+      var retain = false;
       _transaction(() {
         final rows = _db.select(
           "SELECT * FROM memory_requests WHERE id=? AND category='chat' AND provider=? AND model=?",
@@ -91,17 +110,42 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
         );
         if (rows.isEmpty) return;
         final row = rows.single;
-        if (row['state'] == 'released' || (row['sent_at_ms'] == null && row['uncertain_at_ms'] == null)) return;
-        if (row['raw_usage'] != null && row['raw_usage'] != jsonEncode(usage)) return;
+        if (row['raw_usage'] != null && !_sameReceiptPayload(row['raw_usage'], usage)) {
+          // A legacy reader may already have consumed the bare receipt. Keep
+          // the contradictory proof for an unresolved request.
+          retain = notSent && row['sent_at_ms'] == null && row['state'] != 'released';
+          return;
+        }
+        if (notSent) {
+          // A request already settled another way keeps that terminal; the
+          // proof is no longer needed and must not stop the archive opening.
+          if (row['sent_at_ms'] == null && (row['state'] != 'released' || row['terminal'] == 'not_sent')) {
+            _recordUnsentUsage(row, usage);
+          }
+          return;
+        }
+        if (row['state'] == 'released' || (row['sent_at_ms'] == null && row['uncertain_at_ms'] == null)) {
+          // An unsent reservation cannot take an ordinary usage receipt alone.
+          // Pair it with its durable proof before discarding the first provider bytes.
+          if (table == 'receipts' && hasUnsentProofs && row['raw_usage'] == null && row['sent_at_ms'] == null &&
+              (row['state'] == 'reserved' || row['terminal'] == 'not_sent')) {
+            final proof = _savedUsageReceipt(journal, 'unsent_receipts', binding.sublist(0, 4));
+            if (_sameReceiptPayload(proof, [false, usage])) {
+              _recordUnsentUsage(row, usage);
+            } else if (proof != null) {
+              // Older writers could pair different payloads. Keep both until
+              // the request acquires a matching primary receipt.
+              disputed.add(requestId);
+              retain = true;
+            }
+          }
+          return;
+        }
         final interrupted = row['state'] == 'interrupted' && row['terminal'] == 'interrupted';
         if (row['terminal'] != null &&
             row['terminal'] != terminal &&
             !interrupted &&
             row['terminal'] != 'dispatch_unknown') {
-          return;
-        }
-        if (notSent && row['sent_at_ms'] == null) {
-          _recordUnsentUsage(row, usage);
           return;
         }
         _recordUsage(row, usage);
@@ -113,6 +157,7 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
           _db.execute("UPDATE memory_requests SET state='finished',terminal=? WHERE id=?", [terminal, row['id']]);
         }
       });
+      if (retain) continue;
       // A crash between these two commits can only replay the same receipt.
       journal.execute('DELETE FROM $table WHERE archive_id=? AND request_id=? AND raw_usage=?', [
         archiveId,

@@ -3532,11 +3532,15 @@ class CompanionMemoryStore {
 
   void _recordUsage(Row row, Map<String, Object?> usage) {
     if (row['state'] == 'released' || (row['sent_at_ms'] == null && row['uncertain_at_ms'] == null)) throw _conflict;
-    final raw = jsonEncode(usage);
+    _storeUsage(row, usage);
+  }
+
+  void _storeUsage(Row row, Map<String, Object?> usage) {
     if (row['raw_usage'] != null) {
-      if (row['raw_usage'] != raw) throw _conflict;
+      if (!_sameReceiptPayload(row['raw_usage'], usage)) throw _conflict;
       return;
     }
+    final raw = jsonEncode(usage);
     int? count(String key) {
       return _usageCount(usage[key]);
     }
@@ -4802,6 +4806,18 @@ CREATE TABLE memory_requests (
   estimated_cny REAL, state TEXT NOT NULL, terminal TEXT
 );
 ''';
+
+// Object member order can change when an exported receipt is reconstructed.
+bool _sameReceiptPayload(Object? stored, Object? incoming) {
+  if (stored is! String) return false;
+  final encoded = jsonEncode(incoming);
+  if (stored == encoded) return true;
+  try {
+    return _canonicalJson(jsonDecode(stored)) == _canonicalJson(jsonDecode(encoded));
+  } on FormatException {
+    return false;
+  }
+}
 
 String _canonicalJson(Object? value) => jsonEncode(_orderedJson(value));
 
