@@ -100,6 +100,46 @@ void main() {
     h.expectNoGeneration();
   });
 
+  test('a full script snapshot matches individual swipe reads across projection batches', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Swipe order');
+    final document = StChatDocument(
+      fileName: 'families.jsonl',
+      header: {'user_name': 'User', 'character_name': 'Swipe order', 'chat_metadata': {}},
+      messages: [
+        for (var i = 0; i < 65; i++)
+          {
+            'name': 'User',
+            'is_user': true,
+            'mes': 'right $i',
+            'swipes': ['left $i', 'right $i'],
+            'swipe_id': 1,
+            'variables': [
+              {'side': 'left'},
+              {'side': 'right'},
+            ],
+          },
+      ],
+    );
+    final chat = (await h.engine.importChats(character, [
+      TavernChatFile(fileName: document.fileName, bytes: document.encode()),
+    ])).chatIds.single;
+    final context = await h.context(chat, characterId: character);
+    final snapshot = await h.bridge.snapshot(context.id);
+    final individual = await h.bridge.getChatMessages(context.id, const TavernMessageRange(), includeSwipes: true);
+    expect(snapshot.messages, hasLength(65));
+    for (final (i, message) in snapshot.messages.indexed) {
+      final expected = individual.messages[i];
+      expect(message.ref, expected.ref);
+      expect(message.swipes.map((s) => s.ref), expected.swipes.map((s) => s.ref));
+      expect(message.swipes.map((s) => s.text), ['left $i', 'right $i']);
+      expect(message.swipes.map((s) => s.rawData), [
+        {'side': 'left'},
+        {'side': 'right'},
+      ]);
+    }
+  });
+
   test('message-only cache updates retain detached snapshots and send only changed rows', () async {
     final h = await ScriptFixture.open();
     final character = await h.card('Cached rows', description: 'Unchanged authority');

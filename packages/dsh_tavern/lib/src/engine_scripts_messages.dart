@@ -124,6 +124,7 @@ extension _ScriptMessageOperations on _ScriptCoordinator {
     required bool includeSwipes,
     _ScriptMessageProjections? cache,
     Set<String>? usedSwipes,
+    List<StoredNode>? siblings,
   }) {
     final message = node.message;
     final state = _scriptMessageState(chatId, node, cache: cache);
@@ -132,7 +133,8 @@ extension _ScriptMessageOperations on _ScriptCoordinator {
         ? <TavernScriptSwipe>[]
         : [
             for (final sibling
-                in message.siblingCount == 1 ? [node] : engine._store.scriptChildren(chatId, message.parentId))
+                in siblings ??
+                    (message.siblingCount == 1 ? [node] : engine._store.scriptChildren(chatId, message.parentId)))
               _projectSwipe(
                 chatId,
                 sibling,
@@ -216,7 +218,14 @@ extension _ScriptMessageOperations on _ScriptCoordinator {
     final projected = <TavernScriptMessage>[];
     final profile = engine._turns[capture.chatId]?.profile;
     var batchStarted = profile?.now;
+    var families = const <String?, List<StoredNode>>{};
     for (var index = 0; index < capture.path.length; index++) {
+      if (includeSwipes && index % 64 == 0) {
+        families = engine._store.preloadScriptChildren(
+          capture.chatId,
+          capture.path.getRange(index, min(index + 64, capture.path.length)),
+        );
+      }
       projected.add(
         _projectMessage(
           capture.chatId,
@@ -225,9 +234,11 @@ extension _ScriptMessageOperations on _ScriptCoordinator {
           includeSwipes: includeSwipes,
           cache: cache,
           usedSwipes: usedSwipes,
+          siblings: families[capture.path[index].message.parentId],
         ),
       );
       if ((index + 1) % 64 == 0 && index + 1 < capture.path.length) {
+        families = const {};
         if (batchStarted != null) profile?.record('script_projection', batchStarted);
         await Future<void>.delayed(Duration.zero);
         batchStarted = profile?.now;

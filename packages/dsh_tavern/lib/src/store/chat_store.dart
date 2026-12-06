@@ -1661,6 +1661,39 @@ ORDER BY n.seq
     ];
   }
 
+  /// Preload small visible swipe families within one captured projection batch.
+  /// Absent entries use [scriptChildren], including its fresh parent checks.
+  Map<String?, List<StoredNode>> preloadScriptChildren(String chatId, Iterable<StoredNode> path) {
+    const maxRows = 128;
+    final parents = <String?>{};
+    var count = 0;
+    for (final node in path) {
+      final message = node.message;
+      if (message.siblingCount <= 1 || !parents.add(message.parentId)) continue;
+      count += message.siblingCount;
+      if (count > maxRows) return const {};
+    }
+    if (parents.length < 2) return const {};
+    final values = List.filled(parents.length, '(?)').join(',');
+    final rows = _db.select(
+      '''WITH wanted(parent) AS (VALUES $values)
+      SELECT char(1) || wanted.parent AS family, $_scriptNodeColumns, $_siblingColumns
+      FROM wanted CROSS JOIN nodes n
+      WHERE n.chat_id = ? AND n.parent_id IS wanted.parent AND n.deleted_by IS NULL
+        AND (wanted.parent IS NULL OR EXISTS (
+          SELECT 1 FROM nodes p WHERE p.id = wanted.parent AND p.chat_id = n.chat_id AND p.deleted_by IS NULL
+        ))
+      ORDER BY n.seq LIMIT ${maxRows + 1}''',
+      [...parents, chatId],
+    );
+    if (rows.length > maxRows) return const {};
+    final families = <String?, List<StoredNode>>{};
+    for (final row in rows) {
+      (families[_unguardText(row['family'])] ??= []).add(_scriptNode(row));
+    }
+    return families;
+  }
+
   List<StoredHistoryLink> historyLinksTo(String chatId, String? leafId) {
     chatCharacterId(chatId);
     return [
