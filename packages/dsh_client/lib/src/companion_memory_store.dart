@@ -1167,6 +1167,15 @@ class CompanionMemoryStore {
     return [for (final row in rows.reversed) Map<String, Object?>.from(row)];
   }
 
+  /// Revisions written since the observer's last sample, including a screen
+  /// source corrected more than once between two samples.
+  bool hasScreenEditSince({required String sessionId, required String? characterId, required int fromSeq}) =>
+      _db.select('''SELECT 1 FROM memory_events e CROSS JOIN memory_messages m ON m.id=e.message_id
+        WHERE e.seq>=? AND e.source_rev>1 AND substr(e.message_id,1,7)='screen:'
+          AND m.session_id=? AND m.character_id IS ? AND m.role='assistant' AND m.scope='real' LIMIT 1''',
+        [fromSeq, sessionId, characterId],
+      ).isNotEmpty;
+
   /// A cheap change token for physical erasure during this open connection.
   /// Deleting an older source still appends a tombstone with a fresh rowid.
   int get latestMessageDeletion =>

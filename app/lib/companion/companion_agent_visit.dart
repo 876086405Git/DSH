@@ -1555,9 +1555,12 @@ class _CompanionAgentVisit {
       return;
     }
     try {
-      final settled = owner.store.settleCompanionAffinity(nowMs: now.wallMs, offsetMinutes: now.offsetMinutes);
+      owner.store.settleCompanionAffinity(nowMs: now.wallMs, offsetMinutes: now.offsetMinutes);
+      _affinityDisplay = null;
       affinitySettledDay = day;
-      if (settled.isNotEmpty) owner.changed();
+      // A retry that only finishes an earlier seal returns no rows, but the
+      // room still shows the previous day until it is told to read again.
+      owner.changed();
     } on Object {
       // The SDK watermark remains authoritative; another actual observation
       // can retry without inventing activity or requiring a model request.

@@ -453,6 +453,91 @@ void main() {
       }
     });
 
+    test('Light accepts consecutive 192 KiB events across UTF-8 and CRLF chunk boundaries', () async {
+      const limit = 192 * 1024;
+      final prefix = 'data: ${jsonEncode(_text('界'))}';
+      final padding = ' ' * (limit - utf8.encode(prefix).length);
+      final bytes = utf8.encode('$prefix$padding\r\n\r\n$prefix$padding\r\n\r\ndata: {"type":"message_stop"}\n\n');
+      final insideRune = bytes.indexOf(0xe7) + 1;
+      final client = MockClient.streaming((_, _) async => http.StreamedResponse(
+        Stream.fromIterable([bytes.sublist(0, insideRune), bytes.sublist(insideRune, limit + 1),
+          bytes.sublist(limit + 1)]), 200,
+      ));
+      final result = await _heard(client);
+      expect(result.error, isNull);
+      expect(result.words, '界界');
+      expect(result.usage.single.complete, isTrue);
+    });
+
+    test('an idle timeout after the size check reaches the response body', () async {
+      var bodyCancelled = false;
+      final body = StreamController<List<int>>(onCancel: () => bodyCancelled = true);
+      body.add(utf8.encode(_sse([_text('先说一句')])));
+      // The same chain as a Light reply, with a short idle timeout. The
+      // provider keeps the connection open without another byte.
+      final lines = companionMessageBytesForTest(body.stream)
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(const Duration(milliseconds: 100));
+      final seen = <String>[];
+      Object? failure;
+      await () async {
+        try {
+          await for (final line in lines) {
+            seen.add(line);
+          }
+        } on TimeoutException catch (error) {
+          failure = error;
+        }
+      }().timeout(const Duration(seconds: 5));
+      expect(seen, contains(startsWith('data: ')));
+      expect(failure, isA<TimeoutException>());
+      expect(bodyCancelled, isTrue);
+    });
+
+    test('Light honors message_stop before an oversized tail in the same HTTP chunk', () async {
+      final result = await _heard(_answering(200, _sse([_text('完成'), {'type': 'message_stop'}]) + 'x' * (192 * 1024 + 1)));
+      expect(result.error, isNull);
+      expect(result.words, '完成');
+      expect(result.usage.single.terminal, 'complete');
+    });
+
+    for (final multiple in [false, true]) {
+      test('Light rejects an oversized open event before EOF (multiple data fields: $multiple)', () async {
+        const limit = 192 * 1024;
+        final listening = Completer<void>(), cancelled = Completer<void>();
+        final body = StreamController<List<int>>(onListen: listening.complete, onCancel: cancelled.complete);
+        final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, 200));
+        final reply = _heard(client);
+        await listening.future;
+        const start = {'input_tokens': 12}, finalUsage = {'output_tokens': 7};
+        final observed = _sse([
+          {'type': 'message_start', 'message': {'usage': start}},
+          _text('先到'),
+          {'type': 'message_delta', 'usage': finalUsage},
+        ]);
+        // All completed receipts and the overlong event can share one HTTP chunk.
+        // The last data field is left open, with neither a line break nor a blank event terminator.
+        final excess = multiple
+            ? '${'data:\n' * (limit ~/ 6)}data: '
+            : 'data:${'界' * ((limit - 5) ~/ 3 + 1)}';
+        body.add(utf8.encode('$observed$excess'));
+        await Future<void>.delayed(Duration.zero);
+        final stoppedBeforeEof = cancelled.isCompleted;
+        await body.close();
+        final result = await reply;
+        expect(result.error?.failure, CompanionLightFailure.server);
+        expect(stoppedBeforeEof, isTrue);
+        expect(result.words, '先到');
+        final usage = result.usage.single;
+        expect(usage.terminal, 'provider_error');
+        expect(usage.complete, isFalse);
+        expect(usage.startUsage, start);
+        expect(usage.finalUsage, finalUsage);
+        expect(usage.outputTokens, 7);
+      });
+    }
+
     test('a provider error retains the reported usage and the original stream failure', () async {
       final result = await _heard(
         _answering(

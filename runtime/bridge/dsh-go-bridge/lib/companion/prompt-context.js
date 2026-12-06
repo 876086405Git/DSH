@@ -491,6 +491,9 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
           current.events.some(e => e.id === event.id)) continue;
         current.events.push(event);
       }
+      // A delayed same-turn steer can carry older interactions. Use the
+      // phone's time and id ordering before keeping the most recent eight.
+      current.events.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       current.events = current.events.slice(-8);
       if (!current.memoryDisabled && pending.memoryEpoch === current.memoryEpoch) current.memories = pending.memories;
       if (!current.phoneStale && (pending.phoneMemory || pending.deviceContext)) {

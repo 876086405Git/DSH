@@ -10,6 +10,7 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
     required String model,
     required Map<String, Object?> usage,
     int? observedSentAtMs,
+    bool notSent = false,
   }) {
     return _withScreenUsageJournal(create: true, (journal) {
       // Earlier versions read and consume bare provider receipts. Keep the
@@ -18,6 +19,9 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
       _saveUsageReceipt(journal, 'receipts', archiveId, requestId, provider, model, usage);
       if (observedSentAtMs != null) {
         _saveUsageReceipt(journal, 'confirmed_receipts', archiveId, requestId, provider, model, [observedSentAtMs, usage]);
+      }
+      if (notSent) {
+        _saveUsageReceipt(journal, 'unsent_receipts', archiveId, requestId, provider, model, [false, usage]);
       }
       journal.execute('COMMIT');
     });
@@ -33,10 +37,24 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
     journal.execute('INSERT OR IGNORE INTO $table VALUES(?,?,?,?,?,?)', [...receipt, _screenUsageChecksum(receipt)]);
   }
 
+  /// The Host proved this request never left preflight. Keep its observed
+  /// receipt and release the reservation in one primary transaction.
+  void recordUnsentUsage(String id, Map<String, Object?> usage) => _transaction(() {
+    final row = _request(id);
+    if (row['state'] == 'released' && row['terminal'] == 'not_sent' && row['raw_usage'] == jsonEncode(usage)) return;
+    if (row['sent_at_ms'] != null) throw _conflict;
+    _recordUnsentUsage(row, usage);
+  });
+
+  void _recordUnsentUsage(Row row, Map<String, Object?> usage) {
+    _recordUsage(row, usage);
+    _db.execute("UPDATE memory_requests SET state='released',terminal='not_sent' WHERE id=?", [row['id']]);
+  }
+
   void retryDeferredScreenUsage() {
     _withScreenUsageJournal(create: false, (journal) {
       final archiveId = archive['id']! as String;
-      for (final table in ['receipts', 'confirmed_receipts']) {
+      for (final table in ['receipts', 'confirmed_receipts', 'unsent_receipts']) {
         if (journal.select("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [table]).isNotEmpty) {
           _replayScreenUsage(journal, table, archiveId);
         }
@@ -57,10 +75,11 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
       final payload = jsonDecode(saved['raw_usage'] as String);
       // Earlier journals contain only the provider receipt. Only an observed
       // Host dispatch frame supplies a send time alongside that receipt.
-      final (observedSentAtMs, usage) = switch (payload) {
-        [final int at, final Map<String, Object?> usage] => (at, usage),
-        final Map<String, Object?> usage => (null, usage),
-        _ => (null, null),
+      final (observedSentAtMs, notSent, usage) = switch (payload) {
+        [final int at, final Map<String, Object?> usage] => (at, false, usage),
+        [false, final Map<String, Object?> usage] when table == 'unsent_receipts' => (null, true, usage),
+        final Map<String, Object?> usage => (null, false, usage),
+        _ => (null, false, null),
       };
       if (usage == null) continue;
       final terminal = usage['terminal'];
@@ -79,6 +98,10 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
             row['terminal'] != terminal &&
             !interrupted &&
             row['terminal'] != 'dispatch_unknown') {
+          return;
+        }
+        if (notSent && row['sent_at_ms'] == null) {
+          _recordUnsentUsage(row, usage);
           return;
         }
         _recordUsage(row, usage);

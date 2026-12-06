@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:dsh_client/companion.dart' show MemorySelection;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import 'companion_context.dart';
@@ -395,6 +396,72 @@ Map<String, Object?> companionAgentRequestBody({
   if (tools.isNotEmpty) 'tools': [for (final tool in tools) tool.toJson()],
 };
 
+// Match the phone Host auxiliary frame budget. Count UTF-8 wire bytes before
+// the decoder or LineSplitter can retain an unterminated line.
+const _maxMessageEventBytes = 192 * 1024;
+
+const _messageEventTooLarge = CompanionLightError(CompanionLightFailure.server, 'Messages event exceeds 192 KiB');
+
+// Not an async* generator: cancelling one that waits for the next chunk only
+// returns once the provider sends more bytes, so an idle timeout or a reader
+// that stops would hang. The controller hands cancel, pause and resume to the
+// body directly. Frames already found in a chunk are delivered before the
+// overflow error, so a reader that stops at message_stop never sees it.
+Stream<List<int>> _boundedMessageBytes(Stream<List<int>> source) {
+  var eventBytes = 0, commentBytes = 0;
+  var atLineStart = true, comment = false, afterCR = false;
+  late final StreamSubscription<List<int>> upstream;
+  final controller = StreamController<List<int>>(sync: true);
+  void read(List<int> chunk) {
+    var start = 0;
+    for (var i = 0; i < chunk.length; i++) {
+      final byte = chunk[i];
+      if (afterCR && byte == 10) {
+        afterCR = false;
+        continue;
+      }
+      afterCR = byte == 13;
+      if (afterCR || byte == 10) {
+        if (atLineStart || comment) {
+          if (atLineStart) eventBytes = 0;
+          // Deliver each complete frame on its own. Comment heartbeats never accumulate.
+          controller.add(chunk.sublist(start, i + 1));
+          start = i + 1;
+        } else {
+          // Count one separator between field lines for LF, CR or CRLF.
+          eventBytes++;
+        }
+        atLineStart = true;
+        continue;
+      }
+      if (atLineStart) {
+        comment = byte == 0x3a; // SSE comment prefix ':'
+        commentBytes = 0;
+        atLineStart = false;
+      }
+      if ((comment ? ++commentBytes : ++eventBytes) > _maxMessageEventBytes) {
+        controller.addError(_messageEventTooLarge);
+        unawaited(upstream.cancel());
+        unawaited(controller.close());
+        return;
+      }
+    }
+    if (start < chunk.length) controller.add(start == 0 ? chunk : chunk.sublist(start));
+  }
+
+  controller
+    ..onListen = () {
+      upstream = source.listen(read, onError: controller.addError, onDone: controller.close);
+    }
+    ..onPause = (() => upstream.pause())
+    ..onResume = (() => upstream.resume())
+    ..onCancel = (() => upstream.cancel());
+  return controller.stream;
+}
+
+@visibleForTesting
+Stream<List<int>> companionMessageBytesForTest(Stream<List<int>> source) => _boundedMessageBytes(source);
+
 Stream<String> _streamCompanionMessage({
   required http.Client client,
   required String apiKey,
@@ -440,7 +507,7 @@ Stream<String> _streamCompanionMessage({
       };
       throw CompanionLightError(failure, '${response.statusCode} ${await _note(response.stream)}');
     }
-    final events = response.stream
+    final events = _boundedMessageBytes(response.stream)
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         // A reply that stops arriving is a failed one, not a slow one.
@@ -529,7 +596,8 @@ Stream<String> _streamCompanionMessage({
     // The connection ended before message_stop: the reply is incomplete, not done.
     terminal = 'incomplete';
     throw const CompanionLightError(CompanionLightFailure.network, 'ended before message_stop');
-  } on CompanionLightError {
+  } on CompanionLightError catch (error) {
+    if (identical(error, _messageEventTooLarge)) terminal = 'provider_error';
     rethrow;
   } on Object catch (error) {
     terminal = 'network_error';

@@ -596,10 +596,20 @@ class CompanionAgent extends ChangeNotifier {
       // A live screen note and the stored line are the same observation.
       // After forgetting, restart, or budget trimming, neither may outlive the other.
       if (data['events'] case final List events) {
-        final retained = {for (final row in priorRows.skip(skip)) row['id']};
-        final visible = events.cast<Map>().where((event) =>
-            event['kind'] != 'screen' || !(event['id'] as String).startsWith(companionScreenLinePrefix) ||
-            retained.contains(event['id'])).toList();
+        final retained = {for (final row in priorRows.skip(skip)) row['id']: row};
+        final visible = [
+          for (final event in events.cast<Map<String, Object?>>())
+            if (event['kind'] != 'screen' || !(event['id'] as String).startsWith(companionScreenLinePrefix))
+              event
+            else if (retained[event['id']] case final row?)
+              // The live note quotes what was originally displayed. Its id
+              // survives an edit, so render the current words for that note.
+              if (row['source_rev'] == 1) event else {
+                ...event,
+                'detail': companionScreenNote(row['text']! as String,
+                    app: row['screen_app_label'] as String?, saw: row['screen_saw'] as String?),
+              },
+        ];
         if (visible.isEmpty) {
           data.remove('events');
         } else {
@@ -669,7 +679,7 @@ class CompanionAgent extends ChangeNotifier {
       run.memory.retainReceipt(request.settled.future);
       final priorText = run.text;
       var answered = false;
-      Map<String, Object?>? pendingUsage;
+      Map<String, Object?>? observedUsage, pendingUsage;
       void recordUsage(Map<String, Object?> usage) {
         run.memory.store.recordUsage(requestId, usage);
         run.memory.store.finishRequest(requestId, terminal: usage['terminal']! as String);
@@ -715,6 +725,7 @@ class CompanionAgent extends ChangeNotifier {
             request.sent = true;
           },
           onUsage: (usage) {
+            observedUsage = usage;
             if (route is CompanionLightMemoryTransport && request.sent && usage['complete'] == true &&
                 usage['terminal'] == 'complete' && usage['stop_reason'] == 'end_turn' &&
                 request.text.trim().isNotEmpty && !run.externalNoticeContent && _current(run)) {
@@ -767,9 +778,22 @@ class CompanionAgent extends ChangeNotifier {
           await request.drain();
         } finally {
           try {
-            if (pendingUsage case final usage?) {
+            final notSent = request.notSentProven && !request.sent;
+            final receipt = observedUsage;
+            if (notSent && receipt != null) {
+              run.memory.finishChatWrite(() {
+                run.memory.store.recordUnsentUsage(requestId, receipt);
+                request.finalized = true;
+                run.memory.changed();
+              }, onQueued: () {
+                run.memory.store.deferScreenUsage(
+                  archiveId: run.memory.store.archive['id']! as String, requestId: requestId,
+                  provider: route.provider, model: route.model, usage: receipt, notSent: true,
+                );
+              });
+            } else if (pendingUsage case final usage?) {
               run.memory.finishChatWrite(() => recordUsage(usage));
-            } else if (request.notSentProven && !request.sent) {
+            } else if (notSent) {
               run.memory.store.finishRequest(requestId, terminal: 'not_sent');
             } else if (!request.finalized) {
               run.memory.store.finishRequest(

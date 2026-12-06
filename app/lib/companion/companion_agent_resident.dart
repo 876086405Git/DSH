@@ -5,6 +5,25 @@ const companionScreenLinePrefix = 'screen:';
 
 /// The conversations a screen line of hers belongs to (see `screenLinePlace`).
 typedef CompanionScreenLinePlace = ({String? phone, String? host});
+
+typedef CompanionScreenHistoryScope = ({
+  CompanionMemoryOwner owner, String? characterId, String sessionId,
+  int controlRevision, int historyAfterSeq, int nextSeq,
+});
+
+bool companionScreenHistoryMatches(CompanionScreenHistoryScope? before, CompanionScreenHistoryScope? after) {
+  if (before == null || after == null) return before == after;
+  if (before.owner != after.owner || before.characterId != after.characterId ||
+      before.sessionId != after.sessionId || before.historyAfterSeq != after.historyAfterSeq) {
+    return false;
+  }
+  // An unrelated card can change memory control without changing what she said.
+  // A correction to this conversation's screen originals still invalidates the cache.
+  return before.controlRevision == after.controlRevision || !after.owner.store.hasScreenEditSince(
+    sessionId: after.sessionId, characterId: after.characterId, fromSeq: before.nextSeq,
+  );
+}
+
 typedef _ShownScreenOrigin = ({
   CompanionScreenLinePlace place,
   CompanionMemoryOwner? owner,
@@ -82,7 +101,7 @@ abstract interface class CompanionAgentNotificationUi {
 
 extension CompanionAgentAmbient on CompanionAgent {
   /// The phone history that a local screen repeat belongs to.
-  ({CompanionMemoryOwner owner, String? characterId, String sessionId, int controlRevision})? get screenHistoryScope {
+  CompanionScreenHistoryScope? get screenHistoryScope {
     final visit = _visit;
     final owner = visit?.memory;
     if (visit == null || !visit.active || owner == null) return null;
@@ -92,6 +111,8 @@ extension CompanionAgentAmbient on CompanionAgent {
       characterId: visit.characterId,
       sessionId: archive['light_session_id']! as String,
       controlRevision: archive['control_revision']! as int,
+      historyAfterSeq: archive['history_after_seq']! as int,
+      nextSeq: archive['next_seq']! as int,
     );
   }
 

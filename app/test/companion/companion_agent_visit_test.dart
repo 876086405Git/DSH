@@ -435,7 +435,9 @@ class _FirstScreenVisit {
             });
           }
         }
-        request.response.write(jsonEncode({'ok': true, 'status': ?status}));
+        request.response.write(jsonEncode(request.response.statusCode == 400
+            ? {'error': {'code': 'companion/invalid-request'}}
+            : {'ok': true, 'status': ?status}));
       } else {
         request.response
           ..statusCode = 404
@@ -2116,6 +2118,37 @@ void main() {
       expect(visit.attachment.error, isNull);
       expect(visit.requests.last['system'], contains('先办本轮明确请求'),
           reason: 'an actual user turn keeps its ordinary request guidance');
+    });
+  }
+
+  for (final change in ['edit', 'delete', 'keep']) {
+    test('next chat follows a displayed screen line after $change', () async {
+      const shown = '红鲸用尾巴拍了一下水面。';
+      const corrected = '看清了，是蓝色海豚。';
+      final visit = await _Visit.open([_message(words: '我们接着看。')]);
+      final ambient = _AmbientUi();
+      await _screenStoryResident(visit, ambient).openMemory();
+      expect(await visit.agent.presentScreenQuip(
+        text: shown, emotion: 'calm', observedAtMs: _now,
+        source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+      ), isTrue);
+      expect(ambient.presented.single.text, shown);
+      final store = visit.memory.store;
+      final row = store.messages().single;
+      final id = row['id']! as String;
+      final rev = row['source_rev']! as int;
+      if (change == 'edit') store.editMessage(id: id, expectedSourceRev: rev, text: corrected);
+      if (change == 'delete') store.deleteMessage(id: id, expectedSourceRev: rev);
+      visit.clockAt = DateTime.now().millisecondsSinceEpoch + 1;
+      await visit.attachment.submit('刚才你说的是什么？');
+      final body = visit.requests.single;
+      final words = jsonEncode(body);
+      expect(words, change == 'keep' ? contains(shown) : isNot(contains(shown)));
+      if (change == 'edit') expect(words, contains(corrected));
+      if (change == 'keep') {
+        expect((_context(body)['events']! as List).single, containsPair('id', id));
+      }
+      expect(visit.attachment.text, '我们接着看。');
     });
   }
 
@@ -5131,12 +5164,13 @@ void main() {
     });
   }
 
-  for (final (asAside, count, modeChanges) in [
-    for (final asAside in [false, true]) for (final count in [18, 1]) (asAside, count, true),
-    (false, 1, false),
+  for (final (asAside, count, modeChanges, change) in [
+    for (final asAside in [false, true]) for (final count in [18, 1]) (asAside, count, true, ''),
+    for (final change in ['', 'an unrelated pinned memory', 'a corrected screen source', 'an erased screen source'])
+      (false, 1, false, change),
   ]) {
     test('a shown unsaved quip decides the next ${asAside ? 'aside' : 'quip'} with $count remaining '
-        'after ${modeChanges ? 'mode changes and storage failure' : 'storage failure'}', () async {
+        'after ${modeChanges ? 'mode changes and storage failure' : 'storage failure'}${change.isEmpty ? '' : ' and $change'}', () async {
       const first = '这一轮测试还剩18个失败。';
       const unsaved = '这一轮测试还剩1个失败。';
       final next = '这一轮测试还剩$count个失败。';
@@ -5217,6 +5251,24 @@ void main() {
         visit.database.execute('DROP TRIGGER reject_screen_line');
         expect(visit.agent.screenLineRepeats(first), isTrue);
         expect(visit.agent.screenLineRepeats(unsaved), isFalse);
+        const corrected = '更正后的画面说明。';
+        if (change.isNotEmpty) {
+          final cutoff = store.archive['history_after_seq'];
+          final firstId = store.messages().single['id'] as String;
+          if (change == 'a corrected screen source') {
+            store.editMessage(id: firstId, expectedSourceRev: 1, text: corrected);
+          } else if (change == 'an erased screen source') {
+            store.deleteMessage(id: firstId, expectedSourceRev: 1);
+          } else {
+            store.saveManual(
+              const CompanionMemory(id: '65878ac3-81ce-4964-b5fe-75cf9e21e2a7', text: '蓝色雨伞', pinned: true),
+              expectedRowRev: null, currentValueChange: true, realityKnown: true,
+            );
+          }
+          visit.memory.changed();
+          expect(store.archive['history_after_seq'] == cutoff, change != 'an erased screen source');
+          expect(store.archive['control_revision'], greaterThan(revision));
+        }
 
         elapsed += companionScreenTempos['normal']!.aside;
         final requestCount = asAside ? 4 : 3;
@@ -5224,9 +5276,13 @@ void main() {
         await pumpEventQueue(times: 100);
         expect(visit.requests, hasLength(requestCount));
         expect(native.samples, 3);
-        expect(ambient.presented.map((line) => line.text), [first, unsaved, if (count == 18) next],
+        final repeat = count == 18 || change == 'a corrected screen source' || change == 'an erased screen source';
+        expect(ambient.presented.map((line) => line.text), [first, unsaved, if (repeat) next],
           reason: 'the latest actual speech decides, even when older SQLite history disagrees');
-        expect(savedLines(), [first, if (count == 18) next]);
+        expect(savedLines(), [
+          if (change != 'an erased screen source') change == 'a corrected screen source' ? corrected : first,
+          if (repeat) next,
+        ]);
       } finally {
         visit.database.execute('DROP TRIGGER IF EXISTS reject_screen_line');
         if (!native.releaseNote.isCompleted) native.releaseNote.complete();
@@ -8236,6 +8292,43 @@ void main() {
     }
   });
 
+  test('an affinity retry with no new day refreshes the displayed settlement after a failed seal', () async {
+    final directory = Directory.systemTemp.createTempSync('room-seal-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final start = DateTime.utc(2026, 11, 20, 12).millisecondsSinceEpoch;
+    var at = start;
+    final visit = await _Visit.open([], memoryPath: path, clock: () =>
+      CompanionInitiativeClock(wallMs: at, monoMs: 0, offsetMinutes: 0));
+    visit.attachment.updateCharacter(const CompanionCharacter(name: '米粒'), const CompanionMoves(), sourceKey: 'local:seal');
+    final role = visit.attachment.characterId!;
+    final store = visit.memory.store;
+    void record(String id, int stamp) => store.recordCompanionPresence(
+      characterId: role, segmentId: id, startedAtMs: stamp, elapsedMs: 65000, offsetMinutes: 0);
+    record('first', start - Duration.millisecondsPerDay);
+    store.settleCompanionAffinity(nowMs: start, offsetMinutes: 0);
+    record('second', start);
+    visit.memory.changed();
+    expect(visit.attachment.affinity?.settledDay, '2026-11-19');
+    final journal = sqlite3.open('$path.presence.sqlite');
+    addTearDown(journal.close);
+    journal.execute('''CREATE TRIGGER fail_seal BEFORE DELETE ON settling
+      BEGIN SELECT RAISE(ABORT, 'seal unavailable'); END''');
+    const hidden = CompanionInitiativeView(visible: false, resumed: false, blocked: false,
+      enabled: false, accessible: false, contextKey: 'seal');
+    at += Duration.millisecondsPerDay;
+    visit.attachment.observe(hidden);
+    expect(store.companionAffinity(characterId: role)?['settled_through_day'], '2026-11-20');
+    expect(visit.attachment.affinity?.settledDay, '2026-11-19');
+    journal.execute('DROP TRIGGER fail_seal');
+    var notified = 0;
+    visit.memory.addListener(() => notified++);
+    visit.attachment.observe(hidden);
+    expect(visit.attachment.affinity?.settledDay, '2026-11-20');
+    // The retry returns no rows, but the room is still told to read again.
+    expect(notified, greaterThan(0));
+  });
+
   for (final (reopen, anotherSegment) in [(false, false), (true, false), (true, true)]) {
     test('a final measured presence checkpoint survives a write lock at midnight (reopen: $reopen, another segment: $anotherSegment)', () async {
       final directory = Directory.systemTemp.createTempSync('companion-final-presence-');
@@ -9840,6 +9933,29 @@ void main() {
       }
     }, _Loopback()),
   );
+
+  for (final status in [400, 503]) {
+    test('a rejected earlier screen line leaves later phone history deliverable (HTTP $status)',
+        () => HttpOverrides.runWithHttpOverrides(() async {
+      var posts = 0;
+      final fixture = await _FirstScreenVisit.open(receipt: () async => ++posts == 1 ? status : 200,
+          commitScreenLines: true);
+      final store = fixture.visit.memory.store;
+      const earlier = 'screen::earlier-line';
+      store.submitMessage(id: earlier, sessionId: store.lightSessionId, role: 'assistant',
+        text: '早先的屏幕台词。', saidAtUtc: _now - 2000, offsetMinutes: 480,
+        characterId: fixture.visit.attachment.characterId);
+      final next = fixture.screen(2, _now - 1000);
+      await fixture.visit.attachment.submit('刚才第二句说了什么？');
+      expect(fixture.writes.map((row) => row['id']), [earlier, if (status == 400) next['id']]);
+      expect(fixture.peer.prompts.map((p) => p.text), ['刚才第二句说了什么？']);
+      expect(store.messages().map((row) => row['id']), containsAllInOrder([earlier, next['id']]));
+      final records = fixture.peer.records['first-screen-session']!;
+      final committed = records.where((row) => row['type'] == 'assistant/message')
+          .map((row) => ((row['data']! as Map)['message']! as Map)['id']);
+      expect(committed.contains(next['id']), status == 400);
+    }, _Loopback()));
+  }
 
   test(
     'a prebinding failure is silent and its previous segment is not replayed on a later binding',
