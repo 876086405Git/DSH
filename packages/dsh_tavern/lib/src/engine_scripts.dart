@@ -1,6 +1,6 @@
 part of 'engine.dart';
 
-typedef _ScriptBuiltView = ({TavernScriptSnapshot snapshot, String resourceKey});
+typedef _ScriptBuiltView = ({TavernScriptSnapshot snapshot, String resourceKey, Object? displayVersion});
 
 class _ScriptContextState {
   _ScriptContextState(this.value);
@@ -1035,7 +1035,14 @@ class _ScriptCoordinator implements TavernScriptBridge, TavernHelperGenerationCo
       // Body checkpoints do not advance tree_revision. Capture that separate
       // read token and recheck it after the projection yields between batches.
       final displayVersion = latest == null ? null : engine._store.displayVersion(latest.chatId);
-      final messages = latest == null ? <TavernScriptMessage>[] : await _projectMessages(latest, includeSwipes: true);
+      // Full message and swipe projections depend only on this committed
+      // chat view. Variables, card files and other resources are checked separately.
+      final messageView = context.resourceView;
+      final messages = latest == null
+          ? <TavernScriptMessage>[]
+          : messageView != null && identical(messageView.displayVersion, displayVersion)
+          ? messageView.snapshot.messages
+          : await _projectMessages(latest, includeSwipes: true);
       if (context.closed) return null;
       if (messages == null ||
           latest != null && !identical(displayVersion, engine._store.displayVersion(latest.chatId))) {
@@ -1106,11 +1113,12 @@ class _ScriptCoordinator implements TavernScriptBridge, TavernHelperGenerationCo
             previous.snapshot,
             lastSeq: context.seq,
             pathRevision: capture?.revision ?? '$epoch:path:none',
-            messages: messages,
+            messages: identical(messages, previous.snapshot.messages) ? null : messages,
             variableSnapshots: variables,
             capabilities: capabilities,
           ),
           resourceKey: resourceKey,
+          displayVersion: displayVersion,
         );
       }
       final snapshot = TavernScriptSnapshot(
@@ -1145,7 +1153,7 @@ class _ScriptCoordinator implements TavernScriptBridge, TavernHelperGenerationCo
         },
         capabilities: capabilities,
       );
-      return context.resourceView = (snapshot: snapshot, resourceKey: resourceKey);
+      return context.resourceView = (snapshot: snapshot, resourceKey: resourceKey, displayVersion: displayVersion);
     }
   }
 
