@@ -10,7 +10,7 @@ import 'package:dsh_app/tavern/tavern_canvas_host.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _canvas({bool noScripts = false}) => tavernCanvasDocument(
+String _canvas({bool noScripts = false, bool mvu = false}) => tavernCanvasDocument(
   text: const Color(0xff112233),
   accent: const Color(0xff445566),
   muted: const Color(0xff778899),
@@ -21,6 +21,15 @@ String _canvas({bool noScripts = false}) => tavernCanvasDocument(
   lineHeight: 1.6,
   nonce: 'n0nce',
   noScripts: noScripts,
+  card: mvu
+      ? const {
+          'extensions': {
+            'dshgo': {
+              'mvu': {'enabled': true},
+            },
+          },
+        }
+      : null,
 );
 
 void main() {
@@ -44,6 +53,18 @@ void main() {
       'node',
       ['--test', 'test/tavern/support/canvas_host_test.mjs'],
       environment: {'DSH_HOST_SCRIPT': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
+  test('message scripts read adopted MVU data at startup and on later deliveries', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-canvas-mvu-data-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas(mvu: true));
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_mvu_data_test.mjs'],
+      environment: {'DSH_CANVAS_MVU_PAGE': file.path},
     );
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });

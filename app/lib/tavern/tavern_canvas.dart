@@ -406,7 +406,8 @@ $preload
   // which message it belongs to from the stack, however late it runs: in a
   // timer, a handler, after an await.
   var marks=[];
-  function mark(m){return marks.push(typeof WeakRef==='function'?new WeakRef(m):{deref:function(){return m;}})-1;}
+  function weakRow(m){return typeof WeakRef==='function'?new WeakRef(m):{deref:function(){return m;}};}
+  function mark(m){return marks.push(weakRow(m))-1;}
   function runIn(els){
     els.forEach(function(m){
       [].slice.call(m.querySelectorAll('script')).forEach(function(old){
@@ -625,7 +626,11 @@ $tavernPrepareFontStylesJs
     var m=s.id===undefined?null:msgs[s.id];
     return vars[s.key]={target:s.target||{scope:'message'},version:null,value:m&&m.data?m.data:{},seq:0};
   }
-  function getVariables(o){var e=kept(slot(o));return clone(e.pending!==undefined?e.pending:e.value);}
+  function getVariables(o){
+    var s=slot(o);
+    if(phaseView&&(s.id===phaseView.id||(s.key==='message'&&phaseView.id===msgs.length-1)))return clone(phaseView.data);
+    var e=kept(s);return clone(e.pending!==undefined?e.pending:e.value);
+  }
   function replaceVariables(variables,o){
     var e=kept(slot(o)),mine=++e.seq;
     e.pending=clone(variables)||{};
@@ -700,6 +705,9 @@ $tavernPrepareFontStylesJs
     (x.variables||[]).forEach(setVar);
     pathRev=x.newRevision;
     if(up.length)renumber(up);
+    var touched=up.map(function(m){return m.ref;});
+    (x.variables||[]).forEach(function(v){if(v.target.scope==='message')touched.push(v.target.messageRef);});
+    if(touched.length)notifyDisplayedMvu(touched);
   }
   dsh.scripts={
     ready:function(){
@@ -714,6 +722,7 @@ $tavernPrepareFontStylesJs
         lastSeq=s.lastSeq||0;pathRev=s.pathRevision||null;loaded=true;
         renumber();
         var waiting=held;held=[];waiting.forEach(dsh.scripts.deliver);
+        if(loaded)notifyDisplayedMvu(null);
         // The library's presets, for getPreset by name, on the way.
         preloadPresets();
         // A held delivery that moved the path read the snapshot again: wait
@@ -818,10 +827,10 @@ $tavernPrepareFontStylesJs
         var ss=x.swipes&&x.swipes.length?x.swipes:[{text:x.message,data:x.data,info:{}}];
         base.swipe_id=x.swipeId||0;
         base.swipes=ss.map(function(s){return s.text;});
-        base.swipes_data=ss.map(function(s){return s.data===undefined?{}:s.data;});
+        base.swipes_data=ss.map(function(s,j){return phaseView&&phaseView.id===id&&j===base.swipe_id?phaseView.data:(s.data===undefined?{}:s.data);});
         base.swipes_info=ss.map(function(s){return s.info||{};});
       }else{
-        base.message=x.message;base.data=x.data===undefined?{}:x.data;base.extra=x.extra||{};
+        base.message=x.message;base.data=phaseView&&phaseView.id===id?phaseView.data:(x.data===undefined?{}:x.data);base.extra=x.extra||{};
       }
       out.push(clone(base));
     }
@@ -1315,6 +1324,10 @@ $tavernPrepareFontStylesJs
     var at=-1;for(var i=0;i<list.length;i++)if(list[i].fn===fn)at=i;
     if(at>=0&&!where)return {stop:function(){eventRemoveListener(n,fn);}};
     var h=at>=0?list.splice(at,1)[0]:{fn:fn,once:once,owner:listenerOwner()};
+    if(at<0&&k===endedMvu){
+      var row=h.owner==='page'?callerMessage():(typeof h.owner==='object'?owner(h.owner):null);
+      if(row){h.row=weakRow(row);h.data=displayedData(row);}
+    }
     if(where==='first')list.unshift(h);else list.push(h);
     return {stop:function(){eventRemoveListener(n,fn);}};
   }
@@ -1330,12 +1343,74 @@ $tavernPrepareFontStylesJs
   function eventClearEvent(n){var k=evName(n);on[k]=(on[k]||[]).filter(others);}
   function eventClearListener(fn){for(var k in on)on[k]=on[k].filter(function(h){return h.fn!==fn;});}
   function eventClearAll(){for(var k in on)on[k]=on[k].filter(others);}
-  function fire(k,args){
-    var hs=(on[k]||[]).slice();
-    on[k]=(on[k]||[]).filter(function(h){return !h.once;});
-    return Promise.all(hs.map(function(h){
-      return new Promise(function(ok){ok(h.fn.apply(null,args));}).then(function(){return null;},function(e){return e||new Error('failed');});
-    }));
+  var endedMvu='MAG_VARIABLE_UPDATE_ENDED',phaseView=null;
+  function displayedData(row){
+    var m=msgs[Number(row.getAttribute('mesid'))],node=row.dataset.node;
+    if(m&&m.ref.nodeId===node)return m.data||null;
+  }
+  // Engine data is JSON. Reordering object members does not change a value.
+  function sameData(a,b){
+    if(a===b)return true;
+    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+    var keys=Object.keys(a);
+    return keys.length===Object.keys(b).length&&keys.every(function(k){
+      return Object.prototype.hasOwnProperty.call(b,k)&&sameData(a[k],b[k]);
+    });
+  }
+  function invokeListener(h,args,view){
+    return new Promise(function(ok){
+      var outer=phaseView;
+      phaseView=view||null;
+      var input=view&&clone(view.data),result;
+      try{result=h.fn.apply(null,args);ok(result);}finally{
+        phaseView=outer;
+        if(view){
+          var wrote=!sameData(input,view.data);
+          var async=result&&typeof result.then==='function';
+          h.phase={seen:async&&!wrote?null:clone(view.data),reconcile:!wrote};
+        }
+      }
+    }).then(function(){return null;},function(e){return e||new Error('failed');});
+  }
+  // A committed change seen first (or differently) by this floor is delivered
+  // after its cache changed. A matching candidate already ran the same hook.
+  function notifyDisplayedMvu(touched){
+    var list=on[endedMvu];if(!list)return;
+    var changes=[];
+    on[endedMvu]=list.filter(function(h){
+      if(!h.row)return true;
+      var row=h.row.deref();if(!row||!row.isConnected)return false;
+      var m=msgs[Number(row.getAttribute('mesid'))];
+      if(!m||(touched&&!touched.some(function(ref){return sameRef(m.ref,ref);})))return true;
+      var next=displayedData(row),before=h.data,phase=h.phase;
+      if(next===undefined)return true;
+      h.data=next;delete h.phase;
+      var value=next||{},unchanged=sameData(value,before||{});
+      if(phase&&phase.seen&&sameData(value,phase.seen))return true;
+      if(unchanged&&!(phase&&phase.reconcile&&phase.seen))return true;
+      changes.push([h,next,before]);return !h.once;
+    });
+    changes.forEach(function(c){
+      invokeListener(c[0],[clone(c[1])||{},clone(c[2])||{}]).then(function(e){
+        if(e)reportIssues([{code:'hookFailure',message:String(e.message||e)}]);
+      });
+    });
+  }
+  function fire(k,args,delivery){
+    var list=on[k]||[],hits=[],keep=[];
+    list.forEach(function(h){
+      var view=null;
+      if(k===endedMvu&&h.row){
+        var row=h.row.deref();if(!row||!row.isConnected)return;
+        var id=Number(row.getAttribute('mesid')),m=msgs[id];
+        // Native hooks are broadcast: a previous floor can edit a new reply.
+        // Only the targeted floor reads this candidate as its own data.
+        if(m&&delivery&&sameRef(m.ref,delivery.nodeRef)&&row.dataset.node===m.ref.nodeId)view={id:id,data:args[0]};
+      }
+      hits.push([h,view]);if(!h.once)keep.push(h);
+    });
+    on[k]=keep;
+    return Promise.all(hits.map(function(hit){return invokeListener(hit[0],args,hit[1]);}));
   }
   function settle(){
     if(!inflight.length)return Promise.resolve();
@@ -1353,7 +1428,7 @@ $tavernPrepareFontStylesJs
     // The engine's iframe-namespace events are 酒馆助手's own (js_…), never
     // ST's global GENERATION_STARTED / ENDED.
     var name=d.namespace==='iframe'?'js_'+String(d.name||'').toLowerCase():(d.name||'');
-    first.then(function(){watching.push(w);return fire(evName(name),d.args||[]);}).then(function(results){
+    first.then(function(){watching.push(w);return fire(evName(name),d.args||[],d);}).then(function(results){
       var at=watching.indexOf(w);if(at>=0)watching.splice(at,1);
       return settle().then(function(){return Promise.all(w.entries.map(function(e){return e.done;}));}).then(function(){
         var issues=results.filter(Boolean).map(function(e){return {code:'hookFailure',message:String(e&&e.message||e)};});

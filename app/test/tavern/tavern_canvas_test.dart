@@ -409,7 +409,7 @@ void main() {
     expect(mvu, contains("initializeGlobal('Mvu',Mvu)"));
     expect(mvu, contains('started=dsh.scripts.ready().then(go,go);'));
     // Its events answered with the candidate; the engine's resources kept
-    // from the snapshot and each delivery.
+    // from the snapshot and each delivery, including a data-only revision.
     expect(mvu, contains('if(mvu)ack.mvu=mvu;'));
     expect(mvu, contains('adoptResources(s.resourceRefs,s.context);'));
     expect(mvu, contains('adoptResources(x.resourceRefs);'));
