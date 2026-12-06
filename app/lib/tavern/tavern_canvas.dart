@@ -17,6 +17,7 @@ import 'package:dsh_tavern/dsh_tavern.dart' show PersonaSelection, TavernPersona
 import 'tavern_canvas_frames.dart';
 import 'tavern_canvas_helpers.dart';
 import 'tavern_canvas_host.dart';
+import 'tavern_font_styles.dart';
 import 'tavern_card_scripts.dart' show tavernUsesMvu;
 import 'tavern_front_bounds.dart';
 import 'tavern_islands.dart' show tavernFence, tavernFenceIsHtml, tavernHtmlBlocks, tavernPageColors, tavernStreamFence;
@@ -528,6 +529,10 @@ ${lowPower ? tavernCalmJs : ''}
       if(stay)toBottom();
     }
   };
+$tavernFontStylesJs
+$tavernPrepareFontStylesJs
+  dsh.prepareFrontFonts=function(doc){dshPrepareFontStyles(doc,$offline);};
+  dsh.loadFrontFonts=function(doc){dshLoadFontStyles(doc,$offline);};
   // Card scripts' synchronous getters (酒馆助手's shape, P2 §4.3): a copy of
   // what the engine had at the snapshot, written through with dsh.call. A
   // write reads back at once, then settles to what the engine kept, or back

@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:ui' show Color;
 
 import 'tavern_components.dart';
+import 'tavern_font_styles.dart';
 import 'tavern_page_perf.dart';
 
 /// Where islands and 整页画布 are loaded from: their pages' origin, so a card's
@@ -277,6 +278,8 @@ String tavernIslandDocument(
   bool lowPower = false,
   bool perf = false,
 }) {
+  final content = tavernIslandFontStyles(html, offline: offline);
+  final fonts = !offline && content != html;
   final preload = noScripts
       ? ''
       : [
@@ -313,10 +316,11 @@ p{margin:0 0 .6em;}
 ${lowPower ? tavernCalmCss : ''}
 </style></head>
 <body>$preload<div id="dsh-island">
-$html
+$content
 </div>
 <script nonce="$nonce">
 (function(){
+${fonts ? "$tavernFontStylesJs document.addEventListener('DOMContentLoaded',function(){dshLoadFontStyles(document,false);},{once:true});" : ''}
   var last=0;
   function report(){
     var h=Math.ceil(document.getElementById('dsh-island').getBoundingClientRect().height);

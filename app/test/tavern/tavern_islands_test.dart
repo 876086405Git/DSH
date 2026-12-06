@@ -206,6 +206,23 @@ void main() {
     expect(offline, isNot(contains("'unsafe-eval' 'nonce-")));
   });
 
+  test('the island defers font links even when card scripts are disabled and omits them offline', () {
+    const font = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">';
+    String page(bool offline) => tavernIslandDocument(
+      '$font<article>正文</article>',
+      text: const Color(0xff112233),
+      accent: const Color(0xff445566),
+      fontSize: 15,
+      nonce: 'n0nce',
+      noScripts: true,
+      offline: offline,
+    );
+    expect(page(false), contains('<link disabled data-dsh-font rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><article>正文</article>'));
+    expect(page(false), contains("script-src-attr 'none'"));
+    expect(page(true), isNot(contains('https://fonts.googleapis.com')));
+    expect(page(true), contains("default-src 'none'"));
+  });
+
   test("a status bar's island reads its floor (read only), with jQuery and lodash first", () {
     expect(tavernIslandReadsStory("<script>await waitGlobalInitialized('Mvu');</script>"), isTrue);
     expect(tavernIslandReadsStory("<script>getVariables({type:'message'})</script>"), isTrue);
