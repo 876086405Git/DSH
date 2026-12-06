@@ -615,6 +615,46 @@ void main() {
     h.expectNoGeneration();
   });
 
+  test('a batch only needs an explicit swipe when its shrink would drop the target or selection', () async {
+    final h = await ScriptFixture.open();
+    final branch = await _branches(h, withFirstChild: true);
+    final context = branch.context.id;
+    await h.bridge.setChatMessages(context, [
+      TavernScriptMessagePatch(
+        ref: branch.t,
+        fields: {
+          'swipes': ['S', 'T', 'U'],
+        },
+      ),
+    ]);
+    await expectLater(
+      () => h.bridge.setChatMessages(context, [
+        TavernScriptMessagePatch(ref: branch.p, fields: {'message': 'must not commit'}),
+        TavernScriptMessagePatch(
+          ref: branch.s,
+          fields: {
+            'swipes': ['S'],
+          },
+        ),
+      ]),
+      throwsA(scriptError(TavernScriptErrorCode.invalidArgument)),
+    );
+    final shrunk = await h.bridge.setChatMessages(context, [
+      TavernScriptMessagePatch(
+        ref: branch.t,
+        fields: {
+          'swipes': ['S', 'T'],
+        },
+      ),
+    ]);
+    expect(shrunk.removedRefs, hasLength(1));
+    final rows = (await h.bridge.getChatMessages(context, const TavernMessageRange(), includeSwipes: true)).messages;
+    expect(rows.map((row) => row.message), ['P', 'T', 'Y']);
+    expect(rows[1].swipes.map((swipe) => swipe.ref), [branch.s, branch.t]);
+    expect(await _data(h, context, branch.x!), {'owner': 'X'});
+    h.expectNoGeneration();
+  });
+
   test('swipe shrink preserves retained remembered child and reparents removed page branches', () async {
     final h = await ScriptFixture.open();
     final branch = await _branches(h, withFirstChild: true);

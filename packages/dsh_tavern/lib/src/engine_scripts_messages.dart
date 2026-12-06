@@ -394,17 +394,19 @@ extension _ScriptMessageOperations on _ScriptCoordinator {
     final family = engine._store.children(capture.chatId, node.message.parentId);
     final familyIds = [for (final page in family) page.message.nodeId];
     final targetIndex = familyIds.indexOf(target);
-    final visible = capture.path.where((page) => page.message.parentId == node.message.parentId).firstOrNull;
     final newCount = fields['swipes'] is List<Object?> ? (fields['swipes']! as List<Object?>).length : family.length;
     final selectedIndex = fields['swipeId'] as int? ?? targetIndex;
-    if (!fields.containsKey('swipeId') &&
-        (targetIndex >= newCount || visible != null && familyIds.indexOf(visible.message.nodeId) >= newCount)) {
-      throw _messageScriptError(
-        contextId,
-        'setChatMessages',
-        TavernScriptErrorCode.invalidArgument,
-        'Removing the target or selected page requires an explicit retained swipeId.',
-      );
+    // Only an implicit shrink can remove the selected page of this family.
+    if (!fields.containsKey('swipeId') && newCount < family.length) {
+      final visible = capture.path.where((page) => page.message.parentId == node.message.parentId).firstOrNull;
+      if (targetIndex >= newCount || visible != null && familyIds.indexOf(visible.message.nodeId) >= newCount) {
+        throw _messageScriptError(
+          contextId,
+          'setChatMessages',
+          TavernScriptErrorCode.invalidArgument,
+          'Removing the target or selected page requires an explicit retained swipeId.',
+        );
+      }
     }
     if (selectedIndex >= newCount) {
       throw _messageScriptError(
