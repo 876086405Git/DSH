@@ -219,7 +219,7 @@ class _Hit extends StatelessWidget {
                     final container = ProviderScope.containerOf(context, listen: false);
                     final page = Navigator.of(context);
                     Navigator.of(sheet).pop();
-                    await container.read(tavernProvider).selectSibling(chatId, message.nodeId, message.siblingIndex);
+                    await container.read(tavernProvider).selectSibling(chatId, message.nodeId);
                     Feel.tick();
                     container.read(tavernJumpProvider(chatId).notifier).go(message.nodeId);
                     if (page.mounted) page.pop();
