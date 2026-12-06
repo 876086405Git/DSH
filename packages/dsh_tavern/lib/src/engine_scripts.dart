@@ -1286,6 +1286,14 @@ class _ScriptCoordinator implements TavernScriptBridge, TavernHelperGenerationCo
     }
   }
 
+  ({int? messageId, int? swipeId, String? pathRevision}) _eventLocation(
+    TavernScriptSnapshot? view,
+    TavernScriptMessageRef? ref,
+  ) {
+    final message = ref == null ? null : view?.messages.where((item) => item.ref == ref).firstOrNull;
+    return (messageId: message?.messageId, swipeId: message?.swipeId, pathRevision: view?.pathRevision);
+  }
+
   TavernScriptDispatch _dispatch(
     _ScriptContextState context, {
     required TavernScriptDispatchKind kind,
@@ -1300,12 +1308,10 @@ class _ScriptCoordinator implements TavernScriptBridge, TavernHelperGenerationCo
   }) {
     context.seq++;
     final view = context.view;
-    final message = view?.messages.where((item) => item.ref == ref).firstOrNull;
     if (view != null) {
       context.view = TavernScriptSnapshot.withState(view, lastSeq: context.seq, capabilities: capabilities);
     }
-    final captured =
-        location ?? (messageId: message?.messageId, swipeId: message?.swipeId, pathRevision: view?.pathRevision);
+    final captured = location ?? _eventLocation(view, ref);
     return TavernScriptDispatch(
       kind: kind,
       eventId: eventId ?? 'event-${_newStateId()}',
@@ -1647,10 +1653,7 @@ class _ScriptCoordinator implements TavernScriptBridge, TavernHelperGenerationCo
     bool serialized = false,
   }) {
     final eventId = 'event-${_newStateId()}';
-    final message = context.view?.messages.where((item) => item.ref == event.nodeRef).firstOrNull;
-    final location =
-        event.location ??
-        (messageId: message?.messageId, swipeId: message?.swipeId, pathRevision: context.view?.pathRevision);
+    final location = event.location ?? _eventLocation(context.view, event.nodeRef);
     final token = _ScriptCancellation();
     context.pending[eventId] = token;
     if (cancellation != null) {

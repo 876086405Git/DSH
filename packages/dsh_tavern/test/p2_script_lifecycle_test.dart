@@ -9,6 +9,75 @@ import 'package:test/test.dart';
 import 'p2_script_test_support.dart';
 
 void main() {
+  for (final rotate in [false, true]) {
+    test(
+      'queued edit retains its captured floor across ${rotate ? 'rotation and undo' : 'another data write'}',
+      () async {
+        final h = await ScriptFixture.open();
+        final character = await h.card('Queued edit');
+        final chat = await h.emptyChat(character);
+        final context = await h.context(chat, characterId: character);
+        const quiet = TavernScriptWriteOptions(refresh: TavernScriptRefresh.none);
+        await h.bridge.createChatMessages(context.id, [
+          for (final text in ['A', 'B', 'C']) TavernScriptMessageDraft(role: TavernScriptRole.assistant, message: text),
+        ], options: quiet);
+        final before = await h.bridge.getChatMessages(context.id, const TavernMessageRange());
+        final target = before.messages.last.ref;
+        final first = Completer<void>();
+        final release = Completer<void>();
+        addTearDown(() {
+          if (!release.isCompleted) release.complete();
+        });
+        final host = ScriptHost();
+        host.onDispatch = (event, _) async {
+          if (event.name == 'MESSAGE_EDITED' && event.nodeRef == before.messages.first.ref) {
+            first.complete();
+            await release.future;
+          }
+          return TavernScriptDispatchAck(eventId: event.eventId);
+        };
+        h.bridge.attachHost(host);
+        final terminal = h.bridge
+            .watchEvents(chatId: chat)
+            .firstWhere(
+              (event) =>
+                  event.name == 'MESSAGE_EDITED' && event.dispatch.nodeRef == target && event.phase != 'published',
+            );
+        await h.bridge.setChatMessages(context.id, [
+          TavernScriptMessagePatch(messageId: 0, fields: {'message': 'A1'}),
+        ], options: quiet);
+        await first.future;
+        await h.bridge.setChatMessages(context.id, [
+          TavernScriptMessagePatch(ref: target, fields: {'message': 'C1'}),
+        ], options: quiet);
+        final captured = await h.bridge.snapshot(context.id);
+        if (rotate) {
+          // Structural writes cancel pending hooks; undo restores the physical node.
+          await h.bridge.rotateChatMessages(context.id, 0, 2, 3, options: quiet);
+          final deletion = await h.engine.deleteFrom(chat, target.nodeId);
+          expect(await h.engine.undoDeleteFrom(chat, deletion), isTrue);
+          expect((await h.engine.path(chat)).first.nodeId, target.nodeId);
+        } else {
+          await h.bridge.setChatMessages(context.id, [
+            TavernScriptMessagePatch(messageId: 1, fields: {'message': 'B1'}),
+          ], options: quiet);
+          expect(host.deliveries.where((event) => event.name == 'MESSAGE_EDITED'), hasLength(1));
+        }
+        release.complete();
+        final event = await terminal;
+        expect(event.phase, rotate ? 'failed' : 'acknowledged');
+        expect(event.issues.any((issue) => issue.cancelled), rotate);
+        expect(event.dispatch.nodeRef, target);
+        expect(event.dispatch.messageId, 2);
+        expect(event.dispatch.swipeId, 0);
+        expect(event.dispatch.pathRevision, captured.pathRevision);
+        expect(event.seq, greaterThan(captured.lastSeq));
+        expect(host.deliveries.any((delivery) => delivery.eventId == event.dispatch.eventId), !rotate);
+        h.expectNoGeneration();
+      },
+    );
+  }
+
   test('preparation freezes real writes and prompt visibility before nonblocking SENT', () async {
     final h = await ScriptFixture.open(allowModel: true);
     final character = await h.card('Prepare', greeting: 'G');
