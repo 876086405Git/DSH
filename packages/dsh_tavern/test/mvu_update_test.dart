@@ -247,6 +247,74 @@ _.add('missing', 1);
     expect(result.issues.single.offset, message.indexOf("_.add('missing'"));
   });
 
+  test('JSON Patch inserts and removes exact object member names', () async {
+    final previous = <String, Object?>{
+      'stat_data': {
+        'scores': {'7': 11, '007': 2, '': 9, 'bracket]': 1},
+        'shelf': [0, 2],
+      },
+      'schema': _objectSchema({
+        'scores': _objectSchema({
+          '7': {'type': 'number', 'required': true},
+          '007': {'type': 'number', 'required': false},
+          '': {'type': 'number', 'required': false},
+          'bracket]': {'type': 'number', 'required': false},
+        }, extensible: false),
+        'shelf': {'type': 'array', 'extensible': true},
+      }),
+    };
+    Future<MvuResult> patch(MvuJson data, List<MvuJson> ops) =>
+        updateMvu('<JSONPatch>${jsonEncode(ops)}</JSONPatch>', data, blocksOnly: true);
+
+    final inserted = await patch(previous, [
+      {'op': 'add', 'path': '/scores/007', 'value': 33},
+      {'op': 'add', 'path': '/scores/bracket]', 'value': 4},
+      {'op': 'add', 'path': '/shelf/1', 'value': 1},
+    ]);
+    expect(inserted.issues, isEmpty);
+    expect(_state(inserted), {
+      'scores': {'7': 11, '007': 33, '': 9, 'bracket]': 4},
+      'shelf': [0, 1, 2],
+    });
+    final removed = await patch(inserted.data, [
+      {'op': 'remove', 'path': '/scores/007'},
+      {'op': 'remove', 'path': '/scores/'},
+    ]);
+    expect(removed.issues, isEmpty);
+    expect(_state(removed)['scores'], {'7': 11, 'bracket]': 4});
+  });
+
+  test('a legacy reason named json_patch keeps its command syntax after parsed feedback', () async {
+    const message = '''<update>
+_.remove(scores['']); //json_patch
+<JSONPatch>[{"op":"add","path":"/scores/007","value":2}]</JSONPatch>
+</update>''';
+    for (final roundTrip in [false, true]) {
+      final result = await updateMvu(
+        message,
+        {
+          'stat_data': {
+            'scores': {'': 9, '007': 1},
+          },
+          'schema': _objectSchema({'scores': _objectSchema({})}),
+        },
+        blocksOnly: true,
+        onPhase: roundTrip
+            ? (phase) async {
+                if (phase.kind == MvuPhaseKind.parsed) {
+                  phase.commands = [
+                    for (final c in phase.commands)
+                      MvuCommand(type: c.type, fullMatch: c.fullMatch, args: c.args, reason: c.reason),
+                  ];
+                }
+              }
+            : null,
+      );
+      expect(_state(result)['scores'], {'': 9, '007': 2});
+      expect(result.issues.map((issue) => issue.code), ['command_target']);
+    }
+  });
+
   test('numeric object keys retain the required schema of their children', () async {
     final result = await updateMvu("_.remove('stats.2026.hp');", <String, Object?>{
       'stat_data': <String, Object?>{

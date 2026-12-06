@@ -350,6 +350,9 @@ String? _mvuExecuteCommand(
 }) {
   final state = data['stat_data'];
   final dataPath = command.reason == 'json_patch' ? tokens : _mvuDataPath(state, path, tokens);
+  // The parser serializes patch operations as objects. A legacy call can
+  // carry the same reason in a line comment; it still uses legacy keys.
+  final patchKeys = command.reason == 'json_patch' && command.fullMatch.startsWith('{');
   final found = _mvuAt(state, dataPath);
   final reason = command.reason.isEmpty ? '' : '(${command.reason})';
   String? reject(String code, String message) {
@@ -416,7 +419,11 @@ String? _mvuExecuteCommand(
           existing.value != null && existing.value is! MvuJson && existing.value is! List<Object?>) {
         return reject('command_target', 'Insertion requires an existing collection or null target: $path.');
       }
-      final Object? key = command.args.length >= 3 ? _mvuParseArgument(command.args[1]) : null;
+      final keyArg = command.args.length >= 3 ? command.args[1] : null;
+      // Numeric JSON Pointer tokens are still literal names on objects.
+      final key = patchKeys && existing.value is! List<Object?> && keyArg is String && RegExp(r'^\d+$').hasMatch(keyArg)
+          ? keyArg
+          : _mvuParseArgument(keyArg);
       if (targetSchema != null) {
         if (targetSchema['type'] == 'object' && targetSchema['extensible'] == false) {
           if (command.args.length == 2) {
@@ -424,7 +431,10 @@ String? _mvuExecuteCommand(
           }
           final properties = targetSchema['properties'];
           final name = _mvuString(key);
-          if (!_mvuAt(properties, _mvuDataPath(properties, name, _mvuPath(name))).exists) {
+          final declared = patchKeys
+              ? properties is MvuJson && properties.containsKey(name)
+              : _mvuAt(properties, _mvuDataPath(properties, name, _mvuPath(name))).exists;
+          if (!declared) {
             return reject('command_schema', 'The object schema does not declare the insertion key: $name.');
           }
         } else if (targetSchema['type'] == 'array' &&
@@ -535,11 +545,11 @@ String? _mvuExecuteCommand(
           key = keys[key.toInt()];
         }
       } else {
-        if (tokens.isEmpty || tokens.last.isEmpty) {
+        if (tokens.isEmpty || (tokens.last.isEmpty && !patchKeys)) {
           return reject('command_target', 'The removal target cannot be determined.');
         }
         final last = tokens.last;
-        key = RegExp(r'^\d+$').hasMatch(last) ? num.tryParse(last) : last;
+        key = !patchKeys && RegExp(r'^\d+$').hasMatch(last) ? num.tryParse(last) : last;
         containerTokens = tokens.sublist(0, tokens.length - 1);
       }
       if (containerTokens.isNotEmpty && !_mvuAt(state, containerTokens).exists) {
