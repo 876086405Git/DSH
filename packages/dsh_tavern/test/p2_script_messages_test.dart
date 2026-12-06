@@ -920,6 +920,50 @@ void main() {
     h.expectNoGeneration();
   });
 
+  test('retrying a failed insertion attaches every new parent before its children', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Insert order');
+    final chat = await h.emptyChat(character);
+    final context = await h.context(chat, characterId: character);
+    await h.bridge.createChatMessages(context.id, [
+      TavernScriptMessageDraft(role: TavernScriptRole.user, message: 'tail'),
+    ]);
+    final before = await h.bridge.getChatMessages(context.id, const TavernMessageRange());
+    final drafts = [
+      for (var i = 0; i < 12; i++)
+        TavernScriptMessageDraft(role: TavernScriptRole.user, message: 'part-$i', data: {'i': i}),
+    ];
+    h.inspect(
+      (db) => db.execute("""
+      CREATE TRIGGER fail_new_chain BEFORE INSERT ON nodes
+      WHEN NEW.text = 'part-7'
+      BEGIN SELECT RAISE(ABORT, 'stop inside chain'); END
+    """),
+      writable: true,
+    );
+    try {
+      await expectLater(
+        () => h.bridge.createChatMessages(context.id, drafts, insertBefore: 0),
+        throwsA(scriptError(TavernScriptErrorCode.storage).having((e) => e.committed, 'committed', isFalse)),
+      );
+    } finally {
+      h.inspect((db) => db.execute('DROP TRIGGER fail_new_chain'), writable: true);
+    }
+    final kept = await h.bridge.getChatMessages(context.id, const TavernMessageRange());
+    expect(kept.pathRevision, before.pathRevision);
+    expect((await h.engine.tree(chat)).map((n) => n.nodeId), [before.messages.single.ref.nodeId]);
+
+    await h.bridge.createChatMessages(context.id, drafts, insertBefore: 0);
+    await h.reopen();
+    final rows = await h.engine.path(chat);
+    expect(rows.map((m) => m.text), [...drafts.map((d) => d.message), 'tail']);
+    expect(rows.last.nodeId, before.messages.single.ref.nodeId);
+    expect(rows.first.parentId, isNull);
+    for (var i = 1; i < rows.length; i++) {
+      expect(rows[i].parentId, rows[i - 1].nodeId);
+    }
+  });
+
   test('a real SQLite failure rolls back the complete message batch and its revision', () async {
     final h = await ScriptFixture.open();
     final character = await h.card('Atomic');
