@@ -10,6 +10,89 @@ import 'package:test/test.dart';
 // Real engine, card files, SQLite, JSONL and backup. No model result is supplied:
 // these operations must never invoke the model or request an API key.
 void main() {
+  test('chat summaries read ordered rosters in one snapshot and retain empty groups', () async {
+    final db = sqlite3.openInMemory();
+    final store = ChatStore.fromDatabase(db);
+    addTearDown(store.close);
+    const host = '\uFEFFhost';
+    const groupId = '\uFEFFgroup';
+    const member = 'actor"🐋';
+    for (final id in ['single', 'empty', 'group', groupId]) {
+      store.createChat(id: id, characterId: host);
+      if (id != 'single') {
+        db.execute(
+          "INSERT INTO group_chats(chat_id, activation, max_speakers, allow_self_responses) VALUES (?, 'manual', 1, 0)",
+          [id],
+        );
+      }
+    }
+    void addMember(String chat, String actor, int position) =>
+        db.execute("INSERT INTO group_members VALUES (?, ?, ?, 1, 0, 'main')", [chat, actor, position]);
+    addMember('group', member, 0);
+    addMember(groupId, 'x', 2);
+    addMember(groupId, '\uFEFFx', 0);
+    addMember(groupId, member, 1);
+
+    var statements = 0;
+    db.trace = SqliteTraceCallback(
+      (_) {
+        statements++;
+        return 0;
+      },
+      row: false,
+      profile: false,
+    );
+    final rows = store.listChats(characterId: host);
+    db.trace = null;
+    expect(statements, 1);
+    final byId = {for (final row in rows) row.id: row};
+    expect(byId.keys, unorderedEquals(['single', 'empty', 'group', groupId]));
+    expect(byId['single']!.kind, TavernChatKind.single);
+    expect(byId['empty']!.kind, TavernChatKind.group);
+    expect(byId['empty']!.memberCharacterIds, isEmpty);
+    expect(byId['group']!.memberCharacterIds, [member]);
+    expect(byId[groupId]!.characterId, host);
+    expect(byId[groupId]!.memberCharacterIds, ['\uFEFFx', member, 'x']);
+    final viaMember = store.listChats(characterId: '\uFEFFx').single;
+    expect(viaMember.id, groupId);
+    expect(viaMember.memberCharacterIds, byId[groupId]!.memberCharacterIds);
+    final group = store.groupChat(groupId)!;
+    expect(group.hostCharacterId, host);
+    expect(group.members.map((member) => member.characterId), viaMember.memberCharacterIds);
+  });
+
+  test('saving a group keeps the exact host identity', () {
+    final db = sqlite3.openInMemory();
+    final store = ChatStore.fromDatabase(db);
+    addTearDown(store.close);
+    const host = '\uFEFFhost';
+    store.createChat(id: 'g', characterId: host, title: 'original');
+    db.execute(
+      "INSERT INTO group_chats(chat_id, activation, max_speakers, allow_self_responses) VALUES ('g', 'manual', 1, 0)",
+    );
+    db.execute("INSERT INTO group_members VALUES ('g', ?, 0, 1, 0, 'main')", [host]);
+    final original = store.groupChat('g')!;
+    store.saveGroup(original);
+    final rebound = TavernGroupChat(
+      chatId: 'g',
+      title: 'rebound',
+      hostCharacterId: 'host',
+      members: const [],
+      activation: TavernGroupActivation.manual,
+      maxSpeakersPerTurn: 1,
+      allowSelfResponses: false,
+    );
+
+    expect(
+      () => store.saveGroup(rebound),
+      throwsA(isA<StateError>().having((e) => e.message, 'message', 'A group host cannot be rebound.')),
+    );
+    final saved = store.groupChat('g')!;
+    expect(saved.hostCharacterId, host);
+    expect(saved.title, 'original');
+    expect(saved.members.single.characterId, host);
+  });
+
   test('group CRUD keeps duplicate names distinct and persists roster preferences', () async {
     final h = await _Fixture.open();
     final first = await h.card(name: 'Twin', greeting: 'first greeting', talk: 0.2);

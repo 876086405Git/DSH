@@ -1029,7 +1029,7 @@ class ChatStore {
   TavernGroupChat? groupChat(String chatId) {
     _ensureOpen();
     final rows = _db.select(
-      '''SELECT g.*, c.character_id, char(1) || c.title AS title
+      '''SELECT g.*, char(1) || c.character_id AS character_id, char(1) || c.title AS title
       FROM group_chats g JOIN chats c ON c.id = g.chat_id WHERE g.chat_id = ?''',
       [chatId],
     );
@@ -1038,14 +1038,18 @@ class ChatStore {
     return TavernGroupChat(
       chatId: chatId,
       title: _unguardText(row['title'])!,
-      hostCharacterId: row['character_id'] as String,
+      hostCharacterId: _unguardText(row['character_id'])!,
       activation: TavernGroupActivation.values.byName(row['activation'] as String),
       maxSpeakersPerTurn: row['max_speakers'] as int,
       allowSelfResponses: row['allow_self_responses'] == 1,
       members: [
-        for (final member in _db.select('SELECT * FROM group_members WHERE chat_id = ? ORDER BY position', [chatId]))
+        for (final member in _db.select(
+          '''SELECT char(1) || character_id AS character_id, talkativeness, muted, model_role
+             FROM group_members WHERE chat_id = ? ORDER BY position''',
+          [chatId],
+        ))
           TavernGroupMember(
-            characterId: member['character_id'] as String,
+            characterId: _unguardText(member['character_id'])!,
             talkativeness: (member['talkativeness'] as num).toDouble(),
             muted: member['muted'] == 1,
             modelRole: TavernGroupModelRole.values.byName(member['model_role'] as String),
@@ -1056,8 +1060,10 @@ class ChatStore {
 
   void saveGroup(TavernGroupChat group) {
     transaction(() {
-      final chat = _chatRow(group.chatId);
-      if (chat['character_id'] != group.hostCharacterId) throw StateError('A group host cannot be rebound.');
+      final chat = _chatRow(group.chatId, columns: 'char(1) || c.character_id AS character_id');
+      if (_unguardText(chat['character_id']) != group.hostCharacterId) {
+        throw StateError('A group host cannot be rebound.');
+      }
       _db.execute(
         '''INSERT INTO group_chats (chat_id, activation, max_speakers, allow_self_responses)
         VALUES (?, ?, ?, ?) ON CONFLICT(chat_id) DO UPDATE SET
@@ -1148,10 +1154,16 @@ class ChatStore {
   List<TavernChatSummary> listChats({String? characterId}) {
     _ensureOpen();
     final rows = _db.select(
-      '''SELECT c.id, c.character_id, char(1) || c.title AS title, c.updated_at,
+      '''SELECT char(1) || c.id AS id, char(1) || c.character_id AS character_id,
+                char(1) || c.title AS title, c.updated_at,
                 char(1) || COALESCE(n.stream_text, n.text) AS last_text, COALESCE(n.depth, 0) AS message_count,
-                EXISTS(SELECT 1 FROM group_chats g WHERE g.chat_id = c.id) AS is_group
+                CASE WHEN g.chat_id IS NOT NULL THEN (
+                  SELECT json_group_array(character_id) FROM (
+                    SELECT character_id FROM group_members WHERE chat_id = g.chat_id ORDER BY position
+                  )
+                ) END AS members
          FROM chats c LEFT JOIN nodes n ON n.id = c.current_leaf_id AND n.deleted_by IS NULL
+         LEFT JOIN group_chats g ON g.chat_id = c.id
          WHERE (? IS NULL OR c.character_id = ? OR EXISTS(
            SELECT 1 FROM group_members m WHERE m.chat_id = c.id AND m.character_id = ?))
          ORDER BY c.updated_at DESC, c.id''',
@@ -1160,16 +1172,16 @@ class ChatStore {
     return [
       for (final row in rows)
         TavernChatSummary(
-          id: row['id'] as String,
-          characterId: row['character_id'] as String,
+          id: _unguardText(row['id'])!,
+          characterId: _unguardText(row['character_id'])!,
           title: _unguardText(row['title'])!,
           updatedAt: _date(row['updated_at']),
           lastText: _unguardText(row['last_text']),
           messageCount: row['message_count'] as int,
-          kind: row['is_group'] == 1 ? TavernChatKind.group : TavernChatKind.single,
-          memberCharacterIds: row['is_group'] == 1
-              ? [for (final member in groupChat(row['id'] as String)!.members) member.characterId]
-              : const [],
+          kind: row['members'] == null ? TavernChatKind.single : TavernChatKind.group,
+          memberCharacterIds: row['members'] == null
+              ? const []
+              : (jsonDecode(row['members'] as String) as List).cast<String>(),
         ),
     ];
   }
