@@ -45,6 +45,42 @@ void main() {
     expect(store.chat(id).currentLeafId, 'n2004');
   });
 
+  test('switching branches writes only changed ancestor choices and restores the remembered leaf', () {
+    final id = chat('fork');
+    append(id, 'root');
+    append(id, 'trunk', parent: 'root');
+    append(id, 'a', parent: 'trunk');
+    append(id, 'a-child', parent: 'a');
+    append(id, 'b', parent: 'trunk');
+    append(id, 'b-child', parent: 'b');
+    database.execute('CREATE TEMP TABLE edge_writes(id TEXT)');
+    database.execute('''CREATE TEMP TRIGGER log_edge AFTER UPDATE OF selected_child_id ON nodes
+      BEGIN INSERT INTO edge_writes VALUES (NEW.id); END''');
+    final revision = store.treeRevision(id);
+
+    store.selectSibling(id, 'b', 0);
+    expect(database.select('SELECT id FROM edge_writes').map((row) => row['id']), ['trunk']);
+    expect(page(id), ['root', 'trunk', 'a', 'a-child']);
+    expect(store.node(id, 'b').selectedChildId, 'b-child');
+
+    database.execute('DELETE FROM edge_writes');
+    store.selectNode(id, 'a');
+    expect(database.select('SELECT id FROM edge_writes'), isEmpty);
+    expect(store.treeRevision(id), revision + 2);
+    expect(store.chat(id).currentLeafId, 'a-child');
+  });
+
+  test('selecting a sibling distinguishes a saved child with a leading BOM', () {
+    final id = chat('fork');
+    append(id, 'root');
+    append(id, 'x', parent: 'root');
+    _insert(database, id, '\uFEFFx', parent: 'root', depth: 2);
+    database.execute('UPDATE nodes SET selected_child_id = ? WHERE id = ?', ['\uFEFFx', 'root']);
+
+    store.selectNode(id, 'x');
+    expect(database.select('SELECT id FROM nodes WHERE id = ? AND selected_child_id = ?', ['root', 'x']), hasLength(1));
+  });
+
   test('inactive histories retain complete stored fields without changing remembered selection', () {
     final id = chat('branches');
     append(id, 'root');

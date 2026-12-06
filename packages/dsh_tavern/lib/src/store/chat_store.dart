@@ -2584,7 +2584,11 @@ ORDER BY n.seq
   }
 
   void _activate(String chatId, String nodeId) {
-    final ancestors = _ancestorRows(chatId, nodeId);
+    final ancestors = _ancestorRows(
+      chatId,
+      nodeId,
+      columns: 'n.id, n.parent_id, char(1) || n.selected_child_id AS selected_child_id',
+    );
     // Validate only the path being selected. Stable UNION rows terminate even
     // for corrupt cycles; chat/visibility/parent checks reject stale remembered
     // edges instead of following them into an unrelated branch or chat.
@@ -2617,10 +2621,11 @@ ORDER BY n.seq
       leaf = next;
     }
     for (var index = 0; index + 1 < ancestors.length; index++) {
-      _db.execute('UPDATE nodes SET selected_child_id = ? WHERE id = ?', [
-        ancestors[index + 1]['id'],
-        ancestors[index]['id'],
-      ]);
+      final parent = ancestors[index];
+      final childId = ancestors[index + 1]['id'];
+      if (_unguardText(parent['selected_child_id']) != childId) {
+        _db.execute('UPDATE nodes SET selected_child_id = ? WHERE id = ?', [childId, parent['id']]);
+      }
     }
     _db.execute('UPDATE chats SET selected_root_id = ?, current_leaf_id = ? WHERE id = ?', [
       ancestors.first['id'],
