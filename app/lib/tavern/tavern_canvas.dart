@@ -172,6 +172,8 @@ String _front(String html) => '<template data-dsh-front>${_escape(html)}</templa
 /// breaks, Markdown's emphasis, what is said in <q>, ```html blocks (and code
 /// blocks holding a whole page, [tavernFenceIsHtml]) kept inert for their
 /// own documents, ordinary block HTML as written, other code blocks escaped.
+/// While [streaming], a front-end block waits for the stored reply. Ordinary
+/// Markdown keeps updating.
 String tavernStoryHtml(String text, {bool streaming = false}) {
   final source = text.replaceAll('\r\n', '\n');
   final out = <String>[];
@@ -444,7 +446,7 @@ $tavernScopeJs
   var lowPower=$lowPower;
 ${lowPower ? tavernCalmJs : ''}
   function nearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-80;}
-  function toBottom(){window.scrollTo(0,document.body.scrollHeight);}
+  function toBottom(){window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});streamY=window.scrollY;}
   function sameMessage(a,b){return a===b||(a&&a.name===b.name&&a.user===b.user&&a.system===b.system&&a.html===b.html);}
   function mes(e){
     var m=document.createElement('div');
@@ -467,7 +469,22 @@ ${lowPower ? tavernCalmJs : ''}
     block.appendChild(name);block.appendChild(text);m.appendChild(block);
     return m;
   }
-  var stream=null,writing=false;
+  var stream=null,writing=false,followStream=false,streamSize=null,streamY=0;
+  function streamScrolled(){
+    // A scroll event can arrive after another layout. A viewport still at
+    // the position we set is following even if the bottom has since moved.
+    if(window.scrollY===streamY)return;
+    streamY=window.scrollY;followStream=nearBottom();
+  }
+  // Resize notifications run after layout. Only a growing row that the
+  // reader is following moves the viewport; a stable preview does no work.
+  function followReply(){if(stream){streamScrolled();if(followStream)toBottom();}}
+  function clearStream(){
+    if(!stream)return;
+    if(streamSize)streamSize.disconnect();
+    window.removeEventListener('scroll',streamScrolled);
+    stream.remove();stream=null;
+  }
   // What a screen reader is told without moving there (#dsh-live): emptied
   // first, so the same words twice are said twice.
   function say(text){
@@ -514,7 +531,7 @@ ${lowPower ? tavernCalmJs : ''}
         });
       }
       var stay=nearBottom()||!chat.firstChild;
-      if(stream){stream.remove();stream=null;}
+      clearStream();
       var replied=writing;writing=false;
       // A message drawn as it was is kept, not drawn again: its HTML (and
       // anything a card put in it) stays as it is.
@@ -554,15 +571,22 @@ ${lowPower ? tavernCalmJs : ''}
       if(stay)toBottom();
     },
     stream:function(name,html){
-      var stay=nearBottom();
-      if(html===null){if(stream){stream.remove();stream=null;}return;}
+      if(html===null){clearStream();return;}
       writing=true;
-      if(!stream){stream=mes({mesid:chat.children.length,node:'',name:name,html:'',user:false,system:false});stream.dataset.streaming='1';stream.setAttribute('aria-busy','true');chat.appendChild(stream);}
+      if(!stream){
+        streamY=window.scrollY;followStream=nearBottom();
+        stream=mes({mesid:chat.children.length,node:'',name:name,html:'',user:false,system:false});
+        stream._preview='';stream.dataset.streaming='1';stream.setAttribute('aria-busy','true');chat.appendChild(stream);
+        window.addEventListener('scroll',streamScrolled,{passive:true});
+        if(window.ResizeObserver){if(!streamSize)streamSize=new ResizeObserver(followReply);streamSize.observe(stream);}
+      }
       else if(stream.getAttribute('ch_name')!==(name||'')){stream.setAttribute('ch_name',name||'');stream.setAttribute('aria-label',name||'');stream.querySelector('.name_text').textContent=name||'';}
-      stream.querySelector('.mes_text').innerHTML=html;
-      dshScope(stream);
-      if(lowPower)dshCalm(stream);
-      if(stay)toBottom();
+      if(stream._preview!==html){
+        stream._preview=html;
+        stream.querySelector('.mes_text').innerHTML=html;
+        if(lowPower)dshCalm(stream);
+      }
+      if(!streamSize&&followStream)requestAnimationFrame(followReply);
     }
   };
 $tavernFontStylesJs

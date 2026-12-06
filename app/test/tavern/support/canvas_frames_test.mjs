@@ -120,7 +120,7 @@ test('growing front ends keep a bottom reader attached and leave a reader of ear
   await host.waitGlobalInitialized('Mvu');
   host.innerHeight = 600;
   host.scrollY = 400;
-  host.scrollTo = (_, y) => { host.scrollY = Math.max(0, y - host.innerHeight); };
+  host.scrollTo = (x, y) => { const top = typeof x === 'object' ? x.top : y; host.scrollY = Math.max(0, top - host.innerHeight); };
   let resize;
   const { doc, frame } = front(host, 4, {
     ResizeObserver: class { constructor(callback) { resize = callback; } observe() {} },
