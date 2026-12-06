@@ -119,7 +119,7 @@ void main() {
   setUp(() => _temp = Directory.systemTemp.createTempSync('dsh-tavern-backup-test-'));
   tearDown(() => _temp.deleteSync(recursive: true));
 
-  test('the archive picker selects exactly one ZIP and returns null when cancelled', () async {
+  test('the archive picker returns the local file path and null when cancelled', () async {
     final original = FilePickerPlatform.instance;
     final picker = _ArchivePicker();
     FilePickerPlatform.instance = picker;
@@ -128,7 +128,7 @@ void main() {
     addTearDown(container.dispose);
 
     final pick = container.read(tavernBackupPickerProvider);
-    final archive = File('${_temp.path}/tavern.zip');
+    final archive = File.fromUri(_temp.uri.resolve('tavern.zip'));
     picker.selected = _ArchiveFile(archive.uri);
     expect(await pick(), archive.path);
     picker.selected = null;
