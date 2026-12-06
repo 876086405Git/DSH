@@ -74,9 +74,14 @@ function dshScope(m){
 /// bottom) is always drawn; a message not heard of yet counts as out of sight.
 const tavernOffscreenJs = r'''
 function dshOffscreen(){
-  var io=new IntersectionObserver(function(es){
-    es.forEach(function(e){e.target._dshIn=e.isIntersecting;place(e.target);});
-  },{rootMargin:'100% 0px'});
+  function rowEntries(es){
+    es.forEach(function(e){
+      var m=e.target;
+      if(!m._dshWatched)return;
+      m._dshIn=e.isIntersecting;place(m);
+    });
+  }
+  var io=new IntersectionObserver(rowEntries,{rootMargin:'100% 0px'});
   function place(m){
     var off=!m._dshTail&&!m._dshIn;
     if(m.classList.contains('dsh-off')===off)return;
@@ -93,6 +98,62 @@ function dshOffscreen(){
       else if(v._dshPaused){v._dshPaused=false;v.play().catch(function(){});}
     });
   }
+  // Keep a measured slot in the story when a front-end document goes out
+  // of sight. Only nearby slots compete for a browsing context.
+  var frontIo,near=new Set(),live=new Set(),queued=false,watchScroll=false;
+  var limit=8;
+  function drop(slot){
+    live.delete(slot);
+    var frame=slot._dshFrame;if(!frame)return;
+    slot._dshFrame=null;
+    var height=slot.getBoundingClientRect().height||parseFloat(frame.style.height)||160;
+    slot.style.height=height+'px';
+    if(frame._dshRelease)frame._dshRelease();
+    frame.remove();
+  }
+  function schedule(){
+    if(!queued){queued=true;requestAnimationFrame(drawFronts);}
+  }
+  function drawFronts(){
+    queued=false;
+    var middle=window.innerHeight/2;
+    var candidates=[];
+    near.forEach(function(slot){
+      if(!slot.isConnected){near.delete(slot);return;}
+      var rect=slot.getBoundingClientRect();
+      candidates.push([slot,Math.max(0,rect.top-middle,middle-rect.bottom)]);
+    });
+    candidates.sort(function(a,b){return a[1]-b[1];});
+    var chosen=new Set(candidates.slice(0,limit).map(function(x){return x[0];}));
+    live.forEach(function(slot){if(!chosen.has(slot))drop(slot);});
+    chosen.forEach(function(slot){
+      if(live.has(slot))return;
+      var frame=slot._dshCreate();
+      frame.style.height=slot.style.height;
+      slot._dshFrame=frame;slot.appendChild(frame);slot.style.height='';
+      live.add(slot);
+    });
+    // On very short blocks, all eight can change rank inside one observer
+    // margin. Normal scrolling needs only intersection notifications.
+    var overflow=candidates.length>limit;
+    if(overflow!==watchScroll){
+      watchScroll=overflow;
+      if(overflow)window.addEventListener('scroll',schedule,{passive:true});
+      else window.removeEventListener('scroll',schedule);
+    }
+  }
+  function front(m,source,create){
+    if(!frontIo)frontIo=new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if(e.isIntersecting&&e.target._dshCreate)near.add(e.target);else near.delete(e.target);
+      });
+      drawFronts();
+    },{rootMargin:'160px 0px'});
+    var slot=document.createElement('div');
+    slot.style.height='160px';slot._dshCreate=create;
+    (m._dshSlots||(m._dshSlots=[])).push(slot);
+    source.after(slot);frontIo.observe(slot);
+  }
   return {
     frontMedia:function(m,doc){
       if(m.classList.contains('dsh-off'))media(doc,true);
@@ -100,8 +161,26 @@ function dshOffscreen(){
         if(m.classList.contains('dsh-off')&&(e.target.localName==='audio'||e.target.localName==='video'))pause(e.target);
       },true);
     },
-    watch:function(m,tail){m._dshTail=tail;if(!m._dshWatched){m._dshWatched=true;io.observe(m);}place(m);},
-    unwatch:function(m){m._dshWatched=false;io.unobserve(m);}
+    front:front,
+    watch:function(m,tail){
+      m._dshTail=tail;
+      if(!m._dshWatched){
+        // A refresh can reuse this very element. Deliver queued records to
+        // their still-watched owners before starting this watch afresh.
+        if(m._dshWatched===false){rowEntries(io.takeRecords());m._dshIn=false;}
+        m._dshWatched=true;io.observe(m);
+      }
+      place(m);
+    },
+    unwatch:function(m){
+      m._dshWatched=false;io.unobserve(m);
+      if(m._dshSlots){
+        m._dshSlots.forEach(function(slot){
+          frontIo.unobserve(slot);near.delete(slot);drop(slot);slot._dshCreate=null;
+        });
+        m._dshSlots=null;schedule();
+      }
+    }
   };
 }
 ''';

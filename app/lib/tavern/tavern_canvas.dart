@@ -514,7 +514,7 @@ ${lowPower ? tavernCalmJs : ''}
       if(replied&&last&&fresh.indexOf(last)>=0&&last.getAttribute('is_user')!=='true')say(fill(L.replied,'name',last.getAttribute('aria-label')||''));
       // The chat's scripts start once the story is drawn, its snapshot in.
       drawn=true;startScripts();
-      activateMessages(fresh);
+      activateMessages(fresh,stay);
       if(stay)toBottom();
     },
     stream:function(name,html){

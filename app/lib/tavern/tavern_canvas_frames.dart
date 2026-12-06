@@ -145,9 +145,13 @@ const tavernCanvasFramesJs = r'''
       if(sight.front&&(!root||m.contains(source)))sight.front(m,source,create);else source.after(create());
     });
   }
-  function activateMessages(fresh){
+  function activateMessages(fresh,stay){
     var fronts=fresh.filter(function(m){return m.querySelector('template[data-dsh-front]');});
-    function mount(){fronts.forEach(function(m){mountFronts(m);});}
+    function mount(){
+      var keep=stay&&nearBottom();
+      fronts.forEach(function(m){mountFronts(m);});
+      if(keep)toBottom();
+    }
     if(!runScripts){mount();return Promise.resolve();}
     var scripted=fresh.filter(function(m){return m.querySelector('script');});
     if(!fronts.length&&!scripted.length)return Promise.resolve();
