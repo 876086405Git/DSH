@@ -920,7 +920,8 @@ final class _Variant {
         _error(file.document, number, 'Portable $key must be boolean.');
       }
     }
-    original = _clone(raw);
+    // Each swipe owns its top-level fields. StChatDocument freezes nested JSON.
+    original = Map.of(raw);
     if (!isSelected && own['message'] is Map<String, Object?>) {
       original.removeWhere((key, _) => !_messageContainers.contains(key));
       for (final entry in portable.entries) {
