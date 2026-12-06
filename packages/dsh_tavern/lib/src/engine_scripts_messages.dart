@@ -1349,13 +1349,20 @@ class _ScriptMessagePlan {
   }
 
   void reorder(List<String> desired) {
-    final families = <String, List<String>>{
-      for (final node in beforePath) node.message.nodeId: children(node.message.parentId, physical: true),
-    };
+    // A rotation keeps the predecessor inside each contiguous run. Capture
+    // the families whose parent changes before moving any of their siblings.
+    final moves = <({String? parent, List<String> family})>[];
     for (var index = 0; index < desired.length; index++) {
+      final id = desired[index];
       final parent = index == 0 ? null : desired[index - 1];
-      for (final id in families[desired[index]]!) {
-        reparent(id, parent);
+      final oldParent = links[id]!.parentId;
+      if (oldParent != parent) {
+        moves.add((parent: parent, family: children(oldParent, physical: true)));
+      }
+    }
+    for (final move in moves) {
+      for (final id in move.family) {
+        reparent(id, move.parent);
       }
     }
     path = desired;

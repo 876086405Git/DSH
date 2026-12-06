@@ -8,6 +8,30 @@ import 'package:test/test.dart';
 import 'p2_script_test_support.dart';
 
 void main() {
+  test('a rotated family retains its deleted swipe and its remembered descendant', () async {
+    final h = await ScriptFixture.open();
+    final b = await _branches(h, withFirstChild: true);
+    final deletion = await h.engine.deleteFrom(b.chat, b.s.nodeId);
+    final before = (await h.bridge.getChatMessages(b.context.id, const TavernMessageRange())).pathRevision;
+    for (final range in [(0, 0, 3), (1, 3, 3), (2, 2, 2)]) {
+      final noop = await h.bridge.rotateChatMessages(b.context.id, range.$1, range.$2, range.$3);
+      expect(noop.pathRevision, before);
+      expect(noop.indexChanges, isEmpty);
+    }
+    await h.bridge.rotateChatMessages(b.context.id, 0, 1, 3);
+    expect((await h.engine.path(b.chat)).map((node) => node.nodeId), [b.t.nodeId, b.y.nodeId, b.p.nodeId]);
+    expect(await h.engine.undoDeleteFrom(b.chat, deletion), isTrue);
+    final tree = await h.engine.tree(b.chat);
+    expect(tree.singleWhere((node) => node.nodeId == b.s.nodeId).parentId, isNull);
+    expect(tree.singleWhere((node) => node.nodeId == b.x!.nodeId).parentId, b.s.nodeId);
+    await h.bridge.selectSwipe(b.context.id, b.s, 0);
+    expect((await h.engine.path(b.chat)).map((node) => node.nodeId), [b.s.nodeId, b.x!.nodeId]);
+    expect(await _data(h, b.context.id, b.x!), {'owner': 'X'});
+    await h.reopen();
+    expect((await h.engine.path(b.chat)).map((node) => node.nodeId), [b.s.nodeId, b.x!.nodeId]);
+    h.expectNoGeneration();
+  });
+
   test('message-only cache updates retain detached snapshots and send only changed rows', () async {
     final h = await ScriptFixture.open();
     final character = await h.card('Cached rows', description: 'Unchanged authority');
