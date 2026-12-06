@@ -54,6 +54,14 @@ class BundleTests(unittest.TestCase):
         self.assertIn("bundledWidgets('test/chat/a_test.dart', t0.main);", bundle)
         self.assertIn("bundled('test/state/b_test.dart', t0.main);", Path('test/_bundles/state_plain_0_test.dart').read_text(encoding='utf-8'))
 
+    def test_plain_test_calls_count_toward_bundle_work_limit(self):
+        heavy = "import 'package:test/test.dart';\nvoid main() {\n" + ("  test('x', () {});\n" * 100) + "}\n"
+        Path('test/state/heavy_a_test.dart').write_text(heavy, encoding='utf-8')
+        Path('test/state/heavy_b_test.dart').write_text(heavy, encoding='utf-8')
+        targets = self.run_tool(bundle_tests.shard, 0, 1)
+        state_bundles = sorted(t for t in targets if t.startswith('test/_bundles/state_plain_'))
+        self.assertGreaterEqual(len(state_bundles), 2)
+
     def test_every_target_lands_on_exactly_one_shard(self):
         everything = self.run_tool(bundle_tests.shard, 0, 1)
         split = self.run_tool(bundle_tests.shard, 0, 2) + self.run_tool(bundle_tests.shard, 1, 2)

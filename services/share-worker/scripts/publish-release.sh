@@ -68,8 +68,13 @@
 set -euo pipefail
 # Python's stdio defaults to the ANSI code page on Windows (GBK here); 1.1.0's Chinese notes came out garbled.
 export PYTHONUTF8=1
-# Native Windows jq.exe writes CRLF, which breaks bash `read` and exact string checks.
-case "$(uname -s)" in MINGW*|MSYS*) jq() { command jq "$@" | tr -d '\r'; } ;; esac
+# Native Windows jq.exe writes CRLF, and MSYS2 rewrites `/beta/...` arguments to Windows paths.
+case "$(uname -s)" in
+  MINGW*|MSYS*)
+    export MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}/beta/;/download/;/run/"
+    jq() { command jq "$@" | tr -d '\r'; }
+    ;;
+esac
 
 usage() {
   echo "usage: CF_TOKEN_FILE=<file> $0 <dist dir> [--run] [--dry-run] [--github] [--no-dl] [--no-cn] [--no-latest] [--skip-verify]" >&2

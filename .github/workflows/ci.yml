@@ -127,10 +127,22 @@ jobs:
           git diff --exit-code -- app/lib/share_code/replay_viewer.g.dart
       - name: Python tooling
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
+          if [[ "$RUNNER_NAME" == dshgo-arch* ]]; then
+            py_ver=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+            venv="$HOME/.cache/dsh-ci/$RUNNER_NAME/py-venv-${py_ver}-pillow13.0.0-numpy2.4.0"
+            if [ ! -x "$venv/bin/python" ] || ! "$venv/bin/python" -c 'import PIL, numpy' 2>/dev/null; then
+              rm -rf "$venv"
+              mkdir -p "$(dirname "$venv")"
+              python3 -m venv "$venv"
+              "$venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
+            fi
+          else
+            venv="$RUNNER_TEMP/venv"
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
+          fi
           for dir in tooling tooling/phone_task_benchmark runtime/tests app/tool; do
-            "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s "$dir" -p 'test_*.py'
+            "$venv/bin/python" -m unittest discover -s "$dir" -p 'test_*.py'
           done
       - name: OHOS gate runner contract
         run: python3 tooling/ohos/tests/run-gates.test.py
@@ -185,25 +197,29 @@ jobs:
     if: needs.changes.outputs.app_tests == 'true'
     # Compiling a test file is one thread on one frontend_server, so the only
     # lever is more shards, and GitHub-hosted runners scale out where the local
-    # box stops. All twelve run there: each starts within a minute or two and has
-    # 16 GiB to itself. On the local box three shards fit in memory at best, waited
-    # behind the other local jobs, and downloaded native libraries over a flaky link.
-    # 1421 files over twelve shards is about 118 each.
-    # The companion page test alone takes about 400 s, longer than any shard, so it
-    # runs in two parts of its own (page: 0-1), each about as long as a shard, and the
-    # shards leave it out. Every hosted job counts against the account's concurrency.
+    # box stops. General suites run across 10 hosted shards while the two slow
+    # outlier suites (`companion_page_test.dart` ~650s total -> 3 shards,
+    # `companion_agent_visit_test.dart` ~380s -> 2 shards) run in parallel parts
+    # of their own so no single shard drags CI past ~5 minutes. Total hosted
+    # concurrency stays under the 20-runner account ceiling.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-        page: [none]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        split_file: [none]
+        split_index: [0]
+        split_total: [0]
         include:
-          - { shard: page-0, page: 0 }
-          - { shard: page-1, page: 1 }
+          - { shard: page-0, split_file: test/companion/companion_page_test.dart, split_index: 0, split_total: 3 }
+          - { shard: page-1, split_file: test/companion/companion_page_test.dart, split_index: 1, split_total: 3 }
+          - { shard: page-2, split_file: test/companion/companion_page_test.dart, split_index: 2, split_total: 3 }
+          - { shard: visit-0, split_file: test/companion/companion_agent_visit_test.dart, split_index: 0, split_total: 2 }
+          - { shard: visit-1, split_file: test/companion/companion_agent_visit_test.dart, split_index: 1, split_total: 2 }
     env:
-      SPLIT_TEST: test/companion/companion_page_test.dart
+      SPLIT_PAGE_TEST: test/companion/companion_page_test.dart
+      SPLIT_VISIT_TEST: test/companion/companion_agent_visit_test.dart
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
       NOTO_CJK_VERSION: 1:20230817+repack1-3
       NOTO_EMOJI_VERSION: v2.051
@@ -292,9 +308,9 @@ jobs:
       # that fails in its bundle is run again by itself, and that result is the one that counts.
       # A hosted runner has four cores and 16 GiB to itself: four testers at a time.
       - name: Test this shard's bundles
-        if: github.event_name == 'pull_request' && matrix.page == 'none'
+        if: github.event_name == 'pull_request' && matrix.split_file == 'none'
         run: |
-          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/12 --without "$SPLIT_TEST" > "$RUNNER_TEMP/targets.txt"
+          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/10 --without "$SPLIT_PAGE_TEST" --without "$SPLIT_VISIT_TEST" > "$RUNNER_TEMP/targets.txt"
           flutter test --no-pub --concurrency=4 --reporter github --file-reporter "json:$RUNNER_TEMP/bundles.json" $(cat "$RUNNER_TEMP/targets.txt") && exit
           # No report means flutter test stopped before any test (a build hook, say); its output above says why.
           test -s "$RUNNER_TEMP/bundles.json" || exit 1
@@ -309,12 +325,12 @@ jobs:
       # the bundles are held to.
       # Split by file, not with --total-shards: that still compiles every file on every shard.
       - name: Test this shard's files one by one
-        if: github.event_name != 'pull_request' && matrix.page == 'none'
-        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | grep -vxF "$SPLIT_TEST" | sort | awk 'NR % 12 == ${{ matrix.shard }}')
-      # One compile, half the tests: flutter test --total-shards splits the cases.
-      - name: Test half of the companion page
-        if: matrix.page != 'none'
-        run: flutter test --no-pub --reporter github --total-shards 2 --shard-index ${{ matrix.page }} "$SPLIT_TEST"
+        if: github.event_name != 'pull_request' && matrix.split_file == 'none'
+        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | grep -vxF -e "$SPLIT_PAGE_TEST" -e "$SPLIT_VISIT_TEST" | sort | awk 'NR % 10 == ${{ matrix.shard }}')
+      # One compile, split cases across dedicated runners for the slowest outlier suites.
+      - name: Test part of a split suite
+        if: matrix.split_file != 'none'
+        run: flutter test --no-pub --reporter github --total-shards ${{ matrix.split_total }} --shard-index ${{ matrix.split_index }} "${{ matrix.split_file }}"
       - name: Keep golden diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

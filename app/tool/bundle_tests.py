@@ -40,6 +40,7 @@ IMPORT = re.compile(r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''', re.M)
 OWN_BINDING = re.compile(r'\b(?:Automated|Live|Integration)TestWidgetsFlutterBinding\b|\b[A-Z]\w*Binding\(\)')
 # Files that never touch the widget binding are bundled apart from those that do.
 WIDGET = re.compile(r'\b(?:testWidgets|TestWidgetsFlutterBinding|WidgetTester)\b')
+PLAIN_TEST = re.compile(r'\btest\(')
 PLAIN_MAIN = re.compile(r'^void main\(\) \{', re.M)
 MEMBER = re.compile(r"^  bundled\w*\('([^']+)'", re.M)
 
@@ -75,11 +76,21 @@ def own_config(path):
 
 def work(path):
     """How long the file takes, near enough to spread files evenly: on CI the time
-    follows the number of widget tests (about 0.4 s each), and goldens count double."""
-    # The companion page takes about 400 s on CI, far more than its count of tests says.
-    if path.as_posix() == 'test/companion/companion_page_test.dart':
+    follows widget tests, plain test() cases (some suites run hundreds of cases via
+    test() without testWidgets()), and goldens count double."""
+    # Outlier suites that CI runs in their own --total-shards jobs instead of general shards.
+    if path.as_posix() in (
+        'test/companion/companion_page_test.dart',
+        'test/companion/companion_agent_visit_test.dart',
+    ):
         return 1000
-    return 1 + text(path).count('testWidgets(') + 2 * text(path).count('matchesGoldenFile')
+    body = text(path)
+    return (
+        1
+        + body.count('testWidgets(')
+        + len(PLAIN_TEST.findall(body))
+        + 2 * body.count('matchesGoldenFile')
+    )
 
 
 def plan(without=()):
