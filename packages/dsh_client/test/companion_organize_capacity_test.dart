@@ -492,6 +492,62 @@ void main() {
     expect(store.cards().map((row) => row['text']), ['今天一起去了渡口。']);
   });
 
+  test('a busy phase update still leaves the failed diary available for retry', () {
+    final dir = Directory.systemTemp.createTempSync('organize-busy-phase-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/archive.sqlite';
+    final db = sqlite3.open(path);
+    final peer = sqlite3.open(path);
+    addTearDown(peer.close);
+    var now = DateTime.utc(2026, 11, 21, 1).millisecondsSinceEpoch;
+    final store = CompanionMemoryStore(db, nowMilliseconds: () => now);
+    addTearDown(store.close);
+    store.submitMessage(
+      id: 's',
+      sessionId: 'light',
+      text: '今天去了渡口。',
+      saidAtUtc: now - Duration.millisecondsPerDay,
+      offsetMinutes: 0,
+    );
+    MemoryRow? next() => store.nextAgentMaintenance(kind: 'organize', estimateTokens: (_) => 1, offsetMinutes: 0);
+    final claim = next()!;
+    final turn = store.beginAgentMaintenance(kind: 'organize', claimId: claim['id'] as String)['id'] as String;
+    _charge(store, turn);
+    // Both the diary call and its failure receipt need a page. A second
+    // writer takes the file between that rollback and the phase update.
+    _fillTool(db, 'BEFORE INSERT ON memory_agent_calls');
+    db.execute('PRAGMA busy_timeout=0');
+    db.trace = SqliteTraceCallback(
+      (event) {
+        if (event is SqliteTraceStatement &&
+            (event.sql ?? '').startsWith("UPDATE memory_organize_write_outcomes SET phase='full'")) {
+          peer.execute('BEGIN IMMEDIATE');
+        }
+        return 0;
+      },
+      row: false,
+      profile: false,
+    );
+    expect(
+      () => store.applyAgentMemoryTool(
+        turnId: turn,
+        callId: 'daily',
+        toolName: 'diary',
+        input: {
+          'text': '今天记住了渡口。',
+          'sources': ['s'],
+        },
+      ),
+      throwsA(isA<SqliteException>().having((e) => e.resultCode, 'resultCode', SqlError.SQLITE_BUSY)),
+    );
+    db.trace = null;
+    peer.execute('ROLLBACK');
+    db.execute('DROP TRIGGER fill_tool');
+    expect(store.finishAgentMaintenance(turnId: turn, complete: true), isFalse);
+    now += Duration.millisecondsPerDay + 1;
+    expect(next()?['id'], claim['id']);
+  });
+
   test('the resumed first request prices a previously created card before offering it', () {
     final db = sqlite3.openInMemory();
     var now = DateTime.utc(2026, 11, 21, 1).millisecondsSinceEpoch;

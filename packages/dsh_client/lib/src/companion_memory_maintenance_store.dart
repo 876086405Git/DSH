@@ -1164,16 +1164,15 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       });
     } on SqliteException catch (error) {
       if (error.resultCode != SqlError.SQLITE_FULL) rethrow;
-      // The small slot was reserved when the turn began. Only a confirmed
-      // FULL may mark it, after the failed tool transaction has rolled back.
+      final digest = sha256.convert(utf8.encode(_canonicalJson(input))).toString();
+      _unrecordedOrganizeWrites.add((tool, digest));
+      // The caller still sees any failure other than FULL from the phase
+      // update. The live turn can settle the original write after contention.
       try {
         _db.execute("UPDATE memory_organize_write_outcomes SET phase='full' WHERE turn_id=?", [turnId]);
       } on SqliteException catch (markError) {
         if (markError.resultCode != SqlError.SQLITE_FULL) rethrow;
-        // Neither receipt fit. Only this live owner witnessed the failure.
       }
-      final digest = sha256.convert(utf8.encode(_canonicalJson(input))).toString();
-      _unrecordedOrganizeWrites.add((tool, digest));
     }
   }
 

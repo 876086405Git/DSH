@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:developer' show log;
-import 'dart:io' show File, FileSystemException;
+import 'dart:io' show File, FileSystemEntity, FileSystemEntityType, FileSystemException, PathNotFoundException;
 import 'dart:math' as math;
 import 'dart:typed_data';
 

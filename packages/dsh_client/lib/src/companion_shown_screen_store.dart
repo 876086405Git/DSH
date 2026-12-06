@@ -64,7 +64,13 @@ extension CompanionShownScreenStore on CompanionMemoryStore {
   });
 
   bool discardShownScreenReceipt({required String archiveId, required String sourceId}) =>
-      _withScreenUsageJournal(create: false, ifMissing: true, (journal) {
+      _withScreenUsageJournal(create: false, ifMissing: true, onFailure: (error) {
+        if (error.resultCode != SqlError.SQLITE_BUSY &&
+            error.resultCode != SqlError.SQLITE_LOCKED &&
+            error.resultCode != SqlError.SQLITE_FULL) {
+          throw error;
+        }
+      }, (journal) {
         // The original is already in the archive. Retry only the redundant copy
         // on another flush when a different connection owns the journal.
         journal.execute('PRAGMA busy_timeout=0');

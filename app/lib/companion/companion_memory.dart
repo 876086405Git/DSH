@@ -619,17 +619,21 @@ class CompanionMemoryOwner extends ChangeNotifier {
     final previous = _pendingHostUsageSaves[_chatArchive];
     if (previous == null && save()) return;
     Future<void> persist() async {
+      var usedAttempts = 1;
       if (previous != null) {
+        final waiting = Stopwatch()..start();
         // The same physical receipt can arrive under two deliveries, even across a clock change.
         try {
           await previous;
         } on Object {
           // A rejected observation has finished and cannot hold up the next receipt.
         }
+        // Count the retry intervals spent in the queue, but always try once at the front.
+        usedAttempts += waiting.elapsed.inSeconds;
+        if (save()) return;
       }
-      // An immediate attempt above counts toward the same finite budget as queued observations.
-      for (var attempt = previous == null ? 1 : 0; attempt < _hostUsageRefresh.inSeconds; attempt++) {
-        if (attempt != 0) await Future<void>.delayed(const Duration(seconds: 1));
+      for (; usedAttempts < _hostUsageRefresh.inSeconds; usedAttempts++) {
+        await Future<void>.delayed(const Duration(seconds: 1));
         if (save()) return;
       }
       debugPrint('Companion Host usage could not be saved while both files remained busy.');
@@ -892,12 +896,17 @@ class CompanionMemoryOwner extends ChangeNotifier {
   Future<void> saveShownScreenLine(
     void Function() save, {String? phoneId, CompanionShownScreenLine? original, int? displayGrant}
   ) async {
+    (SqliteException, StackTrace)? full;
     if (_shownScreenLines.isEmpty) {
       try {
         save();
         return;
-      } on SqliteException catch (error) {
-        if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+      } on SqliteException catch (error, stack) {
+        if (error.resultCode == SqlError.SQLITE_FULL) {
+          full = (error, stack);
+        } else if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) {
+          rethrow;
+        }
       }
       if (_shownLinesDrained == null) {
         _shownLinesDrained = Completer<void>();
@@ -908,6 +917,8 @@ class CompanionMemoryOwner extends ChangeNotifier {
     _journalShownScreenLines();
     await Future<void>.delayed(Duration.zero);
     flushShownScreenLines();
+    // Keep the observation, but preserve the failure of the caller's own write.
+    if (full case (final error, final stack)) Error.throwWithStackTrace(error, stack);
   }
 
   void _journalShownScreenLines() {
@@ -930,11 +941,13 @@ class CompanionMemoryOwner extends ChangeNotifier {
           queued.save();
         } on Object catch (error) {
           if (error is SqliteException &&
-              (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED)) {
+              (error.resultCode == SqlError.SQLITE_BUSY ||
+                  error.resultCode == SqlError.SQLITE_LOCKED ||
+                  error.resultCode == SqlError.SQLITE_FULL)) {
             rethrow;
           }
           settled = error is DshRemoteException;
-          // Only a lock is worth waiting for. A line the archive rejects must
+          // A line the archive permanently rejects must
           // not hold back the lines after it or the next user message.
           debugPrint('Companion could not finish saving its shown line (${error.runtimeType})');
         }
@@ -954,7 +967,13 @@ class CompanionMemoryOwner extends ChangeNotifier {
       _savingShownLines = false;
       while (_shownReceiptsToDiscard.isNotEmpty) {
         final id = _shownReceiptsToDiscard.first;
-        if (!store.discardShownScreenReceipt(archiveId: id.archiveId, sourceId: id.sourceId)) break;
+        try {
+          if (!store.discardShownScreenReceipt(archiveId: id.archiveId, sourceId: id.sourceId)) break;
+        } on SqliteException catch (error) {
+          debugPrint('Companion could not clean up a settled screen receipt (SQLite ${error.extendedResultCode}).');
+        } on FileSystemException catch (error) {
+          debugPrint('Companion could not open a settled screen receipt (OS ${error.osError?.errorCode}).');
+        }
         _shownReceiptsToDiscard.remove(id);
       }
       if (_shownScreenLines.isEmpty && _shownReceiptsToDiscard.isEmpty) {

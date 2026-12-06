@@ -12,6 +12,7 @@ import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show CharacterRange;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -553,17 +554,19 @@ final speechSpeakerProvider = Provider<CompanionSpeaker>((ref) {
 const _systemSpeechLimit = 3999;
 final companionSentenceEnd = RegExp(r'[。！？!?…~～]');
 
-/// Lossless, bounded pieces for the phone's synthesizer. Keep surrogate pairs
-/// together and prefer the last sentence end inside the available space.
+/// Lossless, bounded text for the phone synthesizer. Keep a written character
+/// in one utterance when it fits, preferring complete sentences.
 Iterable<String> companionSystemSpeechParts(String text, {int limit = _systemSpeechLimit}) sync* {
   for (var start = 0; start < text.length;) {
     var end = text.length;
     if (end - start > limit) {
       end = start + limit;
-      final boundary = companionSentenceEnd.allMatches(text.substring(start, end)).lastOrNull;
-      if (boundary != null) {
-        end = start + boundary.end;
+      final whole = CharacterRange.at(text, end).stringBeforeLength;
+      if (whole > start) {
+        final stop = companionSentenceEnd.allMatches(text.substring(start, whole)).lastOrNull;
+        end = stop == null ? whole : text.length - CharacterRange.at(text, start + stop.end).stringAfterLength;
       } else if ((text.codeUnitAt(end - 1) & 0xfc00) == 0xd800) {
+        // One grapheme exceeds the native limit. Keep its Unicode scalars intact.
         end--;
       }
     }

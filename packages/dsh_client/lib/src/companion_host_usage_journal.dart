@@ -110,9 +110,24 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
     // Earlier versions mixed Host observations with screen accounting. Replay that file first.
     for (final suffix in ['screen-usage.sqlite', 'host-usage.sqlite']) {
       final path = '$_mainFile.$suffix';
-      if (!ready || !File(path).existsSync()) continue;
+      if (!ready) break;
+      final type = FileSystemEntity.typeSync(path, followLinks: false);
+      if (type == FileSystemEntityType.directory ||
+          (type == FileSystemEntityType.link && FileSystemEntity.isDirectorySync(path))) {
+        continue;
+      }
+      if (type == FileSystemEntityType.notFound) {
+        // A directory that cannot be searched also looks empty to typeSync.
+        try {
+          File(path).openSync().closeSync();
+        } on PathNotFoundException {
+          continue;
+        } on FileSystemException {
+          return (changed: changed, ready: false);
+        }
+      }
       ready = false;
-      _withHostUsageJournal(replay, create: false, path: path, onUnreadable: () => ready = true);
+      _withHostUsageJournal(replay, create: false, path: path, onIsolated: () => ready = true);
     }
     return (changed: changed, ready: ready);
   }
@@ -138,7 +153,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
   bool _withHostUsageJournal(void Function(Database) action, {
     required bool create,
     String? path,
-    void Function()? onUnreadable,
+    void Function()? onIsolated,
   }) {
     if (_mainFile.isEmpty) return false;
     final file = path ?? '$_mainFile.host-usage.sqlite';
@@ -150,16 +165,18 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
       action(journal);
       return true;
     } on SqliteException catch (error) {
-      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) return false;
+      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED ||
+          (create && error.resultCode == SqlError.SQLITE_FULL)) {
+        return false;
+      }
       if (error.resultCode == SqlError.SQLITE_CORRUPT || error.resultCode == SqlError.SQLITE_NOTADB) {
         journal?.close();
         journal = null;
-        _isolateUnreadableUsageJournal(file, error.resultCode);
+        if (_isolateUnreadableUsageJournal(file, error.resultCode)) onIsolated?.call();
       } else {
         log('Host usage journal failed with SQLite code ${error.extendedResultCode}', name: 'companion.usage');
       }
-      onUnreadable?.call();
-      // A failed write without a lock is finished. Do not leave the owner retrying that receipt forever.
+      // Permanent write failures still belong to the caller.
       if (create) rethrow;
       return false;
     } finally {
@@ -167,7 +184,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
     }
   }
 
-  void _isolateUnreadableUsageJournal(String path, int code) {
+  bool _isolateUnreadableUsageJournal(String path, int code) {
     final aside = '$path.unreadable-${uuidV4()}';
     log('Isolating unreadable usage journal (SQLite $code)', name: 'companion.usage');
     final moved = <String>[];
@@ -175,10 +192,11 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
       // Keep the database and any existing journal companions together, including rollback mode.
       for (final suffix in ['-journal', '-wal', '-shm', '']) {
         final member = File('$path$suffix');
-        if (!member.existsSync()) continue;
+        if (suffix.isNotEmpty && !member.existsSync()) continue;
         member.renameSync('$aside$suffix');
         moved.add(suffix);
       }
+      return true;
     } on FileSystemException {
       for (final suffix in moved.reversed) {
         try {
@@ -188,6 +206,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
         }
       }
       log('Could not move unreadable usage journal (SQLite $code)', name: 'companion.usage');
+      return false;
     }
   }
 }

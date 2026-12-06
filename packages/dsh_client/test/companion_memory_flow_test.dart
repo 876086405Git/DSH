@@ -2348,6 +2348,160 @@ void main() {
       );
     }
 
+    for (final damage in [false, true]) {
+      test('new Host usage waits until its older journal is read or moved (damaged: $damage)', () async {
+        database.select('PRAGMA journal_mode=WAL');
+        final first = delivery(), second = delivery(request: 'rpc-2');
+        void defer(MemoryRow row, String id) {
+          expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: row['id']! as String,
+            snapshot: hostSnapshot(row, [hostReceipt(id: id, requestIds: [row['request_id']! as String])]),
+            delivery: row), isTrue);
+        }
+        final legacy = File('${store.databasePath}.screen-usage.sqlite');
+        final recent = File('${store.databasePath}.host-usage.sqlite');
+        defer(first, 'older');
+        recent.renameSync(legacy.path);
+        defer(second, 'newer');
+        // Keep the later WAL open so revoking directory writes only prevents
+        // moving the older database. The newer receipts can still be replayed.
+        final reader = sqlite3.open(recent.path);
+        reader.select('SELECT * FROM observed_host_usage');
+        addTearDown(reader.close);
+        if (damage) legacy.writeAsBytesSync(utf8.encode('damaged journal'));
+        final restricted = damage ? directory.path : legacy.path;
+        final mode = FileStat.statSync(restricted).mode & 511;
+        expect((await Process.run('chmod', [damage ? '0500' : '0000', restricted])).exitCode, 0);
+        try {
+          if (damage) {
+            final probe = File('${directory.path}/write-probe');
+            try {
+              probe.createSync();
+            } on FileSystemException {
+              // This account cannot move a damaged database out of this directory.
+            }
+            if (probe.existsSync()) {
+              markTestSkipped('The account bypasses the directory write restriction');
+              return;
+            }
+          } else {
+            try {
+              sqlite3.open(legacy.path, mode: OpenMode.readWrite).close();
+              markTestSkipped('The account can still open the restricted file');
+              return;
+            } on SqliteException catch (error) {
+              expect(error.resultCode, SqlError.SQLITE_CANTOPEN);
+            }
+          }
+          expect(store.retryDeferredHostChatUsage(), isFalse);
+          expect(store.requests(), isEmpty, reason: 'the newer journal must wait');
+        } finally {
+          expect((await Process.run('chmod', [mode.toRadixString(8), restricted])).exitCode, 0);
+        }
+        expect(store.retryDeferredHostChatUsage(), isTrue);
+        expect(store.requests(), hasLength(damage ? 1 : 2));
+        expect(store.retryDeferredHostChatUsage(), isFalse);
+        if (damage) {
+          final aside = directory.listSync().whereType<File>().singleWhere((f) => f.path.contains('.unreadable-'));
+          expect(aside.readAsStringSync(), 'damaged journal');
+        }
+      }, skip: Platform.isWindows ? 'Uses POSIX filesystem permissions' : false);
+    }
+
+    test('an open main archive waits for Host observations hidden by directory permissions', () async {
+      database.select('PRAGMA journal_mode=WAL');
+      final first = delivery(), second = delivery(request: 'rpc-2');
+      MemoryRow snapshot(MemoryRow row, String id) =>
+          hostSnapshot(row, [hostReceipt(id: id, requestIds: [row['request_id']! as String])]);
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: first['id']! as String,
+          snapshot: snapshot(first, 'older'), delivery: first), isTrue);
+      final legacy = File('${store.databasePath}.screen-usage.sqlite');
+      File('${store.databasePath}.host-usage.sqlite').renameSync(legacy.path);
+      final mode = directory.statSync().mode & 511;
+      expect((await Process.run('chmod', ['0000', directory.path])).exitCode, 0);
+      try {
+        if (legacy.existsSync()) {
+          markTestSkipped('The account can traverse the restricted directory');
+          return;
+        }
+        expect(() => legacy.openSync(), throwsA(isA<PathAccessException>()));
+        expect(() => store.retainObservedHostChatUsage(second, snapshot(second, 'newer'), now),
+            throwsA(isA<SqliteException>()));
+        expect(store.requests(), isEmpty);
+      } finally {
+        expect((await Process.run('chmod', [mode.toRadixString(8), directory.path])).exitCode, 0);
+      }
+      expect(store.retainObservedHostChatUsage(second, snapshot(second, 'newer'), now), isTrue);
+      expect(store.requests(), hasLength(2));
+    }, skip: Platform.isWindows ? 'Uses POSIX filesystem permissions' : false);
+
+    test('a full fallback journal retains the observed Host snapshot for retry', () {
+      final seed = delivery(request: 'empty'), incoming = delivery();
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: seed['id']! as String,
+          snapshot: hostSnapshot(seed, [], gaps: const ['no-call-observed']), delivery: seed), isTrue);
+      store.retryDeferredHostChatUsage();
+      final observed = now, receipt = hostReceipt(id: 'waiting');
+      final snapshot = hostSnapshot(incoming, [receipt]);
+      final side = sqlite3.open('${store.databasePath}.host-usage.sqlite');
+      addTearDown(side.close);
+      // The next automatic rowid exceeds SQLite's signed range. The fallback
+      // opens a separate connection and receives a real SQLITE_FULL on INSERT.
+      side.execute('''
+        CREATE TABLE saturated(id INTEGER PRIMARY KEY AUTOINCREMENT);
+        INSERT INTO saturated VALUES(9223372036854775807);
+        CREATE TRIGGER no_space BEFORE INSERT ON observed_host_usage BEGIN
+          INSERT INTO saturated VALUES(NULL);
+        END;
+      ''');
+      expect(() => side.execute('INSERT INTO saturated VALUES(NULL)'),
+          throwsA(isA<SqliteException>().having((e) => e.resultCode, 'SQLite code', SqlError.SQLITE_FULL)));
+      final writer = sqlite3.open(store.databasePath);
+      try {
+        writer.execute('BEGIN IMMEDIATE');
+        expect(store.retainObservedHostChatUsage(incoming, snapshot, observed), isNull);
+        expect(store.requests(), isEmpty);
+        side.execute('DROP TRIGGER no_space');
+        expect(store.retainObservedHostChatUsage(incoming, snapshot, observed), isFalse);
+        expect(side.select('SELECT observed_at_ms FROM observed_host_usage').single['observed_at_ms'], observed);
+      } finally {
+        writer.close();
+      }
+      now += 60000;
+      reopen();
+      store.retryDeferredHostChatUsage();
+      final saved = store.requests().single;
+      expect([saved['receipt_id'], saved['observed_at_ms'], saved['raw_usage']], ['waiting', observed, receipt['usage']]);
+      expect(store.retryDeferredHostChatUsage(), isFalse);
+    });
+
+    for (final link in [false, true]) {
+      test('a directory at the journal path does not block a later observation (link: $link)', () {
+        final a = delivery();
+        final b = delivery(request: 'rpc-2');
+        final path = store.databasePath;
+        if (link) {
+          final target = Directory('${directory.path}/journal-dir')..createSync();
+          Link('$path.host-usage.sqlite').createSync(target.path);
+        } else {
+          Directory('$path.host-usage.sqlite').createSync();
+        }
+        final main = sqlite3.open(path);
+        try {
+          database.execute('PRAGMA busy_timeout=0');
+          main.execute('BEGIN IMMEDIATE');
+          expect(
+            () => store.retainObservedHostChatUsage(a, hostSnapshot(a, [hostReceipt()]), now),
+            throwsA(isA<SqliteException>()),
+          );
+          main.execute('COMMIT');
+          final seen = hostSnapshot(b, [hostReceipt(id: 'second', requestIds: ['rpc-2'])]);
+          expect(store.retainObservedHostChatUsage(b, seen, now), isTrue);
+          expect(store.requests().single['receipt_id'], 'second');
+        } finally {
+          main.close();
+        }
+      }, skip: link && Platform.isWindows ? 'Uses POSIX directory symlinks' : false);
+    }
+
     for (final keepOne in [false, true]) {
       test('reconnect reads ${keepOne ? 'one old' : 'no'} pending root without visiting settled history', () {
         final wanted = [if (keepOne) delivery()];

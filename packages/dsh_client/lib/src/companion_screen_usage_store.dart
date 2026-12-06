@@ -208,7 +208,16 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
   }) {
     if (_mainFile.isEmpty) return ifMissing;
     final path = '$_mainFile.screen-usage.sqlite';
-    if (!create && !File(path).existsSync()) return ifMissing;
+    if (!create && !File(path).existsSync()) {
+      if (!ifMissing) return false;
+      // A hidden parent also makes existsSync return false. A settled receipt
+      // is known to be gone only when opening the file confirms that.
+      try {
+        File(path).openSync().closeSync();
+      } on PathNotFoundException {
+        return true;
+      }
+    }
     Database? journal;
     try {
       journal = sqlite3.open(path, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
