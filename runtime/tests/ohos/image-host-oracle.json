@@ -18,6 +18,11 @@
       "JPEG bounded Exif orientation 6",
       "JPEG unknown APP not clean metadata",
       "JPEG metadata after entropy is visited",
+      "JPEG leading Exif before JFIF is still metadata",
+      "JPEG leading Exif does not admit truncation (no partial facts)",
+      "JPEG later JFIF after unrelated APP stays invalid (no partial facts)",
+      "JPEG leading Exif with zero orientation stays unknown",
+      "JPEG duplicate JFIF after leading Exif stays invalid (no partial facts)",
       "WebP lossy header subset",
       "WebP RIFF truncated (no partial facts)",
       "WebP trailing byte (no partial facts)",
@@ -32,7 +37,7 @@
       "GIF two images",
       "GIF application extension orientation unknown"
     ],
-    "summary": "container facts: 28 finite checks; no pixel decoding"
+    "summary": "container facts: 33 finite checks; no pixel decoding"
   },
   "ladder": {
     "cases": [
@@ -122,8 +127,8 @@
   "frozenTestInputs": [
     {
       "path": "runtime/tests/ohos/image-container-facts.c",
-      "bytes": 11298,
-      "sha256": "38156190542f22e80bac5aca570153a505c0e6ba2c8414355667e2a0b27355c4",
+      "bytes": 12197,
+      "sha256": "e093d395dad3ce91c5fc889c284c888632bc18a8dcb07e41e1a612859681545a",
       "mode": "0644"
     },
     {
@@ -152,8 +157,8 @@
     },
     {
       "path": "runtime/tests/ohos/image-ndk-contract.c",
-      "bytes": 16226,
-      "sha256": "44566f2a43ac3a0942440c653281477c0440301f8f080de0065bab49c715b42d",
+      "bytes": 16961,
+      "sha256": "a3b1d9dd0292cd768ff8cb1449a00ac32bc5137a49f7485c5a2552b70a3abcd3",
       "mode": "0644"
     },
     {

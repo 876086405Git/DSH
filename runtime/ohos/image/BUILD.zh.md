@@ -78,12 +78,12 @@ test ! -e "$DSH_IMAGE_BUILD_DIR"
 
 ## 输出和双配置
 
-- `libdsh_image_codec.so`、`image-build-elf.json` 和完成 stamp 只有实际成功构建后才存在；本次没有生成。
+- 构建成功后会得到 `libdsh_image_codec.so`、`image-build-elf.json` 和完成 stamp。打包入口使用预构建库；改动 C/C++ 源码（例如 [#2992](https://github.com/ccch1mneyyy/dsh-go/issues/2992) 的 JPEG 扫描修复）后，需重编并更新打包输入，不能用不变的 `codecIdentity` 判断是否已换库。
 - `image-build-inputs.json` 记录选定 SDK/Node/driver/runtime 输入及配对关系。它在 configure 阶段读取文件、调用 driver 版本/资源目录查询和 ELF 工具，不装载目标库。
 - `compile_commands.json` 由 CMake覆盖三个 NDK C TU。Node TU 与最终链接是 custom commands，须保留 `ninja -v` 的真实命令/输出；不能声称它们已自动进入该 JSON。Node编译同时产生 depfile，后续头依赖变化会触发重新编译。
 - 默认 getter 宏为1（destroy）；0（borrow）必须选择另一新的构建目录，配方拒绝在同一目录切换。使用同一组源码/配对输入，只修改该宏；分别保存产物 SHA 和回执。
 
-实际后端 `codecIdentity` / `colorGetterPolicy` 继续由未改源码产生。身份串为 `oh-image-ndk26-v1;decode=rgba8-sdr-srgb;resize=high-fit-inside;orient=explicit;quality=85,75,60;cap=52428800;verify=container+decode;getcolor=destroy`；另一编译配置末段为 borrow。该串是选项身份而非完整源码/二进制摘要。两配置不混库/缓存/回执；owner选择默认Destroy不等于已证getter所有权。
+实际后端发布的 `codecIdentity` 为 `oh-image-ndk26-v1;decode=rgba8-sdr-srgb;resize=high-fit-inside;orient=explicit;quality=85,75,60;cap=52428800;verify=container+decode;getcolor=destroy`；另一编译配置的 `colorGetterPolicy` 和身份串末段为 borrow。该串标识编译选项，不随扫描源码变化自动更新，不是源码/二进制摘要。两配置不混库/缓存/回执；owner选择默认Destroy不等于已证getter所有权。
 
 ## 验证边界与来源
 

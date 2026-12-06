@@ -88,6 +88,17 @@ static void inspect_without_sdk(void) {
   FX_REQUIRE(!(f.known & DSH_IMAGE_FACT_COLOR));
   FX_REQUIRE(backend->inspect(image_ndk_exif6_png, image_ndk_exif6_png_size, &f, &e) == DSH_IMAGE_OK);
   FX_REQUIRE(f.orientation == 6 && f.retained_metadata == 1);
+  DshImageStatus r = backend->inspect(image_ndk_rgb_png, 0, &f, &e);
+  error_is(r, e, DSH_IMAGE_INVALID, "container-scan-unrecognized", 0);
+  r = backend->inspect(image_ndk_rgb_png, image_ndk_rgb_png_size - 1, &f, &e);
+  error_is(r, e, DSH_IMAGE_INVALID, "container-scan-truncated", 0);
+  const uint8_t bad_png[] = {0x89, 'P', 'N', 'G', 0, 0, 0, 0};
+  r = backend->inspect(bad_png, sizeof(bad_png), &f, &e);
+  error_is(r, e, DSH_IMAGE_INVALID, "container-scan-invalid", 0);
+  const uint8_t unsupported_jpeg[] = {0xff, 0xd8, 0xff, 0xc3}; /* Lossless SOF. */
+  r = backend->inspect(unsupported_jpeg, sizeof(unsupported_jpeg), &f, &e);
+  error_is(r, e, DSH_IMAGE_UNAVAILABLE, "container-scan-unsupported", 0);
+  FX_REQUIRE(f.known == 0);
   FX_REQUIRE(image_ndk_fixture_stats()->sdk_calls == 0); image_ndk_fixture_check_normal_end();
   pass("inspect-complete-containers-with-zero-sdk-calls");
 }

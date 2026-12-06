@@ -18,6 +18,15 @@ def main():
     publication = runtime / 'ohos/publication'
     preload, index = publication / 'preload.mjs', publication / 'index.mjs'
     probe = "console.log(JSON.stringify({platform:process.platform,installed:!!globalThis[Symbol.for('dsh.go.ohos.publication')]}))"
+    boundary_probe = """import { join } from 'node:path';
+const { attachmentHomeBoundary } = globalThis[Symbol.for('dsh.go.ohos.publication')];
+const { HOME: host, DSH_HOME: home } = process.env;
+const fakeHost = host + '-other', fakeHome = join(fakeHost, '.dsh');
+const captured = attachmentHomeBoundary(home) === host;
+process.env.HOME = fakeHost;
+process.env.DSH_HOME = fakeHome;
+console.log(JSON.stringify({captured, originalStillBound: attachmentHomeBoundary(home) === host,
+  newHomeRejected: attachmentHomeBoundary(fakeHome) === undefined}));"""
     imported = 'import {installPublication} from ' + json.dumps(index.as_uri()) + ';'
     worker_probe = """import { Worker } from 'node:worker_threads';
 const worker = new Worker("import {parentPort,isMainThread} from 'node:worker_threads'; parentPort.postMessage({installed:!!globalThis[Symbol.for('dsh.go.ohos.publication')],isMainThread});", {eval:true,env:{...process.env,DSH_HOME:'/not-an-authorized-home'}});
@@ -42,6 +51,10 @@ console.log(JSON.stringify(result));"""
         cases.append(('invalid-home-' + kind, True, True, True, kind, {}, probe, None, 'ERR_OHOS_PUBLICATION_DATA_DIRECTORY'))
     cases += [
         ('canonical-home-symlink', True, True, True, 'home-symlink', {}, probe, {'platform': 'openharmony', 'installed': True}, None),
+        ('embedded-attachment-boundary', True, True, True, 'embedded', {}, boundary_probe,
+         {'captured': True, 'originalStillBound': True, 'newHomeRejected': True}, None),
+        ('symlink-does-not-grant-attachment-boundary', True, True, True, 'embedded-symlink', {}, boundary_probe,
+         {'captured': False, 'originalStillBound': False, 'newHomeRejected': True}, None),
         ('ledger-directory-symlink', True, True, True, 'ledger-symlink', {}, probe, None, 'ERR_OHOS_LEDGER_DIRECTORY'),
         ('ledger-directory-public', True, True, True, 'ledger-public', {}, probe, None, 'ERR_OHOS_LEDGER_DIRECTORY'),
         ('ledger-corrupt', True, True, True, 'ledger-corrupt', {}, probe, None, 'ERR_OHOS_LEDGER_CORRUPT'),
@@ -61,6 +74,15 @@ console.log(JSON.stringify(result));"""
                 f = case / 'regular-file'; f.write_text('keep'); configured = str(f)
             elif home_kind == 'home-symlink':
                 link = case / 'home-alias'; link.symlink_to(home, target_is_directory=True); configured = str(link)
+            elif home_kind in ('embedded', 'embedded-symlink'):
+                embedded = (case / 'runtime/rootfs/root').resolve()
+                embedded.mkdir(parents=True, mode=0o700)
+                dsh_home = embedded / '.dsh'
+                if home_kind == 'embedded':
+                    dsh_home.mkdir(mode=0o700)
+                else:
+                    dsh_home.symlink_to(home, target_is_directory=True)
+                configured = str(dsh_home)
             elif home_kind == 'ledger-symlink':
                 outside = case / 'other-directory'; outside.mkdir(mode=0o700)
                 (home / 'ohos-ownership').symlink_to(outside, target_is_directory=True)
@@ -72,6 +94,7 @@ console.log(JSON.stringify(result));"""
             for key in ('LD_PRELOAD', 'DSH_GO_OHOS_SIM', 'DSH_GO_OHOS_SIM_PLATFORM', 'DSH_GO_OHOS_SIM_ADDONS', 'NODE_OPTIONS', 'DSH_HOME'):
                 env.pop(key, None)
             if home_kind != 'absent': env['DSH_HOME'] = configured
+            if home_kind.startswith('embedded'): env['HOME'] = str(embedded)
             env.update(additions)
             argv = [str(args.node.resolve()), '--jitless']
             if simulation:

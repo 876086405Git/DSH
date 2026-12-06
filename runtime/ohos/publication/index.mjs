@@ -2,7 +2,7 @@ import nodeVersion from '../node-version.json' with { type: 'json' };
 import { isMainThread } from 'node:worker_threads';
 import { realpath, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { isAbsolute, join, parse } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse } from 'node:path';
 import { createAtomicPublisher } from './atomic.mjs';
 import { openOwnershipLedger } from './ledger.mjs';
 import { openAtomicFuse, readSystemBuildIdentity } from './atomic-fuse.mjs';
@@ -57,6 +57,7 @@ export async function installPublication() {
   let ledger;
   try {
     const configuredHome = process.env.DSH_HOME;
+    const hostHome = process.env.HOME;
     let home;
     try {
       if (typeof configuredHome !== 'string' || !isAbsolute(configuredHome) || configuredHome.includes('\0')) {
@@ -70,6 +71,10 @@ export async function installPublication() {
       throw Object.assign(new Error('OpenHarmony publication requires an explicit valid DSH_HOME', { cause }),
         { code: 'ERR_OHOS_PUBLICATION_DATA_DIRECTORY' });
     }
+    // The embedded host provisions and syncs HOME before Node starts. Only its
+    // canonical HOME/.dsh may borrow that durability; do not reread mutable env.
+    const attachmentBoundary = configuredHome === home && basename(home) === '.dsh' &&
+      dirname(home) === hostHome && hostHome !== parse(home).root ? hostHome : undefined;
     // Read the actual platform identity before opening or mutating old state.
     // No environment variable, Node version or kernel release substitutes it.
     const build = readSystemBuildIdentity(binding.getSystemBuildIdentity);
@@ -113,6 +118,7 @@ export async function installPublication() {
       systemVersion: build.systemVersion,
       systemBuildIdentity: build.identity,
       get pendingCount() { return publish.pendingCount; },
+      attachmentHomeBoundary(path) { return path === home ? attachmentBoundary : undefined; },
       publish,
       publishAtomic(source, target, options = {}) {
         return publish(source, target, { ...options, requireAtomic: true });
