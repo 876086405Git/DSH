@@ -672,7 +672,6 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                       Expanded(child: field),
                       const SizedBox(width: 8),
                       if (widget.enhance != null) ...[widget.enhance!, const SizedBox(width: _keyGap)],
-                      if (accessory != null) ...[accessory, const SizedBox(width: 2)],
                       accessorySlot,
                       sendKey,
                     ],
@@ -707,7 +706,6 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (widget.enhance != null) ...[widget.enhance!, const SizedBox(width: _keyGap)],
-                          if (accessory != null) ...[accessory, const SizedBox(width: _keyGap)],
                           accessorySlot,
                           sendKey,
                         ],
