@@ -436,15 +436,13 @@ $preload
         });});
       });
     });
-    // What the scripts drew, calmed too.
-    if(lowPower)running.then(function(){dshCalm();});
   }
 $tavernOffscreenJs
 $tavernScopeJs
   var sight=dshOffscreen();
   // 省电渲染: each newly drawn piece's styles calmed.
   var lowPower=$lowPower;
-${lowPower ? tavernCalmJs : ''}
+${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
   function nearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-80;}
   function toBottom(){window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});streamY=window.scrollY;}
   function sameMessage(a,b){return a===b||(a&&a.name===b.name&&a.user===b.user&&a.system===b.system&&a.html===b.html);}
@@ -558,7 +556,6 @@ ${lowPower ? tavernCalmJs : ''}
         }
       }
       fresh.forEach(dshScope);
-      if(lowPower)dshCalm();
       lastList=list;
       if(loaded)renumber();
       // A reply that was being written is in: said once, by who (a screen
@@ -584,7 +581,6 @@ ${lowPower ? tavernCalmJs : ''}
       if(stream._preview!==html){
         stream._preview=html;
         stream.querySelector('.mes_text').innerHTML=html;
-        if(lowPower)dshCalm(stream);
       }
       if(!streamSize&&followStream)requestAnimationFrame(followReply);
     }
@@ -913,7 +909,6 @@ $tavernPrepareFontStylesJs
       m.parentNode.replaceChild(fresh,m);
       sight.unwatch(m);fresh._dshIn=m._dshIn;sight.watch(fresh,m._dshTail);
       dshScope(fresh);
-      if(lowPower)dshCalm(fresh);
       return activateMessages([fresh]);
     });
   }

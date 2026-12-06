@@ -169,8 +169,17 @@ test('offscreen front documents pause playing media, including a player that sta
   assert.equal(alreadyPlaying.paused, true);
 });
 
+function style(values, priorities = {}) {
+  return Object.defineProperties({ filter: '', backdropFilter: '', animationIterationCount: '', ...values }, {
+    getPropertyPriority: { value: (name) => priorities[name] || '' },
+    setProperty: { value(name, value, priority) {
+      this[name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+      priorities[name] = priority;
+    } },
+  });
+}
+
 test('dshCalm: blur and backdrop blur go, other filters stay, endless animations play once', () => {
-  const style = (s) => ({ filter: '', backdropFilter: '', animationIterationCount: '', ...s });
   const glass = style({ backdropFilter: 'blur(12px) saturate(1.4)', filter: 'blur(4px) brightness(1.2)' });
   const pulse = style({ animationIterationCount: 'infinite, 2' });
   const frame = style({ filter: 'blur(2px)' });
@@ -186,16 +195,17 @@ test('dshCalm: blur and backdrop blur go, other filters stay, endless animations
       },
     },
   ];
-  let asked = null;
+  let scans = 0, receive, onLoad;
+  const doc = {
+    documentElement: {}, styleSheets: sheets,
+    querySelectorAll() { scans++; return [{ style: inline }]; },
+    addEventListener(name, fn) { if (name === 'load') onLoad = fn; },
+  };
   const w = page({
-    document: {
-      styleSheets: sheets,
-      querySelectorAll: (q) => {
-        asked = q;
-        return [{ style: inline }];
-      },
-    },
+    document: doc,
+    MutationObserver: class { constructor(fn) { receive = fn; } observe() {} },
   });
+  doc.defaultView = w;
   vm.runInContext('dshCalm()', w);
   assert.equal(glass.backdropFilter, 'none');
   assert.equal(glass.filter, 'brightness(1.2)');
@@ -203,16 +213,78 @@ test('dshCalm: blur and backdrop blur go, other filters stay, endless animations
   assert.equal(frame.filter, 'none');
   assert.deepEqual(keep, style({ filter: 'drop-shadow(0 0 2px red)', animationIterationCount: '3' }));
   assert.equal(inline.filter, 'none');
-  assert.match(asked, /\[style\*="blur"\]/);
-  // A sheet is gone through once.
-  glass.backdropFilter = 'blur(1px)';
-  vm.runInContext('dshCalm()', w);
-  assert.equal(glass.backdropFilter, 'blur(1px)');
+  let subtrees = 0;
+  const el = (name, style, other = {}) => ({
+    localName: name, style, nodeType: 1, isConnected: true, hasAttribute: () => !!style, ...other,
+  });
+  const historical = el('span', style({ filter: 'blur(8px)' }));
+  for (let i = 0; i < 40; i++) {
+    const newStyle = el('style', null, { sheet: { cssRules: [{ style: style({ animationIterationCount: 'infinite' }) }] } });
+    const row = el('div', null, {
+      firstElementChild: newStyle,
+      querySelectorAll() { subtrees++; return [newStyle]; },
+    });
+    newStyle.parentElement = row;
+    receive([{ type: 'childList', target: doc.documentElement, addedNodes: [row] },
+      { type: 'childList', target: row, addedNodes: [newStyle] }]);
+    assert.equal(newStyle.sheet.cssRules[0].style.animationIterationCount, '1');
+  }
+  receive([{ type: 'attributes', target: historical }]);
+  assert.equal(historical.style.filter, 'none', 'an existing card can add a blur later');
+  assert.equal(scans, 1);
+  assert.equal(subtrees, 40);
   assert.equal(readsOfLocked, 1);
-  // Under a root: only its inline styles are looked at.
-  let rootAsked = false;
-  vm.runInContext('dshCalm', w)({ querySelectorAll: () => ((rootAsked = true), []) });
-  assert.equal(rootAsked, true);
+  // Newly loaded same-origin sheets and replaced style text are processed.
+  const late = el('link', null, { sheet: { cssRules: [{ style: style({ filter: 'blur(8px)' }) }] } });
+  onLoad({ target: late });
+  assert.equal(late.sheet.cssRules[0].style.filter, 'none');
+  const edited = el('style', null, { sheet: { cssRules: [{ style: style({ animationIterationCount: 'infinite' }) }] } });
+  receive([{ type: 'characterData', target: { nodeType: 3, parentElement: edited }, addedNodes: [] }]);
+  assert.equal(edited.sheet.cssRules[0].style.animationIterationCount, '1');
+});
+
+test('low power visits each document once and applies later changes to its own front end', () => {
+  const observers = [], documents = [];
+  class MutationObserver {
+    constructor(fn) { this.receive = fn; }
+    observe(root) { observers.push([root, this]); }
+  }
+  function cardDocument() {
+    const rule = style({
+      filter: 'blur(var(--radius))brightness(1.2) url("#blur(5)")', animationIterationCount: 'var(--infinite), infinite',
+      color: 'red',
+    }, { filter: 'important', 'animation-iteration-count': 'important' });
+    const doc = {
+      documentElement: {}, styleSheets: [{ cssRules: [{ style: rule }] }],
+      scans: 0, querySelectorAll() { this.scans++; return []; }, addEventListener() {},
+      defaultView: { MutationObserver },
+    };
+    documents.push(doc);
+    return { doc, rule };
+  }
+  const { doc: parent } = cardDocument();
+  const w = page({ document: parent, MutationObserver });
+  const calm = vm.runInContext('dshCalm', w);
+  calm();
+  const children = [cardDocument(), cardDocument()];
+  for (const { doc, rule } of children) {
+    // A stream row may register its document before the front-end load hook.
+    calm({ ownerDocument: doc });
+    calm(doc);
+    calm({ ownerDocument: doc });
+    assert.equal(rule.filter, 'brightness(1.2) url("#blur(5)")');
+    assert.equal(rule.animationIterationCount, 'var(--infinite), 1');
+    assert.equal(rule.color, 'red');
+    assert.equal(rule.getPropertyPriority('filter'), 'important');
+    assert.equal(rule.getPropertyPriority('animation-iteration-count'), 'important');
+  }
+  assert.deepEqual(documents.map((doc) => doc.scans), [1, 1, 1]);
+  assert.deepEqual(observers.map(([root]) => root), documents.map((doc) => doc.documentElement));
+  const late = { localName: 'div', isConnected: true, hasAttribute: () => true,
+    style: style({ backdropFilter: 'blur(20px)', filter: 'blur(4px)', animationIterationCount: 'infinite' }) };
+  observers[2][1].receive([{ type: 'attributes', target: late }]);
+  assert.deepEqual(late.style, style({ backdropFilter: 'none', filter: 'none', animationIterationCount: '1' }));
+  assert.deepEqual(documents.map((doc) => doc.scans), [1, 1, 1]);
 });
 
 test('dshPerf: frames, those over 50 ms, the longest, every 5 s; nothing for a span without frames', () => {

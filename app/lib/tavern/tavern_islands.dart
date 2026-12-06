@@ -331,7 +331,7 @@ ${fonts ? "$tavernFontStylesJs document.addEventListener('DOMContentLoaded',func
   document.addEventListener('toggle',report,true);
   setTimeout(report,0);setTimeout(report,300);setTimeout(report,1200);
 })();
-</script>${lowPower ? '\n<script nonce="$nonce">(function(){$tavernCalmJs  dshCalm();window.addEventListener(\'load\',function(){dshCalm();});})();</script>' : ''}${perf ? '\n<script nonce="$nonce">(function(){$tavernPerfJs  dshPerf(function(o){TavernIsland.postMessage(JSON.stringify(o));},function(){return {};});})();</script>' : ''}</body></html>''';
+</script>${lowPower ? '\n<script nonce="$nonce">(function(){$tavernCalmJs  dshCalm();})();</script>' : ''}${perf ? '\n<script nonce="$nonce">(function(){$tavernPerfJs  dshPerf(function(o){TavernIsland.postMessage(JSON.stringify(o));},function(){return {};});})();</script>' : ''}</body></html>''';
 }
 
 /// An island's helpers over dshStory, as 酒馆助手's pages have them: its

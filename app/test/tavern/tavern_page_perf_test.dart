@@ -81,11 +81,8 @@ void main() {
     final page = _canvas(lowPower: true, perf: true);
     expect(page, contains(tavernCalmCss));
     expect(page, contains('var lowPower=true;'));
-    expect(page, contains('function dshCalm(root){'));
-    // On what is drawn, what is being written, and what scripts drew.
-    expect(page, contains('if(lowPower)dshCalm();'));
-    expect(page, contains('if(lowPower)dshCalm(stream);'));
-    expect(page, contains('if(lowPower)running.then(function(){dshCalm();});'));
+    expect(page, contains('function dshCalm(doc){'));
+    expect(page, contains('  dshCalm();'));
     expect(page, contains('dshPerf(post,function(){return {mes:chat.children.length,'));
     // Ours run with no card scripts too (under the page's nonce).
     expect(_canvas(lowPower: true, noScripts: true), contains('var lowPower=true;'));
@@ -96,7 +93,7 @@ void main() {
     expect(_island(), isNot(contains('dshPerf')));
     final page = _island(lowPower: true, perf: true);
     expect(page, contains(tavernCalmCss));
-    expect(page, contains("dshCalm();window.addEventListener('load',function(){dshCalm();});"));
+    expect(page, contains('  dshCalm();'));
     expect(page, contains('dshPerf(function(o){TavernIsland.postMessage(JSON.stringify(o));}'));
     // After the card's HTML, under our nonce.
     expect(page.indexOf('<script nonce="n0nce">(function(){function dshCalm'), greaterThan(page.indexOf('glass')));
