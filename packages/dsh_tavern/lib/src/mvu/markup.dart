@@ -382,15 +382,17 @@ List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {requi
   }
   final legacyText = legacy.join();
   final callPattern = RegExp(r'_\.(set|insert|assign|remove|unset|delete|add)\(');
+  final reasonPattern = RegExp(r'\s*//(.*)');
   var position = 0;
   var rangeIndex = 0;
   while (position < input.length) {
-    final match = callPattern.firstMatch(legacyText.substring(position));
-    if (match == null) {
+    final matches = callPattern.allMatches(legacyText, position).iterator;
+    if (!matches.moveNext()) {
       break;
     }
-    final start = position + match.start;
-    final open = position + match.end;
+    final match = matches.current;
+    final start = match.start;
+    final open = match.end;
     final close = _mvuClosingParen(input, open);
     if (close < 0) {
       issues.add(
@@ -438,10 +440,10 @@ List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {requi
       }
     }
     var reason = '';
-    final comment = RegExp(r'^\s*//(.*)').firstMatch(input.substring(end));
+    final comment = reasonPattern.matchAsPrefix(input, end);
     if (comment != null) {
       reason = comment.group(1)!.trim();
-      end += comment.end;
+      end = comment.end;
     }
     final type = match.group(1)!;
     final fullMatch = input.substring(start, end);

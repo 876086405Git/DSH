@@ -121,6 +121,31 @@ _.add('counter', 1);
     expect(truncated.issues.single.code, 'unclosed_update');
   });
 
+  test('legacy commands retain absolute offsets across quoted calls and multiline reasons', () async {
+    const first = '''_.set('note',"_.add('n',99);");''';
+    const reason = "保留 _.add('n',80);";
+    const invalid = "_.add('n',2)";
+    const last = "_.add('n',3);";
+    const message = '🧭 <update>$first \n  //$reason\n$invalid $last</update>';
+    late List<MvuCommand> parsed;
+    final result = await updateMvu(
+      message,
+      {
+        'stat_data': {'n': 0, 'note': ''},
+      },
+      blocksOnly: true,
+      onPhase: (phase) async {
+        if (phase.kind == MvuPhaseKind.parsed) parsed = phase.commands;
+      },
+    );
+    expect(_state(result), {'n': 3, 'note': "_.add('n',99);"});
+    expect(parsed.map((c) => (c.offset, c.fullMatch, c.reason)), [
+      (message.indexOf(first), '$first \n  //$reason', reason),
+      (message.indexOf(last), last, ''),
+    ]);
+    expect(result.issues.map((i) => (i.offset, i.source)), [(message.indexOf(invalid), invalid)]);
+  });
+
   test('automatic updates accept whole commands in closed ranges of the expanded text', () async {
     const expanded = """🧭 _.add('n', 100);
 <update>_.add('n', 1);<VariableUpdate>_.add('n', 2);</VariableUpdate></update><update></update>
