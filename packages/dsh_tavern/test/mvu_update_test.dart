@@ -506,6 +506,32 @@ _.insert('absent', 'x', 1);''';
     );
   });
 
+  test('nested update descriptions retain JavaScript key order, numbers and JSON escaping', () async {
+    final leaf = <String, Object?>{
+      '10': <Object?>[],
+      '01': <String, Object?>{},
+      '2': <Object?>[-0.0, 1e-7, 1e20, 1e21],
+      'label': '雪"\n\\',
+    };
+    Object? tree = leaf;
+    var expected = r'{"2":[0,1e-7,100000000000000000000,1e+21],"10":[],"01":{},"label":"雪\"\n\\"}';
+    for (var level = 0; level < 120; level++) {
+      if (level.isEven) {
+        tree = <Object?>[tree];
+        expected = '[$expected]';
+      } else {
+        tree = <String, Object?>{'nested': tree};
+        expected = '{"nested":$expected}';
+      }
+    }
+    final result = await updateMvu("_.set('slot', 0);", {
+      'stat_data': {'slot': tree},
+    });
+    expect(result.issues, isEmpty);
+    expect((result.data['display_data']! as MvuJson)['slot'], '$expected->0 ');
+    expect((result.data['delta_data']! as MvuJson)['slot'], '$expected->0 ');
+  });
+
   test('nonobject roots retain their values and old schema without hidden initialization', () async {
     final oldSchema = _objectSchema(<String, Object?>{
       'counter': <String, Object?>{'type': 'number'},
