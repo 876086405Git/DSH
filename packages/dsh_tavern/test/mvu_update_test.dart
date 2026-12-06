@@ -12,6 +12,51 @@ MvuJson _objectSchema(MvuJson properties, {bool extensible = true}) => <String, 
 };
 
 void main() {
+  test('schema sampling skips the first control entries and detaches retained metadata', () async {
+    const marker = r'$__META_EXTENSIBLE__$';
+    final meta = <String, Object?>{
+      r'$arrayMeta': true,
+      r'$meta': {
+        'extensible': {
+          'gate': [1],
+        },
+        'template': {
+          'seed': [2],
+        },
+      },
+    };
+    final previous = <String, Object?>{
+      'stat_data': {
+        'hp': 2,
+        'inventory': [
+          meta,
+          <String, Object?>{'slot': 4},
+        ],
+        'duplicate': [marker, meta, marker, 1],
+        'empty': [meta, marker],
+        'literal': {r'$meta': false},
+      },
+    };
+    final original = jsonEncode(previous);
+    final result = await updateMvu("_.add('hp', 1);", previous);
+    expect(result.issues, isEmpty);
+    final state = result.data['stat_data'] as MvuJson;
+    final properties = (result.data['schema'] as MvuJson)['properties'] as MvuJson;
+    final inventory = properties['inventory'] as MvuJson;
+    final element = inventory['elementType'] as MvuJson;
+    expect((element['properties'] as MvuJson).keys, ['slot']);
+    expect((properties['duplicate'] as MvuJson)['elementType'], {'type': 'string'});
+    expect((properties['empty'] as MvuJson)['elementType'], {'type': 'any'});
+    final literal = (properties['literal'] as MvuJson)['properties'] as MvuJson;
+    expect((literal[r'$meta'] as MvuJson)['type'], 'boolean');
+
+    ((inventory['extensible'] as MvuJson)['gate'] as List<Object?>).add(3);
+    ((inventory['template'] as MvuJson)['seed'] as List<Object?>).add(4);
+    expect((state['inventory'] as List<Object?>).first, meta);
+    expect(state['duplicate'], [marker, meta, marker, 1]);
+    expect(jsonEncode(previous), original);
+  });
+
   test('closed update and patch blocks preserve literal paths and partial success', () async {
     final previous = <String, Object?>{
       'stat_data': <String, Object?>{

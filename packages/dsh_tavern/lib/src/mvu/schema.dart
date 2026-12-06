@@ -8,7 +8,7 @@ part of 'mvu.dart';
 const _mvuExtensibleMarker = r'$__META_EXTENSIBLE__$';
 
 MvuJson _mvuGenerateSchema(Object? value, {Object? previous, bool parentRecursiveExtensible = false}) =>
-    _mvuSchemaNode(_copyMvu(value), previous, parentRecursiveExtensible);
+    _mvuSchemaNode(value, previous, parentRecursiveExtensible);
 
 MvuJson _mvuSchemaNode(Object? value, Object? previous, bool parentRecursiveExtensible) {
   final old = previous is MvuJson ? previous : null;
@@ -29,27 +29,31 @@ MvuJson _mvuSchemaNode(Object? value, Object? previous, bool parentRecursiveExte
       }
       if (rawMeta is MvuJson) {
         if (rawMeta.containsKey('extensible')) {
-          extensible = rawMeta['extensible'];
+          extensible = _copyMvu(rawMeta['extensible']);
         }
         if (rawMeta.containsKey('template')) {
           template = rawMeta['template'];
           hasTemplate = true;
         }
       }
-      value.removeAt(metaIndex);
     }
     final markerIndex = value.indexOf(_mvuExtensibleMarker);
     if (markerIndex != -1) {
       extensible = true;
-      value.removeAt(markerIndex);
+    }
+    // The first metadata object and marker are controls. Only the first
+    // remaining element supplies the schema for the entire array.
+    var first = 0;
+    while (first == metaIndex || first == markerIndex) {
+      first++;
     }
     return <String, Object?>{
       'type': 'array',
       'extensible': _mvuTruthy(extensible) ? extensible : parentRecursiveExtensible,
       'recursiveExtensible': recursive,
-      'elementType': value.isEmpty
+      'elementType': first == value.length
           ? <String, Object?>{'type': 'any'}
-          : _mvuSchemaNode(value.first, oldArray?['elementType'], recursive),
+          : _mvuSchemaNode(value[first], oldArray?['elementType'], recursive),
       if (hasTemplate) 'template': _copyMvu(template),
     };
   }
@@ -77,11 +81,9 @@ MvuJson _mvuSchemaNode(Object? value, Object? previous, bool parentRecursiveExte
     } else if (_mvuTruthy(oldObject?['template'])) {
       result['template'] = _copyMvu(oldObject?['template']);
     }
-    if (_mvuTruthy(rawMeta)) {
-      value.remove(r'$meta');
-    }
     final requiredKeys = meta?['required'];
     for (final key in _mvuKeys(value)) {
+      if (key == r'$meta' && _mvuTruthy(rawMeta)) continue;
       final oldChild = oldProperties is MvuJson ? oldProperties[key] : null;
       final child = _mvuSchemaNode(value[key], oldChild, extensible && recursive);
       var required = !extensible;
