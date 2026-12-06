@@ -1186,18 +1186,26 @@ class _ScriptCoordinator implements TavernScriptBridge, TavernHelperGenerationCo
         if (before == null) {
           continue;
         }
-        final oldById = {for (final message in before.messages) message.ref.nodeId: message};
-        final newById = {for (final message in after.messages) message.ref.nodeId: message};
-        final changed = [
-          for (final message in after.messages)
-            if (!_sameScriptMessage(oldById[message.ref.nodeId], message)) message,
-        ];
-        final removed = [
-          for (final message in before.messages)
-            if (!newById.containsKey(message.ref.nodeId)) message.ref,
-        ];
+        final changed = <TavernScriptMessage>[];
+        var shared = 0;
+        while (shared < before.messages.length && shared < after.messages.length) {
+          final old = before.messages[shared];
+          final next = after.messages[shared];
+          if (old.ref != next.ref) break;
+          if (!_sameScriptMessage(old, next)) changed.add(next);
+          shared++;
+        }
+        // Each physical node occurs once in the selected path. Only overlapping
+        // tails need a lookup; the remaining entries retain the old removal order.
+        final unmatched = shared < before.messages.length && shared < after.messages.length
+            ? {for (final message in before.messages.skip(shared)) message.ref.nodeId: message}
+            : null;
+        for (final message in after.messages.skip(shared)) {
+          if (!_sameScriptMessage(unmatched?.remove(message.ref.nodeId), message)) changed.add(message);
+        }
+        final removed = [for (final message in unmatched?.values ?? before.messages.skip(shared)) message.ref];
         final index = <int, TavernScriptMessageRef?>{};
-        for (var i = 0; i < max(before.messages.length, after.messages.length); i++) {
+        for (var i = shared; i < max(before.messages.length, after.messages.length); i++) {
           final old = i < before.messages.length ? before.messages[i].ref : null;
           final next = i < after.messages.length ? after.messages[i].ref : null;
           if (old != next) {

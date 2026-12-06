@@ -171,6 +171,27 @@ void main() {
     h.expectNoGeneration();
   });
 
+  test('cache removal follows the old path and shifted upserts follow the new path', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Cache order');
+    final chat = await h.emptyChat(character);
+    final host = ScriptHost();
+    h.bridge.attachHost(host);
+    final context = await h.context(chat, characterId: character);
+    const options = TavernScriptWriteOptions(refresh: TavernScriptRefresh.none);
+    await h.bridge.createChatMessages(context.id, [
+      for (final body in ['a', 'b', 'c', 'd', 'e', 'f'])
+        TavernScriptMessageDraft(role: TavernScriptRole.user, message: body),
+    ], options: options);
+    final refs = (await h.bridge.snapshot(context.id)).messages.map((m) => m.ref).toList();
+    host.deliveries.clear();
+    await h.bridge.deleteChatMessages(context.id, [3, 1], options: options);
+    final delta = host.deliveries.singleWhere((d) => d.kind == TavernScriptDispatchKind.cache).delta!;
+    expect(delta.removedRefs, [refs[1], refs[3]]);
+    expect(delta.upsertMessages.map((m) => m.ref), [refs[2], refs[4], refs[5]]);
+    expect(delta.indexChanges, {1: refs[2], 2: refs[4], 3: refs[5], 4: null, 5: null});
+  });
+
   test('script read projections preserve imported shapes and full write evidence', () async {
     final h = await ScriptFixture.open();
     final character = await h.card('Imported projections');
