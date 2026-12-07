@@ -527,7 +527,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   /// DeepSeek imports, one after another (engine_deepseek_import.dart).
   Future<void> _deepSeekImports = Future.value();
   Future<void> _personaQueue = Future.value();
-  Future<void> _presetQueue = Future.value();
+  final _presetQueue = TavernPresetWriteQueue();
   Map<String?, _PresetWorkingSlot> _presetWorkingSlots = {};
   var _presetWorkingRevision = 0;
   var _presetWorkingNotifiedRevision = 0;
@@ -779,11 +779,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   }
 
   // Preset operations take this queue before any chat mutation barrier.
-  Future<T> _presetOperation<T>(FutureOr<T> Function() action) {
-    final result = _presetQueue.then((_) => action());
-    _presetQueue = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return result;
-  }
+  Future<T> _presetOperation<T>(FutureOr<T> Function() action) => _presetQueue.run(action);
 
   Future<List<StoredCharacterSummary>> _characters() {
     final cached = _characterCache;
@@ -1990,10 +1986,24 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     throw ArgumentError.value(identifier, 'identifier', 'Unknown prompt');
   }
 
-  void _guardPresetCarrier(Map<String, Object?> previous, Map<String, Object?> next) {
-    final before = _map(_map(previous['extensions'])['dshgo']);
-    final after = _map(_map(next['extensions'])['dshgo']);
+  void _guardPresetCarrier(Map<String, Object?> previous, Map<String, Object?> next, {bool inheritMissing = false}) {
     const key = 'presetEnvelope';
+    final before = _readMap(_readMap(previous['extensions'])['dshgo']);
+    final extensions = next['extensions'];
+    final namespace = _readMap(extensions)['dshgo'];
+    final after = _readMap(namespace);
+    if (inheritMissing &&
+        before.containsKey(key) &&
+        !after.containsKey(key) &&
+        (extensions == null || extensions is Map<String, Object?>) &&
+        (namespace == null || namespace is Map<String, Object?>)) {
+      // A full working replacement can omit the library-owned carrier and delete its editable siblings.
+      next['extensions'] = {
+        ..._readMap(extensions),
+        'dshgo': {...after, key: before[key]},
+      };
+      return;
+    }
     if (before.containsKey(key) != after.containsKey(key) || !_presetJsonEquals(before[key], after[key])) {
       throw ArgumentError(
         'extensions.dshgo.presetEnvelope is an export-owned carrier; edit the preset fields instead.',
@@ -2170,6 +2180,15 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       _operation(() => _resolvePreset(chatId == null ? null : _store.chat(chatId)).selection);
 
   @override
+  Future<void> updateDefaultPresetNumbers(Map<String, num> fields) => _operation(() =>
+      _presetQueue.updateNumbers(fields, (changes) {
+        // A user or script may have a working preset that differs from the selected library record.
+        final current = _effectiveReadSettings()['preset'];
+        final base = current is Map<String, Object?> && current.isNotEmpty ? current : ChatPreset.stDefault().raw;
+        return _setSettingsCaptured({'preset': changes}, globalPresetBase: base);
+      }));
+
+  @override
   Future<void> setDefaultPreset(String? presetId) => _operation(
     () => _presetOperation(() {
       late _PresetWorkingMutation working;
@@ -2281,6 +2300,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     Map<String, Object?> previous,
     Map<String, Object?> patch, {
     String? scopePresetId,
+    Map<String, Object?>? presetBase,
     bool replacePreset = false,
   }) {
     final result = _merge(previous, patch);
@@ -2289,8 +2309,8 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     if (value is Map<String, Object?> && !replacePreset) {
       // An inherited global/default record is never the chat scope's base.
       final selected = scopePresetId == null ? null : _store.preset(scopePresetId);
-      final raw = _merge(selected?.raw ?? _map(previous['preset']), value);
-      if (selected?.envelope != null) _guardPresetCarrier(selected!.raw, raw);
+      final raw = _merge(presetBase ?? selected?.raw ?? _map(previous['preset']), value);
+      if (selected?.envelope != null) _guardPresetCarrier(selected!.raw, raw, inheritMissing: presetBase != null);
       result['preset'] = raw;
     } else {
       result['preset'] = value;
@@ -2317,7 +2337,12 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     }
   }
 
-  Future<void> _setSettingsCaptured(Map<String, Object?> patch, {String? chatId, bool replacePreset = false}) async {
+  Future<void> _setSettingsCaptured(
+    Map<String, Object?> patch, {
+    String? chatId,
+    bool replacePreset = false,
+    Map<String, Object?>? globalPresetBase,
+  }) async {
     if (chatId != null && patch.containsKey('spresetLogUploadEnabled')) {
       throw ArgumentError('spresetLogUploadEnabled is an App global setting; chat-level writes are not allowed.');
     }
@@ -2334,6 +2359,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
             _map(_document['settings']),
             patch,
             scopePresetId: selectedId,
+            presetBase: globalPresetBase,
             replacePreset: replacePreset,
           );
           // This legacy mixed API has no transaction spanning a file and SQL.
@@ -5819,7 +5845,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     await _fileQueue;
     await _libraryQueue;
     await _personaQueue;
-    await _presetQueue;
+    await _presetQueue.drained;
     await _bookQueue;
     await _personaSubscription.cancel();
     await _storeSubscription.cancel();
