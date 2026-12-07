@@ -148,3 +148,20 @@ test('jQuery selectors and ready handlers stay in each real frame', { skip: !pro
   const { checkBrowser } = await import('./canvas_frames_browser.mjs');
   await checkBrowser(html, process.env.CHROME_BIN);
 });
+
+test('visible front ends subscribe with TavernHelper event names until their own page closes', async () => {
+  const {host} = canvas();
+  await host.waitGlobalInitialized('Mvu');
+  const first = front(host, 1), second = front(host, 2);
+  for (const row of [first, second]) {
+    vm.runInContext(
+      'window.seen=[];TavernHelper.eventOn(TavernHelper.tavern_events.MESSAGE_RECEIVED,id=>seen.push(id))',
+      row.child,
+    );
+  }
+  await host.eventEmit(host.tavern_events.MESSAGE_RECEIVED, 3);
+  first.events.dispatchEvent(new Event('pagehide'));
+  await host.eventEmit(host.tavern_events.MESSAGE_RECEIVED, 4);
+  assert.deepEqual([...first.child.seen], [3]);
+  assert.deepEqual([...second.child.seen], [3, 4]);
+});

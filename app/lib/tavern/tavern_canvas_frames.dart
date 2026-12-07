@@ -10,7 +10,7 @@ const tavernCanvasFramesJs = r'''
     };
   }
   function frontApi(w,frame){
-    var api=w.TavernHelper={};
+    var api=w.TavernHelper={tavern_events:window.tavern_events};
     shared.forEach(function(k){
       var value=window[k];
       if(value===undefined||k==='$'||k==='jQuery')return;
