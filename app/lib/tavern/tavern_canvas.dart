@@ -925,7 +925,11 @@ $tavernPrepareFontStylesJs
     return attempt(function(){
       var m=displayed(id),e=null;
       if(!m)return Promise.resolve();
-      for(var i=0;i<lastList.length;i++)if(lastList[i].node===m.dataset.node)e=lastList[i];
+      // The last source with this node wins, including edits made after render.
+      for(var i=lastList.length-1;i>=0;i--){
+        var entry=lastList[i];
+        if(entry.node===m.dataset.node){e=entry;break;}
+      }
       if(!e)return Promise.resolve();
       var fresh=mes(e);fresh._dsh=e;fresh.className=m.className;fresh.setAttribute('mesid',m.getAttribute('mesid'));
       var target=\$mes&&(\$mes.jquery?\$mes[0]:\$mes);
