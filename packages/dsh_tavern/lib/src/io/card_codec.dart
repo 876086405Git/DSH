@@ -674,15 +674,16 @@ class _PngChunk {
   final Uint8List data;
   final Uint8List bytes;
 
+  int get _separator => type == 'tEXt' ? data.indexOf(0) : -1;
+
   String? get keyword {
-    if (type != 'tEXt') return null;
-    final end = data.indexOf(0);
-    return end > 0 ? latin1.decode(data.sublist(0, end)) : null;
+    final end = _separator;
+    return end > 0 ? latin1.decoder.convert(data, 0, end) : null;
   }
 
   String? get text {
-    if (keyword == null) return null;
-    return latin1.decode(data.sublist(data.indexOf(0) + 1));
+    final end = _separator;
+    return end > 0 ? latin1.decoder.convert(data, end + 1) : null;
   }
 }
 

@@ -188,6 +188,18 @@ void main() {
     expect(reread.assetBytes(asset['uri'] as String), [0, 1, 127, 255]);
   });
 
+  test('PNG text ranges preserve empty assets and Latin-1 filenames inside a byte view', () {
+    final png = _insertText(
+      _insertText(_fixture('card-both.png'), 'chara-ext-asset_:café.bin', base64Encode([0, 255])),
+      'chara-ext-asset_:empty.bin',
+      '',
+    );
+    final padded = Uint8List(png.length + 10)..setRange(5, 5 + png.length, png);
+    final seed = codec.decodeSeed(Uint8List.sublistView(padded, 5, 5 + png.length));
+    expect(seed.assets['café.bin'], [0, 255]);
+    expect(seed.assets['empty.bin'], isEmpty);
+  });
+
   test('CHARX retains unknown root files, binary bytes, paths and extension fields', () {
     final original = codec.decode(_fixture('card-assets.charx'));
     final output = codec.encode(original, format: TavernCardFormat.charx, modifiedAt: exportedAt);
