@@ -38,6 +38,23 @@ class _RefusedRead extends InMemorySharedPreferencesStore {
   }
 }
 
+class _HeldWrite extends InMemorySharedPreferencesStore {
+  _HeldWrite(this.accept) : super.withData({'flutter.tavern.audio.chat': jsonEncode(tracks)});
+  final bool accept;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (!entered.isCompleted) {
+      entered.complete();
+      await release.future;
+      if (!accept) return false;
+    }
+    return super.setValue(type, key, value);
+  }
+}
+
 class _Page extends FakeWebViewController {
   _Page(super.params);
   String html = '';
@@ -165,6 +182,53 @@ Future<String> _firstCard(WidgetTester tester, _Page controller, List<String> co
 }
 
 void main() {
+  for (final accept in [false, true]) {
+    testWidgets('ready waits for the earlier same-chat platform write (accepted: $accept)', (tester) async {
+      final (page, _, _, _) = await _open(tester);
+      final original = SharedPreferencesStorePlatform.instance;
+      final store = _HeldWrite(accept);
+      SharedPreferences.resetStatic();
+      SharedPreferencesStorePlatform.instance = store;
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = original;
+      });
+
+      final write = tavernSaveAudio('chat', {
+        'channel': 'bgm',
+        'list': [{'url': 'candidate.ogg'}],
+      });
+      final checked = accept ? write : expectLater(write, throwsStateError);
+      await tester.pump();
+      expect(store.entered.isCompleted, isTrue);
+      var draws = 0;
+      page.results = (script) {
+        if (script.contains('dsh.render(')) draws++;
+        return true;
+      };
+      page.post('DshTavern', '{"page":1,"type":"ready"}');
+      await tester.pumpAndSettle();
+      final premature = draws;
+      store.release.complete();
+      await tester.pumpAndSettle();
+      await checked;
+      final restores = page.scripts.where((s) => s.contains('dsh.setAudioState(')).toList();
+      expect(premature, 0);
+      expect(draws, 1);
+      expect(restores, hasLength(1));
+      final expectedUrl = accept ? 'candidate.ogg' : 'music.ogg';
+      final rejectedUrl = accept ? 'music.ogg' : 'candidate.ogg';
+      expect(restores.single, contains(expectedUrl));
+      expect(restores.single, isNot(contains(rejectedUrl)));
+      page.post('DshTavern', await _firstCard(tester, page, restores));
+      await tester.pumpAndSettle();
+      final players = await tavernLoadAudio('chat');
+      expect(((players['bgm'] as Map)['list'] as List).single['url'], expectedUrl);
+      expect((players['bgm'] as Map)['settings'], containsPair('volume', 20));
+      expect((players['ambient'] as Map)['list'], tracks['ambient']!['list']);
+    });
+  }
+
   testWidgets('the first card can use the saved tracks before changing one player', (tester) async {
     final (controller, _, _, _) = await _open(tester);
     late List<String> beforeDraw;
