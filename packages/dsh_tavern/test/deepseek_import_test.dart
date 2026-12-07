@@ -113,6 +113,42 @@ void main() {
     expect(() => listDeepSeekExport(other), throwsA(isA<DeepSeekExportException>()));
   });
 
+  for (final (offset, truncatedEmoji) in [(38, '🌊'), (39, ''), (40, '')]) {
+    test('imported card text keeps whole surrogate pairs at title offset $offset', () async {
+      final namePrefix = '鲸' * offset;
+      final bodyPrefix = '鲸' * (3960 + offset);
+      final body = '$bodyPrefix🌊尾';
+      File(zip).writeAsBytesSync(
+        _export({
+          'one': _session('$namePrefix🌊尾', current: 3, [
+            _message(1, null, 'USER', [_text('REQUEST', body)]),
+            _message(2, 1, 'ASSISTANT', [_text('RESPONSE', body)]),
+            _message(3, 2, 'USER', [_text('REQUEST', '远' * 65536)]),
+          ]),
+        }),
+      );
+      Future<TavernEngine> open() => TavernEngine.openDirectory(
+        Directory('${directory.path}/tavern'),
+        config: TavernModelConfig(apiKey: () async => 'fixture', model: 'fixture'),
+        modelClient: _Model(),
+      );
+      final writer = await open();
+      final TavernDeepSeekImported imported;
+      try {
+        imported = (await writer.importDeepSeekSessions(zip, ['one'])).single;
+      } finally {
+        await writer.close();
+      }
+      final reader = await open();
+      addTearDown(reader.close);
+      final character = (await reader.character(imported.characterId))!;
+      final opening = '$bodyPrefix$truncatedEmoji…';
+      expect(character.name, '$namePrefix$truncatedEmoji');
+      expect(character.description, '这段对话最开始的内容，一直作为设定保留：\n\n用户：$opening\n\n你：$opening');
+      expect((await reader.path(imported.chatId)).first.text, body);
+    });
+  }
+
   test('a conversation taken in continues where it stopped', () async {
     final model = _Model();
     final engine = await TavernEngine.openDirectory(
