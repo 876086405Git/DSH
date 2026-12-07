@@ -156,6 +156,14 @@ void main() {
     await first.listening.future;
     first.delta({'content': 'alpha ', 'reasoning_content': 'private A'});
     await initial.until((event) => _hasDelta(event, a, 'alpha '));
+    final thought =
+        await initial.until((event) => event is TavernGroupMemberEvent && event.event is TavernReasoningDelta)
+            as TavernGroupMemberEvent;
+    final text = initial.values.whereType<TavernGroupMemberEvent>().singleWhere(
+      (event) => event.event is TavernTextDelta,
+    );
+    expect(text.progress, same(thought.progress));
+    expect(text.progress.replyNodeId, (text.event as TavernTextDelta).nodeId);
     final firstRound = initial.values.whereType<TavernGroupStarted>().single.progress.roundId;
     await initial.detach();
 
@@ -195,6 +203,16 @@ void main() {
     expect(bSnap.progress.completedNodeIds, [_done(resumed.values).single.nodeId]);
     expect((bSnap.message!.text, bSnap.message!.speakerCharacterId), ('beta partial', b));
     expect(bSnap.progress.generationId, isNot(snap.progress.generationId));
+    expect(text.progress.speakerCharacterId, a);
+    expect(text.progress.remainingCharacterIds, [b, c]);
+    expect(text.progress.completedNodeIds, isEmpty);
+    for (final ids in [
+      text.progress.plannedCharacterIds,
+      text.progress.remainingCharacterIds,
+      text.progress.completedNodeIds,
+    ]) {
+      expect(() => ids.add('external'), throwsUnsupportedError);
+    }
     h.engine.stop(chat);
     await resumed.done.future;
     await bSnapshot.done.future;

@@ -676,9 +676,14 @@ class _GroupCoordinator {
         round.remaining.removeAt(0);
         round.phase = TavernGroupPhase.speaking;
         round.failed = null;
+        // Deltas arrive after this actor has bound its reply and before it settles.
+        late final streamingProgress = round.progress;
         child.onEvent = (event) {
           if (event is TavernTurnFailed) round.failed = event;
-          round.emit(TavernGroupMemberEvent(progress: round.progress, characterId: actorId, event: event));
+          final progress = event is TavernTextDelta || event is TavernReasoningDelta
+              ? streamingProgress
+              : round.progress;
+          round.emit(TavernGroupMemberEvent(progress: progress, characterId: actorId, event: event));
         };
         engine._turns[chat.id] = child;
         engine._setInspection(child, child.inspection);
