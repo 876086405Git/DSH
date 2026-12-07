@@ -3704,8 +3704,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       if (record == null && group == null) throw const TavernImportError('角色不存在。');
       final groupNames = group == null ? null : await _groups.captureNames(group);
       final data = record?.card.data ?? <String, Object?>{'name': target.message.speaker};
-      final current = _historyTo(chatId, chat.currentLeafId).any((node) => node.message.nodeId == nodeId);
-      var terminal = current ? _store.node(chatId, chat.currentLeafId!) : target;
+      final selectedHistory = _historyTo(chatId, chat.currentLeafId);
+      final current = selectedHistory.any((node) => node.message.nodeId == nodeId);
+      var terminal = current ? selectedHistory.last : target;
       while (!current && terminal.selectedChildId != null) {
         terminal = _store.node(chatId, terminal.selectedChildId!);
       }
@@ -3732,7 +3733,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         settings,
         local,
         _globalVariables,
-        _historyTo(chatId, leaf),
+        current ? selectedHistory : _historyTo(chatId, leaf),
         _config,
         _clock(),
         _random,
