@@ -1359,34 +1359,42 @@ $tavernPrepareFontStylesJs
   // lower case is the same event (ST writes chat_id_changed for
   // CHAT_CHANGED). An event from the engine is answered once its handlers
   // are done and every engine call made meanwhile has come back.
-  var on={},inflight=[];
+  var on={},inflight=[],runningListener=null;
   function evName(n){var u=String(n).toUpperCase();return u==='CHAT_ID_CHANGED'?'CHAT_CHANGED':u;}
   // A listener already there for the event is not added again (酒馆助手's
   // 监听和发送事件 page); first and last move it to that end.
   function listen(n,fn,once,where){
     if(typeof fn!=='function')throw new TypeError('a listener is a function');
     var k=evName(n),list=on[k]||(on[k]=[]);
-    var at=-1;for(var i=0;i<list.length;i++)if(list[i].fn===fn)at=i;
-    if(at>=0&&!where)return {stop:function(){eventRemoveListener(n,fn);}};
-    var h=at>=0?list.splice(at,1)[0]:{fn:fn,once:once,owner:listenerOwner()};
+    var scope=listenerOwner();
+    var at=list.findIndex(function(h){return h.owner===scope&&h.fn===fn;});
+    var h=at>=0?list[at]:{fn:fn,once:once,owner:scope};
     if(at<0&&k===endedMvu){
       var row=h.owner==='page'?callerMessage():(typeof h.owner==='object'?owner(h.owner):null);
       if(row){h.row=weakRow(row);h.data=displayedData(row);}
     }
-    if(where==='first')list.unshift(h);else list.push(h);
-    return {stop:function(){eventRemoveListener(n,fn);}};
+    if(at<0||where){
+      if(at>=0)list.splice(at,1);
+      if(where==='first')list.unshift(h);else list.push(h);
+    }
+    return {stop:function(){on[k]=(on[k]||[]).filter(function(entry){return entry!==h;});}};
   }
   // Whose a listener is: a card script's (each its own frame there), or this
   // page's; clearing reaches only the caller's own, as one frame's would.
-  function listenerOwner(){if(activeFront)return activeFront;var s=callerScript();return s?'script:'+s.key:'page';}
+  function listenerOwner(){
+    if(activeFront)return activeFront;
+    if(runningListener)return runningListener.owner;
+    var s=callerScript();return s?'script:'+s.key:'page';
+  }
   function others(h){return h.owner!==listenerOwner();}
   function eventOn(n,fn){return listen(n,fn,false);}
   function eventOnce(n,fn){return listen(n,fn,true);}
   function eventMakeFirst(n,fn){return listen(n,fn,false,'first');}
   function eventMakeLast(n,fn){return listen(n,fn,false,'last');}
-  function eventRemoveListener(n,fn){var k=evName(n);on[k]=(on[k]||[]).filter(function(h){return h.fn!==fn;});}
+  function removeListener(k,fn,scope){on[k]=(on[k]||[]).filter(function(h){return h.fn!==fn||h.owner!==scope;});}
+  function eventRemoveListener(n,fn){removeListener(evName(n),fn,listenerOwner());}
   function eventClearEvent(n){var k=evName(n);on[k]=(on[k]||[]).filter(others);}
-  function eventClearListener(fn){for(var k in on)on[k]=on[k].filter(function(h){return h.fn!==fn;});}
+  function eventClearListener(fn){var scope=listenerOwner();for(var k in on)removeListener(k,fn,scope);}
   function eventClearAll(){for(var k in on)on[k]=on[k].filter(others);}
   var endedMvu='MAG_VARIABLE_UPDATE_ENDED',phaseView=null;
   function displayedData(row){
@@ -1404,11 +1412,13 @@ $tavernPrepareFontStylesJs
   }
   function invokeListener(h,args,view){
     return new Promise(function(ok){
-      var outer=phaseView;
-      phaseView=view||null;
+      // A frame can emit synchronously into a different frame or the page.
+      var outer=phaseView,emitter=activeFront,previous=runningListener;
+      phaseView=view||null;runningListener=h;
+      activeFront=typeof h.owner==='object'?h.owner:null;
       var input=view&&clone(view.data),result;
       try{result=h.fn.apply(null,args);ok(result);}finally{
-        phaseView=outer;
+        phaseView=outer;activeFront=emitter;runningListener=previous;
         if(view){
           var wrote=!sameData(input,view.data);
           var async=result&&typeof result.then==='function';

@@ -120,6 +120,50 @@ test('five independent front ends read and update their own floor after ready, a
   }
 });
 
+test('two front ends can subscribe the same callback with different lifetimes', async () => {
+  const { host } = canvas();
+  const first = front(host, 0), second = front(host, 1);
+  const seen = [], shared = word => seen.push(word);
+  first.child.TavernHelper.eventOn('changed', shared);
+  first.child.TavernHelper.eventOn('changed', shared);
+  const once = second.child.getContext().eventSource.once('changed', shared);
+  await host.eventEmit('changed', 'both');
+  await host.eventEmit('changed', 'persistent');
+  assert.deepEqual(seen, ['both', 'both', 'persistent']);
+
+  second.child.eventOn('changed', shared);
+  once.stop(); // The expired subscription cannot stop its replacement.
+  first.events.dispatchEvent(new Event('pagehide'));
+  await host.eventEmit('changed', 'second');
+  assert.deepEqual(seen, ['both', 'both', 'persistent', 'second']);
+});
+
+test('removing and reordering a shared callback only changes its owning front end', async () => {
+  const { host } = canvas();
+  const a = front(host, 0).child, b = front(host, 1).child;
+  const seen = [], fn = () => seen.push('shared');
+  const emit = async name => { seen.length = 0; await host.eventEmit(name); return seen.slice(); };
+  const handle = a.eventOn('one', fn);
+  host.eventOn('one', () => seen.push('middle'));
+  b.eventOn('one', fn);
+  b.eventMakeFirst('one', fn);
+  assert.deepEqual(await emit('one'), ['shared', 'shared', 'middle']);
+  b.eventMakeLast('one', fn);
+  assert.deepEqual(await emit('one'), ['shared', 'middle', 'shared']);
+  a.getContext().eventSource.removeListener('one', fn);
+  assert.deepEqual(await emit('one'), ['middle', 'shared']);
+  a.eventOn('one', fn);
+  handle.stop();
+  assert.deepEqual(await emit('one'), ['middle', 'shared', 'shared']);
+  const scoped = a.eventOn('two', fn);
+  b.eventOn('two', fn);
+  b.eventClearListener(fn);
+  assert.deepEqual(await emit('one'), ['middle', 'shared']);
+  assert.deepEqual(await emit('two'), ['shared']);
+  scoped.stop(); // The caller need not be inside the registering frame.
+  assert.deepEqual(await emit('two'), []);
+});
+
 test('growing front ends keep a bottom reader attached and leave a reader of earlier rows alone', async () => {
   const { host } = canvas();
   await host.waitGlobalInitialized('Mvu');
@@ -164,4 +208,46 @@ test('visible front ends subscribe with TavernHelper event names until their own
   await host.eventEmit(host.tavern_events.MESSAGE_RECEIVED, 4);
   assert.deepEqual([...first.child.seen], [3]);
   assert.deepEqual([...second.child.seen], [3, 4]);
+});
+
+test('a message event calls each listener as its owner when it unregisters or emits again', async () => {
+  const { host } = canvas();
+  await host.waitGlobalInitialized('Mvu');
+  const button = front(host, 1).child, other = front(host, 2).child;
+  const hidden = { seen: 0 };
+  hidden.window = hidden;
+  vm.createContext(hidden);
+  hidden.document = {
+    createElement: () => ({}),
+    head: { appendChild(script) { vm.runInContext(script.textContent, hidden); } },
+  };
+  host.document.createElement = () => ({
+    dataset: {}, style: { setProperty() {} }, setAttribute() {}, contentWindow: hidden,
+  });
+  host.document.body.appendChild = el => { if (el.onload) queueMicrotask(() => el.onload()); };
+  host.dsh.setScripts([{
+    key: 'card', id: 'script', name: 'card', owner: { scope: 'character', id: 'c' },
+    content: `
+      function remove() { window.seen++; eventRemoveListener('changed', remove); }
+      function clear() { window.seen++; eventClearListener(clear); }
+      eventOn('changed', remove); eventOn('changed', clear); eventOn('again', clear);
+    `,
+  }]);
+  await turn();
+  const seen = [];
+  host.eventOn('changed', function page() {
+    seen.push('page');
+    host.eventRemoveListener('changed', page);
+    other.eventEmitAndWait('inner');
+  });
+  button.eventOn('inner', function nested() {
+    seen.push('nested');
+    button.eventRemoveListener('inner', nested);
+  });
+  other.eventOn('changed', () => seen.push('other'));
+  await button.eventEmit('changed');
+  await button.eventEmit('changed');
+  await button.eventEmit('again');
+  assert.equal(hidden.seen, 2);
+  assert.deepEqual(seen, ['page', 'nested', 'other', 'other']);
 });
