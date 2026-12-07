@@ -20,6 +20,7 @@ import '../../tavern/tavern_page_perf.dart';
 import '../../tavern/tavern_provider.dart' show tavernPersonaSelectionProvider;
 import '../../tavern/tavern_settings.dart';
 import '../web/web_view_guard.dart';
+import '../web/web_view_page.dart' show RendererGone;
 import 'tavern_canvas_view.dart' show tavernCanvasLibrariesProvider, tavernLibraryNames;
 import 'tavern_toasts.dart';
 
@@ -139,8 +140,8 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
 
   /// Loads the page, again when what it shows or how it is guarded changes.
   void _open() {
+    if (_gone || _waiting) return;
     final theme = Theme.of(context);
-    if (_waiting) return;
     final (noScripts, offline, lowPower) = ref.read(
       tavernSettingsProvider.select((s) => (s.islandNoScripts, s.islandOffline, s.lowPower)),
     );
@@ -186,11 +187,18 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
         [
           controller.setJavaScriptMode(JavaScriptMode.unrestricted),
           controller.setBackgroundColor(Colors.transparent),
-          controller.addJavaScriptChannel('TavernIsland', onMessageReceived: (m) => _onMessage(m.message)),
+          controller.addJavaScriptChannel(
+            'TavernIsland',
+            onMessageReceived: (m) {
+              if (mounted && controller == _controller) _onMessage(m.message);
+            },
+          ),
           controller.setNavigationDelegate(
             NavigationDelegate(
-              onNavigationRequest: _onNavigation,
+              onNavigationRequest: (request) =>
+                  mounted && controller == _controller ? _onNavigation(request) : NavigationDecision.prevent,
               onPageFinished: (_) {
+                if (!mounted || controller != _controller) return;
                 _pageLoaded = true;
                 _shown = null;
                 _pushColors();
@@ -335,8 +343,25 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
 
   void _onGone(bool crashed) {
     if (_gone || !mounted) return;
-    setState(() => _gone = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_guard.destroy()));
+    _IslandQueue.instance.leave(this);
+    _guard.dispose();
+    // Release this specific native view after the frame that removes it.
+    WebViewGuard.release(_controller);
+    setState(() {
+      _gone = true;
+      _controller = null;
+      _loaded = null;
+      _darkSent = null;
+      _live = _pageLoaded = _turn = false;
+    });
+  }
+
+  void _reopen() {
+    if (!_gone) return;
+    setState(() {
+      _gone = false;
+      _open();
+    });
   }
 
   /// Its turn: it loads now.
@@ -373,6 +398,15 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
       (_, _) => _open(),
     );
     final missing = _prepare();
+    if (_gone) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(minHeight: _height),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [RendererGone(label: context.l10n.webPageClosed, onReopen: _reopen)],
+        ),
+      );
+    }
     if (missing != null) {
       final l10n = context.l10n;
       return Padding(
@@ -396,7 +430,7 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
       );
     }
     final controller = _controller;
-    if (_gone || controller == null) return const SizedBox(height: TavernHtmlIsland.minHeight);
+    if (controller == null) return SizedBox(height: _height);
     return AnimatedSize(
       duration: const Duration(milliseconds: 160),
       alignment: Alignment.topCenter,
