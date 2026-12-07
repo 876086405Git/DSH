@@ -17,7 +17,7 @@ const [
     CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, LlmAdapter, LlmError,
     attributionHeaders, offloadedImageText, resolveRetryPolicy, textOnlyImageText,
   },
-  { convertResponsesMessages, convertResponsesTools, processResponsesStream },
+  { convertResponsesMessages, convertResponsesTools, cumulativeOpenAIUsage, processResponsesStream },
   { AssistantMessageEventStream },
 ] = await Promise.all([
   import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-llm')).href),
@@ -182,7 +182,36 @@ function responseError(response, payload, fallback, { code, status } = {}) {
   )
 }
 
-function readEvent(response, sse) {
+// Error receipts may contain fewer counters than a successful TokenUsage.
+function reportedUsage(usage) {
+  if (!usage || typeof usage !== 'object') return undefined
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined
+  const input = count(usage.input_tokens)
+  const output = count(usage.output_tokens)
+  const read = count(usage.input_tokens_details?.cached_tokens)
+  const write = count(usage.input_tokens_details?.cache_write_tokens)
+  const reasoning = count(usage.output_tokens_details?.reasoning_tokens)
+  const total = count(usage.total_tokens)
+  const result = {}
+  const cached = (read ?? 0) + (write ?? 0)
+  const details = usage.input_tokens_details
+  const validSplit = details == null || typeof details === 'object' && !Array.isArray(details)
+    && (!Object.hasOwn(details, 'cached_tokens') || read !== undefined)
+    && (!Object.hasOwn(details, 'cache_write_tokens') || write !== undefined)
+  if (input === undefined || cached <= input) {
+    if (input !== undefined && validSplit) result.inputTokens = input - cached
+    if (read !== undefined) result.cacheReadTokens = read
+    if (write !== undefined) result.cacheWriteTokens = write
+  }
+  if (output !== undefined) result.outputTokens = output
+  if (reasoning !== undefined && (output === undefined || reasoning <= output)) result.reasoningTokens = reasoning
+  const minimum = Math.max(input ?? 0, cached) + Math.max(output ?? 0, reasoning ?? 0)
+  if (total !== undefined && total >= minimum
+      && (input === undefined || output === undefined || total === input + output)) result.totalTokens = total
+  return Object.keys(result).length ? result : undefined
+}
+
+function readEvent(response, sse, observeUsage) {
   let event
   try {
     event = JSON.parse(sse.data)
@@ -195,7 +224,12 @@ function readEvent(response, sse) {
   }
   if (type === 'response.incomplete' || type === 'response.cancelled') {
     const reason = identifier(event?.response?.incomplete_details?.reason)
-    throw new LlmError(reason ? 'OpenAI response incomplete: ' + reason : 'OpenAI response did not complete.', 'SIWC_INCOMPLETE')
+    const error = new LlmError(reason ? 'OpenAI response incomplete: ' + reason : 'OpenAI response did not complete.', 'SIWC_INCOMPLETE')
+    if (type === 'response.incomplete' && event.response?.status === 'incomplete') {
+      const usage = observeUsage(event.response)
+      if (usage) error[Symbol.for('dsh-go.reportedResponseUsage')] = usage
+    }
+    throw error
   }
   if ((type === 'response.output_item.added' || type === 'response.output_item.done') && !ITEM_TYPES.has(event?.item?.type)) {
     throw new LlmError('Unsupported OpenAI Responses output item.', 'MALFORMED_RESPONSE')
@@ -210,7 +244,7 @@ function readEvent(response, sse) {
   return { ...event, type }
 }
 
-async function* responsesEvents(response, requestSignal) {
+async function* responsesEvents(response, requestSignal, observeUsage) {
   const reader = new AbortController()
   const signal = AbortSignal.any([requestSignal, reader.signal])
   for await (const sse of _iterSSEMessages(response, { signal, abort: () => reader.abort() })) {
@@ -220,7 +254,7 @@ async function* responsesEvents(response, requestSignal) {
     }
     let event
     try {
-      event = readEvent(response, sse)
+      event = readEvent(response, sse, observeUsage)
     } catch (error) {
       reader.abort()
       throw error
@@ -244,10 +278,16 @@ async function* decodeResponse(response, request, model) {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   }
-  let failure, emptyResponseCompleted = false
-  const decoded = processResponsesStream(responsesEvents(response, request.signal), output, events, model, {
+  let failure, completedUsage, emptyResponseCompleted = false
+  const cumulative = cumulativeOpenAIUsage()
+  const observeUsage = snapshot => reportedUsage(cumulative(snapshot?.id, snapshot?.usage))
+  const decoded = processResponsesStream(responsesEvents(response, request.signal, observeUsage), output, events, model, {
     onProviderStreamEvent(event) {
+      if ((event.type === 'response.created' || event.type === 'response.in_progress') && event.response?.status === 'in_progress') {
+        observeUsage(event.response)
+      }
       if (event.type === 'response.completed') {
+        completedUsage = observeUsage(event.response)
         // A terminal frame may list output items that the stream decoder never saw.
         emptyResponseCompleted = Array.isArray(event.response.output) && event.response.output.length === 0
       }
@@ -287,6 +327,7 @@ async function* decodeResponse(response, request, model) {
   if (!output.content.length) {
     const error = new LlmError('OpenAI completed without any output.', EMPTY_RESPONSE_CODE)
     if (emptyResponseCompleted) error[Symbol.for('dsh-go.emptyResponseCompleted')] = true
+    if (completedUsage) error[Symbol.for('dsh-go.reportedResponseUsage')] = completedUsage
     throw error
   }
   // An item-level done event is not enough to dispatch a local tool.

@@ -40,7 +40,7 @@
                      const finishReasonResult = mapStopReason(choice.finish_reason);
 --- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
 +++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
-@@ -9,6 +9,38 @@
+@@ -9,6 +9,39 @@
  // =============================================================================
  // Utilities
  // =============================================================================
@@ -49,6 +49,7 @@
 +export function cumulativeOpenAIUsage() {
 +    let responseId;
 +    let observed;
++    const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 +    function update(previous, fields) {
 +        const result = { ...previous };
 +        for (const [name, value] of Object.entries(fields))
@@ -64,7 +65,7 @@
 +            return observed;
 +        const next = update(observed, usage);
 +        for (const key of ["prompt_tokens_details", "completion_tokens_details", "input_tokens_details", "output_tokens_details"]) {
-+            if (observed?.[key] && usage[key])
++            if (isObject(observed?.[key]) && isObject(usage[key]))
 +                next[key] = update(observed[key], usage[key]);
 +        }
 +        // Completions gateways use three spellings for the same cache-read
@@ -79,7 +80,7 @@
  function encodeTextSignatureV1(id, phase) {
      const payload = { v: 1, id };
      if (phase)
-@@ -385,6 +417,7 @@
+@@ -385,6 +418,7 @@
          return item;
  }
  export async function processResponsesStream(openaiStream, output, stream, model, options) {
@@ -87,7 +88,7 @@
      let sawTerminalResponseEvent = false;
      let snapshotOnly = model.api === "openai-responses";
      let snapshotId, lastSequence;
-@@ -519,18 +552,19 @@
+@@ -519,18 +553,19 @@
          if (response?.id) {
              output.responseId = response.id;
          }
@@ -113,7 +114,7 @@
                  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
              };
          }
-@@ -577,6 +611,9 @@
+@@ -577,6 +612,9 @@
                  if (completed) finalText = completedTextItem(response);
              }
          }

@@ -1123,7 +1123,7 @@
           "before": "a3e7c0f5ac845fb776d765c0884f5c49184a77f5d9895acdf1608f41a02ad26f"
         },
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
-          "after": "aa9c0a9060ce517fac28fb40c40d86eb7c9171427b1fdbad91464a2cba273cae",
+          "after": "e4fe15c3315d7a87e3f248cf26f8bb19f8f9ca56e46cd6064d8448cade54ab27",
           "before": "e331c9b4af384fe790e3637e0d5c9d1cbddb593781d07905925f6477cce8ac11"
         }
       }
@@ -1131,8 +1131,8 @@
     "piai-responses-completed-disconnect.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
-          "after": "857057d2c2b327e0441145b111330dda5ad642fe98a1841337559c68701c5c69",
-          "before": "aa9c0a9060ce517fac28fb40c40d86eb7c9171427b1fdbad91464a2cba273cae"
+          "after": "efff324d3e32dee7cf81d6b54ffdc317e1d709c7b278b791ec6c76be507d4cac",
+          "before": "e4fe15c3315d7a87e3f248cf26f8bb19f8f9ca56e46cd6064d8448cade54ab27"
         },
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js": {
           "after": "0492c0e472561892fbda2b01b87a5b3468d203b8a8856378fb9d25ee8d37b37b",

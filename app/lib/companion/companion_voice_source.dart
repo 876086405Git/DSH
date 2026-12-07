@@ -772,11 +772,12 @@ List<double>? companionLoudness(Uint8List wav, {int frameMs = 40}) {
   for (var first = 0; first < count; first += frameSamples) {
     var sum = 0.0;
     final last = min(count, first + frameSamples);
-    for (var i = first; i < last; i++) {
-      final sample = data.getInt16(start + i * stride, Endian.little) / 32768.0;
+    final end = start + last * stride;
+    for (var at = start + first * stride; at < end; at += 2) {
+      final sample = data.getInt16(at, Endian.little) / 32768.0;
       sum += sample * sample;
     }
-    levels.add(sqrt(sum / (last - first)));
+    levels.add(sqrt(sum / ((last - first) * channels)));
   }
   final peak = levels.fold<double>(0, max);
   if (peak < 1e-4) return List.filled(levels.length, 0);

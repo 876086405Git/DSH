@@ -363,6 +363,81 @@ integration('full engine distinguishes a completed empty SIWC Agent response fro
       assert.equal(finish.emptyResponseCompleted, proved ? true : undefined);
     });
   }
+  const counts = { input_tokens: 4800, output_tokens: 21, total_tokens: 4821,
+    input_tokens_details: { cached_tokens: 31 }, output_tokens_details: { reasoning_tokens: 11 } };
+  const reported = { inputTokens: 4769, outputTokens: 21, totalTokens: 4821, cacheReadTokens: 31, reasoningTokens: 11 };
+  const response = (type, id, usage, extra = {}) => frame('response.' + type, {
+    object: 'response', id, status: type === 'created' ? 'in_progress' : type, output: [],
+    ...(type === 'incomplete' ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
+    ...(usage ? { usage } : {}), ...extra,
+  });
+  for (const [name, wire, code, observation] of [
+    ['empty counted', response('completed', 'one', counts), 'EMPTY_RESPONSE', reported],
+    ['truncated counted', response('incomplete', 'two', counts), 'SIWC_INCOMPLETE', reported],
+    ['sparse correction', response('created', 'three', counts) + response('incomplete', 'three',
+      { output_tokens: 0, total_tokens: 4800, output_tokens_details: { reasoning_tokens: 0 } }), 'SIWC_INCOMPLETE',
+      { ...reported, outputTokens: 0, totalTokens: 4800, reasoningTokens: 0 }],
+    ['separate identity', response('created', 'old', counts) + response('incomplete', 'other', { output_tokens: 7 }),
+      'SIWC_INCOMPLETE', { outputTokens: 7 }],
+    ['explicit zero', response('completed', 'four', { output_tokens: 0 }), 'EMPTY_RESPONSE', { outputTokens: 0 }],
+    ['input only', response('incomplete', 'five', { input_tokens: 300 }), 'SIWC_INCOMPLETE', { inputTokens: 300 }],
+    ['cache only', response('incomplete', 'six', { input_tokens_details: { cached_tokens: 15 } }),
+      'SIWC_INCOMPLETE', { cacheReadTokens: 15 }],
+    ['reasoning exceeds total', response('incomplete', 'usage-a', { total_tokens: 2,
+      output_tokens_details: { reasoning_tokens: 9 } }), 'SIWC_INCOMPLETE', { reasoningTokens: 9 }],
+    ['cached input exceeds total', response('incomplete', 'usage-b', { total_tokens: 2,
+      input_tokens_details: { cached_tokens: 9 } }), 'SIWC_INCOMPLETE', { cacheReadTokens: 9 }],
+    ['component sum exceeds total', response('incomplete', 'usage-c', { total_tokens: 10, output_tokens: 7,
+      input_tokens_details: { cached_tokens: 9 } }), 'SIWC_INCOMPLETE', { cacheReadTokens: 9, outputTokens: 7 }],
+    ['unusable cache split', response('incomplete', 'usage-d', { input_tokens: 146, output_tokens: 9,
+      input_tokens_details: { cached_tokens: -3 } }), 'SIWC_INCOMPLETE', { outputTokens: 9 }],
+    ...['broken', ['invalid']].map(details => [
+      'malformed cache details replace the previous split ' + (Array.isArray(details) ? 'array' : 'string'),
+      response('created', 'split', { input_tokens: 100, input_tokens_details: { cached_tokens: 4 } })
+        + response('incomplete', 'split', { input_tokens: 120, input_tokens_details: details, output_tokens: 9 }),
+      'SIWC_INCOMPLETE', { outputTokens: 9 },
+    ]),
+    ['sparse terminal after a malformed split',
+      response('created', 'sparse', { input_tokens: 100, input_tokens_details: { cached_tokens: 4 } })
+        + response('in_progress', 'sparse', { input_tokens: 120, input_tokens_details: 'invalid' })
+        + response('incomplete', 'sparse', { output_tokens: 9 }),
+      'SIWC_INCOMPLETE', { outputTokens: 9 }],
+    ['corrected split after a malformed split',
+      response('created', 'repair', { input_tokens: 100, input_tokens_details: { cached_tokens: 4, cache_write_tokens: 8 } })
+        + response('in_progress', 'repair', { input_tokens: 120, input_tokens_details: 'invalid' })
+        + response('incomplete', 'repair', { input_tokens_details: { cached_tokens: 2 }, output_tokens: 9 }),
+      'SIWC_INCOMPLETE', { inputTokens: 118, cacheReadTokens: 2, outputTokens: 9 }],
+    ['null later split keeps reported counters',
+      response('created', 'missing', { input_tokens: 100, input_tokens_details: { cached_tokens: 4 } })
+        + response('incomplete', 'missing', { input_tokens: 120, input_tokens_details: null, output_tokens: 9 }),
+      'SIWC_INCOMPLETE', { inputTokens: 116, cacheReadTokens: 4, outputTokens: 9 }],
+    ['empty without counts', response('completed', 'seven'), 'EMPTY_RESPONSE', null],
+    ['truncated without counts', response('incomplete', 'eight'), 'SIWC_INCOMPLETE', null],
+    ['invalid counters', response('incomplete', 'nine', { input_tokens: -1, output_tokens: '5', total_tokens: 3.5 }),
+      'SIWC_INCOMPLETE', null],
+    ['failed without terminal evidence', frame('response.failed', { error: { code: 'EMPTY_RESPONSE' }, usage: counts }),
+      'EMPTY_RESPONSE', null],
+    ['early end', response('created', 'ten', counts), 'STREAM_CLOSED', null],
+  ]) {
+    await t.test(name, async () => {
+      reply = events(wire);
+      const before = calls.length;
+      const result = await f.http('POST', { ...agent, requestId: 'usage-' + name.replaceAll(' ', '-') });
+      const finish = result.body.at(-1);
+      assert.equal(calls.length, before + 1);
+      assert.equal(finish.complete, false);
+      assert.equal(finish.dispatched, null);
+      assert.equal(finish.error.code, code);
+      assert.equal(finish.terminal, code === 'STREAM_CLOSED' ? 'incomplete' : 'provider_error');
+      assert.equal(finish.emptyResponseCompleted, name.startsWith('empty ') || name === 'explicit zero' ? true : undefined);
+      assert.equal(finish.usage.start_usage, null);
+      assert.equal(finish.usage.final_usage, null);
+      assert.equal(result.body.some(event => event.type === 'message'), false);
+      const expected = observation === null ? [] : [observation];
+      assert.deepEqual(result.body.filter(event => event.type === 'runtime-usage').map(event => event.usage), expected);
+      assert.deepEqual(finish.usage.runtime_normalized_usage, expected);
+    });
+  }
   reply = events(empty);
   const extraction = await f.http('POST', { ...f.body, provider, model, requestId: 'non-agent' });
   assert.deepEqual(extraction.body.at(-1).error, { code: 'EMPTY_RESPONSE' });
@@ -373,6 +448,53 @@ integration('full engine distinguishes a completed empty SIWC Agent response fro
   assert.deepEqual(transcript.find(e => e.type === 'turn/end').data.reason, { kind: 'error', error });
   assert.deepEqual(transcript.find(e => e.type === 'assistant/attempt').data.stream.map(e => e.chunk),
     [{ type: 'finish', reason: { kind: 'error', failure: error } }]);
+  const { agent: ordinary } = await f.createAgent('SIWC_ORDINARY_USAGE', { options: { provider, model } });
+  const ordinaryInstance = f.promptContext.info(ordinary).instanceId;
+  const terminalFrame = (id, type, usage) => frame('response.' + type, { id, status: type, output: [],
+    ...(type === 'incomplete' ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
+    ...(usage ? { usage } : {}) });
+  const bill = { input_tokens: 4800, output_tokens: 21, total_tokens: 4821,
+    input_tokens_details: { cached_tokens: 31 }, output_tokens_details: { reasoning_tokens: 11 } };
+  const normalized = { inputTokens: 4769, outputTokens: 21, totalTokens: 4821, cacheReadTokens: 31, reasoningTokens: 11 };
+  const firstTerminal = terminalFrame('ordinary-1', 'completed', bill);
+  for (const [name, stream, code, expected] of [
+    ['empty', firstTerminal, 'EMPTY_RESPONSE', [normalized]],
+    ['truncated', terminalFrame('ordinary-2', 'incomplete', bill), 'SIWC_INCOMPLETE', [normalized]],
+    ['unreported', terminalFrame('ordinary-3', 'incomplete'), 'SIWC_INCOMPLETE', []],
+    ['explicit zero', terminalFrame('ordinary-4', 'completed', { output_tokens: 0 }), 'EMPTY_RESPONSE', [{ outputTokens: 0 }]],
+    ['duplicate terminal', firstTerminal + terminalFrame('ordinary-1', 'completed', { output_tokens: 999 }),
+      'EMPTY_RESPONSE', [normalized]],
+    ['early end', frame('response.created', { id: 'ordinary-5', status: 'in_progress', usage: bill }), 'STREAM_CLOSED', []],
+  ]) {
+    await t.test('ordinary receipt ' + name, async () => {
+      reply = events(stream);
+      const before = calls.length, sessionId = ordinary.id, requestId = 'ordinary-' + name.replaceAll(' ', '-');
+      const prepared = f.promptContext.prepare(ordinary, { v: 1, instanceId: ordinaryInstance, sessionId, requestId,
+        events: [], phoneMemory: { archiveId: 'PHONE_ARCHIVE', controlRevision: 0, historyAfterSeq: 0,
+          block: '{"type":"companion_memory","version":2,"scope":"real","items":[]}' } });
+      assert.equal(prepared.chatUsage, true);
+      ordinary.followup(f.engine.llm.createUserMessage({ source: { kind: 'user', rpcId: requestId },
+        content: [{ type: 'text', text: 'Ordinary question' }] }));
+      await ordinary.whenIdle();
+      assert.equal(calls.length, before + 1);
+      const query = new URLSearchParams({ instanceId: ordinaryInstance, sessionId, requestId });
+      const response = await f.http('GET', undefined, '/dsh-go/v1/companion/usage?' + query);
+      assert.equal(response.status, 200);
+      const snapshot = response.body, [receipt] = snapshot.receipts;
+      assert.equal(snapshot.receipts.length, 1);
+      assert.equal(snapshot.physicalRequests, null);
+      assert.equal(receipt.phase, 'finished');
+      assert.equal(receipt.errorCode, code);
+      assert.equal(receipt.complete, false);
+      assert.equal(receipt.usage.start_usage, null);
+      assert.equal(receipt.usage.final_usage, null);
+      assert.deepEqual(receipt.usage.runtime_normalized_usage, expected);
+      const transcript = ordinary.session.snapshotEvents(f.engine.session.SessionLogOffset(0));
+      const attempt = transcript.findLast(e => e.type === 'assistant/attempt');
+      assert.deepEqual(attempt.data.stream.map(event => event.chunk.type), ['finish']);
+      assert.equal(attempt.data.stream[0].chunk.reason.failure.code, code);
+    });
+  }
   reply = res => { f.agent.model.select(f.route); events(empty)(res); };
   const changed = await f.http('POST', { ...agent, requestId: 'cancelled-selection' });
   assert.equal(changed.body.at(-1).terminal, 'cancelled');

@@ -15,29 +15,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-/// 16-bit mono PCM: [quiet] ms of silence, then [loud] ms of a 440 Hz tone.
-Uint8List _wav({int quiet = 200, int loud = 200, int rate = 16000}) {
+/// Interleaved 16-bit PCM: silence followed by a tone at the given channel gains.
+Uint8List _wav({int quiet = 200, int loud = 200, int rate = 16000, List<int> gains = const [1]}) {
   final samples = [
     for (var i = 0; i < rate * quiet ~/ 1000; i++) 0,
     for (var i = 0; i < rate * loud ~/ 1000; i++) (sin(2 * pi * 440 * i / rate) * 12000).round(),
   ];
-  final data = ByteData(44 + samples.length * 2);
+  final stride = 2 * gains.length;
+  final data = ByteData(44 + samples.length * stride);
   void text(int at, String s) => s.codeUnits.asMap().forEach((i, c) => data.setUint8(at + i, c));
   text(0, 'RIFF');
-  data.setUint32(4, 36 + samples.length * 2, Endian.little);
+  data.setUint32(4, 36 + samples.length * stride, Endian.little);
   text(8, 'WAVE');
   text(12, 'fmt ');
   data.setUint32(16, 16, Endian.little);
   data.setUint16(20, 1, Endian.little);
-  data.setUint16(22, 1, Endian.little);
+  data.setUint16(22, gains.length, Endian.little);
   data.setUint32(24, rate, Endian.little);
-  data.setUint32(28, rate * 2, Endian.little);
-  data.setUint16(32, 2, Endian.little);
+  data.setUint32(28, rate * stride, Endian.little);
+  data.setUint16(32, stride, Endian.little);
   data.setUint16(34, 16, Endian.little);
   text(36, 'data');
-  data.setUint32(40, samples.length * 2, Endian.little);
+  data.setUint32(40, samples.length * stride, Endian.little);
   for (var i = 0; i < samples.length; i++) {
-    data.setInt16(44 + i * 2, samples[i], Endian.little);
+    for (var channel = 0; channel < gains.length; channel++) {
+      data.setInt16(44 + i * stride + channel * 2, samples[i] * gains[channel], Endian.little);
+    }
   }
   return data.buffer.asUint8List();
 }
@@ -61,6 +64,40 @@ void main() {
       expect(levels.skip(5), everyElement(greaterThan(0.6)));
       expect(levels, everyElement(lessThanOrEqualTo(0.9)));
       expect(companionLoudness(Uint8List.fromList([0xFF, 0xFB, 0, 0])), isNull);
+    });
+
+    for (final (name, gains) in [
+      ('left', [1, 0]), ('right', [0, 1]), ('opposite phase', [1, -1]),
+    ]) {
+      test('a stereo voice on $name keeps the same timing as mono', () {
+        final mono = companionLoudness(_wav(quiet: 80, loud: 80))!;
+        final stereo = companionLoudness(_wav(quiet: 80, loud: 80, gains: gains))!;
+        expect(mono.take(2), everyElement(0));
+        expect(mono.skip(2), everyElement(greaterThan(0.6)));
+        expect(stereo, hasLength(mono.length));
+        for (var i = 0; i < mono.length; i++) {
+          expect(stereo[i], closeTo(mono[i], 1e-9));
+        }
+      });
+    }
+
+    test('one sounding channel is quieter than the same tone sounding in both', () {
+      const rate = 16000;
+      const frameBytes = rate * 40 ~/ 1000 * 4;
+      final wav = _wav(quiet: 0, loud: 80, rate: rate, gains: [1, 1]);
+      wav.setRange(44 + frameBytes, 44 + 2 * frameBytes, wav, 44);
+      final data = ByteData.sublistView(wav);
+      for (var at = 44; at < 44 + frameBytes; at += 4) {
+        data.setInt16(at, 0, Endian.little);
+      }
+      final levels = companionLoudness(wav)!;
+      expect(levels, hasLength(2));
+      expect(levels.first, closeTo(0.9 * pow(sqrt(0.5), 0.7), 1e-9));
+      expect(levels.last, closeTo(0.9, 1e-9));
+    });
+
+    test('a silent stereo recording keeps her mouth closed', () {
+      expect(companionLoudness(_wav(quiet: 0, loud: 80, gains: [0, 0])), [0.0, 0.0]);
     });
   });
 
@@ -439,6 +476,25 @@ void main() {
       expect(done(), isTrue);
     }
 
+    test('a fetched right-channel voice carries its levels when native playback starts', () async {
+      final bytes = _wav(quiet: 80, loud: 80, gains: [0, 1]);
+      final speaker = CompanionSpeaker(CompanionVoice(), () => MockClient((_) async => http.Response.bytes(bytes, 200)),
+          () async => folder);
+      addTearDown(speaker.dispose);
+      final start = speaker.events.firstWhere((event) => event.type == CompanionVoiceEventType.start);
+      await speaker.ready(const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.openai));
+      speaker.speak('stereo', '我听见了。');
+      await until(() => calls.any((call) => call.method == 'play'));
+      final play = calls.singleWhere((call) => call.method == 'play');
+      expect(await File((play.arguments as Map)['path'] as String).readAsBytes(), bytes);
+      await native('start', 'stereo');
+      final levels = (await start).loudness!;
+      await native('done', 'stereo');
+      expect(levels, hasLength(4));
+      expect(levels.take(2), everyElement(0));
+      expect(levels.skip(2), everyElement(greaterThan(0.6)));
+    });
+
     test('fetched sentences play in order, each after the one before; a failed one is read by the phone', () async {
       final client = MockClient((request) async {
         final text = (jsonDecode(request.body) as Map)['input'];
@@ -475,6 +531,62 @@ void main() {
       await native('done', 'c');
       // Played files don't stay.
       await until(() => folder.listSync().isEmpty);
+    });
+
+    for (final external in [false, true]) {
+      test('a flushed sentence can start before the retired admission answers (external: $external)', () async {
+        final first = Completer<void>(), rejected = Completer<bool>();
+        final events = <CompanionVoiceEvent>[];
+        final speaker = CompanionSpeaker(
+          CompanionVoice(), () => MockClient((_) async => http.Response('unavailable', 503)), () async => folder,
+        );
+        addTearDown(() {
+          if (!rejected.isCompleted) rejected.complete(false);
+          speaker.dispose();
+        });
+        speaker.events.listen(events.add);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'speak' && (call.arguments as Map)['id'] == 'old') {
+            first.complete();
+            return rejected.future;
+          }
+          return call.method == 'ready' || call.method == 'speak';
+        });
+        await speaker.ready(CompanionVoiceSettings(
+          on: true, source: external ? CompanionVoiceSource.openai : CompanionVoiceSource.system,
+        ));
+        speaker.speak('old', '旧句。');
+        await first.future.timeout(const Duration(seconds: 2));
+        speaker.speak('new', '新句。', flush: true);
+        await until(() => calls.any((c) => c.method == 'speak' && (c.arguments as Map)['id'] == 'new'));
+        rejected.complete(false);
+        await native('done', 'new');
+        await until(() => events.any((e) => e.id == 'new' && e.type == CompanionVoiceEventType.done));
+        expect(events.where((e) => e.id == 'old' && e.type == CompanionVoiceEventType.error), isEmpty);
+      });
+    }
+
+    test('disposing a short phone fallback while its admission is pending retires its refusal', () async {
+      final first = Completer<void>(), rejected = Completer<bool>();
+      final speaker = CompanionSpeaker(
+        CompanionVoice(), () => MockClient((_) async => http.Response('unavailable', 503)), () async => folder,
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'speak') {
+          first.complete();
+          return rejected.future;
+        }
+        return call.method == 'ready';
+      });
+      await speaker.ready(const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.openai));
+      speaker.speak('retired', '这句很短。');
+      await first.future.timeout(const Duration(seconds: 2));
+      final closed = speaker.events.drain<void>();
+      speaker.dispose();
+      await closed;
+      rejected.complete(false);
+      await Future<void>.delayed(Duration.zero);
     });
 
     test('a cold phone fallback waits for startup without holding a stopped queue', () async {
@@ -758,6 +870,87 @@ void main() {
       await until(() => !files[0].existsSync());
     });
 
+    for (final dispose in [false, true]) {
+      test('retiring voice downloads closes only this speaker before a linked clip (dispose: $dispose)', () async {
+        const source = CompanionVoiceSettings(
+          on: true, source: CompanionVoiceSource.custom,
+          customUrl: 'https://tts.example/speech/{text}', customPost: false, customField: 'audio',
+        );
+        final metadata = Completer<void>();
+        final requested = <String>[];
+        final clients = <String, _VoiceTestClient>{};
+        http.Client client() {
+          late _VoiceTestClient current;
+          current = _VoiceTestClient((request) async {
+            final path = request.url.pathSegments;
+            requested.add(path.join('/'));
+            if (path.first == 'clip') return http.Response.bytes(_wav(), 200);
+            clients[path.last] = current;
+            await metadata.future;
+            return http.Response(jsonEncode({'audio': 'https://tts.example/clip/${path.last}'}), 200);
+          });
+          return current;
+        }
+        final nativeVoice = CompanionVoice();
+        final room = CompanionSpeaker(nativeVoice, client, () async => folder);
+        final other = CompanionSpeaker(nativeVoice, client, () async => folder);
+        addTearDown(other.dispose);
+        if (!dispose) addTearDown(room.dispose);
+        room.settings = source;
+        final preview = room.preview(source, 'sample');
+        room.speak('old', 'old');
+        final live = other.preview(source, 'live');
+        await until(() => clients.length == 3);
+        if (dispose) {
+          room.dispose();
+        } else {
+          room.stop();
+          room.speak('new', 'new');
+        }
+        final closesAtStop = [clients['sample']!.closes, clients['old']!.closes, clients['live']!.closes];
+        metadata.complete();
+        expect(await preview, 'cancelled');
+        expect(await live, isNull);
+        if (!dispose) await until(() => calls.any((c) => c.method == 'play' && (c.arguments as Map)['id'] == 'new'));
+        expect(closesAtStop, [1, 1, 0]);
+        expect(requested.where((path) => path.startsWith('clip/')), unorderedEquals(['clip/live', if (!dispose) 'clip/new']));
+        expect(clients.values.map((c) => c.closes), everyElement(1));
+        expect(calls.where((c) => c.method == 'play' && (c.arguments as Map)['id'] == 'old'), isEmpty);
+        if (!dispose) await native('done', 'new');
+      });
+    }
+
+    test('retiring voice downloads during an audio link resolves the preview before its transport', () async {
+      final linked = Completer<void>();
+      final lateFailure = Completer<void>();
+      final client = _VoiceTestClient((request) async {
+        if (request.url.path == '/speech') return http.Response('{"audio":"https://tts.example/clip"}', 200);
+        linked.complete();
+        await lateFailure.future;
+        throw http.ClientException('old transport closed', request.url);
+      });
+      final speaker = CompanionSpeaker(CompanionVoice(), () => client, () async => folder);
+      addTearDown(speaker.dispose);
+      const source = CompanionVoiceSettings(
+        on: true, source: CompanionVoiceSource.custom,
+        customUrl: 'https://tts.example/speech', customPost: false, customField: 'audio',
+      );
+      final result = speaker.preview(source, 'sample').then<Object?>((value) => value, onError: (Object e) => e);
+      await linked.future;
+      speaker.stop();
+      String? first;
+      try {
+        first = await result.then((v) => v.toString()).timeout(const Duration(seconds: 1), onTimeout: () => 'still waiting');
+      } finally {
+        lateFailure.complete();
+      }
+      final finalResult = await result;
+      expect(first, 'cancelled');
+      expect(finalResult, 'cancelled');
+      expect(client.closes, 1);
+      expect(calls.where((c) => c.method == 'play'), isEmpty);
+    });
+
     test('stop: nothing queued plays after it', () async {
       final gate = Completer<void>();
       final client = MockClient((request) async {
@@ -817,4 +1010,17 @@ void main() {
       expect(calls.where((c) => c.method == 'speak'), isEmpty);
     });
   });
+}
+
+// Deliberately permits late replies after close, as well as counting transport releases.
+class _VoiceTestClient extends MockClient {
+  _VoiceTestClient(super.handler);
+
+  int closes = 0;
+
+  @override
+  void close() {
+    closes++;
+    super.close();
+  }
 }

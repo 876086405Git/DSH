@@ -475,7 +475,7 @@ class CompanionAlwaysOnOwner {
     );
     // Notice-derived words stay on the already-authorized text surface. A
     // voice model warm-up cannot retain authority across a later lock.
-    if (!shown || noticeEpoch != null || !speak || !ref.read(petOverlayProvider).showing) return shown;
+    if (!shown || _closed || noticeEpoch != null || !speak || !ref.read(petOverlayProvider).showing) return shown;
     final speech = _speak(id, text, generation, ambient: ambient);
     if (ambient) {
       // The screen line is already shown, even while her voice warms up.

@@ -105,7 +105,7 @@ extension on _CompanionAgentVisit {
       screenLineScope = scope;
       screenLineTail = Future.value();
     }
-    bool bound() => current() && screenLinePlace.host == session;
+    bool bound() => current() && screenHostSession == session;
     final delivery = screenLineTail.then((_) async {
       if (!current()) return;
       final present = await received();

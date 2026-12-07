@@ -571,7 +571,7 @@ void main() {
     });
   }
 
-  Future<void> shownWhileVoiceWaits({bool checkScreenPace = false, bool preview = false}) async {
+  Future<void> shownWhileVoiceWaits({bool checkScreenPace = false, bool preview = false, bool? lateDisplay}) async {
     SharedPreferences.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('screen-display-receipt-');
     final database = sqlite3.openInMemory();
@@ -587,6 +587,9 @@ void main() {
     final audio = Completer<http.Response>();
     final settings = CompanionVoiceSettings(on: true,
         source: preview ? CompanionVoiceSource.openai : CompanionVoiceSource.system);
+    final displayRequested = Completer<void>();
+    final displayAnswer = Completer<bool>();
+    var containerClosed = false;
     final displayed = <String>[];
     final bubbleIds = <String>[];
     final spoken = <String>[];
@@ -607,6 +610,10 @@ void main() {
       if (call.method == 'companionLine') {
         displayed.add((call.arguments! as Map)['text']! as String);
         bubbleIds.add((call.arguments! as Map)['id']! as String);
+        if (lateDisplay != null) {
+          displayRequested.complete();
+          return displayAnswer.future;
+        }
         return true;
       }
       if (call.method == 'status') {
@@ -704,6 +711,18 @@ void main() {
         },
         isCurrentObservation: () async => true,
       );
+      if (lateDisplay != null) {
+        await Future.any<void>([displayRequested.future, observation.then((_) {})]);
+        expect(displayed, [_line]);
+        keep.close();
+        container.dispose();
+        containerClosed = true;
+        displayAnswer.complete(lateDisplay);
+        expect(await observation, lateDisplay);
+        expect(memory.store.messages().map((row) => row['text']), [if (lateDisplay) _line]);
+        expect(preparing.isCompleted, isFalse);
+        return;
+      }
       await preparing.future;
       await Future<void>.delayed(Duration.zero);
       expect(displayed, [_line]);
@@ -771,9 +790,12 @@ void main() {
     } finally {
       if (!ready.isCompleted) ready.complete(false);
       if (!audio.isCompleted) audio.complete(http.Response('closed', 503));
+      if (!displayAnswer.isCompleted) displayAnswer.complete(false);
       if (observation != null) await observation;
-      keep.close();
-      container.dispose();
+      if (!containerClosed) {
+        keep.close();
+        container.dispose();
+      }
       speaker.dispose();
       voice.dispose();
       memory.dispose();
@@ -790,6 +812,10 @@ void main() {
         messenger.setMockMethodCallHandler(channel, null);
       }
     }
+  }
+
+  for (final shown in [false, true]) {
+    test('the native overlay answer survives closing its provider: $shown', () => shownWhileVoiceWaits(lateDisplay: shown));
   }
 
   test('a shown screen line is recorded before voice preparation settles', () => shownWhileVoiceWaits());

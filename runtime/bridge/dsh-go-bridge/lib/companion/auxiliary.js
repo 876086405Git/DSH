@@ -399,11 +399,17 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
       // but only while this same owner/model still accepts the attempt.
       const agentEmpty = body.kind === 'agent' && errorCode(error) === 'EMPTY_RESPONSE' &&
         error?.[Symbol.for('dsh-go.emptyResponseCompleted')] === true;
-      if (agentEmpty || body.kind !== 'agent' && providerComplete && ['EMPTY_RESPONSE', 'REFUSAL'].includes(errorCode(error))) {
+      const completeProposal = body.kind !== 'agent' && providerComplete && ['EMPTY_RESPONSE', 'REFUSAL'].includes(errorCode(error));
+      const reported = !record.rawUsageAvailable && error?.[Symbol.for('dsh-go.reportedResponseUsage')];
+      if (agentEmpty || completeProposal || reported) {
         try {
           guard();
           if (agentEmpty) emptyResponseCompleted = true;
-          else record.complete = true;
+          if (completeProposal) record.complete = true;
+          if (reported) {
+            record.normalizedUsage.push(reported);
+            emit({ type: 'runtime-usage', semantics: 'runtime-normalized', usage: reported });
+          }
         } catch (stale) { error = stale; }
       }
       // An adapter may wrap cancellation in its own error. Preserve a model change observed by this Host.

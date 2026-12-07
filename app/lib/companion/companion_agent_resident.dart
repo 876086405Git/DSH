@@ -3,7 +3,7 @@ part of 'companion_agent.dart';
 /// The id prefix of her screen lines, shared by the phone and host copies.
 const companionScreenLinePrefix = 'screen:';
 
-/// The conversations a screen line of hers belongs to (see `screenLinePlace`).
+/// The conversations a screen line of hers belongs to.
 typedef CompanionScreenLinePlace = ({String? phone, String? host});
 
 typedef CompanionScreenHistoryScope = ({
@@ -26,6 +26,8 @@ bool companionScreenHistoryMatches(CompanionScreenHistoryScope? before, Companio
 
 typedef _ShownScreenOrigin = ({
   CompanionScreenLinePlace place,
+  int displayGrant,
+  CompanionScreenOrigins? origins,
   CompanionMemoryOwner? owner,
   String? role,
   bool light,
@@ -154,7 +156,7 @@ extension CompanionAgentAmbient on CompanionAgent {
     return visit.presentScreenLine(origin, (sourceId) async {
       final shown = await ui.presentLine(id: id, text: text, emotion: emotion, speak: true);
       if (shown) onShown?.call(text);
-      if (shown && visit.active) {
+      if (shown && (visit.active || origin.owner != null)) {
         try {
           await visit.rememberScreenLine(text, id: sourceId, origin: origin, source: source, app: app, scene: scene, saw: saw);
         } on Object catch (error) {
@@ -413,7 +415,7 @@ extension CompanionAgentAmbient on CompanionAgent {
           speak: true,
         );
         if (shown) onShown?.call(said);
-        if (shown && visit.active) {
+        if (shown && (visit.active || origin.owner != null)) {
           await visit.rememberScreenLine(
             said,
             id: sourceId,
