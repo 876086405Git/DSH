@@ -14514,6 +14514,102 @@ abstract class L10n {
   /// **'下拉看对话记录'**
   String get companionSpeechPullHint;
 
+  /// No description provided for @companionBindSessionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'绑定已有会话'**
+  String get companionBindSessionTitle;
+
+  /// No description provided for @companionBindSessionHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'切回之前留在主机上的伙伴小屋对话'**
+  String get companionBindSessionHint;
+
+  /// No description provided for @companionBindSessionSheetHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示这台主机上原有的伙伴小屋对话（含已归档）。'**
+  String get companionBindSessionSheetHint;
+
+  /// No description provided for @companionBindSessionDisconnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'现在连不上主机，连上以后再选吧。'**
+  String get companionBindSessionDisconnected;
+
+  /// No description provided for @companionBindSessionLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在查找伙伴小屋会话…'**
+  String get companionBindSessionLoading;
+
+  /// No description provided for @companionBindSessionEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台主机上没有其他可绑定的伙伴小屋会话。'**
+  String get companionBindSessionEmpty;
+
+  /// No description provided for @companionBindSessionLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时读不到主机上的会话列表，稍后再试。'**
+  String get companionBindSessionLoadFailed;
+
+  /// No description provided for @companionBindSessionCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前绑定'**
+  String get companionBindSessionCurrent;
+
+  /// No description provided for @companionBindSessionArchived.
+  ///
+  /// In zh, this message translates to:
+  /// **'已归档'**
+  String get companionBindSessionArchived;
+
+  /// No description provided for @companionBindSessionConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'绑定这段对话？'**
+  String get companionBindSessionConfirmTitle;
+
+  /// No description provided for @companionBindSessionConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'小屋会切到「{title}」继续聊，当前对话会归档保留在主机上。若你曾让她忘过某些事，旧对话里原本说过的内容仍会留着。'**
+  String companionBindSessionConfirmBody(String title);
+
+  /// No description provided for @companionBindSessionConfirmAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'绑定'**
+  String get companionBindSessionConfirmAction;
+
+  /// No description provided for @companionBindSessionDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已经切回这段对话啦。'**
+  String get companionBindSessionDone;
+
+  /// No description provided for @companionBindSessionUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台主机的引擎版本太旧，先升级主机再绑定旧会话吧。'**
+  String get companionBindSessionUnsupported;
+
+  /// No description provided for @companionBindSessionInUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'这段对话正绑在另一位伙伴身上。'**
+  String get companionBindSessionInUse;
+
+  /// No description provided for @companionBindSessionFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没绑上，稍后再试一次。'**
+  String get companionBindSessionFailed;
+
   /// No description provided for @automaticDiagnosticsRecover.
   ///
   /// In zh, this message translates to:

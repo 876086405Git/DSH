@@ -7797,6 +7797,56 @@ class L10nZh extends L10n {
   String get companionSpeechPullHint => '下拉看对话记录';
 
   @override
+  String get companionBindSessionTitle => '绑定已有会话';
+
+  @override
+  String get companionBindSessionHint => '切回之前留在主机上的伙伴小屋对话';
+
+  @override
+  String get companionBindSessionSheetHint => '显示这台主机上原有的伙伴小屋对话（含已归档）。';
+
+  @override
+  String get companionBindSessionDisconnected => '现在连不上主机，连上以后再选吧。';
+
+  @override
+  String get companionBindSessionLoading => '正在查找伙伴小屋会话…';
+
+  @override
+  String get companionBindSessionEmpty => '这台主机上没有其他可绑定的伙伴小屋会话。';
+
+  @override
+  String get companionBindSessionLoadFailed => '暂时读不到主机上的会话列表，稍后再试。';
+
+  @override
+  String get companionBindSessionCurrent => '当前绑定';
+
+  @override
+  String get companionBindSessionArchived => '已归档';
+
+  @override
+  String get companionBindSessionConfirmTitle => '绑定这段对话？';
+
+  @override
+  String companionBindSessionConfirmBody(String title) {
+    return '小屋会切到「$title」继续聊，当前对话会归档保留在主机上。若你曾让她忘过某些事，旧对话里原本说过的内容仍会留着。';
+  }
+
+  @override
+  String get companionBindSessionConfirmAction => '绑定';
+
+  @override
+  String get companionBindSessionDone => '已经切回这段对话啦。';
+
+  @override
+  String get companionBindSessionUnsupported => '这台主机的引擎版本太旧，先升级主机再绑定旧会话吧。';
+
+  @override
+  String get companionBindSessionInUse => '这段对话正绑在另一位伙伴身上。';
+
+  @override
+  String get companionBindSessionFailed => '没绑上，稍后再试一次。';
+
+  @override
   String get automaticDiagnosticsRecover => '恢复本地记录';
 
   @override

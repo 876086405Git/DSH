@@ -334,18 +334,29 @@ class _HeldScreenRoutes extends _FirstScreenBinding {
 }
 
 class _FirstScreenVisit {
-  _FirstScreenVisit(this.visit, this.peer, this.bindings, this.writes, this.preparations, this.order, this.historyReads);
+  _FirstScreenVisit(
+    this.visit,
+    this.peer,
+    this.bindings,
+    this.writes,
+    this.preparations,
+    this.rebinds,
+    this.order,
+    this.historyReads,
+  );
   final _Visit visit;
   final CompanionSessionPeer peer;
   final _FirstScreenBinding bindings;
   final List<Map<String, Object?>> writes;
   final List<Map<String, Object?>> preparations;
+  final List<Map<String, Object?>> rebinds;
   final List<String> order;
   final List<Map<String, Object?>> historyReads;
 
   static Future<_FirstScreenVisit> open({
     Future<int> Function()? receipt,
     Future<int> Function()? prepareReceipt,
+    Future<int> Function()? rebindReceipt,
     String? memoryPath,
     bool contextSupported = true,
     bool loadSavedBindings = false,
@@ -357,6 +368,7 @@ class _FirstScreenVisit {
   }) async {
     final writes = <Map<String, Object?>>[];
     final preparations = <Map<String, Object?>>[];
+    final rebinds = <Map<String, Object?>>[];
     final order = <String>[];
     final historyReads = <Map<String, Object?>>[];
     final preparedSessions = <String>{};
@@ -419,6 +431,23 @@ class _FirstScreenVisit {
           'phoneMemory': true, 'phoneMemoryVersion': 3,
           'memoryMode': preparedSessions.contains(session) ? 'phone' : 'query',
         }));
+      } else if (contextSupported &&
+          request.method == 'POST' &&
+          request.uri.path == '$dshGoCompanionPath/phone-memory/rebind') {
+        final body = Map<String, Object?>.from(jsonDecode(await utf8.decoder.bind(request).join()) as Map);
+        rebinds.add(body);
+        order.add('rebind:${body['sessionId']}');
+        final status = await (rebindReceipt?.call() ?? Future.value(404));
+        if (status == 200) {
+          preparedSessions.add(body['sessionId']! as String);
+          request.response.write(jsonEncode(body));
+        } else {
+          request.response
+            ..statusCode = status
+            ..write(jsonEncode({
+              'error': {'code': status == 409 ? 'companion/memory-context-stale' : 'companion/not-found'},
+            }));
+        }
       } else if (request.method == 'POST' && request.uri.path == '$dshGoCompanionPath/screen-lines') {
         final body = Map<String, Object?>.from(jsonDecode(await utf8.decoder.bind(request).join()) as Map);
         writes.add(body);
@@ -462,7 +491,7 @@ class _FirstScreenVisit {
       sourceKey: companionBundledCharacterKey,
     );
     await visit.container.read(companionModeProvider.notifier).choose(CompanionMode.full);
-    return _FirstScreenVisit(visit, peer, bindings, writes, preparations, order, historyReads);
+    return _FirstScreenVisit(visit, peer, bindings, writes, preparations, rebinds, order, historyReads);
   }
 
   MemoryRow screen(int serial, int at, {String? phone, String? role, String? host}) => visit.memory.store.submitMessage(
@@ -12244,6 +12273,91 @@ void main() {
       } finally {
         if (!first.isCompleted) first.complete(503);
       }
+    }, _Loopback()),
+  );
+
+  test(
+    'a pre-1.7.0 saved companion session with unchanged archive and control revision adopts in place instead of replacing',
+    () => HttpOverrides.runWithHttpOverrides(() async {
+      var preparations = 0;
+      final fixture = await _FirstScreenVisit.open(
+        prepareReceipt: () async => ++preparations == 1 ? 409 : 200,
+        rebindReceipt: () async => 200,
+      );
+      final archive = fixture.visit.memory.store.archive;
+      fixture.bindings.binding = CompanionBinding(
+        'first-screen-session',
+        memoryArchiveId: archive['id']! as String,
+        memoryControlRevision: archive['control_revision']! as int,
+      );
+      await fixture.visit.attachment.submit('升级之后我们接着聊。');
+      expect(fixture.rebinds, [
+        {
+          'sessionId': 'first-screen-session',
+          'archiveId': archive['id'],
+          'controlRevision': archive['control_revision'],
+          'historyAfterSeq': archive['history_after_seq'],
+          'ifUnowned': true,
+        },
+      ]);
+      expect(fixture.preparations.map((update) => update['sessionId']), [
+        'first-screen-session',
+        'first-screen-session',
+      ]);
+      expect(fixture.peer.prompts.map((p) => p.session), ['first-screen-session']);
+      expect(fixture.bindings.binding?.sessionId, 'first-screen-session');
+      expect(fixture.visit.ui.failures, isEmpty);
+    }, _Loopback()),
+  );
+
+  test(
+    'a saved companion session does not reverse another phone transfer when ifUnowned adoption returns 409',
+    () => HttpOverrides.runWithHttpOverrides(() async {
+      var preparations = 0;
+      final fixture = await _FirstScreenVisit.open(
+        prepareReceipt: () async => ++preparations == 1 ? 409 : 200,
+        rebindReceipt: () async => 409,
+      );
+      final archive = fixture.visit.memory.store.archive;
+      fixture.bindings.binding = CompanionBinding(
+        'first-screen-session',
+        memoryArchiveId: archive['id']! as String,
+        memoryControlRevision: archive['control_revision']! as int,
+      );
+      await fixture.visit.attachment.submit('另一台手机接管之后不要抢回来。');
+      expect(fixture.rebinds, hasLength(1));
+      expect(fixture.rebinds.single['ifUnowned'], isTrue);
+      expect(fixture.preparations.map((update) => update['sessionId']), [
+        'first-screen-session',
+        'replacement-screen-session',
+      ]);
+      expect(fixture.peer.prompts.map((p) => p.session), ['replacement-screen-session']);
+      expect(fixture.visit.ui.failures, isEmpty);
+    }, _Loopback()),
+  );
+
+  test(
+    'a saved companion session falls back to replacement when an older bridge lacks /phone-memory/rebind',
+    () => HttpOverrides.runWithHttpOverrides(() async {
+      var preparations = 0;
+      final fixture = await _FirstScreenVisit.open(
+        prepareReceipt: () async => ++preparations == 1 ? 409 : 200,
+        rebindReceipt: () async => 404,
+      );
+      final archive = fixture.visit.memory.store.archive;
+      fixture.bindings.binding = CompanionBinding(
+        'first-screen-session',
+        memoryArchiveId: archive['id']! as String,
+        memoryControlRevision: archive['control_revision']! as int,
+      );
+      await fixture.visit.attachment.submit('旧主机升级前先降级换新会话。');
+      expect(fixture.rebinds, hasLength(1));
+      expect(fixture.preparations.map((update) => update['sessionId']), [
+        'first-screen-session',
+        'replacement-screen-session',
+      ]);
+      expect(fixture.peer.prompts.map((p) => p.session), ['replacement-screen-session']);
+      expect(fixture.visit.ui.failures, isEmpty);
     }, _Loopback()),
   );
 }

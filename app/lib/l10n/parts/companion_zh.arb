@@ -1393,5 +1393,28 @@
   "companionBackdropDim": "背景遮罩",
   "companionBackdropImageFailed": "这张图片暂时无法读取，换一张试试",
   "companionAppearanceReset": "恢复默认",
-  "companionSpeechPullHint": "下拉看对话记录"
+  "companionSpeechPullHint": "下拉看对话记录",
+  "companionBindSessionTitle": "绑定已有会话",
+  "companionBindSessionHint": "切回之前留在主机上的伙伴小屋对话",
+  "companionBindSessionSheetHint": "显示这台主机上原有的伙伴小屋对话（含已归档）。",
+  "companionBindSessionDisconnected": "现在连不上主机，连上以后再选吧。",
+  "companionBindSessionLoading": "正在查找伙伴小屋会话…",
+  "companionBindSessionEmpty": "这台主机上没有其他可绑定的伙伴小屋会话。",
+  "companionBindSessionLoadFailed": "暂时读不到主机上的会话列表，稍后再试。",
+  "companionBindSessionCurrent": "当前绑定",
+  "companionBindSessionArchived": "已归档",
+  "companionBindSessionConfirmTitle": "绑定这段对话？",
+  "companionBindSessionConfirmBody": "小屋会切到「{title}」继续聊，当前对话会归档保留在主机上。若你曾让她忘过某些事，旧对话里原本说过的内容仍会留着。",
+  "@companionBindSessionConfirmBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "companionBindSessionConfirmAction": "绑定",
+  "companionBindSessionDone": "已经切回这段对话啦。",
+  "companionBindSessionUnsupported": "这台主机的引擎版本太旧，先升级主机再绑定旧会话吧。",
+  "companionBindSessionInUse": "这段对话正绑在另一位伙伴身上。",
+  "companionBindSessionFailed": "没绑上，稍后再试一次。"
 }

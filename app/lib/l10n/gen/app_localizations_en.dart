@@ -8259,6 +8259,57 @@ class L10nEn extends L10n {
   String get companionSpeechPullHint => 'Pull down for history';
 
   @override
+  String get companionBindSessionTitle => 'Bind existing chat';
+
+  @override
+  String get companionBindSessionHint => 'Switch back to an earlier companion chat on this host';
+
+  @override
+  String get companionBindSessionSheetHint => 'Shows earlier companion chats on this host, including archived ones.';
+
+  @override
+  String get companionBindSessionDisconnected => 'Not connected to a host right now. Connect first to pick a chat.';
+
+  @override
+  String get companionBindSessionLoading => 'Looking for companion chats…';
+
+  @override
+  String get companionBindSessionEmpty => 'No other companion chats are available to bind on this host.';
+
+  @override
+  String get companionBindSessionLoadFailed => 'Couldn’t load the host’s chats right now. Try again later.';
+
+  @override
+  String get companionBindSessionCurrent => 'Current';
+
+  @override
+  String get companionBindSessionArchived => 'Archived';
+
+  @override
+  String get companionBindSessionConfirmTitle => 'Bind this chat?';
+
+  @override
+  String companionBindSessionConfirmBody(String title) {
+    return 'Her room will switch to “$title” and archive the current room chat on the host. If you asked her to forget something earlier, anything already written in the older chat stays there.';
+  }
+
+  @override
+  String get companionBindSessionConfirmAction => 'Bind';
+
+  @override
+  String get companionBindSessionDone => 'Switched back to that chat.';
+
+  @override
+  String get companionBindSessionUnsupported =>
+      'This host engine is too old to rebind an existing chat. Update the host first.';
+
+  @override
+  String get companionBindSessionInUse => 'That chat is already bound to another companion.';
+
+  @override
+  String get companionBindSessionFailed => 'Couldn’t bind that chat. Try again later.';
+
+  @override
   String get automaticDiagnosticsRecover => 'Recover local records';
 
   @override

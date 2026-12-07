@@ -106,6 +106,7 @@ import 'companion_memory_model_dialog.dart';
 import 'companion_notices_page.dart';
 import 'companion_persona_page.dart';
 import 'companion_room_panel.dart';
+import 'companion_session_bind_sheet.dart';
 import '../../companion/companion_lines.dart';
 import '../../companion/companion_call.dart';
 import '../../companion/companion_roster.dart';
@@ -4033,6 +4034,15 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             title: l10n.companionMemorySearchTitle,
             onTap: () => run(() => unawaited(_openMemorySearch())),
           ),
+          if (!light)
+            SettingsTile(
+              key: const ValueKey('companion-bind-session'),
+              icon: AppIcons.conversations,
+              tint: 1,
+              title: l10n.companionBindSessionTitle,
+              subtitle: l10n.companionBindSessionHint,
+              onTap: () => run(() => unawaited(_openBindSession())),
+            ),
           if (hasLightEntries || (!light && _sessionId != null))
             SettingsTile(
               icon: AppIcons.newChat,
@@ -4088,6 +4098,39 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       ),
     );
     return ok ?? false;
+  }
+
+  Future<void> _openBindSession() async {
+    final l10n = context.l10n;
+    final current = _currentRoom();
+    final picked = await showCompanionSessionBindSheet(context, sourceKey: _characterSourceKey);
+    if (picked == null || !mounted || !current()) return;
+    final ok = await _confirm(
+      l10n.companionBindSessionConfirmTitle,
+      l10n.companionBindSessionConfirmBody(picked.displayTitle(l10n)),
+      confirm: l10n.companionBindSessionConfirmAction,
+    );
+    if (!ok || !mounted || !current()) return;
+    _hush();
+    _settleTimer?.cancel();
+    try {
+      await _attachment.bindExistingSession(picked.sessionId);
+    } on DshRemoteException catch (error) {
+      if (!mounted || !current()) return;
+      _notice(switch (error.code) {
+        'companion/rebind-unsupported' => l10n.companionBindSessionUnsupported,
+        'companion/session-in-use' => l10n.companionBindSessionInUse,
+        _ => l10n.companionBindSessionFailed,
+      });
+      return;
+    } on Object {
+      if (mounted && current()) _notice(l10n.companionBindSessionFailed);
+      return;
+    }
+    if (!mounted || !current()) return;
+    if (ref.exists(sessionsProvider)) unawaited(ref.read(sessionsProvider.notifier).refresh());
+    if (_phoneLog) setState(() => _phoneLog = false);
+    _notice(l10n.companionBindSessionDone);
   }
 
   Future<void> _restart() async {

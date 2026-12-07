@@ -33,16 +33,20 @@ extension on _CompanionAgentVisit {
     // The user turn and the live Host transcript can continue when local
     // routing preferences are unavailable. Only proven bound rows may replay.
     unawaited(bindings.screenOrigins.ready);
-    final firstScreenLines = retry == null && bindings.ofCharacter(host, role) == null
+    final savedBefore = bindings.ofCharacter(host, role);
+    final firstScreenLines = retry == null && savedBefore == null
         ? _unboundScreenLinesBefore(run)
         : const <MemoryRow>[];
     String? replaceId;
+    var adoptedLegacy = false;
     while (true) {
+      final archiveId = run.memory.store.archive['id']! as String;
+      final historyAfterSeq = run.memory.store.archive['history_after_seq']! as int;
       final binding = await bindings.ensureForCharacter(
         role,
-        memoryArchiveId: run.memory.store.archive['id']! as String,
+        memoryArchiveId: archiveId,
         memoryControlRevision: run.controlRevision,
-        memoryHistoryAfterSeq: run.memory.store.archive['history_after_seq']! as int,
+        memoryHistoryAfterSeq: historyAfterSeq,
         replaceSessionId: replaceId,
         requireSessionId: retry?.sessionId,
       );
@@ -71,6 +75,35 @@ extension on _CompanionAgentVisit {
             replaceId != null ||
             !current()) {
           rethrow;
+        }
+        // A pre-1.7.0 bound companion session has no persisted phone-ownership
+        // record yet. When the phone archive and control revision have not
+        // changed, adopt it in place instead of silently replacing its history.
+        if (!adoptedLegacy &&
+            savedBefore != null &&
+            savedBefore.sessionId == binding.sessionId &&
+            savedBefore.full &&
+            !savedBefore.inlinePersona &&
+            savedBefore.memoryArchiveId == archiveId &&
+            savedBefore.memoryControlRevision == run.controlRevision) {
+          adoptedLegacy = true;
+          try {
+            final rebound = await connection.client.rebindCompanionPhoneMemory(
+              sessionId: binding.sessionId,
+              archiveId: archiveId,
+              controlRevision: run.controlRevision,
+              historyAfterSeq: historyAfterSeq,
+              ifUnowned: true,
+            );
+            if (!current()) return;
+            if (rebound) {
+              run.modelCurrent = routeCurrent;
+              continue;
+            }
+          } on DshRemoteException catch (rebindError) {
+            if (rebindError.code != 'companion/memory-context-stale') rethrow;
+          }
+          if (!current()) return;
         }
         // A restarted bridge lost its verified phone-memory generation. The
         // failed preparation ran before prompt(), so this source is still new.

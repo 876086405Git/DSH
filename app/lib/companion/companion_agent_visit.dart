@@ -134,6 +134,10 @@ class CompanionAgentAttachment {
     if (isAttached) await _visit.restart();
   }
 
+  Future<void> bindExistingSession(String sessionId) async {
+    if (isAttached) await _visit.bindExistingSession(sessionId);
+  }
+
   void stop({bool discard = false}) {
     if (isAttached) _visit.stop(discard: discard);
   }
@@ -1230,6 +1234,65 @@ class _CompanionAgentVisit {
     // Retire the old native conversation at the same real session boundary.
     // This also fences queued resident output; task reminders are independent.
     residentUi?.controlChanged(own: false);
+    changed();
+  }
+
+  Future<void> bindExistingSession(String sessionId) async {
+    if (!active) return;
+    final current = captureCurrent();
+    final pending = clearingNow;
+    if (pending != null && pending.epoch == epoch) {
+      await pending.work;
+    }
+    if (!current()) return;
+    final roomEpoch = epoch;
+    late final Future<void> work;
+    work = () async {
+      try {
+        await _bindExisting(sessionId);
+      } finally {
+        if (identical(clearingNow?.work, work)) {
+          clearingNow = null;
+          changed();
+        }
+      }
+    }();
+    clearingNow = (epoch: roomEpoch, work: work);
+    await work;
+  }
+
+  Future<void> _bindExisting(String sessionId) async {
+    stop(discard: true);
+    final current = captureCurrent();
+    final owner = await openMemory();
+    if (!current()) return;
+    final key = characterSourceKey;
+    final sessions = ref.read(companionSessionsProvider.notifier);
+    final host = ref.read(activeHostProvider);
+    bool still() => current() && key == characterSourceKey && ref.read(activeHostProvider) == host;
+    await sessions.bindExistingForCharacter(
+      key,
+      sessionId: sessionId,
+      memoryArchiveId: owner.store.archive['id']! as String,
+      memoryControlRevision: owner.store.archive['control_revision']! as int,
+      memoryHistoryAfterSeq: owner.store.archive['history_after_seq']! as int,
+      phoneScreenAfterSeq: (owner.store.archive['next_seq']! as int) - 1,
+      earlierPhoneScreenIds: owner.pendingPhoneScreenIds,
+      onPublished: (ids) => owner.store.keepPendingEarlierPhoneScreens(ids, () => owner.pendingPhoneScreenIds),
+    );
+    if (!still()) return;
+    fullSession?.close();
+    fullSession = null;
+    visibleMemoryFollowup = null;
+    retrySource = null;
+    phoneAttempt = null;
+    lastSpokenAt = null;
+    lastClockAt = null;
+    run = null;
+    final foreground = ui;
+    foreground.controlChanged(own: false);
+    final background = residentUi;
+    if (background != null && !identical(background, foreground)) background.controlChanged(own: false);
     changed();
   }
 
