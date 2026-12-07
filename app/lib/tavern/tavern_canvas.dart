@@ -1128,11 +1128,10 @@ $tavernPrepareFontStylesJs
     if(typeof s.muted==='boolean')o.muted=s.muted;
     if(typeof s.volume==='number'&&isFinite(s.volume))o.volume=Math.max(0,Math.min(100,s.volume));
   }
-  function audioSaved(c){
-    c.touched=true;
-    var out={};
-    ['bgm','ambient'].forEach(function(t){var x=channel(t);out[t]={list:clone(x.list),settings:clone(x.settings)};});
-    post({type:'audio',state:out});
+  function audioSaved(type,change,changedHere){
+    if(changedHere!==false)channel(type).touched=true;
+    change.channel=type;
+    post({type:'audio',state:change});
     audioReport();
   }
   // What the players are doing, for the app's own player (its panel): said
@@ -1183,8 +1182,10 @@ $tavernPrepareFontStylesJs
   function playAudio(type,a){
     var c=channel(type),item=audioItems([a])[0];
     if(!item)throw new Error('playAudio: no url');
-    for(var i=0;i<c.list.length;i++)if(c.list[i].url===item.url)return audioStart(c,c.list[i]);
-    c.list.push(item);audioSaved(c);audioStart(c,item);
+    for(var i=0;i<c.list.length;i++)if(c.list[i].url===item.url){
+      audioSaved(type,{append:[c.list[i]]},false);return audioStart(c,c.list[i]);
+    }
+    c.list.push(item);audioSaved(type,{append:[item]});audioStart(c,item);
   }
   function pauseAudio(type){var c=channel(type);c.suspended=false;if(c.el)c.el.pause();}
   function getCurrentAudio(type){
@@ -1194,17 +1195,21 @@ $tavernPrepareFontStylesJs
     return {src:src,title:title,playing:!!el&&!el.paused&&!el.ended,progress:Math.max(0,Math.min(100,at))};
   }
   function getAudioList(type){return clone(channel(type).list);}
-  function replaceAudioList(type,list){var c=channel(type);c.list=audioItems(list);audioSaved(c);}
+  function replaceAudioList(type,list){var c=channel(type);c.list=audioItems(list);audioSaved(type,{list:c.list});}
   // Not a second of one already there by its title or its url.
   function appendAudioList(type,list){
-    var c=channel(type);
-    audioItems(list).forEach(function(a){
+    var c=channel(type),items=audioItems(list);
+    items.forEach(function(a){
       if(!c.list.some(function(x){return x.url===a.url||x.title===a.title;}))c.list.push(a);
     });
-    audioSaved(c);
+    // Another page can have removed a track still present in this player.
+    audioSaved(type,{append:items,uniqueTitle:true});
   }
   function getAudioSettings(type){return clone(channel(type).settings);}
-  function setAudioSettings(type,s){var c=channel(type);audioSettle(c.settings,s);audioApply(c);audioSaved(c);}
+  function setAudioSettings(type,s){
+    var c=channel(type),change={};audioSettle(change,s);audioSettle(c.settings,change);audioApply(c);
+    audioSaved(type,{settings:change});
+  }
   // The chat's own, as the app kept them; a player the scripts already set
   // up before they came keeps theirs.
   dsh.setAudioState=function(state,restoreTouched){
@@ -1234,8 +1239,9 @@ $tavernPrepareFontStylesJs
     // The person's own tracks: not twice by their link (two with the same
     // file name are still two).
     if(cmd.append){
-      var added=audioItems(cmd.append).filter(function(a){return !c.list.some(function(x){return x.url===a.url;});});
-      if(added.length){c.list=c.list.concat(added);audioSaved(c);}
+      var items=audioItems(cmd.append),before=c.list.length;
+      items.forEach(function(a){if(!c.list.some(function(x){return x.url===a.url;}))c.list.push(a);});
+      if(items.length)audioSaved(cmd.type,{append:items},c.list.length!==before);
     }
     if(cmd.settings)setAudioSettings(cmd.type,cmd.settings);
     if(cmd.action==='toggle'){

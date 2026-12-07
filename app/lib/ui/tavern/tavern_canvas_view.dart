@@ -129,7 +129,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     _audioLifecycle = TavernCanvasAudioLifecycle(_suspendAudio);
     if (widget.calls?.chatId case final chat?) {
       final audio = ref.read(tavernCanvasAudioProvider(chat).notifier);
-      audio.attach(_sendAudio);
+      audio.attach(_sendAudio, restore: _restorePanelAudio);
       _audio = audio;
     }
   }
@@ -150,6 +150,18 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final controller = _controller;
     if (!_ready || controller == null) return;
     unawaited(controller.runJavaScript('window.dsh&&dsh.audioSuspend($on)').catchError((_) {}));
+  }
+
+  Future<void> _restorePanelAudio(Map<String, Object?> saved) async {
+    final controller = _controller, document = _document;
+    if (!mounted || !_ready || controller == null) throw StateError('Canvas is not ready');
+    final accepted = await controller.runJavaScriptReturningResult(
+      '!!window.dsh&&dsh.page===$document&&(dsh.setAudioState(${jsonEncode(saved)},true),true)',
+    );
+    if (!mounted || controller != _controller || document != _document || (accepted != true && accepted != 'true')) {
+      throw StateError('Audio state was not restored');
+    }
+    _audioWritable = true;
   }
 
   Future<void> _sendAudio(Map<String, Object?> command) async {
@@ -432,10 +444,14 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
         }
       case 'audio':
         if (widget.calls?.chatId case final chat? when _ready && _audioWritable) {
-          unawaited(tavernSaveAudio(chat, data['state']).catchError((_) {}));
+          unawaited(
+            ref.read(tavernCanvasAudioProvider(chat).notifier).save(data['state']).catchError((Object error) {
+              debugPrint('tavern: canvas audio save failed (${error.runtimeType})');
+            }),
+          );
         }
       case 'audioNow':
-        _audio?.report(data['now']);
+        _audio?.report(data['now'], source: _sendAudio);
       case 'perf':
         debugPrint(tavernPerfLine('canvas', data, lowPower: ref.read(tavernSettingsProvider).lowPower));
     }
@@ -453,7 +469,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final restoreTouched = _ready && !_audioWritable;
     _ready = false;
     _audioWritable = false;
-    _audio?.report(null);
+    _audio?.report(null, source: _sendAudio);
     bool current() => mounted && document == _document && identical(controller, _controller);
     if (widget.calls?.chatId case final chat?) {
       final state = await tavernReadAudioForRestore(chat);
@@ -629,7 +645,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     _pageGone();
     // Its script buttons too, even while the new page waits for what it loads.
     widget.calls?.hostButtons.value = const [];
-    _audio?.report(null);
+    _audio?.report(null, source: _sendAudio);
     setState(() {
       _guard = WebViewGuard(onGone: _onGone);
       _controller = null;
