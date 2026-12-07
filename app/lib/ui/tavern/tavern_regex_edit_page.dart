@@ -136,9 +136,10 @@ class _TavernRegexEditPageState extends ConsumerState<TavernRegexEditPage> {
       _error = null;
     });
     try {
+      final container = ProviderScope.containerOf(context, listen: false);
       final saved = await ref.read(tavernProvider).updateRegexScript(widget.script.id, changes);
+      container.invalidate(tavernDisplayRulesProvider);
       if (!mounted) return;
-      ref.invalidate(tavernDisplayRulesProvider);
       if (!saved.compatible) messenger?.showBriefNotice(l10n.tavernRegexSavedIncompatible);
       _leaving = true;
       navigator.pop();

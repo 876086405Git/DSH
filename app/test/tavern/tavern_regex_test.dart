@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -66,7 +67,116 @@ Future<void> _act(WidgetTester tester, String id, String action) async {
   await tester.pumpAndSettle();
 }
 
+class _DelayedRegex extends PreviewTavern {
+  final release = Completer<void>();
+  bool delay = false;
+  bool saved = false;
+
+  Future<T> _receipt<T>(Future<T> write) async {
+    final value = await write;
+    if (delay) {
+      saved = true;
+      await release.future;
+    }
+    return value;
+  }
+
+  @override
+  Future<TavernRegexScript> setRegexEnabled(String id, bool enabled) => _receipt(super.setRegexEnabled(id, enabled));
+
+  @override
+  Future<void> deleteRegex(String id) => _receipt(super.deleteRegex(id));
+
+  @override
+  Future<TavernRegexImportResult> importRegexScripts(String text) => _receipt(super.importRegexScripts(text));
+
+  @override
+  Future<TavernRegexScript> updateRegexScript(String id, Map<String, Object?> patch) =>
+      _receipt(super.updateRegexScript(id, patch));
+}
+
 void main() {
+  for (final (action, closeScope) in [
+    ('toggle', false),
+    ('delete', false),
+    ('import', false),
+    ('edit', false),
+    ('import', true),
+  ]) {
+    final destination = closeScope ? 'disposing the scope' : 'leaving the page';
+    testWidgets('a completed regex $action refreshes readers after $destination', (tester) async {
+      tester.view.physicalSize = const Size(390, 844) * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final tavern = _DelayedRegex();
+      final first = (await tavern.importRegexScripts(_scripts)).scripts.first;
+      tavern.delay = true;
+      final container = ProviderContainer(
+        overrides: [
+          tavernProvider.overrideWith((ref) => tavern),
+          tavernChatPickerProvider.overrideWithValue(() async => [_file('more.json', _scripts)]),
+        ],
+      );
+      addTearDown(container.dispose);
+      final list = container.listen(tavernRegexProvider, (_, _) {});
+      addTearDown(list.close);
+      final nav = GlobalKey<NavigatorState>();
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            navigatorKey: nav,
+            theme: withTestFonts(buildLightTheme()),
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [Locale('zh', 'CN')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const Scaffold(body: Text('chat')),
+          ),
+        ),
+      );
+      unawaited(nav.currentState!.push(TavernRegexPage.route()));
+      await tester.pumpAndSettle();
+      switch (action) {
+        case 'toggle':
+          await _act(tester, first.id, '停用');
+        case 'delete':
+          await _act(tester, first.id, '删除正则');
+          await tester.tap(find.widgetWithText(TextButton, '删除'));
+          await tester.pumpAndSettle();
+        case 'import':
+          await _import(tester);
+        case 'edit':
+          await _act(tester, first.id, '编辑规则');
+          await tester.enterText(find.byKey(const ValueKey('tavern-regex-edit-name')), '新名字');
+          await tester.tap(find.byKey(const ValueKey('tavern-regex-edit-save')));
+          await tester.pumpAndSettle();
+      }
+      expect(tavern.saved, isTrue);
+      nav.currentState!.popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+      expect(find.text('chat'), findsOneWidget);
+      if (closeScope) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        list.close();
+        container.dispose();
+      }
+      tavern.release.complete();
+      await tester.pumpAndSettle();
+      if (closeScope) {
+        expect(await tavern.listRegexScripts(), hasLength(4));
+        return;
+      }
+      final refreshed = await container.read(tavernRegexProvider.future);
+      final stored = await tavern.listRegexScripts();
+      expect(
+        refreshed.map((rule) => (rule.id, rule.name, rule.enabled)),
+        stored.map((rule) => (rule.id, rule.name, rule.enabled)),
+      );
+    });
+  }
+
   testWidgets('with none yet, the page says what imports and where card regex lives', (tester) async {
     await _open(tester, PreviewTavern(tick: Duration.zero));
     expect(find.byKey(const ValueKey('tavern-regex-empty')), findsOneWidget);
