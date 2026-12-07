@@ -160,10 +160,20 @@ class TavernCanvasCalls {
     final params = request['params'] ?? const <Object?, Object?>{};
     if (params is! Map || params.containsKey('contextId')) return _wire.handle(request);
     final asScript = params['asScript'];
-    void drop() => asScript is String ? _scriptContexts.remove(asScript) : _context = null;
+    final opening = asScript is String ? _scriptContexts[asScript] ??= _openScript(asScript) : _context ??= _open();
+    // A script disabled and enabled again can share its key with a retired
+    // context whose call is still being answered.
+    void drop() {
+      if (asScript is String) {
+        if (identical(_scriptContexts[asScript], opening)) _scriptContexts.remove(asScript);
+      } else if (identical(_context, opening)) {
+        _forget();
+      }
+    }
+
     final String context;
     try {
-      context = await (asScript is String ? _scriptContexts[asScript] ??= _openScript(asScript) : _context ??= _open());
+      context = await opening;
     } on TavernScriptException catch (e) {
       drop();
       return {'id': request['id'], 'ok': false, 'error': tavernScriptErrorJson(e)};
@@ -180,13 +190,7 @@ class TavernCanvasCalls {
       'params': {...params, 'contextId': context, ..._filters(params, context)},
     });
     // The engine let it go (reopened, closed): the next call opens anew.
-    if (reply['error'] case {'code': 'closedContext' || 'noContext'}) {
-      if (asScript is String) {
-        _scriptContexts.remove(asScript);
-      } else {
-        _forget();
-      }
-    }
+    if (reply['error'] case {'code': 'closedContext' || 'noContext'}) drop();
     return reply;
   }
 

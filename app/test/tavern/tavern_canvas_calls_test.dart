@@ -7,6 +7,7 @@ import 'package:dsh_app/tavern/tavern_canvas.dart';
 import 'package:dsh_app/tavern/tavern_canvas_calls.dart';
 import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_script_host.dart';
+import 'package:dsh_app/tavern/tavern_script_wire.dart' show tavernScriptKey;
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,6 +61,62 @@ void main() {
     expect((again['result']! as Map)['value'], {'met': true});
     await calls.close();
   });
+
+  for (final script in [true, false]) {
+    test('a delayed closed-context reply preserves the replacement ${script ? "script" : "page"}', () async {
+      final dir = await Directory.systemTemp.createTemp('canvas-retired-context');
+      final tavern = await openTavern(dir.path);
+      addTearDown(() async {
+        await tavern.close();
+        await dir.delete(recursive: true);
+      });
+      final card = await File('assets/tavern/sample_innkeeper.json').readAsBytes();
+      final character = await tavern.importCard(card, fileName: 'sample_innkeeper.json');
+      final chat = await tavern.createChat(character.id);
+      final bridge = _PausedSnapshot(tavern.scripts);
+      final pages = _Pages();
+      final calls = TavernCanvasCalls(bridge, chatId: chat, characterId: () => character.id, pages: pages);
+      addTearDown(calls.close);
+      String? key;
+      if (script) {
+        await tavern.importGlobalScripts(
+          jsonEncode({'id': 'reader', 'type': 'script', 'enabled': true, 'name': 'Reader', 'content': 'void 0'}),
+        );
+        final chosen = await tavern.chatScripts(chat, characterId: character.id);
+        calls.setScripts(chosen);
+        key = tavernScriptKey(chosen.scripts.firstWhere((s) => s.owner.scriptId == 'reader').owner);
+      }
+      Future<Map<String, Object?>> snapshot(int id) => calls.handle({
+        'id': id,
+        'method': 'snapshot',
+        'params': {'asScript': ?key},
+      });
+
+      final delayed = snapshot(1);
+      final first = await bridge.started.future;
+      if (script) {
+        await tavern.setGlobalScriptEnabled('reader', false);
+        calls.setScripts(await tavern.chatScripts(chat, characterId: character.id));
+        await bridge.firstClosed.future;
+        await tavern.setGlobalScriptEnabled('reader', true);
+        calls.setScripts(await tavern.chatScripts(chat, characterId: character.id));
+      } else {
+        await calls.close();
+      }
+      expect((await snapshot(2))['ok'], isTrue);
+      final second = bridge.opened.last;
+      expect(second, isNot(first));
+      bridge.resume.complete();
+      expect((await delayed)['error'], containsPair('code', 'closedContext'));
+      // The replacement engine handle is still live, even if the host drops it.
+      expect((await tavern.scripts.snapshot(second)).context.id, second);
+      expect((await snapshot(3))['ok'], isTrue);
+      expect(bridge.opened, [first, second]);
+      if (!script) expect(pages.removed, [first]);
+      await calls.close();
+      expect(bridge.closed, [first, second]);
+    });
+  }
 
   test('no context to be had (the preview): told so; asked again, it tries again', () async {
     final preview = PreviewTavern(tick: Duration.zero);
@@ -384,8 +441,58 @@ class _SlowOpen implements TavernScriptBridge {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Only the first snapshot waits. Its response, context creation and closure
+/// all come from the real engine, including its closedContext error.
+class _PausedSnapshot implements TavernScriptBridge {
+  _PausedSnapshot(this.inner);
+
+  final TavernScriptBridge inner;
+  final started = Completer<String>();
+  final resume = Completer<void>();
+  final firstClosed = Completer<void>();
+  final opened = <String>[];
+  final closed = <String>[];
+
+  @override
+  Future<TavernScriptContext> openContext(TavernScriptContextSpec spec) async {
+    final context = await inner.openContext(spec);
+    opened.add(context.id);
+    return context;
+  }
+
+  @override
+  Future<TavernScriptSnapshot> snapshot(String contextId) async {
+    if (!started.isCompleted) {
+      started.complete(contextId);
+      await resume.future;
+    }
+    return inner.snapshot(contextId);
+  }
+
+  @override
+  Future<void> closeContext(String contextId) async {
+    await inner.closeContext(contextId);
+    closed.add(contextId);
+    if (!firstClosed.isCompleted) firstClosed.complete();
+  }
+
+  @override
+  void attachHost(TavernScriptHost? host) => inner.attachHost(host);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Pages extends TavernScriptPages {
   final added = <String>[];
+  final removed = <String>[];
+
+  @override
+  void remove(String contextId) {
+    removed.add(contextId);
+    super.remove(contextId);
+  }
+
 
   @override
   void add(String contextId, TavernScriptPage page, {TavernScriptInteractor? interact, String? chatId}) {
