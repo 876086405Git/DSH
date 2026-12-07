@@ -530,7 +530,8 @@ const _js = r'''
     return call('resolveBook',{nameOrHandle:String(name)}).then(function(ref){return call('readBook',{ref:ref});});
   }
   function writeBook(snap,flats){
-    var book=clone(snap.book),raws={};
+    // Entries are rebuilt below. Keep the other fields from the detached read snapshot.
+    var book={...snap.book},raws={};
     entriesOf(snap.book).forEach(function(x){raws[x.flat.uid]=x.raw;});
     if(Array.isArray(book.entries))book.entries=flats.map(function(f){return toCardEntry(raws[f.uid],f);});
     else{book.entries={};flats.forEach(function(f){book.entries[String(f.uid)]=Object.assign({},raws[f.uid]||{},f);});}

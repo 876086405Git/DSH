@@ -395,3 +395,47 @@ test('replacing a script under the same key cancels only that instance’s globa
   assert.deepEqual(Array.from(await next), ['fresh', 'fresh', 'fresh']);
   assert.deepEqual(Array.from(await watch(children[0], 0, 'LaterScriptConfig')), ['noContext', 'noContext', 'noContext']);
 });
+
+test('editing worldbook entries preserves both book shapes without copying discarded entries', async () => {
+  for (const embedded of [false, true]) {
+    const { host } = canvas();
+    const ref = embedded ? { kind: 'embedded', characterId: 'reader' } : { kind: 'standalone', bookId: 'room' };
+    const entry = { content: 'original', extensions: { note: 'kept' }, custom: { rating: 7 } };
+    const book = {
+      name: 'setting', extensions: { shelf: ['one'] },
+      entries: embedded ? [{ ...entry, id: 4, keys: ['inn'] }] : { '4': { ...entry, uid: 4, key: ['inn'] } },
+    };
+    const before = JSON.stringify(book);
+    let copies = 0, writes = 0;
+    host.JSON = { parse: JSON.parse, stringify(value, ...args) {
+      if (value === book) copies++;
+      return JSON.stringify(value, ...args);
+    } };
+    const ordinary = host.DshTavern.postMessage;
+    host.DshTavern.postMessage = (raw) => {
+      const call = JSON.parse(raw);
+      let result;
+      if (call.method === 'resolveBook') result = ref;
+      else if (call.method === 'readBook') result = { book, ref, version: 'v4' };
+      else if (call.method === 'replaceBook') {
+        writes++;
+        assert.deepEqual(call.params.ref, ref);
+        assert.equal(call.params.expectedVersion, 'v4');
+        const next = call.params.book, saved = embedded ? next.entries[0] : next.entries['4'];
+        assert.equal(Array.isArray(next.entries), embedded);
+        assert.equal(saved.content, 'revised');
+        assert.deepEqual(saved.custom, entry.custom);
+        assert.equal(saved.extensions.note, entry.extensions.note);
+        assert.deepEqual(next.extensions, book.extensions);
+        result = { book: next, ref, version: 'v5' };
+      } else return ordinary(raw);
+      queueMicrotask(() => host.dsh.answer({ id: call.id, ok: true, result }));
+    };
+
+    const updated = await host.updateWorldbookWith('setting', entries => { entries[0].content = 'revised'; });
+    assert.equal(updated[0].content, 'revised');
+    assert.equal(JSON.stringify(book), before);
+    assert.equal(writes, 1);
+    assert.equal(copies, 0, 'the read snapshot was serialized before sending its replacement');
+  }
+});
