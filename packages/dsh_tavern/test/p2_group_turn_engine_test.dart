@@ -235,6 +235,35 @@ void main() {
     expect(second.sends, 1);
   });
 
+  test('new group input observes an ancestor changed while selecting its speaker', () async {
+    void Function()? beforeDraw;
+    final h = await _Harness.open(
+      random: () {
+        final change = beforeDraw;
+        beforeDraw = null;
+        change?.call();
+        return 0.25;
+      },
+    );
+    final a = await h.card('Alpha');
+    final chat = await h.engine.createGroupChat([a], activation: TavernGroupActivation.randomPool, addGreetings: false);
+    final old = await h.engine.sendOnly(chat, 'first');
+    await h.engine.sendOnly(chat, 'unchanged leaf');
+    final db = sqlite3.open('${h.root.path}/tavern.sqlite3');
+    try {
+      beforeDraw = () => db.execute('UPDATE nodes SET original = ? WHERE id = ?', ['unreadable JSON', old.nodeId]);
+      final result = await h.engine.sendGroup(chat, 'next').toList();
+      final end = result.whereType<TavernGroupFinished>().single;
+      expect(end.code, 'invalidCard');
+      expect(end.progress!.plannedCharacterIds, [a]);
+      expect(end.progress!.userNodeId, isNull);
+      expect(h.requests, isEmpty);
+      expect(db.select('SELECT id FROM nodes WHERE chat_id = ?', [chat]), hasLength(2));
+    } finally {
+      db.close();
+    }
+  });
+
   test('manual list natural and pool select finite literal schedules without replaying random choices', () async {
     var draws = 0;
     final h = await _Harness.open(
