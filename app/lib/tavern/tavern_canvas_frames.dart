@@ -98,10 +98,11 @@ const tavernCanvasFramesJs = r'''
     ['--dsh-text','--dsh-accent','--dsh-muted','--dsh-user','--dsh-quote','--dsh-emphasis','--dsh-scheme',
      '--SmartThemeBodyColor','--SmartThemeQuoteColor','--SmartThemeEmColor','--SmartThemeUnderlineColor',
      '--SmartThemeBorderColor','--mainFontSize'].forEach(function(k){vars+=k+':'+outer.getPropertyValue(k)+';';});
-    style.textContent=':root{'+vars+'--dsh-vh:'+(window.innerHeight/100)+'px}html,body{margin:0;padding:0}'+
+    var css=':root{'+vars+'--dsh-vh:'+(window.innerHeight/100)+'px}html,body{margin:0;padding:0}'+
       'body{display:flow-root;color:var(--dsh-text);font:'+outer.fontSize+'/'+outer.lineHeight+' '+outer.fontFamily+
       ';overflow-wrap:anywhere}img,video,svg{max-width:100%}button,input,select,textarea{color-scheme:var(--dsh-scheme)}'+
       (lowPower?'*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}':'');
+    if(style.textContent!==css)style.textContent=css;
   }
   function syncFrontThemes(){chat.querySelectorAll('iframe[data-dsh-message]').forEach(frontTheme);}
   var themeWatcher;

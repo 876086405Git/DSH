@@ -44,7 +44,7 @@ function front(host, id, view = {}) {
   const app = { textContent: '' }, spinner = { hidden: false };
   const doc = Object.assign(new EventTarget(), {
     readyState: 'loading',
-    head: { insertBefore() {} }, body: { scrollHeight: 64, getBoundingClientRect: () => ({ bottom: 64 }) },
+    head: { insertBefore(node) { this.firstChild = node; } }, body: { scrollHeight: 64, getBoundingClientRect: () => ({ bottom: 64 }) },
     createElement: () => ({}), querySelectorAll: () => [], getElementById: (key) => key === 'app' ? app : spinner,
   });
   const message = {
@@ -250,4 +250,50 @@ test('a message event calls each listener as its owner when it unregisters or em
   await button.eventEmit('again');
   assert.equal(hidden.seen, 2);
   assert.deepEqual(seen, ['page', 'nested', 'other', 'other']);
+});
+
+test('open frames keep their theme stylesheet until its inherited appearance changes', () => {
+  const { host } = canvas();
+  const chat = host.document.getElementById('chat');
+  const frames = [], styles = [];
+  let resize, rootStyle, writes = 0;
+  host.innerHeight = 800;
+  host.addEventListener = (name, fn) => { if (name === 'resize') resize = fn; };
+  host.MutationObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { if (target === host.document.documentElement) rootStyle = this.callback; }
+  };
+  chat.querySelectorAll = (selector) => selector === 'iframe[data-dsh-message]' ? frames : [];
+  const accents = new Map();
+  host.getComputedStyle = (frame) => ({
+    getPropertyValue: (key) => key === '--dsh-accent' ? accents.get(frame) || 'black' : '',
+    fontSize: '16px', lineHeight: '24px', fontFamily: 'sans-serif',
+  });
+  for (let i = 0; i < 8; i++) {
+    const { frame, doc } = front(host, i);
+    frames.push(frame);
+    const style = doc.head.firstChild;
+    styles.push(style);
+    let css = style.textContent;
+    assert.match(css, /--dsh-vh:8px/);
+    Object.defineProperty(style, 'textContent', {
+      get: () => css,
+      set(value) { writes++; css = value; },
+    });
+  }
+
+  for (let i = 0; i < 100; i++) resize();
+  for (let i = 0; i < 20; i++) rootStyle();
+  assert.equal(writes, 0);
+  accents.set(frames[2], 'red');
+  rootStyle();
+  assert.equal(writes, 1);
+  assert.match(styles[2].textContent, /--dsh-accent:red/);
+  assert.match(styles[3].textContent, /--dsh-accent:black/);
+
+  host.innerHeight = 650;
+  resize();
+  rootStyle();
+  assert.equal(writes, 9);
+  for (const style of styles) assert.match(style.textContent, /--dsh-vh:6.5px/);
 });
