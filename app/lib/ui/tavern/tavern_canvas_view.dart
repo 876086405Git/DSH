@@ -579,6 +579,7 @@ class _TavernCanvasViewState extends ConsumerState<TavernCanvasView> {
   void _onGone(bool crashed) {
     if (!mounted) return;
     final old = _guard;
+    old.dispose();
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(old.destroy()));
     ScaffoldMessenger.maybeOf(context)?.showBriefNotice(context.l10n.tavernCanvasReloaded);
     // The handlers the lost page was running will not answer; its music
