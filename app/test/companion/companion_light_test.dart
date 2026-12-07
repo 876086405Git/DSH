@@ -82,6 +82,26 @@ void main() {
         expect(settlements.single.$2, !stopped);
       }
     });
+    for (final status in [200, 429]) {
+      test('a settled receipt keeps the model that was sent (HTTP $status)', () async {
+        final previous = companionLightModel;
+        addTearDown(() => companionLightModel = previous);
+        companionLightModel = companionLightModels.first;
+        late String requested;
+        final result = await _heard(_answering(
+          status,
+          status == 200 ? _sse([{'type': 'message_stop'}]) : 'busy',
+          seen: (_, body) {
+            requested = (jsonDecode(body) as Map)['model'] as String;
+            companionLightModel = companionLightModels.last;
+          },
+        ));
+        expect(requested, companionLightModels.first);
+        expect(result.usage.single.httpStatus, status);
+        expect(result.usage.single.model, requested);
+      });
+    }
+
     test('asks DeepSeek the way the engine does and streams her words', () async {
       late http.BaseRequest request;
       late Map<String, Object?> body;

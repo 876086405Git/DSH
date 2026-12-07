@@ -244,10 +244,19 @@ function readEvent(response, sse, observeUsage) {
   return { ...event, type }
 }
 
-async function* responsesEvents(response, requestSignal, observeUsage) {
+async function* responseFrames(response, control, disconnect) {
+  try {
+    yield* _iterSSEMessages(response, control)
+  } catch (error) {
+    if (control.signal.aborted) throw error
+    throw disconnect('OpenAI request could not be completed.', 'TRANSPORT')
+  }
+}
+
+async function* responsesEvents(response, requestSignal, observeUsage, disconnect) {
   const reader = new AbortController()
   const signal = AbortSignal.any([requestSignal, reader.signal])
-  for await (const sse of _iterSSEMessages(response, { signal, abort: () => reader.abort() })) {
+  for await (const sse of responseFrames(response, { signal, abort: () => reader.abort() }, disconnect)) {
     if (sse.data === '[DONE]') {
       reader.abort()
       break
@@ -266,7 +275,7 @@ async function* responsesEvents(response, requestSignal, observeUsage) {
     if (completed) return
   }
   requestSignal.throwIfAborted()
-  throw new LlmError('OpenAI Responses stream ended without response.completed.', 'STREAM_CLOSED')
+  throw disconnect('OpenAI Responses stream ended without response.completed.', 'STREAM_CLOSED')
 }
 
 async function* decodeResponse(response, request, model) {
@@ -278,13 +287,20 @@ async function* decodeResponse(response, request, model) {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   }
-  let failure, completedUsage, emptyResponseCompleted = false
+  let failure, observedUsage, completedUsage, emptyResponseCompleted = false
   const cumulative = cumulativeOpenAIUsage()
-  const observeUsage = snapshot => reportedUsage(cumulative(snapshot?.id, snapshot?.usage))
-  const decoded = processResponsesStream(responsesEvents(response, request.signal, observeUsage), output, events, model, {
+  const observeUsage = (snapshot, includeUsage = true) => reportedUsage(cumulative(snapshot?.id, includeUsage ? snapshot?.usage : undefined))
+  const disconnect = (message, code) => {
+    const error = new LlmError(message, code)
+    if (observedUsage) error[Symbol.for('dsh-go.reportedResponseUsage')] = observedUsage
+    return error
+  }
+  const decoded = processResponsesStream(responsesEvents(response, request.signal, observeUsage, disconnect), output, events, model, {
     onProviderStreamEvent(event) {
-      if ((event.type === 'response.created' || event.type === 'response.in_progress') && event.response?.status === 'in_progress') {
-        observeUsage(event.response)
+      if (event.type === 'response.created' || event.type === 'response.in_progress' || event.type === 'response.queued') {
+        // A new response can be identified before it has published any usage.
+        const inProgress = event.type !== 'response.queued' && event.response?.status === 'in_progress'
+        observedUsage = observeUsage(event.response, inProgress)
       }
       if (event.type === 'response.completed') {
         completedUsage = observeUsage(event.response)

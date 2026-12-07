@@ -489,6 +489,33 @@ test('screen detail survives JSONL and cold replay without changing the spoken w
   assert.deepEqual(screenEvents(resumed.agent.session)[0].data.message.content, [{ type: 'text', text: item.text }]);
 });
 
+test('an invisible legacy screen line leaves its stable id free for visible words', options, async t => {
+  const f = await rpcFixture(t);
+  const rows = [line(f.agent.id, '\u200b'), line(f.agent.id, '\u2060\u200d'),
+    line(f.agent.id, '\ufe0f'), line(f.agent.id, '\u0007')];
+  for (const item of rows) {
+    assert.deepEqual(await f.call({ kind: 'companion-screen-line', ...item }), { accepted: true });
+    assert.equal((await f.screen.append(item)).status, 'skipped');
+  }
+  assert.deepEqual(screenEvents(f.agent.session), []);
+  await assert.rejects(f.screen.append({ ...rows[0], text: '  ' }), error => error.code === 'companion/invalid-request');
+  for (const [index, item] of rows.entries()) {
+    const visible = { ...item, text: ['鲸🐋进港', '👩‍🚀', '❤️', '文字\u2060仍在'][index] };
+    assert.equal((await f.screen.append(visible)).status, 'appended');
+    assert.equal((await f.screen.append(visible)).status, 'duplicate');
+  }
+  const reader = await f.ctx.sessionPersistence.open(f.agent.id, 'read');
+  try {
+    const read = await reader.read();
+    const restored = f.engine.session.Session.fromRestore(f.agent.id, read.events, reader.header,
+      reader.inheritedEventCount, read.eventState);
+    assert.deepEqual(screenEvents(restored).map(event => event.data.message.content[0].text),
+      ['鲸🐋进港', '👩‍🚀', '❤️', '文字\u2060仍在']);
+  } finally { await reader.close(); }
+  assert.deepEqual(f.prompts, []);
+  assert.equal(f.requests.length, 0);
+});
+
 test('HTTP screen detail accepts twenty Unicode scalars and rejects malformed values', options, async t => {
   const f = await fixture(t);
   const item = { ...line(f.agent.id), saw: '鲸'.repeat(19) + '🐋' };

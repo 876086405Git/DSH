@@ -483,6 +483,7 @@ Stream<String> _streamCompanionMessage({
   void Function(CompanionUsage usage)? onUsage,
   void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
 }) async* {
+  final model = companionLightModel;
   final request = http.Request('POST', Uri.parse(companionLightEndpoint))
     ..headers.addAll({
       'content-type': 'application/json',
@@ -624,7 +625,7 @@ Stream<String> _streamCompanionMessage({
     // initial values, take maxima, or fill absent final fields from the start.
     final usage = CompanionUsage(
       provider: 'deepseek',
-      model: companionLightModel,
+      model: model,
       startUsage: startUsage,
       finalUsage: finalUsage,
       startEvent: startUsage == null ? null : 'message_start',

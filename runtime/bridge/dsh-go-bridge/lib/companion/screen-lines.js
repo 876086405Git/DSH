@@ -38,6 +38,8 @@ export function createCompanionScreenLines({ ctx }) {
       if (typeof agent.dshGoAppendScreenLine !== 'function') {
         throw new CompanionError(503, 'screen-lines-unavailable', 'This engine does not support screen lines');
       }
+      // Older phones could replay an invisible line. Leave its id available for visible words.
+      if (!/[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(line.text)) return { ok: true, status: 'skipped' };
       return agent.dshGoAppendScreenLine(line);
     },
     dispose() { closed = true; },

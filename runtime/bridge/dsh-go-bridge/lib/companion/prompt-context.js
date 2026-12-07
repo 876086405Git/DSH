@@ -256,6 +256,8 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
   }
   const owner = message => message?.source?.kind === 'user' && message.source.principal === undefined;
   const expired = lease => leaseClock - lease.at > RECENT_MS;
+  const recent = ({ event, observed }, clock) => clock >= event.at && highWater - event.at <= RECENT_MS &&
+    lastElapsed - observed.elapsed <= RECENT_MS - (observed.wall - event.at);
   function prune(value) {
     usage.expireUnclaimed(value.session, leaseClock - RECENT_MS);
     for (const map of [value.pending, value.parked]) {
@@ -386,7 +388,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
     prepare(agent, input, memories = [], lastHumanAt, memoryTicket) {
       const value = validatePromptContext(input);
       if (value.instanceId !== instanceId) throw new CompanionError(409, 'context-restarted', 'Reload companion context capability');
-      at();
+      const clock = at();
       const ticket = tickets.get(memoryTicket ?? capture(agent));
       const current = lookup(agent);
       if (!ticket || ticket.value !== current || value.sessionId !== agent.id) throw changed();
@@ -416,8 +418,17 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
         throw new CompanionError(409, 'device-context-unsupported', 'The engine cannot attach device context to this request');
       }
       if (value.phoneMemory) preparePhone(current, value.phoneMemory);
+      // A discarded request hasn't consumed its interactions. Retain only their ids,
+      // timestamps and first clock observations with the session's bounded receipts.
+      const observations = receipt?.observations ?? value.events.map(event => {
+        for (const prior of current.receipts.values()) {
+          const known = prior.observations.find(item => item.id === event.id && item.at === event.at);
+          if (known) return known;
+        }
+        return { id: event.id, at: event.at, wall: clock, elapsed: lastElapsed };
+      });
       if (!lease && !receipt?.committed) {
-        lease = { at: receipt?.at ?? leaseClock, events: value.events,
+        lease = { at: receipt?.at ?? leaseClock, events: value.events.map((event, i) => ({ event, observed: observations[i] })),
           memories: !current.memoryDisabled && !current.phone && ticket.epoch === current.memoryEpoch
             ? structuredClone(memories) : [], memoryEpoch: current.memoryEpoch,
           phoneMemory: value.phoneMemory, deviceContext: value.deviceContext &&
@@ -434,7 +445,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
           }
           current.profile = value.profile; current.revision++;
         }
-        current.receipts.set(value.requestId, { digest, at: leaseClock, committed: false });
+        current.receipts.set(value.requestId, { digest, at: leaseClock, observations, committed: false });
       }
       if (time(lastHumanAt) && (current.lastHumanAt === undefined || lastHumanAt > current.lastHumanAt)) {
         current.lastHumanAt = lastHumanAt;
@@ -486,14 +497,15 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
       if (!contextId(message.source.rpcId)) return;
       const pending = current.pending.get(message.source.rpcId) ?? current.parked.get(message.source.rpcId);
       if (!pending) return;
-      for (const event of pending.events) {
-        if (clock < event.at || highWater - event.at > RECENT_MS || current.seen.has(event.id) ||
-          current.events.some(e => e.id === event.id)) continue;
-        current.events.push(event);
+      for (const observation of pending.events) {
+        const { event } = observation;
+        if (!recent(observation, clock) || current.seen.has(event.id) ||
+          current.events.some(prior => prior.event.id === event.id)) continue;
+        current.events.push(observation);
       }
       // A delayed same-turn steer can carry older interactions. Use the
       // phone's time and id ordering before keeping the most recent eight.
-      current.events.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      current.events.sort(({ event: a }, { event: b }) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       current.events = current.events.slice(-8);
       if (!current.memoryDisabled && pending.memoryEpoch === current.memoryEpoch) current.memories = pending.memories;
       if (!current.phoneStale && (pending.phoneMemory || pending.deviceContext)) {
@@ -508,7 +520,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
       if (time(committedAt)) current.lastHumanAt = committedAt;
       const requestId = message.source.rpcId;
       const pending = current.pending.get(requestId) ?? current.parked.get(requestId);
-      if (pending) for (const event of pending.events) current.seen.add(event.id);
+      if (pending) for (const { event } of pending.events) current.seen.add(event.id);
       const receipt = current.receipts.get(requestId);
       if (receipt) receipt.committed = true;
       current.pending.delete(requestId); current.parked.delete(requestId);
@@ -613,7 +625,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
       if (!current) return '';
       const clock = at();
       refreshMemory(current); prune(current);
-      const events = current.events.filter(e => clock >= e.at && highWater - e.at <= RECENT_MS);
+      const events = current.events.filter(observation => recent(observation, clock)).map(({ event }) => event);
       const memories = current.memoryDisabled || current.currentMemoryEpoch !== current.memoryEpoch ? []
         : current.memories.filter(m => m.expiresAt === null || m.expiresAt > highWater).map(m => m.text);
       if (!events.length && !memories.length && current.idleMinutes === undefined) return '';

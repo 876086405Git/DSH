@@ -417,7 +417,12 @@ integration('full engine distinguishes a completed empty SIWC Agent response fro
       'SIWC_INCOMPLETE', null],
     ['failed without terminal evidence', frame('response.failed', { error: { code: 'EMPTY_RESPONSE' }, usage: counts }),
       'EMPTY_RESPONSE', null],
-    ['early end', response('created', 'ten', counts), 'STREAM_CLOSED', null],
+    ['early end', response('created', 'ten', counts), 'STREAM_CLOSED', reported],
+    ['early end without counts', response('created', 'unknown'), 'STREAM_CLOSED', null],
+    ['early end after zero', response('in_progress', 'zero', { output_tokens: 0 }),
+      'STREAM_CLOSED', { outputTokens: 0 }],
+    ['early end after a different response', response('created', 'old', counts) + response('created', 'new'),
+      'STREAM_CLOSED', null],
   ]) {
     await t.test(name, async () => {
       reply = events(wire);
@@ -464,7 +469,10 @@ integration('full engine distinguishes a completed empty SIWC Agent response fro
     ['explicit zero', terminalFrame('ordinary-4', 'completed', { output_tokens: 0 }), 'EMPTY_RESPONSE', [{ outputTokens: 0 }]],
     ['duplicate terminal', firstTerminal + terminalFrame('ordinary-1', 'completed', { output_tokens: 999 }),
       'EMPTY_RESPONSE', [normalized]],
-    ['early end', frame('response.created', { id: 'ordinary-5', status: 'in_progress', usage: bill }), 'STREAM_CLOSED', []],
+    ['early end', frame('response.created', { id: 'ordinary-5', status: 'in_progress', usage: bill }), 'STREAM_CLOSED', [normalized]],
+    ['early end without counts', frame('response.created', { id: 'ordinary-6', status: 'in_progress' }), 'STREAM_CLOSED', []],
+    ['early end after zero', frame('response.in_progress', { id: 'ordinary-7', status: 'in_progress', usage: { output_tokens: 0 } }),
+      'STREAM_CLOSED', [{ outputTokens: 0 }]],
   ]) {
     await t.test('ordinary receipt ' + name, async () => {
       reply = events(stream);

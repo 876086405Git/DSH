@@ -3651,8 +3651,8 @@ class CompanionMemoryStore {
       if (category == 'extract' && sameKind.length >= requestBudget.dailyExtractRequests) return null;
       if (category == 'organize' && sameKind.isNotEmpty) {
         if (maintenanceClaimId != null) {
-          // Capture causality while the reservation is denied. A later retry of
-          // the older day can have an earlier wall-clock time after a rollback.
+          // Keep the blocker even after a retry reserves: it can still be proven unsent.
+          // A later retry of the older day can precede this capture after a clock rollback.
           for (final held in sameKind) {
             if (held['batch_id'] == null || held['terminal'] == null) continue;
             // An old shared turn can leave two charged attempts and evidence of
@@ -3701,10 +3701,6 @@ class CompanionMemoryStore {
           if (monthly > monthlyLimit) return null;
         }
       }
-    }
-    if (category == 'organize' && maintenanceClaimId != null) {
-      _db.execute('UPDATE memory_organize_quota_wait SET request_id=NULL WHERE claim_id=? AND request_id IS NOT NULL',
-          [maintenanceClaimId]);
     }
     final id = _createId();
     _db.execute(

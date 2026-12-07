@@ -135,6 +135,134 @@ test('discard parks only its request lease and unrelated ids cannot claim it', (
   service.claim('s', message('a'), 3); assert(service.render('s').includes('"id":"a"'));
 });
 
+for (const context of ['claimed', 'pending', 'restored']) {
+  test(`a delayed tool round expires its original interaction after clock rollback (${context})`, t => {
+    let elapsed = 12000;
+    t.mock.method(performance, 'now', () => elapsed);
+    const f = fixture(), s = f.service, minute = 60000;
+    const start = Date.UTC(2026, 10, 8, 23, 48);
+    f.setTime(start);
+    const age = context === 'claimed' ? 0 : 12 * minute;
+    const body = input('s', 'original', { events: [event('first-pet', start - age)] });
+    const memories = [{ text: '长期记忆', expiresAt: null }];
+    s.prepare(body, memories);
+    if (context === 'claimed') {
+      s.claim('s', message('original'), 1);
+      s.commit('s', message('original'), start);
+    } else if (context === 'restored') {
+      s.discard('s', message('original'));
+      for (let i = 0; i < 65; i++) {
+        s.prepare(input('s', `parked-${i}`));
+        s.discard('s', message(`parked-${i}`));
+      }
+    }
+
+    const beforeCorrection = (context === 'claimed' ? 29 : 14) * minute;
+    elapsed += beforeCorrection;
+    f.setTime(start + beforeCorrection);
+    s.render('s');
+    let wall = start + beforeCorrection - 10 * minute;
+    f.setTime(wall);
+    if (context === 'restored') s.prepare(body, memories);
+    if (context !== 'claimed') {
+      s.claim('s', message('original'), 1);
+      s.commit('s', message('original'), wall);
+    }
+    const remaining = 30 * minute - age - beforeCorrection;
+    elapsed += remaining;
+    wall += remaining;
+    f.setTime(wall);
+    assert.match(s.render('s'), /"id":"first-pet"/, 'the thirtieth minute is inclusive');
+    elapsed++;
+    f.setTime(++wall);
+    const delayed = s.render('s');
+    assert.doesNotMatch(delayed, /first-pet/);
+    assert.match(delayed, /长期记忆/);
+    s.prepare(input('s', 'new', { events: [event('fresh-pet', wall)] }));
+    s.claim('s', message('new'), 1);
+    assert.match(s.render('s'), /"id":"fresh-pet"/);
+    assert.doesNotMatch(s.render('s'), /first-pet/);
+    s.end('s');
+    assert.equal(s.render('s'), '');
+  });
+}
+
+test('a brief forward wall correction does not spend an interaction’s remaining elapsed time', t => {
+  let elapsed = 10000;
+  t.mock.method(performance, 'now', () => elapsed);
+  const f = fixture(), s = f.service, minute = 60000;
+  s.prepare(input('s', 'clock', { events: [event('recent-pet')] }));
+  s.claim('s', message('clock'), 1);
+  s.commit('s', message('clock'), START);
+  elapsed += minute;
+  f.setTime(START + 25 * minute);
+  assert.match(s.render('s'), /recent-pet/);
+  f.setTime(START + minute);
+  s.render('s');
+  elapsed += 9 * minute;
+  f.setTime(START + 10 * minute);
+  assert.match(s.render('s'), /recent-pet/, 'both the elapsed age and every wall observation are under 30 minutes');
+  elapsed += 20 * minute;
+  f.setTime(START + 21 * minute);
+  assert.match(s.render('s'), /recent-pet/);
+  elapsed++;
+  assert.doesNotMatch(s.render('s'), /recent-pet/);
+});
+
+for (const delivery of ['pending', 'discarded', 'discarded and rebuilt']) {
+  test(`an unconsumed interaction keeps its observed age in a second request (${delivery})`, t => {
+    let elapsed = 4000;
+    t.mock.method(performance, 'now', () => elapsed);
+    const f = fixture(), s = f.service, minute = 60000;
+    const first = event('same-pet', START - 8 * minute);
+    const body = input('s', 'first', { events: [first] });
+    s.prepare(body);
+    if (delivery !== 'pending') s.discard('s', message('first'));
+    if (delivery === 'discarded and rebuilt') {
+      for (let i = 0; i < 65; i++) {
+        s.prepare(input('s', `discard-${i}`));
+        s.discard('s', message(`discard-${i}`));
+      }
+      s.prepare(body);
+    }
+
+    elapsed += 18 * minute;
+    f.setTime(START + 18 * minute);
+    s.render('s');
+    let wall = START + 8 * minute;
+    f.setTime(wall);
+    // A discard has no delivery proof. A new request can still use the same
+    // interaction while the observed eight minutes plus elapsed are in range.
+    s.prepare(input('s', 'retry-in-time', { events: [first] }));
+    s.claim('s', message('retry-in-time'), 1);
+    assert.match(s.render('s'), /same-pet/);
+    s.end('s');
+    elapsed += 4 * minute;
+    wall += 4 * minute;
+    f.setTime(wall);
+    s.prepare(input('s', 'last-millisecond', { events: [first] }));
+    s.claim('s', message('last-millisecond'), 2);
+    assert.match(s.render('s'), /same-pet/);
+    s.end('s');
+    elapsed++;
+    f.setTime(++wall);
+    s.prepare(input('s', 'late', { events: [first, event('new-pet', wall)] }));
+    s.claim('s', message('late'), 3);
+    assert.match(s.render('s'), /new-pet/);
+    assert.doesNotMatch(s.render('s'), /same-pet/);
+    s.end('s');
+
+    // A distinct timestamp is a distinct unconsumed interaction. Another
+    // Session also owns its own observation, even with equal ids and times.
+    s.prepare(input('s', 'corrected-time', { events: [event('same-pet', wall)] }));
+    s.claim('s', message('corrected-time'), 4);
+    assert.match(s.render('s'), /same-pet/);
+    s.prepare(input('other', 'late', { events: [first] }));
+    s.claim('other', message('late'), 1);
+    assert.match(s.render('other'), /same-pet/);
+  });
+}
+
 test('expired/future events and expired memory cannot become current facts', () => {
   const f = fixture(), s = f.service;
   s.prepare(input('s', 'a', { events: [event('future', START + 1000), event('old', START - 1800001)] }));

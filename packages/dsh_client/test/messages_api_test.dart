@@ -457,8 +457,24 @@ void _liveGroup() {
       final opening = forkPointBeforePrompt(events, first.seq)!;
       final blank = await client.forkAt(source, opening, sourceTitle: 'ignored');
       expect(blank.title, isNull, reason: 'no inherited title: automatic titling stays on');
-      final row = (await client.listSessions()).firstWhere((s) => s.sessionId == blank.sessionId);
-      expect(row.parentSessionId, source);
+      final blankEvents = (await snapshot(blank.sessionId)).events;
+      expect(
+        [for (final e in blankEvents.where((e) => e.seq <= opening)) [e.seq, e.time, e.type, e.data]],
+        [for (final e in events.where((e) => e.seq <= opening)) [e.seq, e.time, e.type, e.data]],
+      );
+      final endSeed = blankEvents.singleWhere((e) => e.type == 'session/end-seed');
+      expect(endSeed.seq, opening + 1);
+      expect(endSeed.data['inherited'], isTrue);
+      expect(blankEvents.whereType<UserMessageEvent>(), isEmpty);
+
+      final listed = await client.listSessions();
+      final populated = listed.firstWhere((s) => s.sessionId == outcome.sessionId);
+      expect(populated.blank, isFalse);
+      expect(populated.isSubagent, isFalse);
+      expect(populated.parentSessionId, isNull);
+      final row = listed.firstWhere((s) => s.sessionId == blank.sessionId);
+      expect(row.isSubagent, isFalse);
+      expect(row.parentSessionId, isNull, reason: 'an ordinary fork inherits events without a subagent parent');
       expect(row.blank, isTrue);
     });
 

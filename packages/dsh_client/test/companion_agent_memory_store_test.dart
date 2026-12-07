@@ -7943,7 +7943,7 @@ void main() {
       });
     }
 
-    for (final outcome in ['closed', 'legacy retry', 'legacy full repair', 'clock moved back', 'owner stopped', 'role source', 'source deleted', 'opted out']) {
+    for (final outcome in ['closed', 'legacy retry', 'legacy full repair', 'clock moved back', 'owner stopped', 'retry not sent', 'role source', 'source deleted', 'opted out']) {
       test('a captured diary waits for the previous day to finish ($outcome)', () {
         const day = Duration.millisecondsPerDay;
         now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
@@ -8015,7 +8015,18 @@ void main() {
         final resumed = begin(offered!);
         expect(resumed['local_day'], '2026-10-02');
         expect((resumed['sources'] as List<MemoryRow>).map((row) => row['id']), [second]);
-        final id = resumed['id']! as String;
+        var id = resumed['id']! as String;
+        if (outcome == 'retry not sent') {
+          preflight(reserve(id));
+          store.finishAgentMaintenance(turnId: id, complete: false);
+          reopen();
+          final offeredAgain = next();
+          expect(offeredAgain, isNotNull, reason: 'a released request did not spend the deferred diary opportunity');
+          final retry = begin(offeredAgain!);
+          expect(retry['local_day'], '2026-10-02');
+          expect((retry['sources'] as List<MemoryRow>).map((row) => row['id']), [second]);
+          id = retry['id']! as String;
+        }
         observed(reserve(id));
         if (role != null) {
           store.finishAgentMaintenance(turnId: id, complete: true);
@@ -8033,7 +8044,48 @@ void main() {
         now += day;
         reopen();
         expect(next(), isNull);
-        expect(store.requests(), hasLength(3));
+        expect(store.requests(), hasLength(outcome == 'retry not sent' ? 4 : 3));
+      });
+    }
+
+    for (final receipt in ['immediate', 'deferred', 'source deleted']) {
+      test('a rejected ordinary shared diary retries its captured day ($receipt)', () {
+        const day = Duration.millisecondsPerDay;
+        now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+        final source = say('shared-garden', '今天一起给窗台的花浇了水。');
+        now += day;
+        final claimId = next()!['id']! as String;
+        final turnId = store.beginAgentMaintenance(kind: 'organize', claimId: claimId)['id']! as String;
+        final request = reserve(turnId);
+        const usage = {'terminal': 'http_error', 'http_status': 429, 'complete': false};
+        store.markRequestSent(request);
+        if (receipt == 'deferred') {
+          store.deferAgentMaintenanceUsage(archiveId: store.archiveId, turnId: turnId, requestId: request,
+              provider: 'deepseek', model: 'deepseek-flash', usage: usage);
+        } else {
+          store.recordUsage(request, usage);
+          store.finishRequest(request, terminal: 'http_error');
+          store.finishAgentMaintenance(turnId: turnId, complete: false);
+        }
+        reopen();
+        expect(next(), isNull, reason: 'the rejected dispatch still counts for the day');
+        if (receipt == 'source deleted') {
+          store.deleteMessage(id: 'shared-garden', expectedSourceRev: 1);
+        }
+        now += day;
+        final resumed = next();
+        if (receipt == 'source deleted') {
+          expect(resumed, isNull);
+          return;
+        }
+        expect(resumed?['id'], claimId);
+        final turn = store.beginAgentMaintenance(kind: 'organize', claimId: claimId);
+        expect(turn['local_day'], '2026-10-01');
+        expect((turn['sources'] as List<MemoryRow>).map((row) => row['id']), [source['id']]);
+        observed(reserve(turn['id']! as String));
+        store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
+        now += day;
+        expect(next(), isNull);
       });
     }
 
@@ -8100,6 +8152,85 @@ void main() {
         expect(jsonDecode(old['completed_scopes'] as String), ['']);
         expect(next(), isNull);
         if (prior == 'write') expect(store.cards().single['local_day'], '2026-10-01');
+      });
+    }
+
+    for (final delivery in ['429', 'overload', 'late 429', 'disabled before late 429',
+      'older writer late 429', 'disabled older writer late 429']) {
+      test('the shared diary retries a spoken screen line on its own day ($delivery)', () {
+        const day = Duration.millisecondsPerDay;
+        now = DateTime.utc(2026, 10, 1, 12).millisecondsSinceEpoch;
+        final speaker = character('local:harbor');
+        store.setScreenMemoryEnabled(true);
+        const source = 'screen:host:harbor';
+        sayAs(source, '海边的灯塔亮了。', speaker, role: 'assistant');
+        final disabled = delivery.startsWith('disabled');
+        if (disabled) {
+          final extract = store.nextAgentMaintenance(kind: 'extract', forceTail: true, offsetMinutes: 0,
+              estimateTokens: (text) => text.length)!;
+          final turn = store.beginAgentMaintenance(kind: 'extract', claimId: extract['id']! as String,
+              characterId: speaker)['id']! as String;
+          observed(reserve(turn));
+          store.finishAgentMaintenance(turnId: turn, complete: true);
+          expect(store.messages().single['extraction_state'], 'done');
+        } else {
+          sayAs('private-reply', '这是私下的普通回复。', speaker, role: 'assistant');
+        }
+        now += day;
+        final claimId = next()!['id']! as String;
+        MemoryRow shared() => store.beginAgentMaintenance(kind: 'organize', claimId: claimId);
+        void expectShared(MemoryRow turn) {
+          expect(turn['character_id'], isNull);
+          expect(turn['local_day'], '2026-10-01');
+          expect((turn['sources'] as List<MemoryRow>).map((s) => (s['id'], s['character_id'])), [(source, speaker)]);
+        }
+
+        final first = shared();
+        expectShared(first);
+        final turnId = first['id']! as String;
+        final request = reserve(turnId);
+        store.markRequestSent(request);
+        final usage = delivery == 'overload'
+            ? {'terminal': 'provider_error', 'http_status': 200, 'initial_provider_rejection': 'overloaded_error'}
+            : {'terminal': 'http_error', 'http_status': 429};
+        if (delivery.contains('late')) {
+          store.deferAgentMaintenanceUsage(archiveId: store.archiveId, turnId: turnId, requestId: request,
+              provider: 'deepseek', model: 'deepseek-flash', usage: usage);
+          final journal = sqlite3.open('${directory.path}/memory.sqlite.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE');
+          try {
+            reopen();
+            if (delivery.contains('older writer') && database.select(
+                "SELECT 1 FROM sqlite_master WHERE name='memory_agent_pending_screen_scopes'").isNotEmpty) {
+              // Older readers closed a shared turn with named speakers without writing this marker.
+              database.execute('DELETE FROM memory_agent_pending_screen_scopes WHERE turn_id=?', [turnId]);
+            }
+            if (disabled) {
+              store.setScreenMemoryEnabled(false);
+              store.setScreenMemoryEnabled(true);
+            }
+          } finally {
+            journal.close();
+          }
+        } else {
+          store.recordUsage(request, usage);
+          store.finishRequest(request, terminal: usage['terminal']! as String);
+          store.finishAgentMaintenance(turnId: turnId, complete: false);
+        }
+        reopen();
+        now += day - 1;
+        expect(next(), isNull, reason: 'the sent request still owns its cooldown');
+        now++;
+        final retry = next();
+        if (disabled) {
+          expect(retry, isNull);
+          return;
+        }
+        expect(retry?['id'], claimId, reason: 'a new private opportunity does not finish the original shared diary');
+        final resumed = shared();
+        expect(resumed['id'], turnId);
+        expectShared(resumed);
+        observed(reserve(turnId));
+        expect(store.finishAgentMaintenance(turnId: turnId, complete: true), isTrue);
       });
     }
 

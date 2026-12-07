@@ -107,6 +107,52 @@ async function collect(chunks, output = []) {
   return output
 }
 
+for (const [name, end] of [['EOF', 'eof'], ['DONE', 'done'], ['broken body', 'broken']]) {
+  test('SIWC retains only reported usage when the Responses stream disconnects: ' + name, async t => {
+    const snapshot = (type, id, usage) => ({ type: 'response.' + type, response: {
+      id, status: 'in_progress', ...(usage === undefined ? {} : { usage }),
+    } })
+    for (const [label, frames, expected] of [
+      ['missing', [snapshot('created', 'r')], undefined],
+      ['created', [snapshot('created', 'r', { input_tokens: 14, input_tokens_details: { cached_tokens: 4 } })],
+        { inputTokens: 10, cacheReadTokens: 4 }],
+      ['explicit zero', [snapshot('in_progress', 'r', { output_tokens: 0 })], { outputTokens: 0 }],
+      ['sparse updates', [snapshot('created', 'r', { input_tokens: 14 }),
+        snapshot('in_progress', 'r', { output_tokens: 3 })], { inputTokens: 14, outputTokens: 3 }],
+      ['new queued response', [snapshot('created', 'old', { output_tokens: 9 }),
+        { type: 'response.queued', response: { id: 'new', status: 'queued', usage: { output_tokens: 73 } } }], undefined],
+      ['newly created queued response', [snapshot('created', 'old', { output_tokens: 9 }),
+        { type: 'response.created', response: { id: 'new', status: 'queued' } }], undefined],
+      ['same response still identified', [snapshot('created', 'old', { output_tokens: 9 }),
+        { type: 'response.queued', response: { id: 'old', status: 'queued' } }], { outputTokens: 9 }],
+      ['replacement without counts', [snapshot('created', 'old', { output_tokens: 9 }),
+        snapshot('in_progress', 'new')], undefined],
+    ]) {
+      await t.test(label, async () => {
+        const h = harness(() => {
+          if (end !== 'broken') return sse(...frames, ...(end === 'done' ? ['[DONE]'] : []))
+          const data = new TextEncoder().encode(frames.map(frame).join(''))
+          let sent = false
+          return new Response(new ReadableStream({
+            pull(controller) {
+              if (sent) controller.error(new Error('synthetic socket failure'))
+              else { sent = true; controller.enqueue(data) }
+            },
+          }, { highWaterMark: 0 }), { headers: { 'content-type': 'text/event-stream' } })
+        })
+        const chunks = []
+        await assert.rejects(collect(h.adapter.stream(options), chunks), error => {
+          assert.equal(error.code, end === 'broken' ? 'TRANSPORT' : 'STREAM_CLOSED')
+          assert.deepEqual(error[Symbol.for('dsh-go.reportedResponseUsage')], expected)
+          return true
+        })
+        assert.deepEqual(chunks, [])
+        assert.equal(h.requests.length, 1)
+      })
+    }
+  })
+}
+
 test('visible models use catalog order and display names without invented capabilities', async () => {
   const { adapter, lifecycle, routes, requests, oauth } = harness((url, init) => {
     assert.equal(url, base + '/models')
