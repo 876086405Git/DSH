@@ -64,15 +64,10 @@ Future<TavernCharacter?> importTavernFiles(BuildContext context, WidgetRef ref) 
           notice = l10n.tavernRegexImported(result.scripts.length);
         case TavernFileKind.quickReplies:
           final (:replies, :skipped) = tavernQuickRepliesOf(file.bytes);
-          final kept = ref.read(tavernQuickRepliesProvider);
-          final added = [
-            for (final r in {...replies})
-              if (!kept.contains(r)) r,
-          ];
-          if (added.isNotEmpty) await ref.read(tavernQuickRepliesProvider.notifier).set([...kept, ...added]);
+          final added = await ref.read(tavernQuickRepliesProvider.notifier).addImported(replies);
           notice = skipped == 0
-              ? l10n.tavernQuickRepliesAdded(added.length)
-              : l10n.tavernQuickRepliesAddedSkipped(added.length, skipped);
+              ? l10n.tavernQuickRepliesAdded(added)
+              : l10n.tavernQuickRepliesAddedSkipped(added, skipped);
         case TavernFileKind.chat:
           notice = await _importChat(ref, tavern, file, l10n);
         case TavernFileKind.stTheme:
