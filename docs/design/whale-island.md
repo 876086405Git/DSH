@@ -7,7 +7,7 @@
 - **关于页零常驻显存，按需进入 360° 盒庭。** 关于页静止时只渲染本地缓存的静态 WebP 预览图或轻量纯 Flutter 微缩收藏卡片（零常驻 WebView / WebGL 开销）；点开 `WhaleIslandStageSheet` 时才拉起 `127.0.0.1` 随机端口 + 单次令牌的本地回环服务托管纯离线单文件 `app/assets/whale_island/index.html`，退出立即调用 `window.__WHALE_API__.dispose()` 并关闭端口。
 - **9 维约束程序化 DNA：千人千面且严格零穿模。** `WhaleIslandDNA v1`（`schemaVersion: 1`）由 `6 themes × 4 layouts × 3 windows × 8 whalePalettes × 5 whaleAccessories × 6 accentPalettes × 4 plants × 4 heroProps × 3 moods = 829,440` 种完整组合构成（其中不含初始时段 `defaultMood` 的 8 维空间与物件形态组合为 `276,480` 种）。4 套家具布局均采用预校验插槽坐标，杜绝随机堆砌导致的穿模或悬空。
 - **Cloudflare SQLite Durable Object 权威顺序发号与全局查重。** 增量扩展现有 `services/share-worker`（`https://go.chimneys.ai`），新增 `WhaleIslandRegistry`（`v3` SQLite DO 迁移）。服务端仅对经 GitHub `GET /user/starred/ccch1mneyyy/dsh-go` 返回 `204` 实锤的账号按顺序颁发全局递增 `serialNo`（`1, 2, 3, ...`）并在 `attempt = 0..63` 碰撞规避后锁定唯一 `dnaHash`；同一 `github_id` 重复认领绝对幂等（仅刷新改名后的 `github_login`，永不变号、不变房）。
-- **先预览种草、零写权限一键点 Star 转化。** 严守零 write scope 隐私底线（复用工坊零权限 GitHub OAuth App，绝不申请 `public_repo` 等仓库写权限）。未点星用户同样可在关于页预览卡片并进入 360° 盒庭旋转或漫游不同风格（底座铭牌为低调磨砂钛灰素体 `NO. ????? · 点亮 Star 领取专属编号`）；点击「一键前往点 Star」跳转 GitHub 后，切回前台自动复验 `204` 并领号（未登录则一步拉起零权限 Device Flow），现场触发墙面星章与底座铭牌的鎏金点亮动效。
+- **先预览种草、零写权限一键点 Star 转化。** 严守零 write scope 隐私底线（复用工坊零权限 GitHub OAuth App，绝不申请 `public_repo` 等仓库写权限）。未点星用户同样可在关于页预览卡片并进入 360° 盒庭自由旋转（底座铭牌为低调磨砂钛灰素体 `NO. ????? · 点亮 Star 领取专属编号`）；点击「一键前往点 Star」跳转 GitHub 后，切回前台自动复验 `204` 并领号（未登录则一步拉起零权限 Device Flow），现场触发墙面星章与底座铭牌的鎏金点亮动效。
 - **纯离线资产与 Android / 鸿蒙全端一致。** Three.js 与精选 CC0 1.0 KayKit 家具模型在构建期离线打入单个 HTML（目标体积约 `1.2–1.8 MB`，零外网 CDN 请求）；Android 与鸿蒙共用同一套 Flutter UI、`WhaleIslandServer` 与 `webview_flutter` 协议，无平台专属 hack。
 - **完全兼容既有彩蛋与勋章体系。** 向后兼容扩展 `StargazerRecord`，保留「设置 › 关于」10 连击作者行触发的深海藏品匣彩蛋与 `EasterEggBadgeId.wireId`（见 [companion-social.md](companion-social.md) 与 [star-prompt.md](star-prompt.md)）。
 
@@ -105,7 +105,7 @@
 
 ### 2.3 本地预览 DNA 与服务端权威 DNA 的边界
 
-- **未认领 / 离线预览**：`app/lib/whale_island/whale_island_dna.dart` 提供纯 Dart 确定性派生（FNV / SHA-256 种子映射到上述 9 组枚举），使未点 Star 或离线状态也能展示稳定一致的小屋预览；360° 视检中点击「随机漫游其他小屋」只改内存临时预览态，不落盘。
+- **未认领 / 离线预览**：`app/lib/whale_island/whale_island_dna.dart` 提供纯 Dart 确定性派生（FNV / SHA-256 种子映射到上述 9 组枚举），使未点 Star 或离线状态也能展示稳定一致的小屋预览。每个人只看自己的那一间，360° 视检里不提供浏览他人小屋的入口。
 - **已认领权威锁定**：用户完成 GitHub `204` 核验并经 `POST /api/island/claim` 领号后，以服务端返回的 `serialNo`、`dna` 与 `dnaHash` 为唯一权威并写入本地 `StargazerRecord`，之后无论重装或换机，只要同一 `githubId` 重新认领均还原同一顺号与同一间屋子。
 
 ---
@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS islands (
 
 | 状态 | 底座正面金属铭牌材质与工艺 | 铭牌刻字与动效 |
 |---|---|---|
-| **未点 Star 素体（`starLit: false`）** | 低调磨砂钛灰素体，保留斜切倒角外框与 4 颗微型铆钉，小屋主体仍全细节可旋转可漫游 | `NO. ????? · 点亮 Star 领取专属编号` |
+| **未点 Star 素体（`starLit: false`）** | 低调磨砂钛灰素体，保留斜切倒角外框与 4 颗微型铆钉，小屋主体仍全细节可旋转 | `NO. ????? · 点亮 Star 领取专属编号` |
 | **已点 Star 鎏金（`starLit: true`）** | 按 `theme` 联动珍稀金属饰面（古董拉丝黄铜 / 玫瑰金 / 星空黑曜钛金 / 香槟铂金），配斜切倒角外框、4 颗微型铆钉、3D 微缩五角星徽章与斜向拉丝扫光 | `NO. 00042 · 第 42 号鲸屿` + `@handle · ★ VERIFIED STARGAZER · N DAYS`；调用 `playStarUnlockFx()` 时播放墙面星章点亮、铭牌柔光扫过、暖金星尘升起与小鲸鱼庆贺弹跳 |
 
 ### 4.3 移动端性能自适应与内存回收
@@ -231,7 +231,7 @@ CREATE TABLE IF NOT EXISTS islands (
 
 - `app/lib/whale_island/whale_island_preview_cache.dart` 在应用缓存目录下按组合键 `(dnaHash, serialNo, starLit)` 持久化静态 WebP/PNG 预览图。
 - `AboutPage` 顶部的 `StargazerPlaqueCard` 展示规则：
-  1. 若命中当前状态的本地缓存图 → 直接用纯 Flutter `Image.file` 渲染真实 3D 静态 WebP 预览 + 收藏级金属渐变边框 + 等宽顺号（`NO. 00042` / `NO. ?????`）与特征胶囊；
+  1. 若命中当前状态的本地缓存图 → 入口行本身不放图：和设置里其他行一样是「圆形色块图标 + 标题 + 一行状态 + 箭头」（已领号时状态行是 `第 42 号鲸屿 · 进入 360° 盒庭`）；缓存的 3D 静态 WebP 只用在点 Star 弹窗的预览卡上；
   2. 若用户尚未打开过 3D 视检（缓存未命中）→ 渲染轻量纯 Flutter 微缩收藏卡片与温柔微文案，配「进入 360° 鲸屿」入口；
   3. 整个关于页静止期间**绝不创建 WebView，零 GPU/WebGL 常驻占用**。
 
@@ -245,10 +245,9 @@ CREATE TABLE IF NOT EXISTS islands (
 |---|---|---|---|
 | **1. 打开视检** | 用户点击 `StargazerPlaqueCard` | 启动 `WhaleIslandServer` → 挂载 `WhaleIslandStageSheet` 中的 `WebViewController` 加载 `http://127.0.0.1:<port>/<token>/index.html` | 回环启动或资产加载失败时明确展示可关闭的错误态，不白屏卡死 |
 | **2. 握手下发** | 收到 `WhaleIslandBridge` `type: 'ready'` | 调用 `window.__WHALE_API__.applyConfig(...)` 透传 `serialNo`、`handle`、`daysTogether`、`starLit`、`dna`、`mood` | 未认领时以确定性本地预览 `dna` + `starLit: false` 下发 |
-| **3. 首帧截缓存** | 自有态首帧就绪（非随机漫游态） | 异步触发 `captureWebP(640, 460)` 写入 `WhaleIslandPreviewCache` | 截帧失败仅记录并回退纯 Flutter 卡片，不阻断 3D 交互 |
-| **4. 漫游预览隔离** | 点击「漫游预览其他随机风格」 | 仅更新临时预览态并展示「回到我的专属鲸屿」键 | 绝不写回 `StargazerRecord` 或覆盖永久静态 WebP 缓存 |
-| **5. 触觉联动** | 收到 `WhaleIslandBridge` `type: 'event'` | `whale_pet` → `lightImpact`；`letter_open` → `selectionClick`；`star_unlocked` → 柔和领号庆贺节奏振动 | 遵循系统触觉/动效开关 |
-| **6. 退出销毁** | 关闭 Sheet / `dispose()` | 先执行 `window.__WHALE_API__.dispose()` 清理显存 → 卸载 WebView → `await server.close()` 释放端口 | 幂等关停，重复调用安全无泄漏 |
+| **3. 首帧截缓存** | 首帧就绪 | 异步触发 `captureWebP(640, 460)` 写入 `WhaleIslandPreviewCache` | 截帧失败仅记录并回退纯 Flutter 卡片，不阻断 3D 交互 |
+| **4. 触觉联动** | 收到 `WhaleIslandBridge` `type: 'event'` | `whale_pet` → `lightImpact`；`letter_open` → `selectionClick`；`star_unlocked` → 柔和领号庆贺节奏振动 | 遵循系统触觉/动效开关 |
+| **5. 退出销毁** | 关闭 Sheet / `dispose()` | 先执行 `window.__WHALE_API__.dispose()` 清理显存 → 卸载 WebView → `await server.close()` 释放端口 | 幂等关停，重复调用安全无泄漏 |
 
 ### 5.3 未点 Star → 一键转化 → 自动核验发号闭环
 
@@ -286,7 +285,7 @@ CREATE TABLE IF NOT EXISTS islands (
 | | `app/lib/whale_island/whale_island_client.dart` | `POST /api/island/claim` 强类型 HTTP 客户端与错误码映射 |
 | | `app/lib/whale_island/whale_island_server.dart` | `127.0.0.1` 随机端口 + 单次令牌 loopback 静态服务 |
 | | `app/lib/whale_island/whale_island_preview_cache.dart` | 按 `(dnaHash, serialNo, starLit)` 键控的本地静态 WebP/PNG 缓存 |
-| | `app/lib/whale_island/whale_island_stage_sheet.dart` | 360° 交互式盒庭弹窗、JS 桥接、触觉反馈、漫游预览与显存销毁 |
+| | `app/lib/whale_island/whale_island_stage_sheet.dart` | 360° 交互式盒庭弹窗、JS 桥接、触觉反馈与显存销毁 |
 | | `app/lib/state/easter_egg_state.dart` | 向后兼容扩展 `StargazerRecord`（`serialNo`、`githubId`、`islandDna`、`dnaHash`）并与 `204` 核验串联领号 |
 | | `app/lib/ui/settings/stargazer_plaque.dart`、`app/lib/ui/settings/about_page.dart` | 关于页鲸屿微缩盒庭卡片、未点星一键点 Star 转化闭环；保留 10 连击彩蛋 |
 | | `app/pubspec.yaml`、`app/lib/l10n/parts/hub_{zh,en}.arb` | 资产登记与双语文案（须运行 `l10n_merge.py` 生成产物） |

@@ -17,7 +17,6 @@ import 'package:share_plus/share_plus.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../media/gallery.dart';
-import '../common/pressable.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../../whale_island/whale_island_dna.dart';
@@ -288,14 +287,13 @@ class _WhaleIslandPosterSheetState extends ConsumerState<WhaleIslandPosterSheet>
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final islandTheme = widget.data.dna.theme;
-    final metal = Color(islandTheme.metalArgb);
     final tint = Color.lerp(const Color(0xFF0D1323), Color(islandTheme.backdropArgb), 0.36)!;
 
     final sheetGlass = GlassStyle(
       fill: tint.withValues(alpha: 0.78),
       fallbackFill: tint.withValues(alpha: 0.96),
-      hairline: Color.lerp(Colors.white, metal, 0.25)!.withValues(alpha: 0.16),
-      rim: Color.lerp(Colors.white, metal, 0.35)!.withValues(alpha: 0.28),
+      hairline: Colors.white.withValues(alpha: 0.14),
+      rim: Colors.white.withValues(alpha: 0.24),
       blurSigma: 24,
       saturation: 1.24,
       hairlineWidth: 0.75,
@@ -305,8 +303,8 @@ class _WhaleIslandPosterSheetState extends ConsumerState<WhaleIslandPosterSheet>
     final actionGlass = GlassStyle(
       fill: Colors.white.withValues(alpha: 0.10),
       fallbackFill: Color.lerp(tint, Colors.white, 0.12)!.withValues(alpha: 0.94),
-      hairline: Color.lerp(Colors.white, metal, 0.28)!.withValues(alpha: 0.22),
-      rim: Colors.white.withValues(alpha: 0.26),
+      hairline: Colors.white.withValues(alpha: 0.18),
+      rim: Colors.white.withValues(alpha: 0.24),
       blurSigma: 14,
       saturation: 1.15,
       hairlineWidth: 0.75,
@@ -349,7 +347,7 @@ class _WhaleIslandPosterSheetState extends ConsumerState<WhaleIslandPosterSheet>
                     BackdropGroup(
                       child: Row(
                         children: [
-                          Icon(AppIcons.shareImage, size: 17, color: Color.lerp(metal, const Color(0xFFFFF0C2), 0.45)),
+                          const Icon(AppIcons.shareImage, size: 17, color: Color(0xFFE2E8F0)),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -358,8 +356,7 @@ class _WhaleIslandPosterSheetState extends ConsumerState<WhaleIslandPosterSheet>
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleSmall?.copyWith(
                                 color: const Color(0xFFF8FAFC),
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.2,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -397,14 +394,9 @@ class _WhaleIslandPosterSheetState extends ConsumerState<WhaleIslandPosterSheet>
                               borderRadius: BorderRadius.circular(24),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.55),
-                                  blurRadius: 34,
-                                  offset: const Offset(0, 14),
-                                ),
-                                BoxShadow(
-                                  color: metal.withValues(alpha: widget.data.starLit ? 0.22 : 0.08),
-                                  blurRadius: 28,
-                                  spreadRadius: -4,
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  blurRadius: 30,
+                                  offset: const Offset(0, 12),
                                 ),
                               ],
                             ),
@@ -441,13 +433,13 @@ class _WhaleIslandPosterSheetState extends ConsumerState<WhaleIslandPosterSheet>
                                     if (_busy == _PosterBusyAction.save)
                                       const SizedBox.square(
                                         dimension: 15,
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFFDE68A)),
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFE2E8F0)),
                                       )
                                     else
                                       Icon(
                                         _savedRecently ? AppIcons.done : AppIcons.save,
                                         size: 16,
-                                        color: _savedRecently ? const Color(0xFFFDE68A) : const Color(0xFFF1F5F9),
+                                        color: const Color(0xFFF1F5F9),
                                       ),
                                     const SizedBox(width: 7),
                                     Flexible(
@@ -468,7 +460,7 @@ class _WhaleIslandPosterSheetState extends ConsumerState<WhaleIslandPosterSheet>
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: _GildedPosterButton(
+                            child: _PosterShareButton(
                               key: const ValueKey('whale-island-poster-share'),
                               busy: _busy == _PosterBusyAction.share,
                               enabled: _busy == null,
@@ -1086,8 +1078,9 @@ class _CollectorFramePainter extends CustomPainter {
   bool shouldRepaint(_CollectorFramePainter old) => old.outerColor != outerColor || old.innerColor != innerColor;
 }
 
-class _GildedPosterButton extends StatelessWidget {
-  const _GildedPosterButton({
+/// Primary Share action: a native filled button in the app's accent colour.
+class _PosterShareButton extends StatelessWidget {
+  const _PosterShareButton({
     super.key,
     required this.busy,
     required this.enabled,
@@ -1104,61 +1097,24 @@ class _GildedPosterButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shape = Squircle.border(AppShape.md);
-    return Pressable(
-      enabled: enabled,
-      behavior: HitTestBehavior.translucent,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFFDE68A), Color(0xFFF3C35F), Color(0xFFD89A36)],
-          ),
-          shape: shape,
-          shadows: [
-            BoxShadow(
-              color: const Color(0xFFF5C869).withValues(alpha: 0.28),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          shape: shape,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            customBorder: shape,
-            onTap: enabled ? onTap : null,
-            child: SizedBox(
-              height: 46,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (busy)
-                    const SizedBox.square(
-                      dimension: 15,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF1F1507)),
-                    )
-                  else
-                    Icon(icon, size: 16, color: const Color(0xFF1F1507)),
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge
-                          ?.copyWith(color: const Color(0xFF1F1507), fontWeight: FontWeight.w700, fontSize: 13.5),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
+        minimumSize: const Size(0, 46),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        textStyle: theme.textTheme.labelLarge?.copyWith(fontSize: 13.5),
       ),
+      onPressed: enabled ? onTap : null,
+      icon: busy
+          ? SizedBox.square(
+              dimension: 15,
+              child: CircularProgressIndicator(strokeWidth: 2, color: scheme.onPrimary),
+            )
+          : Icon(icon, size: 16),
+      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
   }
 }

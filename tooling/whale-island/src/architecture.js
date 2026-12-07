@@ -980,7 +980,10 @@ export function buildArchitecture(scene, config) {
   const shaftMat = createLightShaftMaterial();
   const shaftGroup = new THREE.Group();
   shaftGroup.position.set(-2.78, windowStyle === 'porthole_brass' ? 2.34 : 2.54, winZ);
-  shaftGroup.rotation.z = -0.64;
+  // Tilt the shafts INTO the room (+X) so they land on the window gobo patch on
+  // the floor. A negative tilt swings them through the wall and leaves a beam
+  // hanging in the air behind the cabin.
+  shaftGroup.rotation.z = 0.64;
   root.add(shaftGroup);
   const shaftW = windowStyle === 'bay_lattice' ? 2.25 : (windowStyle === 'porthole_brass' ? 1.56 : 1.88);
   const sh1 = new THREE.Mesh(new THREE.PlaneGeometry(shaftW, 4.35), shaftMat);

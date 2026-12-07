@@ -21570,41 +21570,11 @@ abstract class L10n {
   /// **'第 {serialNo} 号鲸屿'**
   String whaleIslandNumberedTitle(int serialNo);
 
-  /// No description provided for @whaleIslandCardUnlitTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'你的专属鲸屿 · 待点亮'**
-  String get whaleIslandCardUnlitTitle;
-
-  /// No description provided for @whaleIslandCardUnlitBody.
-  ///
-  /// In zh, this message translates to:
-  /// **'在数字世界的角落，留着一间还没刻上你名字的小屋'**
-  String get whaleIslandCardUnlitBody;
-
-  /// No description provided for @whaleIslandCardLitSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'第 {serialNo} 号鲸屿 · 暖灯与小鲸鱼正在等你'**
-  String whaleIslandCardLitSubtitle(int serialNo);
-
   /// No description provided for @whaleIslandCardLitPendingSubtitle.
   ///
   /// In zh, this message translates to:
   /// **'暖灯已亮 · 同步领取你的全球鲸屿编号'**
   String get whaleIslandCardLitPendingSubtitle;
-
-  /// No description provided for @whaleIslandEnter3d.
-  ///
-  /// In zh, this message translates to:
-  /// **'进入 360° 鲸屿'**
-  String get whaleIslandEnter3d;
-
-  /// No description provided for @whaleIslandPreview3d.
-  ///
-  /// In zh, this message translates to:
-  /// **'先逛逛 360° 预览'**
-  String get whaleIslandPreview3d;
 
   /// No description provided for @whaleIslandOneTapStarCta.
   ///
@@ -21635,12 +21605,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'点完 Star 回来后，一步连接 GitHub 即可领取全球唯一编号'**
   String get whaleIslandReturnGuideSignIn;
-
-  /// No description provided for @whaleIslandUnlitPlaqueHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'点亮 Star 领取专属编号'**
-  String get whaleIslandUnlitPlaqueHint;
 
   /// No description provided for @whaleIslandDaysTogether.
   ///
@@ -21683,30 +21647,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'浮雕铭牌'**
   String get whaleIslandCamPlaque;
-
-  /// No description provided for @whaleIslandRoam.
-  ///
-  /// In zh, this message translates to:
-  /// **'漫游其他风格'**
-  String get whaleIslandRoam;
-
-  /// No description provided for @whaleIslandRoamNext.
-  ///
-  /// In zh, this message translates to:
-  /// **'换一套'**
-  String get whaleIslandRoamNext;
-
-  /// No description provided for @whaleIslandBackToMine.
-  ///
-  /// In zh, this message translates to:
-  /// **'回到我的专属鲸屿'**
-  String get whaleIslandBackToMine;
-
-  /// No description provided for @whaleIslandRoamingBadge.
-  ///
-  /// In zh, this message translates to:
-  /// **'漫游预览 · 不改动你的专属编号'**
-  String get whaleIslandRoamingBadge;
 
   /// No description provided for @whaleIslandSyncNumber.
   ///
@@ -21771,8 +21711,14 @@ abstract class L10n {
   /// No description provided for @whaleIslandSettingsEntryUnlit.
   ///
   /// In zh, this message translates to:
-  /// **'免费漫游 · 点 Star 领专属'**
+  /// **'点 Star 领取专属编号'**
   String get whaleIslandSettingsEntryUnlit;
+
+  /// No description provided for @whaleIslandEntryValueUnlit.
+  ///
+  /// In zh, this message translates to:
+  /// **'点 Star 领取'**
+  String get whaleIslandEntryValueUnlit;
 
   /// No description provided for @whaleIslandSettingsEntryLit.
   ///

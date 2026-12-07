@@ -26,7 +26,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/star_prompt.dart';
+import '../../state/workshop_account_state.dart';
 import '../../whale_island/whale_island_dna.dart' show WhaleIslandDna;
+import '../../whale_island/whale_island_preview_cache.dart';
 import '../whale_island/whale_island_stage_sheet.dart' show showWhaleIslandStageSheet;
 import '../common/app_dialog.dart';
 import '../settings/stargazer_plaque.dart' show WhaleIslandCoverThumbnail;
@@ -222,11 +224,22 @@ class StarPromptDialog extends StatelessWidget {
 
 /// Compact `GlassSurface` Whale Island 3D cabin preview card embedded inside
 /// [StarPromptDialog], letting people explore the 360° diorama before starring.
-class _WhaleIslandStarInviteCard extends StatelessWidget {
+class _WhaleIslandStarInviteCard extends ConsumerWidget {
   const _WhaleIslandStarInviteCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(workshopAccountProvider);
+    final signedIn = account.phase == WorkshopAccountPhase.signedIn;
+    // The island this person would get, and the snapshot the 360° stage saved
+    // of it if they have already looked around.
+    final dna = WhaleIslandDna.previewFor(
+      githubId: signedIn ? account.id : null,
+      login: signedIn ? account.login : null,
+    );
+    final cachedPreview = ref
+        .watch(whaleIslandPreviewBytesProvider(WhaleIslandPreviewKey(dnaHash: dna.dnaHash, serialNo: null, starLit: false)))
+        .value;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final surfaces = DshSurfaces.of(context);
@@ -257,7 +270,8 @@ class _WhaleIslandStarInviteCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               WhaleIslandCoverThumbnail(
-                theme: WhaleIslandDna.defaultPreview.theme,
+                theme: dna.theme,
+                cachedPreview: cachedPreview,
                 width: 68,
                 height: 48,
               ),

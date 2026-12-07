@@ -331,8 +331,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Unlit Whale Island miniature card sits at the top of AboutPage; tap to open 360° stage.
-    expect(find.text('你的专属鲸屿 · 待点亮'), findsOneWidget);
-    expect(find.text('NO. ?????'), findsOneWidget);
+    expect(find.text('鲸屿 · 专属 3D 小屋'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('stargazer-plaque-card')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('whale-island-stage-sheet')), findsOneWidget);
@@ -349,23 +348,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('stargazer-verify-primary')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('stargazer-certificate-plate')), findsOneWidget);
-    expect(find.text('NO. 00042'), findsOneWidget);
+    expect(find.text('第 42 号鲸屿'), findsOneWidget);
     expect(store.writes.last.finished, isTrue);
 
-    // Close stage -> AboutPage shows claimed Whale Island card & quiet engraving!
+    // Close stage -> the AboutPage row now carries the island number.
     await tester.tap(find.byKey(const ValueKey('whale-island-stage-close')));
     await tester.pumpAndSettle();
-    expect(find.text('进入 360° 鲸屿'), findsOneWidget);
-    expect(find.text('NO. 00042'), findsOneWidget);
     expect(find.text('第 42 号鲸屿'), findsNothing);
-    expect(find.text('第 42 号鲸屿 · 暖灯与小鲸鱼正在等你'), findsOneWidget);
-    expect(find.byKey(const ValueKey('stargazer-plaque-engraving')), findsOneWidget);
-    expect(find.textContaining('@flyingfish_dev · ID #4242 · 2026.12.01'), findsOneWidget);
+    expect(find.text('第 42 号鲸屿 · 进入 360° 盒庭'), findsOneWidget);
     expect(find.byKey(const ValueKey('whale-island-scarcity-badge')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('AboutPage card shows pre-rendered 3D cover and early-bird scarcity badge when stats load', (
+  testWidgets('AboutPage row shows the early-bird scarcity line and the Star CTA when stats load', (
     tester,
   ) async {
     AppLocale.use(AppLocale.zhCN);
@@ -395,7 +390,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('whale-island-cover-image')), findsOneWidget);
     expect(find.byKey(const ValueKey('whale-island-scarcity-badge')), findsOneWidget);
     expect(find.text('42 位观星者已入驻 · 下一顺号 NO. 00043'), findsOneWidget);
     expect(find.byKey(const ValueKey('whale-island-card-star-cta')), findsOneWidget);
@@ -431,7 +425,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('settings-whale-island-banner')), findsOneWidget);
     expect(find.text('鲸屿 · 专属 3D 小屋'), findsOneWidget);
-    expect(find.text('免费漫游 · 点 Star 领专属'), findsOneWidget);
+    expect(find.text('点 Star 领取'), findsOneWidget);
 
     // Tapping banner opens the 360° stage directly.
     await tester.tap(find.byKey(const ValueKey('settings-whale-island-banner')));
@@ -440,7 +434,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('whale-island-stage-close')));
     await tester.pumpAndSettle();
 
-    // Claiming an island updates the banner copy and serial pill.
+    // Claiming an island updates the banner copy.
     container.read(easterEggProvider.notifier).recordWhaleIslandClaim(
       const WhaleIslandClaimResult(
         serialNo: 42,
@@ -454,8 +448,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('第 42 号鲸屿 · 进入 360° 盒庭'), findsOneWidget);
-    expect(find.text('#42'), findsOneWidget);
+    expect(find.text('NO. 00042'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

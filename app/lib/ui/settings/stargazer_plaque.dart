@@ -1,9 +1,12 @@
-// Whale Island ("鲸屿") native GlassSurface entry cards, settings hub banner,
-// brushed-metal serial badge, and deep-sea keepsake medallion.
+// Whale Island ("鲸屿") entry surfaces: the About page card, the Settings Hub
+// banner and the keepsake medallion.
 //
-// Resting UI uses pre-rendered 3D WebP theme covers (or a locally cached 3D
-// snapshot once visited) with zero resident WebView or WebGL overhead. Tapping
-// opens the on-demand 360° `WhaleIslandStageSheet`.
+// Both entries are plain native rows — cover thumbnail, title, subtitle,
+// chevron — built on `GlassSurface` so they sit in the same visual system as
+// every other settings row. Resting UI uses the pre-rendered 3D WebP theme
+// cover (or the locally cached 3D snapshot once visited) with zero resident
+// WebView or WebGL overhead; tapping opens the on-demand 360°
+// `WhaleIslandStageSheet`.
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -19,16 +22,18 @@ import '../../state/workshop_account_state.dart';
 import '../../whale_island/whale_island_client.dart'
     show WhaleIslandClaimError, formatWhaleIslandSerialDigits, whaleIslandTotalClaimedProvider;
 import '../../whale_island/whale_island_dna.dart';
-import '../../whale_island/whale_island_preview_cache.dart';
 import '../whale_island/whale_island_stage_sheet.dart';
-import '../common/overview_card.dart' show OverviewChevron;
-import '../common/pressable.dart';
 import '../star/star_prompt_dialog.dart' show openStarProject;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../workshop/workshop_sign_in.dart' show showGitHubSignInSheet;
-import 'settings_widgets.dart' show settingsTitleStyle;
+import '../common/app_sheet.dart' show SheetGroup;
+import 'settings_widgets.dart' show SettingsTile;
 import 'voxel_badge.dart';
+
+/// Identity hue for the Whale Island row. 2 (藕荷) is the one tint no group on
+/// the Settings Hub uses, so the row reads as its own thing without shouting.
+const whaleIslandHue = 2;
 
 /// Bundled pre-rendered 3D WebP cover asset for [theme] (zero WebGL overhead).
 String whaleIslandCoverAsset(WhaleIslandTheme theme) => 'assets/whale_island/covers/${theme.wireId}.webp';
@@ -95,8 +100,8 @@ class StargazerMedallion extends StatelessWidget {
   );
 }
 
-/// Rounded pre-rendered 3D Whale Island cover thumbnail shared by compact entry
-/// surfaces (Settings Hub banner & Star Prompt preview card).
+/// Rounded pre-rendered 3D Whale Island cover thumbnail shared by every entry
+/// surface (About card, Settings Hub banner, Star Prompt preview card).
 class WhaleIslandCoverThumbnail extends StatelessWidget {
   const WhaleIslandCoverThumbnail({
     super.key,
@@ -105,6 +110,8 @@ class WhaleIslandCoverThumbnail extends StatelessWidget {
     required this.height,
     this.cachedPreview,
     this.borderRadius = AppShape.radiusSm,
+    this.assetKey,
+    this.previewKey,
   });
 
   final WhaleIslandTheme theme;
@@ -113,10 +120,14 @@ class WhaleIslandCoverThumbnail extends StatelessWidget {
   final Uint8List? cachedPreview;
   final BorderRadiusGeometry borderRadius;
 
+  /// Optional keys so entry surfaces can be addressed in widget tests.
+  final Key? assetKey;
+  final Key? previewKey;
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = dark ? Colors.white.withValues(alpha: 0.14) : Colors.black.withValues(alpha: 0.08);
+    final borderColor = dark ? Colors.white.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.06);
     return SizedBox(
       width: width,
       height: height,
@@ -129,12 +140,13 @@ class WhaleIslandCoverThumbnail extends StatelessWidget {
             if (cachedPreview != null)
               Image.memory(
                 cachedPreview!,
+                key: previewKey,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
-                errorBuilder: (_, _, _) => _WhaleIslandCoverAsset(theme: theme),
+                errorBuilder: (_, _, _) => _WhaleIslandCoverAsset(key: assetKey, theme: theme),
               )
             else
-              _WhaleIslandCoverAsset(theme: theme),
+              _WhaleIslandCoverAsset(key: assetKey, theme: theme),
             IgnorePointer(
               child: DecoratedBox(
                 decoration: ShapeDecoration(
@@ -152,132 +164,77 @@ class WhaleIslandCoverThumbnail extends StatelessWidget {
   }
 }
 
-/// Compact Whale Island primary entry banner perched under `SettingsOverview`
-/// on the Settings Hub, aligned with the hub's native `GlassSurface` geometry.
-class WhaleIslandSettingsBanner extends ConsumerWidget {
-  const WhaleIslandSettingsBanner({super.key});
+/// One line of status under the entry title: the island's number once it has
+/// one, otherwise what is still missing.
+String whaleIslandEntrySubtitle(L10n l10n, StargazerRecord? stargazer) => switch (stargazer) {
+  final record? when record.serialNo != null => l10n.whaleIslandSettingsEntryLit(record.serialNo!),
+  _? => l10n.whaleIslandCardLitPendingSubtitle,
+  null => l10n.whaleIslandSettingsEntryUnlit,
+};
+
+/// The Whale Island row itself: a settings row like any other — tinted icon,
+/// title, one line of status, chevron — so both entries read as part of the
+/// page instead of an advert pasted on top of it.
+class _WhaleIslandEntryTile extends ConsumerWidget {
+  const _WhaleIslandEntryTile({required this.tileKey, this.statusOnTheRight = false});
+
+  final Key tileKey;
+
+  /// The Settings Hub keeps every row one line tall, so there the status sits
+  /// on the right instead of under the title.
+  final bool statusOnTheRight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-
     final stargazer = ref.watch(easterEggProvider.select((s) => s.stargazer));
-    final lit = stargazer != null;
-    final dna = stargazer?.effectiveDna ?? WhaleIslandDna.defaultPreview;
-    final dnaHash = stargazer?.effectiveDnaHash ?? dna.dnaHash;
-    final previewKey = WhaleIslandPreviewKey(dnaHash: dnaHash, serialNo: stargazer?.serialNo, starLit: lit);
-    final cachedPreview = ref.watch(whaleIslandPreviewBytesProvider(previewKey)).value;
-
-    final subtitle = switch (stargazer) {
-      final record? when record.serialNo != null => l10n.whaleIslandSettingsEntryLit(record.serialNo!),
-      _? => l10n.whaleIslandCardLitPendingSubtitle,
-      null => l10n.whaleIslandSettingsEntryUnlit,
-    };
-
-    final goldFg = dark ? const Color(0xFFF6D98C) : const Color(0xFF9A6700);
-    final goldFill = dark ? const Color(0xFFE5B965).withValues(alpha: 0.16) : const Color(0xFFD99A2E).withValues(alpha: 0.12);
-    final goldHairline = dark
-        ? const Color(0xFFF6DC9A).withValues(alpha: 0.30)
-        : const Color(0xFFB7791F).withValues(alpha: 0.24);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-      child: GlassSurface(
-        key: const ValueKey('settings-whale-island-banner'),
-        tier: GlassTier.card,
-        borderRadius: AppShape.radiusLg,
-        padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+    final serialNo = stargazer?.serialNo;
+    return Builder(
+      builder: (rowContext) => SettingsTile(
+        key: tileKey,
+        icon: AppIcons.whaleIsland,
+        tint: whaleIslandHue,
+        title: l10n.whaleIslandSettingsEntryTitle,
+        subtitle: statusOnTheRight ? null : whaleIslandEntrySubtitle(l10n, stargazer),
+        value: statusOnTheRight
+            ? Text(
+                serialNo != null
+                    ? formatWhaleIslandSerial(serialNo)
+                    : stargazer != null
+                    ? l10n.whaleIslandSyncNumber
+                    : l10n.whaleIslandEntryValueUnlit,
+                style: serialNo != null ? AppType.monoLabel() : null,
+              )
+            : null,
+        titleMaxLines: 1,
         onTap: () {
           Feel.tap();
-          unawaited(showWhaleIslandStageSheet(context));
+          CardOrigin.remember(rowContext);
+          unawaited(showWhaleIslandStageSheet(rowContext));
         },
-        child: Row(
-          children: [
-            WhaleIslandCoverThumbnail(
-              theme: dna.theme,
-              width: 60,
-              height: 44,
-              cachedPreview: cachedPreview,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    l10n.whaleIslandSettingsEntryTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: settingsTitleStyle(context)?.copyWith(
-                      color: scheme.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (lit)
-              DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: goldFill,
-                  shape: StadiumBorder(side: BorderSide(color: goldHairline, width: 0.7)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(AppIcons.favoriteActive, size: 11, color: goldFg),
-                      if (stargazer.serialNo != null) ...[
-                        const SizedBox(width: 4),
-                        Text(
-                          '#${stargazer.serialNo}',
-                          style: AppType.mono(size: 10.5, weight: FontWeight.w700, color: goldFg),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              )
-            else
-              GlassSurface(
-                tier: GlassTier.pill,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                child: Text(
-                  '360°',
-                  style: AppType.mono(
-                    size: 10.5,
-                    weight: FontWeight.w700,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            const SizedBox(width: 4),
-            const OverviewChevron(),
-          ],
-        ),
       ),
     );
   }
 }
 
-/// Whale Island diorama card perched at the top of `AboutPage`.
+/// Whale Island entry row perched under `SettingsOverview` on the Settings Hub.
+class WhaleIslandSettingsBanner extends StatelessWidget {
+  const WhaleIslandSettingsBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SheetGroup(
+    margin: EdgeInsets.fromLTRB(16, 0, 16, 24),
+    children: [
+      _WhaleIslandEntryTile(tileKey: ValueKey('settings-whale-island-banner'), statusOnTheRight: true),
+    ],
+  );
+}
+
+/// Whale Island entry card at the top of `AboutPage`.
 ///
-/// Built natively on `GlassSurface(tier: GlassTier.card)` + `Pressable` so it
-/// adapts across light/dark modes and theme packs, while displaying either the
-/// cached 3D snapshot or the bundled pre-rendered 3D theme cover with zero WebGL.
+/// A native row (3D cover thumbnail, title, subtitle, chevron) on
+/// `GlassSurface(tier: GlassTier.card)`, with a contextual action below it when
+/// the island still needs a Star or a serial-number sync.
 class StargazerPlaqueCard extends ConsumerStatefulWidget {
   const StargazerPlaqueCard({super.key});
 
@@ -393,13 +350,6 @@ class _StargazerPlaqueCardState extends ConsumerState<StargazerPlaqueCard> with 
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final colors = DshColors.of(context);
-    final themeStyle = DshThemeStyle.of(context);
-    final english = Localizations.localeOf(context).languageCode != 'zh';
-
     final egg = ref.watch(easterEggProvider);
     final stargazer = egg.stargazer;
     final account = ref.watch(workshopAccountProvider);
@@ -408,363 +358,200 @@ class _StargazerPlaqueCardState extends ConsumerState<StargazerPlaqueCard> with 
     final signedInLogin = signedIn ? account.login : null;
     final lit = stargazer != null;
     final totalClaimed = lit ? null : ref.watch(whaleIslandTotalClaimedProvider).value;
+    final hasAction = !lit || stargazer.serialNo == null;
 
-    final dna =
-        stargazer?.effectiveDna ?? WhaleIslandDna.previewFor(githubId: signedIn ? account.id : null, login: signedInLogin);
-    final dnaHash = stargazer?.effectiveDnaHash ?? dna.dnaHash;
-    final previewKey = WhaleIslandPreviewKey(dnaHash: dnaHash, serialNo: stargazer?.serialNo, starLit: lit);
-    final cachedPreview = ref.watch(whaleIslandPreviewBytesProvider(previewKey)).value;
-    final daysTogether = computeWhaleIslandDaysTogether(egg, ref.read(easterEggClockProvider)());
-
-    final cardShape = themeStyle.pack == null
-        ? const RoundedSuperellipseBorder(borderRadius: AppShape.radiusXl)
-        : themeStyle.shapeFor(AppShape.radiusXl);
-
-    final chips = lit
-        ? [
-            dna.theme.label(english: english),
-            dna.whalePalette.label(english: english),
-            l10n.whaleIslandDaysTogether(daysTogether),
-          ]
-        : [
-            dna.theme.label(english: english),
-            dna.whalePalette.label(english: english),
-            dna.heroProp.label(english: english),
-          ];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-      child: Pressable(
-        child: GlassSurface(
-          tier: GlassTier.card,
-          borderRadius: AppShape.radiusXl,
-          child: Material(
-            type: MaterialType.transparency,
-            clipBehavior: Clip.antiAlias,
-            shape: cardShape,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Tappable 3D showcase + metadata area -> opens 360° Whale Island.
-                Semantics(
-                  button: true,
-                  child: InkWell(
-                    key: const ValueKey('stargazer-plaque-card'),
-                    splashFactory: rowSplash(context),
-                    highlightColor: scheme.onSurface.withValues(alpha: 0.04),
-                    onTap: () {
-                      Feel.tap();
-                      unawaited(showWhaleIslandStageSheet(context));
-                    },
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // 172dp 3D diorama frame (cached real snapshot or pre-rendered 3D WebP cover).
-                        SizedBox(
-                          height: 172,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              _WhaleIslandCoverFallback(theme: dna.theme),
-                              if (cachedPreview != null)
-                                Image.memory(
-                                  cachedPreview,
-                                  key: const ValueKey('whale-island-cached-preview'),
-                                  fit: BoxFit.cover,
-                                  gaplessPlayback: true,
-                                  errorBuilder: (_, _, _) => _WhaleIslandCoverAsset(theme: dna.theme),
-                                )
-                              else
-                                _WhaleIslandCoverAsset(
-                                  key: const ValueKey('whale-island-cover-image'),
-                                  theme: dna.theme,
-                                ),
-                              // Bottom 36% vignette only: keeps the upper 3D cabin bright and open.
-                              const IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Color(0x00080D1A),
-                                        Color(0x00080D1A),
-                                        Color(0x5A080D1A),
-                                        Color(0xC4080D1A),
-                                      ],
-                                      stops: [0.0, 0.64, 0.84, 1.0],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                top: 12,
-                                left: 12,
-                                right: 78,
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: _BrushedMetallicPlaquePill(
-                                    starLit: lit,
-                                    serialNo: stargazer?.serialNo,
-                                    handle: stargazer?.login,
-                                    theme: dna.theme,
-                                  ),
-                                ),
-                              ),
-                              const Positioned(
-                                top: 12,
-                                right: 12,
-                                child: _CoverGlassPill(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(AppIcons.web, size: 11.5, color: Color(0xFFF8FAFC)),
-                                      SizedBox(width: 4),
-                                      _MonoPillText('360°'),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                left: 12,
-                                right: 12,
-                                bottom: 11,
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        lit ? l10n.whaleIslandTitle : l10n.whaleIslandCardUnlitTitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.titleSmall?.copyWith(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w700,
-                                          shadows: const [Shadow(color: Colors.black54, blurRadius: 10)],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _CoverGlassPill(
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            lit ? l10n.whaleIslandEnter3d : l10n.whaleIslandPreview3d,
-                                            style: theme.textTheme.labelSmall?.copyWith(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          const Icon(AppIcons.disclosure, size: 12, color: Colors.white),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        // Clean metadata, collector engraving, scarcity pill, and GlassTier.pill traits.
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (lit) ...[
-                                Text(
-                                  stargazer.serialNo != null
-                                      ? l10n.whaleIslandCardLitSubtitle(stargazer.serialNo!)
-                                      : l10n.whaleIslandCardLitPendingSubtitle,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: scheme.onSurface,
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.32,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '@${stargazer.login} · ${l10n.whaleIslandGithubIdTag(stargazer.githubId)} · ${formatStargazerDate(stargazer.starredAtMs)}',
-                                  key: const ValueKey('stargazer-plaque-engraving'),
-                                  style: AppType.tabular(
-                                    (theme.textTheme.labelMedium ?? const TextStyle(fontSize: 12)).copyWith(
-                                      color: colors.textTertiary,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ] else ...[
-                                Text(
-                                  l10n.whaleIslandCardUnlitBody,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                    height: 1.4,
-                                  ),
-                                ),
-                                if (totalClaimed != null && totalClaimed >= 0) ...[
-                                  const SizedBox(height: 8),
-                                  _ScarcityBadge(
-                                    key: const ValueKey('whale-island-scarcity-badge'),
-                                    text: l10n.whaleIslandStatsScarcity(
-                                      totalClaimed,
-                                      formatWhaleIslandSerialDigits(totalClaimed + 1),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                              const SizedBox(height: 9),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  for (final chip in chips)
-                                    GlassSurface(
-                                      tier: GlassTier.pill,
-                                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                                      child: Text(
-                                        chip,
-                                        style: theme.textTheme.labelSmall?.copyWith(
-                                          color: scheme.onSurfaceVariant,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Contextual bottom action bar: champagne gilded Star CTA (unlit) or Sync Number (lit without serial).
-                if (!lit)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (verify.phase == StargazerVerifyPhase.checking) ...[
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  l10n.stargazerChecking(verify.checkedLogin ?? signedInLogin ?? 'GitHub'),
-                                  style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                        ] else if (verify.phase == StargazerVerifyPhase.notStarred && verify.checkedLogin != null) ...[
-                          _CardInlineNotice(
-                            key: const ValueKey('whale-island-card-verify-notice'),
-                            bg: colors.warningContainer,
-                            fg: colors.onWarningContainer,
-                            text: l10n.stargazerNotYetStarred(verify.checkedLogin!),
-                          ),
-                          const SizedBox(height: 8),
-                        ] else if (verify.phase == StargazerVerifyPhase.networkError) ...[
-                          _CardInlineNotice(
-                            key: const ValueKey('whale-island-card-verify-notice'),
-                            bg: colors.dangerContainer,
-                            fg: colors.onDangerContainer,
-                            text: l10n.stargazerNetworkError,
-                          ),
-                          const SizedBox(height: 8),
-                        ] else if (verify.phase == StargazerVerifyPhase.unconfigured) ...[
-                          _CardInlineNotice(
-                            key: const ValueKey('whale-island-card-verify-notice'),
-                            bg: colors.warningContainer,
-                            fg: colors.onWarningContainer,
-                            text: l10n.stargazerUnconfigured,
-                          ),
-                          const SizedBox(height: 8),
-                        ] else if (_awaitingGitHubStarReturn) ...[
-                          Text(
-                            signedIn ? l10n.whaleIslandReturnGuideSignedIn : l10n.whaleIslandReturnGuideSignIn,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary, height: 1.35),
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                        _ChampagneGoldButton(
-                          key: const ValueKey('whale-island-card-star-cta'),
-                          icon: AppIcons.favoriteActive,
-                          label: l10n.whaleIslandOneTapStarCta,
-                          onTap: () => unawaited(_onOneTapStar()),
-                        ),
-                        if (signedIn &&
-                            (verify.phase == StargazerVerifyPhase.notStarred ||
-                                verify.phase == StargazerVerifyPhase.networkError)) ...[
-                          const SizedBox(height: 4),
-                          TextButton(
-                            key: const ValueKey('whale-island-card-verify-retry'),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              minimumSize: const Size(0, 32),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () => unawaited(_retryVerifyOnCard()),
-                            child: Text(
-                              verify.phase == StargazerVerifyPhase.notStarred
-                                  ? l10n.stargazerVerifyAgain
-                                  : l10n.whaleIslandVerifyNowSignedIn(signedInLogin!),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+    return SheetGroup(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      children: [
+        const _WhaleIslandEntryTile(tileKey: ValueKey('stargazer-plaque-card')),
+        if (hasAction)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
+            child: !lit
+                ? _UnlitAction(
+                    verify: verify,
+                    signedIn: signedIn,
+                    signedInLogin: signedInLogin,
+                    awaitingReturn: _awaitingGitHubStarReturn,
+                    totalClaimed: totalClaimed,
+                    onStar: () => unawaited(_onOneTapStar()),
+                    onRetryVerify: () => unawaited(_retryVerifyOnCard()),
                   )
-                else if (stargazer.serialNo == null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (verify.claimError != null) ...[
-                          _CardInlineNotice(
-                            key: const ValueKey('whale-island-card-sync-error'),
-                            bg: colors.warningContainer,
-                            fg: colors.onWarningContainer,
-                            text: verify.claimError == WhaleIslandClaimError.unauthorized
-                                ? l10n.whaleIslandClaimUnauthorized
-                                : l10n.whaleIslandClaimSyncError,
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                        OutlinedButton.icon(
-                          key: const ValueKey('whale-island-card-sync-claim'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                            minimumSize: const Size(0, 38),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: verify.syncingClaim ? null : () => unawaited(_syncClaimNumber()),
-                          icon: verify.syncingClaim
-                              ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(AppIcons.refresh, size: 15),
-                          label: Text(verify.syncingClaim ? l10n.whaleIslandSyncingNumber : l10n.whaleIslandSyncNumber),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+                : _PendingSyncAction(verify: verify, onSync: () => unawaited(_syncClaimNumber())),
+          ),
+      ],
+    );
+  }
+}
+
+/// Star CTA + verification status shown while the island is still unlit.
+class _UnlitAction extends StatelessWidget {
+  const _UnlitAction({
+    required this.verify,
+    required this.signedIn,
+    required this.signedInLogin,
+    required this.awaitingReturn,
+    required this.totalClaimed,
+    required this.onStar,
+    required this.onRetryVerify,
+  });
+
+  final StargazerVerifyState verify;
+  final bool signedIn;
+  final String? signedInLogin;
+  final bool awaitingReturn;
+  final int? totalClaimed;
+  final VoidCallback onStar;
+  final VoidCallback onRetryVerify;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final scheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (verify.phase == StargazerVerifyPhase.checking) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  l10n.stargazerChecking(verify.checkedLogin ?? signedInLogin ?? 'GitHub'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ] else if (verify.phase == StargazerVerifyPhase.notStarred && verify.checkedLogin != null) ...[
+          _CardInlineNotice(
+            key: const ValueKey('whale-island-card-verify-notice'),
+            bg: colors.warningContainer,
+            fg: colors.onWarningContainer,
+            text: l10n.stargazerNotYetStarred(verify.checkedLogin!),
+          ),
+          const SizedBox(height: 10),
+        ] else if (verify.phase == StargazerVerifyPhase.networkError) ...[
+          _CardInlineNotice(
+            key: const ValueKey('whale-island-card-verify-notice'),
+            bg: colors.dangerContainer,
+            fg: colors.onDangerContainer,
+            text: l10n.stargazerNetworkError,
+          ),
+          const SizedBox(height: 10),
+        ] else if (verify.phase == StargazerVerifyPhase.unconfigured) ...[
+          _CardInlineNotice(
+            key: const ValueKey('whale-island-card-verify-notice'),
+            bg: colors.warningContainer,
+            fg: colors.onWarningContainer,
+            text: l10n.stargazerUnconfigured,
+          ),
+          const SizedBox(height: 10),
+        ] else if (awaitingReturn) ...[
+          Text(
+            signedIn ? l10n.whaleIslandReturnGuideSignedIn : l10n.whaleIslandReturnGuideSignIn,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.primary, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+        ],
+        FilledButton.icon(
+          key: const ValueKey('whale-island-card-star-cta'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            textStyle: theme.textTheme.labelLarge?.copyWith(fontSize: 14),
+          ),
+          onPressed: onStar,
+          icon: const Icon(AppIcons.favoriteActive, size: 16),
+          label: Text(l10n.whaleIslandOneTapStarCta, textAlign: TextAlign.center, maxLines: 2),
+        ),
+        if (totalClaimed != null && totalClaimed! >= 0) ...[
+          const SizedBox(height: 8),
+          Text(
+            l10n.whaleIslandStatsScarcity(totalClaimed!, formatWhaleIslandSerialDigits(totalClaimed! + 1)),
+            key: const ValueKey('whale-island-scarcity-badge'),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppType.tabular(
+              (theme.textTheme.labelMedium ?? const TextStyle(fontSize: 12)).copyWith(color: colors.textTertiary),
             ),
           ),
+        ],
+        if (signedIn &&
+            (verify.phase == StargazerVerifyPhase.notStarred || verify.phase == StargazerVerifyPhase.networkError)) ...[
+          const SizedBox(height: 2),
+          TextButton(
+            key: const ValueKey('whale-island-card-verify-retry'),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: onRetryVerify,
+            child: Text(
+              verify.phase == StargazerVerifyPhase.notStarred
+                  ? l10n.stargazerVerifyAgain
+                  : l10n.whaleIslandVerifyNowSignedIn(signedInLogin!),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Serial-number sync shown once the Star is verified but the global number is
+/// still missing.
+class _PendingSyncAction extends StatelessWidget {
+  const _PendingSyncAction({required this.verify, required this.onSync});
+
+  final StargazerVerifyState verify;
+  final VoidCallback onSync;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colors = DshColors.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (verify.claimError != null) ...[
+          _CardInlineNotice(
+            key: const ValueKey('whale-island-card-sync-error'),
+            bg: colors.warningContainer,
+            fg: colors.onWarningContainer,
+            text: verify.claimError == WhaleIslandClaimError.unauthorized
+                ? l10n.whaleIslandClaimUnauthorized
+                : l10n.whaleIslandClaimSyncError,
+          ),
+          const SizedBox(height: 10),
+        ],
+        OutlinedButton.icon(
+          key: const ValueKey('whale-island-card-sync-claim'),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            minimumSize: const Size(0, 42),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: verify.syncingClaim ? null : onSync,
+          icon: verify.syncingClaim
+              ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(AppIcons.refresh, size: 15),
+          label: Text(verify.syncingClaim ? l10n.whaleIslandSyncingNumber : l10n.whaleIslandSyncNumber),
         ),
-      ),
+      ],
     );
   }
 }
@@ -812,317 +599,6 @@ class _WhaleIslandCoverFallback extends StatelessWidget {
             Color.lerp(backdrop, ambient, 0.55)!,
             Color.lerp(backdrop, metal, 0.22)!,
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Brushed metallic serial capsule rendered over the 3D cover top-left corner.
-/// Lit state wears warm champagne/theme brushed metal; unlit state wears frosted titanium.
-class _BrushedMetallicPlaquePill extends StatelessWidget {
-  const _BrushedMetallicPlaquePill({
-    required this.starLit,
-    this.serialNo,
-    this.handle,
-    required this.theme,
-  });
-
-  final bool starLit;
-  final int? serialNo;
-  final String? handle;
-  final WhaleIslandTheme theme;
-
-  @override
-  Widget build(BuildContext context) {
-    final metal = Color(theme.metalArgb);
-    final bezelColors = starLit
-        ? [
-            Color.lerp(metal, const Color(0xFFFFF8DF), 0.58)!,
-            metal,
-            Color.lerp(metal, const Color(0xFF7D5728), 0.42)!,
-          ]
-        : [
-            Colors.white.withValues(alpha: 0.48),
-            const Color(0xFF94A3B8).withValues(alpha: 0.36),
-            const Color(0xFF64748B).withValues(alpha: 0.28),
-          ];
-
-    final plateColors = starLit
-        ? [
-            Color.lerp(const Color(0xFF282017), Color(theme.backdropArgb), 0.38)!.withValues(alpha: 0.84),
-            Color.lerp(const Color(0xFF17130E), Color(theme.backdropArgb), 0.48)!.withValues(alpha: 0.88),
-            Color.lerp(const Color(0xFF261E14), metal, 0.18)!.withValues(alpha: 0.84),
-          ]
-        : [
-            const Color(0xFF334155).withValues(alpha: 0.58),
-            const Color(0xFF1E293B).withValues(alpha: 0.64),
-          ];
-
-    final labelText = serialNo != null
-        ? formatWhaleIslandSerial(serialNo!)
-        : (starLit && handle != null && handle!.isNotEmpty)
-        ? '@$handle'
-        : 'NO. ?????';
-
-    final textColor = starLit ? const Color(0xFFFFF5D6) : const Color(0xFFE2E8F0);
-    final starColor = starLit ? const Color(0xFFFDE047) : const Color(0xFFCBD5E1);
-
-    return DecoratedBox(
-      key: const ValueKey('whale-island-plaque-badge'),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: bezelColors,
-        ),
-        borderRadius: BorderRadius.circular(999),
-        boxShadow: [
-          BoxShadow(
-            color: (starLit ? metal : Colors.black).withValues(alpha: starLit ? 0.26 : 0.22),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(1),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: plateColors,
-            ),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  starLit ? AppIcons.favoriteActive : AppIcons.favorite,
-                  size: 12,
-                  color: starColor,
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    labelText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppType.mono(
-                      size: 11.5,
-                      weight: FontWeight.w700,
-                      color: textColor,
-                    ).copyWith(letterSpacing: 0.7),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Translucent smoked-glass pill overlaid on 3D cover art with crisp specular rim.
-class _CoverGlassPill extends StatelessWidget {
-  const _CoverGlassPill({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Colors.white.withValues(alpha: 0.22),
-          const Color(0xFF0F172A).withValues(alpha: 0.40),
-        ],
-      ),
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: Colors.white.withValues(alpha: 0.28), width: 0.75),
-      boxShadow: [
-        BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 10, offset: const Offset(0, 2)),
-      ],
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9.5, vertical: 4.5),
-      child: child,
-    ),
-  );
-}
-
-class _MonoPillText extends StatelessWidget {
-  const _MonoPillText(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: AppType.mono(size: 10.5, weight: FontWeight.w700, color: const Color(0xFFF8FAFC)),
-  );
-}
-
-/// Refined early-bird scarcity pill showing global claimed stargazers & next serial.
-class _ScarcityBadge extends StatelessWidget {
-  const _ScarcityBadge({super.key, required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final accent = dark ? const Color(0xFFF6D98C) : const Color(0xFF9A6700);
-    final fill = dark
-        ? const Color(0xFFE5B965).withValues(alpha: 0.13)
-        : const Color(0xFFD99A2E).withValues(alpha: 0.11);
-    final border = dark
-        ? const Color(0xFFF6DC9A).withValues(alpha: 0.26)
-        : const Color(0xFFB7791F).withValues(alpha: 0.22);
-
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: fill,
-        shape: StadiumBorder(side: BorderSide(color: border, width: 0.7)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: accent,
-                shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.5), blurRadius: 6)],
-              ),
-              child: const SizedBox.square(dimension: 5.5),
-            ),
-            const SizedBox(width: 7),
-            Flexible(
-              child: Text(
-                text,
-                style: AppType.tabular(
-                  (theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11)).copyWith(
-                    color: accent,
-                    fontWeight: FontWeight.w600,
-                    height: 1.3,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Bespoke champagne-gold metallic gradient CTA button with top specular rim
-/// and soft golden shadow that harmonizes across both light and dark themes.
-class _ChampagneGoldButton extends StatelessWidget {
-  const _ChampagneGoldButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final gradientColors = dark
-        ? const [Color(0xFFF8E0A3), Color(0xFFE6BA65), Color(0xFFC9933E)]
-        : const [Color(0xFFF5D892), Color(0xFFE0AC4E), Color(0xFFC2872E)];
-    final ink = dark ? const Color(0xFF231606) : const Color(0xFF261706);
-    final border = dark
-        ? const Color(0xFFFFF5D4).withValues(alpha: 0.44)
-        : const Color(0xFF8F5F1A).withValues(alpha: 0.24);
-    final shadowColor = dark
-        ? const Color(0xFFD99E44).withValues(alpha: 0.26)
-        : const Color(0xFFC2872C).withValues(alpha: 0.22);
-    const shape = RoundedSuperellipseBorder(borderRadius: AppShape.radiusMd);
-
-    return Semantics(
-      button: true,
-      label: label,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: gradientColors,
-          ),
-          shape: RoundedSuperellipseBorder(
-            borderRadius: AppShape.radiusMd,
-            side: BorderSide(color: border, width: 0.8),
-          ),
-          shadows: [
-            BoxShadow(color: shadowColor, blurRadius: 14, offset: const Offset(0, 5)),
-          ],
-        ),
-        child: DecoratedBox(
-          // Subtle top-edge specular rim highlight matching GlassSurface lighting.
-          decoration: ShapeDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.white.withValues(alpha: dark ? 0.34 : 0.42),
-                Colors.white.withValues(alpha: 0),
-              ],
-              stops: const [0.0, 0.46],
-            ),
-            shape: shape,
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            shape: shape,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              customBorder: shape,
-              splashColor: Colors.white.withValues(alpha: 0.24),
-              highlightColor: Colors.white.withValues(alpha: 0.12),
-              onTap: onTap,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 42),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(icon, size: 15.5, color: ink),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: (theme.textTheme.labelLarge ?? const TextStyle(fontSize: 13.5)).copyWith(
-                            color: ink,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.1,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         ),
       ),
     );

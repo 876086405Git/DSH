@@ -411,6 +411,9 @@ abstract final class AppIcons {
 
   /// 「给 dsh-go 点个 star」: the project on GitHub (ui/star/).
   static const starProject = DshGlyphs.star;
+
+  /// 鲸屿: the little cabin a stargazer owns (ui/whale_island/).
+  static const whaleIsland = DshGlyphs.house;
   static const important = DshGlyphs.sealWarning;
   static const theme = DshGlyphs.palette;
   static const textSize = DshGlyphs.textAa;
