@@ -44,7 +44,7 @@ Future<void> _mount(
     ProviderScope(
       overrides: [
         tavernSettingsProvider.overrideWith(() => settings ?? _Settings(noScripts)),
-        tavernCanvasLibrariesProvider.overrideWith((ref) async => const []),
+        tavernLibrarySourceProvider.overrideWith((ref, path) async => '/* $path */'),
         tavernPersonaSelectionProvider('chat').overrideWith(
           (ref) async => const PersonaSelection(
             persona: null,
@@ -188,6 +188,111 @@ void main() {
       expect(controller.documents, hasLength(2));
     } finally {
       await _unmount(tester, [feed]);
+    }
+  });
+
+  test('disabled or unsettled canvas reads no assets and mixed bundles reuse each source', () async {
+    final paths = <String>[];
+    final settings = _Settings(true, loaded: false);
+    final container = ProviderContainer(overrides: [
+      tavernSettingsProvider.overrideWith(() => settings),
+      tavernLibrarySourceProvider.overrideWith((ref, path) async {
+        paths.add(path);
+        return path;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final subscription = container.listen(tavernCanvasAssetsProvider, (_, _) {});
+    addTearDown(subscription.close);
+    expect(subscription.read(), isNull);
+    settings.replace(const TavernSettings(islandNoScripts: true, loaded: true));
+    expect(subscription.read(), isNull);
+    expect(paths, isEmpty);
+
+    final basic = await container.read(tavernLibrariesProvider((zod: false, yaml: false)).future);
+    final withYaml = await container.read(tavernLibrariesProvider((zod: false, yaml: true)).future);
+    final withZod = await container.read(tavernLibrariesProvider((zod: true, yaml: false)).future);
+    expect(basic, ['assets/tavern/jquery-3.7.1.min.js', 'assets/tavern/lodash-4.17.21.min.js']);
+    expect(withYaml, [...basic, 'assets/tavern/yaml-2.9.1.min.js']);
+    expect(withZod, [...basic, 'assets/tavern/zod-4.6.7.min.js']);
+    expect(paths, [...basic, withYaml.last, withZod.last]);
+
+    settings.replace(const TavernSettings(loaded: true));
+    subscription.read();
+    await container.read(tavernCanvasLibrariesProvider.future);
+    await container.read(tavernSPresetRuntimeProvider.future);
+    expect(subscription.read(), [...withZod, withYaml.last, 'packages/dsh_tavern/assets/spreset_page_runtime.js']);
+    expect(paths, [...basic, withYaml.last, withZod.last, 'packages/dsh_tavern/assets/spreset_page_runtime.js']);
+  });
+
+  testWidgets('enabling scripts waits for assets even when the queue runs before the next frame', (tester) async {
+    final gate = Completer<void>();
+    final settings = _Settings(true);
+    const html = '<script>window.cardRuns = 1;</script>';
+    try {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          tavernSettingsProvider.overrideWith(() => settings),
+          tavernLibrarySourceProvider.overrideWith((ref, path) async {
+            await gate.future;
+            return '/* $path */';
+          }),
+        ],
+        child: const MaterialApp(home: TavernHtmlIsland(html: html)),
+      ));
+      await tester.pumpAndSettle();
+      final controller = platform.controllers.single;
+      expect(controller.documents.single, contains('script-src-attr'));
+      await tester.pump(const Duration(milliseconds: 100)); // Drain the initial queue beat.
+      settings.replace(const TavernSettings(loaded: true));
+      await tester.pump(Duration.zero); // Elapse timers before drawing the invalidated widget.
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(1));
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(2));
+      expect(controller.documents.last, isNot(contains('script-src-attr')));
+      expect(controller.documents.last, contains('jquery-3.7.1.min.js'));
+      expect(controller.documents.last, contains('lodash-4.17.21.min.js'));
+    } finally {
+      if (!gate.isCompleted) gate.complete();
+      await _unmount(tester, []);
+    }
+  });
+
+  testWidgets('same state swaps equal-size YAML and zod bundles before loading new HTML', (tester) async {
+    final page = ValueNotifier('<script>YAML.parse("{}")</script>');
+    addTearDown(page.dispose);
+    try {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          tavernSettingsProvider.overrideWith(() => _Settings(false)),
+          tavernLibrarySourceProvider.overrideWith((ref, path) async => '/* $path */'),
+        ],
+        child: MaterialApp(home: ValueListenableBuilder<String>(
+          valueListenable: page,
+          builder: (context, html, _) => TavernHtmlIsland(html: html),
+        )),
+      ));
+      await tester.pumpAndSettle();
+      final controller = platform.controllers.single;
+      expect(controller.documents.single, contains('yaml-2.9.1.min.js'));
+      expect(controller.documents.single, isNot(contains('zod-4.6.7.min.js')));
+      expect(controller.documents.single.indexOf('yaml-2.9.1.min.js'), lessThan(controller.documents.single.indexOf(page.value)));
+      page.value = '<script>z.object({})</script>';
+      await tester.pumpAndSettle();
+      expect(platform.controllers.single, same(controller));
+      expect(controller.documents, hasLength(2));
+      expect(controller.documents.last, contains('zod-4.6.7.min.js'));
+      expect(controller.documents.last, isNot(contains('yaml-2.9.1.min.js')));
+      expect(controller.documents.last.indexOf('zod-4.6.7.min.js'), lessThan(controller.documents.last.indexOf(page.value)));
+      page.value = '<script type="application/json">{"v":1}</script>';
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(3));
+      expect(controller.documents.last, isNot(contains('jquery-3.7.1.min.js')));
+      expect(controller.documents.last, contains(page.value));
+    } finally {
+      await _unmount(tester, []);
     }
   });
 
@@ -386,14 +491,18 @@ class _StoryFeed {
 }
 
 class _Settings extends TavernSettingsController {
-  _Settings(this.noScripts);
+  _Settings(this.noScripts, {this.loaded = true});
+
+  final bool loaded;
+
+  void replace(TavernSettings value) => state = value;
 
   final bool noScripts;
 
   void enableLowPower() => state = state.copyWith(lowPower: true);
 
   @override
-  TavernSettings build() => TavernSettings(islandNoScripts: noScripts, loaded: true);
+  TavernSettings build() => TavernSettings(islandNoScripts: noScripts, loaded: loaded);
 }
 
 class _UnavailableWebViewPlatform extends WebViewPlatform {}
@@ -431,9 +540,8 @@ class _Controller extends PlatformWebViewController {
   final scripts = <String>[];
   final documents = <String>[];
   final baseUrls = <String?>[];
-  final scripts = <String>[];
-  late JavaScriptChannelParams channel;
-  void height(int value) => channel.onMessageReceived(JavaScriptMessage(message: value.toString()));
+  void height(int value, {int page = 1}) =>
+      post(jsonEncode({'type': 'height', 'page': page, 'height': value}));
 
   @override
   Future<void> loadHtmlString(String html, {String? baseUrl}) async {

@@ -45,14 +45,20 @@ final class TavernComponentPart extends TavernPart {
   final TavernComponent component;
 }
 
-/// Whether an island's [html] may use the bundled library [name]: jQuery and
-/// lodash always (small, and used bare); zod and YAML (over half a megabyte)
-/// when a script of the page builds a zod schema or names YAML, imports a
-/// module (an MVU bundle reaches for them) or uses MVU. What the page's text
-/// and CSS say (an `@import`) does not count.
+/// jQuery and lodash are always present in scripted islands. These two
+/// additional globals follow the existing script and inline handler rules.
+typedef TavernOptionalLibraries = ({bool zod, bool yaml});
+
+/// Extract both kinds of code once, before testing the optional globals.
+TavernOptionalLibraries tavernIslandOptionalLibraries(String html) {
+  final scripts = _scriptsOf(html);
+  return (zod: _wantsZod.hasMatch(scripts), yaml: _wantsYaml.hasMatch(scripts));
+}
+
+/// Whether [html] may use the bundled library [name].
 bool tavernIslandNeeds(String name, String html) => switch (name) {
-  'zod' => _wantsZod.hasMatch(_scriptsOf(html)),
-  'YAML' => _wantsYaml.hasMatch(_scriptsOf(html)),
+  'zod' => tavernIslandOptionalLibraries(html).zod,
+  'YAML' => tavernIslandOptionalLibraries(html).yaml,
   _ => true,
 };
 
@@ -258,7 +264,16 @@ final _readsStory = RegExp(
 );
 
 /// Whether [html] carries a script of its own, or an inline handler.
-bool tavernIslandHasScript(String html) => _script.hasMatch(html);
+bool tavernIslandHasScript(String html) => _script.hasMatch(html) && !_onlyJsonData.hasMatch(html);
+
+// A stand-alone JSON data block has no card code to observe globals. Accept only
+// this entire element: extra attributes, siblings or markup in its raw text
+// keep the previous library selection for scripts, handlers and subdocuments.
+final _onlyJsonData = RegExp(
+  r'^[\t\n\f\r ]*<script[\t\n\f\r ]+type[\t\n\f\r ]*=[\t\n\f\r ]*'
+  r'''(?:"application/json"|'application/json')[\t\n\f\r ]*>[^<]*</script[\t\n\f\r ]*>[\t\n\f\r ]*$''',
+  caseSensitive: false,
+);
 
 final _script = RegExp(r'<script\b|\son[a-z]+\s*=', caseSensitive: false);
 

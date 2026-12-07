@@ -281,6 +281,17 @@ void main() {
     expect(tavernIslandReadsStory("<script>getVariables({type:'message'})</script>"), isTrue);
     expect(tavernIslandReadsStory('<script>allVars = getAllVariables();</script>'), isTrue);
     expect(tavernIslandReadsStory('<div>Mvu</div>'), isFalse);
+    expect(tavernIslandHasScript('<SCRIPT TYPE="application/json">{"v":"Mvu"}</SCRIPT>'), isFalse);
+    for (final html in [
+      '<script type="application/json" onload="f()">{}</script>',
+      '<script type="application/json">{}</script><script>f()</script>',
+      '<script type="application/json">{}</script><iframe src="about:blank"></iframe>',
+      '<p onclick="f()">p</p><script type="application/json">{}</script>',
+      '<script type="application/ld+json">{}</script>',
+      '<script type="module">import "a";</script>',
+    ]) {
+      expect(tavernIslandHasScript(html), isTrue, reason: html);
+    }
     expect(tavernIslandHasScript('<p>x</p>'), isFalse);
     // An inline handler runs as a script does.
     expect(tavernIslandReadsStory('<button onclick="getVariables()">看</button>'), isTrue);

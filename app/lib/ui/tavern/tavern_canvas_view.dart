@@ -23,7 +23,7 @@ import '../../tavern/tavern_canvas.dart';
 import '../../tavern/tavern_canvas_audio.dart';
 import '../../tavern/tavern_canvas_calls.dart';
 import '../../tavern/tavern_canvas_helpers.dart' show tavernMvuIssueText;
-import '../../tavern/tavern_islands.dart' show tavernFrameBaseUrl, tavernPageColorsJs;
+import '../../tavern/tavern_islands.dart' show TavernOptionalLibraries, tavernFrameBaseUrl, tavernPageColorsJs;
 import '../../tavern/tavern_page_perf.dart';
 import '../../tavern/tavern_card_scripts.dart';
 import '../../tavern/tavern_provider.dart';
@@ -49,23 +49,33 @@ typedef TavernCanvasBuilder = Widget Function({
 /// The libraries card scripts find on the canvas page, as 酒馆助手's pages
 /// give them: jQuery, lodash, zod (`z`) and `YAML` (bundled; licences in
 /// THIRD_PARTY_NOTICES.md). Islands get them too.
-/// The libraries' names, in [tavernCanvasLibrariesProvider]'s order.
-const tavernLibraryNames = ['jQuery', 'lodash', 'zod', 'YAML'];
+final tavernLibrarySourceProvider = FutureProvider.family<String, String>((ref, path) => rootBundle.loadString(path));
 
-final tavernCanvasLibrariesProvider = FutureProvider<List<String>>(
-  (ref) async => [
-    await rootBundle.loadString('assets/tavern/jquery-3.7.1.min.js'),
-    await rootBundle.loadString('assets/tavern/lodash-4.17.21.min.js'),
-    await rootBundle.loadString('assets/tavern/zod-4.6.7.min.js'),
-    await rootBundle.loadString('assets/tavern/yaml-2.9.1.min.js'),
-  ],
+final tavernLibrariesProvider = FutureProvider.family<List<String>, TavernOptionalLibraries>(
+  (ref, needs) => Future.wait([
+    ref.watch(tavernLibrarySourceProvider('assets/tavern/jquery-3.7.1.min.js').future),
+    ref.watch(tavernLibrarySourceProvider('assets/tavern/lodash-4.17.21.min.js').future),
+    if (needs.zod) ref.watch(tavernLibrarySourceProvider('assets/tavern/zod-4.6.7.min.js').future),
+    if (needs.yaml) ref.watch(tavernLibrarySourceProvider('assets/tavern/yaml-2.9.1.min.js').future),
+  ]),
 );
+
+final tavernCanvasLibrariesProvider = tavernLibrariesProvider((zod: true, yaml: true));
 
 /// SPreset's page side, for the canvas only: a preset's SPreset functions
 /// are evaluated with it where the preset's scripts run.
-final tavernSPresetRuntimeProvider = FutureProvider<String>(
-  (ref) => rootBundle.loadString('packages/dsh_tavern/assets/spreset_page_runtime.js'),
-);
+final tavernSPresetRuntimeProvider = tavernLibrarySourceProvider('packages/dsh_tavern/assets/spreset_page_runtime.js');
+
+/// Wait for the persisted script choice before starting any asset reads. The
+/// two groups can still fail independently, as when opening the original page.
+final tavernCanvasAssetsProvider = Provider<List<String>?>((ref) {
+  final enabled = ref.watch(tavernSettingsProvider.select((s) => s.loaded && !s.islandNoScripts));
+  if (!enabled) return null;
+  final libraries = ref.watch(tavernCanvasLibrariesProvider);
+  final spreset = ref.watch(tavernSPresetRuntimeProvider);
+  if (libraries.isLoading || spreset.isLoading) return null;
+  return [...?libraries.value, ?spreset.value];
+});
 
 /// Builds the canvas. Tests swap it.
 final tavernCanvasBuilderProvider = Provider<TavernCanvasBuilder>(
@@ -237,7 +247,9 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
     final ink = TavernInkScope.maybeOf(context);
-    final (noScripts, offline) = ref.read(tavernSettingsProvider.select((s) => (s.islandNoScripts, s.islandOffline)));
+    final settings = ref.read(tavernSettingsProvider);
+    if (!settings.loaded) return;
+    final (noScripts, offline) = (settings.islandNoScripts, settings.islandOffline);
     // An ST theme's custom CSS, with its colours chosen and its CSS kept on.
     final themeCss = ref.read(tavernSettingsProvider.select((s) => s.palette)) == TavernPalette.st
         ? ref.read(tavernStThemeProvider)?.canvasCss ?? ''
@@ -258,16 +270,17 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
       libraries = const [];
       card = null;
     } else {
-      final loaded = ref.read(tavernCanvasLibrariesProvider);
-      final spreset = ref.read(tavernSPresetRuntimeProvider);
+      final loaded = ref.read(tavernCanvasAssetsProvider);
       // The chat's scripts are told to the page once it is up (_pushScripts),
       // but it waits for them, so they start with the story.
       final chat = widget.calls?.chatId;
       final scripts = chat == null ? null : ref.read(tavernChatScriptsProvider((chat, character)));
       final data = character == null ? null : ref.read(tavernCardDataProvider(character));
-      if (loaded.isLoading || spreset.isLoading || (scripts?.isLoading ?? false) || (data?.isLoading ?? false)) return;
-      jquery = loaded.value?.first;
-      libraries = [...?loaded.value?.skip(1), ?spreset.value];
+      if (loaded == null || (scripts?.isLoading ?? false) || (data?.isLoading ?? false)) return;
+      final libs = ref.read(tavernCanvasLibrariesProvider).value;
+      final spreset = ref.read(tavernSPresetRuntimeProvider).value;
+      jquery = libs != null && libs.isNotEmpty ? libs.first : null;
+      libraries = [...?libs?.skip(1), ?spreset];
       card = data?.value;
     }
     // The colours are set in place on the loaded page (_pushColors), never by
@@ -691,7 +704,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   Widget build(BuildContext context) {
     ref.listen(
       tavernSettingsProvider.select(
-        (s) => (s.islandNoScripts, s.islandOffline, s.textSize, s.lineHeight, s.palette, s.lowPower),
+        (s) => (s.loaded, s.islandNoScripts, s.islandOffline, s.textSize, s.lineHeight, s.palette, s.lowPower),
       ),
       (_, _) => _open(),
     );
@@ -715,11 +728,8 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
         _pushScripts();
       });
     }
-    ref.listen(tavernSPresetRuntimeProvider, (_, next) {
-      if (!next.isLoading) _open();
-    });
-    ref.listen(tavernCanvasLibrariesProvider, (_, next) {
-      if (!next.isLoading) _open();
+    ref.listen(tavernCanvasAssetsProvider, (_, next) {
+      if (next != null) _open();
     });
     final controller = _controller;
     if (controller == null) return const SizedBox.expand();
