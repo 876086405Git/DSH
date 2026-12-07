@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:collection';
+
 import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_provider.dart';
 import 'package:dsh_app/ui/bots/bot_chat_kit.dart';
 import 'package:dsh_app/ui/tavern/tavern_chat_page.dart';
+import 'package:dsh_app/ui/tavern/tavern_vn_view.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_tavern/dsh_tavern.dart';
@@ -24,6 +28,44 @@ class _Counted extends PreviewTavern {
     if (event is TavernTextDelta) pieces++;
     return event;
   });
+}
+
+class _History extends ListBase<TavernMessage> {
+  final _messages = [
+    for (var i = 0; i < 60; i++)
+      TavernMessage(
+        nodeId: 'history$i',
+        role: TavernRole.character,
+        speaker: 'Reader',
+        text: 'Line $i',
+        at: DateTime(0),
+      ),
+  ];
+  var reads = 0;
+
+  @override
+  int get length => _messages.length;
+  @override
+  set length(int value) => throw UnsupportedError('fixed history');
+  @override
+  TavernMessage operator [](int index) {
+    reads++;
+    return _messages[index];
+  }
+
+  @override
+  void operator []=(int index, TavernMessage value) => throw UnsupportedError('fixed history');
+}
+
+class _StreamingHistory extends PreviewTavern {
+  final history = _History();
+  final events = StreamController<TavernEvent>(sync: true);
+
+  @override
+  Future<List<TavernMessage>> path(String chatId, {int limit = 60, String? beforeNodeId}) async => history;
+
+  @override
+  Stream<TavernEvent> send(String chatId, String text) => events.stream;
 }
 
 Future<void> _open(
@@ -98,6 +140,57 @@ void main() {
     // The rows rebuild when the turn starts, settles and ends, not once per
     // piece (two rows on screen, a rebuild each piece, would be twice the pieces).
     expect(rows, lessThan(tavern.pieces));
+  });
+
+  test('a stored middle reply keeps both sides and paginates every live snapshot independently', () {
+    TavernMessage message(String id) =>
+        TavernMessage(nodeId: id, role: TavernRole.character, speaker: id, text: 'raw $id', at: DateTime(0));
+    final path = [message('before'), message('active'), message('after')];
+    var reads = 0;
+    final pages = tavernLivePages(
+      path,
+      streamNode: 'active',
+      shown: (m) {
+        reads++;
+        return 'display ${m.nodeId}';
+      },
+    );
+    final first = pages('[表情:平静]一句。');
+    final second = pages('[表情:平静]一句。\n\n[表情:惊讶]两句。');
+    expect(reads, 2);
+    expect(second.map((p) => p.text), ['display before', '一句。', '两句。', 'display after']);
+    expect(second.map((p) => p.marker), [null, '平静', '惊讶', null]);
+    expect(second.map((p) => p.streaming), [false, true, true, false]);
+    expect(first, hasLength(3));
+    expect(second.first, same(first.first));
+    expect(second.last, same(first.last));
+    expect(first[1].text, '一句。');
+    expect(pages('').map((p) => p.message.nodeId), ['before', 'after']);
+  });
+
+  testWidgets('visual novel reply beats keep the materialized history', (tester) async {
+    final tavern = _StreamingHistory();
+    addTearDown(tavern.events.close);
+    await _open(tester, tavern, prefs: {'tavern.layout': 'visualNovel'});
+    await tester.enterText(find.byType(TextField), '继续');
+    await tester.pump();
+    await tester.tap(find.byIcon(AppIcons.send));
+    await tester.pump();
+    tavern.events.add(const TavernTextDelta('draft', '第一段'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    List<TavernPage> pages() => tester.widget<TavernVisualNovelView>(find.byType(TavernVisualNovelView)).pages;
+    final before = pages();
+    expect(before, hasLength(61));
+    expect(before.last.text, '第一段');
+    tavern.history.reads = 0;
+    tavern.events.add(const TavernTextDelta('draft', ' 第二段'));
+    await tester.pump();
+    final after = pages();
+    expect(after.last.text, '第一段 第二段');
+    expect(after.first, same(before.first));
+    expect(before.last.text, '第一段');
+    expect(tavern.history.reads, 0);
   });
 
   testWidgets('in 视觉小说 the page being written still follows the reply', (tester) async {

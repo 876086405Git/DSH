@@ -1852,6 +1852,23 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     final shownText = layout == TavernLayout.visualNovel || canvas
         ? {for (final m in (messages ?? const <TavernMessage>[]).reversed) m.nodeId: _shownOf(m)}
         : const <String, String>{};
+    final vnPages = layout == TavernLayout.visualNovel
+        ? tavernLivePages(
+            messages ?? const [],
+            shown: (m) => shownText[m.nodeId] ?? m.text,
+            streamNode: _streamNode,
+            pending: _running
+                ? TavernMessage(
+                    nodeId: _streamNode ?? '',
+                    role: TavernRole.character,
+                    speaker: writer,
+                    speakerCharacterId: speaking,
+                    text: '',
+                    at: DateTime(0),
+                  )
+                : null,
+          )
+        : null;
     // Each message's HTML made again only when its shown text changed.
     final canvasEntries = <TavernCanvasEntry>[];
     if (canvas) {
@@ -1945,33 +1962,11 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
               final String path => ref.watch(tavernCardFontProvider(path)).value,
               null => null,
             },
-            child: layout == TavernLayout.visualNovel
+            child: vnPages != null
                 ? ListenableBuilder(
                     listenable: _live,
                     builder: (context, _) => TavernVisualNovelView(
-                      pages: [
-                        ...tavernPages(
-                          messages ?? const [],
-                          streamNode: _streamNode,
-                          streamText: _live.shown,
-                          shown: (m) => shownText[m.nodeId] ?? m.text,
-                        ),
-                        if (_running &&
-                            _live.shown.isNotEmpty &&
-                            !(messages?.any((m) => m.nodeId == _streamNode) ?? false))
-                          TavernPage(
-                            TavernMessage(
-                              nodeId: _streamNode ?? '',
-                              role: TavernRole.character,
-                              speaker: writer,
-                              speakerCharacterId: speaking,
-                              text: '',
-                              at: DateTime(0),
-                            ),
-                            _live.shown,
-                            streaming: true,
-                          ),
-                      ],
+                      pages: vnPages(_live.shown),
                       name: name,
                       avatarPath: character?.avatarPath,
                       sprites: tavernSprites(character?.assets),

@@ -5,6 +5,7 @@
 // with expression pictures shows the one each page's words call for.
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
@@ -51,6 +52,63 @@ List<TavernPage> tavernPages(
       streaming: m.nodeId == streamNode,
     ),
 ];
+
+/// Prepare the stored path once for a visual novel view. Only the reply's
+/// pages can change on a streaming beat; older snapshots keep their own reply.
+List<TavernPage> Function(String) tavernLivePages(
+  List<TavernMessage> path, {
+  required String Function(TavernMessage) shown,
+  String? streamNode,
+  TavernMessage? pending,
+}) {
+  final stored = <TavernPage>[];
+  TavernMessage? active;
+  var at = 0;
+  for (final message in path) {
+    if (message.nodeId == streamNode) {
+      at = stored.length;
+      active = message;
+    } else {
+      stored.addAll(_messagePages(message, shown(message), streaming: false));
+    }
+  }
+  final history = UnmodifiableListView(stored);
+  final reply = active ?? pending;
+  if (reply == null) return (_) => history;
+  final inPath = active != null;
+  final insert = inPath ? at : history.length;
+  return (text) {
+    if (text.isEmpty) return history;
+    // A reply not yet stored is a single draft page, with its live speaker.
+    final pages = inPath ? _messagePages(reply, text, streaming: true) : [TavernPage(reply, text, streaming: true)];
+    return pages.isEmpty ? history : _ReplyPages(history, insert, pages);
+  };
+}
+
+/// Index the immutable reply between the unchanged pages without copying
+/// the transcript on every beat.
+class _ReplyPages extends ListBase<TavernPage> {
+  _ReplyPages(this.history, this.at, this.reply);
+  final List<TavernPage> history;
+  final int at;
+  final List<TavernPage> reply;
+
+  @override
+  int get length => history.length + reply.length;
+
+  @override
+  TavernPage operator [](int index) {
+    if (index < at) return history[index];
+    if (index < at + reply.length) return reply[index - at];
+    return history[index - reply.length];
+  }
+
+  @override
+  set length(int value) => throw UnsupportedError('Read-only visual novel pages');
+
+  @override
+  void operator []=(int index, TavernPage value) => throw UnsupportedError('Read-only visual novel pages');
+}
 
 /// [m]'s pages from [text]: each paragraph's, markers taken out, each page
 /// carrying the marker in force. Kept with the message: the view is built
