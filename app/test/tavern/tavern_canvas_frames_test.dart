@@ -21,6 +21,7 @@ void main() {
           lineHeight: 1.6,
           nonce: 'n0nce',
           jquery: File('assets/tavern/jquery-3.7.1.min.js').readAsStringSync(),
+          characterId: 'host-character',
           card: const {
             'extensions': {
               'dshgo': {

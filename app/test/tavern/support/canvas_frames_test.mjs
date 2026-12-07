@@ -69,6 +69,43 @@ test('the generated canvas can load on WebKit versions without regexp lookbehind
   assert.equal(/\(\?<[=!]/.test(script), false);
 });
 
+test('worldbook bindings keep their directory names on the host and its front ends', async () => {
+  const { host } = canvas();
+  await host.waitGlobalInitialized('Mvu');
+  const { child } = front(host, 0);
+  const apis = [host.TavernHelper, child.TavernHelper];
+  const standalone = { kind: 'standalone', bookId: 'same-id' };
+  const embedded = { kind: 'embedded', characterId: 'same-id' };
+  const missing = { kind: 'standalone', bookId: 'removed' };
+  let seq = 0;
+  function deliver(books, bindings) {
+    host.dsh.scripts.deliver({ kind: 'cache', seq: ++seq, delta: {
+      baseRevision: 'r1', newRevision: 'r1', resourceRefs: { bookDirectory: { books }, bookBindings: bindings },
+    } });
+  }
+  function expectBindings(global, primary, additional) {
+    for (const api of apis) {
+      assert.deepEqual(Array.from(api.getGlobalWorldbookNames()), global);
+      const modern = api.getCharWorldbookNames('current');
+      const legacy = api.getCharLorebooks({ name: 'host-character' });
+      for (const names of [modern, legacy]) {
+        assert.equal(names.primary, primary);
+        assert.deepEqual(Array.from(names.additional), additional);
+      }
+      assert.equal(api.getCurrentCharPrimaryLorebook(), primary);
+    }
+  }
+  expectBindings([], null, []);
+  const all = { scope: 'global', additional: [embedded, missing, standalone] };
+  const card = { scope: 'character', targetId: 'host-character', primary: standalone, additional: [embedded] };
+  deliver([{ ref: standalone, name: '同名书' }, { ref: embedded, displayName: '同名书' }], [all, card]);
+  expectBindings(['同名书', '同名书'], '同名书', ['同名书']);
+  deliver([{ ref: standalone, name: '改名' }, { ref: embedded, displayName: '内嵌书' }], [all, card]);
+  expectBindings(['内嵌书', '改名'], '改名', ['内嵌书']);
+  deliver([], [all, card]);
+  expectBindings([], null, []);
+});
+
 test('five independent front ends read and update their own floor after ready, a timer and a Promise', async () => {
   const { host, messages } = canvas();
   await host.waitGlobalInitialized('Mvu');

@@ -563,7 +563,7 @@ const _js = r'''
     for(var i=0;i<l.length;i++)if(l[i].scope===scope&&(scope==='global'||l[i].targetId===targetId))return l[i];
     return null;
   }
-  function names(refs){return [].concat(refs||[]).map(bookNameOf).filter(function(n){return n!=null;});}
+  function boundBookNames(refs){return [].concat(refs||[]).map(bookNameOf).filter(function(n){return n!=null;});}
   function charTarget(name){
     if(cardId&&isCurrent(name==null?'current':name))return cardId;
     throw refused('notFound','Not this chat\'s character: '+name);
@@ -573,10 +573,10 @@ const _js = r'''
     if(id&&(name==null||name==='current'||name===id))return id;
     throw refused('notFound','Not this chat: '+name);
   }
-  function getGlobalWorldbookNames(){var b=bindingsOf('global');return b?names(b.additional):[];}
+  function getGlobalWorldbookNames(){var b=bindingsOf('global');return b?boundBookNames(b.additional):[];}
   function getCharWorldbookNames(name){
     var b=bindingsOf('character',charTarget(name));
-    return {primary:b&&b.primary?bookNameOf(b.primary):null,additional:b?names(b.additional):[]};
+    return {primary:b&&b.primary?bookNameOf(b.primary):null,additional:b?boundBookNames(b.additional):[]};
   }
   function getChatWorldbookName(name){var b=bindingsOf('chat',chatTarget(name));return b&&b.primary?bookNameOf(b.primary):null;}
   function refOf(name){return name==null?Promise.resolve(null):call('resolveBook',{nameOrHandle:String(name)});}
