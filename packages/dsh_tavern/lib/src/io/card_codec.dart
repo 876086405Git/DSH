@@ -180,7 +180,13 @@ class TavernCard {
 /// Pure container codec. Run CPU work off the UI isolate (as CharacterLibrary
 /// does); no asset URL is fetched and no card content is executed here.
 class CardCodec {
-  const CardCodec();
+  const CardCodec() : _stableAssets = false;
+
+  /// Exports a library snapshot whose resource buffers stay unchanged for
+  /// this synchronous encoding. The default codec reads every URI afresh.
+  const CardCodec.forStoredExport() : _stableAssets = true;
+
+  final bool _stableAssets;
 
   /// Decodes an image directly, without reading or adopting card metadata.
   /// Callers run this CPU work in the existing image isolate boundary.
@@ -466,6 +472,7 @@ class CardCodec {
     }
     final assets = data['assets'];
     if (assets is! List<Object?>) return;
+    Map<(Uint8List, String), String>? encoded;
     for (final asset in assets.whereType<Map<String, Object?>>()) {
       final uri = asset['uri'];
       if (uri is! String) continue;
@@ -473,7 +480,10 @@ class CardCodec {
         continue;
       }
       final bytes = card.assetBytes(uri);
-      if (bytes != null) asset['uri'] = Uri.dataFromBytes(bytes, mimeType: _assetMime(_text(asset['ext']))).toString();
+      if (bytes == null) continue;
+      final mime = _assetMime(_text(asset['ext']));
+      String dataUri() => Uri.dataFromBytes(bytes, mimeType: mime).toString();
+      asset['uri'] = _stableAssets ? (encoded ??= {}).putIfAbsent((bytes, mime), dataUri) : dataUri();
     }
   }
 }
