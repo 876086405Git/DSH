@@ -87,22 +87,24 @@ class RuntimeInstaller(
                     onProgress(aggregate, total)
                 }
             }
-            timed("verify") {
-                // Parallel readers revisit compressed bytes; hash each selected asset once, in order.
-                val digest = MessageDigest.getInstance("SHA-256")
-                DigestInputStream(context.assets.open(assetPath, AssetManager.ACCESS_STREAMING), digest).use { input ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (input.read(buffer) >= 0) {}
-                }
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                val expected = archive.sha256
-                if (expected != null && !expected.equals(actual, ignoreCase = true)) {
-                    staging.deleteRecursivelySafely()
-                    throw IllegalStateException(AppStrings.get(context, R.string.service_package_checksum_failed))
+            val expected = archive.sha256
+            if (expected != null) {
+                timed("verify") {
+                    // Parallel readers revisit compressed bytes; hash each selected asset once, in order.
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    DigestInputStream(context.assets.open(assetPath, AssetManager.ACCESS_STREAMING), digest).use { input ->
+                        val buffer = ByteArray(1 shl 16)
+                        while (input.read(buffer) >= 0) {}
+                    }
+                    val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!expected.equals(actual, ignoreCase = true)) {
+                        staging.deleteRecursivelySafely()
+                        throw IllegalStateException(AppStrings.get(context, R.string.service_package_checksum_failed))
+                    }
                 }
             }
             timed("extract") {
-                val extractor = TarExtractor(staging, progress)
+                val extractor = TarExtractor(staging, cleanTarget = index == 0, onProgress = progress)
                 if (archive.asset.endsWith(".xz") && assetLengths[index] > 0) {
                     val decoded = ParallelXZInputStream.open(
                         { AssetSeekableInputStream(context.assets.openFd(assetPath)) }, progress,

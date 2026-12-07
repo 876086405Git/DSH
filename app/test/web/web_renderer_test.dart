@@ -298,4 +298,70 @@ void main() {
     expect(_web.controllers.last.calls, contains('loadHtmlString'));
     expect(find.byKey(fakeWebViewKey), findsOneWidget);
   });
+
+  testWidgets('WebViewPage pauses and resumes its native WebView on hide/show and route cover', (tester) async {
+    usePhoneView(tester);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      testApp(
+        Navigator(
+          key: navigator,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => WebViewPage(url: _url, title: '网页版', dshWeb: true),
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+    final page = _web.controllers.single;
+    final id = page.webViewIdentifier;
+    page.finish();
+    await tester.pump();
+
+    // App background hides and pauses; canonical Flutter lifecycle sequence.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(_islands.paused, [id]);
+    expect(_islands.resumed, isEmpty);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(_islands.resumed, [id]);
+
+    // Pushing a full route covers the WebView and pauses it; popping resumes it.
+    navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('cover'))));
+    await tester.pumpAndSettle();
+    expect(_islands.paused, [id, id]);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(_islands.resumed, [id, id]);
+  });
+
+  testWidgets('WebViewPage disables live BackdropFilter on seat/side chrome and guards phone CSS re-injection', (
+    tester,
+  ) async {
+    // Seat chrome: dshWeb with phoneLayout == false on phone width.
+    usePhoneView(tester);
+    await tester.pumpWidget(testApp(WebViewPage(url: _url, title: '网页版', dshWeb: true, phoneLayout: false)));
+    await _settle(tester);
+    expect(find.byType(BackdropFilter), findsNothing);
+
+    // Side chrome: dshWeb with phoneLayout == true on desktop width (>= 1024).
+    tester.view.physicalSize = const Size(1200 * 2, 800 * 2);
+    await tester.pumpWidget(testApp(WebViewPage(url: _url, title: '网页版', dshWeb: true, phoneLayout: true)));
+    await _settle(tester);
+    expect(find.byType(BackdropFilter), findsNothing);
+
+    // Phone layout script skips reassigning ~365 KB font CSS if #dsh-app-phone already exists.
+    final page = _web.controllers.last;
+    page.finish();
+    await _settle(tester);
+    final phoneCss = page.scripts.where((s) => s.contains("getElementById('dsh-app-phone')"));
+    expect(phoneCss, isNotEmpty);
+    expect(phoneCss.first, contains("if (document.getElementById('dsh-app-phone')) return;"));
+  });
 }

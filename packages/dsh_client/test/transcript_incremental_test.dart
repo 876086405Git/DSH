@@ -463,4 +463,58 @@ void main() {
     p.wire(ev(2, 'turn/start', {'turn': 9}));
     p.wire(snapshot([end(6)], cursor: 6), resync: true);
   });
+  test('implicitly interrupted turn prefix, log epoch, live items, and pending map identity', () {
+    final p = Diff();
+    final logView = p.a.events as SessionLogView;
+    final epoch0 = logView.epoch;
+    // Turn 1 starts without turn/end, then Turn 2 starts and ends (implicitly closing Turn 1).
+    p.wire(ev(1, 'turn/start', {'turn': 1}));
+    p.wire(assistant(2, 1));
+    p.wire(ev(3, 'turn/start', {'turn': 2}));
+    p.wire(assistant(4, 1));
+    p.wire(end(5));
+    expect(logView.epoch, epoch0, reason: 'strict appends keep log epoch');
+    final turn1 = p.a.turns.first;
+    final turn2 = p.a.turns[1];
+    expect(turn1.endSeq, isNull);
+    expect(turn1.running, isFalse);
+
+    // Subsequent turns reuse both the implicitly closed Turn 1 and Turn 2 instances.
+    p.wire(ev(6, 'turn/start', {'turn': 3}));
+    p.wire(assistant(7, 1));
+    expect(p.a.turns[0], same(turn1));
+    expect(p.a.turns[1], same(turn2));
+
+    // Pending approvals / questions keep map identity across unrelated events and reset on mutation.
+    final emptyApprovals = p.a.pendingApprovals;
+    final emptyQuestions = p.a.pendingQuestions;
+    p.wire(ev(8, 'future/unknown', {}));
+    expect(p.a.pendingApprovals, same(emptyApprovals));
+    expect(p.a.pendingQuestions, same(emptyQuestions));
+    p.apply(
+      () => const ApprovalRequestedEvent(
+        ApprovalRequest(eventId: 'ap1', sessionId: 's', toolName: 'bash', callId: 'c1'),
+      ),
+    );
+    final withApproval = p.a.pendingApprovals;
+    expect(withApproval, isNot(same(emptyApprovals)));
+    p.wire(ev(9, 'future/unknown', {}));
+    expect(p.a.pendingApprovals, same(withApproval));
+    p.apply(() => const HostRequestCancelledEvent('ap1'));
+    expect(p.a.pendingApprovals, isEmpty);
+
+    // Live drafts share durable prefix across chunks while keeping earlier snapshots immutable.
+    p.apply(() => const AssistantStreamStarted('att1', 1, turn: 3, step: 2, startedAfterSeq: 9));
+    p.apply(() => AssistantChunkEvent('att1', 1, index: 0, time: DateTime(2026), chunk: const TextDeltaChunk(0, 'A')));
+    final snap1 = p.a.items as LiveChatItems;
+    p.apply(() => AssistantChunkEvent('att1', 2, index: 1, time: DateTime(2026), chunk: const TextDeltaChunk(0, 'B')));
+    final snap2 = p.a.items as LiveChatItems;
+    expect(snap1.sharesDurablePrefix(snap2), isTrue);
+    expect((snap1.last as AssistantChatItem).text, 'A');
+    expect((snap2.last as AssistantChatItem).text, 'AB');
+
+    // Out-of-order replacement increments epoch.
+    p.wire(ev(2, 'future/unknown', {}));
+    expect(logView.epoch, greaterThan(epoch0));
+  });
 }

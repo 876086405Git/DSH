@@ -102,9 +102,11 @@ Future<UiSkillBundle> loadUiSkillBundle([UiAssetReader? read, String name = uiSk
     if (harmony != null)
       for (final MapEntry(key: asset, value: target) in harmony.entries) '$target': '$asset',
   };
-  return UiSkillBundle({
-    for (final MapEntry(key: target, value: asset) in assets.entries) target: await reader('$assetDir$asset'),
-  }, name: name);
+  final loaded = await Future.wait([
+    for (final MapEntry(key: target, value: asset) in assets.entries)
+      reader('$assetDir$asset').then((text) => MapEntry(target, text)),
+  ]);
+  return UiSkillBundle(Map.fromEntries(loaded), name: name);
 }
 
 /// Whether [skillMd] still carries the managed line in its front matter.

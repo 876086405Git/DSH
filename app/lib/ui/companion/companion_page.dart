@@ -86,6 +86,7 @@ import '../settings/appearance/appearance_page.dart' show AccentDot;
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
+import '../theme/glass.dart';
 import '../theme/semantic_colors.dart';
 import '../theme/motion.dart';
 import '../theme/surfaces.dart';
@@ -4290,10 +4291,65 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final navSpace = navShown ? CompanionSectionNav.height + 10 : 0.0;
     final appearance = ref.watch(companionAppearanceProvider);
     final roomSurfaces = DshSurfaces.of(context);
+    final topBar = Row(
+      children: [
+        CompanionRoundButton(
+          icon: AppIcons.back,
+          label: MaterialLocalizations.of(context).backButtonTooltip,
+          grouped: true,
+          onTap: () {
+            _acted();
+            unawaited(Navigator.of(context).maybePop());
+          },
+        ),
+        // In the section her page is on the bar, so no ⋯ here: one key each side.
+        if (!widget.sections) const SizedBox(width: 52),
+        // Her conversation's key on the right: the same room on the left keeps her name centred.
+        if (_stageReady && chatId != null) const SizedBox(width: 52),
+        Expanded(
+          child: Center(
+            child: _stageReady
+                ? CompanionNamePlate(
+                    name: name,
+                    activity: _activity,
+                    onTap: () => unawaited(_openAppearance()),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+        if (_stageReady) ...[
+          if (chatId != null) ...[
+            CompanionRoundButton(
+              icon: AppIcons.conversations,
+              label: l10n.companionLogOpenChat,
+              grouped: true,
+              onTap: _openFullChat,
+            ),
+            const SizedBox(width: 8),
+          ],
+          CompanionRoundButton(
+            icon: AppIcons.history,
+            label: l10n.companionLogTitle,
+            grouped: true,
+            active: _logOpen,
+            // Over the half log too: the same key puts it away.
+            onTap: _logOpen ? _closeLog : _openLog,
+          ),
+          if (!widget.sections) ...[
+            const SizedBox(width: 8),
+            CompanionRoundButton(icon: AppIcons.more, label: l10n.companionMenu, grouped: true, onTap: _openMenu),
+          ],
+        ] else
+          SizedBox(width: widget.sections ? 44 : 96),
+      ],
+    );
     final room = Stack(
       fit: StackFit.expand,
       children: [
-        CompanionRoomBackdrop(appearance: appearance),
+        // Under the opaque built-in ocean stage once ready, the Flutter backdrop
+        // is completely occluded; skip painting its radial gradients and motes.
+        if (!showStage || !_stageReady || appearance.usesCustomStageBackdrop)
+          CompanionRoomBackdrop(appearance: appearance),
         if (showStage)
           // A finger landing on her already counts, before the stage knows
           // whether it was a tap, a pat or nothing (C452 §5.1).
@@ -4343,58 +4399,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           top: padding.top + 8,
           left: companionEdge,
           right: companionEdge,
-          child: Row(
-            children: [
-              CompanionRoundButton(
-                icon: AppIcons.back,
-                label: MaterialLocalizations.of(context).backButtonTooltip,
-                grouped: true,
-                onTap: () {
-                  _acted();
-                  unawaited(Navigator.of(context).maybePop());
-                },
-              ),
-              // In the section her page is on the bar, so no ⋯ here: one key each side.
-              if (!widget.sections) const SizedBox(width: 52),
-              // Her conversation's key on the right: the same room on the left keeps her name centred.
-              if (_stageReady && chatId != null) const SizedBox(width: 52),
-              Expanded(
-                child: Center(
-                  child: _stageReady
-                      ? CompanionNamePlate(
-                          name: name,
-                          activity: _activity,
-                          onTap: () => unawaited(_openAppearance()),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
-              if (_stageReady) ...[
-                if (chatId != null) ...[
-                  CompanionRoundButton(
-                    icon: AppIcons.conversations,
-                    label: l10n.companionLogOpenChat,
-                    grouped: true,
-                    onTap: _openFullChat,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                CompanionRoundButton(
-                  icon: AppIcons.history,
-                  label: l10n.companionLogTitle,
-                  grouped: true,
-                  active: _logOpen,
-                  // Over the half log too: the same key puts it away.
-                  onTap: _logOpen ? _closeLog : _openLog,
-                ),
-                if (!widget.sections) ...[
-                  const SizedBox(width: 8),
-                  CompanionRoundButton(icon: AppIcons.more, label: l10n.companionMenu, grouped: true, onTap: _openMenu),
-                ],
-              ] else
-                SizedBox(width: widget.sections ? 44 : 96),
-            ],
-          ),
+          child: showStage ? GlassOverNativeView(child: topBar) : topBar,
         ),
         // Over her stage and top bar, under her input: she stays in sight
         // above the half log, and in its window over the full one.
@@ -4414,9 +4419,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             left: companionEdge,
             right: companionEdge,
             bottom: max(insets, padding.bottom + navSpace) + companionEdge,
-            child: _Measured(
-              onHeight: _onBottomHeight,
-              child: Column(
+            child: GlassOverNativeView(
+              child: _Measured(
+                onHeight: _onBottomHeight,
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -4579,35 +4585,33 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                       label: Text(l10n.companionAssistantPageAttached),
                       onDeleted: () => setState(() => _assistantPage = null),
                     ),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _input,
-                    builder: (context, value, _) => CompanionComposer(
-                      // Reaching for the keyboard is not talking over her: she finishes
-                      // her sentence; sending (or the microphone) is what stops her.
-                      // While she voices a memory follow-up, acting would withdraw it
-                      // and cut her off, so typing only marks that the person is here.
-                      onUserInput: () => _memoryFollowupTicket == null ? _acted() : _observeLateUse(interaction: true),
-                      input: _input,
-                      focus: _focus,
-                      hint: l10n.companionInputHint(name),
-                      running: _running,
-                      busy: _sending,
-                      listening: _voice.active,
-                      voiceAvailable: _voice.available,
-                      onSend: _send,
-                      onStop: _stop,
-                      onCall: _openCall,
-                      onVoice: () {
-                        // Reaching for the microphone is already doing something.
-                        _acted();
-                        // Her voice off before the microphone opens.
-                        _hush();
-                        _voice.active ? _voice.stop() : _voice.start();
-                      },
-                    ),
+                  CompanionComposer(
+                    // Reaching for the keyboard is not talking over her: she finishes
+                    // her sentence; sending (or the microphone) is what stops her.
+                    // While she voices a memory follow-up, acting would withdraw it
+                    // and cut her off, so typing only marks that the person is here.
+                    onUserInput: () => _memoryFollowupTicket == null ? _acted() : _observeLateUse(interaction: true),
+                    input: _input,
+                    focus: _focus,
+                    hint: l10n.companionInputHint(name),
+                    running: _running,
+                    busy: _sending,
+                    listening: _voice.active,
+                    voiceAvailable: _voice.available,
+                    onSend: _send,
+                    onStop: _stop,
+                    onCall: _openCall,
+                    onVoice: () {
+                      // Reaching for the microphone is already doing something.
+                      _acted();
+                      // Her voice off before the microphone opens.
+                      _hush();
+                      _voice.active ? _voice.stop() : _voice.start();
+                    },
                   ),
                 ],
               ),
+            ),
             ),
           ),
       ],
@@ -4617,6 +4621,24 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     }
     final tabDuration = AppMotion.of(context, AppMotion.quick);
     final navDuration = AppMotion.of(context, AppMotion.standard);
+    final sectionNav = CompanionSectionNav(
+      selected: _tab.index,
+      onSelect: (index) => _selectTab(_CompanionTab.values[index]),
+      items: [
+        (icon: AppIcons.home, activeIcon: null, label: l10n.companionTabRoom),
+        (
+          icon: AppIcons.bookmark,
+          activeIcon: AppIcons.bookmarkActive,
+          label: l10n.companionTabMemory,
+        ),
+        (icon: AppIcons.reminder, activeIcon: null, label: l10n.companionTabTasks),
+        (
+          icon: AppIcons.postLike,
+          activeIcon: AppIcons.postLikeActive,
+          label: l10n.companionTabHer,
+        ),
+      ],
+    );
     return Scaffold(
       backgroundColor: roomSurfaces.backdropBottom,
       resizeToAvoidBottomInset: false,
@@ -4671,24 +4693,9 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
                 child: AnimatedOpacity(
                   opacity: navShown ? 1 : 0,
                   duration: tabDuration,
-                  child: CompanionSectionNav(
-                    selected: _tab.index,
-                    onSelect: (index) => _selectTab(_CompanionTab.values[index]),
-                    items: [
-                      (icon: AppIcons.home, activeIcon: null, label: l10n.companionTabRoom),
-                      (
-                        icon: AppIcons.bookmark,
-                        activeIcon: AppIcons.bookmarkActive,
-                        label: l10n.companionTabMemory,
-                      ),
-                      (icon: AppIcons.reminder, activeIcon: null, label: l10n.companionTabTasks),
-                      (
-                        icon: AppIcons.postLike,
-                        activeIcon: AppIcons.postLikeActive,
-                        label: l10n.companionTabHer,
-                      ),
-                    ],
-                  ),
+                  child: _tab == _CompanionTab.room && showStage
+                      ? GlassOverNativeView(child: sectionNav)
+                      : sectionNav,
                 ),
               ),
             ),

@@ -15,7 +15,7 @@
 
 import 'package:dsh_client/dsh_client.dart';
 
-import '../ui/chat/media/generate_header.dart';
+import '../media/generate_header.dart';
 
 /// The metadata key the catalogue sits under.
 const mediaCatalogMetaKey = 'dsh-go/media/catalog';

@@ -121,7 +121,6 @@ class DshProcess(
             "{NATIVE_LIB_DIR}" to context.applicationInfo.nativeLibraryDir,
             "{ROOTFS}" to rootfs.canonicalPath,
             "{TMP}" to tmp.absolutePath,
-            "{FILES_DIR}" to context.filesDir.absolutePath,
             "{PORT}" to port.toString(),
         )
         fun expand(s: String) = vars.entries.fold(s) { acc, (k, v) -> acc.replace(k, v) }
@@ -415,12 +414,18 @@ class DshProcess(
         val base = "http://127.0.0.1:$port"
         thread(name = "dsh-ready", isDaemon = true) {
             val deadline = System.currentTimeMillis() + 90_000
+            var delayMs = 20L
             while (System.currentTimeMillis() < deadline && !stopping && process?.isAlive == true) {
                 if (canConnect(port)) {
                     listener.onReady(this, base, token)
                     return@thread
                 }
-                Thread.sleep(250)
+                Thread.sleep(delayMs)
+                delayMs = when {
+                    delayMs < 50L -> 50L
+                    delayMs < 100L -> 100L
+                    else -> 250L
+                }
             }
             if (!stopping && process?.isAlive == true) {
                 failStart("token seen but port $port never accepted connections")

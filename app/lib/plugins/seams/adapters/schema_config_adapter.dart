@@ -9,12 +9,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../state/engine_settings/namespace_copy.dart';
+import '../../../state/engine_settings/schema_sections.dart' show namespaceTitle, schemaSections;
 import '../../../state/engine_settings_state.dart';
 import '../../../state/plugins_state.dart';
 import '../../../ui/common/list_page_row.dart';
-import '../../../ui/engine_settings/engine_settings_page.dart' show namespaceTitle, openSettingsPage;
-import '../../../ui/engine_settings/namespace_copy.dart';
-import '../../../ui/engine_settings/schema_form.dart';
+import '../../../ui/engine_settings/engine_settings_page.dart' show openSettingsPage;
+import '../../../ui/engine_settings/schema_form.dart' show schemaFormGroups;
 import '../../../ui/theme/app_icons.dart';
 import '../seat_models.dart';
 import '../seat_planner.dart';

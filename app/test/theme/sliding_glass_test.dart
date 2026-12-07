@@ -237,6 +237,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsNothing);
       expect(_settled(tester), 0);
+      // Returning to rest when blur is disabled must NOT tick a settle-fade animation.
+      motion.value = 1;
+      await tester.pump();
+      expect(_settled(tester), 1);
+      expect(tester.binding.hasScheduledFrame, isFalse);
     });
   }
 

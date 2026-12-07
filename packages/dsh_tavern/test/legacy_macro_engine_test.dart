@@ -192,6 +192,49 @@ void main() {
       expect(modern.expand(text, c), newValue);
     }
   });
+
+  test('plain-string fast path preserves eager card errors, onDemand mode, dependency hooks and angle-to-curly chaining', () {
+    // 1. Eager card validation still throws on non-string field for plain text.
+    final badCardCtx = context(card: {'description': 123});
+    expect(() => engine.expand('plain text', badCardCtx), throwsArgumentError);
+
+    // 2. prepareCharacterFieldsOnDemand skips eager card side effects while still observing chatIdHash.
+    final local = <String, Object?>{'n': 0};
+    final hashes = <num>[];
+    final deps = <String>[];
+    final onDemandCtx = MacroContext(
+      localVariables: local,
+      card: {'description': '{{incvar::n}}{{char}}', 'personality': 123},
+      chatId: 'review',
+      onChatIdHash: hashes.add,
+      onCharacterDependency: deps.add,
+    );
+    expect(engine.expand('plain text', onDemandCtx, prepareCharacterFieldsOnDemand: true), 'plain text');
+    expect(local['n'], 0);
+    expect(hashes, hasLength(1));
+    expect(deps, isEmpty);
+
+    // 3. Eager card field reading {{char}} still triggers onCharacterDependency even for plain outer text.
+    final eagerDeps = <String>[];
+    final eagerCtx = MacroContext(
+      localVariables: local,
+      card: {'name': 'Alice', 'description': '{{char}}'},
+      chatId: 'review',
+      onCharacterDependency: eagerDeps.add,
+    );
+    expect(engine.expand('plain text', eagerCtx), 'plain text');
+    expect(eagerDeps, ['name']);
+
+    // 4. Angle tag expanding into curly macro still runs subsequent passes.
+    final chainLocal = <String, Object?>{'k': 0};
+    final chainCtx = MacroContext(
+      localVariables: chainLocal,
+      userName: '{{incvar::k}}',
+      replaceCharacterCard: false,
+    );
+    expect(engine.expand('hit:<USER>', chainCtx), 'hit:1');
+    expect(chainLocal['k'], 1);
+  });
 }
 
 List<Map<String, Object?>> _rows(Object? value) => (value! as List<Object?>).cast<Map<String, Object?>>();

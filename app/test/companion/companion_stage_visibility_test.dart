@@ -9,14 +9,32 @@ import 'package:dsh_app/ui/companion/companion_stage.dart';
 import 'package:dsh_app/ui/plugins/islands/island_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+// ignore: depend_on_referenced_packages
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
 import '../plugins/islands/support/fakes.dart';
 
+class _IdentifiedController extends FakeWebViewController {
+  _IdentifiedController(super.params) : webViewIdentifier = _next++;
+
+  static int _next = 1;
+  final int webViewIdentifier;
+}
+
+class _IdentifiedWebViewPlatform extends FakeWebViewPlatform {
+  @override
+  PlatformWebViewController createPlatformWebViewController(PlatformWebViewControllerCreationParams params) {
+    final page = _IdentifiedController(params);
+    controllers.add(page);
+    return page;
+  }
+}
+
 class _Room {
-  _Room(this.root);
+  _Room(this.root, {bool identified = false}) : web = identified ? _IdentifiedWebViewPlatform() : FakeWebViewPlatform();
   final Directory root;
-  final web = FakeWebViewPlatform();
+  final FakeWebViewPlatform web;
+  final islands = FakeIslandPlatform();
   final navigator = GlobalKey<NavigatorState>();
   final controller = CompanionStageController();
   final failures = <String>[];
@@ -30,7 +48,7 @@ class _Room {
 
   Future<void> open(WidgetTester tester, {AppLifecycleState lifecycle = AppLifecycleState.resumed}) async {
     WebViewPlatform.instance = web;
-    IslandPlatform.instance = FakeIslandPlatform();
+    IslandPlatform.instance = islands;
     tester.binding.handleAppLifecycleStateChanged(lifecycle);
     await tester.pumpWidget(
       MaterialApp(
@@ -198,6 +216,60 @@ void main() {
     room.ready();
     await tester.pump();
     expect(room.commands.where((type) => type == 'pause'), isEmpty);
+    await room.close(tester);
+  });
+
+  testWidgets('native WebView pauses on full route cover and hidden/paused/detached, not on modal sheets or inactive', (
+    tester,
+  ) async {
+    final room = _Room(root, identified: true);
+    await room.open(tester);
+    room.ready();
+    await tester.pump();
+    room.islands.calls.clear();
+
+    // Modal sheet leaves native WebView running.
+    unawaited(
+      showModalBottomSheet<void>(
+        context: room.navigator.currentContext!,
+        builder: (_) => const SizedBox(height: 200, child: Text('sheet')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(room.islands.calls, isEmpty);
+    room.navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(room.islands.calls, isEmpty);
+
+    // Split-screen / freeform / notification shade (inactive) keeps native WebView running.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(room.islands.calls, isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(room.islands.calls, isEmpty);
+
+    // Full route cover pauses and resumes native WebView.
+    await room.cover(tester);
+    await room.uncover(tester);
+    expect(room.islands.calls, ['pause', 'resume']);
+
+    // Hidden / paused / detached pause native WebView; returning to inactive or resumed resumes it.
+    room.islands.calls.clear();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(room.islands.calls, ['pause']);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(room.islands.calls, ['pause', 'resume']);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+    await tester.pump();
+    expect(room.islands.calls, ['pause', 'resume', 'pause']);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(room.islands.calls, ['pause', 'resume', 'pause', 'resume']);
     await room.close(tester);
   });
 }

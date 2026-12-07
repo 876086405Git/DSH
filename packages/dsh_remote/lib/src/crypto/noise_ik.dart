@@ -128,40 +128,60 @@ const DartChacha20 _aead = DartChacha20.poly1305Aead();
 const int _maxNonce = 0x3fffffffffffffff;
 
 class _CipherState {
-  _CipherState([this._key]);
+  _CipherState([Uint8List? key]) {
+    if (key != null) initializeKey(key);
+  }
 
   Uint8List? _key;
+  SecretKeyData? _secretKey;
+  final Uint8List _nonceBuf = Uint8List(12);
+  late final ByteData _nonceView = ByteData.sublistView(_nonceBuf);
   int nonce = 0;
 
   bool get hasKey => _key != null;
 
   void initializeKey(Uint8List key) {
+    _secretKey?.destroy();
+    _key?.fillRange(0, _key!.length, 0);
     _key = key;
+    _secretKey = SecretKeyData(key, overwriteWhenDestroyed: true);
     nonce = 0;
   }
 
-  static List<int> _nonceBytes(int n) {
-    final out = Uint8List(12);
-    final view = ByteData.sublistView(out);
-    view.setUint32(4, n & 0xffffffff, Endian.little);
-    view.setUint32(8, (n >> 32) & 0xffffffff, Endian.little);
-    return out;
+  Uint8List _writeNonce(int n) {
+    _nonceView.setUint32(4, n & 0xffffffff, Endian.little);
+    _nonceView.setUint32(8, (n >> 32) & 0xffffffff, Endian.little);
+    return _nonceBuf;
   }
 
   Uint8List encryptWithAd(List<int> ad, List<int> plaintext) {
-    final key = _key;
-    if (key == null) return Uint8List.fromList(plaintext);
+    final secretKey = _secretKey;
+    if (secretKey == null) return Uint8List.fromList(plaintext);
     if (nonce >= _maxNonce) {
       throw const NoiseSessionError('NOISE_NONCE_EXHAUSTED', 'The Noise nonce space is exhausted.');
     }
-    final box = _aead.encryptSync(plaintext, secretKey: SecretKeyData(key), nonce: _nonceBytes(nonce), aad: ad);
+    final plainLen = plaintext.length;
+    final out = Uint8List(plainLen + _tagBytes);
+    final cipherBuf = Uint8List.sublistView(out, 0, plainLen);
+    cipherBuf.setRange(0, plainLen, plaintext);
+    final box = _aead.encryptSync(
+      cipherBuf,
+      secretKey: secretKey,
+      nonce: _writeNonce(nonce),
+      aad: ad,
+      possibleBuffer: cipherBuf,
+    );
+    if (!identical(box.cipherText, cipherBuf)) {
+      out.setRange(0, plainLen, box.cipherText);
+    }
+    out.setRange(plainLen, out.length, box.mac.bytes);
     nonce++;
-    return concatBytes([box.cipherText, box.mac.bytes]);
+    return out;
   }
 
   Uint8List decryptWithAd(List<int> ad, List<int> ciphertext) {
-    final key = _key;
-    if (key == null) return Uint8List.fromList(ciphertext);
+    final secretKey = _secretKey;
+    if (secretKey == null) return Uint8List.fromList(ciphertext);
     if (ciphertext.length < _tagBytes) {
       throw const NoiseSessionError('NOISE_MESSAGE_INVALID', 'Noise ciphertext is shorter than its tag.');
     }
@@ -169,21 +189,33 @@ class _CipherState {
       throw const NoiseSessionError('NOISE_NONCE_EXHAUSTED', 'The Noise nonce space is exhausted.');
     }
     final split = ciphertext.length - _tagBytes;
+    final List<int> cipherSlice;
+    final List<int> macSlice;
+    if (ciphertext is Uint8List) {
+      cipherSlice = Uint8List.sublistView(ciphertext, 0, split);
+      macSlice = Uint8List.sublistView(ciphertext, split);
+    } else {
+      cipherSlice = ciphertext.sublist(0, split);
+      macSlice = ciphertext.sublist(split);
+    }
     final List<int> plaintext;
     try {
       plaintext = _aead.decryptSync(
-        SecretBox(ciphertext.sublist(0, split), nonce: _nonceBytes(nonce), mac: Mac(ciphertext.sublist(split))),
-        secretKey: SecretKeyData(key),
+        SecretBox(cipherSlice, nonce: _writeNonce(nonce), mac: Mac(macSlice)),
+        secretKey: secretKey,
         aad: ad,
       );
     } on SecretBoxAuthenticationError {
       throw const NoiseSessionError('NOISE_DECRYPT_FAILED', 'Noise message authentication failed.');
     }
     nonce++;
-    return Uint8List.fromList(plaintext);
+    if (split == 0) return Uint8List(0);
+    return plaintext is Uint8List ? plaintext : Uint8List.fromList(plaintext);
   }
 
   void destroy() {
+    _secretKey?.destroy();
+    _secretKey = null;
     _key?.fillRange(0, _key!.length, 0);
     _key = null;
   }

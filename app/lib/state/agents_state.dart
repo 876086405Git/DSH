@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n.dart';
 import 'connection_state.dart';
 import 'plugins_state.dart';
+import 'session_control_stream.dart';
 import 'sessions_state.dart';
 
 /// Every session of the active host by id, subagent children included.
@@ -302,6 +303,7 @@ class TeamController extends Notifier<AsyncValue<TeamSnapshot?>> {
 
   int _seedTicket = 0;
   bool _hasControlCut = false;
+  bool? _lastBundleEnabled;
 
   @override
   AsyncValue<TeamSnapshot?> build() {
@@ -310,25 +312,28 @@ class TeamController extends Notifier<AsyncValue<TeamSnapshot?>> {
     final conn = ref.watch(activeConnectionProvider).value;
     // Re-read after the bundle switches (late enabling registers the
     // projection on the open Lead).
-    ref.watch(agentTeamBundleProvider.select((b) => b.value?.enabled ?? false));
+    final bundleEnabled = ref.watch(agentTeamBundleProvider.select((b) => b.value?.enabled ?? false));
+    final bundleChanged = _lastBundleEnabled != null && _lastBundleEnabled != bundleEnabled;
+    _lastBundleEnabled = bundleEnabled;
     if (conn == null) return const AsyncData(null);
     final hint = ref.read(hostSessionsProvider)[leadId]?.projections.agentTeam;
-    final sub = conn.client.watchSessionControl().listen(
-      (update) => _onControl(update, conn.client),
-      onError: (Object _) {},
-    );
-    ref.onDispose(() => unawaited(sub.cancel()));
-    unawaited(_seed(conn.client, retainOnError: hint != null));
+    final hub = ref.watch(sessionControlHubProvider(conn.client));
+    final cancel = hub.subscribe(leadId, (update) => _onControl(update, hub));
+    ref.onDispose(cancel);
+    if (bundleChanged || !hub.hasResidentProjection(leadId, 'agentTeam')) {
+      unawaited(_seed(hub, retainOnError: hint != null, fresh: bundleChanged));
+    }
     return hint == null ? const AsyncLoading() : AsyncData(hint);
   }
 
-  Future<void> _seed(DshClient client, {required bool retainOnError}) async {
+  Future<void> _seed(SessionControlHub hub, {required bool retainOnError, bool fresh = false}) async {
     // Notifier.ref changes when dependencies rebuild; this read belongs to this build.
     final r = ref;
+    final client = hub.client;
     final ticket = ++_seedTicket;
     final readyGeneration = client.mux.lastReadyGenerationNumber;
     try {
-      final projections = await client.projections(leadId);
+      final projections = await hub.projections(leadId, fresh: fresh);
       if (!r.mounted || ticket != _seedTicket || client.mux.lastReadyGenerationNumber != readyGeneration) {
         return;
       }
@@ -343,7 +348,7 @@ class TeamController extends Notifier<AsyncValue<TeamSnapshot?>> {
     }
   }
 
-  void _onControl(SessionControlUpdate update, DshClient client) {
+  void _onControl(SessionControlUpdate update, SessionControlHub hub) {
     if (!ref.mounted) return;
     switch (update) {
       case SessionControlBaseline(:final projections):
@@ -357,7 +362,9 @@ class TeamController extends Notifier<AsyncValue<TeamSnapshot?>> {
           // Cold sessions are absent from the resident baseline. Their
           // current query can replace the cache, but a failed query cannot.
           _seq = -1;
-          unawaited(_seed(client, retainOnError: state.hasValue));
+          if (!hub.hasResidentProjection(leadId, 'agentTeam')) {
+            unawaited(_seed(hub, retainOnError: state.hasValue));
+          }
         }
       case SessionControlProjection(:final sessionId, :final key, :final value, :final seq)
           when sessionId == leadId && key == 'agentTeam':
@@ -372,7 +379,9 @@ class TeamController extends Notifier<AsyncValue<TeamSnapshot?>> {
   /// Re-reads the projection (pull to refresh, after enabling the bundle).
   Future<void> refresh() async {
     final client = ref.read(activeConnectionProvider).value?.client;
-    if (client != null) await _seed(client, retainOnError: state.hasValue);
+    if (client != null) {
+      await _seed(ref.read(sessionControlHubProvider(client)), retainOnError: state.hasValue, fresh: true);
+    }
   }
 }
 

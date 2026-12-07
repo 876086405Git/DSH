@@ -15,7 +15,7 @@ import '../share_hosted/hosted_config.dart' show shareHostOrigin;
 import '../share_hosted/hosted_link.dart' show hostedOrigins;
 import '../state/plugins_state.dart';
 import '../ui/plugins/plugin_detail_sheet.dart' show showMarketPluginSheet;
-import 'app_links.dart';
+import 'link_router.dart';
 
 final _packageName = RegExp(r'^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$');
 

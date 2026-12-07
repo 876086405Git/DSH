@@ -106,6 +106,106 @@ void main() {
     expect(files, {for (final cue in Cue.values) '${cue.file}.wav'});
   });
 
+  test('precomputed soundDigests match every checked-in wav asset', () {
+    expect(Feel.soundDigests.keys.toSet(), Cue.values.toSet());
+    for (final cue in Cue.values) {
+      final bytes = File('assets/sounds/${cue.file}.wav').readAsBytesSync();
+      expect(Feel.soundDigests[cue], Feel.debugDigest(bytes), reason: cue.file);
+    }
+  });
+
+  test('load(deferRest: true) loads launch first, defers the other 16, and reuses pre-cached digests', () async {
+    SharedPreferences.setMockInitialValues({});
+    Feel.debugReset();
+    final cacheRoot = await Directory.systemTemp.createTemp('feel-cache-test-');
+    addTearDown(() async {
+      if (await cacheRoot.exists()) await cacheRoot.delete(recursive: true);
+    });
+    Feel.debugCacheDir = () async => cacheRoot;
+
+    // Pre-populate cached digest files with sentinel bytes so any unexpected
+    // rootBundle overwrite would be immediately visible.
+    final soundsDir = Directory('${cacheRoot.path}/sounds')..createSync(recursive: true);
+    final sentinel = <int>[0x53, 0x45, 0x4E, 0x54];
+    for (final cue in Cue.values) {
+      File('${soundsDir.path}/${cue.file}-${Feel.soundDigests[cue]}.wav').writeAsBytesSync(sentinel);
+    }
+
+    final loadedBatches = <Set<String>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'probe') return {'haptics': false, 'sounds': true};
+      if (call.method == 'load') {
+        loadedBatches.add((call.arguments as Map).keys.cast<String>().toSet());
+      }
+      return null;
+    });
+
+    await Feel.load(deferRest: true);
+    expect(loadedBatches, [
+      {Cue.launch.file},
+    ]);
+    await Feel.loadRestSounds();
+    expect(loadedBatches, hasLength(2));
+    expect(loadedBatches[1], {
+      for (final cue in Cue.values)
+        if (cue != Cue.launch) cue.file,
+    });
+    // Cached files were reused directly without reading or rewriting from rootBundle.
+    expect(
+      File('${soundsDir.path}/${Cue.launch.file}-${Feel.soundDigests[Cue.launch]}.wav').readAsBytesSync(),
+      sentinel,
+    );
+  });
+
+  test('non-launch cue awaits deferred loadRestSounds before invoking play', () async {
+    SharedPreferences.setMockInitialValues({});
+    Feel.debugReset();
+    final cacheRoot = await Directory.systemTemp.createTemp('feel-cue-await-test-');
+    addTearDown(() async {
+      if (await cacheRoot.exists()) await cacheRoot.delete(recursive: true);
+    });
+    Feel.debugCacheDir = () async => cacheRoot;
+    final soundsDir = Directory('${cacheRoot.path}/sounds')..createSync(recursive: true);
+    for (final cue in Cue.values) {
+      File('${soundsDir.path}/${cue.file}-${Feel.soundDigests[cue]}.wav').writeAsBytesSync(const [1, 2, 3, 4]);
+    }
+
+    final events = <String>[];
+    final restLoadStarted = Completer<void>();
+    final restLoadGate = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'probe') return {'haptics': false, 'sounds': true};
+      if (call.method == 'load') {
+        final keys = (call.arguments as Map).keys.cast<String>().toSet();
+        if (keys.contains(Cue.press.file)) {
+          events.add('load-rest-start');
+          if (!restLoadStarted.isCompleted) restLoadStarted.complete();
+          await restLoadGate.future;
+          events.add('load-rest-done');
+        } else {
+          events.add('load-launch');
+        }
+        return null;
+      }
+      if (call.method == 'play') events.add('play ${call.arguments}');
+      return null;
+    });
+
+    await Feel.load(deferRest: true);
+    Feel.cue(Cue.press);
+    await restLoadStarted.future.timeout(const Duration(seconds: 5));
+    expect(events, ['load-launch', 'load-rest-start']);
+
+    // A second cue while rest sounds are still loading also waits instead of playing early.
+    Feel.cue(Cue.send);
+    await pumpEventQueue();
+    expect(events, ['load-launch', 'load-rest-start']);
+
+    restLoadGate.complete();
+    await pumpEventQueue();
+    expect(events, ['load-launch', 'load-rest-start', 'load-rest-done', 'play press', 'play send']);
+  });
+
   test('the launch: its haptic, and its sound unless that is turned off', () async {
     Feel.debugReset(native: true);
     await Feel.launch();

@@ -209,6 +209,9 @@ const _aliases = <String, String>{
   'sqlite': 'sql',
 };
 
+final Set<String> _registeredLanguages = _hl.listLanguages().toSet();
+final _topLevel = RegExp(r'^[A-Za-z0-9_]');
+
 /// [language] as the highlighter knows it (`ts` → `typescript`); null when
 /// it has no grammar for it.
 String? normalizedLanguage(String? language) => _normalizeLanguage(language);
@@ -218,7 +221,7 @@ String? _normalizeLanguage(String? language) {
   final lower = language.trim().toLowerCase();
   if (lower.isEmpty) return null;
   final resolved = _aliases[lower] ?? lower;
-  return _hl.listLanguages().contains(resolved) ? resolved : null;
+  return _registeredLanguages.contains(resolved) ? resolved : null;
 }
 
 /// 按文件扩展名推断高亮语言;未知返回 null。
@@ -301,7 +304,6 @@ List<String> codeChunks(String code) {
     lines.add(code.substring(at, next));
     at = next;
   }
-  final topLevel = RegExp(r'^[A-Za-z0-9_]');
   final chunks = <String>[];
   var start = 0;
   var comments = 0;
@@ -310,7 +312,7 @@ List<String> codeChunks(String code) {
     final text = lines[line];
     final count = line - start;
     if (count >= 400 ||
-        (count >= 200 && comments == 0 && quote == null && lines[line - 1].trim().isEmpty && topLevel.hasMatch(text))) {
+        (count >= 200 && comments == 0 && quote == null && lines[line - 1].trim().isEmpty && _topLevel.hasMatch(text))) {
       chunks.add(lines.sublist(start, line).join());
       start = line;
     }

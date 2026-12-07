@@ -29,16 +29,53 @@ String? phoneThoughtOf(List<ChatItem> items) {
   return null;
 }
 
-final _blankLine = RegExp(r'\n\s*\n');
 final _linePrefix = RegExp(r'^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)', multiLine: true);
 final _marks = RegExp(r'(\*\*|__|`+|~~)');
 final _link = RegExp(r'\[([^\]]*)\]\([^)]*\)');
 final _space = RegExp(r'\s+');
 
+bool _isRegexSpace(int c) =>
+    c == 0x20 ||
+    (c >= 0x09 && c <= 0x0D) ||
+    c == 0xA0 ||
+    c == 0x1680 ||
+    (c >= 0x2000 && c <= 0x200A) ||
+    c == 0x2028 ||
+    c == 0x2029 ||
+    c == 0x202F ||
+    c == 0x205F ||
+    c == 0x3000 ||
+    c == 0xFEFF;
+
+bool _isTrimSpace(int c) => c == 0x85 || _isRegexSpace(c);
+
 String? _lastParagraph(String text) {
-  final paragraphs = text.trim().split(_blankLine).where((p) => p.trim().isNotEmpty);
-  if (paragraphs.isEmpty) return null;
-  var words = paragraphs.last;
+  var end = text.length;
+  while (end > 0 && _isTrimSpace(text.codeUnitAt(end - 1))) {
+    end--;
+  }
+  if (end == 0) return null;
+  var start = 0;
+  var nl = text.lastIndexOf('\n', end - 1);
+  while (nl >= 0) {
+    var j = nl - 1;
+    var blank = false;
+    while (j >= 0) {
+      final c = text.codeUnitAt(j);
+      if (c == 0x0A) {
+        blank = true;
+        break;
+      }
+      if (!_isRegexSpace(c)) break;
+      j--;
+    }
+    if (blank) {
+      start = nl + 1;
+      break;
+    }
+    nl = j > 0 ? text.lastIndexOf('\n', j - 1) : -1;
+  }
+  var words = text.substring(start, end);
   // A code block says nothing to someone watching the phone.
   if (words.trimLeft().startsWith('```')) return null;
   words = words.replaceAll(_linePrefix, '').replaceAllMapped(_link, (m) => m[1] ?? '').replaceAll(_marks, '');

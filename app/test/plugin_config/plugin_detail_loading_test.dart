@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dsh_app/plugins/seams/seams.dart';
-import 'package:dsh_app/state/plugin_config/plugin_config_memory.dart';
+import 'plugin_config_memory.dart';
 import 'package:dsh_app/state/plugin_config/plugin_config_state.dart';
 import 'package:dsh_app/ui/common/list_page_row.dart';
 import 'package:dsh_app/ui/plugins/config/plugin_config_page.dart';

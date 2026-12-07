@@ -371,7 +371,7 @@ html[data-backdrop='custom'] body {
 }
 
 html[data-backdrop='custom'] .scene {
-  opacity: 0;
+  display: none;
 }
 
 html[data-backdrop='custom'] .vignette {

@@ -1321,6 +1321,9 @@ class RuntimeController private constructor(private val app: Context) : DshProce
 
         @Volatile private var instance: RuntimeController? = null
 
+        /** Current phase without instantiating the controller (null when never created yet). */
+        fun peekPhase(): Phase? = instance?.phase
+
         fun get(context: Context): RuntimeController =
             instance ?: synchronized(this) {
                 instance ?: RuntimeController(context.applicationContext).also { instance = it }

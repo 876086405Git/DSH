@@ -9,8 +9,8 @@ import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
 
-import '../engine_settings_state.dart' show schemaAt;
-import 'plugin_config_api.dart';
+import 'package:dsh_app/state/engine_settings_state.dart' show schemaAt;
+import 'package:dsh_app/state/plugin_config/plugin_config_api.dart';
 
 /// One entry the in-memory Host serves.
 class MemoryPluginEntry {

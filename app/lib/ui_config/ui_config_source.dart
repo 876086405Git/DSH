@@ -120,8 +120,11 @@ class LocalUiConfigSource implements UiConfigSource, UiConfigStatusSink {
   Directory? _dir;
   Timer? _timer;
   String? _lastStatus;
+  Future<void> _statusWrites = Future.value();
   bool _refreshing = false;
   bool _again = false;
+  bool _reading = false;
+  bool _readAgain = false;
 
   @override
   Stream<UiConfigRead> watch() {
@@ -158,7 +161,7 @@ class LocalUiConfigSource implements UiConfigSource, UiConfigStatusSink {
       do {
         _again = false;
         await _arm();
-        _read();
+        await _read();
       } while (_again && _out != null);
     } finally {
       _refreshing = false;
@@ -184,15 +187,19 @@ class LocalUiConfigSource implements UiConfigSource, UiConfigStatusSink {
     final dir = Directory('${home.path}/dsh-go');
     if (_watch != null && _dir?.path == dir.path) return;
     await _disarm();
+    if (_out == null) return;
     _dir = dir;
-    if (!dir.existsSync()) {
-      if (!home.existsSync() || !mayWrite()) return;
+    if (!await dir.exists()) {
+      if (_out == null) return;
+      if (!await home.exists() || !mayWrite()) return;
+      if (_out == null) return;
       try {
-        dir.createSync(recursive: true);
+        await dir.create(recursive: true);
       } catch (_) {
         return;
       }
     }
+    if (_out == null) return;
     try {
       _watch = dir.watch().listen(
         (event) {
@@ -217,7 +224,8 @@ class LocalUiConfigSource implements UiConfigSource, UiConfigStatusSink {
     await watch?.cancel();
   }
 
-  static bool _isConfig(String path) => path == 'ui.json' || path.endsWith('/ui.json');
+  static bool _isConfig(String path) =>
+      path == 'ui.json' || path.endsWith('/ui.json') || path.endsWith(r'\ui.json');
 
   static bool _touchesConfig(FileSystemEvent event) =>
       _isConfig(event.path) || (event is FileSystemMoveEvent && _isConfig(event.destination ?? ''));
@@ -228,52 +236,74 @@ class LocalUiConfigSource implements UiConfigSource, UiConfigStatusSink {
       if (_watch == null) {
         unawaited(_refresh());
       } else {
-        _read();
+        unawaited(_read());
       }
     });
   }
 
-  void _read() {
+  Future<void> _read() async {
     if (_out == null) return;
-    final dir = _dir;
-    if (dir == null) {
-      _emit(const UiConfigUnavailable(UiConfigUnavailableReason.noRuntime));
+    if (_reading) {
+      _readAgain = true;
       return;
     }
-    final file = File('${dir.path}/ui.json');
+    _reading = true;
     try {
-      final stat = file.statSync();
-      if (stat.type != FileSystemEntityType.file) {
-        _emit(const UiConfigAbsent());
-        return;
-      }
-      final version = '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
-      if (stat.size > UiSchema.maxBytes) {
-        _emit(UiConfigBroken(UiMessages.fileTooLarge, version: version));
-        return;
-      }
-      final bytes = file.readAsBytesSync();
-      if (bytes.length > UiSchema.maxBytes) {
-        _emit(UiConfigBroken(UiMessages.fileTooLarge, version: version));
-        return;
-      }
-      _emit(UiConfigText(utf8.decode(bytes, allowMalformed: true), version: version));
-    } on FileSystemException {
-      _emit(const UiConfigAbsent());
+      do {
+        _readAgain = false;
+        final dir = _dir;
+        if (dir == null) {
+          _emit(const UiConfigUnavailable(UiConfigUnavailableReason.noRuntime));
+          continue;
+        }
+        final file = File('${dir.path}/ui.json');
+        try {
+          final stat = await file.stat();
+          if (_out == null) return;
+          if (!identical(_dir, dir)) continue;
+          if (stat.type != FileSystemEntityType.file) {
+            if (!await dir.exists()) await _disarm();
+            if (_out == null) return;
+            if (!identical(_dir, dir)) continue;
+            _emit(const UiConfigAbsent());
+            continue;
+          }
+          final version = '${stat.modified.millisecondsSinceEpoch}:${stat.size}';
+          if (stat.size > UiSchema.maxBytes) {
+            _emit(UiConfigBroken(UiMessages.fileTooLarge, version: version));
+            continue;
+          }
+          final bytes = await file.readAsBytes();
+          if (_out == null) return;
+          if (!identical(_dir, dir)) continue;
+          if (bytes.length > UiSchema.maxBytes) {
+            _emit(UiConfigBroken(UiMessages.fileTooLarge, version: version));
+            continue;
+          }
+          _emit(UiConfigText(utf8.decode(bytes, allowMalformed: true), version: version));
+        } on FileSystemException {
+          if (_out != null && identical(_dir, dir)) _emit(const UiConfigAbsent());
+        }
+      } while (_readAgain && _out != null);
+    } finally {
+      _reading = false;
     }
   }
 
   /// `dsh-go/ui.status.json`: what the app applied, for the agent. Written
   /// only when it changes; removed when there is no ui.json.
   @override
-  Future<void> writeStatus(UiConfigLoad? load) async {
+  Future<void> writeStatus(UiConfigLoad? load) =>
+      _statusWrites = _statusWrites.then((_) => _writeStatus(load));
+
+  Future<void> _writeStatus(UiConfigLoad? load) async {
     final dir = _dir;
-    if (dir == null || !dir.existsSync() || !mayWrite()) return;
+    if (dir == null || !mayWrite() || !await dir.exists()) return;
     final file = File('${dir.path}/ui.status.json');
     try {
       if (load == null) {
         _lastStatus = null;
-        if (file.existsSync()) file.deleteSync();
+        if (await file.exists()) await file.delete();
         return;
       }
       final body = {
@@ -284,12 +314,12 @@ class LocalUiConfigSource implements UiConfigSource, UiConfigStatusSink {
         'issues': [for (final i in load.issues) i.toJson()],
       };
       final key = jsonEncode(body);
-      if (key == _lastStatus && file.existsSync()) return;
+      if (key == _lastStatus && await file.exists()) return;
       final text = const JsonEncoder.withIndent('  ')
           .convert({'readAt': load.readAt.toUtc().toIso8601String(), ...body});
       final tmp = File('${file.path}.tmp');
-      tmp.writeAsStringSync('$text\n', flush: true);
-      tmp.renameSync(file.path);
+      await tmp.writeAsString('$text\n', flush: true);
+      await tmp.rename(file.path);
       _lastStatus = key;
     } catch (_) {
       // Best effort: the app works without it.
@@ -603,16 +633,32 @@ class RemoteUiConfigSource implements UiConfigSource {
 
 /// [UiRemoteHost] over a connected [DshClient].
 class DshUiRemoteHost implements UiRemoteHost {
-  DshUiRemoteHost(this.client);
+  DshUiRemoteHost(this.client, {this.knownSessions});
 
   final DshClient client;
+  final FutureOr<List<SessionSummary>?> Function()? knownSessions;
+  String? _lastKnownId;
 
   @override
   bool supports(String endpoint) => client.supportsEndpoint(endpoint);
 
   @override
   Future<String?> recentSessionId() async {
-    final sessions = await client.listSessions();
+    final known = await knownSessions?.call();
+    if (known != null && known.isNotEmpty) {
+      final picked = _pickRecentSessionId(known);
+      // If a previously picked known id was rejected (e.g. deleted remotely),
+      // fall back to a fresh session/list read instead of looping on it.
+      if (picked != null && picked != _lastKnownId) {
+        _lastKnownId = picked;
+        return picked;
+      }
+    }
+    _lastKnownId = null;
+    return _pickRecentSessionId(await client.listSessions());
+  }
+
+  static String? _pickRecentSessionId(List<SessionSummary> sessions) {
     if (sessions.isEmpty) return null;
     final ranked = [...sessions]
       ..sort((a, b) {

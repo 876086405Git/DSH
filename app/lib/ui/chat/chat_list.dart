@@ -365,6 +365,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
   /// ([_deriveRows]), the motion duration and the language ([build]), the
   /// fork / regenerate marks ([_clearBuiltRows]) and which callbacks are given
   /// ([didUpdateWidget]).
+  static const _maxBuiltRows = 128;
   final Map<String, ({ChatRow row, double gap, bool divided, int? slot, Widget widget})> _built = {};
   SliverList? _historySliver;
   Duration? _builtMotion;
@@ -695,6 +696,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
       }
     }
     final changed = !identical(s, previous);
+    final cwd = ref.read(chatProvider(widget.sessionId).notifier).header?.cwd;
     _builtState = s;
     final inputs = (
       foldTurns,
@@ -708,11 +710,15 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
       s.autoAnswered,
       s.commands,
       s.turns,
+      cwd,
     );
     if (_rowsInputs == inputs) {
       // Nothing the rows are made of changed, but what they read from the
-      // controller (branch points, reply ids) may have.
-      if (changed) _forgetBuiltRows();
+      // controller (branch points, reply ids) may have — unless a live draft is
+      // streaming (metadata/status publishes keep its historical widgets).
+      if (changed && !(s.running && s.items.isNotEmpty && ChatRowsCache.isLiveDraft(s.items.last))) {
+        _forgetBuiltRows();
+      }
       return;
     }
     _rowsInputs = inputs;
@@ -1246,6 +1252,10 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
         built.gap == gap &&
         built.divided == divided &&
         built.slot == forward?.slot) {
+      if (_built.length >= _maxBuiltRows ~/ 2) {
+        _built.remove(row.key);
+        _built[row.key] = built;
+      }
       return built.widget;
     }
     if (!reusable) {
@@ -1260,7 +1270,9 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
         ? makeRow()
         : SliverChildBuilderDelegate((_, _) => makeRow()).build(forward.context, forward.slot)!;
     if (reusable && body != null) {
+      _built.remove(row.key);
       _built[row.key] = (row: row, gap: gap, divided: divided, slot: forward?.slot, widget: frame);
+      if (_built.length > _maxBuiltRows) _built.remove(_built.keys.first);
     }
     return frame;
   }
@@ -1797,7 +1809,9 @@ class _VersionNavigation extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final family = ref.watch(replyVersionsProvider).value;
     if (family == null || family.host != ref.watch(activeHostProvider)) return const SizedBox.shrink();
-    final anchor = ref.watch(chatProvider(sessionId).select((s) => _versionAnchor(s, seq, afterReply: afterReply)));
+    final anchor = ref.watch(
+      _versionAnchorsProvider(sessionId).select((anchors) => afterReply ? anchors.byReply[seq] : anchors.byPrompt[seq]),
+    );
     if (anchor == null) return const SizedBox.shrink();
     final known = ref.watch(hostSessionsProvider);
     final archived = ref.read(sessionsProvider.notifier).archivedSessions.map((session) => session.sessionId).toSet();
@@ -1850,31 +1864,111 @@ class _VersionNavigation extends ConsumerWidget {
   }
 }
 
-({int promptSeq, bool hasReply})? _versionAnchor(ChatState state, int seq, {required bool afterReply}) {
-  int? prompt, reply;
-  for (final item in state.items) {
-    if (item is UserChatItem) {
-      if (afterReply ? item.seq > seq : prompt == seq) break;
-      prompt = item.seq;
-      reply = null;
-    } else if (item is AssistantChatItem &&
-        !item.screenLine &&
-        !item.streaming &&
-        !item.interrupted &&
-        item.text.trim().isNotEmpty) {
-      reply = item.seq ?? reply;
+typedef _VersionAnchor = ({int promptSeq, bool hasReply});
+
+bool _isStreamingDraftItem(ChatItem item) => switch (item) {
+  AssistantChatItem(:final seq, :final streaming) => seq == null && streaming,
+  ToolChatItem(:final seq) => seq == null,
+  _ => false,
+};
+
+/// Precomputed prompt/reply version anchors for one session, rebuilt only when
+/// `turns` or the durable prefix of `items` changes (never on 32ms draft deltas).
+class _VersionAnchors {
+  const _VersionAnchors(this.byPrompt, this.byReply);
+
+  final Map<int, _VersionAnchor> byPrompt;
+  final Map<int, _VersionAnchor> byReply;
+
+  factory _VersionAnchors.from(ChatState state) {
+    final byPrompt = <int, _VersionAnchor>{};
+    final byReply = <int, _VersionAnchor>{};
+    final turns = state.turns;
+
+    // Build sorted, merged closed [startSeq, endSeq] intervals of finished turns
+    // once in O(T) (O(T log T) if out of order), then query each reply in O(log T).
+    final finished = <(int, int)>[];
+    var sorted = true;
+    var prevStart = 0;
+    for (final turn in turns) {
+      final end = turn.endSeq;
+      if (end == null || end < turn.startSeq) continue;
+      if (finished.isNotEmpty && turn.startSeq < prevStart) sorted = false;
+      prevStart = turn.startSeq;
+      finished.add((turn.startSeq, end));
     }
+    if (!sorted) {
+      finished.sort((a, b) => a.$1.compareTo(b.$1));
+    }
+    final merged = <(int, int)>[];
+    for (final span in finished) {
+      if (merged.isEmpty || span.$1 > merged.last.$2) {
+        merged.add(span);
+      } else if (span.$2 > merged.last.$2) {
+        merged[merged.length - 1] = (merged.last.$1, span.$2);
+      }
+    }
+
+    bool inFinishedTurn(int seq) {
+      var lo = 0;
+      var hi = merged.length - 1;
+      while (lo <= hi) {
+        final mid = (lo + hi) >> 1;
+        final span = merged[mid];
+        if (seq < span.$1) {
+          hi = mid - 1;
+        } else if (seq > span.$2) {
+          lo = mid + 1;
+        } else {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    int? prompt;
+    int? reply;
+    void flush() {
+      final p = prompt;
+      if (p == null) return;
+      final r = reply;
+      final anchor = (promptSeq: p, hasReply: r != null && inFinishedTurn(r));
+      byPrompt.putIfAbsent(p, () => anchor);
+      if (r != null) byReply[r] = anchor;
+    }
+
+    for (final item in state.items) {
+      if (item is UserChatItem) {
+        flush();
+        prompt = item.seq;
+        reply = null;
+      } else if (item is AssistantChatItem &&
+          !item.screenLine &&
+          !item.streaming &&
+          !item.interrupted &&
+          item.text.trim().isNotEmpty) {
+        reply = item.seq ?? reply;
+      }
+    }
+    flush();
+    return _VersionAnchors(byPrompt, byReply);
   }
-  if (prompt == null || (afterReply ? reply != seq : prompt != seq)) return null;
-  final candidate = reply;
-  final hasReply =
-      candidate != null &&
-      state.turns.any((turn) {
-        final end = turn.endSeq;
-        return end != null && turn.startSeq <= candidate && candidate <= end;
-      });
-  return (promptSeq: prompt, hasReply: hasReply);
 }
+
+final _versionAnchorsProvider = Provider.autoDispose.family<_VersionAnchors, String>((ref, sessionId) {
+  ref.watch(
+    chatProvider(sessionId).select((s) {
+      final items = s.items;
+      var durableCount = items.length;
+      while (durableCount > 0 && _isStreamingDraftItem(items[durableCount - 1])) {
+        durableCount--;
+      }
+      final lastDurable = durableCount > 0 ? items[durableCount - 1] : null;
+      return (s.turns, durableCount, lastDurable);
+    }),
+  );
+  return _VersionAnchors.from(ref.read(chatProvider(sessionId)));
+});
 
 /// Intercept only the focused question editor's original reveal request,
 /// before the centered scroll view can misclassify it as already visible.

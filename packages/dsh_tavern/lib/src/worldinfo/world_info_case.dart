@@ -13,88 +13,105 @@ final _cased = RegExp(r'\p{Cased}', unicode: true);
 enum _CaseContext { ignored, cased, boundary }
 
 String lowercaseWorldInfoPlain(String text) {
-  if (!text.contains('\u03a3') && !text.contains('\u0130') && !_hasFamilyUppercase(text)) {
+  final firstSpecial = _findFirstSpecialCase(text);
+  if (firstSpecial < 0) {
     return text.toLowerCase();
   }
 
   // Keep original UTF-16 offsets: no encoding, normalization or reconstruction
   // of unpaired surrogates. Context is always read from the original input.
-  final boundaries = <int>[0];
-  final kinds = <_CaseContext>[];
-  var offset = 0;
+  final output = StringBuffer();
+  var plainStart = 0;
+  var offset = firstSpecial;
   while (offset < text.length) {
     final start = offset;
     final first = text.codeUnitAt(offset++);
     if (_highSurrogate(first) && offset < text.length && _lowSurrogate(text.codeUnitAt(offset))) {
       offset++;
     }
-    boundaries.add(offset);
-    final unpaired = offset == start + 1 && _surrogate(first);
-    final token = text.substring(start, offset);
-    // These properties overlap (for example U+0345); Case_Ignorable must win.
-    kinds.add(
-      unpaired
-          ? _CaseContext.boundary
-          : _caseIgnorable.hasMatch(token)
-          ? _CaseContext.ignored
-          : _cased.hasMatch(token)
-          ? _CaseContext.cased
-          : _CaseContext.boundary,
-    );
-  }
-
-  final rightCased = List<bool>.filled(kinds.length, false);
-  var casedAfter = false;
-  for (var index = kinds.length - 1; index >= 0; index--) {
-    rightCased[index] = casedAfter;
-    if (kinds[index] != _CaseContext.ignored) {
-      casedAfter = kinds[index] == _CaseContext.cased;
-    }
-  }
-
-  final output = StringBuffer();
-  var casedBefore = false;
-  var plainStart = 0;
-  for (var index = 0; index < kinds.length; index++) {
-    final start = boundaries[index];
-    final end = boundaries[index + 1];
-    final first = text.codeUnitAt(start);
     final String? replacement;
     if (first == 0x0130) {
       replacement = 'i\u0307';
     } else if (first == 0x03a3) {
-      replacement = casedBefore && !rightCased[index] ? '\u03c2' : '\u03c3';
-    } else if (end == start + 1 && _surrogate(first)) {
-      replacement = text.substring(start, end);
-    } else {
-      final codePoint = end == start + 1 ? first : _surrogateCodePoint(first, text.codeUnitAt(start + 1));
+      replacement = _isFinalSigma(text, start, offset) ? '\u03c2' : '\u03c3';
+    } else if (offset == start + 1 && _surrogate(first)) {
+      replacement = text.substring(start, offset);
+    } else if (first >= 0x13a0) {
+      final codePoint = offset == start + 1 ? first : _surrogateCodePoint(first, text.codeUnitAt(start + 1));
       final family = _familyLowercase(codePoint);
       replacement = family == null ? null : String.fromCharCode(family);
+    } else {
+      replacement = null;
     }
     if (replacement != null) {
-      output.write(text.substring(plainStart, start).toLowerCase());
+      if (start > plainStart) output.write(text.substring(plainStart, start).toLowerCase());
       output.write(replacement);
-      plainStart = end;
-    }
-    if (kinds[index] != _CaseContext.ignored) {
-      casedBefore = kinds[index] == _CaseContext.cased;
+      plainStart = offset;
     }
   }
-  output.write(text.substring(plainStart).toLowerCase());
+  if (plainStart < text.length) output.write(text.substring(plainStart).toLowerCase());
   return output.toString();
 }
 
-bool _hasFamilyUppercase(String text) {
-  for (var index = 0; index < text.length; index++) {
-    var value = text.codeUnitAt(index);
-    if (_highSurrogate(value) && index + 1 < text.length && _lowSurrogate(text.codeUnitAt(index + 1))) {
-      value = _surrogateCodePoint(value, text.codeUnitAt(++index));
-    }
-    if (_familyLowercase(value) != null) {
-      return true;
+int _findFirstSpecialCase(String text) {
+  final len = text.length;
+  for (var index = 0; index < len; index++) {
+    final c = text.codeUnitAt(index);
+    if (c < 0x0130) continue;
+    if (c == 0x0130 || c == 0x03a3) return index;
+    if (c >= 0x13a0) {
+      if (_highSurrogate(c) && index + 1 < len && _lowSurrogate(text.codeUnitAt(index + 1))) {
+        if (_familyLowercase(_surrogateCodePoint(c, text.codeUnitAt(index + 1))) != null) {
+          return index;
+        }
+        index++;
+      } else if (_familyLowercase(c) != null) {
+        return index;
+      }
     }
   }
-  return false;
+  return -1;
+}
+
+bool _isFinalSigma(String text, int start, int end) {
+  var hasCasedBefore = false;
+  var pos = start;
+  while (pos > 0) {
+    final tokenEnd = pos;
+    final last = text.codeUnitAt(--pos);
+    if (_lowSurrogate(last) && pos > 0 && _highSurrogate(text.codeUnitAt(pos - 1))) {
+      pos--;
+    }
+    final kind = _classifyCaseContext(text, pos, tokenEnd);
+    if (kind == _CaseContext.ignored) continue;
+    hasCasedBefore = kind == _CaseContext.cased;
+    break;
+  }
+  if (!hasCasedBefore) return false;
+
+  pos = end;
+  while (pos < text.length) {
+    final tokenStart = pos;
+    final first = text.codeUnitAt(pos++);
+    if (_highSurrogate(first) && pos < text.length && _lowSurrogate(text.codeUnitAt(pos))) {
+      pos++;
+    }
+    final kind = _classifyCaseContext(text, tokenStart, pos);
+    if (kind == _CaseContext.ignored) continue;
+    return kind != _CaseContext.cased;
+  }
+  return true;
+}
+
+_CaseContext _classifyCaseContext(String text, int start, int end) {
+  if (end == start + 1 && _surrogate(text.codeUnitAt(start))) {
+    return _CaseContext.boundary;
+  }
+  final token = text.substring(start, end);
+  // These properties overlap (for example U+0345); Case_Ignorable must win.
+  if (_caseIgnorable.hasMatch(token)) return _CaseContext.ignored;
+  if (_cased.hasMatch(token)) return _CaseContext.cased;
+  return _CaseContext.boundary;
 }
 
 int? _familyLowercase(int value) {

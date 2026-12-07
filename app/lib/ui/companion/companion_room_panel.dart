@@ -96,12 +96,12 @@ class CompanionPanelHeader extends StatelessWidget {
                   ),
                   child: ClipOval(
                     child: switch (cover) {
-                      final file? when file.existsSync() => Image(
+                      final file? => Image(
                         image: companionRosterCover(file),
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => _AvatarMonogram(initial),
                       ),
-                      _ => _AvatarMonogram(initial),
+                      null => _AvatarMonogram(initial),
                     },
                   ),
                 ),

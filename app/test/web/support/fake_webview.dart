@@ -174,6 +174,8 @@ class _FakeWebViewWidget extends PlatformWebViewWidget {
 class FakeIslandPlatform extends IslandPlatform {
   final attached = <({int id, bool dark, int textZoom})>[];
   final destroyed = <int>[];
+  final paused = <int>[];
+  final resumed = <int>[];
   final darkCalls = <(int, bool)>[];
   final _events = StreamController<IslandPlatformEvent>.broadcast();
 
@@ -197,10 +199,10 @@ class FakeIslandPlatform extends IslandPlatform {
   Future<void> setTextZoom(int webViewId, int percent) async {}
 
   @override
-  Future<void> pause(int webViewId) async {}
+  Future<void> pause(int webViewId) async => paused.add(webViewId);
 
   @override
-  Future<void> resume(int webViewId) async {}
+  Future<void> resume(int webViewId) async => resumed.add(webViewId);
 
   @override
   Future<IslandDevice> device() async => IslandDevice.unknown;

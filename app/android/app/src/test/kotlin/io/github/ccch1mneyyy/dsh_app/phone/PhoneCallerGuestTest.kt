@@ -47,4 +47,30 @@ class PhoneCallerGuestTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun writeFilesSkipsUnchangedFilesAndPatchStripsProotDnsForRelay() {
+        assertTrue(PhoneGuest.PATCH_YAML.contains("NODE_OPTIONS: !!js"))
+        assertTrue(PhoneGuest.PATCH_YAML.contains("proot-dns.mjs"))
+        val root = Files.createTempDirectory("phone-guest-unchanged").toFile()
+        try {
+            PhoneGuest.writeFiles(root, "export const v = 1;")
+            val relay = PhoneGuest.guestFile(root, PhoneGuest.RELAY)
+            val skills = PhoneGuest.guestFile(root, PhoneGuest.SKILLS)
+            val sentinelTime = 1_700_000_000_000L
+            assertTrue(relay.setLastModified(sentinelTime))
+            assertTrue(skills.setLastModified(sentinelTime))
+
+            // Identical content skips temp+rename, keeping mtime unchanged.
+            PhoneGuest.writeFiles(root, "export const v = 1;")
+            assertEquals(sentinelTime, relay.lastModified())
+            assertEquals(sentinelTime, skills.lastModified())
+
+            // Changed content updates only the modified file.
+            PhoneGuest.writeFiles(root, "export const v = 2;")
+            assertEquals(sentinelTime, relay.lastModified())
+            assertEquals("export const v = 2;", skills.readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

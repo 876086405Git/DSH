@@ -28,23 +28,29 @@ class WorldInfoDecoratorHeaderLine {
 List<WorldInfoDecoratorHeaderLine> worldInfoDecoratorHeader(String content) =>
     List.unmodifiable(_decoratorHeader(content).lines);
 
+final _decoratorLinePattern = RegExp(r'[^\r\n]*(?:\r\n|\r|\n|$)');
+final _decoratorTrailingNewlines = RegExp(r'[\r\n]+$');
+final _decoratorHeaderBody = RegExp(r'^([a-z_]+)(?:[ \t]+(.*))?$');
+final _decoratorLeadingNewlines = RegExp(r'^[\r\n]+');
+
 /// Shared lexical boundary for execution and import inspection. This does not
 /// decide runtime fallback eligibility or evaluate any macro.
 ({List<WorldInfoDecoratorHeaderLine> lines, int end}) _decoratorHeader(String text) {
+  if (!text.startsWith('@@')) return (lines: const [], end: 0);
   final lines = <WorldInfoDecoratorHeaderLine>[];
   var offset = 0;
   var number = 0;
   while (offset < text.length) {
-    final line = RegExp(r'[^\r\n]*(?:\r\n|\r|\n|$)').matchAsPrefix(text, offset);
+    final line = _decoratorLinePattern.matchAsPrefix(text, offset);
     if (line == null || line.end == offset) break;
-    final raw = line[0]!.replaceFirst(RegExp(r'[\r\n]+$'), '');
+    final raw = line[0]!.replaceFirst(_decoratorTrailingNewlines, '');
     if (!raw.startsWith('@@')) break;
     final lineOffset = offset;
     offset = line.end;
     number++;
     final isFallback = raw.startsWith('@@@');
     final body = raw.substring(isFallback ? 3 : 2);
-    final parsed = RegExp(r'^([a-z_]+)(?:[ \t]+(.*))?$').firstMatch(body);
+    final parsed = _decoratorHeaderBody.firstMatch(body);
     lines.add(
       WorldInfoDecoratorHeaderLine(
         number: number,
@@ -88,7 +94,7 @@ class _Decorators {
     }
     // V3 requires trimming newlines adjacent to decorator lines, but not the
     // ordinary content's spaces or trailing newlines.
-    content = header.end == 0 ? text : text.substring(header.end).replaceFirst(RegExp(r'^[\r\n]+'), '');
+    content = header.end == 0 ? text : text.substring(header.end).replaceFirst(_decoratorLeadingNewlines, '');
   }
 
   final WorldInfoEntry entry;
@@ -189,7 +195,9 @@ class _Decorators {
     final icon = values['is_user_icon'];
     if (icon != null && input.userIconName != icon) return false;
     if (ignoreOnMaxContext && input.contextAtCapacity == true) return false;
-    final text = buffer.get(entry, phase, scanDepth: scanDepth);
+    final excluded = values['exclude_keys'] as List<String>?;
+    if (additionalKeys.isEmpty && excluded == null) return true;
+    final text = buffer.getText(entry, phase, scanDepth: scanDepth);
     for (var groupIndex = 0; groupIndex < additionalKeys.length; groupIndex++) {
       final expanded = additionalKeys[groupIndex].map(buffer.expand).toList();
       if (entry.useRegex) {
@@ -214,7 +222,6 @@ class _Decorators {
       }
       if (!matched) return false;
     }
-    final excluded = values['exclude_keys'] as List<String>?;
     if (excluded != null) {
       for (var index = 0; index < excluded.length; index++) {
         final expanded = buffer.expand(excluded[index]);
@@ -241,9 +248,11 @@ class _DecoratorHistory {
   _DecoratorHistory._fork(this.input, this.pack, this.state);
   _DecoratorHistory fork(_PackWorldInfoState candidate) =>
       _DecoratorHistory._fork(input, candidate, jsonDecode(jsonEncode(state)) as Map<String, Object?>);
-  int previous(_RuntimeEntry entry) => entry.packSource == null
-      ? math.max(0, _integer(_object(state['${entry.hash}'])['matches']) ?? 0)
-      : pack.previous(entry);
+  int previous(_RuntimeEntry entry) {
+    if (entry.packSource != null) return pack.previous(entry);
+    if (state.isEmpty) return 0;
+    return math.max(0, _integer(_object(state['${entry.hash}'])['matches']) ?? 0);
+  }
   void finish(Iterable<_RuntimeEntry> activated) {
     if (input.dryRun) return;
     for (final entry in activated) {

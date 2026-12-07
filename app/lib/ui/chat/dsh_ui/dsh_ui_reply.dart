@@ -129,10 +129,14 @@ const _join = '、'; // l10n:keep reply selection protocol delimiter
 
 /// 「其他」那一行：用户自己填的答案。中英文都认（发出去时按界面语言写）。
 final _otherLine = RegExp(r'^(其他|Other)\s*[：:]\s*(.*)$');
+final _newlines = RegExp(r'\s*[\r\n]+\s*');
+final _lineBreak = RegExp(r'\r?\n');
+// l10n:keep legacy reply protocol parser
+final _replyColon = RegExp(r'^(选择|确认|取消|Select|Confirm|Cancel)\s*(?:[：:]\s*(.*))?$');
 
 /// 换行压成空格：label 和标题都要留在一行里，第二行才认得出来。
 String? _flat(String? text) {
-  final flat = text?.replaceAll(RegExp(r'\s*[\r\n]+\s*'), ' ').trim();
+  final flat = text?.replaceAll(_newlines, ' ').trim();
   return flat == null || flat.isEmpty ? null : flat;
 }
 
@@ -140,7 +144,7 @@ String? _flat(String? text) {
 DshUiReply? parseDshUiReply(String text) {
   final trimmed = text.trimLeft();
   if (!trimmed.startsWith(dshUiReplyMarker)) return null;
-  final lines = trimmed.split(RegExp(r'\r?\n'));
+  final lines = trimmed.split(_lineBreak);
   final head = lines.first.trim();
   final title = _flat(head.substring(dshUiReplyMarker.length));
   final body = [
@@ -153,8 +157,7 @@ DshUiReply? parseDshUiReply(String text) {
   if (_otherLine.firstMatch(first) case final other?) {
     return DshUiReply(kind: DshUiReplyKind.choice, title: title, freetext: _flat(other.group(2)));
   }
-  // l10n:keep legacy reply protocol parser
-  final colon = RegExp(r'^(选择|确认|取消|Select|Confirm|Cancel)\s*(?:[：:]\s*(.*))?$').firstMatch(first);
+  final colon = _replyColon.firstMatch(first);
   if (colon == null) {
     return DshUiReply(kind: DshUiReplyKind.other, title: title, value: first);
   }
@@ -226,23 +229,26 @@ DshUiState dshUiStateFor({
   required bool running,
   List<String> pending = const [],
 }) {
-  final index = items.indexWhere((item) => item is AssistantChatItem && item.id == messageId);
+  // Scan backwards: live drafts and recent replies sit at the tail.
+  var index = -1;
+  for (var i = items.length - 1; i >= 0; i--) {
+    final item = items[i];
+    if (item is AssistantChatItem && item.id == messageId) {
+      index = i;
+      break;
+    }
+  }
   if (index < 0) return DshUiState.expired;
   final message = items[index] as AssistantChatItem;
-  return dshUiStateAfter(
-    items
-        .skip(index + 1)
-        .map(
-          (item) => switch (item) {
-            UserChatItem() => (user: true, text: item.text),
-            AssistantChatItem() => (user: false, text: item.text),
-            _ => null,
-          },
-        )
-        .nonNulls,
-    running: running || message.streaming,
-    pending: pending,
-  );
+  var laterReply = false;
+  for (var i = index + 1; i < items.length; i++) {
+    final item = items[i];
+    if (item is UserChatItem) return _after(item.text);
+    if (item is AssistantChatItem && item.text.trim().isNotEmpty) laterReply = true;
+  }
+  if (pending.isNotEmpty) return _after(pending.first);
+  if (laterReply) return DshUiState.expired;
+  return (running || message.streaming) ? DshUiState.running : DshUiState.live;
 }
 
 /// [dshUiStateFor] for any transcript (a DS Bot's too): [later] is what came after the

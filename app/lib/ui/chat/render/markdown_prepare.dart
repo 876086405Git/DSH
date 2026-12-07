@@ -14,20 +14,34 @@ class StreamingMarkdownPreparation {
   int _outputCut = 0;
   int _lineStart = 0;
   String? _fence;
+  bool _literalFence = false;
   bool _afterBlank = true;
+  bool _plainParagraph = true;
+  bool _literalPrefix = true;
   bool _pinned = false;
   bool _prefixSame = true;
+  bool _hasWindowsTarget = false;
 
   String prepare(String raw) {
-    // Definitions and opaque blocks can cross cached boundaries. Confirm all
-    // Windows destinations together in the original document context.
-    if (mayContainWindowsMarkdownTarget(raw)) return _prepare(raw);
-    if (!raw.startsWith(_raw)) {
+    final appended = raw.startsWith(_raw);
+    if (!appended) {
       _raw = _prepared = '';
       _rawCut = _outputCut = _lineStart = 0;
       _fence = null;
-      _afterBlank = _prefixSame = true;
+      _literalFence = false;
+      _afterBlank = _plainParagraph = _literalPrefix = _prefixSame = true;
       _pinned = false;
+      _hasWindowsTarget = false;
+    }
+    // Definitions and opaque blocks can cross cached boundaries. Confirm all
+    // Windows destinations together in the original document context.
+    final checkFrom = appended && _raw.isNotEmpty ? _raw.length - 1 : 0;
+    if (_hasWindowsTarget || raw.indexOf(r':\', checkFrom) >= 0) {
+      if (mayContainWindowsMarkdownTarget(raw)) {
+        _hasWindowsTarget = true;
+        return _prepare(raw);
+      }
+      _hasWindowsTarget = false;
     }
     final oldRawCut = _rawCut;
     final oldOutputCut = _outputCut;
@@ -39,9 +53,10 @@ class StreamingMarkdownPreparation {
       _prefixSame = _prefixSame && identical(sealed, newlyPrepared);
       _outputCut += newlyPrepared.length;
     }
-    // All complete lines are still inside the same trusted fence. Even if
-    // the unfinished last line is a closer, no following line can change.
-    final literalFence = !_pinned && _fence != null;
+    // All complete lines are still inside the same trusted fence, and any
+    // preceding lines after [_rawCut] cannot be rewritten by preparation. Even
+    // if the unfinished last line is a closer, no following line can change.
+    final literalFence = !_pinned && _fence != null && _literalFence;
     if (_prefixSame && literalFence) {
       _raw = _prepared = raw;
       return raw;
@@ -72,6 +87,9 @@ class StreamingMarkdownPreparation {
         if (line.contains(fence)) {
           if (_ordinaryFence.matchAsPrefix(line)?.end == line.length) {
             _fence = null;
+            _literalFence = false;
+            _plainParagraph = false;
+            _literalPrefix = false;
           } else {
             _pinned = true;
           }
@@ -81,14 +99,18 @@ class StreamingMarkdownPreparation {
         // A real double LF ends inline maths and code spans in every parser.
         if (_lineStart > 0) _rawCut = end + 1;
         _afterBlank = true;
+        _plainParagraph = true;
+        _literalPrefix = true;
       } else {
         final marker = _possibleFence.firstMatch(line)?.group(1);
         if (marker != null) {
-          // Without the preceding blank, an inline span can consume the
-          // next line's opening fence before the maths scanner sees it.
+          // Without a blank or plain prose above (no backtick, `$`, or `\`),
+          // an inline code or escaped-newline math span can consume this
+          // line's opening fence before the maths scanner sees it.
           final ordinary = _ordinaryFence.matchAsPrefix(line);
-          if (_afterBlank && ordinary != null && line.indexOf('`', ordinary.end) < 0) {
+          if ((_afterBlank || _plainParagraph) && ordinary != null && line.indexOf('`', ordinary.end) < 0) {
             _fence = marker;
+            _literalFence = _afterBlank || _literalPrefix;
           } else {
             _pinned = true;
           }
@@ -96,6 +118,13 @@ class StreamingMarkdownPreparation {
           // These constructs can still be rewritten across blank lines.
           // Keep their entire suffix as input to the original preparation.
           _pinned = true;
+        } else {
+          if (_plainParagraph && (line.contains('`') || line.contains(r'$') || line.contains(r'\'))) {
+            _plainParagraph = false;
+            _literalPrefix = false;
+          } else if (_literalPrefix && line.contains('|')) {
+            _literalPrefix = false;
+          }
         }
         _afterBlank = false;
       }

@@ -287,13 +287,14 @@ export function createPluginConfig(ctx,{readBody,send}){
   const fiber=row.entry.fiber,resolved=plain('effectiveConfig'in fiber?fiber.effectiveConfig:fiber.config),value=project(row.graph,row.graph.uid,resolved)??{};
   return {row,layer,body:{v:1,entryId:id,kind:'plugin',owner:row.origin.owner,bundle:row.origin.bundle,source:row.origin.source,revision:token(row,layer),schema:cleanSchema(row.graph),value,base:project(row.graph,row.graph.uid,plain(inherited))??{},user:project(row.graph,row.graph.uid,plain(layer.override))??{},secrets:secretFacts(row.graph,row.entry.options.config,resolved),writable:row.summary.writable}};
  }
- async function update(id,input){
+ async function update(id,input,prelocatedRow){
   if(!record(input)||Object.keys(input).some(k=>!['revision','ops'].includes(k))||typeof input.revision!=='string'||input.revision.length>256||!Array.isArray(input.ops)||!input.ops.length||input.ops.length>128)throw fault(400,'invalid-operation');
-  const before=await snapshot(id),editor=service();let changed=false,bytes,oldRaw;
+  const row=prelocatedRow??await locate(id),editor=service();let changed=false,bytes,oldRaw;
   if(editor.dshGoAsyncChange!==true)throw fault(503,'host-unavailable');
-  if(!before.body.writable)throw fault(409,'overridden');
-  try{await editor.edit(before.row.entry,async(raw,inherited)=>{
-   const current=await snapshot(id);if(!current.body.writable)throw fault(409,'overridden');if(current.row.entry!==before.row.entry||current.body.revision!==input.revision)throw fault(409,'conflict');
+  if(!editor.configuration().some(x=>x.entry===row.entry))throw fault(404,'entry-unavailable');
+  if(!row.summary.writable)throw fault(409,'overridden');
+  try{await editor.edit(row.entry,async(raw,inherited)=>{
+   const current=await snapshot(id);if(!current.body.writable)throw fault(409,'overridden');if(current.row.entry!==row.entry||current.body.revision!==input.revision)throw fault(409,'conflict');
    const next=operations(current.row.graph,raw,inherited,input.ops,current.body.value);
    try{current.row.schema(next);}catch(error){throw fault(422,'invalid-config',validationPath(error,input.ops));}
    try{bytes=fileBytes(editor.documentPath);oldRaw=structuredClone(raw);}catch{throw fault(503,'host-unavailable');}
@@ -307,7 +308,7 @@ export function createPluginConfig(ctx,{readBody,send}){
    }
    let restoredBytes;
    try{restoredBytes=fileBytes(editor.documentPath);}catch{throw fault(500,'recovery-failed');}
-   const restored=restoredBytes.equals(bytes)&&before.row.entry.fiber?.state===2&&isDeepStrictEqual(before.row.entry.options.config??{},oldRaw);
+   const restored=restoredBytes.equals(bytes)&&row.entry.fiber?.state===2&&isDeepStrictEqual(row.entry.options.config??{},oldRaw);
    throw fault(restored?409:500,restored?'apply-failed':'recovery-failed');
   }
   return (await snapshot(id)).body;
@@ -325,7 +326,7 @@ export function createPluginConfig(ctx,{readBody,send}){
     const row=await locate(id);if(service().dshGoAsyncChange!==true)throw fault(503,'host-unavailable');if(!row.summary.writable)throw fault(409,'overridden');
     if(String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json'){req.resume();throw fault(400,'invalid-operation');}
     let input;try{input=JSON.parse((await readBody(req,512*1024)).toString('utf8'));}catch{throw fault(400,'invalid-operation');}
-    send(res,200,await update(id,input));
+    send(res,200,await update(id,input,row));
    }else send(res,405,{v:1,error:{code:'invalid-operation',message:'此接口不支持该请求方法。'}});
   }catch(error){const known=FAULTS.has(error),code=known?error.code:'host-unavailable',path=known?publicPath(error.path):undefined;send(res,known?error.status:503,{v:1,error:{code,message:MESSAGES[code],...path?{path}:{}}});}
   return true;

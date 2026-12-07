@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -16,6 +17,7 @@ import '../../companion/companion_adapt.dart';
 import '../../companion/companion_moves.dart';
 import '../../companion/companion_pack.dart';
 import '../../companion/companion_server.dart';
+import '../../performance/performance_state.dart';
 import '../../pets/pet_pack_validator.dart' show pngIntact, pngSize;
 import '../../workshop/workshop_models.dart' show workshopPreviewBytes, workshopPreviewSide;
 import '../plugins/islands/island_platform.dart';
@@ -51,14 +53,16 @@ Map<String, String> companionStageQuery({
   bool reduceMotion = false,
   bool bare = false,
   bool customBackdrop = false,
+  bool lightweight = false,
 }) {
   // WebKit's GPU-process budget is separate from the phone's RAM.
   final small = totalMem > 0 ? totalMem < _bigTextureFromBytes : ios;
   final lowMemory = totalMem <= 0 || totalMem <= _lowMemoryBytes;
+  final lowGpu = (ios && lowMemory) || lightweight;
   return {
-    if (small) 'maxTexture': ios && lowMemory ? '1024' : '2048',
-    if (ios) 'antialias': '0',
-    if (ios && lowMemory) ...{'dpr': '1.5', 'gpuBudget': 'low'},
+    if (small || lightweight) 'maxTexture': ios && lowMemory ? '1024' : '2048',
+    if (ios || lightweight) 'antialias': '0',
+    if (lowGpu) ...{'dpr': '1.5', 'gpuBudget': 'low'},
     if (quality != null && quality >= 0.5 && quality < 1) 'quality': quality.toStringAsFixed(2),
     if (reduceMotion) 'reduceMotion': '1',
     if (bare) 'bare': '1',
@@ -179,6 +183,7 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
   AppLifecycleState? _lifecycle;
   bool _routeVisible = true;
   bool? _appliedPause;
+  bool _nativePaused = false;
   bool? _loadedCustomBackdrop;
 
   bool get _cover => widget.events.onCover != null;
@@ -215,17 +220,40 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
     _syncVisibility();
   }
 
+  bool get _lifecycleHidden => switch (_lifecycle) {
+    AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => true,
+    _ => false,
+  };
+
   void _syncVisibility() {
     if (!widget.controller._ready) return;
     final pause = !_routeVisible || (_lifecycle != null && _lifecycle != AppLifecycleState.resumed);
-    if (_appliedPause == pause) return;
-    _appliedPause = pause;
-    widget.controller.command(pause ? 'pause' : 'resume');
+    final nativePause = !_routeVisible || _lifecycleHidden;
+    if (!nativePause) _setNativePaused(false);
+    if (_appliedPause != pause) {
+      _appliedPause = pause;
+      widget.controller.command(pause ? 'pause' : 'resume');
+    }
+    if (nativePause) _setNativePaused(true);
+  }
+
+  void _setNativePaused(bool paused) {
+    if (_cover || _nativePaused == paused) return;
+    final id = _webId;
+    if (id == null) return;
+    _nativePaused = paused;
+    unawaited(paused ? IslandPlatform.instance.pause(id) : IslandPlatform.instance.resume(id));
   }
 
   Future<void> _start() async {
     final cover = _cover;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    var lightweight = false;
+    try {
+      lightweight = ProviderScope.containerOf(context, listen: false).read(performanceDefaultsProvider).lightweight;
+    } on StateError {
+      // Standalone widget tests without a ProviderScope keep the default budget.
+    }
     final generation = _generation;
     bool stale() => generation != _generation;
     // Before the pack under her changes she stops reading it. Never call the
@@ -262,6 +290,7 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
         reduceMotion: reduceMotion || cover,
         bare: widget.bare || cover,
         customBackdrop: loadedCustomBackdrop,
+        lightweight: lightweight || device.lowRam,
       );
       if (view != null) {
         query['viewZoom'] = '${view.zoom}';
@@ -356,6 +385,7 @@ class _CompanionStageState extends State<CompanionStage> with WidgetsBindingObse
   void _destroyWebView() {
     final id = _webId;
     _webId = null;
+    _nativePaused = false;
     // Never destroy the native view before Flutter has detached its widget.
     if (id != null) {
       final platform = IslandPlatform.instance;

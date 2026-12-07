@@ -28,7 +28,7 @@ import '../pets/pet_prefs.dart';
 import '../runtime/background_net.dart' show backgroundSettingsProvider;
 import '../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../runtime/runtime_state.dart';
-import '../ui/chat/voice/voice_bridge.dart' show VoicePermission;
+import '../voice/voice_bridge.dart' show VoicePermission;
 import 'android_features.dart';
 import 'engine_control.dart';
 import 'notify_state.dart';

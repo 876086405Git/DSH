@@ -442,16 +442,15 @@ class _Parser {
 
   _Document parse({bool scopes = true}) {
     final calls = <_Call>[];
+    final len = text.length;
     var i = 0;
-    while (i + 1 < text.length) {
-      if (!text.startsWith('{{', i)) {
-        i++;
-        continue;
-      }
+    while (i + 1 < len) {
+      final open = text.indexOf('{{', i);
+      if (open < 0) break;
       // Chevrotain treats surplus opening braces as ordinary text.
-      if (text.startsWith('{{{', i)) {
+      i = open;
+      while (i + 2 < len && text.codeUnitAt(i + 2) == 0x7b) {
         i++;
-        continue;
       }
       final end = _macroEnd(i);
       if (end == null) {
@@ -466,12 +465,15 @@ class _Parser {
   }
 
   int? _macroEnd(int start) {
+    final len = text.length;
     var depth = 1;
-    for (var i = start + 2; i + 1 < text.length;) {
-      if (text.startsWith('{{', i)) {
+    var i = start + 2;
+    while (i + 1 < len) {
+      final c = text.codeUnitAt(i);
+      if (c == 0x7b && text.codeUnitAt(i + 1) == 0x7b) {
         depth++;
         i += 2;
-      } else if (text.startsWith('}}', i)) {
+      } else if (c == 0x7d && text.codeUnitAt(i + 1) == 0x7d) {
         depth--;
         i += 2;
         if (depth == 0) return i;
@@ -700,23 +702,33 @@ class _Evaluation {
   bool _originalUsed = false;
 
   String _prepareText(String text) {
-    text = text.replaceAllMapped(_macroTimeUtcAlias, (match) => '{{time::${match[1]}}}');
-    const oldNames = {
-      'user': 'user',
-      'bot': 'char',
-      'char': 'char',
-      'group': 'group',
-      'charifnotgroup': 'charIfNotGroup',
-    };
-    return text.replaceAllMapped(_macroAngleNames, (match) => '{{${oldNames[match[1]!.toLowerCase()]}}}');
+    if (text.contains('{{')) {
+      text = text.replaceAllMapped(_macroTimeUtcAlias, (match) => '{{time::${match[1]}}}');
+    }
+    if (text.contains('<')) {
+      const oldNames = {
+        'user': 'user',
+        'bot': 'char',
+        'char': 'char',
+        'group': 'group',
+        'charifnotgroup': 'charIfNotGroup',
+      };
+      text = text.replaceAllMapped(_macroAngleNames, (match) => '{{${oldNames[match[1]!.toLowerCase()]}}}');
+    }
+    return text;
   }
 
-  String _finishText(String text) =>
-      text.replaceAllMapped(_macroEscapedBraces, (m) => m[1]!).replaceAll(_macroTrim, '').replaceAll(_elseMarker, '');
+  String _finishText(String text) {
+    if (text.contains(r'\')) text = text.replaceAllMapped(_macroEscapedBraces, (m) => m[1]!);
+    if (text.contains('{{')) text = text.replaceAll(_macroTrim, '');
+    if (text.contains(_elseMarker)) text = text.replaceAll(_elseMarker, '');
+    return text;
+  }
 
   String evaluate(String text, {int offset = 0, bool processors = true, bool scopes = true}) {
     if (processors) text = _prepareText(text);
     final document = _Parser(text).parse(scopes: scopes);
+    if (document.calls.isEmpty) return processors ? _finishText(text) : text;
     final output = StringBuffer();
     var cursor = 0;
     for (final call in document.calls) {

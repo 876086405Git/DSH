@@ -138,7 +138,7 @@ jobs:
       - name: Build the signed arm64 APK
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
-        run: tooling/build-apk.sh --build-name "$VERSION_NAME"
+        run: tooling/build-apk.sh --keep-daemon --build-name "$VERSION_NAME"
 
       # Android generates a fresh debug key when none exists, and a beta build
       # signed with that one would not install over an earlier beta build. Use

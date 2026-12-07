@@ -255,25 +255,43 @@ class TurnChanges {
 /// old/new 文本,新建文件按全文计为新增。bash 里的 `sed -i`、重定向等写文件
 /// 的方式看不出来,不在此列。
 List<FileChange> fileChangesOf(Iterable<ToolChatItem> tools) {
-  final list = tools.where((tool) => tool.status == ToolStatus.succeeded).toList();
+  final list = [
+    for (final tool in tools)
+      if (tool.status == ToolStatus.succeeded) tool,
+  ];
   if (list.isEmpty) return const [];
+  final language = AppLocale.current.languageCode;
+  final last = list.last;
+  // Attach finished turns weakly to their last succeeded ToolChatItem so long
+  // sessions (>200 turns) never thrash the global LRU while still releasing
+  // everything when the conversation's items are garbage-collected.
+  final attached = _turnChangesByLast[last];
+  if (attached != null && attached.language == language && _sameTools(attached.tools, list)) {
+    return attached.changes;
+  }
   // The chat list re-derives its rows every streaming frame and the
   // transcript rebuilds its items on every event; finished calls keep the
   // same inputs, so compare those, not the item objects.
-  final key =
-      '${AppLocale.current.languageCode}|'
-      '${list.first.callId}|${list.last.callId}|${list.length}';
+  final key = '$language|${list.first.callId}|${last.callId}|${list.length}';
   final hit = _changeCache[key];
-  if (hit != null && _sameTools(hit.tools, list)) return hit.changes;
+  if (hit != null && _sameTools(hit.tools, list)) {
+    _turnChangesByLast[last] = (language: language, tools: hit.tools, changes: hit.changes);
+    return hit.changes;
+  }
   final changes = _computeChanges(list);
+  final stored = List<ToolChatItem>.of(list, growable: false);
+  _turnChangesByLast[last] = (language: language, tools: stored, changes: changes);
   _changeCache.remove(key);
-  _changeCache[key] = (tools: List.of(list), changes: changes);
+  _changeCache[key] = (tools: stored, changes: changes);
   if (_changeCache.length > _maxCachedTurns) {
     _changeCache.remove(_changeCache.keys.first);
   }
   return changes;
 }
 
+final _turnChangesByLast = Expando<({String language, List<ToolChatItem> tools, List<FileChange> changes})>(
+  'turnChanges',
+);
 final _changeCache = <String, ({List<ToolChatItem> tools, List<FileChange> changes})>{};
 const _maxCachedTurns = 200;
 
@@ -647,10 +665,14 @@ void forgetToolSummaries(Set<String> callIds) {
 @visibleForTesting
 ({int views, int turns}) get debugToolSummaryCaches => (views: _views.length, turns: _changeCache.length);
 
+final _itemViews = Expando<ToolView>('toolView');
+
 ToolView _cachedView(ToolChatItem tool) {
+  final attached = _itemViews[tool];
+  if (attached != null && attached.matches(tool)) return attached;
   final previous = _views.remove(tool.callId);
   final view = ToolView.of(tool, previous);
   _views[tool.callId] = view;
   if (_views.length > _maxCachedViews) _views.remove(_views.keys.first);
-  return view;
+  return _itemViews[tool] = view;
 }

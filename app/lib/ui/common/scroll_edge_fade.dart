@@ -1,7 +1,12 @@
 // Soft edges on a sheet's scrolling body: an edge fades only while there is
-// more to scroll past it, so content at rest is never dimmed.
+// more to scroll past it, so content at rest is never dimmed and non-overflowing
+// lists allocate no compositing mask layer.
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import 'edge_fade.dart';
 
 class ScrollEdgeFade extends StatefulWidget {
   const ScrollEdgeFade({super.key, required this.child});
@@ -19,10 +24,12 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   double _top = 0;
   double _bottom = 0;
 
+  static double _edge(double extent) => extent < 1 ? 0 : math.min(extent / ScrollEdgeFade.extent, 1);
+
   bool _onScroll(ScrollMetrics metrics, int depth) {
     if (depth != 0 || metrics.axis != Axis.vertical) return false;
-    final top = metrics.extentBefore.clamp(0.0, ScrollEdgeFade.extent);
-    final bottom = metrics.extentAfter.clamp(0.0, ScrollEdgeFade.extent);
+    final top = _edge(metrics.extentBefore);
+    final bottom = _edge(metrics.extentAfter);
     if (top != _top || bottom != _bottom) {
       setState(() {
         _top = top;
@@ -37,23 +44,13 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     onNotification: (n) => _onScroll(n.metrics, n.depth),
     child: NotificationListener<ScrollNotification>(
       onNotification: (n) => _onScroll(n.metrics, n.depth),
-      // Always in the tree: the child keeps its state as the edges change.
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) {
-          final h = rect.height <= 0 ? 1.0 : rect.height;
-          return LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              _top > 0 ? const Color(0x00000000) : const Color(0xFF000000),
-              const Color(0xFF000000),
-              const Color(0xFF000000),
-              _bottom > 0 ? const Color(0x00000000) : const Color(0xFF000000),
-            ],
-            stops: [0, (_top / h).clamp(0.0, 0.5), 1 - (_bottom / h).clamp(0.0, 0.5), 1],
-          ).createShader(rect);
-        },
+      // Always in the tree: the child keeps its state as the edges change,
+      // and draws without a mask layer while nothing overflows.
+      child: EdgeFadeMask(
+        start: _top,
+        end: _bottom,
+        axis: Axis.vertical,
+        extent: ScrollEdgeFade.extent,
         child: widget.child,
       ),
     ),

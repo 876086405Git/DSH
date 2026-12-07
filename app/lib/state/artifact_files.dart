@@ -86,6 +86,23 @@ class ArtifactFiles {
   final Future<Directory> Function() _cacheRoot;
   final String _operatingSystem;
 
+  // Serializes the 2-step async publish (rename target + write .version) per
+  // artifact cache directory so concurrent downloads never pair one version's
+  // bytes with another version's marker.
+  static final _publishTails = <String, Future<void>>{};
+
+  static Future<void> _serializePublish(String dirPath, Future<void> Function() action) {
+    final run = (_publishTails[dirPath] ?? Future<void>.value()).then((_) => action());
+    late final Future<void> tail;
+    void release() {
+      if (identical(_publishTails[dirPath], tail)) _publishTails.remove(dirPath);
+    }
+
+    tail = run.then<void>((_) => release(), onError: (Object _, StackTrace _) => release());
+    _publishTails[dirPath] = tail;
+    return run;
+  }
+
   static Future<void> _systemShare(ShareParams params) async {
     await SharePlus.instance.share(params);
   }
@@ -119,8 +136,14 @@ class ArtifactFiles {
     final pdfName = '${dot > 0 ? base.substring(0, dot) : base}.pdf';
     final target = File('${dir.path}/$pdfName');
     final marker = File('${dir.path}/.version');
-    if (target.existsSync() && marker.existsSync() && marker.readAsStringSync() == stat.version) {
-      return target;
+    if (target.existsSync() && await marker.exists()) {
+      String? cachedVersion;
+      try {
+        cachedVersion = await marker.readAsString();
+      } on FileSystemException {
+        cachedVersion = null;
+      }
+      if (cachedVersion == stat.version) return target;
     }
     final rendered = await client.renderOfficePdf(sessionId, artifact.path);
     if (rendered.pdf.isEmpty) throw const ArtifactError('unsupported');
@@ -129,8 +152,10 @@ class ArtifactFiles {
     final part = File('${staging.path}/$pdfName');
     try {
       await part.writeAsBytes(rendered.pdf, flush: true);
-      part.renameSync(target.path);
-      marker.writeAsStringSync(stat.version);
+      await _serializePublish(dir.path, () async {
+        part.renameSync(target.path);
+        await marker.writeAsString(stat.version);
+      });
       return target;
     } finally {
       await staging.delete(recursive: true);
@@ -201,6 +226,7 @@ class ArtifactFiles {
     void Function(double? progress)? onProgress,
     int maxBytes = maxRemoteArtifactBytes,
     bool asked = false,
+    DshFileStat? prefetchedStat,
   }) async {
     final conn = connection;
     if (conn == null) throw const ArtifactError('offline');
@@ -210,7 +236,7 @@ class ArtifactFiles {
     if (conn.isLocal && !sessionCopy) {
       if (asked) {
         // The service's answer is the grant; the bytes are then read directly.
-        final stat = await conn.client.statFile(sessionId, artifact.path);
+        final stat = prefetchedStat ?? await conn.client.statFile(sessionId, artifact.path);
         if (stat.bytes != null && stat.bytes! > maxBytes) throw const ArtifactError('workspace-file/too-large');
       }
       final host = await channel.resolveGuest(artifact.path);
@@ -219,16 +245,24 @@ class ArtifactFiles {
     }
     final client = conn.client;
     if (!client.canReadFileBytes) throw const ArtifactError('unsupported');
-    final stat = await client.statFile(sessionId, artifact.path);
+    final stat = prefetchedStat ?? await client.statFile(sessionId, artifact.path);
     if (stat.bytes != null && stat.bytes! > maxBytes) throw const ArtifactError('workspace-file/too-large');
     final root = await _cacheRoot();
     final key = _fnv('${conn.hostId ?? conn.label}\n$sessionId\n${artifact.path}');
     final dir = Directory('${root.path}/artifacts/$key');
     final target = File('${dir.path}/${_safeName(artifact.name)}');
     final marker = File('${dir.path}/.version');
-    if (target.existsSync() && marker.existsSync() && marker.readAsStringSync() == stat.version) {
-      if (await target.length() > maxBytes) throw const ArtifactError('workspace-file/too-large');
-      return target;
+    if (await target.exists() && await marker.exists()) {
+      String? cachedVersion;
+      try {
+        cachedVersion = await marker.readAsString();
+      } on FileSystemException {
+        cachedVersion = null;
+      }
+      if (cachedVersion == stat.version) {
+        if (await target.length() > maxBytes) throw const ArtifactError('workspace-file/too-large');
+        return target;
+      }
     }
     await dir.create(recursive: true);
     // A thumbnail and its preview can download together. Each owns its
@@ -256,10 +290,12 @@ class ArtifactFiles {
       } finally {
         await sink.close();
       }
-      // Publish the file and its version without an await between them, so
+      // Serialize the target rename and version marker write per cache dir so
       // another completed download cannot pair this version with its bytes.
-      part.renameSync(target.path);
-      marker.writeAsStringSync(stat.version);
+      await _serializePublish(dir.path, () async {
+        await part.rename(target.path);
+        await marker.writeAsString(stat.version);
+      });
       return target;
     } finally {
       await staging.delete(recursive: true);
@@ -331,16 +367,50 @@ class ArtifactFiles {
     }
     final conn = connection;
     if (conn == null) return null;
+    DshFileStat? stat;
     if (!conn.isLocal && turn == null) {
-      final stat = await conn.client.statFile(sessionId, artifact.path);
+      stat = await conn.client.statFile(sessionId, artifact.path);
       if ((stat.bytes ?? maxThumbnailBytes + 1) > maxThumbnailBytes) {
         return null;
       }
     }
-    final file = await materialize(sessionId, artifact, maxBytes: maxThumbnailBytes);
-    if (await file.length() > maxThumbnailBytes) return null;
-    return FileImage(file);
+    final file = !artifact.snapshotImage
+        ? await _materializeCurrent(sessionId, artifact, maxBytes: maxThumbnailBytes, prefetchedStat: stat)
+        : await materialize(sessionId, artifact, maxBytes: maxThumbnailBytes);
+    if (artifact.snapshotImage) {
+      if (await file.length() > maxThumbnailBytes) return null;
+      return FileImage(file);
+    }
+    final fstat = await file.stat();
+    if (fstat.size > maxThumbnailBytes) return null;
+    final version = (stat != null && stat.version.isNotEmpty)
+        ? stat.version
+        : '${fstat.modified.microsecondsSinceEpoch}:${fstat.size}';
+    return _VersionedFileImage(file, version: version);
   }
+}
+
+/// A [FileImage] whose cache identity includes the workspace file's version so
+/// overwriting a same-named image never serves stale pixels from [imageCache]
+/// or [ResizeImage].
+class _VersionedFileImage extends FileImage {
+  const _VersionedFileImage(super.file, {required this.version});
+
+  final String version;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _VersionedFileImage &&
+      other.runtimeType == runtimeType &&
+      other.file.path == file.path &&
+      other.scale == scale &&
+      other.version == version;
+
+  @override
+  int get hashCode => Object.hash(file.path, scale, version);
+
+  @override
+  String toString() => '_VersionedFileImage("${file.path}", scale: $scale, version: "$version")';
 }
 
 String _safeName(String name) {

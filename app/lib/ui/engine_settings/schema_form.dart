@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'sequence_field.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/engine_settings/schema_sections.dart' show SchemaFieldSpec, SchemaFormSection;
 import '../../state/engine_settings_state.dart';
 import '../../state/settings_state.dart';
 import '../account/account_page.dart';
@@ -36,33 +37,9 @@ import 'field_sheets.dart';
 import 'schema_fields.dart';
 import 'bitset_field.dart';
 
+export '../../state/engine_settings/schema_sections.dart'
+    show SchemaFieldSpec, SchemaFormSection, hasFormFields, schemaSections;
 export 'schema_fields.dart' show FieldCopy, FieldUnit;
-
-/// One field placed on a page.
-@immutable
-class SchemaFieldSpec {
-  const SchemaFieldSpec(
-    this.ns,
-    this.path, {
-    this.copy = const FieldCopy(),
-    this.icon,
-    this.keyboardType,
-    this.fallbackNode,
-  });
-
-  final String ns;
-  final List<String> path;
-  final FieldCopy copy;
-  final IconData? icon;
-  final TextInputType? keyboardType;
-
-  /// A single unsupported branch at this value path, never a writable field.
-  final SchemaNode? fallbackNode;
-
-  FieldRef get ref => FieldRef(ns, path);
-
-  String get key => path.isEmpty ? ns : path.last;
-}
 
 /// The tag a user-set field carries.
 FieldBadge get modifiedBadge => FieldBadge(appL10n.engineFieldModified);
@@ -597,114 +574,6 @@ class SecretFieldTile extends ConsumerWidget {
 
 /// A titled group of fields (or of ready-made rows).
 @immutable
-class SchemaFormSection {
-  const SchemaFormSection({this.title, this.fields = const [], this.children, this.footer});
-
-  final String? title;
-  final List<SchemaFieldSpec> fields;
-
-  /// Rows built by the page; replace [fields].
-  final List<Widget>? children;
-  final String? footer;
-}
-
-/// Fields grouped by their object path. Unsupported intersection branches
-/// get their own local fallback; recursive schemas stop at the repeated node.
-List<SchemaFormSection> schemaSections(
-  SettingsNamespaceView view, {
-  Map<String, FieldCopy> copy = const {},
-  String? title,
-}) {
-  final sections = <SchemaFormSection>[];
-  void fallback(SchemaNode node, List<String> path, String? heading) {
-    sections.add(
-      SchemaFormSection(
-        title: heading,
-        fields: [
-          SchemaFieldSpec(
-            view.ns,
-            path,
-            fallbackNode: node,
-            copy: FieldCopy(label: heading ?? title ?? humanizeKey(view.ns)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Resolve visibility against the complete schema: later intersect members
-  // can hide a path contributed by an earlier member. Do this before
-  // unsupported branches are collapsed into explicit web rows.
-  bool hiddenPath(List<String> path) {
-    for (var length = 0; length <= path.length; length++) {
-      final resolved = schemaAt(view.schema, path.take(length).toList());
-      if (resolved != null && kindOf(resolved) == FieldKind.hidden) return true;
-    }
-    return false;
-  }
-
-  bool nativeField(SchemaFieldSpec field) {
-    if (field.fallbackNode != null) return false;
-    final node = schemaAt(view.schema, field.path);
-    if (node == null) return false;
-    return !{FieldKind.hidden, FieldKind.group, FieldKind.readOnly}.contains(kindOf(node));
-  }
-
-  void collapseUnsupported(int start, SchemaNode source, List<String> path, String? heading) {
-    if (sections.length == start || sections.skip(start).any((section) => section.fields.any(nativeField))) return;
-    sections.removeRange(start, sections.length);
-    fallback(source, path, heading);
-  }
-
-  void walk(SchemaNode source, List<String> prefix, String? heading, Set<SchemaNode> ancestors) {
-    // An optional object (`union([object, const(undefined)])`) is its fields.
-    final node = schemaValueOf(source);
-    if (source.meta.hidden || source.effective.meta.hidden || node.meta.hidden || hiddenPath(prefix)) return;
-    if (ancestors.contains(node) || ancestors.length >= 32) {
-      fallback(source, prefix, heading);
-      return;
-    }
-    final next = {...ancestors, node};
-    final start = sections.length;
-    if (node.type == 'intersect') {
-      for (final member in node.list) {
-        walk(member, prefix, heading, next);
-      }
-      collapseUnsupported(start, source, prefix, heading);
-      return;
-    }
-    if (node.type != 'object') {
-      fallback(source, prefix, heading);
-      return;
-    }
-    if (node.dict.isEmpty) {
-      fallback(source, prefix, heading);
-      return;
-    }
-    final leaves = <SchemaFieldSpec>[];
-    final groups = <(String, SchemaNode, String)>[];
-    for (final MapEntry(:key, :value) in node.dict.entries) {
-      final path = [...prefix, key];
-      final dotted = path.join('.');
-      if (value.meta.hidden || value.effective.meta.hidden || hiddenPath(path)) continue;
-      final held = schemaValueOf(value).type;
-      if (held == 'object' || held == 'intersect') {
-        groups.add((key, value, labelFor(key, value, copy[dotted] ?? const FieldCopy())));
-      } else if (kindOf(value) != FieldKind.hidden) {
-        leaves.add(SchemaFieldSpec(view.ns, path, copy: copy[dotted] ?? const FieldCopy()));
-      }
-    }
-    if (leaves.isNotEmpty) sections.add(SchemaFormSection(title: heading, fields: leaves));
-    for (final (key, child, label) in groups) {
-      walk(child, [...prefix, key], prefix.isEmpty || heading == null ? label : '$heading · $label', next);
-    }
-    collapseUnsupported(start, source, prefix, heading);
-  }
-
-  walk(view.schema, const [], title, <SchemaNode>{});
-  return sections;
-}
-
 /// One unsupported item still leaves the rest of the native form available:
 /// its title over 「在网页版编辑此项」 (wrapping, never cut), the
 /// open-external glyph where a chevron would be, the row opening the item on
@@ -722,12 +591,6 @@ class SchemaUnsupportedField extends ConsumerWidget {
     onTap: () => openDshWeb(context, ref, target: DshWebTarget(pluginItem: [ns])),
   );
 }
-
-/// Whether a namespace has anything a form would show. A web fallback row
-/// alone is not a native form: such a namespace stays with the plugin's
-/// island or web page (#44), and fallback rows only fill gaps beside fields.
-bool hasFormFields(SettingsNamespaceView view) =>
-    schemaSections(view).any((s) => s.fields.any((f) => f.fallbackNode == null));
 
 /// [sections] as settings groups. With [settings], fields the engine does not
 /// serve (or would not show) are left out, and so are groups left empty.

@@ -509,11 +509,6 @@ final companionSessionsProvider = NotifierProvider<CompanionSessions, Map<String
   CompanionSessions.new,
 );
 
-/// Her conversation on the active host, once she has one.
-final companionChatIdProvider = Provider<String?>(
-  (ref) => ref.watch(companionSessionsProvider)[_hostKey(ref.watch(activeHostProvider))]?.sessionId,
-);
-
 final companionCharacterChatIdProvider = Provider.family<String?, String?>(
   (ref, sourceKey) => ref.watch(companionSessionsProvider)[_bindingKey(ref.watch(activeHostProvider), sourceKey)]?.sessionId,
 );

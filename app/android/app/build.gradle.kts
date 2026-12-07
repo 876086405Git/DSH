@@ -177,6 +177,9 @@ android {
             "org/bouncycastle/pqc/crypto/picnic/lowmcL1.bin.properties",
             "org/bouncycastle/pqc/crypto/picnic/lowmcL3.bin.properties",
             "org/bouncycastle/pqc/crypto/picnic/lowmcL5.bin.properties",
+            "DebugProbesKt.bin",
+            "META-INF/*.version",
+            "kotlin-tooling-metadata.json",
         )
     }
 

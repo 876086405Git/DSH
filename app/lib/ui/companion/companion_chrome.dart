@@ -32,14 +32,6 @@ const _barHeight = 44.0;
 // button sits in one BackdropGroup and shares one backdrop read between them
 // (`grouped: true`). They never overlap one another, so it looks the same.
 
-/// High-legibility glass behind her words, invitations, and the input: adapts to
-/// both dark and light room themes while staying readable over bright backdrops.
-GlassStyle companionDeepGlass(BuildContext context) => companionCardGlass(context);
-
-/// Legacy entry point kept for callers expecting the classic midnight-sea glass.
-DshSurfaces companionWaterSurfaces(DshSurfaces base) =>
-    companionRoomSurfaces(base, brightness: Brightness.dark, water: true);
-
 /// What she's doing, for the line under her name.
 enum CompanionActivity { idle, listening, thinking, speaking, sleeping, away, snacking, playing, resting }
 
@@ -329,7 +321,7 @@ class CompanionSpeech extends StatelessWidget {
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final baseGlass = companionDeepGlass(context);
+    final baseGlass = companionCardGlass(context);
     final words = text;
 
     Widget? bubble;
@@ -671,7 +663,7 @@ class CompanionPill extends StatelessWidget {
     final tint = tone ?? scheme.primary;
     final pill = GlassSurface(
       tier: GlassTier.pill,
-      style: companionDeepGlass(context),
+      style: companionCardGlass(context),
       grouped: true,
       stadium: true,
       padding: EdgeInsets.fromLTRB(9, 7, onTap == null ? 14 : 11, 7),
@@ -802,7 +794,7 @@ class CompanionInvite extends StatelessWidget {
               explicitChildNodes: true,
               child: GlassSurface(
                 tier: GlassTier.card,
-                style: companionDeepGlass(context),
+                style: companionCardGlass(context),
                 grouped: true,
                 borderRadius: BorderRadius.circular(24),
                 child: Column(
@@ -1057,7 +1049,7 @@ class CompanionComposer extends StatelessWidget {
       key = _ComposerKey(key: const ValueKey('idle'), icon: AppIcons.send, label: l10n.companionSend, filled: false);
     }
 
-    final baseStyle = companionDeepGlass(context);
+    final baseStyle = companionCardGlass(context);
     final style = listening
         ? baseStyle.copyWith(
             hairline: colors.success.withValues(alpha: dark ? 0.56 : 0.44),
@@ -1309,7 +1301,7 @@ class CompanionWelcome extends StatelessWidget {
                     const SizedBox(height: 20),
                     GlassSurface(
                       tier: GlassTier.card,
-                      style: companionDeepGlass(context),
+                      style: companionCardGlass(context),
                       borderRadius: AppShape.radiusXl,
                       padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
                       child: Column(

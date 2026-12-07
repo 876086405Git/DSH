@@ -55,8 +55,11 @@ class _TimedEffects {
     Map<String, int>.of(_arrayLengths),
   );
 
-  bool isActive(String type, _RuntimeEntry entry) =>
-      entry.packSource == null ? active[type]!.contains(entry.hash) : pack.isActive(type, entry);
+  bool isActive(String type, _RuntimeEntry entry) {
+    if (entry.packSource != null) return pack.isActive(type, entry);
+    final set = active[type]!;
+    return set.isNotEmpty && set.contains(entry.hash);
+  }
   Map<String, Object?> _effects(String type) => _state[type]! as Map<String, Object?>;
   String _key(_RuntimeEntry item) => item.entry.stKey;
 
@@ -482,8 +485,18 @@ String _jsJson(Object? value) {
 }
 
 String _jsQuote(String value) {
+  final len = value.length;
+  var needsEscape = false;
+  for (var i = 0; i < len; i++) {
+    final unit = value.codeUnitAt(i);
+    if (unit < 32 || unit == 0x22 || unit == 0x5c || (unit >= 0xd800 && unit <= 0xdfff)) {
+      needsEscape = true;
+      break;
+    }
+  }
+  if (!needsEscape) return '"$value"';
   final result = StringBuffer('"');
-  for (var i = 0; i < value.length; i++) {
+  for (var i = 0; i < len; i++) {
     final unit = value.codeUnitAt(i);
     switch (unit) {
       case 0x22:
@@ -505,7 +518,7 @@ String _jsQuote(String value) {
             (unit >= 0xd800 &&
                 unit <= 0xdfff &&
                 !(unit <= 0xdbff &&
-                    i + 1 < value.length &&
+                    i + 1 < len &&
                     value.codeUnitAt(i + 1) >= 0xdc00 &&
                     value.codeUnitAt(i + 1) <= 0xdfff))) {
           result.write('\\u${unit.toRadixString(16).padLeft(4, '0')}');
@@ -519,7 +532,12 @@ String _jsQuote(String value) {
   return '$result';
 }
 
+final _jsTrailingZeros = RegExp(r'0+$');
+
 String _jsNumberString(num value) {
+  if (value is int && value >= -9007199254740991 && value <= 9007199254740991) {
+    return '$value';
+  }
   final number = value.toDouble();
   if (number == 0) return '0';
   if (!number.isFinite) return '$number';
@@ -528,7 +546,7 @@ String _jsNumberString(num value) {
   final parts = text.split('e');
   final coefficient = parts.first;
   final point = coefficient.indexOf('.');
-  var digits = coefficient.replaceAll('.', '').replaceFirst(RegExp(r'0+$'), '');
+  var digits = coefficient.replaceAll('.', '').replaceFirst(_jsTrailingZeros, '');
   var decimal = (point < 0 ? coefficient.length : point) + (parts.length == 2 ? int.parse(parts[1]) : 0);
   while (digits.startsWith('0')) {
     digits = digits.substring(1);

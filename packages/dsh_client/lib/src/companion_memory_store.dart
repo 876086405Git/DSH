@@ -143,6 +143,9 @@ class CompanionMemoryStore {
       _db.execute('PRAGMA foreign_keys = ON');
       _db.execute('PRAGMA busy_timeout = 1000');
       final version = _supportedSchemaVersion();
+      // Do NOT enable WAL here: Android's CompanionMapLedger / CompanionReminderLedger
+      // open memory.sqlite in the same process via Android's built-in SQLite without WAL,
+      // which would clash on -shm locks with Dart's bundled sqlite3 library.
       if (version == 0) {
         _migrateTo(1, () {
           _db.execute(_schema);

@@ -12,7 +12,7 @@
 
 import 'package:flutter/foundation.dart';
 
-import '../ui/chat/media/generate_header.dart' show GenerateKind;
+import '../media/generate_header.dart' show GenerateKind;
 import 'media_catalog.dart';
 
 /// One row of the plugin's `value.services`.

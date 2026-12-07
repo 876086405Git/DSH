@@ -12,31 +12,64 @@ extension CompanionMemoryEmbeddingStore on CompanionMemoryStore {
   }) {
     _embeddingShape(modelKey, dimensions);
     _checkMemoryCharacter(characterId);
-    final found = <String, List<double>>{};
+    final revsById = <String, Set<int>>{};
     for (final candidate in candidates) {
       final id = candidate['id'];
       final revision = candidate['row_rev'];
-      if (id is! String || revision is! int || !_embeddingCardCurrent(id, revision, characterId)) continue;
+      if (id is! String || revision is! int) continue;
+      (revsById[id] ??= <int>{}).add(revision);
+    }
+    if (revsById.isEmpty) return const <String, List<double>>{};
+
+    final uniqueIds = revsById.keys.toList(growable: false);
+    final vectorsById = <String, List<double>>{};
+    const batchSize = 500;
+    for (var start = 0; start < uniqueIds.length; start += batchSize) {
+      final end = start + batchSize < uniqueIds.length ? start + batchSize : uniqueIds.length;
+      final chunk = uniqueIds.sublist(start, end);
+      final placeholders = List<String>.filled(chunk.length, '?').join(',');
       final rows = _db.select(
         '''
-        SELECT vector FROM memory_embeddings
-        WHERE card_id=? AND card_row_rev=? AND model_key=? AND dimensions=?
+        SELECT c.id, c.row_rev, c.collection, e.vector
+        FROM memory_cards c
+        JOIN memory_embeddings e
+          ON e.card_id = c.id AND e.card_row_rev = c.row_rev
+        WHERE c.id IN ($placeholders)
+          AND c.status != 'withdrawn'
+          AND (c.character_id IS NULL OR c.character_id = ?)
+          AND e.model_key = ?
+          AND e.dimensions = ?
       ''',
-        [id, revision, modelKey, dimensions],
+        [...chunk, characterId, modelKey, dimensions],
       );
-      if (rows.isEmpty) continue;
-      final raw = rows.single['vector'];
-      if (raw is! List<int> || raw.length != dimensions * 4) continue;
-      final bytes = ByteData.sublistView(Uint8List.fromList(raw));
-      final vector = List<double>.generate(dimensions, (i) => bytes.getFloat32(i * 4, Endian.little));
-      var norm = 0.0;
-      for (final value in vector) {
-        norm += value * value;
+      for (final row in rows) {
+        final id = row['id'] as String;
+        final revision = row['row_rev'] as int;
+        if (!revsById[id]!.contains(revision)) continue;
+        if (_memoryLayer(row['collection'] as String) != 'card') continue;
+        final raw = row['vector'];
+        if (raw is! List<int> || raw.length != dimensions * 4) continue;
+        final bytes = ByteData.sublistView(raw is Uint8List ? raw : Uint8List.fromList(raw));
+        final vector = List<double>.generate(dimensions, (i) => bytes.getFloat32(i * 4, Endian.little), growable: false);
+        var norm = 0.0;
+        for (final value in vector) {
+          norm += value * value;
+        }
+        // A damaged cache is a miss, never a NaN that can reorder the candidate
+        // list or a reason to bypass the original memory eligibility rules.
+        if (!norm.isFinite || (norm - 1).abs() > 0.001) continue;
+        vectorsById[id] = List<double>.unmodifiable(vector);
       }
-      // A damaged cache is a miss, never a NaN that can reorder the candidate
-      // list or a reason to bypass the original memory eligibility rules.
-      if (!norm.isFinite || (norm - 1).abs() > 0.001) continue;
-      found[id] = List<double>.unmodifiable(vector);
+    }
+    if (vectorsById.isEmpty) return const <String, List<double>>{};
+
+    final stale = _staleReferenceRoots(vectorsById.keys.toList(growable: false));
+    final found = <String, List<double>>{};
+    for (final id in uniqueIds) {
+      final vector = vectorsById[id];
+      if (vector != null && !stale.contains(id)) {
+        found[id] = vector;
+      }
     }
     return Map<String, List<double>>.unmodifiable(found);
   }

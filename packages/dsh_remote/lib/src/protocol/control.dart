@@ -48,6 +48,27 @@ const List<String> controlFrameTypes = [
   'error',
 ];
 
+const Set<String> _controlFrameTypeSet = {
+  'hello',
+  'hello.ack',
+  'connect.request',
+  'connect.incoming',
+  'connect.accepted',
+  'connect.rejected',
+  'secure.handshake',
+  'relay',
+  'signal.offer',
+  'signal.answer',
+  'signal.ice',
+  'transport.selected',
+  'connection.lease.request',
+  'connection.lease.ack',
+  'connection.lease.close',
+  'ping',
+  'pong',
+  'error',
+};
+
 /// `lan | p2p | turn | relay`, in preference order.
 const List<String> remoteTransports = ['lan', 'p2p', 'turn', 'relay'];
 
@@ -99,7 +120,7 @@ ControlFrame parseControlFrame(Object? input) {
   final id = map['id'];
   if (id is! String || id.isEmpty) throw const ProtocolError('Control frame id is required.');
   final type = map['type'];
-  if (type is! String || !controlFrameTypes.contains(type)) {
+  if (type is! String || !_controlFrameTypeSet.contains(type)) {
     throw const ProtocolError('Unknown Control frame type.');
   }
   final timestamp = asInt(map['timestamp']);
@@ -114,15 +135,28 @@ ControlFrame parseControlFrame(Object? input) {
 
 /// Validates and encodes [frame], enforcing the (negotiated) byte limit.
 String encodeControlFrame(ControlFrame frame, [ControlFrameLimits limits = const ControlFrameLimits()]) {
-  final parsed = parseControlFrame(frame.toJson());
-  final encoded = jsonEncode(parsed.toJson());
-  _assertSize(utf8.encode(encoded).length, parsed.type, limits);
+  if (frame.id.isEmpty) throw const ProtocolError('Control frame id is required.');
+  if (!_controlFrameTypeSet.contains(frame.type)) {
+    throw const ProtocolError('Unknown Control frame type.');
+  }
+  if (frame.timestamp <= 0 || frame.timestamp > maxSafeInteger) {
+    throw const ProtocolError('Control frame timestamp must be a positive safe integer.');
+  }
+  final payload = _parsePayload(frame.type, frame.payload);
+  final encoded = jsonEncode({
+    'v': protocolVersion,
+    'id': frame.id,
+    'type': frame.type,
+    'timestamp': frame.timestamp,
+    'payload': payload,
+  });
+  _assertSize(utf8ByteLength(encoded), frame.type, limits);
   return encoded;
 }
 
 /// Decodes one Control text frame, enforcing the (negotiated) byte limit.
 ControlFrame decodeControlFrame(String data, [ControlFrameLimits limits = const ControlFrameLimits()]) {
-  final bytes = utf8.encode(data).length;
+  final bytes = utf8ByteLength(data);
   if (bytes > maxRelayFrameBytes) {
     throw const ProtocolError('Control frame exceeds the Relay frame limit.', 'FRAME_TOO_LARGE');
   }
@@ -141,16 +175,27 @@ ControlFrame decodeControlFrame(String data, [ControlFrameLimits limits = const 
 /// Its envelope is the Control envelope with a free-form `type`; every
 /// frame counts against the Relay limit.
 String encodeRelayDataFrame(ControlFrame frame, [ControlFrameLimits limits = const ControlFrameLimits()]) {
-  final parsed = _parseRelayDataFrame(frame.toJson());
-  final encoded = jsonEncode(parsed.toJson());
-  _assertSize(utf8.encode(encoded).length, 'relay', limits);
+  if (frame.id.isEmpty || frame.type.isEmpty || frame.timestamp <= 0 || frame.timestamp > maxSafeInteger) {
+    throw const ProtocolError('Invalid Relay data frame.');
+  }
+  final payload = frame.type == 'relay' || frame.type == 'secure.handshake'
+      ? _parsePayload(frame.type, frame.payload)
+      : frame.payload;
+  final encoded = jsonEncode({
+    'v': protocolVersion,
+    'id': frame.id,
+    'type': frame.type,
+    'timestamp': frame.timestamp,
+    'payload': payload,
+  });
+  _assertSize(utf8ByteLength(encoded), 'relay', limits);
   return encoded;
 }
 
 /// Decodes one Relay data text frame (`relay.ready`, `relay`,
 /// `relay.detach`, `ping`, ...), checking the size before parsing.
 ControlFrame decodeRelayDataFrame(String data, [ControlFrameLimits limits = const ControlFrameLimits()]) {
-  _assertSize(utf8.encode(data).length, 'relay', limits);
+  _assertSize(utf8ByteLength(data), 'relay', limits);
   final Object? json;
   try {
     json = decodeWireJson(data);
@@ -223,6 +268,21 @@ List<String> acceptNegotiatedCapabilities(List<String> offered, List<String>? ne
 // Payload schemas
 
 JsonMap _parsePayload(String type, JsonMap input) {
+  if (type == 'relay') {
+    _nonEmpty(input, 'connectionId');
+    _nonEmpty(input, 'targetDeviceId');
+    final counter = asInt(input['counter']);
+    if (counter == null || counter < 0 || counter > maxSafeInteger) {
+      throw const ProtocolError('counter must be a non-negative safe integer.');
+    }
+    _base64Url(input, 'ciphertext');
+    return {
+      'connectionId': input['connectionId'],
+      'targetDeviceId': input['targetDeviceId'],
+      'counter': counter,
+      'ciphertext': input['ciphertext'],
+    };
+  }
   final p = Map<String, Object?>.of(input);
   switch (type) {
     case 'hello':
@@ -339,12 +399,6 @@ JsonMap _parsePayload(String type, JsonMap input) {
       p['step'] = asInt(p['step'])!;
       _base64Url(p, 'data');
       return _fields(p, const ['connectionId', 'targetDeviceId', 'step', 'data']);
-    case 'relay':
-      _nonEmpty(p, 'connectionId');
-      _nonEmpty(p, 'targetDeviceId');
-      _nonnegativeInt(p, 'counter');
-      _base64Url(p, 'ciphertext');
-      return _fields(p, const ['connectionId', 'targetDeviceId', 'counter', 'ciphertext']);
     case 'signal.offer' || 'signal.answer':
       _nonEmpty(p, 'connectionId');
       _nonEmpty(p, 'targetDeviceId');

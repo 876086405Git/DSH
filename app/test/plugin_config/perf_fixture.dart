@@ -10,7 +10,7 @@
 import 'dart:async';
 
 import 'package:dsh_app/l10n/l10n.dart';
-import 'package:dsh_app/state/plugin_config/plugin_config_memory.dart';
+import 'plugin_config_memory.dart';
 import 'package:dsh_app/state/plugin_config/plugin_config_state.dart';
 import 'package:dsh_app/ui/engine_settings/field_row.dart';
 import 'package:dsh_app/ui/engine_settings/schema_documentation.dart';

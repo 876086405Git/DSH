@@ -40,8 +40,9 @@
   // stretched over a 3x screen reads as out of focus. The room sheds resolution
   // itself when frames can't keep up (`quality` below). A device budget from the
   // app (`dpr`, iOS) caps both canvases, this one and scene.js's.
+  const LOW_GPU = query.get('gpuBudget') === 'low';
   const BUDGET_DPR = Number(query.get('dpr'));
-  const DPR_CAP = Math.min(FLOAT ? 4 : 3, BUDGET_DPR > 0 ? Math.max(0.5, BUDGET_DPR) : Infinity);
+  const DPR_CAP = Math.min(FLOAT ? (LOW_GPU ? 2 : 4) : 3, BUDGET_DPR > 0 ? Math.max(0.5, BUDGET_DPR) : Infinity);
   // Clip masks: the renderer packs them into textures of four channels, at
   // most 36 different masks in one texture, 32 each when there are several.
   // A model that needs more (a detailed one: 49 for 大肥鱼 4096) gets more
@@ -1869,6 +1870,8 @@
         document.documentElement.dataset.backdrop = 'custom';
       } else {
         delete document.documentElement.dataset.backdrop;
+        lastParallax = null;
+        if (!FLOAT && !COVER) water(performance.now());
       }
     },
     // Where her log leaves room for her: 'room' (all of it), 'top' (`share` of
@@ -2076,10 +2079,17 @@
 
   const floatGate = FLOAT ? new window.CompanionFloat.FrameGate() : null;
   const floatBounds = FLOAT ? new window.CompanionFloat.BoundsFollower() : null;
+  const FLOAT_BOUNDS_IDLE_MS = 200;
+  const FLOAT_BOUNDS_ACTIVE_MS = 100;
   let floatPixels = null;
   let floatState = null;
   let floatEmotion = 'calm';
   let floatGazeUntil = 0;
+  let floatHasBounds = false;
+  let floatBoundsDirty = true;
+  let floatBoundsReadAt = -Infinity;
+  let floatLastW = 0;
+  let floatLastH = 0;
 
   function setFloatState(state, reduced) {
     if (typeof reduced === 'boolean' && reduced !== REDUCED) {
@@ -2091,6 +2101,7 @@
     }
     if (state === floatState) return;
     floatState = state;
+    floatBoundsDirty = true;
     const effect = window.CompanionFloat.stateEffect(state, authored.emotions, authored.actions);
     life.actions.clear();
     model.stopMotions();
@@ -2112,15 +2123,28 @@
       if (floatGazeUntil && ts > floatGazeUntil) { floatGazeUntil = 0; life.pointer = null; }
       model.tick(dt, animate);
       drawCharacter(projection());
-      // Read in this draw task; preserveDrawingBuffer is unnecessary. The native
-      // viewport is fixed and small, so the buffer stays small at device density.
-      const length = canvas.width * canvas.height * 4;
-      if (floatPixels?.length !== length) floatPixels = new Uint8Array(length);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, floatPixels);
-      const bounds = window.CompanionFloat.opaqueBounds(floatPixels, canvas.width, canvas.height);
-      const box = floatBounds.next(bounds, canvas.width, canvas.height);
-      if (box !== undefined) post({ type: 'floatBounds', width: canvas.width, height: canvas.height, bounds: box });
+      if (canvas.width !== floatLastW || canvas.height !== floatLastH) {
+        floatLastW = canvas.width;
+        floatLastH = canvas.height;
+        floatBoundsDirty = true;
+      }
+      // After the first non-null bounds, throttle GPU readPixels (~5 Hz idle, ~10 Hz
+      // during actions) and always read immediately on resize, state change or tap.
+      const interval = life.actions.size > 0 || model.moving ? FLOAT_BOUNDS_ACTIVE_MS : FLOAT_BOUNDS_IDLE_MS;
+      if (!floatHasBounds || floatBoundsDirty || ts - floatBoundsReadAt >= interval) {
+        // Read in this draw task; preserveDrawingBuffer is unnecessary. The native
+        // viewport is fixed and small, so the buffer stays small at device density.
+        const length = canvas.width * canvas.height * 4;
+        if (floatPixels?.length !== length) floatPixels = new Uint8Array(length);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, floatPixels);
+        const bounds = window.CompanionFloat.opaqueBounds(floatPixels, canvas.width, canvas.height);
+        floatBoundsReadAt = ts;
+        floatBoundsDirty = false;
+        if (bounds) floatHasBounds = true;
+        const box = floatBounds.next(bounds, canvas.width, canvas.height);
+        if (box !== undefined) post({ type: 'floatBounds', width: canvas.width, height: canvas.height, bounds: box });
+      }
       drawn++;
       if (ts - fpsAt >= 1000) { fps = drawn * 1000 / (ts - fpsAt); drawn = 0; fpsAt = ts; }
     } catch (_) { floatFailed('companion_render_failed'); }
@@ -2129,6 +2153,7 @@
   /** A tap from the native window, in 0–1 of the viewport: the room's tap, without its marks. */
   function floatTap(x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    floatBoundsDirty = true;
     const rect = canvas.getBoundingClientRect();
     const clientX = rect.left + clamp(x, 0, 1) * rect.width;
     const clientY = rect.top + clamp(y, 0, 1) * rect.height;
@@ -2189,7 +2214,7 @@
   // however the phone is being held: a window into the water, not a level.
   const tilt = { x: 0, y: 0, sx: 0, sy: 0, beta: null, gamma: null };
   if (!FLOAT) window.addEventListener('deviceorientation', (e) => {
-    if (REDUCED || e.beta == null || e.gamma == null) return;
+    if (REDUCED || paused || e.beta == null || e.gamma == null) return;
     if (tilt.beta == null) {
       tilt.beta = e.beta;
       tilt.gamma = e.gamma;
@@ -2242,9 +2267,12 @@
     post({ type: 'touch', zone: 'body', kind: 'shake' });
   }
 
+  const sceneHidden = () =>
+    document.documentElement.dataset.bare === '1' || document.documentElement.dataset.backdrop === 'custom';
+
   /** The far water moves a touch less than she does: depth, not a parallax show. */
   function parallax(dt) {
-    if (REDUCED) return;
+    if (REDUCED || sceneHidden()) return;
     tilt.sx += (tilt.x - tilt.sx) * Math.min(1, dt * 5);
     tilt.sy += (tilt.y - tilt.sy) * Math.min(1, dt * 5);
     const x = Math.round((life.body.x.x * 4 + tilt.sx * 9) * 10) / 10;
@@ -2287,13 +2315,15 @@
   }
 
   function water(ts) {
-    if (stillPage || reduceQuery?.matches) {
+    if (stillPage || sceneHidden() || reduceQuery?.matches) {
       // Turned off while she's here: the water rests as it does without motion.
-      for (const el of looks.keys()) {
-        el.style.transform = '';
-        el.style.opacity = '';
+      if (looks.size > 0) {
+        for (const el of looks.keys()) {
+          el.style.transform = '';
+          el.style.opacity = '';
+        }
+        looks.clear();
       }
-      looks.clear();
       return;
     }
     const s = ts / 1000;
@@ -2515,6 +2545,7 @@
         else if (!floatDisposed && model && message?.type === 'freeze') pause();
         else if (!floatDisposed && model && message?.type === 'thaw' && paused && !document.hidden) {
           paused = false;
+          floatBoundsDirty = true;
           delete document.documentElement.dataset.paused;
           last = performance.now();
           frame = requestAnimationFrame(render);
@@ -2528,7 +2559,6 @@
     // For the verification harness; nothing in the app reads it.
     debug: () => ({
       fps,
-      quality,
       quality,
       masks: model?.masks ?? null,
       zones,

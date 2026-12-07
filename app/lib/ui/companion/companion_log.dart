@@ -31,6 +31,7 @@ import '../chat/widgets/tool_images.dart' show ToolImages;
 import '../common/expand_reveal.dart';
 import '../common/pressable.dart';
 import '../theme/app_icons.dart';
+import '../theme/glass.dart';
 import '../theme/motion.dart';
 import '../theme/semantic_colors.dart';
 import '../theme/surfaces.dart';
@@ -923,30 +924,37 @@ class _CompanionLogState extends State<CompanionLog> {
                           ),
                         ),
                       ),
-                      if (widget.onOpenChat case final open?) ...[
-                        CompanionRoundButton(
-                          icon: AppIcons.conversations,
-                          label: l10n.companionLogOpenChat,
-                          onTap: open,
+                      GlassOverNativeView(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.onOpenChat case final open?) ...[
+                              CompanionRoundButton(
+                                icon: AppIcons.conversations,
+                                label: l10n.companionLogOpenChat,
+                                onTap: open,
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            CompanionRoundButton(
+                              icon: AppIcons.search,
+                              label: l10n.companionLogSearch,
+                              onTap: () => setState(() {
+                                _searching = !_searching;
+                                if (!_searching) {
+                                  _search.clear();
+                                  _query = '';
+                                }
+                              }),
+                            ),
+                            const SizedBox(width: 8),
+                            CompanionRoundButton(
+                              icon: AppIcons.keyDown,
+                              label: l10n.companionLogCollapse,
+                              onTap: widget.onClose,
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                      ],
-                      CompanionRoundButton(
-                        icon: AppIcons.search,
-                        label: l10n.companionLogSearch,
-                        onTap: () => setState(() {
-                          _searching = !_searching;
-                          if (!_searching) {
-                            _search.clear();
-                            _query = '';
-                          }
-                        }),
-                      ),
-                      const SizedBox(width: 8),
-                      CompanionRoundButton(
-                        icon: AppIcons.keyDown,
-                        label: l10n.companionLogCollapse,
-                        onTap: widget.onClose,
                       ),
                     ],
                   ),

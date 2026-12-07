@@ -249,17 +249,22 @@ class _LiveOnlyPainter extends CustomPainter {
 /// its window covers the page, blurred, the page's gradient under it and [BackdropVideo.tone] of
 /// it over it. Nothing until the clip's first frame is on the texture.
 class _ClipLayer extends StatelessWidget {
-  const _ClipLayer({required this.video, required this.area});
+  const _ClipLayer({required this.video, required this.area, this.region});
 
   final BackdropVideo video;
   final Size area;
+
+  /// Optional sub-rect within [area] to render and blur (used by [_VideoBand]
+  /// to avoid blurring offscreen pixels of a narrow top/bottom veil strip).
+  final Rect? region;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: video.clip,
     builder: (context, _) {
       final id = video.clip.texture;
-      if (id == null || area.isEmpty || video.size.isEmpty) return const SizedBox.shrink();
+      final target = region ?? (Offset.zero & area);
+      if (id == null || area.isEmpty || video.size.isEmpty || target.isEmpty) return const SizedBox.shrink();
       final w = video.size.width, h = video.size.height;
       final shown = Rect.fromLTRB(
         video.window.left * w,
@@ -269,16 +274,21 @@ class _ClipLayer extends StatelessWidget {
       );
       final window = _BackdropPainter._cover(shown.size, area, 0).shift(shown.topLeft);
       final scale = area.width / window.width;
+      final tTop = (target.top / area.height).clamp(0.0, 1.0);
+      final tBottom = (target.bottom / area.height).clamp(0.0, 1.0);
+      final veilTop = Color.lerp(video.veilTop, video.veilBottom, tTop)!;
+      final veilBottom = Color.lerp(video.veilTop, video.veilBottom, tBottom)!;
       Color toned(Color c) => c.withValues(alpha: c.a * video.tone);
-      // Clip the oversized video frame to the viewport before blurring so zoomed or landscape clips
-      // never filter offscreen pixels; clamp at the edges to keep the border opaque.
+      // Clip the oversized video frame to [target] before blurring so zoomed,
+      // landscape, or narrow veil clips never filter offscreen pixels; clamp at
+      // the edges to keep the border opaque.
       Widget videoFrame = ClipRect(
         child: Stack(
           clipBehavior: Clip.hardEdge,
           children: [
             Positioned(
-              left: -window.left * scale,
-              top: -window.top * scale,
+              left: -window.left * scale - target.left,
+              top: -window.top * scale - target.top,
               width: w * scale,
               height: h * scale,
               child: RotatedBox(
@@ -305,7 +315,7 @@ class _ClipLayer extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [video.veilTop, video.veilBottom],
+                  colors: [veilTop, veilBottom],
                 ),
               ),
             ),
@@ -316,7 +326,7 @@ class _ClipLayer extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [toned(video.veilTop), toned(video.veilBottom)],
+                    colors: [toned(veilTop), toned(veilBottom)],
                   ),
                 ),
               ),
@@ -1060,6 +1070,10 @@ class _VideoBand extends StatelessWidget {
             stops.add(1);
             colors.add(Colors.black);
           }
+          final bandInArea = rect.shift(origin);
+          final pad = video.sigma > 0 ? 3 * video.sigma : 0.0;
+          final sample = bandInArea.inflate(pad).intersect(Offset.zero & area);
+          if (sample.isEmpty) return const SizedBox.shrink();
           return Stack(
             children: [
               Positioned.fromRect(
@@ -1077,13 +1091,13 @@ class _VideoBand extends StatelessWidget {
                     child: ClipRect(
                       child: OverflowBox(
                         alignment: Alignment.topLeft,
-                        minWidth: area.width,
-                        maxWidth: area.width,
-                        minHeight: area.height,
-                        maxHeight: area.height,
+                        minWidth: sample.width,
+                        maxWidth: sample.width,
+                        minHeight: sample.height,
+                        maxHeight: sample.height,
                         child: Transform.translate(
-                          offset: -origin - rect.topLeft,
-                          child: _ClipLayer(video: video, area: area),
+                          offset: sample.topLeft - bandInArea.topLeft,
+                          child: _ClipLayer(video: video, area: area, region: sample),
                         ),
                       ),
                     ),

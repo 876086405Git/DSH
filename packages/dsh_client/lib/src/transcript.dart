@@ -182,6 +182,11 @@ class ChatTranscript {
   List<TurnTrace>? _traces;
   List<TurnTrace> _previousTraces = const [];
   List<TurnTrace>? _completedTracePrefix;
+  int? _completedTraceNextSeq;
+  int _logEpoch = 0;
+  late final SessionLogView _eventsView = SessionLogView._(this);
+  Map<String, ApprovalRequest>? _pendingApprovalsView;
+  Map<String, UserQuestionRequest>? _pendingQuestionsView;
   ({List<TodoItem>? todos})? _todos;
   ({GoalProjection? goal})? _goal;
   bool? _runningOverride;
@@ -200,8 +205,10 @@ class ChatTranscript {
   int? get newestSeq => _log.isEmpty ? null : _log.lastKey();
 
   /// Pending approvals for this session, keyed by eventId.
-  Map<String, ApprovalRequest> get pendingApprovals => Map.unmodifiable(_approvals);
-  Map<String, UserQuestionRequest> get pendingQuestions => Map.unmodifiable(_questions);
+  Map<String, ApprovalRequest> get pendingApprovals =>
+      _pendingApprovalsView ??= _approvals.isEmpty ? const {} : Map.unmodifiable(_approvals);
+  Map<String, UserQuestionRequest> get pendingQuestions =>
+      _pendingQuestionsView ??= _questions.isEmpty ? const {} : Map.unmodifiable(_questions);
 
   /// Prompts accepted by the Host but not yet in the transcript: steering
   /// messages (picked up at the running turn's next step) first, then those
@@ -225,7 +232,7 @@ class ChatTranscript {
     return _derivedRunning = lastStart != null && (lastEnd == null || lastEnd < lastStart);
   }
 
-  Iterable<SessionLogEvent> get events => _log.values;
+  Iterable<SessionLogEvent> get events => _eventsView;
 
   /// Loaded events at or after [seq], in sequence order.
   Iterable<SessionLogEvent> eventsFrom(int seq) => _traceEventsAfter(seq - 1);
@@ -236,12 +243,26 @@ class ChatTranscript {
 
   List<TurnTrace> _buildTraces() {
     final prefix = _completedTracePrefix;
-    final traces = prefix == null || prefix.isEmpty
+    final nextSeq = _completedTraceNextSeq;
+    final traces = prefix == null || nextSeq == null
         ? traceTurns(_log.values, reuse: _previousTraces)
-        : [...prefix, ...traceTurns(_traceEventsAfter(prefix.last.endSeq!), reuse: _previousTraces)];
+        : [...prefix, ...traceTurns(_traceEventsAfter(nextSeq - 1))];
     // Own this list: callers may mutate the growable result returned by turns.
-    // An implicit interrupted turn has no endSeq and cannot bound a prefix.
-    _completedTracePrefix = traces.takeWhile((trace) => trace.endSeq != null).toList(growable: false);
+    // Every turn before an open tail (or every turn when none is running) is
+    // permanently closed under strictly appended events, including an earlier
+    // turn closed implicitly by a later turn/start without turn/end.
+    if (traces.isEmpty) {
+      _completedTracePrefix = const [];
+      _completedTraceNextSeq = _log.isEmpty ? null : _log.lastKey()! + 1;
+    } else if (traces.last.endSeq != null) {
+      _completedTracePrefix = List<TurnTrace>.of(traces, growable: false);
+      _completedTraceNextSeq = _log.lastKey()! + 1;
+    } else {
+      _completedTracePrefix = traces.length > 1
+          ? List<TurnTrace>.of(traces.getRange(0, traces.length - 1), growable: false)
+          : const [];
+      _completedTraceNextSeq = traces.last.startSeq;
+    }
     return traces;
   }
 
@@ -276,7 +297,9 @@ class ChatTranscript {
 
   void _logChanged({SessionLogEvent? appended}) {
     if (appended == null) {
+      _logEpoch++;
       _completedTracePrefix = null;
+      _completedTraceNextSeq = null;
       _durableFold = null;
       _durableTail.clear();
       _derivedRunning = null;
@@ -311,14 +334,23 @@ class ChatTranscript {
     if (_items case final cached?) return cached;
     // A draft shares its step's row key with the message it commits to; keys stay unique when a step
     // is already committed or has more than one live attempt (the latest keeps the key).
-    final latest = {for (final draft in _drafts.values) draft.rowKey: draft};
-    for (final item in durable.whereType<AssistantChatItem>()) {
-      latest.remove(item.key);
+    final committedKeys = _durableFold!.messageKeys;
+    final List<ChatItem> tail;
+    if (_drafts.length == 1) {
+      final draft = _drafts.values.single;
+      tail = draft.items(useRowKey: !committedKeys.contains(draft.rowKey));
+    } else {
+      final latest = <String, _Draft>{};
+      for (final draft in _drafts.values) {
+        if (!committedKeys.contains(draft.rowKey)) {
+          latest[draft.rowKey] = draft;
+        }
+      }
+      tail = [
+        for (final draft in _drafts.values) ...draft.items(useRowKey: identical(latest[draft.rowKey], draft)),
+      ];
     }
-    return _items = [
-      ...durable,
-      for (final draft in _drafts.values) ...draft.items(useRowKey: identical(latest[draft.rowKey], draft)),
-    ];
+    return _items = LiveChatItems._(durable, tail);
   }
 
   /// Applies one event; returns `true` when [items] may have changed.
@@ -396,19 +428,28 @@ class ChatTranscript {
         return true;
       case ApprovalRequestedEvent(:final request):
         _approvals[request.eventId] = request;
+        _pendingApprovalsView = null;
         _durable = null;
         _items = null;
         return true;
       case UserQuestionRequestedEvent(:final request):
         _questions[request.eventId] = request;
+        _pendingQuestionsView = null;
         return true;
       case HostRequestCancelledEvent(:final eventId):
-        final removed = _approvals.remove(eventId) != null || _questions.remove(eventId) != null;
-        if (removed) {
+        if (_approvals.remove(eventId) != null) {
+          _pendingApprovalsView = null;
           _durable = null;
           _items = null;
+          return true;
         }
-        return removed;
+        if (_questions.remove(eventId) != null) {
+          _pendingQuestionsView = null;
+          _durable = null;
+          _items = null;
+          return true;
+        }
+        return false;
       case SessionStatusEvent(:final running):
         _runningOverride = running;
         return true;
@@ -477,6 +518,87 @@ class ChatTranscript {
     'interrupted' => NoticeChatItem(seq: seq, kind: 'interrupted', text: 'Interrupted (Host restarted)'),
     _ => null,
   };
+}
+
+/// Read-only view of a [ChatTranscript]'s durable log, ordered by `seq`.
+///
+/// Tracks [epoch] (incremented whenever existing events may have been replaced,
+/// prepended, or cleared) and exposes O(log N + k) tail iteration so incremental
+/// folds can skip already-scanned history on strict appends.
+final class SessionLogView extends IterableBase<SessionLogEvent> {
+  SessionLogView._(this._transcript);
+
+  final ChatTranscript _transcript;
+
+  /// Changes whenever the log is reset, prepended, or receives an out-of-order
+  /// or replacement event. Unchanged across strictly appended events.
+  int get epoch => _transcript._logEpoch;
+
+  /// Highest loaded `seq`, or null when empty.
+  int? get newestSeq => _transcript.newestSeq;
+
+  /// Events strictly after [seq], in sequence order.
+  Iterable<SessionLogEvent> eventsAfter(int seq) => _transcript._traceEventsAfter(seq);
+
+  /// Events at or after [seq], in sequence order.
+  Iterable<SessionLogEvent> eventsFrom(int seq) => _transcript.eventsFrom(seq);
+
+  @override
+  Iterator<SessionLogEvent> get iterator => _transcript._log.values.iterator;
+
+  @override
+  int get length => _transcript._log.length;
+
+  @override
+  bool get isEmpty => _transcript._log.isEmpty;
+
+  @override
+  bool get isNotEmpty => _transcript._log.isNotEmpty;
+
+  @override
+  SessionLogEvent get first {
+    final key = _transcript._log.firstKey();
+    if (key == null) throw StateError('No element');
+    return _transcript._log[key]!;
+  }
+
+  @override
+  SessionLogEvent get last {
+    final key = _transcript._log.lastKey();
+    if (key == null) throw StateError('No element');
+    return _transcript._log[key]!;
+  }
+}
+
+/// Composite live [ChatTranscript.items] snapshot pairing an immutable durable
+/// prefix with the current streaming draft tail without copying the prefix on
+/// every chunk.
+final class LiveChatItems extends ListBase<ChatItem> {
+  LiveChatItems._(this._durable, this._drafts);
+
+  final List<ChatItem> _durable;
+  final List<ChatItem> _drafts;
+
+  /// Number of durable items before the live draft tail.
+  int get durableLength => _durable.length;
+
+  /// Whether [other] shares the exact same durable prefix list instance.
+  bool sharesDurablePrefix(LiveChatItems other) => identical(_durable, other._durable);
+
+  @override
+  int get length => _durable.length + _drafts.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('read-only');
+
+  @override
+  ChatItem operator [](int index) {
+    final cut = _durable.length;
+    return index < cut ? _durable[index] : _drafts[index - cut];
+  }
+
+  @override
+  void operator []=(int index, ChatItem value) => throw UnsupportedError('read-only');
 }
 
 // Folded prefix of the log, extended by strictly appended events. Tools stay global:
