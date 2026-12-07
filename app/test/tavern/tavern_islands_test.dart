@@ -129,6 +129,12 @@ void main() {
     expect(tavernIsFrontend('<div>x</div>'), isFalse);
   });
 
+  test('a long style block retains every blank line and the narration on each side', () {
+    final rules = List.generate(2000, (i) => '.行$i{padding:1px;margin:0;display:block;color:#abc;}');
+    final css = '<style>\n${rules.join('\n \t\n')}\n</style>';
+    expect(tavernHtmlBlocks('开头\n\n$css\n\n结尾'), ['开头', css, '结尾']);
+  });
+
   test('zod and YAML go only into the islands that could use them', () {
     expect(tavernIslandNeeds('jQuery', '<div>x</div>'), isTrue);
     expect(tavernIslandNeeds('zod', r'<div>x</div><script>$(".a").hide()</script>'), isFalse);

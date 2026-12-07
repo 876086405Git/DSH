@@ -118,16 +118,11 @@ final _rawBound = RegExp(
 List<String> tavernHtmlBlocks(String text) {
   final blocks = <String>[];
   String? open;
+  var start = 0;
   var at = 0;
-  // The blank line kept as written, its spaces too, where it is the block's own.
-  String? gap;
-  void each(String block) {
-    if (open != null) {
-      blocks.last = '${blocks.last}$gap$block';
-    } else {
-      blocks.add(block);
-    }
-    for (final m in _rawBound.allMatches(block)) {
+  for (final blank in RegExp(r'\n[ \t]*\n').allMatches(text)) {
+    final part = text.substring(at, blank.start);
+    for (final m in _rawBound.allMatches(part)) {
       final tag = m[0]!;
       if (open == null) {
         if (tag == '<!--') {
@@ -139,14 +134,14 @@ List<String> tavernHtmlBlocks(String text) {
         open = null;
       }
     }
-  }
-
-  for (final blank in RegExp(r'\n[ \t]*\n').allMatches(text)) {
-    each(text.substring(at, blank.start));
-    gap = blank[0];
+    if (open == null) {
+      // A raw block keeps its original blank lines. Slice it once at the end.
+      blocks.add(start == at ? part : text.substring(start, blank.start));
+      start = blank.end;
+    }
     at = blank.end;
   }
-  each(text.substring(at));
+  blocks.add(text.substring(start));
   return blocks;
 }
 
