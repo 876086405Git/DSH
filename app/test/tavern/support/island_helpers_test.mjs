@@ -68,6 +68,10 @@ test('getChatMessages: its own floor, the first, the latest, by number or range'
 test("SillyTavern.getContext(): the chat as ST keeps it, the names, the character, the chat's variables", () => {
   const { run } = island();
   const ctx = run('SillyTavern.getContext()');
+  assert.equal(run('getContext()'), ctx);
+  assert.equal(run('TavernHelper.getContext()'), ctx);
+  assert.equal(run('TavernHelper.getCurrentMessageId()'), 2);
+  assert.equal(run('TavernHelper.getAllVariables === getAllVariables'), true);
   assert.equal(ctx.chat.length, 5);
   assert.equal(ctx.chat[2].mes, '她坐下。');
   assert.equal(ctx.chat[4].is_user, true);
@@ -90,6 +94,21 @@ test("MVU's update events fire when the app says the story moved, not when it di
   assert.deepEqual(plain(run('seen')), [[2, 1]]);
   // Read from now on.
   assert.deepEqual(plain(run("getVariables({type: 'message', message_id: 'latest'})")), { n: 2 });
+});
+
+test('successive own and latest floor changes retain their event order and payloads', async () => {
+  const { run } = island();
+  run(`
+    window.seen=[];
+    for (const [name, label] of [[Mvu.events.VARIABLE_UPDATE_STARTED,'start'],[Mvu.events.VARIABLE_UPDATE_ENDED,'end']])
+      eventOn(name, (after, before) => { seen.push([label,after.n,before.n]); });
+    dshStoryUpdate({...dshStory, data:{n:7}});
+    dshStoryUpdate({...dshStory, data:{n:7}, latest:{n:2}});
+    dshStoryUpdate({...dshStory, data:{n:7}, latest:{n:2}});
+  `);
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(plain(run('seen')), [['start',7,null],['end',7,null],['start',2,1],['end',2,1]]);
+  assert.deepEqual(plain(run('TavernHelper.Mvu.getCurrentMvuData()')), {n:7});
 });
 
 test("toastr is the app's notice, its text only", () => {

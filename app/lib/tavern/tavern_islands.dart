@@ -253,7 +253,7 @@ bool tavernIslandReadsStory(String html) => _readsStory.hasMatch(html);
 
 final _readsStory = RegExp(
   r'(<script\b|\son[a-z]+\s*=)[\s\S]*\b(getVariables|getAllVariables|Mvu|getChatMessages|getCurrentMessageId|'
-  r'getLastMessageId|waitGlobalInitialized|initializeGlobal|SillyTavern|getContext|toastr|eventOn|eventOnce)\b',
+  r'getLastMessageId|waitGlobalInitialized|initializeGlobal|SillyTavern|TavernHelper|getContext|toastr|eventOn|eventOnce)\b',
   caseSensitive: false,
 );
 
@@ -328,7 +328,8 @@ $content
 <script nonce="$nonce">
 (function(){
 ${fonts ? "$tavernFontStylesJs document.addEventListener('DOMContentLoaded',function(){dshLoadFontStyles(document,false);},{once:true});" : ''}
-  var last=0;
+  // The first report also tells the app that the island can receive its story.
+  var last=null;
   function report(){
     var h=Math.ceil(document.getElementById('dsh-island').getBoundingClientRect().height);
     if(h!==last&&window.TavernIsland){last=h;TavernIsland.postMessage(String(h));}
@@ -476,14 +477,20 @@ const _storyJs = r'''
       return p.then(function(){return fn.apply(null,args);});
     },Promise.resolve()).then(function(){});
   }
-  // The app's newer story (its own floor unchanged): read from now on, and
-  // MVU's update told when the variables moved.
+  // Getters see the new snapshot immediately. Each notification carries the
+  // values of its own update, even when another snapshot arrives mid-handler.
+  var updates=Promise.resolve();
+  function sharedVars(s){return JSON.stringify([s.latest,s.chat,s.global,s.character]);}
   window.dshStoryUpdate=function(next){
-    var was=JSON.stringify([d.latest,d.chat,d.global,d.character]),before=clone(d.latest)||{};
-    d=next;
-    if(JSON.stringify([d.latest,d.chat,d.global,d.character])===was)return;
-    eventEmit(Mvu.events.VARIABLE_UPDATE_STARTED,clone(d.latest)||{},before)
-      .then(function(){return eventEmit(Mvu.events.VARIABLE_UPDATE_ENDED,clone(d.latest)||{},before);});
+    var prev=d;d=next;
+    var shared=sharedVars(prev)!==sharedVars(next);
+    if(!shared&&JSON.stringify(prev.data)===JSON.stringify(next.data))return;
+    var key=shared?'latest':'data',before=clone(prev[key])||{},after=clone(next[key])||{};
+    function notify(){
+      return eventEmit(Mvu.events.VARIABLE_UPDATE_STARTED,clone(after),clone(before))
+        .then(function(){return eventEmit(Mvu.events.VARIABLE_UPDATE_ENDED,clone(after),clone(before));});
+    }
+    updates=updates.then(notify,notify);
   };
   // Globals: what initializeGlobal shares, and what this page has (Mvu, z,
   // YAML); waiting for any other waits until it is shared.
@@ -526,12 +533,13 @@ const _storyJs = r'''
     clear:clearToast,remove:clearToast,subscribe:function(){}};
   var api={Mvu:Mvu,getVariables:getVariables,getAllVariables:getAllVariables,
     getCurrentMessageId:function(){return d.messageId;},getLastMessageId:function(){return d.last;},
-    getChatMessages:getChatMessages,SillyTavern:context,toastr:toastr,
+    getChatMessages:getChatMessages,getContext:context.getContext,SillyTavern:context,toastr:toastr,
     waitGlobalInitialized:waitGlobalInitialized,initializeGlobal:initializeGlobal,
     eventOn:eventOn,eventOnce:eventOnce,eventMakeFirst:eventMakeFirst,eventMakeLast:eventOn,
     eventRemoveListener:eventRemoveListener,eventEmit:eventEmit,
     tavern_events:{},replaceVariables:readOnly,insertOrAssignVariables:readOnly,insertVariables:readOnly,
     updateVariablesWith:readOnly,deleteVariable:readOnly};
+  window.TavernHelper=api;
   for(var k in api)if(window[k]===undefined)window[k]=api[k];
 })();
 ''';

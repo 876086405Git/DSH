@@ -2072,36 +2072,38 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                       // A tap on the story brings the header and the box back.
                       behavior: HitTestBehavior.translucent,
                       onTap: () => _immersive.value = false,
-                      child: ListView(
-                        key: const ValueKey('tavern-transcript'),
-                        controller: _transcript,
-                        reverse: true,
-                        padding: EdgeInsets.fromLTRB(16, 12, 16, topInset + 8),
-                        children: [
-                          // Keyed by message: a new one below keeps each row's
-                          // state with its message, not with its place.
-                          for (final row in rows.reversed)
-                            Padding(
-                              key: row.key,
-                              padding: const EdgeInsets.symmetric(vertical: 6),
-                              // A line just sent, a reply just begun: fades in
-                              // and rises a little, once. An alternative switched
-                              // to only fades in where the other was.
-                              child: arrive(
-                                row,
-                                // The message gone to, marked for a moment.
-                                _jumpTarget != null && row.key == ValueKey<String>(_jumpTarget!)
-                                    ? _JumpMark(key: _jumpKey, child: row)
-                                    : row,
+                      child: TavernIslandViewport(
+                        child: ListView(
+                          key: const ValueKey('tavern-transcript'),
+                          controller: _transcript,
+                          reverse: true,
+                          padding: EdgeInsets.fromLTRB(16, 12, 16, topInset + 8),
+                          children: [
+                            // Keyed by message: a new one below keeps each row's
+                            // state with its message, not with its place.
+                            for (final row in rows.reversed)
+                              Padding(
+                                key: row.key,
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                // A line just sent, a reply just begun: fades in
+                                // and rises a little, once. An alternative switched
+                                // to only fades in where the other was.
+                                child: arrive(
+                                  row,
+                                  // The message gone to, marked for a moment.
+                                  _jumpTarget != null && row.key == ValueKey<String>(_jumpTarget!)
+                                      ? _JumpMark(key: _jumpKey, child: row)
+                                      : row,
+                                ),
                               ),
-                            ),
-                          if (_hasOlder)
-                            const Padding(
-                              key: ValueKey('tavern-older'),
-                              padding: EdgeInsets.symmetric(vertical: 16),
-                              child: Center(child: QuietSpinner()),
-                            ),
-                        ],
+                            if (_hasOlder)
+                              const Padding(
+                                key: ValueKey('tavern-older'),
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(child: QuietSpinner()),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -3043,13 +3045,14 @@ class _Shown extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final part in parts)
+        for (final (index, part) in parts.indexed)
           switch (part) {
             TavernTextPart(:final markdown) => text(markdown),
             TavernIslandPart() when !settled => const SizedBox.shrink(),
             TavernIslandPart(:final html) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: TavernIslandMessage(
+                part: index,
                 chatId: chatId,
                 nodeId: message.nodeId,
                 text: message.text,

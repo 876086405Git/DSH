@@ -10,6 +10,7 @@ import 'package:dsh_app/ui/tavern/tavern_canvas_view.dart';
 import 'package:dsh_app/ui/tavern/tavern_island.dart';
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
@@ -152,6 +153,91 @@ void main() {
     }
   });
 
+  testWidgets('new data for the same floor reaches the ready page without loading another document', (tester) async {
+    final feed = _StoryFeed();
+    try {
+      feed.controller.add(_story(current: true));
+      await _mount(tester, () => feed.controller.stream);
+      final controller = platform.controllers.single;
+      final newer = TavernIslandStory(
+        floors: {
+          'reply': (floor: 2, data: const {'n': 9}),
+        },
+        chat: const {},
+        last: (floor: 2, data: const {}),
+      );
+      // An MVU update can arrive while the first document is opening.
+      feed.controller.add(newer);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final updates = controller.scripts.where((js) => js.contains('dshStoryUpdate('));
+      expect(updates, isEmpty);
+      controller.height(0); // An empty card can wait for its first data before drawing.
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(1));
+      expect(updates.single, contains('"data":{"n":9}'));
+    } finally {
+      await _unmount(tester, [feed]);
+    }
+  });
+
+  testWidgets('cached rows materialize near the reversed viewport and retain their height when released', (tester) async {
+    final scroll = ScrollController();
+    try {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [tavernSettingsProvider.overrideWith(() => _Settings(true))],
+        child: MaterialApp(home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 320, height: 240,
+            child: TavernIslandViewport(child: ListView(
+              controller: scroll,
+              reverse: true,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(5000),
+              children: [
+                for (var i = 0; i < 20; i++)
+                  TavernIslandMessage(
+                    chatId: 'viewport', nodeId: 'node-$i', text: '', name: '', user: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 26),
+                      child: TavernHtmlIsland(key: ValueKey('slot-$i'), html: '<p>floor-$i</p>'),
+                    ),
+                  ),
+              ],
+            )),
+          ),
+        )),
+      ));
+      Future<void> drain() async {
+        for (var n = 0; n < 14; n++) {
+          await tester.pump(const Duration(milliseconds: 64));
+        }
+      }
+      await drain();
+      final mounted = find.byType(_NativeSurface, skipOffstage: false);
+      expect(platform.controllers.length, inInclusiveRange(3, 5));
+      expect(mounted.evaluate().length, platform.controllers.length);
+      final first = platform.controllers.singleWhere((c) => c.documents.single.contains('<p>floor-0</p>'));
+      first.height(420); // One island now occupies the whole viewport without a scroll.
+      await drain();
+      expect(tester.getSize(find.byKey(const ValueKey('slot-0'))).height, 420);
+      expect(mounted.evaluate().length, lessThanOrEqualTo(3));
+      scroll.jumpTo(1250);
+      await drain();
+      final slot = find.byKey(const ValueKey('slot-0'), skipOffstage: false);
+      expect(tester.getSize(slot).height, 420);
+      expect(find.descendant(of: slot, matching: mounted, skipOffstage: false), findsNothing);
+      expect(mounted.evaluate().length, lessThanOrEqualTo(6));
+      scroll.jumpTo(0);
+      await drain();
+      expect(platform.controllers.where((c) => c.documents.single.contains('<p>floor-0</p>')), hasLength(2));
+      expect(tester.getSize(slot).height, 420);
+    } finally {
+      await _unmount(tester, []);
+      scroll.dispose();
+    }
+  });
+
   testWidgets('ordinary HTML and the no-scripts choice do not wait for a story', (tester) async {
     for (final noScripts in [false, true]) {
       try {
@@ -229,6 +315,9 @@ class _Controller extends PlatformWebViewController {
 
   final documents = <String>[];
   final baseUrls = <String?>[];
+  final scripts = <String>[];
+  late JavaScriptChannelParams channel;
+  void height(int value) => channel.onMessageReceived(JavaScriptMessage(message: value.toString()));
 
   @override
   Future<void> loadHtmlString(String html, {String? baseUrl}) async {
@@ -243,13 +332,17 @@ class _Controller extends PlatformWebViewController {
   Future<void> setBackgroundColor(Color color) async {}
 
   @override
-  Future<void> addJavaScriptChannel(JavaScriptChannelParams javaScriptChannelParams) async {}
+  Future<void> addJavaScriptChannel(JavaScriptChannelParams javaScriptChannelParams) async {
+    channel = javaScriptChannelParams;
+  }
 
   @override
   Future<void> setPlatformNavigationDelegate(PlatformNavigationDelegate handler) async {}
 
   @override
-  Future<void> runJavaScript(String javaScript) async {}
+  Future<void> runJavaScript(String javaScript) async {
+    scripts.add(javaScript);
+  }
 }
 
 class _Navigation extends PlatformNavigationDelegate {
@@ -264,6 +357,13 @@ class _Navigation extends PlatformNavigationDelegate {
 
 class _WebView extends PlatformWebViewWidget {
   _WebView(super.params) : super.implementation();
+
+  @override
+  Widget build(BuildContext context) => const _NativeSurface();
+}
+
+class _NativeSurface extends StatelessWidget {
+  const _NativeSurface();
 
   @override
   Widget build(BuildContext context) => const SizedBox();
