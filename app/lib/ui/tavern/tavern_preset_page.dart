@@ -543,10 +543,7 @@ class _PresetOrderSheet extends ConsumerStatefulWidget {
 class _PresetOrderSheetState extends ConsumerState<_PresetOrderSheet> {
   late final List<TavernPresetPrompt> _rows = [...widget.prompts];
 
-  /// Saves run one after another, each with the whole order as it then was.
-  Future<void> _saving = Future.value();
-
-  void _move(int from, int to) {
+  Future<void> _move(int from, int to) async {
     setState(() {
       final moved = _rows.removeAt(from);
       _rows.insert(to.clamp(0, _rows.length), moved);
@@ -555,13 +552,12 @@ class _PresetOrderSheetState extends ConsumerState<_PresetOrderSheet> {
     final tavern = ref.read(tavernProvider);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final failed = context.l10n.commonSaveFailed;
-    _saving = _saving.then((_) async {
-      try {
-        await tavern.setPresetOrder(widget.presetId, ids);
-      } on Object {
-        messenger?.showBriefNotice(failed);
-      }
-    });
+    // The engine orders writes across all sheets. Submit this drop while it is current.
+    try {
+      await tavern.setPresetOrder(widget.presetId, ids);
+    } on Object {
+      messenger?.showBriefNotice(failed);
+    }
   }
 
   @override
