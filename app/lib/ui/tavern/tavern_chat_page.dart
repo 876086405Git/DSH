@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
-import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:flutter/foundation.dart' show DiagnosticPropertiesBuilder, IntProperty, ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
@@ -196,6 +196,18 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// Each message's HTML on the canvas, by node, with the text it was made
   /// from.
   var _canvasHtml = <String, (String, String)>{};
+
+  void _pruneCanvasHtml() {
+    if (_canvasHtml.isEmpty) return;
+    final current = ref.read(tavernDisplayDepthsProvider(widget.chatId));
+    _canvasHtml.removeWhere((node, _) => !current.containsKey(node));
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(IntProperty('cached canvas floors', _canvasHtml.length));
+  }
 
   /// [m] as the pages and the canvas show it. A page of display passes comes
   /// in one a frame; each building the whole page (and the canvas's every
@@ -495,6 +507,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     final hasOlder = messages.length >= window;
     if (_running && _sameBesides(_messages, messages, _streamNode) && hasOlder == _hasOlder) return;
     ref.read(tavernDisplayDepthsProvider(widget.chatId).notifier).update(messages);
+    if (!_canvasOn) _pruneCanvasHtml();
     setState(() {
       _messages = messages;
       _hasOlder = hasOlder;
@@ -1778,6 +1791,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     final islands = render == null
         ? ref.watch(tavernSettingsProvider.select((s) => s.islands))
         : render != TavernRender.text;
+    // The path may have changed before this first non-canvas build.
+    if (_canvasOn && !canvas) _pruneCanvasHtml();
     _canvasOn = canvas;
     _canvasSpeaker = name;
     _canvasNames = names;

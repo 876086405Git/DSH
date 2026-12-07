@@ -116,6 +116,39 @@ Future<(PreviewTavern, String, _Canvas)> _chat(
 }
 
 void main() {
+  for (final settled in [true, false]) {
+    testWidgets('a hidden canvas releases removed floors (layout settled: $settled)', (tester) async {
+      final (tavern, chat, canvas) = await _chat(tester, lines: 4);
+      final page = find.byType(TavernChatPage);
+      final settings = ProviderScope.containerOf(tester.element(page)).read(tavernSettingsProvider.notifier);
+      final before = {for (final entry in canvas.entries) entry.nodeId: entry.html};
+      final removed = canvas.entries[2].nodeId;
+      int cachedFloors() => tester
+          .state(page)
+          .toDiagnosticsNode()
+          .getProperties()
+          .whereType<IntProperty>()
+          .singleWhere((property) => property.name == 'cached canvas floors')
+          .value!;
+
+      expect(cachedFloors(), before.length);
+      await settings.setCanvas(false);
+      if (settled) await tester.pumpAndSettle();
+      final token = (await tester.runAsync(() => tavern.deleteFrom(chat, removed)))!;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('fake-canvas')), findsNothing);
+      expect(cachedFloors(), 2);
+      expect(await tester.runAsync(() => tavern.undoDeleteFrom(chat, token)), isTrue);
+      await tester.pumpAndSettle();
+      expect(cachedFloors(), 2);
+
+      await settings.setCanvas(true);
+      await tester.pumpAndSettle();
+      expect({for (final entry in canvas.entries) entry.nodeId: entry.html}, before);
+      expect(cachedFloors(), before.length);
+    });
+  }
+
   test(
     "the personas as the page is told them: each one's id, name, description, position; this chat's, the default",
     () {
