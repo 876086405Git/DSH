@@ -41,12 +41,17 @@ Map<String, Object?> tavernAudioState(Object? json) {
 String _key(String chatId) => 'tavern.audio.$chatId';
 
 /// What [chatId]'s players were left at; nothing when never set, or unreadable.
-Future<Map<String, Object?>> tavernLoadAudio(String chatId) async {
+Future<Map<String, Object?>> tavernLoadAudio(String chatId) async =>
+    await tavernReadAudioForRestore(chatId) ?? const {};
+
+/// An absent preference starts with empty players. A failed read leaves
+/// restoration unconfirmed so the page can keep the saved players intact.
+Future<Map<String, Object?>?> tavernReadAudioForRestore(String chatId) async {
   try {
     final raw = (await SharedPreferences.getInstance()).getString(_key(chatId));
     return raw == null ? const {} : tavernAudioState(jsonDecode(raw));
   } on Object {
-    return const {};
+    return null;
   }
 }
 

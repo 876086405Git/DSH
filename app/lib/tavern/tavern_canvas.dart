@@ -1207,10 +1207,10 @@ $tavernPrepareFontStylesJs
   function setAudioSettings(type,s){var c=channel(type);audioSettle(c.settings,s);audioApply(c);audioSaved(c);}
   // The chat's own, as the app kept them; a player the scripts already set
   // up before they came keeps theirs.
-  dsh.setAudioState=function(state){
+  dsh.setAudioState=function(state,restoreTouched){
     ['bgm','ambient'].forEach(function(t){
       var c=channel(t),s=state&&state[t];
-      if(!s||c.touched)return;
+      if(!s||(c.touched&&!restoreTouched))return;
       try{c.list=audioItems(s.list||[]);}catch(e){}
       audioSettle(c.settings,s.settings);audioApply(c);
     });
