@@ -313,60 +313,74 @@ const _js = r'''
 
   // A script's buttons (the app shows them over the composer): kept on its
   // owner, by its key; a press is the event getButtonEvent names.
-  // buttonWrites: a script's writes still out; listMoved: the list changed
-  // under one, so a refused write falls back to the list, not to before.
-  // buttonGen: bumped when a script's frame is taken down, so a write from
-  // before then settles against nothing of its successor's.
-  var buttons={},buttonWrites={},listMoved={},buttonGen={};
-  function buttonScript(id){
+  var buttonLists=Object.create(null);
+  function buttonList(id){
     var s=id==null?callerScript():scriptById(String(id));
     if(!s)throw new Error('Buttons are a script\'s own: called from one, or by its script_id');
-    if(!buttons[s.key])buttons[s.key]=clone(s.buttonList||[]);
-    return s;
+    var current=scriptCatalog[s.key];
+    if(!current||current.content!==s.content)throw refused('noContext','The button owner is no longer active.');
+    s=current;
+    if(!buttonLists[s.key]){
+      var saved=clone(s.buttonList||[]);
+      buttonLists[s.key]={key:s.key,saved:saved,shown:saved,pending:null};
+    }
+    return buttonLists[s.key];
   }
-  function tellButtons(key){
-    post({type:'buttons',key:key,names:buttons[key].filter(function(b){return b.visible;}).map(function(b){return b.name;})});
+  function showButtons(owner,list){
+    if(owner.shown===list)return;
+    owner.shown=list;
+    post({type:'buttons',key:owner.key,names:list.filter(function(b){return b.visible;}).map(function(b){return b.name;})});
   }
   function asButtons(list){
     return [].concat(list||[]).map(function(b){return typeof b==='string'?{name:b,visible:true}:{name:String(b.name),visible:b.visible!==false};});
   }
-  function getScriptButtons(id){return clone(buttons[buttonScript(id).key]);}
-  function setButtons(s,list){
-    var before=buttons[s.key],mine=buttons[s.key]=list;tellButtons(s.key);
-    buttonWrites[s.key]=(buttonWrites[s.key]||0)+1;
-    var gen=buttonGen[s.key]||0;
-    function settled(){if((buttonGen[s.key]||0)!==gen||--buttonWrites[s.key])return false;var moved=listMoved[s.key];delete listMoved[s.key];return moved;}
-    return call('replaceScriptButtons',{asScript:s.key,buttons:list}).then(function(r){
-      settled();
-      if(buttons[s.key]===mine){buttons[s.key]=r.buttons;tellButtons(s.key);}
-    },function(e){
-      var moved=settled(),f=frames[s.key];
-      // Not kept: the ones that were back, or the list's if it moved since.
-      if(buttons[s.key]===mine){buttons[s.key]=moved&&f?clone(f.buttonList||[]):before;tellButtons(s.key);}
-      throw e;
-    });
+  function getScriptButtons(id){return clone(buttonList(id).shown);}
+  function setButtons(owner,list){
+    if(buttonLists[owner.key]!==owner)return Promise.reject(refused('noContext','The button owner is no longer active.'));
+    var write={list:list,older:owner.pending,newer:null};
+    if(owner.pending)owner.pending.newer=write;
+    owner.pending=write;showButtons(owner,list);
+    function settle(accepted){
+      if(buttonLists[owner.key]!==owner||!write.list)return;
+      var older=write.older,newer=write.newer;
+      if(accepted){
+        owner.saved=accepted;
+        // This accepted edit supersedes every older overlay. Drop their
+        // links and values now, even if an older bridge answer never comes.
+        while(older){
+          var previous=older.older;
+          older.list=older.older=older.newer=null;
+          older=previous;
+        }
+      }else if(older){
+        older.newer=newer;
+      }
+      if(newer)newer.older=older;else owner.pending=older;
+      write.list=write.older=write.newer=null;
+      showButtons(owner,owner.pending?owner.pending.list:owner.saved);
+    }
+    return call('replaceScriptButtons',{asScript:owner.key,buttons:list}).then(function(r){
+      settle(r.buttons);
+    },function(e){settle(null);throw e;});
   }
-  // The list's buttons for a script changed (another page, the library):
-  // taken as they now are, and told to the composer, unless a write of its
-  // own is still out (its answer decides).
   function listButtons(key,list){
-    if(!buttons[key])return;
-    if(buttonWrites[key]){listMoved[key]=true;return;}
-    buttons[key]=clone(list||[]);tellButtons(key);
+    var owner=buttonLists[key];if(!owner)return;
+    owner.saved=clone(list||[]);
+    if(!owner.pending)showButtons(owner,owner.saved);
   }
   function replaceScriptButtons(a,b){return attempt(function(){
-    var s=b===undefined?buttonScript():buttonScript(a);return setButtons(s,asButtons(b===undefined?a:b));
+    var owner=b===undefined?buttonList():buttonList(a);return setButtons(owner,asButtons(b===undefined?a:b));
   });}
   function appendInexistentScriptButtons(a,b){return attempt(function(){
-    var s=b===undefined?buttonScript():buttonScript(a),now=buttons[s.key].slice(),have={};
+    var owner=b===undefined?buttonList():buttonList(a),now=owner.shown.slice(),have={};
     now.forEach(function(x){have[x.name]=true;});
     asButtons(b===undefined?a:b).forEach(function(x){if(!have[x.name]){have[x.name]=true;now.push(x);}});
-    return setButtons(s,now);
+    return setButtons(owner,now);
   });}
   function updateScriptButtonsWith(updater,id){return attempt(function(){
-    var s=buttonScript(id),now=clone(buttons[s.key]);
+    var owner=buttonList(id),now=clone(owner.shown);
     return Promise.resolve(updater(now)).then(function(n){
-      var list=asButtons(n===undefined?now:n);return setButtons(s,list).then(function(){return clone(buttons[s.key]);});
+      var list=asButtons(n===undefined?now:n);return setButtons(owner,list).then(function(){return clone(owner.shown);});
     });
   });}
   share('getScriptButtons',getScriptButtons);share('replaceScriptButtons',watched(replaceScriptButtons));

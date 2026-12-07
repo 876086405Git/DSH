@@ -1772,7 +1772,7 @@ $tavernPrepareFontStylesJs
   // knows which script it is (getScriptId, getScriptName, getIframeName).
   // A frame is kept by its script's key (its whole owner) while its code
   // stays the same: a new order, name or button list runs nothing again.
-  var scripts=[],frames={},frameAt=[],started=null,drawn=false;
+  var scripts=[],scriptCatalog=Object.create(null),frames={},frameAt=[],started=null,drawn=false;
   var shared=['getVariables','replaceVariables','updateVariablesWith','insertOrAssignVariables','insertVariables',
     'deleteVariable','getChatMessages','setChatMessages','createChatMessages','deleteChatMessages','rotateChatMessages',
     'eventOn','eventOnce','eventRemoveListener','eventEmit','tavern_events','iframe_events','getLastMessageId',
@@ -1842,20 +1842,29 @@ $tavernCanvasHostJs
     started=dsh.scripts.ready().then(go,go);
     started.then(syncFrames);
   }
-  dsh.setScripts=function(list){scripts=list;if(started)started.then(syncFrames);else startScripts();};
+  dsh.setScripts=function(list){
+    var next=Object.create(null);list.forEach(function(s){next[s.key]=s;});
+    // The catalog is already public before the first bridge snapshot permits
+    // hidden frames to start. Retire their button state at the same boundary.
+    Object.keys(buttonLists).forEach(function(key){
+      var old=scriptCatalog[key],s=next[key];
+      if(!s||s.content!==old.content)delete buttonLists[key];
+      else if(JSON.stringify(old.buttonList||[])!==JSON.stringify(s.buttonList||[]))listButtons(key,s.buttonList);
+    });
+    scripts=list;scriptCatalog=next;
+    if(started)started.then(syncFrames);else startScripts();
+  };
   // A frame for each script, as the list now has them: one gone, or whose
   // code changed, is taken down with its listeners and buttons.
   function syncFrames(){
-    var want={};scripts.forEach(function(s){want[s.key]=s;});
-    Object.keys(frames).forEach(function(k){if(!want[k]||want[k].content!==frames[k].content)stopFrame(k);});
+    Object.keys(frames).forEach(function(k){if(!scriptCatalog[k]||scriptCatalog[k].content!==frames[k].content)stopFrame(k);});
     scripts.forEach(function(s){
       var f=frames[s.key];if(!f){startFrame(s);return;}
-      if(JSON.stringify(f.buttonList||[])!==JSON.stringify(s.buttonList||[]))listButtons(s.key,s.buttonList);
       f.name=s.name;f.buttonList=s.buttonList;
     });
   }
   function stopFrame(k){
-    var f=frames[k];delete frames[k];frameAt[f.n]=null;f.el.remove();delete buttons[k];delete buttonWrites[k];delete listMoved[k];buttonGen[k]=(buttonGen[k]||0)+1;
+    var f=frames[k];delete frames[k];frameAt[f.n]=null;f.el.remove();
     for(var e in on)on[e]=on[e].filter(function(h){return h.owner!=='script:'+k;});
   }
   function startFrame(s){

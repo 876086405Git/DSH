@@ -14,7 +14,7 @@ const variable = (m) => ({
   target: { scope: 'message', messageRef: m.ref }, value: m.data, version: 'v-' + m.data.stat_data.value,
 });
 
-function page() {
+function page(prepare = source => source) {
   const calls = [];
   const chat = { addEventListener() {} };
   const w = {
@@ -28,7 +28,7 @@ function page() {
     } },
   };
   w.window = w;
-  vm.runInNewContext(script, w);
+  vm.runInNewContext(prepare(script), w);
   const messages = [message(0, 'opening')];
   const answer = (id, result) => w.dsh.answer({ id, ok: true, result });
   const snapshot = (seq, rev, rows = messages) => {
@@ -212,4 +212,134 @@ test('a floor range reads only the requested slice of the current path', async (
   await w.dsh.scripts.ready();
   assert.equal(w.getChatMessages(-1)[0].message, 'new-tail');
   assert.equal(w.getChatMessages(499).length, 0);
+});
+
+const scriptWithButtons = (key, button, content = '') => ({
+  key, id: key, name: key, content, owner: { kind: 'global', scriptId: key },
+  buttonList: [{ name: button, visible: true }],
+});
+
+test('button writes settle against accepted lists for each script owner', async () => {
+  for (const reverse of [false, true]) {
+    for (const first of [false, true]) {
+      for (const second of [false, true]) {
+        const { w, calls, answer } = page();
+        w.dsh.setScripts([scriptWithButtons('A', '原按钮'), scriptWithButtons('B', '其他')]);
+        const a = w.replaceScriptButtons('A', ['甲']);
+        const b = w.replaceScriptButtons('A', ['乙']);
+        const outcomes = Promise.allSettled([a, b]);
+        const pending = [first, second];
+        const names = ['甲（已存）', '乙（已存）'];
+        assert.equal(w.getScriptButtons('A')[0].name, '乙');
+        for (const i of reverse ? [1, 0] : [0, 1]) {
+          const { id } = calls[i];
+          if (pending[i]) answer(id, { buttons: [{ name: names[i], visible: true }] });
+          else w.dsh.answer({ id, ok: false, error: { code: 'storage', committed: false } });
+        }
+        const settled = await outcomes;
+        assert.deepEqual(settled.map(r => r.status), pending.map(ok => ok ? 'fulfilled' : 'rejected'));
+        assert.equal(w.getScriptButtons('A')[0].name, second ? names[1] : first ? names[0] : '原按钮');
+        assert.equal(w.getScriptButtons('B')[0].name, '其他');
+      }
+    }
+  }
+});
+
+test('catalog edits and a replacement script keep ownership of their buttons', async () => {
+  const { w, chat, calls, snapshot } = page();
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  chat.children = [];
+  w.scrollTo = () => {};
+  w.MutationObserver = class { observe() {} };
+  w.document.body = { appendChild() {} };
+  w.document.createElement = () => ({ dataset: {}, style: { setProperty() {} }, setAttribute() {}, remove() {} });
+  const script = scriptWithButtons('A', '原按钮');
+  w.dsh.setScripts([script]);
+  w.dsh.render([]);
+  snapshot(0, 'r0');
+  await tick();
+  const before = w.replaceScriptButtons('A', ['待确认']);
+  const failure = assert.rejects(before, { code: 'storage' });
+  const id = calls.at(-1).id;
+  w.dsh.setScripts([scriptWithButtons('A', '外部修改')]);
+  await tick();
+  assert.equal(w.getScriptButtons('A')[0].name, '待确认');
+  w.dsh.answer({ id, ok: false, error: { code: 'storage', committed: false } });
+  await failure;
+  assert.equal(w.getScriptButtons('A')[0].name, '外部修改');
+
+  const early = w.appendInexistentScriptButtons('A', ['旧实例按钮']);
+  const earlyId = calls.at(-1).id;
+  let finish;
+  const updater = w.updateScriptButtonsWith(() => new Promise(resolve => { finish = resolve; }), 'A');
+  const stale = assert.rejects(updater, { code: 'noContext' });
+  w.dsh.setScripts([scriptWithButtons('A', '新实例按钮', 'changed')]);
+  await tick();
+  assert.equal(w.getScriptButtons('A')[0].name, '新实例按钮');
+  const count = calls.filter(c => c.method === 'replaceScriptButtons').length;
+  finish(['过期更新']);
+  await stale;
+  assert.equal(calls.filter(c => c.method === 'replaceScriptButtons').length, count);
+  w.dsh.answer({ id: earlyId, ok: true, result: { buttons: [{ name: '迟到确认', visible: true }] } });
+  await early;
+  assert.equal(w.getScriptButtons('A')[0].name, '新实例按钮');
+});
+
+test('catalog replacement retires explicit button writes before the hidden frame starts', async () => {
+  const { w, calls } = page();
+  w.dsh.setScripts([scriptWithButtons('A', '原实例')]);
+  const write = w.replaceScriptButtons('A', ['未确认']);
+  const oldId = calls.at(-1).id;
+  let finish;
+  const updating = w.updateScriptButtonsWith(() => new Promise(resolve => { finish = resolve; }), 'A');
+  const retired = assert.rejects(updating, { code: 'noContext' });
+  w.dsh.setScripts([scriptWithButtons('A', '接替实例', 'other')]);
+  assert.equal(w.getScriptButtons('A')[0].name, '接替实例');
+  const count = calls.length;
+  finish(['不应发出']);
+  await retired;
+  assert.equal(calls.length, count);
+  w.dsh.answer({ id: oldId, ok: true, result: { buttons: [] } });
+  await write;
+  assert.equal(w.getScriptButtons('A')[0].name, '接替实例');
+});
+
+
+test('the button owner retains only the live overlays during a continuous handoff', async () => {
+  // Count the object graph the real owner keeps, independently of the
+  // pending collection's representation. The inspection hook is test-only.
+  const { w, calls, answer } = page(source => source.replace(
+    'function getScriptButtons(id){', 'window.testButtonOwner=buttonList;function getScriptButtons(id){',
+  ));
+  w.dsh.setScripts([scriptWithButtons('A', 'saved')]);
+  const owner = w.testButtonOwner('A');
+  function retainedObjects() {
+    const seen = new Set();
+    function visit(value) {
+      if (!value || typeof value !== 'object' || seen.has(value)) return;
+      seen.add(value);
+      Object.values(value).forEach(visit);
+    }
+    visit(owner);
+    return seen.size;
+  }
+  const start = i => {
+    const result = w.replaceScriptButtons('A', [String(i)]).catch(e => e.code);
+    return { id: calls.at(-1).id, result };
+  };
+  let previous = start(0), limit;
+  for (let i = 1; i <= 256; i++) {
+    const next = start(i);
+    if (i % 3 === 0) w.dsh.answer({ id: previous.id, ok: false, error: { code: 'storage' } });
+    else answer(previous.id, { buttons: [{ name: 'saved-' + (i - 1), visible: true }] });
+    await previous.result;
+    assert.equal(w.getScriptButtons('A')[0].name, String(i));
+    const retained = retainedObjects();
+    if (limit === undefined) limit = retained;
+    assert.ok(retained <= limit, 'one outstanding write, retained ' + retained + ' objects instead of ' + limit);
+    previous = next;
+  }
+  w.dsh.answer({ id: previous.id, ok: false, error: { code: 'storage' } });
+  await previous.result;
+  assert.equal(w.getScriptButtons('A')[0].name, 'saved-255');
 });
