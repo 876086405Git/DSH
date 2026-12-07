@@ -246,6 +246,11 @@ class StoredAgentRun {
   Map<String, Object?> get result => jsonDecode(_result) as Map<String, Object?>;
 }
 
+/// Selects a swipe for event dispatch and returns the sibling, before any remembered descendants.
+extension ChatStoreSwipeSelection on ChatStore {
+  String selectSiblingForEvent(String chatId, String nodeId, int index) => _selectSibling(chatId, nodeId, index);
+}
+
 /// The SQLite owner. Methods are synchronous so a tree edit and its remembered
 /// path cannot be interleaved by a streaming callback on this isolate.
 ///
@@ -1792,16 +1797,20 @@ ORDER BY n.seq
     return reversed.reversed.toList();
   }
 
-  void selectSibling(String chatId, String nodeId, int index) {
-    transaction(() {
+  void selectSibling(String chatId, String nodeId, int index) => _selectSibling(chatId, nodeId, index);
+
+  String _selectSibling(String chatId, String nodeId, int index) {
+    return transaction(() {
       final row = _nodeRow(chatId, nodeId);
       final siblings = _db.select(
         'SELECT id FROM nodes WHERE chat_id = ? AND parent_id IS ? AND deleted_by IS NULL ORDER BY seq',
         [chatId, row['parent_id']],
       );
       RangeError.checkValidIndex(index, siblings, 'index');
-      _activate(chatId, siblings[index]['id'] as String);
+      final selected = siblings[index]['id'] as String;
+      _activate(chatId, selected);
       _touch(chatId, tree: true);
+      return selected;
     });
   }
 

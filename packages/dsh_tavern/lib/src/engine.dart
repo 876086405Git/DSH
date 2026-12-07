@@ -3637,8 +3637,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         final parent = target.parentId;
         swipeId = index ?? target.siblingIndex;
         previous = parent == null ? _store.chat(chatId).selectedRootId : _store.node(chatId, parent).selectedChildId;
-        _store.selectSibling(chatId, nodeId, swipeId);
-        selected = index == null ? nodeId : _store.children(chatId, parent)[swipeId].message.nodeId;
+        final sibling = _store.selectSiblingForEvent(chatId, nodeId, swipeId);
+        // A swipe may restore a deeper leaf. Validate the selected sibling itself.
+        selected = index == null ? nodeId : _store.node(chatId, sibling).message.nodeId;
         _restoreVariables(chatId);
       });
       _liveVariables.remove(chatId);

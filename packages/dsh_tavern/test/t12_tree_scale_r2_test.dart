@@ -9,6 +9,34 @@ import 'support/t24_engine_harness.dart';
 // New r2 regression source. These semantic checks must pass on both the
 // recovered parent and the optimization; no timing or old-red requirement.
 void main() {
+  test('selecting an indexed swipe leaves unrelated stored documents unread', () async {
+    final h = await T24Harness.open();
+    addTearDown(h.dispose);
+    final document = StChatDocument(
+      fileName: 'alternatives.jsonl',
+      header: {'user_name': 'User', 'character_name': 'Guide'},
+      messages: [
+        _swipes(['first', 'damaged', 'last'], 0),
+      ],
+    );
+    final chat = (await h.engine.importChats(h.characterId, [
+      TavernChatFile(fileName: document.fileName, bytes: document.encode()),
+    ])).chatIds.single;
+    final nodes = await h.engine.tree(chat);
+    final db = sqlite3.open('${h.root.path}/tavern.sqlite3');
+    try {
+      db.execute('UPDATE nodes SET original = ? WHERE id = ?', ['{', nodes[1].nodeId]);
+    } finally {
+      db.close();
+    }
+    await h.engine.selectSibling(chat, nodes.first.nodeId, 2);
+    expect((await h.engine.path(chat)).single.nodeId, nodes.last.nodeId);
+
+    await expectLater(h.engine.selectSibling(chat, nodes.last.nodeId, 1), throwsFormatException);
+    await h.reopen();
+    expect((await h.engine.path(chat)).single.nodeId, nodes.last.nodeId);
+  });
+
   test('wide facade trees retain sibling order selection and JSONL round trips', () async {
     final h = await T24Harness.open();
     addTearDown(h.dispose);
