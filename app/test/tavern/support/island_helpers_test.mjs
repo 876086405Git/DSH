@@ -159,3 +159,59 @@ test('a status card reads only its available floors over a long range', () => {
     assert.deepEqual(refreshed.map(row => row.message), ['茶又热了', '新后记']);
   }
 });
+
+test('the island story preload supports Markdown without lookbehind syntax', () => {
+  // Pre-16.4 WebKit rejects an entire script containing a lookbehind literal.
+  assert.doesNotMatch(scripts.at(-1), /\(\?<[=!]/);
+  const {window} = island();
+  const format = window.TavernHelper.formatAsDisplayedMessage;
+  for (const [source, html] of [
+    ['**甲** *乙*，_丙_。*丁*', '<p><strong>甲</strong> <em>乙</em>，<em>丙</em>。<em>丁</em></p>'],
+    ['<pre>A\n\nB</pre>', '<pre>A\n\nB</pre>'],
+    ['前\n\n<PRE> A\n \t\n**B** </PRE>\n\n后', '<p>前</p>\n<pre> A\n \t\n**B** </pre>\n<p>后</p>'],
+    ['<div><div>A</div>\n\nB</div>\n\n尾', '<div><div>A</div>\n\nB</div>\n<p>尾</p>'],
+    ['<div>前</div><pre>A\n\nB</pre>', '<div>前</div><pre>A\n\nB</pre>'],
+    ['用 `<style>` 说明\n\n尾', '<p>用 <code>&lt;style&gt;</code> 说明</p>\n<p>尾</p>'],
+    ['<hr>\n\n尾', '<hr>\n<p>尾</p>'],
+    ['a*b*c a_b_c **a ** _b _', '<p>a*b*c a_b_c **a ** _b _</p>'],
+    ['````js\nfoo\n```\nbar\n`````', '<pre><code class="language-js">foo\n```\nbar</code></pre>'],
+    ['~~~txt\nfoo\n```\nbar\n~~~~', '<pre><code class="language-txt">foo\n```\nbar</code></pre>'],
+  ]) assert.equal(format(source), html);
+  window.document = { createElement: () => ({}) };
+  assert.throws(() => format('<pre class="note">A\n\nB</pre>'), (e) => e.code === 'unsupportedCapability');
+  let sanitizedInput;
+  window.document.createElement = () => ({
+    setHTML(value) { sanitizedInput = value; this.innerHTML = '<pre>filtered</pre>'; },
+  });
+  assert.equal(format('<pre class="note">A\n\nB</pre>'), '<pre>filtered</pre>');
+  assert.equal(sanitizedInput, '<pre class="note">A\n\nB</pre>');
+  for (const html of [
+    '<pre title="甲\n\n乙">A\n\nB</pre>',
+    '<div><!-- literal <div> -->A\n\nB</div>',
+    '<div><!-- literal </div> -->A\n\nB</div>',
+    '<div><style>.label:before{content:"<div>"}</style>A\n\nB</div>',
+    '<div><script>var label="<div>";</script>A\n\nB</div>',
+  ]) {
+    format(html + '\n\n尾');
+    assert.equal(sanitizedInput, html + '\n<p>尾</p>');
+  }
+  const literalFence = '<pre>A\n\n```txt\nB\n```\n\nC</pre>';
+  assert.equal(format(literalFence + '\n\n尾'), literalFence + '\n<p>尾</p>');
+
+});
+
+test('the island formatter sees allowed floors and display rules without granting a script owner or story writes', async () => {
+  const {run}=island();
+  run('String.prototype.matchAll=undefined');
+  assert.equal(run('TavernHelper.formatAsDisplayedMessage("{{get_message_variable::stat_data.世界.天气}}", {message_id:"last_char"})'),'<p><strong>晴朗</strong></p>');
+  assert.equal(run('formatAsDisplayedMessage("{{user}} {{char}} {{lastMessageId}}")'),'<p>阿青 沈鹿笙 4</p>');
+  assert.equal(run('formatAsDisplayedMessage("<span><b>天气</b>晴</span>")'),'<p><span><b>天气</b>晴</span></p>');
+  assert.equal(run('formatAsDisplayedMessage("{{get_message_variable::n}}",{message_id:-1})'),'<p>1</p>');
+  assert.throws(()=>run('formatAsDisplayedMessage("other",{message_id:"last_user"})'),e=>e.code==='unsupportedCapability');
+  assert.throws(()=>run('formatAsDisplayedMessage("other",{message_id:-2})'),e=>e.code==='unsupportedCapability');
+  assert.throws(()=>run('formatAsDisplayedMessage("other",{message_id:1})'),e=>e.code==='unsupportedCapability');
+  assert.throws(()=>run('formatAsDisplayedMessage("missing",{message_id:8})'),/No such display floor/);
+  assert.throws(()=>run('TavernHelper.getButtonEvent("推进")'),e=>e.code==='unsupportedCapability');
+  assert.throws(()=>run('eventOnButton("推进",()=>{})'),e=>e.code==='unsupportedCapability');
+  await assert.rejects(run('refreshOneMessage(2)'),e=>e.code==='unsupportedCapability');
+});

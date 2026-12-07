@@ -437,6 +437,14 @@ class TavernScriptSnapshot {
   final TavernJsonObject _resourceRefs;
   final TavernScriptCapabilities capabilities;
   TavernJsonObject get resourceRefs => _scriptObject(_resourceRefs);
+
+  /// A deferred copy of one resource. Clients need not retain the full
+  /// message path or clone unrelated resources to read it later.
+  Object? Function() resourceReader(String key) {
+    final value = _resourceRefs[key];
+    return () => _scriptCopy(value);
+  }
+
 }
 
 class TavernScriptDelta {

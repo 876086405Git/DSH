@@ -47,6 +47,18 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
+  test('documented display helpers and script-owned buttons run on the actual canvas', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-display-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_display_test.mjs'],
+      environment: {'DSH_DISPLAY_PAGE': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
   test('the piece does what it says (under Node)', () async {
     final dir = Directory.systemTemp.createTempSync('dsh-canvas-host-');
     addTearDown(() => dir.deleteSync(recursive: true));

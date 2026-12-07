@@ -11,6 +11,7 @@ import 'package:dsh_app/ui/tavern/tavern_chat_page.dart';
 import 'package:dsh_app/ui/tavern/tavern_island.dart';
 import 'package:dsh_app/ui/tavern/tavern_settings_page.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
+import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -371,8 +372,85 @@ void main() {
     expect(story.forMessage('gone', text: '', name: '', user: false), isNull);
   });
 
+  test('unrelated named reads do not copy display regexes, dynamic helper use does', () {
+    expect(tavernIslandFormatsMessages('<script>TavernHelper.getVariables()</script>'), isFalse);
+    expect(tavernIslandFormatsMessages('<script>formatAsDisplayedMessage(text)</script>'), isTrue);
+    expect(tavernIslandFormatsMessages('<script>const H=TavernHelper; H[method](text)</script>'), isTrue);
+    expect(tavernIslandFormatsMessages('<script>TavernHelper?.[method](text)</script>'), isTrue);
+    expect(
+      tavernIslandFormatsMessages('<button onclick=render(formatAsDisplayedMessage(this.textContent))>排版</button>'),
+      isTrue,
+    );
+    expect(tavernIslandFormatsMessages('<button onClick=read() title="formatAsDisplayedMessage">阅读</button>'), isFalse);
+    for (final html in [
+      '<button onclick=read()>formatAsDisplayedMessage</button>',
+      '<button title="example onclick=formatAsDisplayedMessage(x)">阅读</button>',
+      '<p>example onclick=formatAsDisplayedMessage(x)</p>',
+      '<!-- <button onclick=formatAsDisplayedMessage(x)> -->',
+    ]) {
+      expect(tavernIslandFormatsMessages(html), isFalse, reason: html);
+    }
+    expect(tavernIslandFormatsMessages('<p>formatAsDisplayedMessage</p>'), isFalse);
+  });
+
+  test('island snapshots keep the same truthy display flags as the regex engine', () {
+    final flags = <Object?>[true, 1, -1, 'false', [], {}, false, 0, '', null];
+    final snapshot = TavernScriptSnapshot(
+      context: const TavernScriptContext(id: 'page', engineEpoch: 'epoch', instanceId: 'page'),
+      engineEpoch: 'epoch',
+      lastSeq: 0,
+      pathRevision: '',
+      messages: const [],
+      capabilities: TavernScriptCapabilities(adapterVersion: '', methods: {}, scopes: {}, hostAttached: false),
+      resourceRefs: {
+        'regex': {
+          'rules': [
+            for (final (i, flag) in flags.indexed)
+              {
+                'effective': true,
+                'raw': {
+                  'markdownOnly': flag,
+                  'placement': [2],
+                  'findRegex': 'f$i',
+                },
+              },
+            {
+              'effective': true,
+              'raw': {
+                'placement': [0],
+                'findRegex': 'legacy',
+              },
+            },
+            {
+              'effective': false,
+              'raw': {
+                'markdownOnly': 1,
+                'placement': [2],
+                'findRegex': 'disabled',
+              },
+            },
+          ],
+        },
+      },
+    );
+    final rules = TavernIslandStory.of(snapshot).displayRules!();
+    expect(
+      [
+        for (final r in rules)
+          if (r case {'raw': {'findRegex': final String id}}) id,
+      ],
+      ['f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'legacy'],
+    );
+  });
+
   test("an island's scripts find 酒馆助手's interfaces: zod, YAML, variables, floors, context, events, toastr", () async {
     final story = TavernIslandStory(
+      displayRules: () => [
+        {
+          'effective': true,
+          'raw': {'placement': [2], 'markdownOnly': true, 'findRegex': '/晴/g', 'replaceString': '**晴朗**'},
+        },
+      ],
       floors: {
         'n0': (floor: 0, data: const {}),
         'n2': (
@@ -388,7 +466,9 @@ void main() {
       words: const {
         0: (name: '沈鹿笙', role: 'assistant', hidden: false, message: '开场', data: {}),
         1: (name: '阿青', role: 'user', hidden: false, message: '不在', data: {}),
-        4: (name: '阿青', role: 'user', hidden: false, message: '最新', data: {'n': 1}),
+        2: (name: '沈鹿笙', role: 'assistant', hidden: false, message: '她坐下。', data: {}),
+        3: (name: '沈鹿笙', role: 'assistant', hidden: true, message: '隐藏的回复', data: {}),
+        4: (name: '阿青', role: 'user', hidden: true, message: '最新', data: {'n': 1}),
       },
       chat: const {'chat': 3},
       global: const {'g': 1},
@@ -407,7 +487,7 @@ void main() {
         File('assets/tavern/zod-4.6.7.min.js').readAsStringSync(),
         File('assets/tavern/yaml-2.9.1.min.js').readAsStringSync(),
       ],
-      story: story.forMessage('n2', text: '她坐下。', name: '沈鹿笙', user: false, persona: '阿青', chatId: 'c1'),
+      story: story.forMessage('n2', text: '她坐下。', name: '沈鹿笙', user: false, persona: '阿青', chatId: 'c1', format: true),
     );
     // Our scripts before the card's HTML, as the page runs them.
     final preload = document.substring(0, document.indexOf('<div id="dsh-island">'));

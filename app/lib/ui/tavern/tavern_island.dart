@@ -287,7 +287,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
   /// 酒馆助手, an island already drawn is not loaded again for them — its
   /// page is told them (dshStoryUpdate), and MVU's update events fire.
   String? _storyKey;
-  (Object?, String?, String?, String?, String?, bool?, String?)? _storyFrom;
+  (Object?, String?, String?, String?, String?, bool?, String?, bool)? _storyFrom;
   bool _waiting = true;
 
   /// The page's script has run (it reported a height): it can be told the
@@ -512,7 +512,8 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
     final persona = at == null ? null : ref.watch(tavernPersonaSelectionProvider(at.chatId));
     final libs = libraries?.value ?? const <String>[];
     final name1 = persona?.value?.persona?.name;
-    final from = (story?.value, at?.chatId, at?.nodeId, at?.text, at?.name, at?.user, name1);
+    final format = at != null && tavernIslandFormatsMessages(widget.html);
+    final from = (story?.value, at?.chatId, at?.nodeId, at?.text, at?.name, at?.user, name1, format);
     final read = from == _storyFrom
         ? _story
         : at == null
@@ -524,6 +525,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
             user: at.user,
             persona: name1 ?? '',
             chatId: at.chatId,
+            format: format,
           );
     final missing = at != null && (read == null || (story?.hasError ?? false))
         ? (chatId: at.chatId, error: story?.error)
@@ -537,7 +539,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
     if (waiting == _waiting && identical(libs, _libraries) && from == _storyFrom) return missing;
     _storyFrom = from;
     // What else moves without loading the page again.
-    const told = ['data', 'latest', 'chat', 'last', 'global', 'character', 'floors'];
+    const told = ['data', 'display', 'latest', 'chat', 'last', 'global', 'character', 'floors'];
     final own = read == null ? null : jsonEncode([at!.nodeId, {...read}..removeWhere((k, _) => told.contains(k))]);
     final moved = read != null && _loaded?.$6 == own;
     // Kept for whenever it loads again (a theme change), though not a reason to.

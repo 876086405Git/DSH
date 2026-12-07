@@ -13,9 +13,11 @@
 // delivery's (adoptResources). Synchronous getters read that; anything else
 // asks the engine, reading the version it then writes with.
 
+import 'tavern_display_format.dart';
+
 /// The page's script for these interfaces; [mvu] says whether the card uses
 /// MVU (its scripts import MagVarUpdate, or it says so in its extensions).
-String tavernCanvasHelpersJs({required bool mvu}) => 'var mvuWanted=$mvu;$_js';
+String tavernCanvasHelpersJs({required bool mvu}) => 'var mvuWanted=$mvu;$tavernDisplayFormatJs$_js';
 
 const _js = r'''
   var res={},ctx=null,storedPresets={},presetsLoading=null;
@@ -138,119 +140,18 @@ const _js = r'''
   // page's copy. {{get_message_variable::path}} and
   // {{format_message_variable::path}} read the message the caller is in (or
   // the latest); a path that is not there leaves the macro as written.
-  function dig(v,path){
-    if(!path)return undefined;
-    for(var i=0;i<path.length;i++){
-      if(v===null||typeof v!=='object'||!Object.prototype.hasOwnProperty.call(v,path[i]))return undefined;
-      v=v[path[i]];
-    }
-    return v;
-  }
-  function macroPath(p){
-    var out=[],ok=true;
-    String(p).trim().split('.').forEach(function(seg){
-      var m=/^([^\[\]]*)((?:\[\d+\])*)$/.exec(seg);
-      if(!m||(m[1]===''&&!m[2])){ok=false;return;}
-      if(m[1]!=='')out.push(m[1]);
-      m[2].replace(/\[(\d+)\]/g,function(all,n){out.push(+n);return all;});
-    });
-    return ok&&out.length?out:null;
+  function displayRules(){return (res.regex||{}).rules||[];}
+  function displayMessage(id){return msgs[id];}
+  function lastDisplayRole(role){
+    for(var i=msgs.length-1;i>=0;i--)if(!msgs[i].hidden&&msgs[i].role===role)return i;
+    return -1;
   }
   function messageVariables(){
     var id;try{id=getCurrentMessageId();}catch(e){id=msgs.length-1;}
     var m=msgs[id];return m&&m.data&&typeof m.data==='object'?m.data:{};
   }
-  function noDollar(v){
-    if(Array.isArray(v))return v.map(noDollar);
-    if(v&&typeof v==='object'){var o={};for(var k in v)if(k.charAt(0)!=='$')o[k]=noDollar(v[k]);return o;}
-    return v;
-  }
-  function yamlScalar(v){
-    if(v===null||v===undefined)return 'null';
-    if(typeof v==='number'||typeof v==='boolean')return String(v);
-    var s=String(v);
-    if(s===''||/^\s|\s$|^[-?:,\[\]{}#&*!|>'"%@`]|: | #|\n|^(true|false|null|yes|no|on|off|~)$|^[-+.]?\d/i.test(s))return JSON.stringify(s);
-    return s;
-  }
-  function yamlValue(v){
-    if(Array.isArray(v))return v.length?null:'[]';
-    if(v&&typeof v==='object')return Object.keys(v).length?null:'{}';
-    return yamlScalar(v);
-  }
-  function yamlLines(v,pad){
-    var lines=[],list=Array.isArray(v);
-    function put(head,x){
-      var flat=yamlValue(x);
-      if(flat!==null){lines.push(head+(list?'':' ')+flat);return;}
-      if(list&&!Array.isArray(x)){
-        var sub=yamlLines(x,pad+'  ');sub[0]=head+sub[0].slice(pad.length+2);
-        lines.push.apply(lines,sub);
-      }else{lines.push(head.replace(/ $/,''));lines.push.apply(lines,yamlLines(x,pad+'  '));}
-    }
-    if(list)v.forEach(function(x){put(pad+'- ',x);});
-    else Object.keys(v).forEach(function(k){put(pad+(/^[^\s\-?:,\[\]{}#&*!|>'"%@`][^:#\n]*$/.test(k)&&!/\s$/.test(k)?k:JSON.stringify(k))+':',v[k]);});
-    return lines;
-  }
-  function toYaml(v){var flat=yamlValue(v);return (flat!==null?flat:yamlLines(v,'').join('\n')).replace(/\s+$/,'');}
-  function substitudeMacros(text){
-    var chat=getVariables({type:'chat'}),global=null;
-    return String(text).replace(/\{\{([^{}]*)\}\}/g,function(all,inner){
-      var at=inner.indexOf('::'),name=(at<0?inner:inner.slice(0,at)).trim().toLowerCase(),arg=at<0?'':inner.slice(at+2);
-      if(name==='user')return getCurrentPersonaName()||'';
-      if(name==='char')return getCurrentCharacterName()||'';
-      if(name==='lastmessageid')return String(msgs.length-1);
-      if(name==='getvar'){var c=chat[arg.trim()];return c===undefined?'':typeof c==='object'?JSON.stringify(c):String(c);}
-      if(name==='getglobalvar'){
-        if(!global)global=getVariables({type:'global'});
-        var g=global[arg.trim()];return g===undefined?'':typeof g==='object'?JSON.stringify(g):String(g);
-      }
-      if(name==='get_message_variable'||name==='format_message_variable'){
-        var v=dig(messageVariables(),macroPath(arg));
-        if(v===undefined)return all;
-        if(name==='format_message_variable')return toYaml(noDollar(v));
-        if(typeof v==='string')return v;
-        return v===null?'null':JSON.stringify(v);
-      }
-      return all;
-    });
-  }
   share('substitudeMacros',substitudeMacros);
-
-  // formatAsTavernRegexedString(text, source, destination, {depth}): the
-  // regexes in play for this chat, as the engine last told this page, the
-  // way ST runs them for display or for the prompt.
-  var placements={user_input:1,ai_output:2,slash_command:3,world_info:5,reasoning:6};
-  function regexFrom(s){
-    var m=/^\/([\s\S]+)\/([dgimsuvy]*)$/.exec(String(s));
-    try{return m?new RegExp(m[1],m[2]):new RegExp(String(s));}catch(e){return null;}
-  }
-  function trimmed(s,trims){
-    [].concat(trims||[]).forEach(function(t){if(t)s=s.split(substitudeMacros(t)).join('');});
-    return s;
-  }
-  function formatAsTavernRegexedString(text,source,destination,o){
-    var place=placements[source],depth=o&&typeof o.depth==='number'?o.depth:null,out=String(text);
-    if(!place)throw new TypeError('source is one of '+Object.keys(placements).join(', '));
-    if(destination!=='display'&&destination!=='prompt')throw new TypeError('destination is display or prompt');
-    ((res.regex||{}).rules||[]).forEach(function(rule){
-      var x=rule.raw||{},pl=[].concat(x.placement||[]),legacy=pl.indexOf(0)>=0;
-      if(!rule.effective||(!legacy&&pl.indexOf(place)<0))return;
-      if(!legacy&&(destination==='display'?!x.markdownOnly:!x.promptOnly))return;
-      if(depth!==null&&((typeof x.minDepth==='number'&&x.minDepth>=-1&&depth<x.minDepth)||
-        (typeof x.maxDepth==='number'&&x.maxDepth>=0&&depth>x.maxDepth)))return;
-      var find=regexFrom(x.substituteRegex?substitudeMacros(x.findRegex||''):x.findRegex||'');
-      if(!find)return;
-      var replace=String(x.replaceString||'').replace(/\{\{match\}\}/gi,'$0');
-      out=out.replace(find,function(){
-        var args=[].slice.call(arguments),groups=typeof args[args.length-1]==='object'?args[args.length-1]:{};
-        return substitudeMacros(replace.replace(/\$(\d+)|\$<([^>]+)>/g,function(all,n,name){
-          var m=n!==undefined?args[+n]:(groups||{})[name];
-          return m?trimmed(String(m),x.trimStrings):'';
-        }));
-      });
-    });
-    return out;
-  }
+  share('formatAsDisplayedMessage',formatAsDisplayedMessage);
   share('formatAsTavernRegexedString',formatAsTavernRegexedString);
 
   // getTavernRegexes' copy: the engine's regexes for this context by source,

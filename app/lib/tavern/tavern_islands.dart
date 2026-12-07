@@ -11,6 +11,7 @@ import 'dart:ui' show Color;
 
 import 'tavern_code_spans.dart';
 import 'tavern_components.dart';
+import 'tavern_display_format.dart';
 import 'tavern_font_styles.dart';
 import 'tavern_page_perf.dart';
 
@@ -65,10 +66,17 @@ bool tavernIslandNeeds(String name, String html) => switch (name) {
 /// The page's code: its script elements and its inline handlers (onclick=…).
 String _scriptsOf(String html) => [
   for (final m in _scriptBody.allMatches(html)) m[1]!,
-  for (final m in _handler.allMatches(html)) m[1] ?? m[2]!,
+  if (_hasHandler.hasMatch(html))
+    for (final tag in _startTag.allMatches(html))
+      if (tag[1] != null)
+        for (final m in _handler.allMatches(tag[0]!))
+          if (m[1] != null) m[2] ?? m[3] ?? m[4]!,
 ].join('\n');
 final _scriptBody = RegExp(r'<script\b[^>]*>([\s\S]*?)</script\s*>', caseSensitive: false);
-final _handler = RegExp(r'''\son[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)')''', caseSensitive: false);
+// Skip comments and quoted values on other attributes when collecting handlers.
+final _hasHandler = RegExp(r'\son[a-z]+\s*=', caseSensitive: false);
+final _startTag = RegExp(r'''<!--[\s\S]*?(?:-->|$)|<([a-z][\w:.-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>''', caseSensitive: false);
+final _handler = RegExp(r'''"[^"]*"|'[^']*'|\s(on[a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r "'=<>`]+))''', caseSensitive: false);
 const _module = r'''(?<![@.\w$])import\b\s*[\w${*'"(]|\bMvu\b|waitGlobalInitialized''';
 // Any member of a bare `z` (z.object, z.coerce.number, z.infer…), or the global
 // one by name (window.z); not another object's `x.z.`, nor `$z`.
@@ -255,13 +263,18 @@ String _htmlOf(String segment) {
 /// Whether [html]'s scripts read the story or use 酒馆助手's interfaces (a
 /// status bar drawing its floor's variables, a notice by toastr): then its
 /// island is told the story and given them (tavern_island_story.dart).
-bool tavernIslandReadsStory(String html) => _readsStory.hasMatch(html);
+bool tavernIslandReadsStory(String html) => _readsStory.hasMatch(html) || tavernIslandFormatsMessages(html);
 
 final _readsStory = RegExp(
   r'(<script\b|\son[a-z]+\s*=)[\s\S]*\b(getVariables|getAllVariables|Mvu|getChatMessages|getCurrentMessageId|'
-  r'getLastMessageId|waitGlobalInitialized|initializeGlobal|SillyTavern|TavernHelper|getContext|toastr|eventOn|eventOnce)\b',
+  r'TavernHelper|formatAsDisplayedMessage|refreshOneMessage|eventOnButton|getButtonEvent|getLastMessageId|waitGlobalInitialized|initializeGlobal|SillyTavern|getContext|toastr|eventOn|eventOnce)\b',
   caseSensitive: false,
 );
+
+/// Dynamic namespace or imported scripts can call the synchronous formatter.
+bool tavernIslandFormatsMessages(String html) => _formatsMessages.hasMatch(_scriptsOf(html)) || _externalScript.hasMatch(html);
+final _formatsMessages = RegExp(r'\b(?:formatAsDisplayedMessage|import)\b|\bTavernHelper\b(?!\s*(?:\.|\?\.)\s*[a-zA-Z_$])');
+final _externalScript = RegExp(r'<script\b[^>]*\ssrc\s*=', caseSensitive: false);
 
 /// Whether [html] carries a script of its own, or an inline handler.
 bool tavernIslandHasScript(String html) => _script.hasMatch(html) && !_onlyJsonData.hasMatch(html);
@@ -551,7 +564,19 @@ const _storyJs = r'''
   }
   var toastr={options:{},info:toast('info'),success:toast('success'),warning:toast('warning'),error:toast('error'),
     clear:clearToast,remove:clearToast,subscribe:function(){}};
-  var api={Mvu:Mvu,getVariables:getVariables,getAllVariables:getAllVariables,
+  function getLastMessageId(){return d.last;}
+  function getCurrentPersonaName(){return d.name1;}
+  function getCurrentCharacterName(){return d.name2;}
+  function messageVariables(){return d.data||{};}
+  function displayRules(){
+    if(!d.display)throw displayError('Display regexes were not requested by this island.');
+    return d.display.rules;
+  }
+  function displayMessage(id){return d.floors&&d.floors[id];}
+  function lastDisplayRole(role){return d.display?d.display[role]:-1;}
+''' + tavernDisplayFormatJs + r'''
+  var api={formatAsDisplayedMessage:formatAsDisplayedMessage,refreshOneMessage:readOnly,
+    getButtonEvent:readOnlyNow,eventOnButton:readOnlyNow,Mvu:Mvu,getVariables:getVariables,getAllVariables:getAllVariables,
     getCurrentMessageId:function(){return d.messageId;},getLastMessageId:function(){return d.last;},
     getChatMessages:getChatMessages,getContext:context.getContext,SillyTavern:context,toastr:toastr,
     waitGlobalInitialized:waitGlobalInitialized,initializeGlobal:initializeGlobal,
