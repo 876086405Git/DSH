@@ -22,6 +22,14 @@ import '../support/test_fonts.dart';
 
 const _status = '<div class="bar"><b>好感</b> 42</div>';
 
+TavernMessage _message(
+  String node,
+  String text,
+  String name, {
+  TavernRole role = TavernRole.character,
+  bool hidden = false,
+}) => TavernMessage(nodeId: node, role: role, speaker: name, text: text, at: DateTime.utc(2026), hidden: hidden);
+
 /// What the island builder was handed: the islands on screen, by their HTML.
 Widget _fakeIsland(String html) => SizedBox(key: ValueKey('island:$html'), height: 40);
 
@@ -224,7 +232,12 @@ void main() {
       noScripts: true,
       offline: offline,
     );
-    expect(page(false), contains('<link disabled data-dsh-font rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><article>正文</article>'));
+    expect(
+      page(false),
+      contains(
+        '<link disabled data-dsh-font rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><article>正文</article>',
+      ),
+    );
     expect(page(false), contains("script-src-attr 'none'"));
     expect(page(true), isNot(contains('https://fonts.googleapis.com')));
     expect(page(true), contains("default-src 'none'"));
@@ -324,6 +337,7 @@ void main() {
     final story = TavernIslandStory(
       floors: {
         'n0': (floor: 0, data: const {'a': 1}),
+        'sibling': (floor: 0, data: const {'a': 9}),
         'n1': (floor: 1, data: const {'a': 2}),
       },
       words: const {
@@ -336,7 +350,7 @@ void main() {
       characterName: '林晚',
       characterId: 'char-1',
     );
-    expect(story.forMessage('n0', text: '你好', name: '林晚', user: false, persona: '我', chatId: 'chat-1'), {
+    expect(story.forMessage(_message('n0', '你好', '林晚'), persona: '我', chatId: 'chat-1'), {
       'messageId': 0,
       'last': 1,
       'data': {'a': 1},
@@ -369,7 +383,25 @@ void main() {
         },
       },
     });
-    expect(story.forMessage('gone', text: '', name: '', user: false), isNull);
+    for (final (role, scriptRole) in [
+      (TavernRole.user, 'user'),
+      (TavernRole.character, 'assistant'),
+      (TavernRole.narrator, 'system'),
+      (TavernRole.system, 'system'),
+    ]) {
+      for (final hidden in [true, false]) {
+        final current = story.forMessage(_message('sibling', '当前', '作者', role: role, hidden: hidden))!;
+        expect(current['role'], scriptRole);
+        expect((current['floors'] as Map)['0'], {
+          'name': '作者',
+          'message': '当前',
+          'role': scriptRole,
+          'is_hidden': hidden,
+          'data': {'a': 9},
+        });
+      }
+    }
+    expect(story.forMessage(_message('gone', '', '')), isNull);
   });
 
   test('unrelated named reads do not copy display regexes, dynamic helper use does', () {
@@ -487,7 +519,7 @@ void main() {
         File('assets/tavern/zod-4.6.7.min.js').readAsStringSync(),
         File('assets/tavern/yaml-2.9.1.min.js').readAsStringSync(),
       ],
-      story: story.forMessage('n2', text: '她坐下。', name: '沈鹿笙', user: false, persona: '阿青', chatId: 'c1', format: true),
+      story: story.forMessage(_message('n2', '她坐下。', '沈鹿笙'), persona: '阿青', chatId: 'c1', format: true),
     );
     // Our scripts before the card's HTML, as the page runs them.
     final preload = document.substring(0, document.indexOf('<div id="dsh-island">'));

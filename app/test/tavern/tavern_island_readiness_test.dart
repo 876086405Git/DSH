@@ -33,12 +33,16 @@ TavernIslandStory _story({bool current = false}) => TavernIslandStory(
   last: (floor: current ? 2 : 0, data: const {}),
 );
 
+TavernMessage _physical({String name = 'Speaker', TavernRole role = TavernRole.character, bool hidden = false}) =>
+    TavernMessage(nodeId: 'reply', text: _text, speaker: name, role: role, hidden: hidden, at: DateTime.utc(2026));
+
 Future<void> _mount(
   WidgetTester tester,
   Stream<TavernIslandStory> Function() stories, {
   String html = _html,
   bool noScripts = false,
   _Settings? settings,
+  ValueNotifier<TavernMessage>? physical,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -57,12 +61,9 @@ Future<void> _mount(
       ],
       child: MaterialApp(
         home: Scaffold(
-          body: TavernIslandMessage(
-            chatId: 'chat',
-            nodeId: 'reply',
-            text: _text,
-            name: 'Speaker',
-            user: false,
+          body: ValueListenableBuilder<TavernMessage>(
+            valueListenable: physical ?? AlwaysStoppedAnimation(_physical()),
+            builder: (context, message, child) => TavernIslandMessage(chatId: 'chat', message: message, child: child!),
             child: TavernHtmlIsland(html: html),
           ),
         ),
@@ -324,6 +325,66 @@ void main() {
     }
   });
 
+  testWidgets('the same story follows the visible message when only its metadata changes', (tester) async {
+    final stories = _StoryFeed();
+    final physical = ValueNotifier(_physical());
+    try {
+      stories.controller.add(_story(current: true));
+      await _mount(tester, () => stories.controller.stream, physical: physical);
+      final page = platform.controllers.single;
+      final initial = _loadedStory(page.documents.single);
+      expect(initial['role'], 'assistant');
+      page.reportHeight();
+      physical.value = _physical(hidden: true);
+      await tester.pumpAndSettle();
+      expect(page.documents, hasLength(1));
+      final update = page.commands.singleWhere((command) => command.contains('dshStoryUpdate'));
+      expect(update, contains('"is_hidden":true'));
+      physical.value = _physical(name: 'Narrator', role: TavernRole.narrator, hidden: true);
+      await tester.pumpAndSettle();
+      final read = _loadedStory(page.documents.last);
+      expect(page.documents, hasLength(2));
+      expect(read['role'], 'system');
+      expect(read['name'], 'Narrator');
+      expect((read['floors'] as Map)['2'], containsPair('is_hidden', true));
+    } finally {
+      await _unmount(tester, [stories]);
+      physical.dispose();
+    }
+  });
+
+  testWidgets('a late setup or height from a previous message cannot overwrite the current island', (tester) async {
+    final stories = _StoryFeed();
+    final physical = ValueNotifier(_physical(name: 'A'));
+    final hold = Completer<void>();
+    try {
+      stories.controller.add(_story(current: true));
+      await _mount(tester, () => stories.controller.stream, physical: physical);
+      final page = platform.controllers.single;
+      page.reportHeight();
+      page.holdSetup = hold;
+      physical.value = _physical(name: 'B');
+      await tester.pumpAndSettle();
+      expect(page.holdSetup, isNull);
+      physical.value = _physical(name: 'A');
+      await tester.pumpAndSettle();
+      expect(page.documents.map((doc) => _loadedStory(doc)['name']), ['A', 'A']);
+      physical.value = _physical(name: 'A', hidden: true);
+      await tester.pumpAndSettle();
+      page.reportHeight(1);
+      expect(page.commands.where((c) => c.contains('dshStoryUpdate')), isEmpty);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(page.documents, hasLength(2));
+      page.reportHeight(3);
+      expect(page.commands.where((c) => c.contains('dshStoryUpdate')).single, contains('"is_hidden":true'));
+    } finally {
+      if (!hold.isCompleted) hold.complete();
+      await _unmount(tester, [stories]);
+      physical.dispose();
+    }
+  });
+
   testWidgets('story failure stays visible and retry reads the same chat before loading', (tester) async {
     final first = _StoryFeed();
     final next = _StoryFeed();
@@ -406,7 +467,8 @@ void main() {
               children: [
                 for (var i = 0; i < 20; i++)
                   TavernIslandMessage(
-                    chatId: 'viewport', nodeId: 'node-$i', text: '', name: '', user: false,
+                    chatId: 'viewport',
+                    message: TavernMessage(nodeId: 'node-$i', text: '', speaker: '', role: TavernRole.character, at: DateTime.utc(2026)),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 26),
                       child: TavernHtmlIsland(key: ValueKey('slot-$i'), html: '<p>floor-$i</p>'),
@@ -539,6 +601,11 @@ class _Controller extends PlatformWebViewController {
   bool keepDelegate = false;
   final scripts = <String>[];
   final documents = <String>[];
+  List<String> get commands => scripts;
+  Completer<void>? holdSetup;
+
+  void reportHeight([int page = 1]) =>
+      post(jsonEncode({'type': 'height', 'page': page, 'height': 48}));
   final baseUrls = <String?>[];
   void height(int value, {int page = 1}) =>
       post(jsonEncode({'type': 'height', 'page': page, 'height': value}));
@@ -554,6 +621,9 @@ class _Controller extends PlatformWebViewController {
     final wait = firstSetup;
     firstSetup = null;
     if (wait != null) await wait.future;
+    final hold = holdSetup;
+    holdSetup = null;
+    if (hold != null) await hold.future;
   }
 
   @override

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:dsh_tavern/dsh_tavern.dart' show TavernMessage, TavernRole;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -31,38 +32,25 @@ final tavernIslandBuilderProvider = Provider<Widget Function(String html)>(
       (html) => TavernHtmlIsland(key: ValueKey(html), html: html),
 );
 
+typedef _IslandInputs = (String, String, String, String, TavernRole, bool);
+
 /// The message the islands under it are in: what their scripts read of the
 /// story starts there (its floor, its variables).
 class TavernIslandMessage extends InheritedWidget {
-  const TavernIslandMessage({
-    super.key,
-    required this.chatId,
-    required this.nodeId,
-    required this.text,
-    required this.name,
-    required this.user,
-    this.part = 0,
-    required super.child,
-  });
+  const TavernIslandMessage({super.key, required this.chatId, required this.message, this.part = 0, required super.child});
 
   final String chatId;
-  final String nodeId;
-  final String text;
-  final String name;
-  final bool user;
+  final TavernMessage message;
   final int part;
+
+  _IslandInputs get _storyInputs =>
+      (chatId, message.nodeId, message.text, message.speaker, message.role, message.hidden);
 
   static TavernIslandMessage? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TavernIslandMessage>();
 
   @override
-  bool updateShouldNotify(TavernIslandMessage old) =>
-      old.chatId != chatId ||
-      old.nodeId != nodeId ||
-      old.text != text ||
-      old.name != name ||
-      old.user != user ||
-      old.part != part;
+  bool updateShouldNotify(TavernIslandMessage old) => old._storyInputs != _storyInputs || old.part != part;
 }
 
 /// The story owns a WebView for each visible island, plus up to two nearby
@@ -164,7 +152,7 @@ class _IslandSlotState extends State<TavernHtmlIsland> {
       viewport?.slots.add(this);
     }
     final at = TavernIslandMessage.maybeOf(context);
-    final key = at == null ? null : (at.chatId, at.nodeId, at.part);
+    final key = at == null ? null : (at.chatId, at.message.nodeId, at.part);
     if (key != _slotKey) {
       _slotKey = key;
       final saved = key == null ? null : PageStorage.maybeOf(context)?.readState(context, identifier: key);
@@ -287,7 +275,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
   /// 酒馆助手, an island already drawn is not loaded again for them — its
   /// page is told them (dshStoryUpdate), and MVU's update events fire.
   String? _storyKey;
-  (Object?, String?, String?, String?, String?, bool?, String?, bool)? _storyFrom;
+  (TavernIslandStory?, _IslandInputs?, String?, bool)? _storyFrom;
   bool _waiting = true;
 
   /// The page's script has run (it reported a height): it can be told the
@@ -475,6 +463,8 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
 
   /// Tells the page the story as it is now.
   void _tell() {
+    // The next physical message can be prepared before its turn in the load queue.
+    if (_loaded?.$6 != _storyKey) return;
     _untold = false;
     final story = _story;
     final controller = _controller;
@@ -518,20 +508,12 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
     final libs = libraries?.value ?? const <String>[];
     final name1 = persona?.value?.persona?.name;
     final format = at != null && tavernIslandFormatsMessages(widget.html);
-    final from = (story?.value, at?.chatId, at?.nodeId, at?.text, at?.name, at?.user, name1, format);
+    final from = (story?.value, at?._storyInputs, name1, format);
     final read = from == _storyFrom
         ? _story
         : at == null
         ? null
-        : story?.value?.forMessage(
-            at.nodeId,
-            text: at.text,
-            name: at.name,
-            user: at.user,
-            persona: name1 ?? '',
-            chatId: at.chatId,
-            format: format,
-          );
+        : story?.value?.forMessage(at.message, persona: name1 ?? '', chatId: at.chatId, format: format);
     final missing = at != null && (read == null || (story?.hasError ?? false))
         ? (chatId: at.chatId, error: story?.error)
         : null;
@@ -545,7 +527,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
     _storyFrom = from;
     // What else moves without loading the page again.
     const told = ['data', 'display', 'latest', 'chat', 'last', 'global', 'character', 'floors'];
-    final own = read == null ? null : jsonEncode([at!.nodeId, {...read}..removeWhere((k, _) => told.contains(k))]);
+    final own = read == null ? null : jsonEncode([at!.message.nodeId, {...read}..removeWhere((k, _) => told.contains(k))]);
     final moved = read != null && _loaded?.$6 == own;
     // Kept for whenever it loads again (a theme change), though not a reason to.
     _story = read;
