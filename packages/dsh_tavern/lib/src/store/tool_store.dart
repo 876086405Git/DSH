@@ -2130,29 +2130,35 @@ extension ToolStore on ChatStore {
       FROM nodes WHERE chat_id = ? AND id = ? AND deleted_by IS NULL''',
       [chatId, nodeId],
     );
-    if (rows.isEmpty) return null;
-    final row = rows.single;
-    return TavernToolSourceToken(
-      nodeId: ChatStore._unguardText(row['id'])!,
-      seq: row['seq'] as int,
-      sourceEpoch: row['source_epoch'] as int,
-      contentVersion: row['content_version'] as int,
-    );
+    return rows.isEmpty ? null : _toolSourceRow(rows.single);
   }
+
+  TavernToolSourceToken _toolSourceRow(Row row) => TavernToolSourceToken(
+    nodeId: ChatStore._unguardText(row['id'])!,
+    seq: row['seq'] as int,
+    sourceEpoch: row['source_epoch'] as int,
+    contentVersion: row['content_version'] as int,
+  );
 
   TavernToolSourceToken sourceToken(String chatId, String nodeId) =>
       _toolMaybeSource(chatId, nodeId) ?? (throw StateError('Node does not belong to chat: $nodeId'));
 
   TavernToolContextAnchor contextAnchor(String chatId) {
     _ensureOpen();
-    final rows = _db.select('SELECT char(1) || current_leaf_id AS leaf, tree_revision FROM chats WHERE id = ?', [
-      chatId,
-    ]);
+    // A selected legacy BLOB was decoded and bound as TEXT for the node lookup.
+    final rows = _db.select(
+      '''SELECT char(1) || c.current_leaf_id AS id, c.tree_revision, n.seq, n.source_epoch, n.content_version
+      FROM chats c LEFT JOIN nodes n
+        ON n.id = CAST(c.current_leaf_id AS TEXT) AND n.chat_id = c.id AND n.deleted_by IS NULL
+      WHERE c.id = ?''',
+      [chatId],
+    );
     if (rows.isEmpty) throw StateError('Chat not found: $chatId');
     final saved = rows.single;
-    final id = ChatStore._unguardText(saved['leaf']);
-    final source = id == null ? null : _toolMaybeSource(chatId, id);
-    if (id != null && source == null) throw const FormatException('Selected leaf is not visible in this chat.');
+    final source = saved['seq'] == null ? null : _toolSourceRow(saved);
+    if (saved['id'] != null && source == null) {
+      throw const FormatException('Selected leaf is not visible in this chat.');
+    }
     final revision = saved['tree_revision'];
     if (revision is! int) throw const FormatException('Invalid stored chat tree revision.');
     return TavernToolContextAnchor(chatId: chatId, selectedLeaf: source, treeRevision: revision);
