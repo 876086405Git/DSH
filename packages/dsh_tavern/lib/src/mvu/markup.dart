@@ -248,6 +248,8 @@ List<String> _mvuPointer(String path) {
 }
 
 List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {required bool blocksOnly}) {
+  if (!input.contains('<') && (blocksOnly || !input.contains('_.'))) return [];
+
   final scanned = _mvuScanMarkup(input);
   final patches = _mvuMarkupBlocks(input, scanned, 'patch');
   final updates = _mvuMarkupBlocks(input, scanned, 'update');

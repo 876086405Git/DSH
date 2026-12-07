@@ -12,6 +12,31 @@ MvuJson _objectSchema(MvuJson properties, {bool extensible = true}) => <String, 
 };
 
 void main() {
+  test('messages without extracted commands still accept parsed feedback after expansion', () async {
+    for (final blocksOnly in [false, true]) {
+      final phases = <MvuPhaseKind>[];
+      final result = await updateMvu(
+        'original',
+        {
+          'stat_data': {'counter': 0},
+        },
+        blocksOnly: blocksOnly,
+        expand: (_) async => blocksOnly ? "_.add('counter', 100);" : '普通文本 🌊',
+        onPhase: (phase) async {
+          phases.add(phase.kind);
+          if (phase.kind == MvuPhaseKind.parsed) {
+            expect(phase.originalMessage, 'original');
+            expect(phase.commands, isEmpty);
+            phase.commands.add(MvuCommand(type: 'add', fullMatch: 'feedback', args: ['counter', '1']));
+          }
+        },
+      );
+      expect(phases, [MvuPhaseKind.started, MvuPhaseKind.parsed, MvuPhaseKind.ended]);
+      expect(result.issues, isEmpty);
+      expect(_state(result)['counter'], 1);
+    }
+  });
+
   test('schema sampling skips the first control entries and detaches retained metadata', () async {
     const marker = r'$__META_EXTENSIBLE__$';
     final meta = <String, Object?>{
