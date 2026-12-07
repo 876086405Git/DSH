@@ -2068,24 +2068,34 @@ ORDER BY n.seq
     });
   }
 
+  String? _replacementSibling(String chatId, String? parentId, int seq) {
+    final rows = _db.select(
+      '''SELECT COALESCE(
+        (SELECT id FROM nodes WHERE chat_id = ?1 AND parent_id IS ?2 AND seq > ?3 AND deleted_by IS NULL
+         ORDER BY seq LIMIT 1),
+        (SELECT id FROM nodes WHERE chat_id = ?1 AND parent_id IS ?2 AND seq < ?3 AND deleted_by IS NULL
+         ORDER BY seq DESC LIMIT 1)
+      ) AS id''',
+      [chatId, parentId, seq],
+    );
+    return rows.single['id'] as String?;
+  }
+
   /// Hides a subtree until undo or the next open, preserving every stored row
   /// and its state. User deletion uses this; failed-turn rollback uses the
   /// immediate [deleteFrom] below. The facade owns its runtime-state cleanup.
   String softDeleteFrom(String chatId, String nodeId) => transaction(() {
     final chat = _chatRow(chatId);
-    final target = _nodeRow(chatId, nodeId);
+    final target = _nodeRow(chatId, nodeId, columns: 'n.parent_id, n.seq');
     final parentId = target['parent_id'] as String?;
     final leafId = chat['current_leaf_id'] as String?;
     final changesCurrent = leafId != null && _isAncestor(chatId, nodeId, leafId);
     final selectedId = parentId == null
         ? chat['selected_root_id'] as String?
-        : _nodeRow(chatId, parentId)['selected_child_id'] as String?;
-    final siblings = _db.select(
-      'SELECT id FROM nodes WHERE chat_id = ? AND parent_id IS ? AND id != ? AND deleted_by IS NULL ORDER BY seq',
-      [chatId, parentId, nodeId],
-    );
-    final oldIndex = target['sibling_index'] as int;
-    final replacement = siblings.isEmpty ? null : siblings[min(oldIndex, siblings.length - 1)]['id'] as String;
+        : _nodeRow(chatId, parentId, columns: 'n.selected_child_id')['selected_child_id'] as String?;
+    final replacement = selectedId == nodeId || changesCurrent
+        ? _replacementSibling(chatId, parentId, target['seq'] as int)
+        : null;
     final token = _createId();
     _db.execute(
       '''INSERT INTO deleted_subtrees
@@ -2183,19 +2193,17 @@ ORDER BY n.seq
   void deleteFrom(String chatId, String nodeId) {
     transaction(() {
       final chat = _chatRow(chatId);
-      final target = _nodeRow(chatId, nodeId, includeDeleted: true);
+      final target = _nodeRow(chatId, nodeId, includeDeleted: true, columns: 'n.parent_id, n.seq');
       final parentId = target['parent_id'] as String?;
       final leafId = chat['current_leaf_id'] as String?;
       final changesCurrent = leafId != null && _isAncestor(chatId, nodeId, leafId);
       final selectedId = parentId == null
           ? chat['selected_root_id'] as String?
-          : _nodeRow(chatId, parentId, includeDeleted: true)['selected_child_id'] as String?;
-      final siblings = _db.select(
-        'SELECT id FROM nodes WHERE chat_id = ? AND parent_id IS ? AND id != ? AND deleted_by IS NULL ORDER BY seq',
-        [chatId, parentId, nodeId],
-      );
-      final oldIndex = target['sibling_index'] as int;
-      final replacement = siblings.isEmpty ? null : siblings[min(oldIndex, siblings.length - 1)]['id'] as String;
+          : _nodeRow(chatId, parentId, includeDeleted: true, columns: 'n.selected_child_id')['selected_child_id']
+                as String?;
+      final replacement = selectedId == nodeId || changesCurrent
+          ? _replacementSibling(chatId, parentId, target['seq'] as int)
+          : null;
       _db.execute(
         '''WITH RECURSIVE subtree(id) AS (
              SELECT id FROM nodes WHERE chat_id = ? AND id = ?

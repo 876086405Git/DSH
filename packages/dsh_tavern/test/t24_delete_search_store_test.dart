@@ -24,6 +24,31 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  for (final soft in [true, false]) {
+    test('a deleted swipe selects its next visible sibling, then its predecessor (soft: $soft)', () {
+      void remove(String id) {
+        if (soft) {
+          store.softDeleteFrom(chat, id);
+        } else {
+          store.deleteFrom(chat, id);
+        }
+      }
+
+      // Exercise both null parents (root swipes) and swipes below a message.
+      for (final parent in [null, _add(store, chat, null, 'parent')]) {
+        final before = _add(store, chat, parent, 'before');
+        final active = _add(store, chat, parent, 'active');
+        final pending = _add(store, chat, parent, 'pending', makeCurrent: false);
+        final next = _add(store, chat, parent, 'next', makeCurrent: false);
+        store.softDeleteFrom(chat, pending);
+        remove(active);
+        expect(store.chat(chat).currentLeafId, next);
+        remove(next);
+        expect(store.chat(chat).currentLeafId, before);
+      }
+    });
+  }
+
   test('soft deletion hides the entire subtree and undo preserves its identity state and original data', () {
     final root = _add(store, chat, null, 'root');
     final a = _add(store, chat, root, 'lostword A', state: {'n': 1});
