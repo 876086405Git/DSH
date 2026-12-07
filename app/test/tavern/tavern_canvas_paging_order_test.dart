@@ -76,6 +76,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     final controller = web.controllers.single;
+    controller.results = (script) {
+      controller.scripts.add(script);
+      return true;
+    };
     controller.post('DshTavern', '{"page":1,"type":"ready"}');
     await tester.pumpAndSettle();
     controller.scripts.clear();

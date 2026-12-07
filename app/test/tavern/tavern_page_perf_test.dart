@@ -71,7 +71,7 @@ void main() {
     // Our class is ours: none a card's CSS (Font Awesome's .far) would take.
     expect(page, isNot(contains("'far'")));
     // Off unless chosen.
-    expect(page, contains('var lowPower=false;'));
+    expect(page, matches(RegExp(r'\bvar lowPower=false[,;]')));
     expect(page, isNot(contains('function dshCalm(')));
     expect(page, isNot(contains(tavernCalmCss)));
     expect(page, isNot(contains('function dshPerf(')));
@@ -80,12 +80,12 @@ void main() {
   test('the canvas with 省电渲染 and the frame log', () {
     final page = _canvas(lowPower: true, perf: true);
     expect(page, contains(tavernCalmCss));
-    expect(page, contains('var lowPower=true;'));
+    expect(page, matches(RegExp(r'\bvar lowPower=true[,;]')));
     expect(page, contains('function dshCalm(doc){'));
     expect(page, contains('  dshCalm();'));
     expect(page, contains('dshPerf(post,function(){return {mes:chat.children.length,'));
     // Ours run with no card scripts too (under the page's nonce).
-    expect(_canvas(lowPower: true, noScripts: true), contains('var lowPower=true;'));
+    expect(_canvas(lowPower: true, noScripts: true), matches(RegExp(r'\bvar lowPower=true[,;]')));
   });
 
   test('an island with 省电渲染 and the frame log', () {
