@@ -10,10 +10,17 @@ import 'dart:typed_data';
 import 'package:dsh_app/companion/companion_state.dart';
 import 'package:dsh_app/companion/companion_voice.dart';
 import 'package:dsh_app/companion/companion_voice_source.dart';
+import 'package:dsh_app/speech/deepseek_speech.dart';
+import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/settings_state.dart';
+import 'package:dsh_client/dsh_client.dart' show DshClient, DshConnection, DshHttpAbort, DshHttpCarrier;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import '../support/companion_notes_peer.dart';
 
 /// Interleaved 16-bit PCM: silence followed by a tone at the given channel gains.
 Uint8List _wav({int quiet = 200, int loud = 200, int rate = 16000, List<int> gains = const [1]}) {
@@ -43,6 +50,49 @@ Uint8List _wav({int quiet = 200, int loud = 200, int rate = 16000, List<int> gai
     }
   }
   return data.buffer.asUint8List();
+}
+
+class _PreviewSpeech implements DeepSeekSpeech {
+  _PreviewSpeech(this.audio);
+  final Stream<Uint8List> Function() audio;
+  var starts = 0;
+  var closes = 0;
+
+  @override
+  DeepSeekSpeechRoute get route => DeepSeekSpeechRoute.apiKey;
+
+  @override
+  Stream<Uint8List> synthesize(String text, {String voice = 'stella'}) {
+    starts++;
+    return audio();
+  }
+
+  @override
+  Future<String> transcribe(Uint8List wav) => throw UnimplementedError();
+
+  @override
+  void close() => closes++;
+}
+
+class _PreviewSettings extends SettingsController {
+  @override
+  AppSettings build() => const AppSettings();
+}
+
+class _PreviewLoopback extends HttpOverrides {}
+
+class _ObservedBridgeSpeech extends BridgeDeepSeekSpeech {
+  _ObservedBridgeSpeech(DshConnection connection) : super(connection, DeepSeekSpeechRoute.hostKey);
+  final ended = Completer<void>();
+
+  @override
+  Stream<Uint8List> synthesize(String text, {String voice = 'stella'}) async* {
+    try {
+      yield* super.synthesize(text, voice: voice);
+    } finally {
+      ended.complete();
+    }
+  }
 }
 
 void main() {
@@ -672,6 +722,44 @@ void main() {
       });
     }
 
+    for (final separator in ['\u000b', '\u000c', '\u2028', '\u2029']) {
+      final code = separator.codeUnitAt(0).toRadixString(16);
+      test('a displayed hard break speaks the completed line once (U+$code)', () {
+        final lines = CompanionPhoneLines();
+        final partial = '第一行$separator下一';
+        expect(lines.read(partial, steps: 0, running: true).say, '第一行');
+        expect(lines.read(partial, steps: 0, running: true).say, isEmpty);
+        expect(lines.read('$partial句话', steps: 0, running: false).say, '下一句话');
+      });
+    }
+
+    test('displayed hard breaks keep the same step cut as a newline through streaming corrections', () {
+      for (final separator in ['\u000b', '\u000c', '\u2028', '\u2029']) {
+        final expected = CompanionPhoneLines();
+        final actual = CompanionPhoneLines();
+        for (final (words, steps, running) in [
+          ('南\n北\n', 1, true),
+          ('大海\n北\n后', 1, true),
+          ('大海\n北\n后\n北\n', 1, true),
+          ('大海\n北\n后\n北\n余下', 1, true),
+          ('大海\n北\n后\n北\n余下', 1, false),
+        ]) {
+          final reference = expected.read(words, steps: steps, running: running);
+          final replay = actual.read(words.replaceAll('\n', separator), steps: steps, running: running);
+          expect(replay.line.replaceAll(separator, '\n'), reference.line);
+          expect(replay.say.replaceAll(separator, '\n'), reference.say);
+        }
+      }
+    });
+
+    test('inline whitespace does not finish an utterance while its line is arriving', () {
+      for (final separator in [' ', '\t', '\r', '\u0085', '\u00a0']) {
+        final words = '第一行$separator下一';
+        expect(companionSpeakable(words, 0, final_: false), ('', 0));
+        expect(companionSpeakable(words, 0, final_: true), (words, words.length));
+      }
+    });
+
     test('a decorated sentence stop stays on its spoken sentence', () {
       expect(companionSystemSpeechParts('好。\uFE00过后还有', limit: 5), ['好。\uFE00', '过后还有']);
     });
@@ -948,6 +1036,207 @@ void main() {
       expect(first, 'cancelled');
       expect(finalResult, 'cancelled');
       expect(client.closes, 1);
+      expect(calls.where((c) => c.method == 'play'), isEmpty);
+    });
+
+    const deepseekPreview = CompanionVoiceSettings(on: true, source: CompanionVoiceSource.deepseek);
+
+    for (final dispose in [false, true]) {
+      test('a retired DeepSeek preview releases a late speech resolver without synthesizing (dispose=$dispose)', () async {
+        final entered = Completer<void>();
+        final resolved = Completer<DeepSeekSpeech?>();
+        final speech = _PreviewSpeech(() => Stream.value(Uint8List(2)));
+        final speaker = CompanionSpeaker(CompanionVoice(), http.Client.new, () async => folder, () {
+          entered.complete();
+          return resolved.future;
+        });
+        if (!dispose) addTearDown(speaker.dispose);
+        final result = speaker.preview(deepseekPreview, '试听一句。');
+        await entered.future;
+        if (dispose) {
+          speaker.dispose();
+        } else {
+          speaker.stop();
+        }
+        final beforeResolution = await Future.any([result, Future<String?>.delayed(Duration.zero, () => 'still waiting')]);
+        resolved.complete(speech);
+        final outcome = await result;
+        await until(() => speech.closes != 0);
+        expect(beforeResolution, 'cancelled');
+        expect(outcome, 'cancelled');
+        expect(speech.starts, 0);
+        expect(speech.closes, 1);
+        expect(calls.where((c) => c.method == 'play'), isEmpty);
+      });
+    }
+
+    test('a DeepSeek preview reports a transport failure from its speech resolver', () async {
+      final speaker = CompanionSpeaker(CompanionVoice(), http.Client.new, () async => folder,
+          () async => throw http.ClientException('credential probe failed'));
+      addTearDown(speaker.dispose);
+      expect(await speaker.preview(deepseekPreview, '试听一句。'), 'credential probe failed');
+      expect(calls.where((c) => c.method == 'play'), isEmpty);
+    });
+
+    for (final partial in [false, true]) {
+      test('stopping a DeepSeek preview cancels its live PCM subscription (partial=$partial)', () async {
+        final started = Completer<void>();
+        var cancellations = 0;
+        final body = StreamController<Uint8List>(
+          onListen: started.complete,
+          onCancel: () { cancellations++; },
+        );
+        final original = _PreviewSpeech(() => body.stream);
+        final next = _PreviewSpeech(() => Stream.value(Uint8List.fromList([1, 0])));
+        var requests = 0;
+        final speaker = CompanionSpeaker(CompanionVoice(), http.Client.new, () async => folder,
+            () async => requests++ == 0 ? original : next);
+        addTearDown(speaker.dispose);
+        final result = speaker.preview(deepseekPreview, '第一句。');
+        await started.future;
+        if (partial) body.add(Uint8List.fromList([1, 0]));
+        await Future<void>.delayed(Duration.zero);
+        speaker.stop();
+        final beforeEnd = await Future.any([result, Future<String?>.delayed(Duration.zero, () => 'still waiting')]);
+        final closesBeforeEnd = original.closes;
+        final cancelsBeforeEnd = cancellations;
+        await body.close();
+        expect(await result, 'cancelled');
+        expect(beforeEnd, 'cancelled');
+        expect([closesBeforeEnd, cancelsBeforeEnd, original.closes], [1, 1, 1]);
+        expect(calls.where((c) => c.method == 'play'), isEmpty);
+        expect(await speaker.preview(deepseekPreview, '第二句。'), isNull);
+        expect(next.starts, 1);
+        expect(calls.where((c) => c.method == 'play'), hasLength(1));
+      });
+    }
+
+    test('a stopped DeepSeek credential probe releases its GET and the next preview can resolve', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final connection = DshConnection(Uri.parse('http://127.0.0.1:${server.port}'));
+        final host = DshClient.withCarrier(DshHttpCarrier(connection));
+        final scope = ProviderContainer(overrides: [
+          activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: host, isLocal: true))),
+          settingsProvider.overrideWith(_PreviewSettings.new),
+        ]);
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        final ended = Completer<void>();
+        var probes = 0;
+        final posted = <String>[];
+        server.listen((request) async {
+          try {
+            if (request.method == 'GET' && request.uri.path.endsWith('/speech')) {
+              if (probes++ == 0) {
+                entered.complete();
+                await release.future;
+              }
+              request.response.write('{"credential":"account"}');
+            } else if (request.method == 'POST') {
+              final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+              posted.add(body['text'] as String);
+              request.response.add([1, 0]);
+            }
+            await request.response.close();
+          } on IOException {
+            // The first capability request may have lost its client.
+          }
+        });
+        final original = scope.read(deepSeekSpeechProvider);
+        Future<DeepSeekSpeech?> observed({DshHttpAbort? abort}) async {
+          try {
+            if (original is Future<DeepSeekSpeech?> Function({DshHttpAbort? abort})) {
+              return await original(abort: abort);
+            }
+            return await original();
+          } finally {
+            if (!ended.isCompleted) ended.complete();
+          }
+        }
+        final speaker = CompanionSpeaker(CompanionVoice(), http.Client.new, () async => folder, observed);
+        try {
+          final first = speaker.preview(deepseekPreview, '不应合成。');
+          await entered.future.timeout(const Duration(seconds: 4));
+          speaker.stop();
+          final endedBeforeHeaders = await ended.future.then((_) => true)
+              .timeout(const Duration(seconds: 1), onTimeout: () => false);
+          release.complete();
+          expect(await first, 'cancelled');
+          expect(endedBeforeHeaders, isTrue);
+          expect(await speaker.preview(deepseekPreview, '仍可试听。'), isNull);
+          expect(probes, 2);
+          expect(posted, ['仍可试听。']);
+        } finally {
+          if (!release.isCompleted) release.complete();
+          speaker.dispose();
+          scope.dispose();
+          invalidateDeepSeekSpeech();
+          connection.close(force: true);
+          await server.close(force: true);
+        }
+      }, _PreviewLoopback());
+    });
+
+    test('a cancelled speech upload leaves the loopback Host ready for the next complete request', () async {
+      final host = await NotesPeer.open();
+      addTearDown(host.close);
+      host.respond = (request, body) => NotesPeer.json(request, {'received': body?['text']});
+      const path = '/dsh-go/v1/speech/tts';
+      final socket = await Socket.connect(InternetAddress.loopbackIPv4, host.server.port);
+      addTearDown(socket.destroy);
+      socket.write('POST $path HTTP/1.1\r\nHost: localhost\r\nContent-Length: 42\r\n\r\n{');
+      await socket.flush();
+      await socket.close();
+      await socket.drain<void>();
+      final next = await host.connection.postJson(path, {'text': '下一句'});
+      expect(jsonDecode(next.text), {'received': '下一句'});
+      expect(host.calls.map((call) => call.body?['text']), ['下一句']);
+    });
+
+    test('a stopped DeepSeek bridge preview ends the owned POST and keeps its Host connection', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final wire = _PreviewLoopback().createHttpClient(null);
+      addTearDown(() => wire.close(force: true));
+      final connection = DshConnection(Uri.parse('http://127.0.0.1:${server.port}'), httpClient: wire);
+      final bridge = _ObservedBridgeSpeech(connection);
+      final held = Completer<void>();
+      final release = Completer<void>();
+      final posted = <String>[];
+      server.listen((request) async {
+        if (request.method == 'POST') {
+          final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+          posted.add(body['text']! as String);
+          held.complete();
+          await release.future;
+        }
+        try {
+          request.response.add([2, 0]);
+          await request.response.close();
+        } on HttpException {
+          // The owning preview can abort the request before any response headers.
+        } on SocketException {
+          // The same boundary is reported as a socket close on some platforms.
+        }
+      });
+      final speaker = CompanionSpeaker(CompanionVoice(), http.Client.new, () async => folder, () async => bridge);
+      addTearDown(() async {
+        if (!release.isCompleted) release.complete();
+        speaker.dispose();
+        connection.close(force: true);
+        await server.close(force: true);
+      });
+      final result = speaker.preview(deepseekPreview, '一条真实的本地请求。');
+      await held.future.timeout(const Duration(seconds: 4));
+      speaker.stop();
+      final drainedBeforeRelease = await bridge.ended.future.then((_) => true)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+      final health = await connection.get('/still-open');
+      release.complete();
+      expect(await result, 'cancelled');
+      expect(drainedBeforeRelease, isTrue);
+      expect(health.statusCode, 200);
+      expect(posted, ['一条真实的本地请求。']);
       expect(calls.where((c) => c.method == 'play'), isEmpty);
     });
 

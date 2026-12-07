@@ -73,8 +73,13 @@ void _openArchive((String, SendPort) input) {
   }
 }
 
-Future<List<String>> _overlap(String file, {bool newerWriter = false}) async {
-  final gate = sqlite3.open(file);
+Future<List<String>> _overlapWithReader(String file, SendPort committing) =>
+    Isolate.run(() => _overlap(file, newerWriter: true, committing: committing));
+
+Future<List<String>> _overlap(String file, {bool newerWriter = false, SendPort? committing}) async {
+  // Match the archive connections: a snapshot reader can still be releasing
+  // its shared lock when the newer writer promotes its transaction to commit.
+  final gate = sqlite3.open(file)..execute('PRAGMA busy_timeout=1000');
   final port = ReceivePort();
   final started = Completer<void>();
   final finished = Completer<List<String>>();
@@ -97,6 +102,12 @@ Future<List<String>> _overlap(String file, {bool newerWriter = false}) async {
       gate.execute(
         'CREATE TABLE future_marker(value INTEGER); INSERT INTO future_marker VALUES(41); PRAGMA user_version=25',
       );
+    }
+    if (committing != null) {
+      gate.trace = SqliteTraceCallback((event) {
+        if (event is SqliteTraceStatement && event.sql == 'COMMIT') committing.send(null);
+        return 0;
+      }, row: false, profile: false);
     }
     gate.execute('COMMIT');
     return await finished.future.timeout(const Duration(seconds: 10));
@@ -200,6 +211,32 @@ void main() {
       }
     });
   }
+
+  test('a newer migration writer can commit as an existing snapshot reader finishes', () async {
+    final path = '${directory.path}/concurrent.sqlite';
+    CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => 10000).close();
+    final reader = sqlite3.open(path)..execute('BEGIN');
+    expect(reader.userVersion, 24);
+    final committing = ReceivePort();
+    Future<void> releaseReader() async {
+      try {
+        await committing.first.timeout(const Duration(seconds: 5));
+      } finally {
+        reader.close();
+        committing.close();
+      }
+    }
+
+    await Future.wait([
+      expectLater(_overlapWithReader(path, committing.sendPort),
+          completion(['companion/newer-store', 'companion/newer-store'])),
+      releaseReader(),
+    ]);
+    final after = sqlite3.open(path);
+    addTearDown(after.close);
+    expect(after.userVersion, 25);
+    expect(after.select('SELECT value FROM future_marker').single['value'], 41);
+  });
 
   test('a newer writer after the last migration keeps its startup changes', () {
     final path = '${directory.path}/concurrent.sqlite';

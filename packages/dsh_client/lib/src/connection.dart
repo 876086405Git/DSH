@@ -458,6 +458,14 @@ class DshConnection {
     Duration timeout = const Duration(seconds: 30),
   }) => _getBounded(resolve(path, query), maxBytes: maxBytes, autoUncompress: autoUncompress, timeout: timeout);
 
+  /// Reads one bounded response, closing only this GET when its owner retires.
+  Future<DshHttpResponse> getBoundedCancellable(
+    String path, {
+    required DshHttpAbort abort,
+    required int maxBytes,
+    required Duration timeout,
+  }) => _getBounded(resolve(path), maxBytes: maxBytes, autoUncompress: false, timeout: timeout, abort: abort);
+
   /// [getBounded] for a whole [url] that [ownUri] accepts. Anything else is
   /// refused here, before a socket opens, so the cookie can't leave this engine.
   Future<DshHttpResponse> getBoundedOwn(
@@ -476,11 +484,14 @@ class DshConnection {
     required int maxBytes,
     required bool autoUncompress,
     required Duration timeout,
+    DshHttpAbort? abort,
   }) async {
     if (maxBytes < 1) throw ArgumentError.value(maxBytes, 'maxBytes');
+    if (abort?.isAborted == true) throw const DshClosedException('HTTP request cancelled');
     final http = HttpClient()
       ..connectionTimeout = connectTimeout
       ..autoUncompress = autoUncompress;
+    final unsubscribe = abort?._listen(() => http.close(force: true));
     var timedOut = false;
     // One deadline for connecting, headers and body: closing the client
     // fails whichever await is pending.
@@ -519,12 +530,14 @@ class DshConnection {
     } on DshException {
       rethrow;
     } catch (error) {
+      if (abort?.isAborted == true) throw const DshClosedException('HTTP request cancelled');
       if (timedOut || error is TimeoutException) throw DshTransportException('GET ${uri.path} timed out', error);
       if (error is SocketException) throw DshTransportException('GET ${uri.path} failed: ${error.message}', error);
       if (error is HttpException) throw DshTransportException('GET ${uri.path} failed: ${error.message}', error);
       if (error is HandshakeException) throw DshTransportException('TLS handshake failed: ${error.message}', error);
       rethrow;
     } finally {
+      unsubscribe?.call();
       deadline.cancel();
       http.close(force: true);
     }

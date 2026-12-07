@@ -595,6 +595,219 @@ void main() {
       expect(result.usage.single.outputTokens, 2);
     });
 
+    for (final agent in [false, true]) {
+      test('a cancelled receipt waits for the first body cleanup (agent: $agent)', () async {
+        final seen = Completer<void>(), cancelling = Completer<void>(), release = Completer<void>();
+        final body = StreamController<List<int>>(
+          onCancel: () {
+            cancelling.complete();
+            return release.future;
+          },
+        );
+        final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, 200));
+        addTearDown(client.close);
+        addTearDown(() async {
+          if (!release.isCompleted) release.complete();
+          await body.close();
+        });
+        final receipts = <CompanionUsage>[];
+        final settled = <bool>[];
+        void onSettled(Map<String, Object?> usage, {required bool partial}) => settled.add(partial);
+        final stream = agent
+            ? streamCompanionAgentReply(
+                client: client,
+                apiKey: 'k',
+                system: 's',
+                messages: const [],
+                tools: const [],
+                onMessage: (_) {},
+                onUsage: receipts.add,
+                onUsageSettled: onSettled,
+              )
+            : streamCompanionReply(
+                client: client,
+                apiKey: 'k',
+                system: 's',
+                lines: const [CompanionLine.user('hi')],
+                onUsage: receipts.add,
+                onUsageSettled: onSettled,
+              );
+        final subscription = stream.listen((_) => seen.complete());
+        body.add(
+          utf8.encode(
+            _sse([
+              {
+                'type': 'message_start',
+                'message': {
+                  'usage': {'input_tokens': 12},
+                },
+              },
+              _text('等一下'),
+            ]),
+          ),
+        );
+        await seen.future;
+        final cancellation = subscription.cancel();
+        final started = await cancelling.future
+            .then((_) => true)
+            .timeout(const Duration(seconds: 2), onTimeout: () => false);
+        if (!started) {
+          body.add(
+            utf8.encode(
+              _sse([
+                {'type': 'message_stop'},
+              ]),
+            ),
+          );
+        }
+        await Future<void>.delayed(Duration.zero);
+        final receiptBeforeRelease = receipts.isNotEmpty || settled.isNotEmpty;
+        release.complete();
+        await cancellation;
+        expect(started, isTrue, reason: 'the response reader must release an idle body before EOF');
+        expect(receiptBeforeRelease, isFalse);
+        expect(receipts.map((r) => (r.terminal, r.startUsage?['input_tokens'])), [('cancelled', 12)]);
+        expect(settled, [true]);
+      });
+    }
+
+    test('cancelling before the headers settles without waiting for a late response', () async {
+      final sent = Completer<void>(), headers = Completer<http.StreamedResponse>(), released = Completer<void>();
+      final body = StreamController<List<int>>(onCancel: released.complete);
+      final client = MockClient.streaming((_, _) {
+        sent.complete();
+        return headers.future;
+      });
+      addTearDown(client.close);
+      final usage = <CompanionUsage>[];
+      final sub = streamCompanionReply(
+        client: client,
+        apiKey: 'k',
+        system: 's',
+        lines: const [CompanionLine.user('hi')],
+        onUsage: usage.add,
+      ).listen((_) {});
+      await sent.future;
+      final cancellation = sub.cancel();
+      final beforeHeaders = await cancellation
+          .then((_) => true)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+      headers.complete(http.StreamedResponse(body.stream, 200));
+      body.add(
+        utf8.encode(
+          _sse([
+            {'type': 'message_stop'},
+          ]),
+        ),
+      );
+      await body.close();
+      await cancellation;
+      expect(beforeHeaders, isTrue);
+      expect(released.isCompleted, isTrue);
+      expect(usage.map((u) => (u.terminal, u.httpStatus)), [('cancelled', null)]);
+    });
+
+    for (final withText in [false, true]) {
+      test('cancelling an idle response releases its body and settles before EOF (text: $withText)', () async {
+        final listening = Completer<void>(), stopped = Completer<void>(), firstText = Completer<void>();
+        final body = StreamController<List<int>>(onListen: listening.complete, onCancel: stopped.complete);
+        final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, 200));
+        addTearDown(client.close);
+        final usage = <CompanionUsage>[];
+        final sub = streamCompanionReply(
+          client: client,
+          apiKey: 'k',
+          system: 's',
+          lines: const [CompanionLine.user('hi')],
+          onUsage: usage.add,
+        ).listen((_) => firstText.complete());
+        await listening.future;
+        body.add(
+          utf8.encode(
+            _sse([
+              {
+                'type': 'message_start',
+                'message': {
+                  'usage': {'input_tokens': 8},
+                },
+              },
+            ]),
+          ),
+        );
+        if (withText) {
+          body.add(utf8.encode(_sse([_text('等一下')])));
+          await firstText.future;
+        }
+        // Let the reader return to waiting for a frame before the user leaves.
+        await Future<void>.delayed(Duration.zero);
+        final cancellation = sub.cancel();
+        final beforeEof = await cancellation
+            .then((_) => true)
+            .timeout(const Duration(seconds: 2), onTimeout: () => false);
+        final bodyReleased = stopped.isCompleted;
+        if (!beforeEof) {
+          body.add(
+            utf8.encode(
+              _sse([
+                {'type': 'message_stop'},
+              ]),
+            ),
+          );
+        }
+        await body.close();
+        await cancellation;
+        expect(beforeEof, isTrue);
+        expect(bodyReleased, isTrue);
+        expect(usage.map((u) => u.terminal), ['cancelled']);
+        expect(usage.single.complete, isFalse);
+        expect(usage.single.startUsage?['input_tokens'], 8);
+      });
+    }
+
+    for (final agent in [false, true]) {
+      test('cancelling before dispatch does not reserve or send (agent: $agent)', () async {
+        var sends = 0, reservations = 0;
+        final receipts = <CompanionUsage>[];
+        final client = MockClient((_) async {
+          sends++;
+          return http.Response('', 503);
+        });
+        addTearDown(client.close);
+        void reserve() => reservations++;
+        final reply = agent
+            ? streamCompanionAgentReply(client: client, apiKey: 'k', system: 's', messages: const [],
+                tools: const [], onMessage: (_) {}, onSent: reserve, onUsage: receipts.add)
+            : streamCompanionReply(client: client, apiKey: 'k', system: 's', lines: const [CompanionLine.user('hi')],
+                onSent: reserve, onUsage: receipts.add);
+        await reply.listen((_) {}).cancel();
+        expect((reservations, sends, receipts.length), (0, 0, 0));
+      });
+    }
+
+    for (final status in [401, 429]) {
+      test('cancelling during an HTTP $status note waits for cleanup without forwarding another error', () async {
+        final listening = Completer<void>(), cleaning = Completer<void>(), release = Completer<void>();
+        final body = StreamController<List<int>>(onListen: listening.complete, onCancel: () {
+          cleaning.complete();
+          return release.future;
+        });
+        final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, status));
+        addTearDown(client.close);
+        final receipts = <CompanionUsage>[];
+        final sub = streamCompanionReply(client: client, apiKey: 'k', system: 's',
+          lines: const [CompanionLine.user('hi')], onUsage: receipts.add).listen((_) {});
+        await listening.future;
+        final result = sub.cancel().then<Object?>((_) => null, onError: (Object error) => error);
+        await cleaning.future.timeout(const Duration(seconds: 4));
+        await Future<void>.delayed(Duration.zero);
+        final prematurelySettled = receipts.isNotEmpty;
+        release.complete();
+        expect(await result, isNull);
+        expect(prematurelySettled, isFalse);
+        expect(receipts.map((r) => (r.terminal, r.httpStatus)), [('http_error', status)]);
+      });
+    }
+
     test('cancelling after a text delta still emits exactly one unfinished receipt', () async {
       final body = StreamController<List<int>>();
       final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, 200));

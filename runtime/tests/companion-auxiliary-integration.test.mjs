@@ -637,12 +637,8 @@ integration('full engine marks only a completed, content-free Anthropic Messages
   });
 });
 
-integration('a single empty Gemini candidate paces the next screen observation', async t => {
-  const provider = 'google', model = 'gemini-2.5-flash';
-  const packet = (candidates, extra = {}) => ({ candidates, ...extra });
-  const candidate = (parts, finishReason = 'STOP') => ({ index: 0, content: { role: 'model', parts }, finishReason });
-  const empty = packet([candidate([])]);
-  const usage = { promptTokenCount: 9, candidatesTokenCount: 3, totalTokenCount: 12 };
+async function geminiStreamFixture(t, provider) {
+  const model = 'gemini-2.5-flash';
   let chunks;
   const posts = [];
   const upstream = createServer(async (req, res) => {
@@ -671,6 +667,25 @@ integration('a single empty Gemini candidate paces the next screen observation',
   f.agent.model.select({ provider, model });
   const { input, ...base } = f.body;
   const request = { ...base, provider, model, kind: 'agent', messages: [{ role: 'user', content: input }], tools: [] };
+  return async (name, frames) => {
+    chunks = frames;
+    const count = posts.length;
+    const requestId = name.replaceAll(' ', '-');
+    const result = await f.http('POST', { ...request, requestId });
+    assert.equal(result.status, 200, name);
+    assert.equal(posts.length, count + 1, name);
+    assert.match(posts.at(-1).path, /\/models\/gemini-2\.5-flash:streamGenerateContent$/, name);
+    assert.ok(posts.at(-1).body.contents.length, name);
+    return result.body.at(-1);
+  };
+}
+
+integration('a single empty Gemini candidate paces the next screen observation', async t => {
+  const send = await geminiStreamFixture(t, 'google');
+  const packet = (candidates, extra = {}) => ({ candidates, ...extra });
+  const candidate = (parts, finishReason = 'STOP') => ({ index: 0, content: { role: 'model', parts }, finishReason });
+  const empty = packet([candidate([])]);
+  const usage = { promptTokenCount: 9, candidatesTokenCount: 3, totalTokenCount: 12 };
   const marked = [];
   for (const [name, stream, terminal, code] of [
     ['empty', [empty], 'provider_error', 'EMPTY_RESPONSE'],
@@ -700,14 +715,7 @@ integration('a single empty Gemini candidate paces the next screen observation',
     ['empty text part', [packet([candidate([{ text: '' }])])], 'complete', undefined],
     ['normal text', [packet([candidate([{ text: 'The page turned.' }])])], 'complete', undefined],
   ]) {
-    chunks = stream;
-    const count = posts.length;
-    const result = await f.http('POST', { ...request, requestId: name.replaceAll(' ', '-') });
-    assert.equal(result.status, 200, name);
-    assert.equal(posts.length, count + 1, name);
-    assert.match(posts.at(-1).path, /\/models\/gemini-2\.5-flash:streamGenerateContent$/, name);
-    assert.ok(posts.at(-1).body.contents.length, name);
-    const finish = result.body.at(-1);
+    const finish = await send(name, stream);
     assert.equal(finish.type, 'finish', name);
     assert.equal(finish.terminal, terminal, name);
     assert.equal(finish.error?.code, code, name);
@@ -715,3 +723,42 @@ integration('a single empty Gemini candidate paces the next screen observation',
   }
   assert.deepEqual(marked, ['empty', 'reported usage', 'open then stop', 'final usage only', 'zero decoding steps']);
 });
+
+for (const provider of ['google', 'google-vertex']) {
+  integration(provider + ' keeps counters from the same Gemini response', async t => {
+    const send = await geminiStreamFixture(t, provider);
+    const full = { promptTokenCount: 30, cachedContentTokenCount: 8, candidatesTokenCount: 7,
+      thoughtsTokenCount: 2, totalTokenCount: 39 };
+    const reported = { inputTokens: 22, cacheReadTokens: 8, cacheWriteTokens: 0, outputTokens: 9 };
+    const cases = [
+      ['repeated snapshot', full, full, reported, 39],
+      ['split counts', { promptTokenCount: 30, cachedContentTokenCount: 8, candidatesTokenCount: 7 },
+        { thoughtsTokenCount: 2, totalTokenCount: 39 }, reported, 39],
+      ['output first', { candidatesTokenCount: 7, thoughtsTokenCount: 2, totalTokenCount: 39 },
+        { promptTokenCount: 30, cachedContentTokenCount: 8 }, reported, 39],
+      ['revised counts', full, { candidatesTokenCount: 5, cachedContentTokenCount: 4, totalTokenCount: 37 },
+        { ...reported, inputTokens: 26, cacheReadTokens: 4, outputTokens: 7 }, 37],
+      ['revised to zero', full, { candidatesTokenCount: 0, thoughtsTokenCount: 0, totalTokenCount: 30 },
+        { ...reported, outputTokens: 0 }, 30],
+      ['later null', full, { promptTokenCount: null, cachedContentTokenCount: null, thoughtsTokenCount: null },
+        reported, 39],
+      ['only cache observed', { cachedContentTokenCount: 8 }, {}, { cacheReadTokens: 8 }, 0],
+      ['response identity changed', full, { candidatesTokenCount: 1 }, { outputTokens: 1 }, 0, 'two'],
+      ['first observed zero', {}, { candidatesTokenCount: 0 }, { outputTokens: 0 }, 0],
+      ['absent', undefined, {}, {}, 0],
+    ];
+    for (const [name, early, late, expected, total, lastId = 'one'] of cases) await t.test(name, async () => {
+      const finish = await send(name, [
+        { responseId: 'one', candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'A bird.' }] } }],
+          usageMetadata: early },
+        { responseId: lastId, candidates: [{ index: 0, finishReason: 'STOP' }], usageMetadata: late },
+      ]);
+      assert.equal(finish.terminal, 'complete');
+      const [usage] = finish.usage.runtime_normalized_usage;
+      assert.deepEqual(usage.reported, expected);
+      assert.deepEqual([usage.inputTokens, usage.cacheReadTokens ?? 0, usage.outputTokens, usage.totalTokens],
+        [expected.inputTokens ?? 0, expected.cacheReadTokens ?? 0, expected.outputTokens ?? 0, total]);
+      assert.equal(finish.usage.output_tokens, null);
+    });
+  });
+}

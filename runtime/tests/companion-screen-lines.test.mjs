@@ -516,6 +516,35 @@ test('an invisible legacy screen line leaves its stable id free for visible word
   assert.equal(f.requests.length, 0);
 });
 
+test('legacy expression marks leave the screen id available after a Host restart', options, async t => {
+  const f = await rpcFixture(t);
+  const earlier = line(f.agent.id, '先前那句。');
+  assert.equal((await f.screen.append(earlier)).status, 'appended');
+  const pairs = [
+    ['[动作:点头]', '那盏灯亮了。'],
+    ['\u200b【表情：微笑】 [AcTiOn:wave]\ufe0f', '👩‍🚀'],
+    ['[动[emotion:calm] 作:点头]', '【动作:挥手】门开了。'],
+    ['[动\u0000作:点头]', '[未完的标签'],
+    ['[action:' + 'a'.repeat(40) + ']', '[action:' + 'a'.repeat(41) + ']'],
+  ].map(([marks, words]) => ({ item: line(f.agent.id, marks), words }));
+  for (const { item } of pairs) {
+    assert.deepEqual(await f.call({ kind: 'companion-screen-line', ...item }), { accepted: true });
+    assert.equal((await f.screen.append(item)).status, 'skipped');
+  }
+  assert.deepEqual(screenEvents(f.agent.session).map(event => event.data.message.id), [earlier.id]);
+  await f.disposeAgent();
+  const { agent } = await f.ctx.agents.resume({ resumeSessionId: f.agent.id, agentOptions: f.route,
+    setup: async agentCtx => { await f.ctx.agentPresets.mount(agentCtx, 'dsh-go-companion-full'); } });
+  for (const { item, words } of pairs) {
+    assert.equal((await f.screen.append({ ...item, text: words })).status, 'appended');
+    assert.equal((await f.screen.append({ ...item, text: '另一句。' })).status, 'duplicate');
+  }
+  assert.deepEqual(screenEvents(agent.session).map(event => event.data.message.content[0].text),
+    [earlier.text, ...pairs.map(pair => pair.words)]);
+  assert.deepEqual(f.prompts, []);
+  assert.equal(f.requests.length, 0);
+});
+
 test('HTTP screen detail accepts twenty Unicode scalars and rejects malformed values', options, async t => {
   const f = await fixture(t);
   const item = { ...line(f.agent.id), saw: '鲸'.repeat(19) + '🐋' };

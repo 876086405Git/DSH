@@ -1350,6 +1350,56 @@ class CompanionMemoryStore {
     return [for (final row in rows.reversed) Map<String, Object?>.from(row)];
   }
 
+  /// A later user submission in the same recorded conversation bounds the
+  /// presentation time after a clock rollback. Keep transcript clocks intact.
+  /// [rows] comes from modelMessages for this phone session and character.
+  Map<String, int> screenHistoryTimeBounds(List<MemoryRow> rows) {
+    final screens = rows.where(isCompanionScreenMemorySource).toList();
+    if (screens.isEmpty) return const {};
+    final ids = [for (final row in screens) row['id']! as String];
+    final hosts = {
+      for (final row in _db.select(
+        'SELECT message_id,host_key FROM memory_message_hosts WHERE message_id IN (SELECT value FROM json_each(?))',
+        [jsonEncode(ids)],
+      ))
+        row['message_id'] as String: row['host_key'] as String,
+    };
+    final latest = screens.map((row) => row['said_at_utc']! as int).reduce(math.max);
+    final users = _db.select('''
+      SELECT m.id,m.first_seq,m.said_at_utc,h.host_key FROM memory_messages m
+      LEFT JOIN memory_message_hosts h ON h.message_id=m.id
+      WHERE m.session_id=? AND m.character_id IS ? AND m.first_seq>? AND m.said_at_utc<?
+        AND m.scope='real' AND m.role='user' AND substr(m.id,1,5)='user:'
+      ORDER BY m.first_seq DESC
+    ''', [screens.first['session_id'], screens.first['character_id'], screens.first['first_seq'], latest]);
+    // IDs have a final unique component. Host session names may contain
+    // colons; two different Hosts may also use the very same session name.
+    (String?, String)? conversation(String id, int prefixLength, String? host) {
+      final end = id.lastIndexOf(':');
+      if (end < prefixLength || end == id.length - 1) return null;
+      final name = id.substring(prefixLength, end);
+      if (name.isNotEmpty && host == null) return null;
+      return (host, name);
+    }
+    final earliest = <(String?, String), int>{};
+    final result = <String, int>{};
+    var next = 0;
+    for (final screen in screens.reversed) {
+      while (next < users.length && (users[next]['first_seq'] as int) > (screen['first_seq']! as int)) {
+        final user = users[next++];
+        final key = conversation(user['id'] as String, 'user:'.length, user['host_key'] as String?);
+        if (key != null) {
+          final at = user['said_at_utc'] as int;
+          earliest[key] = math.min(earliest[key] ?? at, at);
+        }
+      }
+      final id = screen['id']! as String;
+      final bound = earliest[conversation(id, 'screen:'.length, hosts[id])];
+      if (bound != null && bound < (screen['said_at_utc']! as int)) result[id] = bound;
+    }
+    return result;
+  }
+
   /// Revisions written since the observer's last sample, including a screen
   /// source corrected more than once between two samples.
   bool hasScreenEditSince({required String sessionId, required String? characterId, required int fromSeq}) =>

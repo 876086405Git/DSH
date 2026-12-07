@@ -52,16 +52,20 @@ List<MemoryRow> _recentScreenRows(
   int? limit = 8,
 }) {
   if (role == null) return const [];
-  final lines = [
-    for (final row in owner.store.modelMessages(
-      sessionId: owner.store.lightSessionId,
-      characterId: role,
-      idPrefix: companionScreenLinePrefix,
-      sinceUtcMs: now - companionScreenRepeatWindow,
-    ))
-      if (row['role'] == 'assistant')
-        row,
-  ];
+  final since = now - companionScreenRepeatWindow;
+  final candidates = owner.store.modelMessages(
+    sessionId: owner.store.lightSessionId,
+    characterId: role,
+    idPrefix: companionScreenLinePrefix,
+    sinceUtcMs: since,
+  );
+  final bounds = owner.store.screenHistoryTimeBounds(candidates);
+  final lines = <MemoryRow>[];
+  for (final row in candidates) {
+    if (row['role'] != 'assistant') continue;
+    final at = bounds[row['id']] ?? row['said_at_utc']! as int;
+    if (at >= since) lines.add({...row, 'screen_history_at': at});
+  }
   return limit != null && lines.length > limit ? lines.sublist(lines.length - limit) : lines;
 }
 
@@ -69,14 +73,14 @@ List<CompanionScreenLine> companionScreenLinesLately(
   CompanionMemoryOwner owner, String? role, {required int now, int? limit = 8}
 ) => [
   for (final row in _recentScreenRows(owner, role, now: now, limit: limit))
-    (text: companionScreenLineWords(row['text']! as String), at: row['said_at_utc']! as int),
+    (text: companionScreenLineWords(row['text']! as String), at: row['screen_history_at']! as int),
 ];
 
 List<Map<String, Object?>> _recentScreenInput(CompanionMemoryOwner owner, String? role, {required int now}) => [
   for (final row in _recentScreenRows(owner, role, now: now))
     {
       'text': companionScreenLineWords(row['text']! as String),
-      'minutes_ago': now > (row['said_at_utc']! as int) ? (now - (row['said_at_utc']! as int)) ~/ 60000 : 0,
+      'minutes_ago': now > (row['screen_history_at']! as int) ? (now - (row['screen_history_at']! as int)) ~/ 60000 : 0,
       'answered': owner.store.screenMessageAnswered(row['id']! as String),
       if (row['screen_saw'] case final String saw when saw.isNotEmpty) 'saw': saw,
     },

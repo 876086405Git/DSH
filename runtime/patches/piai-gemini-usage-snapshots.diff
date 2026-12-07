@@ -1,0 +1,75 @@
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1454,7 +1454,22 @@
+ * @returns harness counts with pi-ai's exact total; cache fields appear only
+ *   when non-zero (pi-ai reports zeros, not absence).
+ */
+-function observedPiUsage(event, evidence) {
++function observedPiUsage(event, evidence, api) {
++	if (api === "google-generative-ai" || api === "google-vertex") {
++		// Gemini counters are per-response snapshots. Missing fields leave an
++		// earlier observation intact; a present zero is a revision.
++		const id = event?.responseId;
++		if (!evidence.google || id != null && evidence.google.id != null && id !== evidence.google.id) evidence.google = {};
++		const google = evidence.google;
++		if (id != null) google.id = id;
++		if (event?.usageMetadata) {
++			for (const key of ["promptTokenCount", "cachedContentTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount"]) {
++				const n = event.usageMetadata[key];
++				if (n != null) google[key] = Number.isSafeInteger(n) && n >= 0 ? n : -1;
++			}
++		}
++		return;
++	}
+ 	const raw = event?.response?.usage ?? event?.usage ?? event?.choices?.[0]?.usage ??
+ 		(event?.type === "message_start" ? event.message?.usage : undefined);
+ 	function field(key, value) {
+@@ -1478,14 +1493,6 @@
+ 		field("outputTokens", bedrock.outputTokens);
+ 		field("cacheReadTokens", bedrock.cacheReadInputTokens);
+ 		field("cacheWriteTokens", bedrock.cacheWriteInputTokens);
+-	}
+-	if (event?.usageMetadata != null) {
+-		const metadata = event.usageMetadata;
+-		if (metadata.promptTokenCount !== undefined) evidence.hasNormalizedInput = true;
+-		if (metadata.candidatesTokenCount !== undefined || metadata.thoughtsTokenCount !== undefined) {
+-			const parts = [metadata.candidatesTokenCount, metadata.thoughtsTokenCount].filter(n => n !== undefined);
+-			field("outputTokens", parts.every(n => Number.isSafeInteger(n) && n >= 0) ? parts.reduce((a, b) => a + b, 0) : -1);
+-		}
+ 	}
+ }
+ // SDKs can infer an empty stop at EOF or discard unsupported output blocks.
+@@ -1582,7 +1589,24 @@
+ 		&& Object.entries(delta).every(([key, value]) => value == null || key === "role" && value === "assistant" || key === "content" && value === "");
+ 	if (evidence.clean && choice.finish_reason === "stop") evidence.stop = "stop";
+ }
++function mapGoogleUsage(counts) {
++	const { promptTokenCount: prompt, cachedContentTokenCount: cache, candidatesTokenCount: candidates, thoughtsTokenCount: thoughts } = counts;
++	const read = cache ?? 0;
++	const input = prompt === undefined ? 0 : read < 0 || prompt < read ? -1 : prompt - read;
++	const generated = (candidates ?? 0) + (thoughts ?? 0);
++	const output = candidates < 0 || thoughts < 0 || !Number.isSafeInteger(generated) ? -1 : generated;
++	const reported = {};
++	if (prompt !== undefined) {
++		reported.inputTokens = input;
++		reported.cacheWriteTokens = 0;
++	}
++	if (cache !== undefined) reported.cacheReadTokens = read;
++	if (candidates !== undefined || thoughts !== undefined) reported.outputTokens = output;
++	return { inputTokens: input, outputTokens: output, reported, totalTokens: counts.totalTokenCount ?? 0,
++		...read > 0 ? { cacheReadTokens: read } : {} };
++}
+ function mapUsage(usage, evidence) {
++	if (evidence.google) return mapGoogleUsage(evidence.google);
+ 	const { hasNormalizedInput, ...reported } = evidence;
+ 	if (hasNormalizedInput) {
+ 		reported.inputTokens = usage.input;
+@@ -2275,7 +2299,7 @@
+ 				const usageEvidence = {};
+ 				const empty = { clean: model.api === "openai-completions" || model.api === "openai-responses" || model.api === "anthropic-messages" || model.api === "google-generative-ai", stop: null };
+ 				const observe = event => {
+-					observedPiUsage(event, usageEvidence);
++					observedPiUsage(event, usageEvidence, model.api);
+ 					observeEmptyStop(event, empty, model.api);
+ 				};
+ 				if (model.api === "anthropic-messages") observe[Symbol.for("dsh-go.unverifiedAnthropicFrame")] = (title, data) => {

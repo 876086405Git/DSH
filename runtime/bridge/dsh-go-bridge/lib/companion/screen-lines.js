@@ -16,6 +16,17 @@ function screenLine(body) {
   return body;
 }
 
+const expressionMark = /[\[【]\s*(?:表情|动作|emotion|action)\s*[:：]\s*[^\]】\n]{1,40}?\s*[\]】][ \t]*/gi;
+
+function hasScreenWords(text) {
+  // Match the phone's complete expression marks. Removing one can expose another.
+  for (;;) {
+    const words = text.replace(expressionMark, '').replaceAll('\0', '');
+    if (words === text) return /[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(words);
+    text = words;
+  }
+}
+
 // The Agent owns the queue so it can append between two consecutive turns.
 // The bridge only authenticates the target and admits this one request.
 export function createCompanionScreenLines({ ctx }) {
@@ -39,7 +50,7 @@ export function createCompanionScreenLines({ ctx }) {
         throw new CompanionError(503, 'screen-lines-unavailable', 'This engine does not support screen lines');
       }
       // Older phones could replay an invisible line. Leave its id available for visible words.
-      if (!/[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(line.text)) return { ok: true, status: 'skipped' };
+      if (!hasScreenWords(line.text)) return { ok: true, status: 'skipped' };
       return agent.dshGoAppendScreenLine(line);
     },
     dispose() { closed = true; },

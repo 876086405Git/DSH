@@ -338,13 +338,14 @@ Stream<String> streamCompanionReply({
   void Function()? onSent,
   void Function(CompanionUsage usage)? onUsage,
   void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
-}) async* {
-  if (apiKey.trim().isEmpty) throw const CompanionLightError(CompanionLightFailure.noKey);
-  yield* _streamCompanionMessage(
+}) {
+  final exchange = _LightExchange();
+  return exchange.bind(_streamCompanionMessage(
+    exchange: exchange,
     client: client,
     apiKey: apiKey,
     system: system,
-    messages: companionRequestMessages(
+    messages: () => companionRequestMessages(
       [for (final line in lines) (role: line.role, text: line.text)],
       context: context,
       memory: memory,
@@ -353,7 +354,7 @@ Stream<String> streamCompanionReply({
     onSent: onSent,
     onUsage: onUsage,
     onUsageSettled: onUsageSettled,
-  );
+  ));
 }
 
 /// The same wire and receipt as the text-only entry point. Tool arguments are
@@ -370,13 +371,14 @@ Stream<String> streamCompanionAgentReply({
   void Function()? onSent,
   void Function(CompanionUsage usage)? onUsage,
   void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
-}) async* {
-  if (apiKey.trim().isEmpty) throw const CompanionLightError(CompanionLightFailure.noKey);
-  yield* _streamCompanionMessage(
+}) {
+  final exchange = _LightExchange();
+  return exchange.bind(_streamCompanionMessage(
+    exchange: exchange,
     client: client,
     apiKey: apiKey,
     system: system,
-    messages: messages,
+    messages: () => messages,
     tools: tools,
     collector: _CompanionAgentMessageBuilder(),
     onMessage: onMessage,
@@ -384,7 +386,7 @@ Stream<String> streamCompanionAgentReply({
     onSent: onSent,
     onUsage: onUsage,
     onUsageSettled: onUsageSettled,
-  );
+  ));
 }
 
 /// The exact Messages body used for dispatch and preflight accounting. This
@@ -470,11 +472,50 @@ Stream<List<int>> _boundedMessageBytes(Stream<List<int>> source, {int maxBytes =
 Stream<List<int>> companionMessageBytesForTest(Stream<List<int>> source, {int maxBytes = _maxMessageEventBytes}) =>
     _boundedMessageBytes(source, maxBytes: maxBytes);
 
+// The subscriber can leave while send waits for headers or the parser waits for a frame.
+class _LightExchange {
+  final abort = Completer<void>();
+  StreamIterator<String>? lines;
+  Future<void>? _bodyCleanup;
+
+  Future<void> cancelBody() {
+    final body = lines;
+    if (body == null) return Future<void>.value();
+    // StreamIterator forgets its subscription on the first cancel. Both
+    // the reader and its receipt must await that same cleanup future.
+    return _bodyCleanup ??= body.cancel();
+  }
+
+  Stream<String> bind(Stream<String> source) {
+    late final StreamSubscription<String> reader;
+    var finished = false;
+    final output = StreamController<String>(sync: true);
+    output
+      ..onListen = () {
+        reader = source.listen(output.add, onError: output.addError, onDone: () {
+          finished = true;
+          unawaited(output.close());
+        });
+      }
+      ..onPause = (() => reader.pause())
+      ..onResume = (() => reader.resume())
+      ..onCancel = () async {
+        if (finished) {
+          return;
+        }
+        abort.complete();
+        await Future.wait([reader.cancel(), cancelBody()]);
+      };
+    return output.stream;
+  }
+}
+
 Stream<String> _streamCompanionMessage({
+  required _LightExchange exchange,
   required http.Client client,
   required String apiKey,
   required String system,
-  required List<Map<String, Object?>> messages,
+  required List<Map<String, Object?>> Function() messages,
   List<CompanionAgentTool> tools = const [],
   _CompanionAgentMessageBuilder? collector,
   void Function(CompanionAgentMessage)? onMessage,
@@ -483,8 +524,10 @@ Stream<String> _streamCompanionMessage({
   void Function(CompanionUsage usage)? onUsage,
   void Function(Map<String, Object?> usage, {required bool partial})? onUsageSettled,
 }) async* {
+  if (exchange.abort.isCompleted) return;
+  if (apiKey.trim().isEmpty) throw const CompanionLightError(CompanionLightFailure.noKey);
   final model = companionLightModel;
-  final request = http.Request('POST', Uri.parse(companionLightEndpoint))
+  final request = http.AbortableRequest('POST', Uri.parse(companionLightEndpoint), abortTrigger: exchange.abort.future)
     ..headers.addAll({
       'content-type': 'application/json',
       'accept': 'text/event-stream',
@@ -492,7 +535,7 @@ Stream<String> _streamCompanionMessage({
       'anthropic-version': '2023-06-01',
     })
     ..body = jsonEncode(
-      companionAgentRequestBody(system: system, messages: messages, tools: tools, maxTokens: maxTokens),
+      companionAgentRequestBody(system: system, messages: messages(), tools: tools, maxTokens: maxTokens),
     );
   Map<String, Object?>? startUsage;
   Map<String, Object?>? finalUsage;
@@ -504,7 +547,16 @@ Stream<String> _streamCompanionMessage({
   // A failed local receipt reservation must prevent the request from leaving.
   onSent?.call();
   try {
-    final response = await client.send(request).timeout(const Duration(seconds: 30));
+    final pending = client.send(request);
+    final response = await Future.any<http.StreamedResponse?>([
+      pending,
+      exchange.abort.future.then((_) => null),
+    ]).timeout(const Duration(seconds: 30));
+    if (response == null || exchange.abort.isCompleted) {
+      // Some clients still return headers after cancellation. Release their response body too.
+      pending.then((lateResponse) => lateResponse.stream.listen(null).cancel()).ignore();
+      return;
+    }
     httpStatus = response.statusCode;
     if (response.statusCode != 200) {
       terminal = 'http_error';
@@ -515,7 +567,9 @@ Stream<String> _streamCompanionMessage({
         429 => CompanionLightFailure.busy,
         _ => CompanionLightFailure.server,
       };
-      throw CompanionLightError(failure, '${response.statusCode} ${await _note(response.stream)}');
+      final note = await _note(response.stream, exchange);
+      if (exchange.abort.isCompleted) return;
+      throw CompanionLightError(failure, '${response.statusCode} $note');
     }
     final events = _boundedMessageBytes(response.stream)
         .transform(utf8.decoder)
@@ -523,7 +577,9 @@ Stream<String> _streamCompanionMessage({
         // A reply that stops arriving is a failed one, not a slow one.
         .timeout(const Duration(seconds: 45));
     final dataLines = <String>[];
-    await for (final line in events) {
+    final lines = exchange.lines = StreamIterator(events);
+    while (await lines.moveNext()) {
+      final line = lines.current;
       if (line.isNotEmpty) {
         if (line == 'data') {
           dataLines.add('');
@@ -606,6 +662,7 @@ Stream<String> _streamCompanionMessage({
           return;
       }
     }
+    if (exchange.abort.isCompleted) return;
     // The connection ended before message_stop: the reply is incomplete, not done.
     terminal = 'incomplete';
     throw const CompanionLightError(CompanionLightFailure.network, 'ended before message_stop');
@@ -613,36 +670,41 @@ Stream<String> _streamCompanionMessage({
     if (identical(error, _messageEventTooLarge)) terminal = 'provider_error';
     rethrow;
   } on Object catch (error) {
+    if (exchange.abort.isCompleted) return;
     terminal = 'network_error';
     throw CompanionLightError(CompanionLightFailure.network, '$error');
   } finally {
-    int? tokens(String key) {
-      final value = finalUsage?[key];
-      return value is int && value >= 0 ? value : null;
-    }
+    try {
+      await exchange.cancelBody();
+    } finally {
+      int? tokens(String key) {
+        final value = finalUsage?[key];
+        return value is int && value >= 0 ? value : null;
+      }
 
-    // DeepSeek's final message_delta.usage is cumulative. Do not add the
-    // initial values, take maxima, or fill absent final fields from the start.
-    final usage = CompanionUsage(
-      provider: 'deepseek',
-      model: model,
-      startUsage: startUsage,
-      finalUsage: finalUsage,
-      startEvent: startUsage == null ? null : 'message_start',
-      finalEvent: finalUsage == null ? null : 'message_delta',
-      semantics: 'cumulative',
-      inputUncached: tokens('input_tokens'),
-      inputCacheRead: tokens('cache_read_input_tokens'),
-      inputCacheWrite: tokens('cache_creation_input_tokens'),
-      outputTokens: tokens('output_tokens'),
-      stopReason: stopReason,
-      terminal: terminal,
-      complete: complete,
-      httpStatus: httpStatus,
-      initialProviderRejection: initialProviderRejection,
-    );
-    onUsage?.call(usage);
-    onUsageSettled?.call(usage.telemetry, partial: !complete);
+      // DeepSeek's final message_delta.usage is cumulative. Do not add the
+      // initial values, take maxima, or fill absent final fields from the start.
+      final usage = CompanionUsage(
+        provider: 'deepseek',
+        model: model,
+        startUsage: startUsage,
+        finalUsage: finalUsage,
+        startEvent: startUsage == null ? null : 'message_start',
+        finalEvent: finalUsage == null ? null : 'message_delta',
+        semantics: 'cumulative',
+        inputUncached: tokens('input_tokens'),
+        inputCacheRead: tokens('cache_read_input_tokens'),
+        inputCacheWrite: tokens('cache_creation_input_tokens'),
+        outputTokens: tokens('output_tokens'),
+        stopReason: stopReason,
+        terminal: terminal,
+        complete: complete,
+        httpStatus: httpStatus,
+        initialProviderRejection: initialProviderRejection,
+      );
+      onUsage?.call(usage);
+      onUsageSettled?.call(usage.telemetry, partial: !complete);
+    }
   }
 }
 
@@ -736,7 +798,7 @@ class _CompanionAgentMessageBuilder {
 }
 
 /// Up to [limit] bytes of an error body, within [wait]; never more, never longer.
-Future<String> _note(Stream<List<int>> body, {int limit = 512, Duration wait = const Duration(seconds: 2)}) async {
+Future<String> _note(Stream<List<int>> body, _LightExchange exchange, {int limit = 512, Duration wait = const Duration(seconds: 2)}) async {
   final bytes = <int>[];
   final done = Completer<void>();
   late final StreamSubscription<List<int>> sub;
@@ -753,8 +815,13 @@ Future<String> _note(Stream<List<int>> body, {int limit = 512, Duration wait = c
     },
     cancelOnError: true,
   );
-  await done.future.timeout(wait, onTimeout: () {});
-  unawaited(sub.cancel().catchError((Object _) {}));
+  await Future.any([done.future, exchange.abort.future]).timeout(wait, onTimeout: () {});
+  final cleanup = sub.cancel();
+  if (exchange.abort.isCompleted) {
+    await cleanup;
+  } else {
+    cleanup.ignore();
+  }
   return utf8.decode(bytes, allowMalformed: true);
 }
 

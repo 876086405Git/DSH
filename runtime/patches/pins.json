@@ -619,8 +619,8 @@
     "ohos-attachment-diagnostic.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "06fc6eddbfa6040d7fc337364403f8204e35e43f7727ca4f4b72b95ddc791a19",
-          "before": "e01b8f795b3ae61288602a2237dd79f9dbb8f344fd5b77b85df342b1b15af5fe"
+          "after": "12bcca1d1ccb23a4b23b95ef614de1d34787319cae5c86e4a15b26ca3166019c",
+          "before": "e283a61435c44508a94a4d32c361d2d4e2873dc39c20978732d045ae87dddb3a"
         }
       }
     },
@@ -767,8 +767,8 @@
     "ohos-piai-text-preabort.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "68afde4b2882ff94c028d124f3958493fa61ef56f7bf3854a7f037a0ded4a7c9",
-          "before": "06fc6eddbfa6040d7fc337364403f8204e35e43f7727ca4f4b72b95ddc791a19"
+          "after": "ce94488172bfcf7f3a9429c362bc1cf904fd3735373852251a104ae688810057",
+          "before": "12bcca1d1ccb23a4b23b95ef614de1d34787319cae5c86e4a15b26ca3166019c"
         }
       }
     },
@@ -1081,6 +1081,14 @@
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
           "after": "92830defeec4ddb42a9af7d6f48379274a0012c1baff3431cee52c712bf46731",
           "before": "0a99a2fc903a4285044b09114b3bd20ee1e612f39aa381e4a71b10d48ee9e9f7"
+        }
+      }
+    },
+    "piai-gemini-usage-snapshots.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "e283a61435c44508a94a4d32c361d2d4e2873dc39c20978732d045ae87dddb3a",
+          "before": "e01b8f795b3ae61288602a2237dd79f9dbb8f344fd5b77b85df342b1b15af5fe"
         }
       }
     },
@@ -3449,6 +3457,7 @@
       "companion-screen-line-checkpoint.diff",
       "piai-partial-openai-usage.diff",
       "piai-anthropic-initial-rejection.diff",
+      "piai-gemini-usage-snapshots.diff",
       "piai-responses-completed-disconnect.diff"
     ],
     "ohos": [
@@ -3695,6 +3704,7 @@
       "companion-screen-line-checkpoint.diff",
       "piai-partial-openai-usage.diff",
       "piai-anthropic-initial-rejection.diff",
+      "piai-gemini-usage-snapshots.diff",
       "piai-responses-completed-disconnect.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",

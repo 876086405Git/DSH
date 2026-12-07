@@ -93,10 +93,13 @@ class CompanionMark {
 
 @immutable
 class CompanionReply {
-  const CompanionReply(this.words, this.marks, [this._rawOffsets = const []]);
+  const CompanionReply(this.words, this.marks, [this._rawOffsets = const [], this.endsHardLine = false]);
 
   /// What to show: the text without marks.
   final String words;
+
+  /// A displayed line ended in a hard break trimmed off [words].
+  final bool endsHardLine;
 
   /// Marks in the order they appear; unknown names are dropped.
   final List<CompanionMark> marks;
@@ -222,9 +225,9 @@ class CompanionReplyStream {
       _end = text.length;
       _offsets.addAll(tail._rawOffsets);
       // A frame may still hold an older reply. Its take count never changes.
-      return _committed = CompanionReply(words, marks, _offsets.take(_offsets.length));
+      return _committed = CompanionReply(words, marks, _offsets.take(_offsets.length), tail.endsHardLine);
     }
-    return CompanionReply(words, marks, _offsets.take(_offsets.length).followedBy(tail._rawOffsets));
+    return CompanionReply(words, marks, _offsets.take(_offsets.length).followedBy(tail._rawOffsets), tail.endsHardLine);
   }
 }
 
@@ -290,11 +293,18 @@ class CompanionReplyStream {
   final untrimmed = normalized.toString();
   final start = hasWords ? 0 : untrimmed.length - untrimmed.trimLeft().length;
   final visible = hasWords ? untrimmed.trimRight() : untrimmed.trim();
+  final end = start + visible.length;
   return (
-    reply: CompanionReply(visible, marks, List<int>.unmodifiable(offsets.sublist(start, start + visible.length))),
+    reply: CompanionReply(
+      visible, marks, List<int>.unmodifiable(offsets.sublist(start, end)),
+      (hasWords || visible.isNotEmpty) && _hardLineBreak.hasMatch(untrimmed.substring(end)),
+    ),
     canCommit: canCommit,
   );
 }
+
+// Hard breaks in the Flutter paragraph layout; CRLF includes LF.
+final _hardLineBreak = RegExp(r'[\n\v\f\u2028\u2029]');
 
 bool _safeReplyEnd(String kept) {
   if (kept.isEmpty) return true;

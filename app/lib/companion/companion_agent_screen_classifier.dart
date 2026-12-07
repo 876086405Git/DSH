@@ -168,6 +168,11 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       limit: 8,
       screenLimit: 1,
     );
+    final bounds = owner.store.screenHistoryTimeBounds(history);
+    int minutesAgo(MemoryRow row) {
+      final at = bounds[row['id']] ?? row['said_at_utc']! as int;
+      return now > at ? (now - at) ~/ 60000 : 0;
+    }
     final observation = Map<String, Object?>.of(context)..remove('element_texts');
     final input = jsonEncode({
       'screen_observation': observation,
@@ -176,7 +181,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           {
             'role': row['role'],
             'text': row['text'],
-            'minutes_ago': now > (row['said_at_utc']! as int) ? (now - (row['said_at_utc']! as int)) ~/ 60000 : 0,
+            'minutes_ago': minutesAgo(row),
           },
       ],
       if (lately.isNotEmpty) 'your_recent_screen_lines': lately,

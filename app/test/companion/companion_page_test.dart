@@ -2996,6 +2996,100 @@ void main() {
         return settleMixed(tester, container.read(companionMemoryOwnerProvider(root.absolute.path).future));
       }
 
+      testWidgets('a trailing hard line break in a streamed room reply speaks before the next words', (tester) async {
+        const voice = MethodChannel('dsh/companion_voice');
+        final spoken = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(voice, (call) async {
+          if (call.method == 'speak') spoken.add((call.arguments as Map)['text'] as String);
+          return call.method == 'ready' || call.method == 'speak' ? true : null;
+        });
+        final stream = StreamController<List<int>>();
+        final client = MockClient.streaming((_, bytes) async {
+          final request = jsonDecode(await bytes.transform(utf8.decoder).join()) as Map<String, Object?>;
+          if (!_isChat2(request)) return http.StreamedResponse(const Stream<List<int>>.empty(), 401);
+          return http.StreamedResponse(stream.stream, 200, headers: {'content-type': 'text/event-stream'});
+        });
+        addTearDown(() async {
+          if (!stream.isClosed) unawaited(stream.close());
+          await tester.pumpWidget(const SizedBox());
+          client.close();
+        });
+        await openLight(tester, apiKey: 'test-room-key', client: client, extra: [
+          companionEffectiveVoiceProvider.overrideWithValue(const CompanionVoiceSettings(on: true)),
+        ]);
+        await tester.enterText(find.byType(TextField), '请念给我听。');
+        await tester.pump();
+        await tester.tap(find.byIcon(AppIcons.send).last);
+        await _until2(tester, () => stream.hasListener);
+        void send(String chunk) => stream.add(utf8.encode(_sse([chunk], end: false)));
+        send('夜航 ');
+        await _until2(tester, () => find.text('夜航').evaluate().isNotEmpty);
+        expect(spoken, isNot(contains('夜航')));
+        send('\r\n');
+        await _until2(tester, () => spoken.contains('夜航'));
+        expect(find.text('夜航'), findsWidgets);
+        send('靠岸\u2028');
+        await _until2(tester, () => spoken.contains('靠岸'));
+        stream.add(utf8.encode(_sse(const [])));
+        await settleMixed(tester, stream.close());
+        expect(spoken.where((text) => text == '夜航' || text == '靠岸'), ['夜航', '靠岸']);
+      });
+
+      for (final (name, streamed, committed, firstLine) in [
+        ('terminal', '发出。\uFE00', '发出。', '发出。'),
+        ('accented', '发出。\u0301\uFE00', '发出。\u0301', '发出。'),
+        ('interior', '发出。\uFE00快回。', '发出。快回。', '发出。\uFE00快回。'),
+      ]) {
+        testWidgets('a Host commit withdrawing a stop selector keeps the room voice in flight ($name)', (tester) async {
+          _resumeApp(tester);
+          const channel = MethodChannel('dsh/companion_voice');
+          final spoken = <String>[];
+          var stops = 0;
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'speak') spoken.add((call.arguments as Map)['text'] as String);
+            if (call.method == 'stop') stops++;
+            return call.method == 'ready' || call.method == 'speak' ? true : null;
+          });
+          final peer = (await tester.runAsync(NotesPeer.open))!;
+          peer.respond = (request, _) => NotesPeer.json(request, {
+            'error': {'code': 'companion/not-found'},
+          }, status: 404);
+          const question = '请报一下进展。';
+          final gate = Completer<void>();
+          final host = CompanionSessionPeer(peer.connection)
+            ..releaseCommit = gate
+            ..scriptedWords[question] = streamed
+            ..committedWords[question] = committed;
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete();
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 16));
+            await tester.runAsync(host.closeAll);
+            await tester.runAsync(peer.close);
+          });
+          await openLight(tester, apiKey: '', client: MockClient((_) async => http.Response('', 500)),
+              connection: HostConnection(client: host, isLocal: true), extra: [
+                ..._hostRoom, companionEffectiveVoiceProvider.overrideWithValue(const CompanionVoiceSettings(on: true)),
+              ]);
+          final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+          await settleMixed(tester, container.read(companionInitiativeEnabledProvider.notifier).set(false));
+          await tester.enterText(find.byType(TextField), question);
+          await tester.pump();
+          await tester.tap(find.byIcon(AppIcons.send).last);
+          await _until2(tester, () => spoken.any((text) => text.startsWith('发出。')));
+          final first = spoken.indexWhere((text) => text.startsWith('发出。'));
+          final priorStops = stops;
+          gate.complete();
+          await settleMixed(tester, host.firstTurnEnded.future);
+          await _until2(tester, () => spoken.any((text) => text.contains('里面有三行。')));
+          expect(spoken.skip(first).where((text) => text.contains('发出。')), [firstLine]);
+          expect(stops, priorStops);
+          // Close the room before the widget binding checks the real HTTP idle timer.
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 16));
+        });
+      }
+
       for (final result in ['partial', 'empty', 'error']) {
         testWidgets('a recovered full reply records only words shown in the room: $result', (tester) async {
           _resumeApp(tester);
@@ -9147,6 +9241,72 @@ void main() {
         }
       }
 
+      testWidgets('completing only a spoken stop during phone work keeps its queued lines', (tester) async {
+        const voice = MethodChannel('dsh/companion_voice');
+        const phone = MethodChannel('dsh/phone');
+        const phoneEvents = MethodChannel('dsh/phone/events');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phoneEvents, (_) async => null);
+        final calls = <Map<String, Object?>>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(voice, (call) async {
+          if (call.method == 'speak') calls.add(Map<String, Object?>.from(call.arguments as Map));
+          return call.method == 'ready' || call.method == 'speak' ? true : null;
+        });
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (call) async => switch (call.method) {
+          'companionPhoneTools' => [
+            {'name': 'peek', 'description': 'Read the current screen', 'inputSchema': {'type': 'object'}},
+          ],
+          'companionPhoneBegin' => {'decision': 'allowed-once'},
+          'companionPhoneCall' => '{"result":{"content":[]}}',
+          _ => null,
+        });
+        var round = 0;
+        final stream = StreamController<List<int>>();
+        final client = MockClient.streaming((_, bytes) async {
+          final request = jsonDecode(await bytes.transform(utf8.decoder).join()) as Map<String, Object?>;
+          if (!_isChat2(request)) return http.StreamedResponse(const Stream<List<int>>.empty(), 401);
+          if (++round == 1) {
+            expect((request['tools']! as List).whereType<Map>().map((item) => item['name']), contains('phone_peek'));
+            final reply = _reply2(calls: [('phone-inspect', 'phone_peek', <String, Object?>{})]);
+            return http.StreamedResponse(Stream.value(reply.bodyBytes), 200, headers: reply.headers);
+          }
+          return http.StreamedResponse(stream.stream, 200, headers: {'content-type': 'text/event-stream'});
+        });
+        addTearDown(() async {
+          if (!stream.isClosed) unawaited(stream.close());
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 16));
+          client.close();
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(voice, null);
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, null);
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phoneEvents, null);
+        });
+        await openLight(tester, apiKey: 'sk-test', client: client, extra: [
+          companionEffectiveVoiceProvider.overrideWithValue(const CompanionVoiceSettings(on: true)),
+        ]);
+        await tester.enterText(find.byType(TextField), '看看当前画面。');
+        await tester.pump();
+        await tester.tap(find.byIcon(AppIcons.send).last);
+        await _until2(tester, () => stream.hasListener);
+        calls.clear();
+        Future<void> part(String delta, String heard) async {
+          stream.add(utf8.encode(_sse([delta], end: false)));
+          await _until2(tester, () => calls.any((args) => args['text'] == heard));
+        }
+        // Without a native completion receipt both first lines are still in the phone's queue.
+        await part('先看。', '先看。');
+        await part('发出。', '发出。');
+        stream.add(utf8.encode(_sse(['\uFE00'], end: false)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        await part('！？', '！？');
+        await part('等一下。', '等一下。');
+        expect(calls.map((args) => (args['text'], args['flush'])), [
+          ('先看。', false), ('发出。', false), ('！？', false), ('等一下。', true),
+        ]);
+        stream.add(utf8.encode(_sse(const [])));
+        await settleMixed(tester, stream.close());
+      });
+
       for (final newerChat in [false, true]) {
         testWidgets(
           newerChat
@@ -9439,8 +9599,9 @@ void main() {
         expect(composer.running, isFalse, reason: 'discarding a stream must release the Stop state immediately');
         expect(composer.busy, isFalse);
 
+        expect(body.hasListener, isFalse, reason: 'clearing the chat must release the old response reader');
         body.add(utf8.encode(_sse(['旧回答的后半。'])));
-        await body.close();
+        await settleMixed(tester, body.close());
         await settleIo(tester);
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
         final memory = await memoryOf(tester);
