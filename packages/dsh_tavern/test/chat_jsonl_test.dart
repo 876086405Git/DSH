@@ -285,6 +285,29 @@ void main() {
     expect(codec.exportChat(store, chat).single.messages.map((row) => row['is_system']), [false, false]);
   });
 
+  test('branch import reuses each matching swipe occurrence once in file order', () {
+    final chat = load([
+      _document('main', [
+        _row('same', swipes: ['same', 'same'], selected: 1),
+        _row('main reply'),
+      ]),
+      _document(
+        'branch',
+        [
+          _row('same', swipes: ['new', 'same', 'same', 'same'], selected: 3),
+          _row('branch reply'),
+        ],
+        metadata: {'main_chat': 'main'},
+      ),
+    ]);
+
+    final roots = store.children(chat, null);
+    expect(roots.map((node) => node.message.text), ['same', 'same', 'new', 'same']);
+    expect(store.chat(chat).selectedRootId, roots[1].message.nodeId);
+    expect(store.children(chat, roots[1].message.nodeId).single.message.text, 'main reply');
+    expect(store.children(chat, roots[3].message.nodeId).single.message.text, 'branch reply');
+  });
+
   test('reversed multilevel main_chat merges semantic prefixes and keeps internal stops', () {
     // All three files explicitly share their pick cache. Without it, the
     // child's main_chat=branch is a distinct fallback identity from main.
