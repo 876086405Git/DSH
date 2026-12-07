@@ -6,7 +6,9 @@ import 'package:dsh_app/ui/companion/companion_log.dart';
 import 'package:dsh_app/ui/tavern/tavern_chat_page.dart';
 import 'package:dsh_app/ui/tavern/tavern_settings_page.dart';
 import 'package:dsh_app/ui/tavern/tavern_vn_view.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
+import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,7 +59,199 @@ String? _typed(WidgetTester tester) => _bodies(tester).where((b) => b.streaming)
 /// The page whole (the last: the page left may still be fading out).
 String _whole(WidgetTester tester) => _bodies(tester).lastWhere((b) => !b.streaming).text;
 
+Future<void> _historyView(
+  WidgetTester tester,
+  ValueNotifier<Map<String, String>> text, {
+  ValueChanged<TavernPage>? onPage,
+}) async {
+  await tester.pumpWidget(
+    _app(
+      Scaffold(
+        body: ValueListenableBuilder<Map<String, String>>(
+          valueListenable: text,
+          builder: (_, lines, _) => TavernVisualNovelView(
+            name: 'Reader',
+            avatarPath: null,
+            topInset: 0,
+            pages: tavernPages([
+              for (final entry in lines.entries)
+                TavernMessage(
+                  nodeId: entry.key,
+                  role: TavernRole.character,
+                  speaker: 'Reader',
+                  text: entry.value,
+                  at: DateTime(0),
+                ),
+            ]),
+            onPage: onPage,
+            onMenu: (_) {},
+            footer: (_, _) => null,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
+  testWidgets('the visual novel keeps a historical paragraph across transcript edits', (tester) async {
+    const original = {'a': 'A', 'b': 'B0\n\nB1\n\nB2', 'c': 'C', 'd': 'D'};
+    final text = ValueNotifier<Map<String, String>>(original);
+    addTearDown(text.dispose);
+    final cues = <String>[];
+    await _historyView(tester, text, onPage: (page) => cues.add(page.text));
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'D');
+    for (var i = 0; i < 3; i++) {
+      await tester.fling(find.byKey(_box), const Offset(300, 0), 1000);
+      await tester.pumpAndSettle();
+    }
+    expect(_whole(tester), 'B1');
+    final before = cues.length;
+    Future<void> change(Map<String, String> next, String expected) async {
+      text.value = next;
+      await tester.pumpAndSettle();
+      expect(_whole(tester), expected);
+    }
+
+    await change({...original, 'a': 'A0\n\nA1\n\nA2'}, 'B1');
+    await change({'b': original['b']!, 'c': 'C', 'd': 'D'}, 'B1');
+    await change({...original, 'b': 'new first\n\nB0\n\nB1\n\nB2'}, 'B1');
+    expect(cues, hasLength(before), reason: 'the same paragraph does not cue the stage again');
+    await change({...original, 'b': 'zero\n\none\n\nrevised'}, 'revised');
+    expect(cues.last, 'revised');
+    await change({...original, 'b': 'only survivor'}, 'only survivor');
+    await change({'a': 'A0\n\nA1\n\nA2', 'c': 'C', 'd': 'D'}, 'C');
+    await change({'a': 'A0\n\nA1', 'x': 'another branch'}, 'A1');
+    // Deleting the suffix leaves this historical paragraph at the end.
+    // An incoming line still belongs after the paragraph the reader held.
+    await change({'a': 'A0\n\nA1'}, 'A1');
+    await change({'a': 'A0\n\nA1', 'x': 'newly arrived'}, 'A1');
+    await change({'a': 'A0\n\nA1'}, 'A1');
+    // An explicit forward action at that end resumes following.
+    await tester.tap(find.byKey(_box));
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'A1');
+    await change({'a': 'A', 'x': 'another branch', 'z': 'new end'}, 'new end');
+  });
+
+  testWidgets('the held paragraph keeps its expression when equal words appear on another page', (tester) async {
+    const calm = '[表情:平静]同一句。', excited = '[表情:兴奋]同一句。';
+    final text = ValueNotifier<Map<String, String>>({'a': 'A', 'b': '$calm\n\n$excited', 'c': 'C'});
+    addTearDown(text.dispose);
+    final markers = <String?>[];
+    await _historyView(tester, text, onPage: (page) => markers.add(page.marker));
+    await tester.pumpAndSettle();
+    await tester.fling(find.byKey(_box), const Offset(300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(markers.last, '兴奋');
+    final calls = markers.length;
+    text.value = {'a': 'A', 'b': '[表情:新增]同一句。\n\n$calm\n\n$excited', 'c': 'C'};
+    await tester.pumpAndSettle();
+    expect(find.text('4/5'), findsOneWidget);
+    expect(markers, hasLength(calls));
+  });
+
+  testWidgets('editing one repeated paragraph keeps the reader on that occurrence', (tester) async {
+    for (final first in [false, true]) {
+      final text = ValueNotifier<Map<String, String>>({'b': 'Come in.\n\nCome in.', 'c': 'End'});
+      addTearDown(text.dispose);
+      await _historyView(tester, text);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < (first ? 2 : 1); i++) {
+        await tester.fling(find.byKey(_box), const Offset(300, 0), 1000);
+        await tester.pumpAndSettle();
+      }
+      expect(_whole(tester), 'Come in.');
+      text.value = {'b': first ? 'Come in, please.\n\nCome in.' : 'Come in.\n\nCome in, please.', 'c': 'End'};
+      await tester.pumpAndSettle();
+      expect(_whole(tester), 'Come in, please.');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('unchanged neighbours distinguish repeated dialogue when both ends are edited', (tester) async {
+    final text = ValueNotifier<Map<String, String>>({
+      'b': 'old start\n\nleft\n\nagain\n\nmiddle\n\nagain\n\nright\n\nold end',
+      'c': 'End',
+    });
+    addTearDown(text.dispose);
+    await _historyView(tester, text);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.fling(find.byKey(_box), const Offset(300, 0), 1000);
+      await tester.pumpAndSettle();
+    }
+    expect(_whole(tester), 'again');
+    text.value = {'b': 'new start\n\nleft\n\nagain\n\nmiddle\n\nrevised\n\nright\n\nnew end', 'c': 'End'};
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'revised');
+  });
+
+  testWidgets('sending after branching from a held paragraph follows the new reply', (tester) async {
+    SharedPreferences.setMockInitialValues({'tavern.layout': 'visualNovel'});
+    final tavern = PreviewTavern(tick: const Duration(milliseconds: 1));
+    tester.view.physicalSize = const Size(390, 844) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final chat = (await tester.runAsync(() async {
+      final id = await tavern.createChat('sample-innkeeper');
+      await tavern.sendOnly(id, 'branch point');
+      await tavern.sendOnly(id, 'old ending');
+      return id;
+    }))!;
+    await tester.pumpWidget(_app(TavernChatPage(chatId: chat), tavern: tavern));
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'old ending');
+    await tester.fling(find.byKey(_box), const Offset(300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'branch point');
+    await tester.longPress(find.byKey(_box));
+    await tester.pumpAndSettle();
+    final branch = find.byKey(const ValueKey('tavern-menu-branchHere'));
+    await tester.ensureVisible(branch);
+    await tester.tap(branch);
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'branch point');
+    // The undo notice covers the send button until its actual window ends.
+    await tester.pump(tavernUndoWindow);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'a new line');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(AppIcons.send));
+    for (var i = 0; i < 200; i++) {
+      await tester.pump(const Duration(milliseconds: 5));
+    }
+    await tester.pumpAndSettle();
+    final path = (await tester.runAsync(() => tavern.path(chat)))!;
+    expect(path.last.role, TavernRole.character);
+    expect(path.where((m) => m.text == 'old ending'), isEmpty);
+    expect(path.where((m) => m.text == 'a new line'), hasLength(1));
+    expect(_whole(tester), tavernPages(path).last.text);
+  });
+
+  testWidgets('auto lets an edited historical paragraph keep its full reading time', (tester) async {
+    final text = ValueNotifier<Map<String, String>>({'a': 'A', 'b': 'b', 'c': 'C'});
+    addTearDown(text.dispose);
+    await _historyView(tester, text);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byKey(_box), const Offset(300, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'b');
+    await tester.tap(find.byKey(const ValueKey('tavern-vn-auto')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    final long = List.filled(168, '字').join();
+    text.value = {'a': 'A', 'b': long, 'c': 'C'};
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_whole(tester), long);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+    expect(_whole(tester), 'C');
+  });
+
   testWidgets('the next page is typed out; a tap while it types shows it whole', (tester) async {
     await _open(tester);
     expect(_typed(tester), isNull); // what was there on opening shows whole
