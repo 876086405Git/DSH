@@ -11613,6 +11613,169 @@ class L10nZh extends L10n {
   String get stargazerSwitchAccount => '切换 GitHub 账号';
 
   @override
+  String get whaleIslandTitle => '鲸屿 · 3D 盒庭';
+
+  @override
+  String whaleIslandNumberedTitle(int serialNo) {
+    return '第 $serialNo 号鲸屿';
+  }
+
+  @override
+  String get whaleIslandCardUnlitTitle => '你的专属鲸屿 · 待点亮';
+
+  @override
+  String get whaleIslandCardUnlitBody => '在数字世界的角落，留着一间还没刻上你名字的小屋';
+
+  @override
+  String whaleIslandCardLitSubtitle(int serialNo) {
+    return '第 $serialNo 号鲸屿 · 暖灯与小鲸鱼正在等你';
+  }
+
+  @override
+  String get whaleIslandCardLitPendingSubtitle => '暖灯已亮 · 同步领取你的全球鲸屿编号';
+
+  @override
+  String get whaleIslandEnter3d => '进入 360° 鲸屿';
+
+  @override
+  String get whaleIslandPreview3d => '先逛逛 360° 预览';
+
+  @override
+  String get whaleIslandOneTapStarCta => '一键前往点 Star，领取我的专属鲸屿';
+
+  @override
+  String whaleIslandVerifyNowSignedIn(String login) {
+    return '已点过 Star？立即核验 @$login';
+  }
+
+  @override
+  String get whaleIslandVerifyNowConnect => '已点过 Star？连接 GitHub 立即领取';
+
+  @override
+  String get whaleIslandReturnGuideSignedIn => '点完 Star 切回应用，将自动为你核验并刻上专属编号';
+
+  @override
+  String get whaleIslandReturnGuideSignIn => '点完 Star 回来后，一步连接 GitHub 即可领取全球唯一编号';
+
+  @override
+  String get whaleIslandUnlitPlaqueHint => '点亮 Star 领取专属编号';
+
+  @override
+  String whaleIslandDaysTogether(int days) {
+    return '同行 $days 天';
+  }
+
+  @override
+  String get whaleIslandMoodNight => '深夜';
+
+  @override
+  String get whaleIslandMoodSunset => '落日';
+
+  @override
+  String get whaleIslandMoodMorning => '清晨';
+
+  @override
+  String get whaleIslandCamOverview => '全览';
+
+  @override
+  String get whaleIslandCamWhale => '小鲸鱼';
+
+  @override
+  String get whaleIslandCamPlaque => '浮雕铭牌';
+
+  @override
+  String get whaleIslandRoam => '漫游其他风格';
+
+  @override
+  String get whaleIslandRoamNext => '换一套';
+
+  @override
+  String get whaleIslandBackToMine => '回到我的专属鲸屿';
+
+  @override
+  String get whaleIslandRoamingBadge => '漫游预览 · 不改动你的专属编号';
+
+  @override
+  String get whaleIslandSyncNumber => '同步鲸屿编号';
+
+  @override
+  String get whaleIslandSyncingNumber => '正在领取全球鲸屿编号…';
+
+  @override
+  String get whaleIslandClaimSyncError => 'Star 已核验成功！鲸屿发号服务暂时未连上，可随时轻点「同步鲸屿编号」补领全球顺号。';
+
+  @override
+  String get whaleIslandClaimUnauthorized => 'GitHub 登录态已失效，请重新连接后同步鲸屿编号。';
+
+  @override
+  String get whaleIslandStageLoading => '正在点亮 3D 鲸屿暖灯…';
+
+  @override
+  String get whaleIslandStageUnavailable => '3D 鲸屿引擎暂时无法加载，可稍后重试。';
+
+  @override
+  String get whaleIslandZeroScopeNote => '零仓库写权限 · 仅核验公开点星状态';
+
+  @override
+  String whaleIslandUnlockCelebration(int serialNo) {
+    return '欢迎回家，第 $serialNo 号鲸屿的主人';
+  }
+
+  @override
+  String whaleIslandStatsScarcity(int claimed, String nextSerial) {
+    return '$claimed 位观星者已入驻 · 下一顺号 NO. $nextSerial';
+  }
+
+  @override
+  String get whaleIslandSettingsEntryTitle => '鲸屿 · 专属 3D 小屋';
+
+  @override
+  String get whaleIslandSettingsEntryUnlit => '免费漫游 · 点 Star 领专属';
+
+  @override
+  String whaleIslandSettingsEntryLit(int serial) {
+    return '第 $serial 号鲸屿 · 进入 360° 盒庭';
+  }
+
+  @override
+  String get whaleIslandStarPromptCardTitle => '点亮 Star，领走你的全球唯一 3D 小屋';
+
+  @override
+  String get whaleIslandStarPromptCardSub => '829,440 种绝版组合 · 专属金属浮雕编号铭牌';
+
+  @override
+  String get whaleIslandStarPromptPreviewBtn => '先逛 3D 小屋';
+
+  @override
+  String get whaleIslandPosterBtn => '海报';
+
+  @override
+  String get whaleIslandPosterTitle => '鲸屿藏品海报';
+
+  @override
+  String get whaleIslandPosterSave => '保存到相册';
+
+  @override
+  String get whaleIslandPosterShare => '分享藏品卡片';
+
+  @override
+  String get whaleIslandPosterSaved => '已保存藏品海报到相册';
+
+  @override
+  String get whaleIslandPosterSaveFailed => '保存失败，可改用系统分享';
+
+  @override
+  String get whaleIslandPosterSubtitle => '829,440 种绝版基因 · 全球唯一顺号藏品';
+
+  @override
+  String get whaleIslandPosterUnlitHint => '未点星预览版 · 点亮 GitHub Star 刻上专属编号';
+
+  @override
+  String whaleIslandGithubIdTag(int id) {
+    return 'ID #$id';
+  }
+
+  @override
   String get iosSaveToFiles => '存到「文件」';
 
   @override

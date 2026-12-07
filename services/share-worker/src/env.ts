@@ -54,6 +54,8 @@ export interface Env {
   USAGE_V4?: AnalyticsEngineDataset;
   /** Today's random salt for daily device codes (src/stats.ts). */
   STATS_SALT?: DurableObjectNamespace;
+  /** Global Whale Island sequential numbering & DNA uniqueness registry (src/whale-island.ts). */
+  WHALE_ISLAND_REGISTRY?: DurableObjectNamespace;
   /** Secret: keys the hash of the app's install id (src/usage.ts). Without
    *  it /api/usage/v1 is 404. */
   USAGE_SECRET?: string;

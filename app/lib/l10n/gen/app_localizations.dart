@@ -21558,6 +21558,300 @@ abstract class L10n {
   /// **'切换 GitHub 账号'**
   String get stargazerSwitchAccount;
 
+  /// No description provided for @whaleIslandTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'鲸屿 · 3D 盒庭'**
+  String get whaleIslandTitle;
+
+  /// No description provided for @whaleIslandNumberedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {serialNo} 号鲸屿'**
+  String whaleIslandNumberedTitle(int serialNo);
+
+  /// No description provided for @whaleIslandCardUnlitTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'你的专属鲸屿 · 待点亮'**
+  String get whaleIslandCardUnlitTitle;
+
+  /// No description provided for @whaleIslandCardUnlitBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'在数字世界的角落，留着一间还没刻上你名字的小屋'**
+  String get whaleIslandCardUnlitBody;
+
+  /// No description provided for @whaleIslandCardLitSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {serialNo} 号鲸屿 · 暖灯与小鲸鱼正在等你'**
+  String whaleIslandCardLitSubtitle(int serialNo);
+
+  /// No description provided for @whaleIslandCardLitPendingSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'暖灯已亮 · 同步领取你的全球鲸屿编号'**
+  String get whaleIslandCardLitPendingSubtitle;
+
+  /// No description provided for @whaleIslandEnter3d.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入 360° 鲸屿'**
+  String get whaleIslandEnter3d;
+
+  /// No description provided for @whaleIslandPreview3d.
+  ///
+  /// In zh, this message translates to:
+  /// **'先逛逛 360° 预览'**
+  String get whaleIslandPreview3d;
+
+  /// No description provided for @whaleIslandOneTapStarCta.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键前往点 Star，领取我的专属鲸屿'**
+  String get whaleIslandOneTapStarCta;
+
+  /// No description provided for @whaleIslandVerifyNowSignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已点过 Star？立即核验 @{login}'**
+  String whaleIslandVerifyNowSignedIn(String login);
+
+  /// No description provided for @whaleIslandVerifyNowConnect.
+  ///
+  /// In zh, this message translates to:
+  /// **'已点过 Star？连接 GitHub 立即领取'**
+  String get whaleIslandVerifyNowConnect;
+
+  /// No description provided for @whaleIslandReturnGuideSignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'点完 Star 切回应用，将自动为你核验并刻上专属编号'**
+  String get whaleIslandReturnGuideSignedIn;
+
+  /// No description provided for @whaleIslandReturnGuideSignIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'点完 Star 回来后，一步连接 GitHub 即可领取全球唯一编号'**
+  String get whaleIslandReturnGuideSignIn;
+
+  /// No description provided for @whaleIslandUnlitPlaqueHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点亮 Star 领取专属编号'**
+  String get whaleIslandUnlitPlaqueHint;
+
+  /// No description provided for @whaleIslandDaysTogether.
+  ///
+  /// In zh, this message translates to:
+  /// **'同行 {days} 天'**
+  String whaleIslandDaysTogether(int days);
+
+  /// No description provided for @whaleIslandMoodNight.
+  ///
+  /// In zh, this message translates to:
+  /// **'深夜'**
+  String get whaleIslandMoodNight;
+
+  /// No description provided for @whaleIslandMoodSunset.
+  ///
+  /// In zh, this message translates to:
+  /// **'落日'**
+  String get whaleIslandMoodSunset;
+
+  /// No description provided for @whaleIslandMoodMorning.
+  ///
+  /// In zh, this message translates to:
+  /// **'清晨'**
+  String get whaleIslandMoodMorning;
+
+  /// No description provided for @whaleIslandCamOverview.
+  ///
+  /// In zh, this message translates to:
+  /// **'全览'**
+  String get whaleIslandCamOverview;
+
+  /// No description provided for @whaleIslandCamWhale.
+  ///
+  /// In zh, this message translates to:
+  /// **'小鲸鱼'**
+  String get whaleIslandCamWhale;
+
+  /// No description provided for @whaleIslandCamPlaque.
+  ///
+  /// In zh, this message translates to:
+  /// **'浮雕铭牌'**
+  String get whaleIslandCamPlaque;
+
+  /// No description provided for @whaleIslandRoam.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫游其他风格'**
+  String get whaleIslandRoam;
+
+  /// No description provided for @whaleIslandRoamNext.
+  ///
+  /// In zh, this message translates to:
+  /// **'换一套'**
+  String get whaleIslandRoamNext;
+
+  /// No description provided for @whaleIslandBackToMine.
+  ///
+  /// In zh, this message translates to:
+  /// **'回到我的专属鲸屿'**
+  String get whaleIslandBackToMine;
+
+  /// No description provided for @whaleIslandRoamingBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫游预览 · 不改动你的专属编号'**
+  String get whaleIslandRoamingBadge;
+
+  /// No description provided for @whaleIslandSyncNumber.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步鲸屿编号'**
+  String get whaleIslandSyncNumber;
+
+  /// No description provided for @whaleIslandSyncingNumber.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在领取全球鲸屿编号…'**
+  String get whaleIslandSyncingNumber;
+
+  /// No description provided for @whaleIslandClaimSyncError.
+  ///
+  /// In zh, this message translates to:
+  /// **'Star 已核验成功！鲸屿发号服务暂时未连上，可随时轻点「同步鲸屿编号」补领全球顺号。'**
+  String get whaleIslandClaimSyncError;
+
+  /// No description provided for @whaleIslandClaimUnauthorized.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 登录态已失效，请重新连接后同步鲸屿编号。'**
+  String get whaleIslandClaimUnauthorized;
+
+  /// No description provided for @whaleIslandStageLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在点亮 3D 鲸屿暖灯…'**
+  String get whaleIslandStageLoading;
+
+  /// No description provided for @whaleIslandStageUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'3D 鲸屿引擎暂时无法加载，可稍后重试。'**
+  String get whaleIslandStageUnavailable;
+
+  /// No description provided for @whaleIslandZeroScopeNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'零仓库写权限 · 仅核验公开点星状态'**
+  String get whaleIslandZeroScopeNote;
+
+  /// No description provided for @whaleIslandUnlockCelebration.
+  ///
+  /// In zh, this message translates to:
+  /// **'欢迎回家，第 {serialNo} 号鲸屿的主人'**
+  String whaleIslandUnlockCelebration(int serialNo);
+
+  /// No description provided for @whaleIslandStatsScarcity.
+  ///
+  /// In zh, this message translates to:
+  /// **'{claimed} 位观星者已入驻 · 下一顺号 NO. {nextSerial}'**
+  String whaleIslandStatsScarcity(int claimed, String nextSerial);
+
+  /// No description provided for @whaleIslandSettingsEntryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'鲸屿 · 专属 3D 小屋'**
+  String get whaleIslandSettingsEntryTitle;
+
+  /// No description provided for @whaleIslandSettingsEntryUnlit.
+  ///
+  /// In zh, this message translates to:
+  /// **'免费漫游 · 点 Star 领专属'**
+  String get whaleIslandSettingsEntryUnlit;
+
+  /// No description provided for @whaleIslandSettingsEntryLit.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {serial} 号鲸屿 · 进入 360° 盒庭'**
+  String whaleIslandSettingsEntryLit(int serial);
+
+  /// No description provided for @whaleIslandStarPromptCardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'点亮 Star，领走你的全球唯一 3D 小屋'**
+  String get whaleIslandStarPromptCardTitle;
+
+  /// No description provided for @whaleIslandStarPromptCardSub.
+  ///
+  /// In zh, this message translates to:
+  /// **'829,440 种绝版组合 · 专属金属浮雕编号铭牌'**
+  String get whaleIslandStarPromptCardSub;
+
+  /// No description provided for @whaleIslandStarPromptPreviewBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'先逛 3D 小屋'**
+  String get whaleIslandStarPromptPreviewBtn;
+
+  /// No description provided for @whaleIslandPosterBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'海报'**
+  String get whaleIslandPosterBtn;
+
+  /// No description provided for @whaleIslandPosterTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'鲸屿藏品海报'**
+  String get whaleIslandPosterTitle;
+
+  /// No description provided for @whaleIslandPosterSave.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存到相册'**
+  String get whaleIslandPosterSave;
+
+  /// No description provided for @whaleIslandPosterShare.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享藏品卡片'**
+  String get whaleIslandPosterShare;
+
+  /// No description provided for @whaleIslandPosterSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存藏品海报到相册'**
+  String get whaleIslandPosterSaved;
+
+  /// No description provided for @whaleIslandPosterSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存失败，可改用系统分享'**
+  String get whaleIslandPosterSaveFailed;
+
+  /// No description provided for @whaleIslandPosterSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'829,440 种绝版基因 · 全球唯一顺号藏品'**
+  String get whaleIslandPosterSubtitle;
+
+  /// No description provided for @whaleIslandPosterUnlitHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'未点星预览版 · 点亮 GitHub Star 刻上专属编号'**
+  String get whaleIslandPosterUnlitHint;
+
+  /// No description provided for @whaleIslandGithubIdTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'ID #{id}'**
+  String whaleIslandGithubIdTag(int id);
+
   /// No description provided for @iosSaveToFiles.
   ///
   /// In zh, this message translates to:

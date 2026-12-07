@@ -14,6 +14,9 @@
 //   POST   /api/usage/v1                  the app's anonymous usage report (src/usage.ts)
 //   GET    /api/github/stars              the repository's star count, for the home page
 //                                         (src/github.ts)
+//   POST   /api/island/claim              claim a numbered Whale Island after GitHub star
+//                                         verification (src/whale-island.ts)
+//   GET    /api/island/stats              public count of claimed Whale Islands (src/whale-island.ts)
 //   GET    /market/index.json, /market/dsh-go.json, /p/<package>
 //                                         the official plugin market (src/market.ts),
 //                                         also put on the public bucket every 10
@@ -34,6 +37,8 @@ export { StatsSalt } from './stats';
 import { usage } from './usage';
 import { usageV4 } from './usage-v4';
 import { githubStars } from './github';
+import { claimWhaleIsland, whaleIslandStats } from './whale-island';
+export { WhaleIslandRegistry } from './whale-island';
 import { isMarketPath, market, publishMarket } from './market';
 import { isPetMarketPath, petMarket, publishPetMarket } from './pet-market';
 import type { Ctx } from './files';
@@ -56,6 +61,8 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     if (path === '/api/usage/v1') return usage(request, env);
     if (path === '/api/usage/v4') return usageV4(request, env);
     if (path === '/api/github/stars') return githubStars(request, env, ctx);
+    if (path === '/api/island/claim') return claimWhaleIsland(request, env);
+    if (path === '/api/island/stats') return whaleIslandStats(request, env);
     if (path === '/api/v1/c') {
       return method === 'POST' ? upload(request, env) : json(405, { error: 'method_not_allowed' }, { Allow: 'POST' });
     }

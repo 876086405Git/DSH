@@ -52,16 +52,19 @@
   // Hourly upload counters (src/limits.ts). The id: scripts/cloudflare.sh.
   "kv_namespaces": [{ "binding": "QUOTA", "id": "00000000000000000000000000000000" }],
   // Wrong beta access keys, one object per client (src/beta-guard.ts); the
-  // day's random salt for device codes, one object (src/stats.ts).
+  // day's random salt for device codes, one object (src/stats.ts); global
+  // Whale Island serial numbers and DNA deduplication, one object (src/whale-island.ts).
   "durable_objects": {
     "bindings": [
       { "name": "BETA_GUARD", "class_name": "BetaGuard" },
-      { "name": "STATS_SALT", "class_name": "StatsSalt" }
+      { "name": "STATS_SALT", "class_name": "StatsSalt" },
+      { "name": "WHALE_ISLAND_REGISTRY", "class_name": "WhaleIslandRegistry" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["BetaGuard"] },
-    { "tag": "v2", "new_sqlite_classes": ["StatsSalt"] }
+    { "tag": "v2", "new_sqlite_classes": ["StatsSalt"] },
+    { "tag": "v3", "new_sqlite_classes": ["WhaleIslandRegistry"] }
   ],
   // Download clicks, update checks, the app's usage reports (src/stats.ts,
   // src/usage.ts). provision.sh deploys them unless --no-analytics (or

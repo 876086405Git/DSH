@@ -162,6 +162,7 @@ flutter:
     - assets/licenses/lodash-4.17.21-LICENSE.txt
     - assets/licenses/zod-4.6.7-LICENSE.txt
     - assets/licenses/yaml-2.9.1-LICENSE.txt
+    - assets/licenses/kaykit-furniture-bits.txt
     # Phone layout for the embedded DSH Web (see lib/ui/web/web_view_page.dart).
     - assets/web/
     # Whale-tail activity sprites (lib/ui/chat/widgets/whale_tail.dart),
@@ -189,6 +190,9 @@ flutter:
     # 伙伴小屋's page (lib/ui/companion). Its Live2D runtime and models are a
     # separate download, see docs/design/companion.md.
     - assets/companion/
+    # 鲸屿 3D 盒庭 offline scene bundle (lib/whale_island/whale_island_server.dart).
+    - assets/whale_island/
+    - assets/whale_island/covers/
     - assets/skills/dsh-go-ui/
     - assets/skills/dsh-go-plugin/
     - assets/skills/dsh-go-guide/

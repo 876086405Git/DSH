@@ -440,5 +440,113 @@
   "stargazerForgedBody": "这枚星章已常驻在关于页与深海藏品匣中；下次去伙伴小屋看看，她也有一句悄悄话想对你说。",
   "stargazerEngravedAccount": "镌刻署名",
   "stargazerEngravedDate": "点星纪年",
-  "stargazerSwitchAccount": "切换 GitHub 账号"
+  "stargazerSwitchAccount": "切换 GitHub 账号",
+  "whaleIslandTitle": "鲸屿 · 3D 盒庭",
+  "whaleIslandNumberedTitle": "第 {serialNo} 号鲸屿",
+  "@whaleIslandNumberedTitle": {
+    "placeholders": {
+      "serialNo": {
+        "type": "int"
+      }
+    }
+  },
+  "whaleIslandCardUnlitTitle": "你的专属鲸屿 · 待点亮",
+  "whaleIslandCardUnlitBody": "在数字世界的角落，留着一间还没刻上你名字的小屋",
+  "whaleIslandCardLitSubtitle": "第 {serialNo} 号鲸屿 · 暖灯与小鲸鱼正在等你",
+  "@whaleIslandCardLitSubtitle": {
+    "placeholders": {
+      "serialNo": {
+        "type": "int"
+      }
+    }
+  },
+  "whaleIslandCardLitPendingSubtitle": "暖灯已亮 · 同步领取你的全球鲸屿编号",
+  "whaleIslandEnter3d": "进入 360° 鲸屿",
+  "whaleIslandPreview3d": "先逛逛 360° 预览",
+  "whaleIslandOneTapStarCta": "一键前往点 Star，领取我的专属鲸屿",
+  "whaleIslandVerifyNowSignedIn": "已点过 Star？立即核验 @{login}",
+  "@whaleIslandVerifyNowSignedIn": {
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "whaleIslandVerifyNowConnect": "已点过 Star？连接 GitHub 立即领取",
+  "whaleIslandReturnGuideSignedIn": "点完 Star 切回应用，将自动为你核验并刻上专属编号",
+  "whaleIslandReturnGuideSignIn": "点完 Star 回来后，一步连接 GitHub 即可领取全球唯一编号",
+  "whaleIslandUnlitPlaqueHint": "点亮 Star 领取专属编号",
+  "whaleIslandDaysTogether": "同行 {days} 天",
+  "@whaleIslandDaysTogether": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "whaleIslandMoodNight": "深夜",
+  "whaleIslandMoodSunset": "落日",
+  "whaleIslandMoodMorning": "清晨",
+  "whaleIslandCamOverview": "全览",
+  "whaleIslandCamWhale": "小鲸鱼",
+  "whaleIslandCamPlaque": "浮雕铭牌",
+  "whaleIslandRoam": "漫游其他风格",
+  "whaleIslandRoamNext": "换一套",
+  "whaleIslandBackToMine": "回到我的专属鲸屿",
+  "whaleIslandRoamingBadge": "漫游预览 · 不改动你的专属编号",
+  "whaleIslandSyncNumber": "同步鲸屿编号",
+  "whaleIslandSyncingNumber": "正在领取全球鲸屿编号…",
+  "whaleIslandClaimSyncError": "Star 已核验成功！鲸屿发号服务暂时未连上，可随时轻点「同步鲸屿编号」补领全球顺号。",
+  "whaleIslandClaimUnauthorized": "GitHub 登录态已失效，请重新连接后同步鲸屿编号。",
+  "whaleIslandStageLoading": "正在点亮 3D 鲸屿暖灯…",
+  "whaleIslandStageUnavailable": "3D 鲸屿引擎暂时无法加载，可稍后重试。",
+  "whaleIslandZeroScopeNote": "零仓库写权限 · 仅核验公开点星状态",
+  "whaleIslandUnlockCelebration": "欢迎回家，第 {serialNo} 号鲸屿的主人",
+  "@whaleIslandUnlockCelebration": {
+    "placeholders": {
+      "serialNo": {
+        "type": "int"
+      }
+    }
+  },
+  "whaleIslandStatsScarcity": "{claimed} 位观星者已入驻 · 下一顺号 NO. {nextSerial}",
+  "@whaleIslandStatsScarcity": {
+    "placeholders": {
+      "claimed": {
+        "type": "int"
+      },
+      "nextSerial": {
+        "type": "String"
+      }
+    }
+  },
+  "whaleIslandSettingsEntryTitle": "鲸屿 · 专属 3D 小屋",
+  "whaleIslandSettingsEntryUnlit": "免费漫游 · 点 Star 领专属",
+  "whaleIslandSettingsEntryLit": "第 {serial} 号鲸屿 · 进入 360° 盒庭",
+  "@whaleIslandSettingsEntryLit": {
+    "placeholders": {
+      "serial": {
+        "type": "int"
+      }
+    }
+  },
+  "whaleIslandStarPromptCardTitle": "点亮 Star，领走你的全球唯一 3D 小屋",
+  "whaleIslandStarPromptCardSub": "829,440 种绝版组合 · 专属金属浮雕编号铭牌",
+  "whaleIslandStarPromptPreviewBtn": "先逛 3D 小屋",
+  "whaleIslandPosterBtn": "海报",
+  "whaleIslandPosterTitle": "鲸屿藏品海报",
+  "whaleIslandPosterSave": "保存到相册",
+  "whaleIslandPosterShare": "分享藏品卡片",
+  "whaleIslandPosterSaved": "已保存藏品海报到相册",
+  "whaleIslandPosterSaveFailed": "保存失败，可改用系统分享",
+  "whaleIslandPosterSubtitle": "829,440 种绝版基因 · 全球唯一顺号藏品",
+  "whaleIslandPosterUnlitHint": "未点星预览版 · 点亮 GitHub Star 刻上专属编号",
+  "whaleIslandGithubIdTag": "ID #{id}",
+  "@whaleIslandGithubIdTag": {
+    "placeholders": {
+      "id": {
+        "type": "int"
+      }
+    }
+  }
 }

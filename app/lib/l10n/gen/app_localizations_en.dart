@@ -12266,6 +12266,179 @@ class L10nEn extends L10n {
   String get stargazerSwitchAccount => 'Switch GitHub account';
 
   @override
+  String get whaleIslandTitle => 'Whale Island · 3D Cabin';
+
+  @override
+  String whaleIslandNumberedTitle(int serialNo) {
+    return 'Whale Island #$serialNo';
+  }
+
+  @override
+  String get whaleIslandCardUnlitTitle => 'Your Whale Island · Unlit';
+
+  @override
+  String get whaleIslandCardUnlitBody => 'In a quiet corner of the digital sea, a little cabin waits for your name';
+
+  @override
+  String whaleIslandCardLitSubtitle(int serialNo) {
+    return 'Whale Island #$serialNo · Warm light & your little whale await';
+  }
+
+  @override
+  String get whaleIslandCardLitPendingSubtitle => 'The warm lamp is lit · Sync your global island number';
+
+  @override
+  String get whaleIslandEnter3d => 'Enter 360° Island';
+
+  @override
+  String get whaleIslandPreview3d => 'Explore 360° preview';
+
+  @override
+  String get whaleIslandOneTapStarCta => 'Star on GitHub & claim your island';
+
+  @override
+  String whaleIslandVerifyNowSignedIn(String login) {
+    return 'Already starred? Verify @$login';
+  }
+
+  @override
+  String get whaleIslandVerifyNowConnect => 'Already starred? Connect GitHub to claim';
+
+  @override
+  String get whaleIslandReturnGuideSignedIn =>
+      'Return here after starring—we\'ll verify and engrave your number automatically';
+
+  @override
+  String get whaleIslandReturnGuideSignIn =>
+      'Once you\'ve starred, connect GitHub in one step to claim your unique number';
+
+  @override
+  String get whaleIslandUnlitPlaqueHint => 'Star to claim your number';
+
+  @override
+  String whaleIslandDaysTogether(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days together',
+      one: '1 day together',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get whaleIslandMoodNight => 'Night';
+
+  @override
+  String get whaleIslandMoodSunset => 'Sunset';
+
+  @override
+  String get whaleIslandMoodMorning => 'Morning';
+
+  @override
+  String get whaleIslandCamOverview => 'Overview';
+
+  @override
+  String get whaleIslandCamWhale => 'Whale';
+
+  @override
+  String get whaleIslandCamPlaque => 'Plaque';
+
+  @override
+  String get whaleIslandRoam => 'Roam styles';
+
+  @override
+  String get whaleIslandRoamNext => 'Another';
+
+  @override
+  String get whaleIslandBackToMine => 'Back to my island';
+
+  @override
+  String get whaleIslandRoamingBadge => 'Roaming preview · Your island stays unchanged';
+
+  @override
+  String get whaleIslandSyncNumber => 'Sync island number';
+
+  @override
+  String get whaleIslandSyncingNumber => 'Claiming your global island number…';
+
+  @override
+  String get whaleIslandClaimSyncError =>
+      'Your Star is verified! Couldn\'t reach the island registry right now—tap Sync island number anytime to claim your sequential number.';
+
+  @override
+  String get whaleIslandClaimUnauthorized =>
+      'Your GitHub sign-in expired. Reconnect GitHub to sync your island number.';
+
+  @override
+  String get whaleIslandStageLoading => 'Lighting the 3D cabin lamp…';
+
+  @override
+  String get whaleIslandStageUnavailable => 'Couldn\'t load the 3D Whale Island scene right now. Please try again.';
+
+  @override
+  String get whaleIslandZeroScopeNote => 'Zero write scope · Checks public star status only';
+
+  @override
+  String whaleIslandUnlockCelebration(int serialNo) {
+    return 'Welcome home, keeper of Whale Island #$serialNo';
+  }
+
+  @override
+  String whaleIslandStatsScarcity(int claimed, String nextSerial) {
+    return '$claimed stargazers settled · Next NO. $nextSerial';
+  }
+
+  @override
+  String get whaleIslandSettingsEntryTitle => 'Whale Island · 3D Diorama';
+
+  @override
+  String get whaleIslandSettingsEntryUnlit => '3D preview · Star to claim';
+
+  @override
+  String whaleIslandSettingsEntryLit(int serial) {
+    return 'Island #$serial · Enter 360° diorama';
+  }
+
+  @override
+  String get whaleIslandStarPromptCardTitle => 'Star to claim your unique numbered 3D diorama';
+
+  @override
+  String get whaleIslandStarPromptCardSub => '829,440 unique rooms · Embossed serial nameplate';
+
+  @override
+  String get whaleIslandStarPromptPreviewBtn => 'Preview 3D';
+
+  @override
+  String get whaleIslandPosterBtn => 'Poster';
+
+  @override
+  String get whaleIslandPosterTitle => 'Whale Island Collector Card';
+
+  @override
+  String get whaleIslandPosterSave => 'Save to Photos';
+
+  @override
+  String get whaleIslandPosterShare => 'Share Card';
+
+  @override
+  String get whaleIslandPosterSaved => 'Saved collector card to Photos';
+
+  @override
+  String get whaleIslandPosterSaveFailed => 'Couldn\'t save—try system share instead';
+
+  @override
+  String get whaleIslandPosterSubtitle => '1 of 829,440 unique dioramas · Numbered edition';
+
+  @override
+  String get whaleIslandPosterUnlitHint => 'Preview edition · Star on GitHub to engrave your number';
+
+  @override
+  String whaleIslandGithubIdTag(int id) {
+    return 'ID #$id';
+  }
+
+  @override
   String get iosSaveToFiles => 'Save to Files';
 
   @override
