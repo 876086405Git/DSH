@@ -98,9 +98,10 @@ class WebViewGuard {
     if (id != null) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(IslandPlatform.instance.destroy(id)));
   }
 
+  /// Stops listening; keeps the id so a [destroy] after the frame still finds
+  /// the WebView a renderer loss left behind.
   void dispose() {
     _disposed = true;
-    _id = null;
     unawaited(_events?.cancel());
     _events = null;
   }

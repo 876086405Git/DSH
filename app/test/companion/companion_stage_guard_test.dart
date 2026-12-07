@@ -114,6 +114,9 @@ class _Room {
       await tester.pump();
       if (until?.call() ?? i >= 2) break;
     }
+    // The load can start during that last pump, after its build: one more
+    // frame shows the WebView it set.
+    await tester.pump();
   }
 
   void ready() =>

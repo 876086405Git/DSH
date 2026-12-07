@@ -16,8 +16,11 @@ is needed. The JSON has a developer-report format, not the App adapter format.
 ## Exact code and input provenance
 
 The default stage is `app/assets/companion/stage.js`, pinned to the reviewed
-SHA-256 `bb440a9208644b20a13b263703042a69d2b0666c708e66954d4597664a1b7fb6`
-(the customizable room backdrop pass adds `backdrop=custom` / `stage.command({type: 'backdrop'})`
+SHA-256 `ee971faa135034715c04648a8c25182ca7257ee1e06ddfb01904e7b2532e52ae`
+(the GPU idle pass caps a low-budget float window at 2x and rereads its bounds
+less often, outside the replayed `STANDARD`…`encodePath` slice.
+The previous stage `bb440a9208644b20a13b263703042a69d2b0666c708e66954d4597664a1b7fb6`
+added `backdrop=custom` / `stage.command({type: 'backdrop'})`
 outside the replayed `STANDARD`…`encodePath` slice.
 The previous stage `23630d8eeb0c2ce2cc414b25de6c6c4de60a80c08a5812666a0d9ea43c5afceb` added
 the Workshop cover pass's one-shot render mode outside the replayed slice.
