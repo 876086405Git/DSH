@@ -182,3 +182,34 @@ test('a new swipe on an old floor receives its absolute number with or without a
     assert.equal(calls.filter((c) => c.method === 'snapshot').length, 1);
   }
 });
+
+test('a floor range reads only the requested slice of the current path', async () => {
+  const { w, calls, answer, deliver, snapshot } = page();
+  const rows = Array.from({ length: 500 }, (_, i) => ({
+    ...message(i, 'node-' + i), role: i % 2 ? 'user' : 'assistant', hidden: i % 3 === 0,
+    swipes: [{ text: 'variant-' + i, data: { i } }],
+  }));
+  let visits = 0;
+  const counted = new Proxy(rows, { get(target, key, receiver) {
+    if (typeof key === 'string' && /^\d+$/.test(key)) visits++;
+    return Reflect.get(target, key, receiver);
+  } });
+  const ready = w.dsh.scripts.ready();
+  answer(calls.at(-1).id, { lastSeq: 0, pathRevision: 'r0', messages: counted, variables: [] });
+  await ready;
+
+  visits = 0;
+  const selected = w.getChatMessages('-4-{{lastMessageId}}', { role: 'user', hide_state: 'unhidden', include_swipes: true });
+  assert.deepEqual(Array.from(selected, row => [row.message_id, row.swipes[0]]), [[497, 'variant-497'], [499, 'variant-499']]);
+  assert.ok(visits <= 4, 'a four-floor range visited ' + visits + ' rows');
+  assert.equal(w.getChatMessages(-2, { hide_state: 'hidden' })[0].message_id, 498);
+  assert.deepEqual(Array.from(w.getChatMessages('-501-1'), row => row.message_id), [0, 1]);
+  assert.equal(w.getChatMessages('3-1').length, 0);
+  assert.equal(w.getChatMessages(500).length, 0);
+
+  deliver(1, {baseRevision: 'r0', newRevision: 'r1', removedRefs: [rows.at(-1).ref]});
+  snapshot(1, 'r1', [message(0, 'new-opening'), message(1, 'new-tail')]);
+  await w.dsh.scripts.ready();
+  assert.equal(w.getChatMessages(-1)[0].message, 'new-tail');
+  assert.equal(w.getChatMessages(499).length, 0);
+});

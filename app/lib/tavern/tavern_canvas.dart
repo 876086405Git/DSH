@@ -830,9 +830,9 @@ $tavernPrepareFontStylesJs
     }
     var role=o.role||'all',hide=o.hide_state||'all',swipes=!!o.include_swipes;
     var out=[];
-    for(var i=0;i<msgs.length;i++){
-      var x=msgs[i],id=x.messageId===undefined?i:x.messageId;
-      if(id<a||id>b)continue;
+    // The snapshot numbers every row of the selected path before filtering.
+    for(var id=Math.max(0,a),last=Math.min(b,msgs.length-1);id<=last;id++){
+      var x=msgs[id];
       if(role!=='all'&&x.role!==role)continue;
       if(hide==='hidden'&&!x.hidden)continue;
       if(hide==='unhidden'&&x.hidden)continue;
