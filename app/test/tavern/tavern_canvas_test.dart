@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:dsh_app/tavern/tavern_canvas.dart';
 import 'package:dsh_app/tavern/tavern_canvas_calls.dart';
 import 'package:dsh_app/tavern/tavern_card_scripts.dart';
+import 'package:dsh_app/tavern/tavern_jump.dart';
 import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_script_wire.dart' show tavernScriptKey;
 import 'package:dsh_app/tavern/tavern_provider.dart';
@@ -26,12 +27,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/test_fonts.dart';
 
+class _PagingTavern extends PreviewTavern {
+  final pages = <(String, int)>[];
+  Completer<void>? pauseCursor, pauseReload;
+
+  @override
+  Future<List<TavernMessage>> path(String chatId, {int limit = 60, String? beforeNodeId}) async {
+    final snapshot = await super.path(chatId, limit: limit, beforeNodeId: beforeNodeId);
+    if (beforeNodeId != null) {
+      pages.add((beforeNodeId, limit));
+      if (pauseCursor case final gate?) {
+        await gate.future;
+      }
+    } else if (limit == 61 && pauseReload != null) {
+      final gate = pauseReload!;
+      pauseReload = null;
+      await gate.future;
+    }
+    return snapshot;
+  }
+}
+
 /// What the canvas was last handed.
 class _Canvas {
   List<TavernCanvasEntry> entries = const [];
   ValueListenable<(String, String)?>? streaming;
   void Function(String nodeId)? onMenu;
+  Future<void> Function()? onOlder;
   TavernCanvasCalls? calls;
+  double topInset = 0;
   var builds = 0;
 }
 
@@ -85,9 +109,10 @@ Future<(PreviewTavern, String, _Canvas)> _chat(
   List<Override> overrides = const [],
   int lines = 0,
   PreviewTavern? source,
+  PreviewTavern? backend,
 }) async {
   SharedPreferences.setMockInitialValues({TavernSettingsController.canvasKey: true, ...prefs});
-  final tavern = source ?? PreviewTavern(tick: tick);
+  final tavern = source ?? backend ?? PreviewTavern(tick: tick);
   final String chat;
   if (group) {
     chat = (await tester.runAsync(
@@ -116,11 +141,13 @@ Future<(PreviewTavern, String, _Canvas)> _chat(
       overrides: [
         tavernProvider.overrideWith((ref) => tavern),
         ...overrides,
-        tavernCanvasBuilderProvider.overrideWithValue(({required entries, required streaming, required onMenu, calls}) {
+        tavernCanvasBuilderProvider.overrideWithValue(({required entries, required streaming, required onMenu, double topInset = 0, onOlder, calls}) {
           canvas
+            ..topInset = topInset
             ..entries = entries
             ..streaming = streaming
             ..onMenu = onMenu
+            ..onOlder = onOlder
             ..calls = calls
             ..builds += 1;
           return const SizedBox.expand(key: ValueKey('fake-canvas'));
@@ -566,6 +593,75 @@ void main() {
     canvas.onMenu!(narration.nodeId);
     await tester.pumpAndSettle();
     expect(find.text('复制'), findsOneWidget);
+  });
+
+  testWidgets('the canvas requests an older page once and hides the control on an exact boundary', (tester) async {
+    final backend = _PagingTavern();
+    final (_, _, canvas) = await _chat(tester, lines: 118, backend: backend);
+    expect(canvas.entries, hasLength(60));
+    final header = tester.getRect(find.byKey(const ValueKey('tavern-chrome-top')));
+    final view = tester.getRect(find.byKey(const ValueKey('fake-canvas')));
+    expect(view.top + canvas.topInset, greaterThanOrEqualTo(header.bottom));
+    final cursor = canvas.entries.first.nodeId;
+    final newest = canvas.entries.last.nodeId;
+    final load = canvas.onOlder!;
+    await tester.runAsync(() => Future.wait([load(), load()]));
+    await tester.pumpAndSettle();
+    expect(canvas.entries, hasLength(120));
+    expect(backend.pages, [(cursor, 61)]);
+    expect(canvas.entries.last.nodeId, newest);
+    expect(canvas.onOlder, isNull);
+  });
+
+  testWidgets('a failed older cursor preserves the larger search window on the next reload', (tester) async {
+    final backend = _PagingTavern();
+    final (_, chat, canvas) = await _chat(tester, lines: 119, backend: backend);
+    final full = await backend.path(chat, limit: 160);
+    final hit = full[5].nodeId;
+    final cursor = backend.pauseCursor = Completer<void>();
+    final pending = canvas.onOlder!();
+    await tester.pump();
+    expect(backend.pages, hasLength(1));
+    final context = tester.element(find.byType(TavernChatPage));
+    ProviderScope.containerOf(context).read(tavernJumpProvider(chat).notifier).go(hit);
+    await tester.pumpAndSettle();
+    expect(canvas.entries, hasLength(120));
+    expect(canvas.entries.map((e) => e.nodeId), contains(hit));
+
+    cursor.completeError(Exception('cursor read failed'));
+    await pending;
+    await tester.pump();
+    await backend.sendOnly(chat, 'next message');
+    await tester.pumpAndSettle();
+    expect(canvas.entries, hasLength(120));
+    expect(canvas.entries.map((e) => e.nodeId), contains(hit));
+    await tester.pump(const Duration(milliseconds: 1600)); // The search marker fades.
+  });
+
+  testWidgets('changing branch while an older page is in flight keeps the selected path', (tester) async {
+    final backend = _PagingTavern();
+    final (_, chat, canvas) = await _chat(tester, lines: 118, backend: backend);
+    final selected = canvas.entries[10].nodeId;
+    final cursor = backend.pauseCursor = Completer<void>();
+    final pending = canvas.onOlder!();
+    await tester.pump();
+    expect(backend.pages, [(canvas.entries.first.nodeId, 61)]);
+    final reload = backend.pauseReload = Completer<void>();
+    try {
+      await backend.selectNode(chat, selected);
+      // The path change reaches the widget's subscription on its test clock.
+      await tester.pump();
+      expect(backend.pauseReload, isNull);
+      cursor.complete();
+      await pending;
+    } finally {
+      if (!cursor.isCompleted) cursor.complete();
+      reload.complete();
+    }
+    await tester.pumpAndSettle();
+    expect(canvas.entries.last.nodeId, selected);
+    expect(canvas.entries, hasLength(71));
+    expect(canvas.onOlder, isNull);
   });
 
   testWidgets('a page of display passes, one a frame, is taken in together: not a canvas build each', (tester) async {

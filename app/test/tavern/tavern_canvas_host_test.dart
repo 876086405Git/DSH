@@ -95,6 +95,18 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
+  test('canvas history and scroll anchors on long conversations (under Node)', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-canvas-history-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_history_test.mjs'],
+      environment: {'DSH_HISTORY_PAGE': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
   test('canvas regex helpers reuse eligible rules across floors (under Node)', () async {
     final dir = Directory.systemTemp.createTempSync('dsh-canvas-regex-');
     addTearDown(() => dir.deleteSync(recursive: true));

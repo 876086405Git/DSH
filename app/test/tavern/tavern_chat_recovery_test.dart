@@ -214,19 +214,39 @@ void main() {
     final tavern = _Long();
     await _open(tester, tavern);
 
-    // The latest 60 first, with a marker that more is above.
-    expect(tavern.limits.last, 60);
-    expect(find.text('第 149 句'), findsOneWidget);
-    for (var i = 0; i < 12 && tavern.limits.last < 180; i++) {
-      await tester.drag(find.byKey(const ValueKey('tavern-transcript')), const Offset(0, 2400));
-      await tester.pumpAndSettle();
+    final transcript = find.byKey(const ValueKey('tavern-transcript'));
+    List<String> shownIds() {
+      final list = tester.widget<ListView>(transcript);
+      final children = (list.childrenDelegate as SliverChildListDelegate).children;
+      return [
+        for (final row in children)
+          if (row.key case ValueKey<String>(:final value) when RegExp(r'^n[0-9]+$').hasMatch(value)) value,
+      ];
     }
-    expect(tavern.limits, containsAllInOrder([60, 120, 180]));
-    // 180 asked, 150 there: the start of the chat, no more marker.
-    await tester.drag(find.byKey(const ValueKey('tavern-transcript')), const Offset(0, 20000));
+
+    Future<void> scrollToPage(int reads) async {
+      for (var i = 0; i < 12 && tavern.reads.length < reads; i++) {
+        await tester.drag(transcript, const Offset(0, 2400));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    // The reversed transcript shows 60 rows. The extra row is only a lookahead.
+    expect(tavern.reads, [(null, 61)]);
+    expect(shownIds(), [for (var i = 149; i >= 90; i--) 'n$i']);
+    expect(find.text('第 149 句'), findsOneWidget);
+
+    await scrollToPage(2);
+    expect(tavern.reads, [(null, 61), ('n90', 61)]);
+    expect(shownIds(), [for (var i = 149; i >= 30; i--) 'n$i']);
+
+    await scrollToPage(3);
+    expect(shownIds(), [for (var i = 149; i >= 0; i--) 'n$i']);
+    await tester.drag(transcript, const Offset(0, 20000));
     await tester.pumpAndSettle();
     expect(find.text('第 0 句'), findsOneWidget);
     expect(find.byKey(const ValueKey('tavern-older')), findsNothing);
+    expect(tavern.reads, [(null, 61), ('n90', 61), ('n30', 61)]);
   });
 
   testWidgets('editing a message opens a whole page and saves only a change', (tester) async {
@@ -311,11 +331,11 @@ class _NoKeyDraft extends PreviewTavern {
 class _Long extends PreviewTavern {
   _Long() : super(tick: const Duration(milliseconds: 1));
 
-  final limits = <int>[];
+  final reads = <(String?, int)>[];
 
   @override
   Future<List<TavernMessage>> path(String chatId, {int limit = 60, String? beforeNodeId}) async {
-    limits.add(limit);
+    reads.add((beforeNodeId, limit));
     final all = [
       for (var i = 0; i < 150; i++)
         TavernMessage(
@@ -326,6 +346,8 @@ class _Long extends PreviewTavern {
           at: DateTime(2026, 11, 10),
         ),
     ];
-    return all.sublist((all.length - limit).clamp(0, all.length));
+    final end = beforeNodeId == null ? all.length : all.indexWhere((m) => m.nodeId == beforeNodeId);
+    if (end < 0) throw StateError('Cursor missing from the path: $beforeNodeId');
+    return all.sublist((end - limit).clamp(0, end), end);
   }
 }

@@ -401,7 +401,10 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   void initState() {
     super.initState();
     _readAloud; // Bound now: dispose can't read providers.
-    _changes = _tavern.pathChanges(widget.chatId).listen((_) => unawaited(_reload()));
+    _changes = _tavern.pathChanges(widget.chatId).listen((_) {
+      _pathRevision++;
+      unawaited(_reload());
+    });
     // A script's 酒馆助手 generation that is not silent holds the composer,
     // as ST's send button is held.
     if (_tavern.scripts case final TavernHelperGenerationControl helper) {
@@ -495,11 +498,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// A full window came back: there may be older ones.
   bool _hasOlder = false;
   bool _loadingOlder = false;
+  int _pathRevision = 0;
+  int _shownPath = -1;
 
   /// [whole]: read the whole window even while a reply is written (an edit
   /// further back than the newest page).
   Future<void> _reload({bool whole = false}) async {
     final window = _window;
+    final revision = _pathRevision;
     // While a reply is written (kept every half second), the newest page
     // tells whether anything besides it changed: the whole window, hundreds
     // of messages once scrolled back, is not read again twice a second. What
@@ -510,17 +516,20 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       if (!mounted) return;
       if (_sameBesides(loaded.sublist(loaded.length - _page), newest, _streamNode)) return;
     }
-    final messages = await _tavern.path(widget.chatId, limit: window);
-    if (!mounted) return;
+    // One extra row distinguishes a complete window from an exact multiple of a page.
+    final path = await _tavern.path(widget.chatId, limit: window + 1);
+    if (!mounted || window != _window || revision != _pathRevision) return;
+    final hasOlder = path.length > window;
+    final messages = hasOlder ? path.sublist(path.length - window) : path;
     // The engine keeps the reply being written every half second; that one
     // is drawn from the stream, so the rest staying as they were is nothing
     // to draw again.
-    final hasOlder = messages.length >= window;
     if (_running && _sameBesides(_messages, messages, _streamNode) && hasOlder == _hasOlder) return;
     ref.read(tavernDisplayDepthsProvider(widget.chatId).notifier).update(messages);
     if (!_canvasOn) _pruneCanvasHtml();
     setState(() {
       _messages = messages;
+      _shownPath = revision;
       _hasOlder = hasOlder;
     });
     unawaited(_readPinned());
@@ -652,13 +661,37 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
 
   /// Near the oldest loaded message: load another page before it.
   Future<void> _loadOlder() async {
-    if (!_hasOlder || _loadingOlder) return;
-    setState(() {
-      _loadingOlder = true;
-      _window += _page;
-    });
-    await _reload();
-    if (mounted) setState(() => _loadingOlder = false);
+    final shown = _messages;
+    if (!_hasOlder || _loadingOlder || shown == null || shown.isEmpty) return;
+    final window = _window;
+    var expanded = false;
+    setState(() => _loadingOlder = true);
+    try {
+      List<TavernMessage>? earlier;
+      try {
+        earlier = await _tavern.path(widget.chatId, beforeNodeId: shown.first.nodeId, limit: _page + 1);
+      } on StateError {
+        // A branch change can remove the cursor while this request is in flight.
+      }
+      if (!mounted || _window != window) return;
+      _window = window + _page;
+      expanded = true;
+      if (earlier == null || _shownPath != _pathRevision || !identical(shown, _messages)) {
+        await _reload(whole: true);
+        return;
+      }
+      final extra = earlier.length > _page;
+      final page = extra ? earlier.sublist(earlier.length - _page) : earlier;
+      setState(() {
+        _messages = [...page, ...shown];
+        _hasOlder = extra;
+      });
+    } catch (_) {
+      if (expanded && _window == window + _page) _window = window;
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showBriefNotice(context.l10n.stateChatEarlierHistoryFailed);
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
   }
 
   void _run(Stream<TavernEvent> Function() start, {String? draft, bool rejoin = false, bool continuing = false}) {
@@ -2034,8 +2067,10 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                   )
                 : canvas
                 ? ref.watch(tavernCanvasBuilderProvider)(
+                    topInset: topInset,
                     entries: canvasEntries,
                     streaming: _canvasStream,
+                    onOlder: _hasOlder ? _loadOlder : null,
                     onMenu: (node) {
                       final m = messages?.where((m) => m.nodeId == node).firstOrNull;
                       if (m != null) unawaited(_menu(m, last: m.nodeId == lastCharacter));
@@ -2063,7 +2098,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                           if (novel) _immerse(n);
                           // The list runs newest first: what is left above is
                           // older. Only a scroll back asks for more.
-                          if (metrics.extentAfter < 600) unawaited(_loadOlder());
+                          // A scroll can end before the newly prepended rows have
+                          // been laid out. Its old extent belongs to the list drawn here.
+                          if (metrics.extentAfter < 600 && identical(shown, _messages)) unawaited(_loadOlder());
                         }
                       }
                       return false;

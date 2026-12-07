@@ -69,12 +69,14 @@ final class TavernCanvasLabels {
     this.failure = 'Failure',
     this.game = "A mini-game goes here; it can't be played here yet",
     this.replied = '{name} replied',
+    this.older = 'Load earlier messages',
   });
 
   final String letter, letterFrom, taken, clue, phone, phoneFrom, roll, rollCheck, success, failure, game;
 
   /// Said to a screen reader when a reply that was being written is in.
   final String replied;
+  final String older;
 
   Map<String, String> toJson() => {
     'letter': letter,
@@ -427,12 +429,13 @@ button,input,select,textarea{color-scheme:var(--dsh-scheme);}
 .mes_text pre{white-space:pre-wrap;}
 iframe[data-dsh-message]{display:block;width:100%;border:0;}
 .mes[data-streaming] .mes_text>:last-child::after,.mes[data-streaming] .mes_text:empty::after{content:"\\25CF" / "";color:var(--dsh-muted);margin-left:3px;font-size:.6em;vertical-align:middle;}
+#dsh-older{margin:8px 16px 0;}
 #dsh-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
 ${lowPower ? tavernCalmCss : ''}
 </style>
 ${themeCss.trim().isEmpty ? '' : '<style id="st-theme-css">${themeCss.replaceAll(RegExp('</style', caseSensitive: false), r'<\/style')}</style>'}
 </head>
-<body><div id="chat"></div><div id="dsh-live" aria-live="polite" aria-atomic="true"></div>
+<body><button type="button" id="dsh-older" hidden>${_escape(labels.older)}</button><div id="chat"></div><div id="dsh-live" aria-live="polite" aria-atomic="true"></div>
 $preload
 <script nonce="$nonce">
 (function(){
@@ -503,6 +506,56 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
   function nearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-80;}
   function toBottom(){window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});streamY=window.scrollY;}
   function sameMessage(a,b){return a===b||(a&&a.name===b.name&&a.user===b.user&&a.system===b.system&&a.html===b.html);}
+  var headerInset=0;
+  var older=document.getElementById('dsh-older');
+  if(older)older.addEventListener('click',function(){
+    if(older.hidden||older.disabled)return;
+    older.disabled=true;post({type:'older'});
+  });
+  // The canvas is a vertical column. Find the first message crossing the
+  // visible area below the header without forcing layout on each older floor.
+  function readingAnchor(){
+    var rows=chat.children,lo=0,hi=rows.length;
+    if(!hi||!rows[0].getBoundingClientRect)return null;
+    while(lo<hi){
+      var i=(lo+hi)>>>1;
+      if(rows[i].getBoundingClientRect().bottom<=headerInset)lo=i+1;else hi=i;
+    }
+    var row=rows[lo];
+    return row&&row.dataset.node?{row:row,index:lo,list:lastList,top:row.getBoundingClientRect().top}:null;
+  }
+  function restoreReading(a,list){
+    if(!a)return;
+    var row=a.row;
+    if(row.parentNode!==chat){
+      // An edit may replace the element. A swipe or a different branch may
+      // replace its identity as well; keep the corresponding displayed floor.
+      var index=list.findIndex(function(e){return e.node===a.row.dataset.node;});
+      if(index<0){
+        // A different branch can also shift the start of the loaded window.
+        // Align the two windows at their nearest shared message.
+        var positions=new Map(),nearest=Infinity;index=a.index;
+        list.forEach(function(e,i){positions.set(e.node,i);});
+        a.list.forEach(function(e,i){
+          var distance=Math.abs(i-a.index);
+          if(distance<nearest&&positions.has(e.node)){
+            nearest=distance;index=positions.get(e.node)+a.index-i;
+          }
+        });
+      }
+      row=chat.children[Math.max(0,Math.min(index,list.length-1))];
+    }
+    if(!row)return;
+    // Blink has not remembered a fresh row's size. Keep this one in real
+    // layout after scrolling or its 160px placeholder can clamp the page.
+    if(row!==a.row&&row.classList.contains('dsh-off'))sight.reveal(row);
+    var rect=row.getBoundingClientRect();
+    // A short alternate has no point corresponding to a deep offset in a
+    // tall card. Bring its beginning into view.
+    var top=a.top+rect.height<=headerInset?headerInset:a.top;
+    var shift=rect.top-top;
+    if(Math.abs(shift)>=0.5)window.scrollTo({top:window.scrollY+shift,behavior:'instant'});
+  }
   function mes(e){
     var m=document.createElement('div');
     m.className='mes';
@@ -576,6 +629,17 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
       e.code=x.code;e.committed=!!x.committed;e.fieldPath=x.fieldPath==null?null:x.fieldPath;
       c.no(e);
     },
+    setOlder:function(available,inset,complete){
+      if(!older)return;
+      var resized=typeof inset==='number'&&inset!==headerInset;
+      if(older.hidden===available||resized){
+        var anchor=older.disabled||!nearBottom()?readingAnchor():null;
+        if(resized){headerInset=inset;document.body.style.paddingTop=inset+'px';}
+        older.hidden=!available;
+        restoreReading(anchor,lastList);
+      }
+      if(complete)older.disabled=false;
+    },
     render:function(list){
       if(!Array.isArray(list)){
         var patch=list;list=lastList.slice(0,patch.length);
@@ -586,6 +650,7 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
         });
       }
       var stay=nearBottom()||!chat.firstChild;
+      var anchor=stay&&!(older&&older.disabled)?null:readingAnchor();
       clearStream();
       var replied=writing;writing=false;
       // A message drawn as it was is kept, not drawn again: its HTML (and
@@ -627,7 +692,7 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
       // The chat's scripts start once the story is drawn, its snapshot in.
       drawn=true;startScripts();
       activateMessages(fresh,stay);
-      if(stay)toBottom();
+      if(anchor)restoreReading(anchor,list);else if(stay)toBottom();
     },
     stream:function(name,html){
       if(html===null){clearStream();return;}
