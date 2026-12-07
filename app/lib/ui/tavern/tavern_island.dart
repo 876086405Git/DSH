@@ -22,7 +22,7 @@ import '../../tavern/tavern_provider.dart' show tavernPersonaSelectionProvider;
 import '../../tavern/tavern_settings.dart';
 import '../web/web_view_guard.dart';
 import '../web/web_view_page.dart' show RendererGone;
-import 'tavern_canvas_view.dart' show tavernLibrariesProvider;
+import 'tavern_canvas_view.dart' show tavernLibrariesProvider, tavernWebViewTextZoom;
 import 'tavern_toasts.dart';
 
 /// Builds the island for a part's HTML. Tests swap it.
@@ -317,15 +317,17 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
   Map<String, Color> _colors = const {};
   Map<String, Color>? _shown;
 
-  /// The page's own light / dark (prefers-color-scheme), kept with the app's:
-  /// set at attach, then in place on a theme change, as the colours are.
-  bool _wantDark = false;
-  bool? _darkSent;
+  /// The system text scale and the app's color scheme apply to the native
+  /// WebView, including changes that arrived while its guard was attaching.
+  late ({bool dark, int zoom}) _appearance;
+  ({bool dark, int zoom})? _sentAppearance;
 
-  void _syncDark() {
-    if (_darkSent == null || _darkSent == _wantDark) return;
-    _darkSent = _wantDark;
-    unawaited(_guard.setDark(_wantDark).catchError((_) {}));
+  void _syncAppearance() {
+    final sent = _sentAppearance;
+    if (sent == null || sent == _appearance) return;
+    _sentAppearance = _appearance;
+    if (sent.dark != _appearance.dark) unawaited(_guard.setDark(_appearance.dark).catchError((_) {}));
+    if (sent.zoom != _appearance.zoom) unawaited(_guard.setTextZoom(_appearance.zoom).catchError((_) {}));
   }
 
   // Some platforms retain the navigation delegate across loads. A finish
@@ -350,8 +352,12 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
     // what they write, once per step.
     final (text, accent) = (theme.colorScheme.onSurface, theme.colorScheme.primary);
     _colors = {'text': text, 'accent': accent};
-    _wantDark = theme.brightness == Brightness.dark;
-    _syncDark();
+    final bodySize = theme.textTheme.bodyLarge?.fontSize ?? 15.0;
+    _appearance = (
+      dark: theme.brightness == Brightness.dark,
+      zoom: tavernWebViewTextZoom(MediaQuery.textScalerOf(context), bodySize),
+    );
+    _syncAppearance();
     final key = (widget.html, noScripts, offline, lowPower, _libraries.length, _storyKey);
     if (key == _loaded) {
       _pushColors();
@@ -370,7 +376,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
       widget.html,
       text: text,
       accent: accent,
-      fontSize: theme.textTheme.bodyLarge?.fontSize ?? 15,
+      fontSize: bodySize,
       nonce: _nonce(),
       page: generation,
       noScripts: noScripts,
@@ -384,8 +390,6 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
     // Each mode loads into the same controller. Only the latest setup may
     // navigate after its platform calls return.
     bool current() => mounted && !_gone && generation == _generation && controller == _controller;
-    final textZoom = MediaQuery.textScalerOf(context).scale(100).round().clamp(50, 300);
-    final dark = theme.brightness == Brightness.dark;
     _live = _untold = false;
     unawaited(() async {
       await Future.wait(
@@ -411,10 +415,11 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
         ].map((f) => f.catchError((_) {})),
       );
       if (!current()) return;
-      await _guard.attach(controller, dark: dark, textZoom: textZoom).catchError((_) {});
+      final appearance = _appearance;
+      await _guard.attach(controller, dark: appearance.dark, textZoom: appearance.zoom).catchError((_) {});
       if (!current()) return;
-      _darkSent = dark;
-      _syncDark();
+      _sentAppearance = appearance;
+      _syncAppearance();
       await controller.loadHtmlString(document, baseUrl: tavernFrameBaseUrl).catchError((_) {});
     }());
   }
@@ -568,7 +573,7 @@ class _IslandPageState extends ConsumerState<_IslandPage> {
     _gone = true;
     _controller = null;
     _loaded = null;
-    _darkSent = null;
+    _sentAppearance = null;
     _live = _turn = false;
     widget.onGone();
   }

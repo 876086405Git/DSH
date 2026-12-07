@@ -18,7 +18,7 @@ function canvas() {
   const chat = { children: [], addEventListener() {}, querySelectorAll: () => [] };
   const host = {
     setTimeout, clearTimeout, addEventListener() {}, scrollTo() {},
-    document: { body: {}, documentElement: {}, getElementById: () => chat, querySelectorAll: () => [] },
+    document: { body: {}, documentElement: {style: {getPropertyValue: () => ''}}, getElementById: () => chat, querySelectorAll: () => [] },
     IntersectionObserver: class {}, MutationObserver: class { observe() {} },
     customElements: { get: () => true },
     getComputedStyle: () => ({ getPropertyValue: () => '', fontSize: '16px', lineHeight: '24px', fontFamily: 'sans-serif' }),
@@ -40,12 +40,12 @@ function canvas() {
   return { host, messages };
 }
 
-function front(host, id, view = {}) {
+function front(host, id, view = {}, rootStyle = {}) {
   const app = { textContent: '' }, spinner = { hidden: false };
   const doc = Object.assign(new EventTarget(), {
-    readyState: 'loading',
+    readyState: 'loading', documentElement: { style: rootStyle },
     head: { insertBefore(node) { this.firstChild = node; } }, body: { scrollHeight: 64, getBoundingClientRect: () => ({ bottom: 64 }) },
-    createElement: () => ({}), querySelectorAll: () => [], getElementById: (key) => key === 'app' ? app : spinner,
+    createElement: () => ({ownerDocument: doc}), querySelectorAll: () => [], getElementById: (key) => key === 'app' ? app : spinner,
   });
   const message = {
     isConnected: true, dataset: { node: 'node-' + id },
@@ -223,6 +223,43 @@ test('growing front ends keep a bottom reader attached and leave a reader of ear
   doc.body.scrollHeight = 840;
   resize();
   assert.equal(host.scrollY, 100);
+});
+
+test('an open card and a later card follow WebKit document text zoom', () => {
+  const { host } = canvas();
+  const root = host.document.documentElement;
+  const property = '-webkit-text-size-adjust';
+  let zoom = '130%', changed;
+  root.style = {
+    getPropertyValue: k => k === property ? zoom : '',
+    getPropertyPriority: k => k === property ? 'important' : '',
+  };
+  host.MutationObserver = class {
+    constructor(fn) { changed = fn; }
+    observe() {}
+  };
+  const writes = [];
+  const record = id => ({setProperty(k, value, priority) { writes.push([id, k, value, priority]); }});
+  const a = front(host, 1, {}, record('a'));
+  const live = [a.frame];
+  host.document.getElementById('chat').querySelectorAll = () => live;
+  zoom = '175%';
+  changed();
+  changed();
+  live.push(front(host, 3, {}, record('b')).frame);
+  zoom = '100%';
+  changed();
+  assert.deepEqual(writes, [
+    ['a', property, '130%', 'important'], ['a', property, '175%', 'important'],
+    ['b', property, '175%', 'important'], ['a', property, '100%', 'important'],
+    ['b', property, '100%', 'important'],
+  ]);
+});
+
+test('canvas body inherits the text adjustment set on the root', () => {
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'));
+  assert.match(css, /:root\s*\{[^}]*-webkit-text-size-adjust:\s*100%/);
+  assert.doesNotMatch(css, /(?:^|\})\s*body\s*\{[^}]*-webkit-text-size-adjust:\s*100%/);
 });
 
 test('jQuery selectors and ready handlers stay in each real frame', { skip: !process.env.CHROME_BIN }, async () => {

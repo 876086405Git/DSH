@@ -97,6 +97,15 @@ const tavernCanvasFramesJs = r'''
   function frontTheme(frame){
     var style=frame._dshTheme;
     if(!style)return;
+    // WKWebView applies live zoom to the main document. An already mounted
+    // srcdoc has its own root; the parent's style observer reaches it here.
+    if(webKitTextZoom){
+      var prop='-webkit-text-size-adjust',root=document.documentElement.style,zoom=root.getPropertyValue(prop);
+      if(zoom&&root.getPropertyPriority(prop)==='important'&&style._dshTextZoom!==zoom){
+        style.ownerDocument.documentElement.style.setProperty(prop,zoom,'important');
+        style._dshTextZoom=zoom;
+      }
+    }
     var outer=getComputedStyle(frame),vars='';
     ['--dsh-text','--dsh-accent','--dsh-muted','--dsh-user','--dsh-quote','--dsh-emphasis','--dsh-scheme',
      '--SmartThemeBodyColor','--SmartThemeQuoteColor','--SmartThemeEmColor','--SmartThemeUnderlineColor',

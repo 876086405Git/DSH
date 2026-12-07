@@ -357,6 +357,7 @@ String tavernCanvasDocument({
   bool lowPower = false,
   bool perf = false,
   int page = 0,
+  bool webKitTextZoom = false,
 }) {
   // The card goes in as JSON (see [_inScript]).
   final cardJson = noScripts || card == null ? 'null' : _inScript(card);
@@ -396,13 +397,14 @@ String tavernCanvasDocument({
 ${policy == null ? '' : '<meta http-equiv="Content-Security-Policy" content="$policy">'}
 <style>
 :root{
+  -webkit-text-size-adjust:100%;
   ${tavernPageColors({'text': text, 'accent': accent, 'muted': muted, 'user': userTint, 'quote': quote, 'emphasis': emphasis}).entries.map((e) => '${e.key}:${e.value};').join()}
   --SmartThemeBodyColor:var(--dsh-text);--SmartThemeQuoteColor:var(--dsh-quote);--SmartThemeEmColor:var(--dsh-emphasis);
   --SmartThemeUnderlineColor:var(--dsh-accent);--SmartThemeBorderColor:var(--dsh-muted);
   --mainFontSize:${fontSize}px;
 }
 html,body{margin:0;padding:0;background:transparent;}
-body{color:var(--dsh-text);font:var(--mainFontSize)/$lineHeight system-ui,-apple-system,"Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere;-webkit-text-size-adjust:100%;}
+body{color:var(--dsh-text);font:var(--mainFontSize)/$lineHeight system-ui,-apple-system,"Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere;}
 #chat{display:flex;flex-direction:column;gap:14px;padding:12px 16px 24px;}
 .mes{display:flex;flex-direction:column;contain-intrinsic-size:auto 160px;}
 .mes.dsh-off{content-visibility:auto;}
@@ -496,7 +498,7 @@ $tavernOffscreenJs
 $tavernScopeJs
   var sight=dshOffscreen();
   // 省电渲染: each newly drawn piece's styles calmed.
-  var lowPower=$lowPower;
+  var lowPower=$lowPower,webKitTextZoom=$webKitTextZoom;
 ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
   function nearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-80;}
   function toBottom(){window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});streamY=window.scrollY;}
