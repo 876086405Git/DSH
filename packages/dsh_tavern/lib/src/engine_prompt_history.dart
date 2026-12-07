@@ -63,8 +63,12 @@ _PromptHistoryWindow? _plainPromptHistory(
   var spent = 0;
   var bodyNodes = 0;
   var cursor = leaf;
+  var pageSize = 1;
   while (cursor != null && spent <= budget) {
-    final page = engine._store.promptHistoryTo(turn.chat.id, cursor, limit: 32);
+    // The newest body may already exhaust the budget. Its source also
+    // supplies the macro chat identity, so read that one row only once.
+    final atLeaf = cursor == leaf;
+    final page = engine._store.promptHistoryTo(turn.chat.id, cursor, limit: pageSize, includeSource: atLeaf);
     bodyNodes += page.length;
     for (final node in page.reversed) {
       reversed.add(node);
@@ -83,6 +87,8 @@ _PromptHistoryWindow? _plainPromptHistory(
       if (spent > budget) break;
     }
     cursor = page.first.message.parentId;
+    // Splitting the original first page must not pull in its 33rd body.
+    pageSize = atLeaf ? 31 : 32;
   }
   final nodes = reversed.reversed.toList();
   final first = path.isEmpty
@@ -92,11 +98,7 @@ _PromptHistoryWindow? _plainPromptHistory(
       : engine._store.promptHistoryTo(turn.chat.id, path.first.nodeId, limit: 1).single;
   if (path.isNotEmpty && nodes.length != path.length) bodyNodes++;
   if (first != null && !_plainPromptText(first.message.text)) return null;
-  final identityNode = leaf == null
-      ? null
-      : engine._store.promptHistoryTo(turn.chat.id, leaf, limit: 1, includeSource: true).single;
-  if (identityNode != null) bodyNodes++;
-  return _PromptHistoryWindow(nodes, path, first, identityNode, bodyNodes);
+  return _PromptHistoryWindow(nodes, path, first, nodes.lastOrNull, bodyNodes);
 }
 
 // Recursion adds admitted entry text, not older messages. Only the separate
