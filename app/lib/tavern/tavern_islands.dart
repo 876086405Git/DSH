@@ -417,8 +417,15 @@ const _storyJs = r'''
     a=floor(a);b=floor(b);
     if(a>b){var t=a;a=b;b=t;}
     var role=o.role||'all',hide=o.hide_state||'all',out=[];
-    for(var f=Math.max(a,0);f<=b;f++){
-      var x=d.floors&&d.floors[f];
+    // A range can cover hundreds of messages while this island holds only
+    // a few floors. A single-floor getter still needs just one lookup.
+    var floors=d.floors||{},ids=a===b?[Math.max(a,0)]:Object.keys(floors).filter(function(k){
+      return /^(0|[1-9]\d*)$/.test(k);
+    }).map(Number).sort(function(x,y){return x-y;});
+    for(var i=0;i<ids.length;i++){
+      var f=ids[i];
+      if(!(f>=0&&f>=a&&f<=b))continue;
+      var x=floors[f];
       if(!x||(role!=='all'&&x.role!==role))continue;
       if((hide==='hidden'&&!x.is_hidden)||(hide==='unhidden'&&x.is_hidden))continue;
       var r={message_id:f,name:x.name,role:x.role,is_hidden:!!x.is_hidden,message:x.message,data:clone(x.data)||{},extra:{}};

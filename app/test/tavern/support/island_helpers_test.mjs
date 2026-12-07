@@ -101,3 +101,42 @@ test("toastr is the app's notice, its text only", () => {
     { type: 'toastClear', id: null },
   ]);
 });
+
+test('a status card reads only its available floors over a long range', () => {
+  const { window } = island();
+  const book = (role, message, hidden = false) => ({ role, message, name: '茶客', is_hidden: hidden, data: { line: message } });
+  let reads = 0;
+  function update(last, own, rows) {
+    const floors = new Proxy(rows, {
+      get(target, key) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key);
+      },
+    });
+    window.dshStoryUpdate({ ...window.dshStory, last, messageId: own, floors });
+  }
+  for (const total of [100, 300, 500]) {
+    const last = total - 1, own = Math.floor(last / 2);
+    update(last, own, { [last]: book('user', '后记'), [own]: book('assistant', '茶凉了', true), 0: book('assistant', '初见') });
+    reads = 0;
+    const actual = window.getChatMessages(`${last}-0`, { include_swipes: true });
+    const rows = plain(actual);
+    assert.deepEqual(rows.map(row => row.message_id), [0, own, last]);
+    assert.equal(reads, 3, `numeric floor reads in ${total} messages`);
+    for (const zero of [-0, '-0', '-0-0']) {
+      assert.equal(window.getChatMessages(zero)[0].message_id, 0);
+    }
+    assert.equal(rows[1].message, '茶凉了');
+    assert.deepEqual(rows[1].swipes, ['茶凉了']);
+    assert.deepEqual(rows[1].swipes_data, [{ line: '茶凉了' }]);
+    actual[1].data.line = '副本';
+    actual[1].swipes_data[0].line = '备选副本';
+    const hidden = plain(window.getChatMessages(`-${total}--1`, { role: 'assistant', hide_state: 'hidden' }));
+    assert.deepEqual(hidden.map(row => [row.message_id, row.data.line]), [[own, '茶凉了']]);
+    assert.deepEqual(plain(window.getChatMessages('1-5')), []);
+    assert.deepEqual(plain(window.getChatMessages(-1)).map(row => row.message), ['后记']);
+    update(last - 1, own, { [own]: book('assistant', '茶又热了'), [last - 1]: book('user', '新后记') });
+    const refreshed = plain(window.getChatMessages(`0-${last}`, { hide_state: 'unhidden' }));
+    assert.deepEqual(refreshed.map(row => row.message), ['茶又热了', '新后记']);
+  }
+});
