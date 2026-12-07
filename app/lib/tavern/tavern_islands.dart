@@ -9,9 +9,12 @@
 import 'dart:convert';
 import 'dart:ui' show Color;
 
+import 'tavern_code_spans.dart';
 import 'tavern_components.dart';
 import 'tavern_font_styles.dart';
 import 'tavern_page_perf.dart';
+
+export 'tavern_code_spans.dart' show tavernFence, tavernStreamFence;
 
 /// Where islands and 整页画布 are loaded from: their pages' origin, so a card's
 /// localStorage works (a page with no base URL has the origin "null", which
@@ -85,17 +88,6 @@ Map<String, String> tavernPageColors(Map<String, Color> colors) => {
 String tavernPageColorsJs(Map<String, Color> colors) =>
     '(function(s){${tavernPageColors(colors).entries.map((e) => 's.setProperty(${jsonEncode(e.key)},${jsonEncode(e.value)});').join()}})(document.documentElement.style)';
 
-/// A fenced code block (up to three spaces in, as Markdown allows): its
-/// fence, its info string, its body. As CommonMark has it, the whole opening
-/// run is the fence, and it closes on a run of the same mark at least as long.
-const _fenceOpen = r'^[ ]{0,3}(`{3,}(?!`)|~{3,}(?!~))([^\n`]*)';
-const _fenceClose = r'\n?^[ ]{0,3}\1(?:(?<=`)`*|(?<=~)~*)[ \t]*$';
-final tavernFence = RegExp('$_fenceOpen\n([\\s\\S]*?)$_fenceClose', multiLine: true);
-
-/// While a reply is being written its last fence may still be open. Match it
-/// through the end of the input so its body never goes through the prose path.
-final tavernStreamFence = RegExp('$_fenceOpen(?:\n|\$)([\\s\\S]*?)(?:$_fenceClose|(?![\\s\\S]))', multiLine: true);
-
 /// Whether a code block with [info] (its info string) and [body] is a page
 /// to show rather than code: an ```html block, or — whatever its language,
 /// or none — a whole page, as 酒馆助手 renders any code block whose text has
@@ -150,6 +142,19 @@ final _blockHtml = RegExp(
   caseSensitive: false,
 );
 
+bool _hasBlockOutsideCode(String text) {
+  if (!_blockHtml.hasMatch(text)) return false;
+  if (!text.contains('`') && !text.contains('~')) return true;
+  final spans = tavernLiteralRanges(text);
+  var span = 0;
+  return _blockHtml.allMatches(text).any((tag) {
+    while (span < spans.length && tag.start >= spans[span].end) {
+      span++;
+    }
+    return span == spans.length || tag.start < spans[span].start;
+  });
+}
+
 /// Text that is only a little punctuation: what follows a component in the
 /// same sentence (「…`</dsh-item>`。」) goes back onto the text before it.
 final _trailing = RegExp(r'^[\s\p{P}]{1,3}$', unicode: true);
@@ -173,10 +178,7 @@ List<TavernPart> tavernParts(String text, {bool islands = true}) {
       }
     }
     parts.add(
-      // HTML in a code block is code, not a reason for a page.
-      islands && _blockHtml.hasMatch(segment.replaceAll(tavernFence, ''))
-          ? TavernIslandPart(_htmlOf(segment))
-          : TavernTextPart(segment.trim()),
+      islands && _hasBlockOutsideCode(segment) ? TavernIslandPart(_htmlOf(segment)) : TavernTextPart(segment.trim()),
     );
   }
 
@@ -193,7 +195,7 @@ List<TavernPart> tavernParts(String text, {bool islands = true}) {
 
   var at = 0;
   if (islands) {
-    for (final fence in tavernFence.allMatches(source)) {
+    for (final fence in tavernProseFences(source)) {
       final html = fence[3]!;
       // Other code stays in the text, Markdown's to draw.
       if (!tavernFenceIsHtml(fence[2]!, html)) continue;
@@ -212,19 +214,29 @@ List<TavernPart> tavernParts(String text, {bool islands = true}) {
 /// italics.
 String _htmlOf(String segment) {
   final out = <String>[];
+  final emphasis = RegExp(r'\*([^*\n]+)\*');
+  String prose(String text) {
+    String words(String s) => s.replaceAllMapped(emphasis, (m) => '<em>${m[1]}</em>').replaceAll('\n', '<br>');
+    final result = StringBuffer();
+    var at = 0;
+    for (final span in tavernCodeSpans(text)) {
+      result.write(words(text.substring(at, span.start)));
+      final code = tavernCodeText(text, span).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      result.write('<code>$code</code>');
+      at = span.end;
+    }
+    return (result..write(words(text.substring(at)))).toString();
+  }
+
   void blocks(String text) {
     for (final block in tavernHtmlBlocks(text.trim())) {
       if (block.trim().isEmpty) continue;
-      out.add(
-        block.trimLeft().startsWith('<')
-            ? block
-            : '<p>${block.trim().replaceAllMapped(RegExp(r'\*([^*\n]+)\*'), (m) => '<em>${m[1]}</em>').replaceAll('\n', '<br>')}</p>',
-      );
+      out.add(block.trimLeft().startsWith('<') ? tavernHtmlBlockCode(block) : '<p>${prose(block.trim())}</p>');
     }
   }
 
   var at = 0;
-  for (final fence in tavernFence.allMatches(segment)) {
+  for (final fence in tavernProseFences(segment)) {
     blocks(segment.substring(at, fence.start));
     final code = fence[3]!.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
     out.add('<pre><code>$code</code></pre>');

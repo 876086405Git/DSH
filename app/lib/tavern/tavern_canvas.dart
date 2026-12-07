@@ -19,8 +19,9 @@ import 'tavern_canvas_helpers.dart';
 import 'tavern_canvas_host.dart';
 import 'tavern_font_styles.dart';
 import 'tavern_card_scripts.dart' show tavernUsesMvu;
+import 'tavern_code_spans.dart';
 import 'tavern_front_bounds.dart';
-import 'tavern_islands.dart' show tavernFence, tavernFenceIsHtml, tavernHtmlBlocks, tavernPageColors, tavernStreamFence;
+import 'tavern_islands.dart' show tavernFenceIsHtml, tavernHtmlBlocks, tavernPageColors;
 import 'tavern_page_perf.dart';
 
 /// One message on the canvas.
@@ -130,7 +131,7 @@ String? tavernCanvasUpdate(List<TavernCanvasEntry>? previous, List<TavernCanvasE
 String _escape(String text) =>
     text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
-final _inlineMarkup = RegExp(r'''`([^`\n]+)`|<(?:[^<>"']|"[^"]*"|'[^']*')*>''');
+final _inlineMarkup = RegExp(r'''<(?:[^<>"']|"[^"]*"|'[^']*')*>''');
 
 /// What is said, as ST marks it: the quote marks kept, inside a <q>.
 final _said = RegExp('"[^"\\n]*"|\u201C[^\u201D\\n]*\u201D|\u00AB[^\u00BB\\n]*\u00BB|「[^」\\n]*」|『[^』\\n]*』|＂[^＂\\n]*＂');
@@ -142,14 +143,23 @@ final _emUnderscore = RegExp(r'(?<![\w_])_(?![\s_])([^_\n]+?)(?<!\s)_(?![\w_])')
 /// attributes say) as written.
 String _inline(String text) {
   final out = StringBuffer();
-  var at = 0;
-  for (final mark in _inlineMarkup.allMatches(text)) {
-    out.write(_words(text.substring(at, mark.start)));
-    final code = mark[1];
-    out.write(code == null ? mark[0]! : '<code>${_escape(code)}</code>');
-    at = mark.end;
+  void prose(String part) {
+    var at = 0;
+    for (final mark in _inlineMarkup.allMatches(part)) {
+      out.write(_words(part.substring(at, mark.start)));
+      out.write(mark[0]!);
+      at = mark.end;
+    }
+    out.write(_words(part.substring(at)));
   }
-  out.write(_words(text.substring(at)));
+
+  var at = 0;
+  for (final span in tavernCodeSpans(text)) {
+    prose(text.substring(at, span.start));
+    out.write('<code>${_escape(tavernCodeText(text, span))}</code>');
+    at = span.end;
+  }
+  prose(text.substring(at));
   return out.toString();
 }
 
@@ -182,7 +192,7 @@ String tavernStoryHtml(String text, {bool streaming = false}) {
       final trimmed = block.trim();
       if (trimmed.isEmpty) continue;
       if (_blockTag.hasMatch(trimmed)) {
-        out.add(trimmed);
+        out.add(tavernHtmlBlockCode(trimmed));
       } else if (_heading.firstMatch(trimmed) case final h? when !trimmed.contains('\n')) {
         final level = h[1]!.length;
         out.add('<h$level>${_inline(h[2]!)}</h$level>');
@@ -197,9 +207,13 @@ String tavernStoryHtml(String text, {bool streaming = false}) {
 
   int prose(int start, int limit) {
     final segment = source.substring(start, limit);
+    // A raw page at the start needs no Markdown scan. Other front ends in
+    // this prose segment can share the first scan if backticks occur.
+    late final codeEnds = tavernCodeRunEnds(segment);
+    Map<int, int> readCodeEnds() => codeEnds;
     var pos = 0;
     while (pos < segment.length) {
-      final offset = tavernFrontStart(segment, pos, documentsOnly: !streaming);
+      final offset = tavernFrontStart(segment, pos, documentsOnly: !streaming, readCodeEnds: readCodeEnds);
       if (offset == null) break;
       blocks(segment.substring(pos, offset));
       final card = start + offset;

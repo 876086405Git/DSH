@@ -1,3 +1,5 @@
+import 'tavern_code_spans.dart';
+
 final _tag = RegExp(r'<(/?)(!?[a-z][\w:.-]*)', caseSensitive: false);
 final _tagEnd = RegExp(r'''(?:[^"'>]|"[^"]*"|'[^']*')*>''');
 final _space = RegExp(r'\s*');
@@ -6,10 +8,9 @@ final _rawEnd = {
   for (final name in ['script', 'style', 'textarea', 'title', 'iframe'])
     name: RegExp('</$name\\s*>', caseSensitive: false),
 };
-const _void = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'};
 
 final _nextHtml = RegExp(r'<!--|<(/?)(!?[a-z][\w:.-]*)', caseSensitive: false);
-final _nextMarkup = RegExp(r'<!--|`[^`\n]+`|<(/?)(!?[a-z][\w:.-]*)', caseSensitive: false);
+final _nextMarkup = RegExp(r'<!--|`+|<(/?)(!?[a-z][\w:.-]*)', caseSensitive: false);
 final _indent = RegExp(r'[ \t]{0,3}');
 final _htmlDoctype = RegExp(r'\s+html\b', caseSensitive: false);
 const _streamRoots = {
@@ -19,8 +20,15 @@ const _streamRoots = {
 
 /// Finds the next raw card outside attributes, comments, code spans and raw
 /// element text. Committed front ends start with a document at a line's start.
-int? tavernFrontStart(String segment, int from, {bool documentsOnly = false, bool rawHtml = false}) {
+int? tavernFrontStart(
+  String segment,
+  int from, {
+  bool documentsOnly = false,
+  bool rawHtml = false,
+  Map<int, int> Function()? readCodeEnds,
+}) {
   final markup = rawHtml ? _nextHtml : _nextMarkup;
+  late final ends = readCodeEnds?.call() ?? tavernCodeRunEnds(segment);
   while (from < segment.length) {
     final token = markup.allMatches(segment, from).firstOrNull;
     if (token == null) break;
@@ -32,7 +40,8 @@ int? tavernFrontStart(String segment, int from, {bool documentsOnly = false, boo
     }
     final tag = token[2]?.toLowerCase();
     if (tag == null) {
-      from = token.end;
+      final start = tavernCodeStart(segment, token.start);
+      from = start < token.end ? ends[start] ?? token.end : token.end;
       continue;
     }
     final opening = token[1] != '/';
@@ -99,7 +108,7 @@ int? tavernFrontEnd(String source, int start) {
     if (root.isEmpty) {
       root = name;
       document = _pageTags.contains(root);
-      if (_void.contains(root) || (root == 'svg' && source.startsWith('/>', at - 2))) return at;
+      if (tavernVoidTags.contains(root) || (root == 'svg' && source.startsWith('/>', at - 2))) return at;
     }
     if (!closing && name == 'pre' && root != 'pre') {
       final close = tavernFrontEnd(source, next);
