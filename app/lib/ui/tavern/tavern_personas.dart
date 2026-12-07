@@ -282,6 +282,7 @@ class _TavernPersonaEditPageState extends ConsumerState<TavernPersonaEditPage> {
   late final _name = TextEditingController(text: widget.persona?.name ?? '');
   late final _description = TextEditingController(text: widget.persona?.description ?? '');
   late String? _avatar = widget.persona?.avatarPath;
+  late TavernPersona? _stored = widget.persona;
 
   /// Whether it is (to be) the default; null until the selection is read.
   bool? _default;
@@ -327,7 +328,7 @@ class _TavernPersonaEditPageState extends ConsumerState<TavernPersonaEditPage> {
 
   bool _dirty() {
     if (_saving) return false;
-    final p = widget.persona;
+    final p = _stored;
     if (p == null) return _name.text.trim().isNotEmpty || _description.text.isNotEmpty || _avatar != null;
     return _name.text != p.name ||
         _description.text != p.description ||
@@ -383,7 +384,11 @@ class _TavernPersonaEditPageState extends ConsumerState<TavernPersonaEditPage> {
     if (_name.text.trim().isEmpty) return setState(() => _nameError = l10n.tavernNameNeeded);
     final navigator = Navigator.of(context);
     final tavern = ref.read(tavernProvider);
-    final old = widget.persona;
+    final old = _stored;
+    final avatar = _avatar;
+    // While the profile write is pending, it owns this draft file even if
+    // the editor closes. A failed write returns ownership to the editor.
+    final pendingAvatar = _picked.remove(avatar) ? avatar : null;
     setState(() {
       _saving = true;
       _error = null;
@@ -391,20 +396,29 @@ class _TavernPersonaEditPageState extends ConsumerState<TavernPersonaEditPage> {
     try {
       final TavernPersona saved;
       if (old == null) {
-        saved = await tavern.createPersona(name: _name.text, description: _description.text, avatarPath: _avatar);
+        saved = await tavern.createPersona(name: _name.text, description: _description.text, avatarPath: avatar);
       } else {
         saved = await tavern.updatePersona(
           old.id,
           name: _name.text == old.name ? null : _name.text,
           description: _description.text == old.description ? null : _description.text,
-          avatarPath: _avatar != old.avatarPath ? _avatar : null,
-          clearAvatar: _avatar == null && old.avatarPath != null,
+          avatarPath: avatar != old.avatarPath ? avatar : null,
+          clearAvatar: avatar == null && old.avatarPath != null,
         );
       }
+      _stored = saved;
+      if (old?.avatarPath case final previous? when previous != saved.avatarPath) unawaited(_dropAvatar(previous));
       if (_default case final makeDefault? when makeDefault != _wasDefault) {
         await tavern.setDefaultPersona(makeDefault ? saved.id : null);
       }
     } on Object {
+      if (pendingAvatar != null && _stored?.avatarPath != pendingAvatar) {
+        if (mounted) {
+          _picked.add(pendingAvatar);
+        } else {
+          await _dropAvatar(pendingAvatar);
+        }
+      }
       if (mounted) {
         setState(() {
           _saving = false;
@@ -413,9 +427,6 @@ class _TavernPersonaEditPageState extends ConsumerState<TavernPersonaEditPage> {
       }
       return;
     }
-    // Kept now: not tidied away when the page closes. The one it replaced is.
-    _picked.remove(_avatar);
-    if (old?.avatarPath case final previous? when previous != _avatar) unawaited(_dropAvatar(previous));
     if (mounted) navigator.pop();
   }
 
