@@ -488,19 +488,23 @@ class _TavernCanvasViewState extends ConsumerState<TavernCanvasView> {
     if (!_ready || controller == null || chat == null) return;
     final personas = ref.read(tavernPersonasProvider).value ?? const <TavernPersona>[];
     final json = tavernCanvasPersonas(personas, ref.read(tavernPersonaSelectionProvider(chat)).value);
-    unawaited(controller.runJavaScript('window.dsh&&dsh.setPersonas(${jsonEncode(json)})').catchError((_) {}));
-    unawaited(_pushAvatars(controller, personas));
+    final page = _document;
+    final selection = controller.runJavaScript(tavernCanvasPersonasJs(page, json));
+    unawaited(_pushAvatars(controller, page, personas, selection));
   }
 
   /// The personas' pictures the page does not have yet, each as it is read.
   final _avatars = TavernCanvasPersonaAvatars();
 
-  Future<void> _pushAvatars(WebViewController controller, List<TavernPersona> personas) async {
-    for (final (id, url) in await _avatars.changes(personas)) {
-      if (!mounted || !identical(controller, _controller)) return;
-      await controller
-          .runJavaScript('window.dsh&&dsh.setPersonaAvatar(${jsonEncode(id)},${jsonEncode(url)})')
-          .catchError((_) {});
+  Future<void> _pushAvatars(
+    WebViewController controller,
+    int page,
+    List<TavernPersona> personas,
+    Future<void> selection,
+  ) async {
+    for (final (id, url) in await _avatars.updates(personas, selection: selection)) {
+      if (!mounted || !_ready || page != _document || !identical(controller, _controller)) return;
+      await controller.runJavaScript(tavernCanvasPersonaAvatarJs(page, id, url)).catchError((_) {});
     }
   }
 
