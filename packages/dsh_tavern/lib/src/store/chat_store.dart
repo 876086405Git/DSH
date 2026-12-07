@@ -381,7 +381,9 @@ class ChatStore {
   // the unchanged FTS trigger's correct OLD values. Do not attach a previous
   // continuation's completed inspection or usage to a recovered partial body.
   void _recoverPendingNodes() {
-    if (_db.select('SELECT 1 FROM nodes WHERE stream_text IS NOT NULL OR deleted_by IS NOT NULL LIMIT 1').isEmpty &&
+    // Each arm can use its own partial index, even when both are empty.
+    if (_db.select('''SELECT 1 FROM nodes WHERE stream_text IS NOT NULL
+        UNION ALL SELECT 1 FROM nodes WHERE deleted_by IS NOT NULL LIMIT 1''').isEmpty &&
         _db.select('SELECT 1 FROM deleted_subtrees LIMIT 1').isEmpty &&
         !hasPendingToolRecords()) {
       return;
