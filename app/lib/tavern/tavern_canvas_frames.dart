@@ -51,6 +51,7 @@ const tavernCanvasFramesJs = r'''
     var frame=w.frameElement;
     if(!frame||frame.ownerDocument!==document||!frame.hasAttribute('data-dsh-message'))return;
     var doc=w.document;
+    watchReadingInput(w);
     var message=owner(frame);
     if(message)sight.frontMedia(message,doc);
     if(runScripts&&!frame.hasAttribute('sandbox'))frontApi(w,frame);

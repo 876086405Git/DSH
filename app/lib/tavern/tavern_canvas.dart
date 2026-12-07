@@ -504,7 +504,90 @@ $tavernScopeJs
   var lowPower=$lowPower,webKitTextZoom=$webKitTextZoom;
 ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
   function nearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-80;}
-  function toBottom(){window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});streamY=window.scrollY;}
+  function toBottom(){
+    if(waitingForHeight)return;
+    window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});streamY=window.scrollY;
+  }
+  // The renderer cannot be queried after it dies. Keep one floor and its
+  // offset in Flutter while reading back; a scroll burst sends its latest
+  // position, without measuring every floor or sending its HTML.
+  var readingTimer=null,readingNode=null,readingTop=0,waitingForHeight=null;
+  function reportReading(){
+    clearTimeout(readingTimer);readingTimer=null;
+    if(waitingForHeight)return;
+    if(!chat.firstElementChild)return;
+    var node=null,top=0;
+    if(!nearBottom()){
+      var anchor=readingAnchor();if(!anchor)return;
+      node=anchor.row.dataset.node;top=anchor.top;
+    }
+    if(node===readingNode&&top===readingTop)return;
+    readingNode=node;readingTop=top;post({type:'reading',node:node,top:top});
+  }
+  if(window.addEventListener){
+    window.addEventListener('scroll',function(){
+      var wait=waitingForHeight;
+      if(wait&&window.scrollY!==wait.y&&document.body.scrollHeight===wait.extent&&window.innerHeight===wait.viewport&&
+        Math.abs(wait.row.getBoundingClientRect().top-wait.top)>1)stopReadingWait();
+      if(readingTimer===null)readingTimer=setTimeout(reportReading,100);
+    },{passive:true});
+    window.addEventListener('pagehide',function(){
+      clearTimeout(readingTimer);readingTimer=null;stopReadingWait();
+    });
+  }
+  var readingViews=new Set(),readingEvents=['wheel','touchstart','pointerdown','keydown'];
+  function watchReadingInput(view){
+    if(!waitingForHeight||!view||readingViews.has(view))return;
+    readingViews.add(view);
+    readingEvents.forEach(function(name){view.addEventListener(name,readingInput,{capture:true,passive:true});});
+    if(view!==window)view.addEventListener('pagehide',readingViewGone);
+  }
+  function readingViewGone(e){unwatchReadingInput(e.currentTarget);}
+  function unwatchReadingInput(view){
+    if(!readingViews.delete(view))return;
+    readingEvents.forEach(function(name){view.removeEventListener(name,readingInput,{capture:true});});
+    if(view!==window)view.removeEventListener('pagehide',readingViewGone);
+  }
+  function stopReadingWait(){
+    if(!waitingForHeight)return;
+    waitingForHeight.observer.disconnect();waitingForHeight=null;
+    readingViews.forEach(unwatchReadingInput);
+  }
+  function readingInput(){stopReadingWait();reportReading();}
+  function recoverReading(row,top){
+    stopReadingWait();
+    // Blink can discard the intrinsic size again before first paint.
+    // Leave the restored row visible until a fresh observation takes over.
+    if(row.classList.contains('dsh-off'))sight.reveal(row);
+    function place(first){
+      var rect=row.getBoundingClientRect(),fits=top+rect.height>headerInset;
+      var wanted=fits?top:headerInset;
+      if((first||fits)&&Math.abs(rect.top-wanted)>1){
+        window.scrollTo({top:window.scrollY+rect.top-wanted,behavior:'instant'});
+        rect=row.getBoundingClientRect();
+      }
+      // A short following row can clamp the scroll or leave it close enough
+      // to the end for its next frame resize to start following the bottom.
+      return fits&&Math.abs(rect.top-top)<=1&&!nearBottom();
+    }
+    if(place(true)||!window.ResizeObserver){reportReading();return;}
+    readingNode=row.dataset.node;readingTop=top;
+    post({type:'reading',node:readingNode,top:top});
+    function remember(){
+      waitingForHeight={row:row,observer:observer,y:window.scrollY,top:row.getBoundingClientRect().top,
+        extent:document.body.scrollHeight,viewport:window.innerHeight};
+    }
+    var observer=new ResizeObserver(function(){
+      if(!waitingForHeight||waitingForHeight.observer!==observer)return;
+      if(row.parentNode!==chat){stopReadingWait();reportReading();return;}
+      if(place(false)){stopReadingWait();reportReading();}else remember();
+    });
+    remember();observer.observe(row);observer.observe(chat);
+    watchReadingInput(window);
+    chat.querySelectorAll('iframe[data-dsh-message]').forEach(function(f){
+      if(f.contentDocument)watchReadingInput(f.contentWindow);
+    });
+  }
   function sameMessage(a,b){return a===b||(a&&a.name===b.name&&a.user===b.user&&a.system===b.system&&a.html===b.html);}
   var headerInset=0;
   var older=document.getElementById('dsh-older');
@@ -640,7 +723,7 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
       }
       if(complete)older.disabled=false;
     },
-    render:function(list){
+    render:function(list,resume){
       if(!Array.isArray(list)){
         var patch=list;list=lastList.slice(0,patch.length);
         patch.changes.forEach(function(change){
@@ -655,14 +738,20 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
       var replied=writing;writing=false;
       // A message drawn as it was is kept, not drawn again: its HTML (and
       // anything a card put in it) stays as it is.
-      var kept=Object.create(null),fresh=[],wanted=new Map(),keptMarks=new Map();
+      var kept=Object.create(null),fresh=[],wanted=new Map(),keptMarks=new Map(),resumeRow=null;
       list.forEach(function(e){wanted.set(e.node,e);});
       // Removing obsolete rows first leaves the surviving iframes connected.
       for(var c=chat.firstElementChild,next;c;c=next){
         next=c.nextElementSibling;
         var e=wanted.get(c.dataset.node);
         if(e&&(!c._dshMark||marks.has(c._dshMark))&&sameMessage(c._dsh,e))kept[c.dataset.node]=c;
-        else{sight.unwatch(c);releaseFronts(c);c.remove();}
+        else{
+          if(waitingForHeight&&waitingForHeight.row===c){
+            if(e&&!resume)resume={node:e.node,top:readingTop};
+            stopReadingWait();
+          }
+          sight.unwatch(c);releaseFronts(c);c.remove();
+        }
       }
       for(var i=0;i<list.length;i++){
         var e=list[i],m=kept[e.node||''];
@@ -672,6 +761,7 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
         }
         else{m=mes(e);fresh.push(m);}
         m._dsh=e;
+        if(resume&&resume.node===e.node)resumeRow=m;
         // Only the latest are always drawn; the rest while in sight.
         sight.watch(m,i>=list.length-$tavernCanvasTail);
         var at=chat.children[i];
@@ -691,8 +781,12 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
       if(replied&&last&&fresh.indexOf(last)>=0&&last.getAttribute('is_user')!=='true')say(fill(L.replied,'name',last.getAttribute('aria-label')||''));
       // The chat's scripts start once the story is drawn, its snapshot in.
       drawn=true;startScripts();
-      activateMessages(fresh,stay);
-      if(anchor)restoreReading(anchor,list);else if(stay)toBottom();
+      activateMessages(fresh,stay&&!resumeRow);
+      if(resumeRow)recoverReading(resumeRow,resume.top);
+      else{
+        if(resume)post({type:'reading',node:null,top:0});
+        if(anchor&&!resume)restoreReading(anchor,list);else if(stay)toBottom();
+      }
     },
     stream:function(name,html){
       if(html===null){clearStream();return;}
@@ -1071,6 +1165,7 @@ $tavernPrepareFontStylesJs
       m.parentNode.replaceChild(fresh,m);marks.delete(m._dshMark);
       sight.unwatch(m);fresh._dshIn=m._dshIn;sight.watch(fresh,m._dshTail);
       dshScope(fresh);
+      if(waitingForHeight&&waitingForHeight.row===m)recoverReading(fresh,readingTop);
       return activateMessages([fresh]);
     });
   }

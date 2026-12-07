@@ -452,9 +452,9 @@ void main() {
     expect(open, contains('if(!window.SillyTavern)window.SillyTavern=SillyTavern;'));
     // The chat's scripts come later (dsh.setScripts), each kept in its frame
     // by its whole owner's key while its code stays the same.
-    expect(open, contains('var scripts=[],frames={},frameAt=[],started=null,drawn=false;'));
-    expect(open, contains('dsh.setScripts=function(list){scripts=list;if(started)started.then(syncFrames);'));
-    expect(open, contains("if(!want[k]||want[k].content!==frames[k].content)stopFrame(k);"));
+    expect(open, contains('var scripts=[],scriptCatalog=Object.create(null),frames={},frameAt=[],started=null,drawn=false;'));
+    expect(open, contains('scripts=list;scriptCatalog=next;\n    if(started)started.then(syncFrames);else startScripts();'));
+    expect(open, contains('if(!scriptCatalog[k]||scriptCatalog[k].content!==frames[k].content)stopFrame(k);'));
     String withScripts({
       bool noScripts = false,
       Map<String, Object?> card = const {'name': '林晚', 'description': '店主</script>'},
@@ -525,7 +525,7 @@ void main() {
     expect(page(offline: true), contains("script-src 'unsafe-inline' 'unsafe-eval'\">"));
     expect(page(offline: true), isNot(contains("'unsafe-eval' 'nonce-")));
     // A card's inline script is named after its message, for its floor.
-    expect(open, contains(r"s.text=old.text+'\n//# sourceURL=dsh-mes-'+mark(m)+'.js'"));
+    expect(open, contains(r"s.text=old.text+'\n//# sourceURL=dsh-mes-'+m._dshMark+'.js'"));
     for (final name in ['getLastMessageId', 'getCurrentMessageId', 'getIframeName', 'getMessageId']) {
       expect(open, contains("['$name',$name]"));
     }

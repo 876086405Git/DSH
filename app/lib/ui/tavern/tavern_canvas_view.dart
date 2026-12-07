@@ -143,6 +143,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   int _document = 0;
   List<TavernCanvasEntry>? _rendered;
   bool _rendering = false;
+  Map<String, Object>? _reading, _resumeReading;
   Timer? _streamTimer;
   (String, String)? _streamSent;
   final _toasts = TavernToasts();
@@ -223,6 +224,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   @override
   void didUpdateWidget(_ChatCanvas old) {
     super.didUpdateWidget(old);
+    if (old.calls?.chatId != widget.calls?.chatId) _reading = _resumeReading = null;
     if (!identical(old.calls, widget.calls)) {
       if (old.calls?.deliver == _deliver) old.calls?.deliver = null;
       widget.calls?.deliver = _deliver;
@@ -332,6 +334,10 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     // What the old page was running (events, filters, SPreset functions)
     // will not be answered by the new one.
     _pageGone();
+    // A normal settings reload starts at the bottom. Only a lost controller
+    // carries a checkpoint into the next document.
+    if (_controller != null) _resumeReading = null;
+    _reading = null;
     _document++;
     _ready = false;
     _rendering = false;
@@ -398,7 +404,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
         [
           controller.setJavaScriptMode(JavaScriptMode.unrestricted),
           controller.setBackgroundColor(Colors.transparent),
-          controller.addJavaScriptChannel('DshTavern', onMessageReceived: (m) => _onMessage(m.message)),
+          controller.addJavaScriptChannel('DshTavern', onMessageReceived: (m) => _onMessage(controller, m.message)),
           controller.setNavigationDelegate(NavigationDelegate(onNavigationRequest: _onNavigation)),
           // A card's music starts when its script says, as in a browser tab
           // the page is already playing in.
@@ -435,7 +441,8 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   static final _random = Random.secure();
   static String _nonce() => List.generate(16, (_) => _random.nextInt(36).toRadixString(36)).join();
 
-  void _onMessage(String message) {
+  void _onMessage(WebViewController controller, String message) {
+    if (!mounted || !identical(controller, _controller)) return;
     final Object? data;
     try {
       data = jsonDecode(message);
@@ -454,6 +461,13 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
         } else {
           // Availability changed before the page received its hide update.
           _pushOlder(complete: true);
+        }
+      case 'reading':
+        if (!_ready || _controller == null) return;
+        if (data['node'] == null) {
+          _reading = _resumeReading = null;
+        } else if (data case {'node': final String node, 'top': final num top} when node.isNotEmpty && top.isFinite) {
+          _reading = {'node': node, 'top': top};
         }
       case 'menu':
         if (data['node'] case final String node when node.isNotEmpty) widget.onMenu(node);
@@ -657,20 +671,24 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final json = tavernCanvasUpdate(previous, entries);
     if (json == null) return;
     final document = _document;
+    bool current() => mounted && document == _document && identical(controller, _controller);
     _rendering = true;
     _streamSent = null;
     try {
+      final resume = _resumeReading;
+      final position = resume == null || entries.isEmpty ? '' : ',${jsonEncode(resume)}';
       final applied = await controller.runJavaScriptReturningResult(
-        '!!window.dsh&&dsh.page===$document&&(dsh.render($json),true)',
+        '!!window.dsh&&dsh.page===$document&&(dsh.render($json$position),true)',
       );
-      if (!mounted || document != _document) return;
+      if (!current()) return;
       _rendered = tavernCanvasAcknowledged(applied) ? entries : null;
+      if (_rendered != null && entries.isNotEmpty) _resumeReading = null;
     } catch (_) {
-      if (!mounted || document != _document) return;
+      if (!current()) return;
       // The page may have applied part of a draw. Recover with a full list.
       _rendered = null;
     } finally {
-      if (mounted && document == _document) {
+      if (current()) {
         _rendering = false;
         if (!identical(entries, widget.entries) || (previous != null && _rendered == null)) {
           unawaited(_render());
@@ -716,6 +734,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   /// drawn again, and a word that it happened.
   void _onGone(bool crashed) {
     if (!mounted) return;
+    _resumeReading = _reading ?? _resumeReading;
     final old = _guard;
     old.dispose();
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(old.destroy()));
