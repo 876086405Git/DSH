@@ -1725,55 +1725,79 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
 
     final shown = messages ?? const <TavernMessage>[];
     final marked = {for (final b in ref.watch(tavernBookmarksProvider(widget.chatId))) b.nodeId};
-    final rows = <Widget>[
-      for (final (i, m) in shown.indexed) ...[
-        // 小说: a long pause in the story starts a chapter, marked with when.
-        if (novel && i > 0 && m.at.difference(shown[i - 1].at) >= tavernChapterGap)
-          TavernChapterBreak(key: ValueKey('tavern-chapter-${m.nodeId}'), at: m.at),
-        if (m.nodeId == _streamNode)
+    // The character's own way to show the card (角色页 › 配置), else 酒馆设置's;
+    // a group follows the settings.
+    final render = characterId == null || _groupChat ? null : ref.watch(tavernCharacterRenderProvider(characterId));
+    // 整页画布 (a trial, 酒馆设置): the story in one web page; not for 视觉小说.
+    final canvas =
+        layout != TavernLayout.visualNovel &&
+        (render == null ? ref.watch(tavernSettingsProvider.select((s) => s.canvas)) : render == TavernRender.canvas);
+    final nativeRows = !canvas && layout != TavernLayout.visualNovel;
+    final rows = <Widget>[];
+    // Every mode remembers the same transcript keys so switching back does
+    // not animate old rows. Only the native transcript uses the row widgets.
+    final rowKeys = <String>[];
+    var streamInPath = false;
+    for (final (i, m) in shown.indexed) {
+      if (novel && i > 0 && m.at.difference(shown[i - 1].at) >= tavernChapterGap) {
+        final chapter = 'tavern-chapter-${m.nodeId}';
+        rowKeys.add(chapter);
+        if (nativeRows) rows.add(TavernChapterBreak(key: ValueKey(chapter), at: m.at));
+      }
+      final streaming = m.nodeId == _streamNode;
+      final key = streaming ? 'stream-${m.nodeId}' : m.nodeId;
+      rowKeys.add(key);
+      if (streaming) streamInPath = true;
+      if (!nativeRows) continue;
+      rows.add(
+        streaming
+            ? _StreamingReply(
+                key: ValueKey(key),
+                stream: _stream,
+                live: _live,
+                thinking: _thinking,
+                indent: indent,
+                speaker: group != null && !novel ? m.speaker : null,
+                lead: name,
+              )
+            : _MessageRow(
+                chatId: widget.chatId,
+                key: ValueKey(key),
+                message: m,
+                last: m.nodeId == lastCharacter,
+                busy: _running,
+                onMenu: () => unawaited(_menu(m, last: m.nodeId == lastCharacter)),
+                onSibling: (delta) => unawaited(_sibling(m, delta)),
+                novel: novel,
+                indent: indent,
+                showUsage: showUsage,
+                lead: name,
+                bookmarked: marked.contains(m.nodeId),
+                showName: group != null,
+                tools: toolTurns[m.nodeId] ?? const [],
+                onDecide: _decide,
+                onRetryDecision: _submitDecision,
+              ),
+      );
+    }
+    if (_running && !streamInPath) {
+      const pending = 'stream-pending';
+      rowKeys.add(pending);
+      if (nativeRows) {
+        rows.add(
           _StreamingReply(
-            key: ValueKey('stream-${m.nodeId}'),
+            key: const ValueKey(pending),
             stream: _stream,
             live: _live,
             thinking: _thinking,
             indent: indent,
-            speaker: group != null && !novel ? m.speaker : null,
+            speaker: group != null && !novel ? writer : null,
             lead: name,
-          )
-        else
-          _MessageRow(
-            chatId: widget.chatId,
-            key: ValueKey(m.nodeId),
-            message: m,
-            last: m.nodeId == lastCharacter,
-            busy: _running,
-            onMenu: () => unawaited(_menu(m, last: m.nodeId == lastCharacter)),
-            onSibling: (delta) => unawaited(_sibling(m, delta)),
-            novel: novel,
-            indent: indent,
-            showUsage: showUsage,
-            lead: name,
-            bookmarked: marked.contains(m.nodeId),
-            showName: group != null,
-            tools: toolTurns[m.nodeId] ?? const [],
-            onDecide: _decide,
-            onRetryDecision: _submitDecision,
           ),
-      ],
-      if (_running && (_streamNode == null || !(messages?.any((m) => m.nodeId == _streamNode) ?? false)))
-        _StreamingReply(
-          key: const ValueKey('stream-pending'),
-          stream: _stream,
-          live: _live,
-          thinking: _thinking,
-          indent: indent,
-          speaker: group != null && !novel ? writer : null,
-          lead: name,
-        ),
-    ];
-    final arriving = messages == null
-        ? const <String, bool>{}
-        : _arrivals([for (final row in rows) (row.key! as ValueKey<String>).value]);
+        );
+      }
+    }
+    final arriving = messages == null ? const <String, bool>{} : _arrivals(rowKeys);
     final arrivalOrder = arriving.keys.toList();
     Widget arrive(Widget row, Widget shown) {
       final key = (row.key! as ValueKey<String>).value;
@@ -1797,13 +1821,6 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
         ? null
         : ref.watch(tavernLive2dProvider(characterId)).value;
     final revealRate = ref.watch(tavernSettingsProvider.select((s) => s.textSpeed.charactersPerSecond));
-    // The character's own way to show the card (角色页 › 配置), else 酒馆设置's;
-    // a group follows the settings.
-    final render = characterId == null || _groupChat ? null : ref.watch(tavernCharacterRenderProvider(characterId));
-    // 整页画布 (a trial, 酒馆设置): the story in one web page; not for 视觉小说.
-    final canvas =
-        layout != TavernLayout.visualNovel &&
-        (render == null ? ref.watch(tavernSettingsProvider.select((s) => s.canvas)) : render == TavernRender.canvas);
     final islands = render == null
         ? ref.watch(tavernSettingsProvider.select((s) => s.islands))
         : render != TavernRender.text;

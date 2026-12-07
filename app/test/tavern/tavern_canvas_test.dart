@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:dsh_app/tavern/tavern_canvas.dart';
@@ -8,6 +9,7 @@ import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_script_wire.dart' show tavernScriptKey;
 import 'package:dsh_app/tavern/tavern_provider.dart';
 import 'package:dsh_app/tavern/tavern_settings.dart';
+import 'package:dsh_app/tavern/tavern_tool_turns.dart';
 import 'package:dsh_app/ui/tavern/tavern_canvas_view.dart';
 import 'package:dsh_app/ui/tavern/tavern_chat_page.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -39,6 +41,19 @@ class _HeldGroupTavern extends PreviewTavern {
   Stream<TavernGroupEvent> sendGroup(String chatId, String text, {String? speakerCharacterId}) => active.stream;
   @override
   void stop(String chatId) => active.add(TavernGroupFinished(chatId: chatId, reason: TavernGroupEndReason.cancelled));
+}
+
+/// Record the per-message lookup made by a native transcript row.
+class _ToolLookups extends MapView<String, List<TavernToolTurnView>> {
+  _ToolLookups() : super(const {});
+
+  final keysRead = <Object?>[];
+
+  @override
+  List<TavernToolTurnView>? operator [](Object? key) {
+    keysRead.add(key);
+    return super[key];
+  }
 }
 
 /// A script the chat runs: the card's, unless [kind] says otherwise.
@@ -877,6 +892,38 @@ void main() {
     await _chat(tester, overrides: [override]);
     await tester.pumpAndSettle();
     expect(hint, findsNothing);
+  });
+
+  testWidgets('canvas and visual novel skip native row work and restore it when the transcript opens', (tester) async {
+    final lookups = _ToolLookups();
+    final (_, chat, canvas) = await _chat(
+      tester,
+      lines: 4,
+      overrides: [tavernChatToolTurnsProvider.overrideWith((ref, id) async => lookups)],
+    );
+    final page = tester.element(find.byType(TavernChatPage));
+    final container = ProviderScope.containerOf(page, listen: false);
+    final layout = container.read(tavernChatLayoutProvider(chat).notifier);
+    final settings = container.read(tavernSettingsProvider.notifier);
+    final users = canvas.entries.where((e) => e.isUser).map((e) => e.nodeId).toSet();
+    expect(users, hasLength(4));
+
+    // The shared footer can read the latest character's tools on the canvas
+    // or stage. None of the four user rows is drawn there.
+    lookups.keysRead.clear();
+    await settings.setShowUsage(!container.read(tavernSettingsProvider).showUsage);
+    await tester.pumpAndSettle();
+    expect(lookups.keysRead.where(users.contains), isEmpty);
+
+    await layout.set(TavernLayout.visualNovel);
+    await tester.pumpAndSettle();
+    expect(lookups.keysRead.where(users.contains), isEmpty);
+
+    await settings.setCanvas(false);
+    await layout.set(TavernLayout.novel);
+    await tester.pumpAndSettle();
+    expect(lookups.keysRead, containsAll(users));
+    expect(find.byKey(const ValueKey('tavern-transcript')), findsOneWidget);
   });
 
   test('the setting is off until chosen, and kept', () async {
