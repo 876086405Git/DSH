@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/tavern/tavern_canvas.dart';
@@ -509,6 +510,40 @@ void main() {
     expect(canvas.entries, hasLength(60));
     expect(canvas.entries.where((e) => e.html == '<p>第58句</p>'), hasLength(1));
     expect(canvas.builds, lessThan(15));
+  });
+
+  testWidgets('settled display passes rebuild the canvas only when the shown text changes', (tester) async {
+    final plain = Completer<void>();
+    final rewritten = Completer<void>();
+    var passes = 0;
+    final (_, _, canvas) = await _chat(
+      tester,
+      lines: 58,
+      overrides: [
+        tavernShownTextProvider.overrideWith((ref, key) async {
+          passes++;
+          final raw = key.$3;
+          if (raw == '第58句') {
+            await rewritten.future;
+            return '新内容';
+          }
+          await plain.future;
+          return raw;
+        }),
+      ],
+    );
+    expect(passes, 60);
+    final before = canvas.builds;
+    plain.complete();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(canvas.builds, before);
+    rewritten.complete();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(canvas.entries.where((entry) => entry.html == '<p>新内容</p>'), hasLength(1));
+    expect(canvas.builds, greaterThan(before));
+    expect(passes, 60);
   });
 
   testWidgets('in a group, the reply being written goes under whoever speaks now', (tester) async {

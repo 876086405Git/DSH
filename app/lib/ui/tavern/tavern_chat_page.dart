@@ -203,8 +203,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// together ([_takeShown]).
   String _shownOf(TavernMessage m) {
     final shown = tavernShownTextProvider((widget.chatId, m.nodeId, m.text));
-    ref.listen(shown, (_, _) => unawaited(_takeShown()));
-    return ref.read(shown).value ?? m.text;
+    final text = shown.select((state) => state.value ?? m.text);
+    ref.listen(text, (_, _) => unawaited(_takeShown()));
+    return ref.read(text);
   }
 
   bool _takingShown = false;
