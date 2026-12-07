@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -9,6 +10,47 @@ import 'package:test/test.dart';
 import 'support/t24_engine_harness.dart';
 
 void main() {
+  test('backup preserves a malformed UTF-8 persona index and still stages real chat data', () async {
+    final h = await T24Harness.open();
+    addTearDown(h.dispose);
+    final work = await Directory.systemTemp.createTemp('dsh-backup-persona-');
+    addTearDown(() => work.delete(recursive: true));
+    final persona = await h.engine.createPersona(name: 'User');
+    await h.engine.bindPersona(h.chatId, persona.id);
+    final message = await h.engine.sendOnly(h.chatId, 'keep in the archive');
+    final index = File('${h.root.path}/personas/index.json');
+    final bad = [0xe2, 0x82];
+    await index.writeAsBytes(bad, flush: true);
+
+    final zip = File('${work.path}/rescue.zip');
+    await h.engine.backup(zip.path);
+    final archive = ZipDecoder().decodeBytes(await zip.readAsBytes());
+    expect(archive.findFile('data/personas/index.json')!.readBytes(), bad);
+    final database = File('${work.path}/saved.sqlite3');
+    await database.writeAsBytes(archive.findFile('data/tavern.sqlite3')!.readBytes()!);
+    final db = sqlite3.open(database.path, mode: OpenMode.readOnly);
+    try {
+      expect(db.select('SELECT text FROM nodes WHERE id = ?', [message.nodeId]).single['text'], message.text);
+      expect(db.select('SELECT persona_id FROM chats WHERE id = ?', [h.chatId]).single['persona_id'], persona.id);
+    } finally {
+      db.close();
+    }
+    final target = Directory('${work.path}/target');
+    final existing = await TavernEngine.openDirectory(target);
+    try {
+      await existing.setSettings({'targetMarker': 'previous'});
+    } finally {
+      await existing.close();
+    }
+    await expectLater(restoreTavernDirectory(zip.path, target.path), throwsA(isA<FileSystemException>()));
+    final reopened = await TavernEngine.openDirectory(target);
+    try {
+      expect((await reopened.readSettings())['targetMarker'], 'previous');
+    } finally {
+      await reopened.close();
+    }
+  });
+
   test('full backup restores identities, both branches, state, resources, libraries and reports', () async {
     final h = await T24Harness.open();
     addTearDown(h.dispose);

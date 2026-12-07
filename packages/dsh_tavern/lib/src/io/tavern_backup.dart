@@ -785,7 +785,8 @@ Future<List<_PersonaAvatar>> _capturePersonaAvatars(
   }
   final Object? value;
   try {
-    value = jsonDecode(await File('${payload.path}/personas/index.json').readAsString());
+    final bytes = await File('${payload.path}/personas/index.json').readAsBytes();
+    value = jsonDecode(utf8.decode(bytes));
   } on FormatException {
     // A backup preserves opaque source bytes; the restore loader owns validity.
     return const [];
