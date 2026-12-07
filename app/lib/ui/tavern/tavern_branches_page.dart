@@ -94,7 +94,7 @@ List<TavernBranch> tavernBranches(List<TavernTreeNode> tree) {
 /// Makes [node] current, with every message above it and the path it last
 /// took below it.
 Future<void> switchTavernBranch(Tavern tavern, String chatId, TavernTreeNode node) =>
-    tavern.selectSibling(chatId, node.nodeId, node.siblingIndex);
+    tavern.selectSibling(chatId, node.nodeId);
 
 class TavernBranchesPage extends ConsumerStatefulWidget {
   const TavernBranchesPage({super.key, required this.chatId});
@@ -241,17 +241,18 @@ class _TavernBranchesPageState extends ConsumerState<TavernBranchesPage> {
 
   Future<void> _switch(TavernBranch branch) async {
     final l10n = context.l10n;
-    final navigator = Navigator.of(context);
+    final page = ModalRoute.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await switchTavernBranch(_tavern, widget.chatId, branch.last);
     } on Object catch (e) {
-      messenger?.showBriefNotice(l10n.tavernBranchFailed('$e'));
+      if (page?.isCurrent == true) messenger?.showBriefNotice(l10n.tavernBranchFailed('$e'));
       return;
     }
+    if (page == null || !page.isCurrent) return;
     // Back to the story, now on that branch, felt as a swipe to another reply is.
     Feel.tick();
-    if (mounted) navigator.pop();
+    page.navigator!.pop();
     messenger?.showBriefNotice(l10n.tavernBranchSwitched);
   }
 
