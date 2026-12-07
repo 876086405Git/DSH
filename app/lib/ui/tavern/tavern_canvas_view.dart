@@ -549,9 +549,8 @@ class _TavernCanvasViewState extends ConsumerState<TavernCanvasView> {
       final now = widget.streaming.value;
       if (!mounted || !_ready || controller == null || now == _streamSent) return;
       _streamSent = now;
-      final call = now == null
-          ? 'window.dsh&&dsh.stream("",null)'
-          : 'window.dsh&&dsh.stream(${jsonEncode(now.$1)},${jsonEncode(now.$2)})';
+      // A queued preview or cancellation belongs to the document that drew it.
+      final call = 'window.dsh&&dsh.page===$_document&&dsh.stream(${jsonEncode(now?.$1 ?? '')},${jsonEncode(now?.$2)})';
       unawaited(controller.runJavaScript(call).catchError((_) {}));
     });
   }
