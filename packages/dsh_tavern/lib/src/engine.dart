@@ -2076,18 +2076,27 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     return _presetOperation(() {
       final original = _requirePreset(presetId);
       final raw = original.raw;
-      for (final id in captured) {
-        _knownPrompt(raw, id);
+      // The execution view includes inherited ST prompts even if the raw document omits them.
+      if (captured.isNotEmpty) {
+        final prompts = ChatPreset(raw).executionSettings['prompts']! as List<Object?>;
+        final known = {for (final prompt in prompts.whereType<Map<String, Object?>>()) prompt['identifier']};
+        for (final id in captured) {
+          if (!known.contains(id)) throw ArgumentError.value(id, 'identifier', 'Unknown prompt');
+        }
       }
       final group = _editableOrder(raw);
-      final old = group['order'] is List<Object?> ? group['order']! as List<Object?> : const <Object?>[];
+      final byId = <String, Map<String, Object?>>{};
+      if (group['order'] case final List<Object?> old when captured.isNotEmpty) {
+        for (final entry in old.whereType<Map<String, Object?>>()) {
+          if (entry['identifier'] case final String id) byId.putIfAbsent(id, () => entry);
+        }
+      }
       group['order'] = [
         for (final id in captured)
-          {
-            ...?old.whereType<Map<String, Object?>>().where((entry) => entry['identifier'] == id).firstOrNull,
-            'identifier': id,
-            if (!old.whereType<Map<String, Object?>>().any((entry) => entry['identifier'] == id)) 'enabled': true,
-          },
+          if (byId[id] case final previous?)
+            {...previous, 'identifier': id}
+          else
+            {'identifier': id, 'enabled': true},
       ];
       return _savePresetEdit(original, raw);
     });
