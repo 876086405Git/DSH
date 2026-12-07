@@ -175,8 +175,13 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   Future<bool> _deliver(Map<String, Object?> delivery) async {
     final controller = _controller;
     if (!mounted || !_ready || controller == null) return false;
-    await controller.runJavaScript('window.dsh&&dsh.scripts.deliver(${jsonEncode(delivery)})');
-    return true;
+    final page = _document;
+    return tavernCanvasDeliver(
+      page,
+      delivery,
+      evaluate: controller.runJavaScriptReturningResult,
+      current: () => mounted && _ready && identical(controller, _controller) && page == _document,
+    );
   }
 
   @override
@@ -398,7 +403,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
       return;
     }
     // A page since replaced says nothing more (its ready, its answers).
-    if (data is! Map || !mounted || data['page'] != _document) return;
+    if (data is! Map || !mounted || _controller == null || data['page'] != _document) return;
     switch (data['type']) {
       case 'ready':
         unawaited(_startPage());
@@ -649,6 +654,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     setState(() {
       _guard = WebViewGuard(onGone: _onGone);
       _controller = null;
+      _ready = false;
       _loaded = null;
       _darkSent = null;
     });

@@ -2,6 +2,7 @@
 // (tavern_canvas_host.dart): its piece of the canvas page runs under Node
 // (support/canvas_host_test.mjs); here, where the canvas puts it.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,7 +11,7 @@ import 'package:dsh_app/tavern/tavern_canvas_host.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _canvas({bool noScripts = false, bool mvu = false}) => tavernCanvasDocument(
+String _canvas({bool noScripts = false, bool mvu = false, int page = 0}) => tavernCanvasDocument(
   text: const Color(0xff112233),
   accent: const Color(0xff445566),
   muted: const Color(0xff778899),
@@ -30,6 +31,7 @@ String _canvas({bool noScripts = false, bool mvu = false}) => tavernCanvasDocume
           },
         }
       : null,
+  page: page,
 );
 
 void main() {
@@ -69,6 +71,45 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
+  test('a queued delivery runs only in its own canvas document (under Node)', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-canvas-delivery-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas(page: 7));
+    final commands = <String>[];
+    for (final page in [6, 7]) {
+      await tavernCanvasDeliver(
+        page,
+        {'kind': 'lifecycle', 'name': 'MESSAGE_RECEIVED', 'eventId': 'event-$page', 'args': [page]},
+        evaluate: (js) async {
+          commands.add(js);
+          return true;
+        },
+        current: () => true,
+      );
+    }
+    final bridge = File('${dir.path}/commands.json')..writeAsStringSync(jsonEncode(commands));
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_delivery_test.mjs'],
+      environment: {'DSH_CANVAS_PAGE': file.path, 'DSH_DELIVERIES': bridge.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
+  test('a positive platform result arriving after replacement does not acknowledge delivery', () async {
+    var current = true;
+    final native = Completer<Object>();
+    final delivery = tavernCanvasDeliver(6, const {}, evaluate: (_) => native.future, current: () => current);
+    current = false;
+    native.complete(true);
+    expect(await delivery, isFalse);
+    for (final value in <Object>[true, 'true', false, 'false']) {
+      expect(
+        await tavernCanvasDeliver(7, const {}, evaluate: (_) async => value, current: () => true),
+        value == true || value == 'true',
+      );
+    }
+  });
   test("on the canvas: after the helpers, the preset delivered through it, ST's places made by the first script", () {
     final page = _canvas();
     expect(page, contains(tavernCanvasHostJs));

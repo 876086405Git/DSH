@@ -128,6 +128,19 @@ String? tavernCanvasUpdate(List<TavernCanvasEntry>? previous, List<TavernCanvasE
   return jsonEncode({'length': entries.length, 'changes': changes});
 }
 
+/// Delivers only into the document that accepted this request. The platform
+/// may evaluate the command after navigation, or return its result after the
+/// renderer is gone. Check the live document on both sides of that await.
+Future<bool> tavernCanvasDeliver(
+  int page,
+  Map<String, Object?> delivery, {
+  required Future<Object> Function(String) evaluate,
+  required bool Function() current,
+}) async {
+  final result = await evaluate('!!window.dsh&&dsh.page===$page&&(dsh.scripts.deliver(${jsonEncode(delivery)}),true)');
+  return current() && tavernCanvasAcknowledged(result);
+}
+
 String _escape(String text) =>
     text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
