@@ -7,9 +7,58 @@ import 'package:crypto/crypto.dart';
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:test/test.dart';
 
-import 'support/t24_engine_harness.dart' show t24Card;
+import 'support/t24_engine_harness.dart' show T24Harness, t24Card;
 
 void main() {
+  test('a completed restore reports the root it published when journal lookup becomes unavailable', () async {
+    final h = await T24Harness.open();
+    addTearDown(h.dispose);
+    final work = await Directory.systemTemp.createTemp('dsh-committed-restore-');
+    addTearDown(() => work.delete(recursive: true));
+    final archived = await h.engine.sendOnly(h.chatId, 'from the backup');
+    final archive = File('${work.path}/archive.zip');
+    final captured = await h.engine.backup(archive.path);
+    final beforeRestore = await h.engine.sendOnly(h.chatId, 'only in the previous root');
+    await h.engine.close();
+    final root = Directory(await h.root.resolveSymbolicLinks());
+    final journal = _journalFile(root);
+    final parent = Zone.current;
+    var committed = false;
+    Object? error;
+    TavernBackupInfo? restored;
+    try {
+      restored = await IOOverrides.runZoned(
+        () => restoreTavernDirectory(archive.path, root.path),
+        fseGetType: (path, followLinks) => parent.run(() async {
+          // Arm the failure only after the real publishing rename has completed.
+          if (!committed && path == '${journal.path}.writing' && await journal.exists()) {
+            final record = jsonDecode(await journal.readAsString()) as Map<String, Object?>;
+            committed = record['phase'] == 'committed';
+          }
+          if (committed && path == journal.path) {
+            throw FileSystemException(
+              'Injected failure looking up the published journal',
+              path,
+              const OSError('EIO', 5),
+            );
+          }
+          return FileSystemEntity.type(path, followLinks: followLinks);
+        }),
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    await h.reopen();
+    final path = await h.engine.path(h.chatId);
+    expect(committed, isTrue);
+    expect(path.last.nodeId, archived.nodeId);
+    expect(path.any((row) => row.nodeId == beforeRestore.nodeId), isFalse);
+    expect((await h.engine.character(h.characterId))!.name, 'Guide');
+    expect(await journal.exists(), isFalse);
+    expect(error, isNull);
+    expect(restored?.fileCount, captured.fileCount);
+  });
+
   test('restore journal lookup errors cannot open an empty root over a prepared recovery', () async {
     final h = await _Fixture.preparedGap();
     addTearDown(h.dispose);
