@@ -2479,27 +2479,33 @@ ORDER BY n.seq
     bool includeDeleted = false,
   }) {
     _ensureOpen();
-    if (_db.select(
-      'SELECT 1 FROM nodes WHERE chat_id = ? AND id = ? '
-      'AND (deleted_by IS NULL OR ? = 1)',
-      [chatId, nodeId, includeDeleted ? 1 : 0],
-    ).isEmpty) {
-      throw StateError('Node does not belong to chat: $nodeId');
-    }
     // Keep recursive rows stable so a corrupt cycle terminates in SQL before
     // the reconstruction below rejects it. A checkpoint still stops the walk.
-    final rows = _db.select(
-      '''WITH RECURSIVE states(id, parent_id, delta_json, full_json) AS (
-           SELECT n.id, n.parent_id, s.delta_json, s.full_json
-           FROM nodes n JOIN node_states s ON s.node_id = n.id WHERE n.chat_id = ? AND n.id = ?
-           UNION
-           SELECT n.id, n.parent_id, s.delta_json, s.full_json
-           FROM states p JOIN nodes n ON n.id = p.parent_id JOIN node_states s ON s.node_id = n.id
-           WHERE p.full_json IS NULL
-         ) SELECT char(1) || id AS id, char(1) || parent_id AS parent_id,
-             delta_json, full_json FROM states''',
-      [chatId, nodeId],
-    );
+    final ResultSet rows;
+    try {
+      rows = _db.select(
+        '''WITH RECURSIVE states(id, parent_id, delta_json, full_json) AS (
+             SELECT n.id, n.parent_id, s.delta_json, s.full_json
+             FROM nodes n JOIN node_states s ON s.node_id = n.id WHERE n.chat_id = ? AND n.id = ?
+               AND (n.deleted_by IS NULL OR ? = 1)
+             UNION
+             SELECT n.id, n.parent_id, s.delta_json, s.full_json
+             FROM states p JOIN nodes n ON n.id = p.parent_id JOIN node_states s ON s.node_id = n.id
+             WHERE p.full_json IS NULL
+           ) SELECT char(1) || id AS id, char(1) || parent_id AS parent_id,
+               delta_json, full_json FROM states''',
+        [chatId, nodeId, includeDeleted ? 1 : 0],
+      );
+    } on SqliteException {
+      // If the state schema itself is unreadable, preserve the unavailable
+      // node error that the original visibility check would have raised first.
+      _nodeRow(chatId, nodeId, includeDeleted: includeDeleted, columns: '1');
+      rethrow;
+    }
+    if (rows.isEmpty) {
+      // A visible node without a state row reconstructs to empty state.
+      _nodeRow(chatId, nodeId, includeDeleted: includeDeleted, columns: '1');
+    }
     // Keep the prefix in these internal keys: UTF-8 decoding must not merge a
     // leading-BOM identity with an otherwise identical unprefixed identity.
     final byId = <String, Row>{for (final row in rows) row['id'] as String: row};

@@ -33,6 +33,22 @@ void main() {
 
   List<String> pathText(String chat) => store.path(chat, limit: 100).map((message) => message.text).toList();
 
+  test('state reads distinguish an unavailable node from a visible node without state', () {
+    final chat = store.createChat(characterId: 'one');
+    final other = store.createChat(characterId: 'two');
+    final id = append(chat, 'root', state: {'flag': true}).nodeId;
+    final unavailable = throwsA(
+      isA<StateError>().having((error) => error.message, 'message', 'Node does not belong to chat: $id'),
+    );
+    database.execute('DELETE FROM node_states WHERE node_id = ?', [id]);
+    expect(store.nodeState(chat, id), isEmpty);
+    expect(() => store.nodeState(other, id), unavailable);
+
+    database.execute('DROP TABLE node_states');
+    expect(() => store.nodeState(other, id), unavailable);
+    expect(() => store.nodeState(chat, id), throwsA(isA<SqliteException>()));
+  });
+
   test('chat documents round-trip without aliasing returned JSON', () {
     final id = store.createChat(
       characterId: 'card',
