@@ -248,6 +248,34 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
+  test('height reports and pending story commands belong to their own document', () async {
+    final fixtures = [
+      for (final page in [6, 7])
+        {
+          'page': page,
+          'html': tavernIslandDocument(
+            '',
+            text: const Color(0xff112233),
+            accent: const Color(0xff445566),
+            fontSize: 15,
+            nonce: 'n0nce',
+            noScripts: true,
+            page: page,
+          ),
+          'update': tavernIslandStoryUpdateJs(page, {'latest': page}),
+        },
+    ];
+    final dir = Directory.systemTemp.createTempSync('dsh-island-height-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/documents.json')..writeAsStringSync(jsonEncode(fixtures));
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/island_document_height_test.mjs'],
+      environment: {'DSH_ISLAND_DOCUMENTS': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
   test("a status bar's island reads its floor (read only), with jQuery and lodash first", () {
     expect(tavernIslandReadsStory("<script>await waitGlobalInitialized('Mvu');</script>"), isTrue);
     expect(tavernIslandReadsStory("<script>getVariables({type:'message'})</script>"), isTrue);

@@ -38,11 +38,12 @@ Future<void> _mount(
   Stream<TavernIslandStory> Function() stories, {
   String html = _html,
   bool noScripts = false,
+  _Settings? settings,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        tavernSettingsProvider.overrideWith(() => _Settings(noScripts)),
+        tavernSettingsProvider.overrideWith(() => settings ?? _Settings(noScripts)),
         tavernCanvasLibrariesProvider.overrideWith((ref) async => const []),
         tavernPersonaSelectionProvider('chat').overrideWith(
           (ref) async => const PersonaSelection(
@@ -85,6 +86,109 @@ void main() {
     // The platform interface forbids restoring null. Keep an unavailable
     // implementation in that case, rather than a working fake for later tests.
     addTearDown(() => WebViewPlatform.instance = previous ?? _UnavailableWebViewPlatform());
+  });
+
+  testWidgets('a delayed platform setup cannot reload the previous island mode', (tester) async {
+    final first = Completer<void>();
+    final settings = _Settings(false);
+    platform.firstSetup = first;
+    try {
+      await _mount(tester, () => const Stream.empty(), html: '<p>同一张卡</p>', settings: settings);
+      final controller = platform.controllers.single;
+      expect(controller.documents, isEmpty);
+      settings.enableLowPower();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(1));
+      expect(controller.documents.single, contains('function dshCalm'));
+      first.complete();
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(1));
+      expect(platform.controllers, hasLength(1));
+    } finally {
+      if (!first.isCompleted) first.complete();
+      await _unmount(tester, []);
+    }
+  });
+
+  testWidgets('a retained navigation delegate can still color the currently loaded island', (tester) async {
+    final settings = _Settings(false);
+    try {
+      await _mount(tester, () => const Stream.empty(), html: '<p>同一张卡</p>', settings: settings);
+      final controller = platform.controllers.single;
+      final retained = controller.delegate!;
+      controller.keepDelegate = true;
+      settings.enableLowPower();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(2));
+      expect(controller.delegate, same(retained));
+      retained.finished!('about:blank');
+      await tester.pump();
+      expect(controller.scripts.last, contains('s.setProperty('));
+    } finally {
+      await _unmount(tester, []);
+    }
+  });
+
+  testWidgets('only the replacement document may request its pending story on the same controller', (tester) async {
+    final feed = _StoryFeed();
+    final settings = _Settings(false);
+    final initial = _story(current: true);
+    try {
+      feed.controller.add(initial);
+      await _mount(tester, () => feed.controller.stream, settings: settings);
+      final controller = platform.controllers.single;
+      int page(String html) => int.parse(RegExp(r'window\.dshIslandPage=(\d+)').firstMatch(html)![1]!);
+      final old = page(controller.documents.single);
+      final retained = controller.delegate!;
+      controller.keepDelegate = true;
+      settings.enableLowPower();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(controller.documents, hasLength(2));
+      final current = page(controller.documents.last);
+      expect(current, isNot(old));
+      expect(_loadedStory(controller.documents.last)['latest'], isEmpty);
+
+      feed.controller.add(TavernIslandStory(
+        floors: initial.floors,
+        chat: initial.chat,
+        last: (floor: 2, data: const {'n': 9}),
+      ));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      Iterable<String> updates() => controller.scripts.where((s) => s.contains('dshStoryUpdate('));
+      expect(updates(), isEmpty);
+      final animation = find.descendant(of: find.byType(TavernHtmlIsland), matching: find.byType(AnimatedSize));
+      double height() => (tester.widget<AnimatedSize>(animation).child! as SizedBox).height!;
+      final before = height();
+      void report(int id, int h) => controller.post(jsonEncode({'type': 'height', 'page': id, 'height': h}));
+
+      report(old, 390);
+      controller.post('390');
+      retained.finished!('about:blank');
+      await tester.pumpAndSettle();
+      expect(height(), before);
+      expect(updates(), isEmpty);
+      report(current, 0);
+      await tester.pumpAndSettle();
+      expect(height(), TavernHtmlIsland.minHeight);
+      expect(updates().single, contains('window.dshIslandPage===$current'));
+      expect(updates().single, contains('"latest":{"n":9}'));
+      report(old, 390);
+      report(current, 0);
+      await tester.pumpAndSettle();
+      expect(height(), TavernHtmlIsland.minHeight);
+      expect(updates(), hasLength(1));
+      expect(controller.documents, hasLength(2));
+    } finally {
+      await _unmount(tester, [feed]);
+    }
   });
 
   testWidgets('an old ready story does not load a page before its own floor arrives', (tester) async {
@@ -286,6 +390,8 @@ class _Settings extends TavernSettingsController {
 
   final bool noScripts;
 
+  void enableLowPower() => state = state.copyWith(lowPower: true);
+
   @override
   TavernSettings build() => TavernSettings(islandNoScripts: noScripts, loaded: true);
 }
@@ -294,10 +400,12 @@ class _UnavailableWebViewPlatform extends WebViewPlatform {}
 
 class _WebViewPlatform extends WebViewPlatform {
   final controllers = <_Controller>[];
+  Completer<void>? firstSetup;
 
   @override
   PlatformWebViewController createPlatformWebViewController(PlatformWebViewControllerCreationParams params) {
-    final controller = _Controller(params);
+    final controller = _Controller(params, firstSetup);
+    firstSetup = null;
     controllers.add(controller);
     return controller;
   }
@@ -311,8 +419,16 @@ class _WebViewPlatform extends WebViewPlatform {
 }
 
 class _Controller extends PlatformWebViewController {
-  _Controller(super.params) : super.implementation();
+  _Controller(super.params, this.firstSetup) : super.implementation();
 
+  Completer<void>? firstSetup;
+
+  _Navigation? delegate;
+  JavaScriptChannelParams? channel;
+
+  void post(String text) => channel!.onMessageReceived(JavaScriptMessage(message: text));
+  bool keepDelegate = false;
+  final scripts = <String>[];
   final documents = <String>[];
   final baseUrls = <String?>[];
   final scripts = <String>[];
@@ -326,18 +442,26 @@ class _Controller extends PlatformWebViewController {
   }
 
   @override
-  Future<void> setJavaScriptMode(JavaScriptMode javaScriptMode) async {}
+  Future<void> setJavaScriptMode(JavaScriptMode javaScriptMode) async {
+    final wait = firstSetup;
+    firstSetup = null;
+    if (wait != null) await wait.future;
+  }
 
   @override
   Future<void> setBackgroundColor(Color color) async {}
 
   @override
   Future<void> addJavaScriptChannel(JavaScriptChannelParams javaScriptChannelParams) async {
-    channel = javaScriptChannelParams;
+    // Also cover a platform which keeps the first channel across navigations.
+    channel ??= javaScriptChannelParams;
   }
 
   @override
-  Future<void> setPlatformNavigationDelegate(PlatformNavigationDelegate handler) async {}
+  Future<void> setPlatformNavigationDelegate(PlatformNavigationDelegate handler) async {
+    if (keepDelegate) throw StateError('The platform kept its previous delegate.');
+    delegate = handler as _Navigation;
+  }
 
   @override
   Future<void> runJavaScript(String javaScript) async {
@@ -348,11 +472,15 @@ class _Controller extends PlatformWebViewController {
 class _Navigation extends PlatformNavigationDelegate {
   _Navigation(super.params) : super.implementation();
 
+  PageEventCallback? finished;
+
   @override
   Future<void> setOnNavigationRequest(NavigationRequestCallback onNavigationRequest) async {}
 
   @override
-  Future<void> setOnPageFinished(PageEventCallback onPageFinished) async {}
+  Future<void> setOnPageFinished(PageEventCallback onPageFinished) async {
+    finished = onPageFinished;
+  }
 }
 
 class _WebView extends PlatformWebViewWidget {

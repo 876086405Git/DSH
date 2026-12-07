@@ -21,10 +21,10 @@ test('an empty island reports its first height once after its reporter runs, the
   vm.runInNewContext(script, w);
   assert.deepEqual(sent, []);
   callbacks.forEach(fn => fn());
-  assert.deepEqual(sent, ['0']);
+  assert.deepEqual(sent.map(m => JSON.parse(m).height), [0]);
   height = 36;
   callbacks.forEach(fn => fn());
   height = 0;
   callbacks.forEach(fn => fn());
-  assert.deepEqual(sent, ['0', '36', '0']);
+  assert.deepEqual(sent.map(m => JSON.parse(m).height), [0, 36, 0]);
 });
