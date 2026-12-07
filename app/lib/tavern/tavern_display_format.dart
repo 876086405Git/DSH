@@ -51,13 +51,16 @@ const tavernDisplayFormatJs = r'''
   }
   function toYaml(v){var flat=yamlValue(v);return (flat!==null?flat:yamlLines(v,'').join('\n')).replace(/\s+$/,'');}
   function substitudeMacros(text){
-    var chat=getVariables({type:'chat'}),global=null;
+    var chat=null,global=null;
     return String(text).replace(/\{\{([^{}]*)\}\}/g,function(all,inner){
       var at=inner.indexOf('::'),name=(at<0?inner:inner.slice(0,at)).trim().toLowerCase(),arg=at<0?'':inner.slice(at+2);
       if(name==='user')return getCurrentPersonaName()||'';
       if(name==='char')return getCurrentCharacterName()||'';
       if(name==='lastmessageid')return String(getLastMessageId());
-      if(name==='getvar'){var c=chat[arg.trim()];return c===undefined?'':typeof c==='object'?JSON.stringify(c):String(c);}
+      if(name==='getvar'){
+        if(!chat)chat=getVariables({type:'chat'});
+        var c=chat[arg.trim()];return c===undefined?'':typeof c==='object'?JSON.stringify(c):String(c);
+      }
       if(name==='getglobalvar'){
         if(!global)global=getVariables({type:'global'});
         var g=global[arg.trim()];return g===undefined?'':typeof g==='object'?JSON.stringify(g):String(g);
@@ -78,6 +81,7 @@ const tavernDisplayFormatJs = r'''
   // regexes in play for this chat, as the engine last told this page, the
   // way ST runs them for display or for the prompt.
   var placements={user_input:1,ai_output:2,slash_command:3,world_info:5,reasoning:6};
+  var regexPlans=new WeakMap();
   function regexFrom(s){
     var m=/^\/([\s\S]+)\/([dgimsuvy]*)$/.exec(String(s));
     try{return m?new RegExp(m[1],m[2]):new RegExp(String(s));}catch(e){return null;}
@@ -96,12 +100,23 @@ const tavernDisplayFormatJs = r'''
       if(!legacy&&(destination==='display'?!x.markdownOnly:!x.promptOnly))return;
       if(depth!==null&&((typeof x.minDepth==='number'&&x.minDepth>=-1&&depth<x.minDepth)||
         (typeof x.maxDepth==='number'&&x.maxDepth>=0&&depth>x.maxDepth)))return;
-      var find=regexFrom(x.substituteRegex?substitudeMacros(x.findRegex||''):x.findRegex||'');
-      if(!find)return;
-      var replace=String(x.replaceString||'').replace(/\{\{match\}\}/gi,'$0');
-      out=out.replace(find,function(){
+      var pattern=x.substituteRegex?substitudeMacros(x.findRegex||''):x.findRegex||'';
+      var plan=regexPlans.get(rule);
+      if(!plan){plan={};regexPlans.set(rule,plan);}
+      if(plan.pattern!==pattern){plan.pattern=pattern;plan.find=regexFrom(pattern);}
+      if(!plan.find)return;
+      // Sticky matches keep lastIndex, even without the global flag.
+      plan.find.lastIndex=0;
+      out=out.replace(plan.find,function(){
+        if(plan.template===undefined||plan.source!==x.replaceString){
+          plan.source=x.replaceString;
+          plan.template=String(x.replaceString||'').replace(/\{\{match\}\}/gi,'$0');
+          plan.hasReferences=/\$\d+|\$<[^>]+>/.test(plan.template);
+          plan.hasMacros=plan.template.indexOf('{{')>=0;
+        }
+        if(!plan.hasReferences)return plan.hasMacros?substitudeMacros(plan.template):plan.template;
         var args=[].slice.call(arguments),groups=typeof args[args.length-1]==='object'?args[args.length-1]:{};
-        return substitudeMacros(replace.replace(/\$(\d+)|\$<([^>]+)>/g,function(all,n,name){
+        return substitudeMacros(plan.template.replace(/\$(\d+)|\$<([^>]+)>/g,function(all,n,name){
           var m=n!==undefined?args[+n]:(groups||{})[name];
           return m?trimmed(String(m),x.trimStrings):'';
         }));

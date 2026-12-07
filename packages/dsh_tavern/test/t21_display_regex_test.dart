@@ -412,6 +412,33 @@ void main() {
     expect(events, ['{{shrink}}']);
   });
 
+  test('a literal template expands separately per match before the final byte limit', () async {
+    final small = RegexWorker(limits: const RegexLimits(maxOutputBytes: 3));
+    addTearDown(small.close);
+    final template = '${'x' * 95000}{{term}}';
+    final engine = RegexEngine(globalScripts: [_script(pattern: '/x/g', replacement: template)]);
+    var calls = 0;
+    String expand(String text, {String? characterOverride, Object? Function(Object?)? postProcess}) {
+      expect(text, template);
+      return '${++calls}';
+    }
+
+    final fits = await engine.applyDisplay('xxx', placement: 1, worker: small, expand: expand);
+    expect(fits.text, '123');
+    expect(fits.warnings, isEmpty);
+    expect(fits.replacements, 3);
+    final exceeds = await engine.applyDisplay(
+      'xxx',
+      placement: 1,
+      worker: small,
+      expand: (text, {characterOverride, postProcess}) => ++calls == 6 ? '界' : 'A',
+    );
+    expect(exceeds.text, 'xxx');
+    expect(exceeds.replacements, 3);
+    expect(exceeds.warnings.single.reason, 'output-limit');
+    expect(calls, 6);
+  });
+
   test('timeout drops only its rule and the next rule resumes without macro replay', () async {
     final protected = RegexWorker(spawner: _blockOnePattern());
     addTearDown(protected.close);
