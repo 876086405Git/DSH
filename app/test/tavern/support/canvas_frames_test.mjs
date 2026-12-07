@@ -297,3 +297,64 @@ test('open frames keep their theme stylesheet until its inherited appearance cha
   assert.equal(writes, 9);
   for (const style of styles) assert.match(style.textContent, /--dsh-vh:6.5px/);
 });
+
+test('a recycled frame drops its pending global waits while the host and live frame still receive the value', async () => {
+  const { host } = canvas();
+  const result = (promise) => promise.then((value) => ['ok', value], (error) => ['error', error.code]);
+  const name = 'LaterFrontConfig';
+  const hostWait = result(host.waitGlobalInitialized(name));
+  const live = front(host, 0);
+  const liveWait = result(live.child.waitGlobalInitialized(name));
+  const retired = [];
+  for (let i = 0; i < 40; i++) {
+    const { child, events } = front(host, i);
+    retired.push(result(child.waitGlobalInitialized(name)));
+    retired.push(result(child.TavernHelper.waitGlobalInitialized(name)));
+    retired.push(result(child.dsh.scripts.waitGlobalInitialized(name)));
+    events.dispatchEvent(new Event('pagehide'));
+  }
+  host.initializeGlobal(name, 42);
+  assert.deepEqual(await hostWait, ['ok', 42]);
+  assert.deepEqual(await liveWait, ['ok', 42]);
+  assert.deepEqual(await Promise.all(retired), Array.from({ length: 120 }, () => ['error', 'noContext']));
+});
+
+test('replacing a script under the same key cancels only that instance’s global waits', async () => {
+  const { host } = canvas();
+  const children = [];
+  host.document.createElement = (tag) => {
+    if (tag !== 'iframe') return { style: { setProperty() {} }, querySelectorAll: () => [] };
+    const child = { document: { createElement: () => ({}), head: { appendChild() {} } } };
+    child.window = child;
+    vm.createContext(child);
+    children.push(child);
+    return { contentWindow: child, dataset: {}, style: {}, setAttribute() {}, remove() {} };
+  };
+  host.document.body.appendChild = (node) => { if (node.contentWindow) node.onload(); };
+  const script = (content) => ({
+    key: 'card/theme', id: 'theme', name: 'Theme', owner: { kind: 'character', scriptId: 'theme' },
+    content, buttonList: [],
+  });
+  host.dsh.setScripts([script('first')]);
+  await turn();
+  assert.equal(children.length, 1);
+  const watch = (child, n, name) => vm.runInContext(
+    `Promise.all([waitGlobalInitialized, TavernHelper.waitGlobalInitialized, dsh.scripts.waitGlobalInitialized]
+      .map((wait) => Promise.resolve(${JSON.stringify(name)}).then(wait).then(v => v, error => error.code)))`,
+    child, { filename: 'dsh-script-' + n + '.js' },
+  );
+  children[0].TavernHelper.cardProperty = 7;
+  assert.equal(host.TavernHelper.cardProperty, 7);
+  host.dsh.scripts.anotherProperty = 8;
+  assert.equal(children[0].dsh.scripts.anotherProperty, 8);
+  const old = watch(children[0], 0, 'LaterScriptConfig');
+  await turn();
+  host.dsh.setScripts([script('second')]);
+  await turn();
+  assert.equal(children.length, 2);
+  const next = watch(children[1], 1, 'LaterScriptConfig');
+  host.initializeGlobal('LaterScriptConfig', 'fresh');
+  assert.deepEqual(Array.from(await old), ['noContext', 'noContext', 'noContext']);
+  assert.deepEqual(Array.from(await next), ['fresh', 'fresh', 'fresh']);
+  assert.deepEqual(Array.from(await watch(children[0], 0, 'LaterScriptConfig')), ['noContext', 'noContext', 'noContext']);
+});

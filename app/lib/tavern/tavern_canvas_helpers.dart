@@ -35,18 +35,39 @@ const _js = r'''
 
   // initializeGlobal / waitGlobalInitialized: what one script shares with
   // the others (MVU shares Mvu so), on this page and in every script's frame.
-  var globals={},globalWaiters={};
+  var globals={},globalWaiters=new Map();
   function initializeGlobal(name,value){
     name=String(name);globals[name]=value;window[name]=value;
     if(shared.indexOf(name)<0)shared.push(name);
     [].forEach.call(document.querySelectorAll('iframe[data-script],iframe[data-dsh-message]:not([sandbox])'),function(f){try{f.contentWindow[name]=value;}catch(e){}});
-    var waiting=globalWaiters[name]||[];delete globalWaiters[name];
-    waiting.forEach(function(ok){ok(value);});
+    var waiting=globalWaiters.get(name);globalWaiters.delete(name);
+    if(waiting)waiting.forEach(function(done){done(value);});
+  }
+  function globalWaitScope(){return {closed:false,stops:null};}
+  function closeGlobalWaits(scope){
+    if(!scope||scope.closed)return;
+    scope.closed=true;
+    if(scope.stops){scope.stops.forEach(function(stop){stop();});scope.stops=null;}
+  }
+  function waitForGlobal(name,scope){
+    name=String(name);
+    if(scope&&scope.closed)return Promise.reject(refused('noContext','The frame is closed'));
+    if(Object.prototype.hasOwnProperty.call(globals,name))return Promise.resolve(globals[name]);
+    var waiting=globalWaiters.get(name);
+    if(!waiting){waiting=new Set();globalWaiters.set(name,waiting);}
+    return new Promise(function(ok,no){
+      function done(value){if(scope)scope.stops.delete(stop);ok(value);}
+      function stop(){
+        waiting.delete(done);if(!waiting.size)globalWaiters.delete(name);
+        no(refused('noContext','The frame is closed'));
+      }
+      waiting.add(done);if(scope)(scope.stops||(scope.stops=new Set())).add(stop);
+    });
   }
   function waitGlobalInitialized(name){
-    name=String(name);
     if(Object.prototype.hasOwnProperty.call(globals,name))return Promise.resolve(globals[name]);
-    return new Promise(function(ok){(globalWaiters[name]||(globalWaiters[name]=[])).push(ok);});
+    var script=callerScript();
+    return waitForGlobal(name,activeFront&&activeFront._dshGlobalScope||script&&script.globalScope);
   }
   share('initializeGlobal',initializeGlobal);share('waitGlobalInitialized',waitGlobalInitialized);
   // The bundled zod and YAML, as 酒馆助手 gives them: on every script's frame,

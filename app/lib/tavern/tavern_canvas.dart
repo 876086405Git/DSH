@@ -1864,7 +1864,7 @@ $tavernCanvasHostJs
     });
   }
   function stopFrame(k){
-    var f=frames[k];delete frames[k];frameAt[f.n]=null;f.el.remove();
+    var f=frames[k];closeGlobalWaits(f.globalScope);delete frames[k];frameAt[f.n]=null;f.el.remove();
     for(var e in on)on[e]=on[e].filter(function(h){return h.owner!=='script:'+k;});
   }
   function startFrame(s){
@@ -1878,7 +1878,20 @@ $tavernCanvasHostJs
     frame.onload=function(){
       var w=frame.contentWindow;if(!w||frames[s.key]!==f)return;
       shared.forEach(function(k){if(window[k]!==undefined)w[k]=window[k];});
-      shareNames(w);w.TavernHelper=window.TavernHelper;
+      shareNames(w);
+      closeGlobalWaits(f.globalScope);
+      var scope=f.globalScope=globalWaitScope();
+      var wait=w.waitGlobalInitialized=function(name){return waitForGlobal(name,scope);};
+      // A detached function still belongs to this script generation. Other
+      // helper reads and writes continue to use the shared host objects.
+      function scopedMember(target,key,value){
+        return new Proxy(target,{get:function(object,name,receiver){
+          return name===key?value:Reflect.get(object,name,receiver);
+        }});
+      }
+      w.TavernHelper=scopedMember(window.TavernHelper,'waitGlobalInitialized',wait);
+      w.dsh=scopedMember(dsh,'scripts',scopedMember(dsh.scripts,'waitGlobalInitialized',wait));
+      if(w.addEventListener)w.addEventListener('pagehide',function(){closeGlobalWaits(scope);},{once:true});
       own.then(function(){
         if(frames[s.key]!==f)return;
         var el=w.document.createElement('script');el.type='module';

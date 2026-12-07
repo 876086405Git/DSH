@@ -30,10 +30,13 @@ const tavernCanvasFramesJs = r'''
     w.dsh=Object.create(dsh);w.dsh.scripts=Object.assign(Object.create(dsh.scripts),api);
     shareNames(w);
     if(window.dshJQueryFor)window.dshJQueryFor(w);
-    w.waitGlobalInitialized=api.waitGlobalInitialized=function(name){
-      return waitGlobalInitialized(name).then(function(value){return name==='Mvu'&&w.Mvu?w.Mvu:value;});
+    closeGlobalWaits(frame._dshGlobalScope);
+    var scope=frame._dshGlobalScope=globalWaitScope();
+    w.waitGlobalInitialized=api.waitGlobalInitialized=w.dsh.scripts.waitGlobalInitialized=function(name){
+      return waitForGlobal(name,scope).then(function(value){return name==='Mvu'&&w.Mvu?w.Mvu:value;});
     };
     frame._dshRelease=function(){
+      closeGlobalWaits(scope);
       for(var k in on)on[k]=on[k].filter(function(h){return h.owner!==frame;});
       frame._dshTheme=null;
     };
