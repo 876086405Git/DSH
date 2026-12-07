@@ -619,8 +619,8 @@
     "ohos-attachment-diagnostic.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "12bcca1d1ccb23a4b23b95ef614de1d34787319cae5c86e4a15b26ca3166019c",
-          "before": "e283a61435c44508a94a4d32c361d2d4e2873dc39c20978732d045ae87dddb3a"
+          "after": "6b1b63dcfd7b1d281234e181d75a7599eb00013c10905c64d6bf94cdd6af1267",
+          "before": "7196e6717b7598b659531b6614ec3301e4a0e9c6aee4e73432a5f22be4db4597"
         }
       }
     },
@@ -767,8 +767,8 @@
     "ohos-piai-text-preabort.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "ce94488172bfcf7f3a9429c362bc1cf904fd3735373852251a104ae688810057",
-          "before": "12bcca1d1ccb23a4b23b95ef614de1d34787319cae5c86e4a15b26ca3166019c"
+          "after": "f535414d3380be2da0a54a97fe6ea465125f357157fa6592a681d5c511fbc692",
+          "before": "6b1b63dcfd7b1d281234e181d75a7599eb00013c10905c64d6bf94cdd6af1267"
         }
       }
     },
@@ -1029,6 +1029,14 @@
         "node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts": {
           "after": "33d856934b59fe10cc4b83af0b04b8cb36b689c1fcf60dfd2fa2ac66deb923aa",
           "before": "1ffde725339118581cb60ae10e67fdc423a51ff14a545661e6a56124418ec5f8"
+        }
+      }
+    },
+    "piai-anthropic-delta-input.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "7196e6717b7598b659531b6614ec3301e4a0e9c6aee4e73432a5f22be4db4597",
+          "before": "e283a61435c44508a94a4d32c361d2d4e2873dc39c20978732d045ae87dddb3a"
         }
       }
     },
@@ -3458,7 +3466,8 @@
       "piai-partial-openai-usage.diff",
       "piai-anthropic-initial-rejection.diff",
       "piai-gemini-usage-snapshots.diff",
-      "piai-responses-completed-disconnect.diff"
+      "piai-responses-completed-disconnect.diff",
+      "piai-anthropic-delta-input.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3706,6 +3715,7 @@
       "piai-anthropic-initial-rejection.diff",
       "piai-gemini-usage-snapshots.diff",
       "piai-responses-completed-disconnect.diff",
+      "piai-anthropic-delta-input.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",

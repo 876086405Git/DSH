@@ -246,6 +246,7 @@ piai-partial-openai-usage.diff
 piai-anthropic-initial-rejection.diff
 piai-gemini-usage-snapshots.diff
 piai-responses-completed-disconnect.diff
+piai-anthropic-delta-input.diff
 # HarmonyOS-only overlays (pins.json targetSets.ohos), after the whole common chain.
 ohos-attachment-publication.diff
 ohos-attachment-diagnostic.diff

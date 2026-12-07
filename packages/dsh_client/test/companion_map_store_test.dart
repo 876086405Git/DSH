@@ -522,7 +522,7 @@ void main() {
       isEmpty,
     );
     restart();
-    expect(database.select('PRAGMA user_version').single['user_version'], 24);
+    expect(database.select('PRAGMA user_version').single['user_version'], 25);
     expect(store.task(prior['task_id']! as String), prior);
     // Tables that existed before the upgrade keep their schema, except the
     // ones later versions deliberately alter. New tables are not compared.

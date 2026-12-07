@@ -2247,7 +2247,7 @@ void main() {
       final originalArchive = store.archive;
       restoreOldMemorySchema(database, 2);
       reopen();
-      expect(database.select('PRAGMA user_version').single['user_version'], 24);
+      expect(database.select('PRAGMA user_version').single['user_version'], 25);
       expect(store.archive, originalArchive);
       expect(store.cards().single, {...card, 'cleanup_history_complete': 0});
       expect(store.messages().single['text'], '我学长笛');
@@ -2348,6 +2348,298 @@ void main() {
       );
     }
 
+    test('a damaged Host checksum index does not hold later usage behind it', () {
+      final first = delivery(), second = delivery(request: 'rpc-2');
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: first['id']! as String,
+        snapshot: hostSnapshot(first, [hostReceipt(id: 'older')]), delivery: first), isTrue);
+      final journal = File('${store.databasePath}.host-usage.sqlite');
+      final db = sqlite3.open(journal.path);
+      final indexes = db.select("SELECT rootpage FROM sqlite_schema WHERE type='index'").toList();
+      final size = db.select('PRAGMA page_size').single.values.single as int;
+      db.close();
+      for (final index in indexes) {
+        final handle = journal.openSync(mode: FileMode.writeOnlyAppend);
+        try {
+          handle.setPositionSync(((index['rootpage'] as int) - 1) * size);
+          handle.writeByteSync(0xa5);
+        } finally {
+          handle.closeSync();
+        }
+      }
+      store.retryDeferredHostChatUsage();
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: second['id']! as String,
+        snapshot: hostSnapshot(second, [hostReceipt(id: 'newer', requestIds: ['rpc-2'])]), delivery: second), isTrue);
+      store.retryDeferredHostChatUsage();
+      expect(store.requests().map((row) => row['receipt_id']), containsAll(['older', 'newer']));
+    });
+
+    for (final kind in ['wording', 'maintenance', 'unsent']) {
+      test('a broken $kind receipt body leaves its independently readable sibling recoverable', () {
+        final archive = store.archiveId;
+        const provider = 'local', model = 'model';
+        final ordinary = {'terminal': 'complete', 'output_tokens': 8};
+        final large = {...ordinary, 'provider_detail': 'x' * 64000};
+        late final String table, first, second;
+        late final void Function(String, Map<String, Object?>) save;
+        switch (kind) {
+          case 'wording':
+            table = 'wording_receipts';
+            String reserve(String batch) {
+              final id = store.reserveRequest(category: 'followup', batchId: batch, provider: provider, model: model,
+                  inputTokens: 1, outputTokens: 1)!;
+              store.markRequestSent(id);
+              return id;
+            }
+            first = reserve('followup:a:1');
+            second = reserve('followup:b:1');
+            save = (id, usage) => store.deferWordingUsage(archiveId: archive, requestId: id,
+                batchId: id == first ? 'followup:a:1' : 'followup:b:1', provider: provider, model: model, usage: usage);
+          case 'maintenance':
+            table = 'maintenance_receipts';
+            submit('user::harbor', '海边灯亮了。');
+            final claim = store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0, forceTail: true, estimateTokens: estimate)!;
+            final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String)['id']! as String;
+            first = 'retired-older-request';
+            second = store.reserveAgentMaintenanceRequest(turnId: turn, provider: provider, model: model,
+                inputTokens: 1, outputTokens: 1)!;
+            store.markRequestSent(second);
+            save = (id, usage) => store.deferAgentMaintenanceUsage(archiveId: archive, requestId: id, turnId: turn,
+                provider: provider, model: model, usage: usage);
+          default:
+            table = 'receipts';
+            String reserve() => store.reserveRequest(category: 'chat', provider: provider, model: model,
+                inputTokens: 1, outputTokens: 1)!;
+            first = reserve();
+            second = reserve();
+            save = (id, usage) => store.deferScreenUsage(archiveId: archive, requestId: id, provider: provider,
+                model: model, usage: usage, notSent: id == second);
+        }
+        save(first, large);
+        final path = '${store.databasePath}.screen-usage.sqlite';
+        final old = sqlite3.open(path, mode: OpenMode.readOnly);
+        final pages = old.select('PRAGMA page_count').single.values.single as int;
+        final size = old.select('PRAGMA page_size').single.values.single as int;
+        old.close();
+        save(second, kind == 'unsent' ? {'terminal': 'preflight_error', 'output_tokens': 0} : ordinary);
+        store.close();
+        // The large payload has multiple overflow pages before its small sibling is appended.
+        final file = File(path).openSync(mode: FileMode.writeOnlyAppend);
+        try {
+          file.setPositionSync((pages - 2) * size);
+          file.writeFromSync(List.filled(4, 0xff));
+        } finally {
+          file.closeSync();
+        }
+        final peer = sqlite3.open(path, mode: OpenMode.readOnly);
+        try {
+          expect(() => peer.select('SELECT * FROM $table WHERE request_id=?', [first]),
+              throwsA(isA<SqliteException>().having((e) => e.resultCode, 'overflow', SqlError.SQLITE_CORRUPT)));
+          expect(peer.select('SELECT * FROM $table WHERE request_id=?', [second]), hasLength(1));
+        } finally {
+          peer.close();
+        }
+        open();
+        final row = store.requests().singleWhere((r) => r['id'] == second);
+        expect([row['terminal'], row['output_tokens']], kind == 'unsent' ? ['not_sent', 0] : ['complete', 8]);
+        if (kind == 'unsent' && File(path).existsSync()) {
+          final current = sqlite3.open(path, mode: OpenMode.readOnly);
+          try {
+            if (current.select("SELECT 1 FROM sqlite_schema WHERE name='unsent_receipts'").isNotEmpty) {
+              expect(current.select('SELECT request_id FROM unsent_receipts WHERE request_id=?', [second]), isEmpty);
+            }
+          } finally {
+            current.close();
+          }
+        }
+      });
+    }
+
+    test('a caller sees the disk receipt even when its new observation fits neither file', () {
+      final older = delivery(), newer = delivery(request: 'rpc-2');
+      expect(store.deferHostChatUsage(
+        archiveId: store.archiveId, deliveryId: older['id']! as String,
+        snapshot: hostSnapshot(older, [hostReceipt(id: 'disk-first')]), delivery: older,
+      ), isTrue);
+      final side = sqlite3.open('${store.databasePath}.host-usage.sqlite');
+      addTearDown(side.close);
+      for (final (db, table, condition) in [
+        (database, 'memory_host_chat_receipts', "NEW.receipt_id = 'disk-second'"),
+        (side, 'observed_host_usage', '1'),
+      ]) {
+        db.execute('''
+          CREATE TABLE blocked(id INTEGER PRIMARY KEY AUTOINCREMENT);
+          INSERT INTO blocked VALUES(9223372036854775807);
+          CREATE TRIGGER block_current BEFORE INSERT ON $table WHEN $condition BEGIN
+            INSERT INTO blocked VALUES(NULL);
+          END;
+        ''');
+      }
+      var notices = 0;
+      final result = store.retainObservedHostChatUsage(
+        newer, hostSnapshot(newer, [hostReceipt(id: 'disk-second', requestIds: ['rpc-2'])]), now,
+        onPartialCommit: () => notices++,
+      );
+      expect(result, isNull);
+      expect(store.hasUnwrittenHostChatUsage, isTrue);
+      expect(store.requests().map((row) => row['receipt_id']), ['disk-first']);
+      expect(notices, 1);
+      database.execute('DROP TRIGGER block_current');
+      side.execute('DROP TRIGGER block_current');
+      expect(store.retryDeferredHostChatUsage(), isTrue);
+      expect(store.requests().map((row) => row['receipt_id']), containsAll(['disk-first', 'disk-second']));
+    });
+
+    test('a caller sees the earlier disk receipt when its own Host write fails', () {
+      final earlier = delivery(), current = delivery(request: 'rpc-2');
+      expect(store.deferHostChatUsage(
+        archiveId: store.archiveId, deliveryId: earlier['id']! as String,
+        snapshot: hostSnapshot(earlier, [hostReceipt(id: 'disk-first')]), delivery: earlier,
+      ), isTrue);
+      database.execute("""
+        CREATE TRIGGER reject_current BEFORE INSERT ON memory_host_chat_receipts WHEN NEW.receipt_id='disk-second'
+        BEGIN SELECT RAISE(ABORT, 'rejected current receipt'); END;
+      """);
+      var notifications = 0;
+      expect(() => store.retainObservedHostChatUsage(
+        current, hostSnapshot(current, [hostReceipt(id: 'disk-second', requestIds: ['rpc-2'])]), now,
+        onPartialCommit: () => notifications++,
+      ), throwsA(isA<SqliteException>().having((e) => e.resultCode, 'resultCode', SqlError.SQLITE_CONSTRAINT)));
+      expect(store.requests().map((r) => r['receipt_id']), ['disk-first']);
+      expect(notifications, 1);
+    });
+
+
+    test('a first Host write that isolates its journal preserves the observed receipt and its error', () {
+      final row = delivery();
+      final snapshot = hostSnapshot(row, [hostReceipt(id: 'first-attempt')]);
+      final observed = now;
+      final path = store.databasePath;
+      final old = sqlite3.open('$path.screen-usage.sqlite');
+      try {
+        old.execute('CREATE TABLE unrelated(value INTEGER)');
+        old.select('PRAGMA locking_mode=EXCLUSIVE');
+        old.execute('BEGIN EXCLUSIVE');
+        final broken = File('$path.host-usage.sqlite')..writeAsStringSync('an incomplete journal');
+        expect(() => store.retainObservedHostChatUsage(row, snapshot, observed), throwsA(
+          isA<SqliteException>().having((e) => e.resultCode, 'first write still fails', SqlError.SQLITE_NOTADB),
+        ));
+        expect(broken.existsSync(), isFalse);
+        expect(store.requests(), isEmpty);
+        expect(store.hasUnwrittenHostChatUsage, isTrue);
+      } finally {
+        old.close();
+      }
+      now += 60000;
+      expect(store.retryDeferredHostChatUsage(), isTrue);
+      final saved = store.requests().single;
+      expect(saved['receipt_id'], 'first-attempt');
+      expect(saved['observed_at_ms'], observed);
+      expect(store.hasPendingHostChatUsage, isFalse);
+    });
+
+    test('an unreadable Host snapshot body does not hold later usage behind it', () {
+      final first = delivery(), second = delivery(request: 'rpc-2');
+      final large = hostSnapshot(first, [
+        for (var i = 0; i < 60; i++) hostReceipt(id: 'older-$i', call: 'call-$i'),
+      ]);
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: first['id']! as String,
+        snapshot: large, delivery: first), isTrue);
+      final journal = File('${store.databasePath}.host-usage.sqlite');
+      final db = sqlite3.open(journal.path);
+      final size = db.select('PRAGMA page_size').single.values.single as int;
+      final pages = db.select('PRAGMA page_count').single.values.single as int;
+      db.close();
+      // The last pages hold the overflow of the large snapshot.
+      final file = journal.openSync(mode: FileMode.writeOnlyAppend);
+      try {
+        file.setPositionSync((pages - 2) * size);
+        file.writeFromSync(List.filled(4, 0xff));
+      } finally {
+        file.closeSync();
+      }
+      store.retryDeferredHostChatUsage();
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: second['id']! as String,
+        snapshot: hostSnapshot(second, [hostReceipt(id: 'newer', requestIds: ['rpc-2'])]), delivery: second), isTrue);
+      store.retryDeferredHostChatUsage();
+      expect(store.requests().map((row) => row['receipt_id']), ['newer']);
+      expect(directory.listSync().where((f) => f.path.contains('.unreadable-')), isNotEmpty);
+    });
+
+    test('a broken Host table leaf does not hide observations on other leaves', () {
+      final first = delivery(), last = delivery(request: 'rpc-last');
+      final path = '${store.databasePath}.host-usage.sqlite';
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: first['id']! as String,
+          snapshot: hostSnapshot(first, [hostReceipt(id: 'older')]), delivery: first), isTrue);
+      final filler = sqlite3.open(path);
+      for (var i = 0; i < 32; i++) {
+        filler.execute('INSERT INTO observed_host_usage VALUES(?,?,?,?,?)',
+            ['obsolete-$i', store.archiveId, first['id'], 'x' * 900, now]);
+      }
+      filler.close();
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: last['id']! as String,
+          snapshot: hostSnapshot(last, [hostReceipt(id: 'later', requestIds: ['rpc-last'])]), delivery: last), isTrue);
+      final db = sqlite3.open(path);
+      final size = db.select('PRAGMA page_size').single.values.single as int;
+      final leaves = db.select("SELECT pageno FROM dbstat WHERE name='observed_host_usage' AND pagetype='leaf' ORDER BY path");
+      expect(leaves.length, greaterThan(2));
+      final firstPage = leaves.first['pageno'] as int;
+      final lastSlot = db.select('SELECT rowid FROM observed_host_usage WHERE delivery_id=?', [last['id']]).single['rowid'];
+      db.close();
+
+      final file = File(path).openSync(mode: FileMode.writeOnlyAppend);
+      try {
+        file.setPositionSync((firstPage - 1) * size);
+        file.writeByteSync(0xa5);
+      } finally {
+        file.closeSync();
+      }
+      final reader = sqlite3.open(path, mode: OpenMode.readOnly);
+      try {
+        expect(() => reader.select('SELECT rowid FROM observed_host_usage NOT INDEXED ORDER BY rowid'),
+            throwsA(isA<SqliteException>().having((e) => e.resultCode, 'table scan', SqlError.SQLITE_CORRUPT)));
+        expect(reader.select('SELECT delivery_id FROM observed_host_usage WHERE rowid=?', [lastSlot]).single['delivery_id'], last['id']);
+      } finally {
+        reader.close();
+      }
+      store.retryDeferredHostChatUsage();
+      expect(store.requests().map((r) => r['receipt_id']), ['later']);
+    });
+
+    test('a readable Host observation survives a broken overflow page in another observation', () {
+      final broken = delivery(), healthy = delivery(request: 'rpc-2');
+      final large = hostSnapshot(broken, [
+        for (var i = 0; i < 60; i++) hostReceipt(id: 'old-$i', call: 'call-$i'),
+      ]);
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: broken['id']! as String,
+        snapshot: large, delivery: broken), isTrue);
+      final path = '${store.databasePath}.host-usage.sqlite';
+      final db = sqlite3.open(path);
+      final size = db.select('PRAGMA page_size').single.values.single as int;
+      final pages = db.select('PRAGMA page_count').single.values.single as int;
+      db.close();
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: healthy['id']! as String,
+        snapshot: hostSnapshot(healthy, [hostReceipt(id: 'sound', requestIds: ['rpc-2'])]), delivery: healthy), isTrue);
+      final handle = File(path).openSync(mode: FileMode.writeOnlyAppend);
+      try {
+        handle.setPositionSync((pages - 2) * size);
+        handle.writeFromSync(List.filled(4, 0xff));
+      } finally {
+        handle.closeSync();
+      }
+      final probe = sqlite3.open(path, mode: OpenMode.readOnly);
+      try {
+        expect(() => probe.select('SELECT * FROM observed_host_usage WHERE delivery_id=?', [broken['id']]),
+            throwsA(isA<SqliteException>().having((e) => e.resultCode, 'code', SqlError.SQLITE_CORRUPT)));
+        expect(probe.select('SELECT * FROM observed_host_usage WHERE delivery_id=?', [healthy['id']]), hasLength(1));
+      } finally {
+        probe.close();
+      }
+      store.retryDeferredHostChatUsage();
+      expect(store.requests().map((r) => r['receipt_id']), ['sound']);
+      store.retryDeferredHostChatUsage();
+      expect(store.requests(), hasLength(1));
+    });
+
     for (final damage in [false, true]) {
       test('new Host usage waits until its older journal is read or moved (damaged: $damage)', () async {
         database.select('PRAGMA journal_mode=WAL');
@@ -2405,6 +2697,330 @@ void main() {
           expect(aside.readAsStringSync(), 'damaged journal');
         }
       }, skip: Platform.isWindows ? 'Uses POSIX filesystem permissions' : false);
+    }
+
+    void damageTable(File file, String table) {
+      final db = sqlite3.open(file.path);
+      final page = db.select("SELECT rootpage FROM sqlite_schema WHERE name=?", [table]).single['rootpage'] as int;
+      final size = db.select('PRAGMA page_size').single.values.single as int;
+      db.close();
+      final handle = file.openSync(mode: FileMode.writeOnlyAppend);
+      try {
+        handle.setPositionSync((page - 1) * size);
+        handle.writeByteSync(0xa5);
+      } finally {
+        handle.closeSync();
+      }
+      final probe = sqlite3.open(file.path, mode: OpenMode.readOnly);
+      try {
+        expect(() => probe.select('SELECT * FROM $table NOT INDEXED'),
+            throwsA(isA<SqliteException>().having((error) => error.resultCode, 'resultCode', SqlError.SQLITE_CORRUPT)));
+        final siblings = probe.select("SELECT name FROM sqlite_schema WHERE type='table' AND name!=?", [table]);
+        for (final sibling in siblings) {
+          expect(() => probe.select('SELECT * FROM ${sibling['name']} NOT INDEXED'), returnsNormally);
+        }
+      } finally {
+        probe.close();
+      }
+    }
+
+    for (final wording in [true, false]) {
+      test('a settled background receipt can retire a damaged index (wording: $wording)', () {
+        const provider = 'local', model = 'tiny';
+        final usage = {'terminal': 'complete', 'output_tokens': 8};
+        final String request, table;
+        if (wording) {
+          table = 'wording_receipts';
+          const batch = 'followup:lamp:1';
+          request = store.reserveRequest(category: 'followup', batchId: batch, provider: provider, model: model,
+              inputTokens: 1, outputTokens: 1)!;
+          store.markRequestSent(request);
+          store.deferWordingUsage(archiveId: store.archiveId, requestId: request, batchId: batch,
+              provider: provider, model: model, usage: usage);
+        } else {
+          table = 'maintenance_receipts';
+          submit('user::shore', '岸边亮灯了。');
+          final claim = store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0,
+              forceTail: true, estimateTokens: estimate)!;
+          final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String)['id']! as String;
+          request = store.reserveAgentMaintenanceRequest(turnId: turn, provider: provider, model: model,
+              inputTokens: 1, outputTokens: 1)!;
+          store.markRequestSent(request);
+          store.deferAgentMaintenanceUsage(archiveId: store.archiveId, requestId: request,
+              turnId: turn, provider: provider, model: model, usage: usage);
+        }
+        final path = '${store.databasePath}.screen-usage.sqlite';
+        final db = sqlite3.open(path);
+        final page = db.select("SELECT rootpage FROM sqlite_schema WHERE type='index' AND tbl_name=?", [table]).single['rootpage'] as int;
+        final size = db.select('PRAGMA page_size').single.values.single as int;
+        db.close();
+        final file = File(path).openSync(mode: FileMode.writeOnlyAppend);
+        try {
+          file.setPositionSync((page - 1) * size);
+          file.writeByteSync(0xa5);
+        } finally {
+          file.closeSync();
+        }
+        reopen();
+        expect(store.requests().singleWhere((r) => r['id'] == request)['output_tokens'], 8);
+        expect(File(path).existsSync(), isFalse);
+        expect(directory.listSync().where((f) => f.path.contains('.screen-usage.sqlite.unreadable-')), isNotEmpty);
+      });
+    }
+
+    for (final original in [false, true]) {
+      test('a mixed journal retires settled Host and screen receipts (original: $original)', () {
+        final source = original ? submit('user::question', '岸边有什么？') : null;
+        final first = delivery();
+        final req = store.reserveRequest(category: 'chat', provider: 'local', model: 'tiny', inputTokens: 1, outputTokens: 1)!;
+        store.markRequestSent(req);
+        final mainPath = store.databasePath;
+        expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: first['id']! as String,
+          snapshot: hostSnapshot(first, [hostReceipt(id: 'from-mixed')]), delivery: first), isTrue);
+        final mixed = File('$mainPath.screen-usage.sqlite');
+        File('$mainPath.host-usage.sqlite').renameSync(mixed.path);
+        if (original) {
+          expect(store.deferShownScreenOriginal((
+            history: (id: store.archiveId, cutoff: store.archive['history_after_seq']! as int),
+            id: 'screen::one', sessionId: store.lightSessionId, characterId: null, hostKey: null,
+            words: '河边亮起了灯。', saidAtUtc: now, offsetMinutes: 0, saw: null, appLabel: null,
+          )), isTrue);
+          expect(store.deferCompletedChatReply(source: source!, requestId: req, controlRevision: store.archive['control_revision']! as int,
+              text: '旧句。', saidAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true),
+              provider: 'local', model: 'tiny', usage: {'terminal': 'complete', 'output_tokens': 4}), isTrue);
+        } else {
+          expect(store.deferScreenUsage(archiveId: store.archiveId, requestId: req, provider: 'local', model: 'tiny',
+              usage: {'terminal': 'complete', 'output_tokens': 4}), isTrue);
+        }
+        final side = sqlite3.open(mixed.path);
+        final target = original ? "name='completed_chat_replies'" : "type='index' AND tbl_name='receipts'";
+        final pages = side.select("SELECT rootpage FROM sqlite_schema WHERE (type='index' AND tbl_name='observed_host_usage') OR ($target)");
+        final blockSize = side.select('PRAGMA page_size').single.values.single as int;
+        side.close();
+        expect(pages, hasLength(2));
+        final file = mixed.openSync(mode: FileMode.writeOnlyAppend);
+        try {
+          for (final row in pages) {
+            file.setPositionSync(((row['rootpage'] as int) - 1) * blockSize);
+            file.writeByteSync(0xa5);
+          }
+        } finally {
+          file.closeSync();
+        }
+        for (var i = 0; i < 3; i++) {
+          reopen();
+          if (original) {
+            expect(store.messages().where((r) => r['id'] == 'screen::one'), hasLength(1));
+          }
+          expect(store.requests().where((r) => r['receipt_id'] == 'from-mixed'), hasLength(1));
+          final row = store.requests().singleWhere((r) => r['id'] == req);
+          expect(row['terminal'], 'complete');
+          expect(row['output_tokens'], 4);
+        }
+        expect(mixed.existsSync(), isFalse);
+        final next = store.reserveRequest(category: 'chat', provider: 'local', model: 'tiny', inputTokens: 1, outputTokens: 1)!;
+        store.markRequestSent(next);
+        final saved = store.deferScreenUsage(archiveId: store.archiveId, requestId: next, provider: 'local', model: 'tiny',
+          usage: {'terminal': 'complete', 'output_tokens': 8});
+        expect(saved, isTrue);
+        reopen();
+        expect(store.requests().singleWhere((r) => r['id'] == next)['output_tokens'], 8);
+      });
+    }
+
+    for (final original in [true, false]) {
+      test('a previous archive cannot hold the replacement archive behind damaged receipts (original: $original)', () {
+        final archive = store.archiveId;
+        final path = store.databasePath;
+        final side = File('$path.screen-usage.sqlite');
+        if (original) {
+          expect(store.deferShownScreenOriginal((
+            history: (id: archive, cutoff: store.archive['history_after_seq']! as int),
+            id: 'screen::previous', sessionId: store.lightSessionId, characterId: null, hostKey: null,
+            words: '港口亮灯了。', saidAtUtc: now, offsetMinutes: 0, saw: null, appLabel: null,
+          )), isTrue);
+        } else {
+          final first = delivery();
+          expect(store.deferHostChatUsage(archiveId: archive, deliveryId: first['id']! as String,
+              snapshot: hostSnapshot(first, [hostReceipt(id: 'previous')]), delivery: first), isTrue);
+          File('$path.host-usage.sqlite').renameSync(side.path);
+        }
+        final db = sqlite3.open(side.path);
+        db.execute('CREATE TABLE host_chat_snapshots(archive_id TEXT)');
+        db.close();
+        damageTable(side, 'host_chat_snapshots');
+        store.close();
+        File(path).renameSync('$path.previous');
+        open();
+
+        expect(store.archiveId, isNot(archive));
+        expect(store.messages(), isEmpty);
+        expect(store.requests(), isEmpty);
+        expect(side.existsSync(), isFalse);
+        final next = delivery(request: 'rpc-new');
+        expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: next['id']! as String,
+            snapshot: hostSnapshot(next, [hostReceipt(id: 'new', requestIds: ['rpc-new'])]), delivery: next), isTrue);
+        reopen();
+        expect(store.requests().map((r) => r['receipt_id']), ['new']);
+      });
+    }
+
+    test('a damaged legacy Host table leaves both readable observation queues reachable', () {
+      final first = delivery(), second = delivery(request: 'rpc-2');
+      void defer(MemoryRow row, String id) {
+        expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: row['id']! as String,
+          snapshot: hostSnapshot(row, [hostReceipt(id: id, requestIds: [row['request_id']! as String])]),
+          delivery: row), isTrue);
+      }
+      final regular = File('${store.databasePath}.host-usage.sqlite');
+      final mixed = File('${store.databasePath}.screen-usage.sqlite');
+      defer(first, 'older');
+      regular.renameSync(mixed.path);
+      defer(second, 'newer');
+      final db = sqlite3.open(mixed.path);
+      db.execute('CREATE TABLE host_chat_snapshots(archive_id TEXT)');
+      db.close();
+      damageTable(mixed, 'host_chat_snapshots');
+      store.retryDeferredHostChatUsage();
+      expect(store.hostChatDeliveries().map((r) => r['state']), ['settled', 'settled']);
+      expect(store.requests(), hasLength(2));
+      expect(store.retryDeferredHostChatUsage(), isFalse);
+    });
+
+    test('cold transcript recovery keeps a readable Host observation in the mixed journal', () {
+      final first = delivery();
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: first['id']! as String,
+        snapshot: hostSnapshot(first, [hostReceipt()]), delivery: first), isTrue);
+      final path = store.databasePath;
+      final mixed = File('$path.screen-usage.sqlite');
+      File('$path.host-usage.sqlite').renameSync(mixed.path);
+      expect(store.deferShownScreenOriginal((
+        history: (id: store.archiveId, cutoff: store.archive['history_after_seq']! as int),
+        id: 'screen::damaged', sessionId: store.lightSessionId, characterId: null, hostKey: null,
+        words: '河边亮起了灯。', saidAtUtc: now, offsetMinutes: 0, saw: null, appLabel: null,
+      )), isTrue);
+      damageTable(mixed, 'shown_screen_lines');
+      final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => now);
+      try {
+        cold.retryDeferredHostChatUsage();
+        expect(cold.hostChatDeliveries().single['state'], 'settled');
+        expect(cold.requests(), hasLength(1));
+        expect(cold.retryDeferredHostChatUsage(), isFalse);
+      } finally {
+        cold.close();
+      }
+    });
+
+    test('a screen receipt with a bad checksum cannot strand the newer Host usage journal', () {
+      final request = store.reserveRequest(category: 'chat', provider: 'p', model: 'm', inputTokens: 1, outputTokens: 1)!;
+      expect(store.deferScreenUsage(archiveId: store.archiveId, requestId: request, provider: 'p', model: 'm',
+        usage: {'terminal': 'complete', 'output_tokens': 7}), isTrue);
+      final mixed = File('${store.databasePath}.screen-usage.sqlite');
+      final db = sqlite3.open(mixed.path);
+      db.execute("UPDATE receipts SET checksum='damaged'");
+      db.execute('CREATE TABLE host_chat_snapshots(archive_id TEXT)');
+      db.close();
+      damageTable(mixed, 'host_chat_snapshots');
+      final next = delivery();
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: next['id']! as String,
+        snapshot: hostSnapshot(next, [hostReceipt(id: 'later-valid')]), delivery: next), isTrue);
+      store.retryDeferredHostChatUsage();
+      expect(store.requests().where((row) => row['receipt_id'] == 'later-valid'), hasLength(1));
+      expect(directory.listSync().where((f) => f.path.contains('.unreadable-')), isNotEmpty);
+    });
+
+    for (final table in ['shown_screen_lines', 'completed_chat_replies', 'confirmed_host_replies']) {
+      test('an invalid $table receipt does not keep a damaged mixed journal in use', () {
+        expect(store.deferShownScreenOriginal((id: 'screen::light', history: (id: store.archiveId, cutoff: 0),
+          sessionId: store.lightSessionId, characterId: null, hostKey: null, words: '灯亮了。', saidAtUtc: now,
+          offsetMinutes: 0, saw: null, appLabel: null)), isTrue);
+        final side = File('${store.databasePath}.screen-usage.sqlite');
+        final db = sqlite3.open(side.path);
+        if (table == 'shown_screen_lines') {
+          db.execute("UPDATE shown_screen_lines SET checksum='invalid'");
+        } else {
+          db.execute('DELETE FROM shown_screen_lines');
+          db.execute('INSERT INTO $table VALUES(?,?,?,?,?,?,?,?,?)',
+              [store.archiveId, 'test-source', 'test-request', 1, 0, '灯亮了。', now, 0, 'invalid']);
+        }
+        db.execute('CREATE TABLE host_chat_snapshots(archive_id TEXT)');
+        db.close();
+        damageTable(side, 'host_chat_snapshots');
+        store.retryDeferredHostChatUsage();
+        expect(side.existsSync(), isFalse);
+        expect(directory.listSync().where((f) => f.path.contains('.unreadable-')), isNotEmpty);
+      });
+    }
+
+    for (final table in ['receipts', 'confirmed_receipts', 'unsent_receipts']) {
+      test('Host recovery keeps the last readable $table row in a mixed journal', () {
+        final id = store.reserveRequest(category: 'chat', provider: 'p', model: 'm', inputTokens: 1, outputTokens: 1)!;
+        final unsent = table == 'unsent_receipts';
+        if (!unsent) {
+          store.markRequestUncertain(id);
+        }
+        final raw = {'terminal': unsent ? 'not_sent' : 'complete', 'output_tokens': unsent ? 0 : 7};
+        expect(store.deferScreenUsage(archiveId: store.archiveId, requestId: id, provider: 'p', model: 'm',
+          usage: raw, observedSentAtMs: table == 'confirmed_receipts' ? now : null, notSent: unsent), isTrue);
+        final mixed = File('${store.databasePath}.screen-usage.sqlite');
+        final db = sqlite3.open(mixed.path);
+        if (table != 'receipts') {
+          db.execute('DELETE FROM receipts');
+        }
+        db.execute('CREATE TABLE host_chat_snapshots(archive_id TEXT)');
+        db.close();
+        damageTable(mixed, 'host_chat_snapshots');
+        store.retryDeferredHostChatUsage();
+        store.retryDeferredScreenUsage();
+        final row = store.requests().single;
+        expect(row['raw_usage'], raw);
+        if (table == 'confirmed_receipts') {
+          expect(row['sent_at_ms'], now);
+        }
+        if (unsent) {
+          expect(row['state'], 'released');
+        }
+      });
+    }
+
+    for (final route in ['wording', 'maintenance', 'unsent maintenance']) {
+      test('Host recovery leaves the pending $route receipt for its ordinary cold replay', () {
+        final unsent = route == 'unsent maintenance';
+        final raw = {'terminal': unsent ? 'preflight_error' : 'complete', 'output_tokens': unsent ? 0 : 8};
+        late String id;
+        if (route == 'wording') {
+          const batchId = 'followup:fixture:1';
+          id = store.reserveRequest(category: 'followup', batchId: batchId, provider: 'p', model: 'm',
+            inputTokens: 1, outputTokens: 1)!;
+          store.markRequestSent(id);
+          store.deferWordingUsage(archiveId: store.archiveId, requestId: id, batchId: batchId,
+            provider: 'p', model: 'm', usage: raw);
+        } else {
+          submit('river', '今天沿河走了一圈。');
+          final claim = store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0, forceTail: true,
+            estimateTokens: estimate)!;
+          final turn = store.beginAgentMaintenance(kind: 'extract', claimId: claim['id']! as String)['id']! as String;
+          id = store.reserveAgentMaintenanceRequest(turnId: turn, provider: 'p', model: 'm',
+            inputTokens: 1, outputTokens: 1)!;
+          if (unsent) {
+            store.markRequestUncertain(id);
+          } else {
+            store.markRequestSent(id);
+          }
+          store.deferAgentMaintenanceUsage(archiveId: store.archiveId, requestId: id, turnId: turn,
+            provider: 'p', model: 'm', usage: raw, notSent: unsent);
+        }
+        final mixed = File('${store.databasePath}.screen-usage.sqlite');
+        final db = sqlite3.open(mixed.path);
+        db.execute('CREATE TABLE host_chat_snapshots(archive_id TEXT)');
+        db.close();
+        damageTable(mixed, 'host_chat_snapshots');
+        store.retryDeferredHostChatUsage();
+        reopen();
+        final row = store.requests().singleWhere((row) => row['id'] == id);
+        expect(row['raw_usage'], raw);
+        expect(row['state'], unsent ? 'released' : 'finished');
+      });
     }
 
     test('an open main archive waits for Host observations hidden by directory permissions', () async {
@@ -2502,6 +3118,250 @@ void main() {
       }, skip: link && Platform.isWindows ? 'Uses POSIX directory symlinks' : false);
     }
 
+    for (final lockJournal in [false, true]) {
+      test('a full main archive retains Host usage with the journal locked: $lockJournal', () {
+        final first = delivery(), journal = sqlite3.open('${store.databasePath}.host-usage.sqlite');
+        final snapshot = hostSnapshot(first, [hostReceipt(id: 'before-full')]);
+        journal.select('PRAGMA journal_mode=WAL');
+        database.execute('PRAGMA busy_timeout=0');
+        database.execute('CREATE TABLE full_pages(payload BLOB NOT NULL)');
+        database.execute('''CREATE TEMP TRIGGER exhaust_primary BEFORE INSERT ON memory_host_chat_receipts
+          BEGIN INSERT INTO full_pages VALUES(zeroblob(1048576)); END''');
+        final pages = database.select('PRAGMA page_count').single.values.single;
+        database.execute('PRAGMA max_page_count=$pages');
+        if (lockJournal) journal.execute('BEGIN IMMEDIATE');
+        try {
+          expect(
+            () => store.importHostChatUsage(deliveryId: first['id']! as String, snapshot: snapshot, observedAtMs: now),
+            throwsA(isA<SqliteException>().having((e) => e.resultCode, 'primary SQLite code', SqlError.SQLITE_FULL)),
+          );
+          expect(store.retainObservedHostChatUsage(first, snapshot, now), lockJournal ? isNull : isFalse);
+          expect(store.requests(), isEmpty);
+          if (lockJournal) journal.execute('COMMIT');
+          database.execute('DROP TRIGGER exhaust_primary');
+          database.execute('PRAGMA max_page_count=2147483646');
+          expect(store.retryDeferredHostChatUsage(), isTrue);
+          expect(store.requests().single['receipt_id'], 'before-full');
+          expect(store.requests().single['observed_at_ms'], now);
+        } finally {
+          if (!journal.autocommit) journal.execute('ROLLBACK');
+          journal.close();
+          database.execute('DROP TRIGGER IF EXISTS exhaust_primary');
+          database.execute('PRAGMA max_page_count=2147483646');
+        }
+      });
+    }
+
+    test('an existing sibling observes a retired owner parking the only Host read', () async {
+      final first = delivery();
+      final path = store.databasePath;
+      final sibling = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => now);
+      final main = sqlite3.open(path), side = sqlite3.open('$path.host-usage.sqlite');
+      addTearDown(sibling.close);
+      bool closed = false;
+      try {
+        expect(sibling.hasPendingHostChatUsage, isFalse);
+        main.execute('BEGIN IMMEDIATE');
+        side.execute('BEGIN EXCLUSIVE');
+        expect(store.retainObservedHostChatUsage(
+          first, hostSnapshot(first, [hostReceipt(id: 'only-observation')]), now,
+        ), isNull);
+        expect(sibling.hasPendingHostChatUsage, isTrue);
+        store.close();
+        closed = true;
+        main.execute('COMMIT');
+        side.execute('COMMIT');
+        final clock = Stopwatch()..start();
+        while (sibling.hasUnwrittenHostChatUsage && clock.elapsed < const Duration(seconds: 5)) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(side.select('SELECT delivery_id FROM observed_host_usage').single['delivery_id'], first['id']);
+        expect(sibling.requests(), isEmpty);
+        expect(sibling.hasPendingHostChatUsage, isTrue, reason: 'the live sibling can still schedule its room refresh');
+      } finally {
+        if (!main.autocommit) main.execute('ROLLBACK');
+        if (!side.autocommit) side.execute('ROLLBACK');
+        main.close();
+        side.close();
+        if (closed) open();
+      }
+    });
+
+    test('a temporarily uninitialized archive cannot consume a parked Host observation', () async {
+      final first = delivery(), path = store.databasePath, archive = store.archiveId;
+      final main = sqlite3.open(path), side = sqlite3.open('$path.host-usage.sqlite');
+      database.execute('PRAGMA busy_timeout=0');
+      main.execute('BEGIN IMMEDIATE');
+      side.execute('BEGIN EXCLUSIVE');
+      final saved = Directory('${directory.path}/previous')..createSync();
+      void moveFiles(Directory from, Directory to) {
+        for (final file in from.listSync().whereType<File>()) {
+          file.renameSync('${to.path}/${file.uri.pathSegments.last}');
+        }
+      }
+      try {
+        expect(store.retainObservedHostChatUsage(first, hostSnapshot(first, [hostReceipt()]), now), isNull);
+        store.close();
+        main.execute('COMMIT');
+        side.execute('COMMIT');
+      } finally {
+        main.close();
+        side.close();
+      }
+      try {
+        moveFiles(directory, saved);
+        final unopened = sqlite3.open(path);
+        unopened.execute('CREATE TABLE memory_archive(singleton INTEGER PRIMARY KEY, id TEXT)');
+        unopened.close();
+        await Future<void>.delayed(const Duration(milliseconds: 1250));
+        expect(File('$path.host-usage.sqlite').existsSync(), isFalse);
+        File(path).deleteSync();
+        moveFiles(saved, directory);
+        final journal = sqlite3.open('$path.host-usage.sqlite', mode: OpenMode.readOnly);
+        try {
+          bool durable() =>
+              journal.select("SELECT 1 FROM sqlite_schema WHERE name='observed_host_usage'").isNotEmpty &&
+              journal.select('SELECT 1 FROM observed_host_usage WHERE archive_id=? AND delivery_id=?',
+                  [archive, first['id']]).isNotEmpty;
+          final clock = Stopwatch()..start();
+          while (!durable() && clock.elapsed < const Duration(seconds: 19)) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          expect(durable(), isTrue, reason: 'the original archive returned without a new room or bridge');
+        } finally {
+          journal.close();
+        }
+      } finally {
+        if (saved.listSync().isNotEmpty) {
+          final temporary = File(path);
+          if (temporary.existsSync()) temporary.deleteSync();
+          moveFiles(saved, directory);
+        }
+        open();
+      }
+    });
+
+    test('a parked Host observation cannot enter a replacement archive at the same path', () async {
+      final first = delivery(), path = store.databasePath, oldArchive = store.archiveId;
+      final clock = Stopwatch()..start();
+      final main = sqlite3.open(path), side = sqlite3.open('$path.host-usage.sqlite');
+      database.execute('PRAGMA busy_timeout=0');
+      main.execute('BEGIN IMMEDIATE');
+      side.execute('BEGIN EXCLUSIVE');
+      try {
+        expect(store.retainObservedHostChatUsage(first, hostSnapshot(first, [hostReceipt()]), now), isNull);
+        store.close();
+        main.execute('COMMIT');
+        side.execute('COMMIT');
+      } finally {
+        main.close();
+        side.close();
+      }
+      final saved = Directory('${directory.path}/previous')..createSync();
+      for (final file in directory.listSync().whereType<File>()) {
+        file.renameSync('${saved.path}/${file.uri.pathSegments.last}');
+      }
+      open();
+      expect(store.archiveId, isNot(oldArchive));
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(clock.elapsedMilliseconds, greaterThanOrEqualTo(1000));
+      expect(store.requests(), isEmpty);
+      expect(File('$path.host-usage.sqlite').existsSync(), isFalse);
+      store.close();
+      final replacement = Directory('${directory.path}/replacement')..createSync();
+      for (final file in directory.listSync().whereType<File>()) {
+        file.renameSync('${replacement.path}/${file.uri.pathSegments.last}');
+      }
+      for (final file in saved.listSync().whereType<File>()) {
+        file.renameSync('${directory.path}/${file.uri.pathSegments.last}');
+      }
+      final journal = sqlite3.open('$path.host-usage.sqlite', mode: OpenMode.readOnly);
+      try {
+        bool durable() => journal.select("SELECT 1 FROM sqlite_schema WHERE name='observed_host_usage'").isNotEmpty &&
+            journal.select('SELECT 1 FROM observed_host_usage WHERE archive_id=? AND delivery_id=?', [oldArchive, first['id']]).isNotEmpty;
+        final restored = Stopwatch()..start();
+        while (!durable() && restored.elapsed < const Duration(seconds: 18)) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        expect(durable(), isTrue, reason: 'the parked receipt follows its own archive when it returns');
+      } finally {
+        journal.close();
+        open();
+      }
+    });
+
+    test('a closed store journals the original Host observation when the local files recover', () async {
+      final first = delivery();
+      final path = store.databasePath, archive = store.archiveId;
+      final observed = hostSnapshot(first, [hostReceipt()]);
+      final main = sqlite3.open(path), side = sqlite3.open('$path.host-usage.sqlite');
+      database.execute('PRAGMA busy_timeout=0');
+      main.execute('BEGIN IMMEDIATE');
+      side.execute('BEGIN EXCLUSIVE');
+      var closed = false;
+      try {
+        expect(store.retainObservedHostChatUsage(first, observed, now), isNull);
+        store.close();
+        closed = true;
+        main.execute('COMMIT');
+        side.execute('COMMIT');
+        final clock = Stopwatch()..start();
+        bool durable() =>
+            side.select("SELECT 1 FROM sqlite_schema WHERE name='observed_host_usage'").isNotEmpty &&
+            side.select('SELECT 1 FROM observed_host_usage WHERE archive_id=? AND delivery_id=?',
+                [archive, first['id']]).isNotEmpty;
+        while (!durable() && clock.elapsed < const Duration(seconds: 5)) {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        expect(durable(), isTrue, reason: 'the owner is closed and there is no new bridge or database reader');
+      } finally {
+        if (!main.autocommit) main.execute('ROLLBACK');
+        if (!side.autocommit) side.execute('ROLLBACK');
+        main.close();
+        side.close();
+        if (closed) open();
+      }
+      expect(store.requests().single['delivery_ids'], [first['id']]);
+    });
+
+    for (final recovery in ['local retry', 'reopen', 'next observation']) {
+      test('Host usage outlives a caller that stopped retrying both locked files: $recovery', () {
+        final first = delivery();
+        final second = delivery(request: 'rpc-2');
+        final receipt = hostReceipt(requestIds: ['rpc-1', 'rpc-2']);
+        final earlier = hostSnapshot(first, [receipt]);
+        final main = sqlite3.open(store.databasePath), side = sqlite3.open('${store.databasePath}.host-usage.sqlite');
+        addTearDown(main.close);
+        addTearDown(side.close);
+        database.execute('PRAGMA busy_timeout=0');
+        main.execute('BEGIN IMMEDIATE');
+        side.execute('BEGIN EXCLUSIVE');
+        try {
+          for (var attempt = 0; attempt < 15; attempt++) {
+            expect(store.retainObservedHostChatUsage(first, earlier, now), isNull);
+          }
+        } finally {
+          main.execute('COMMIT');
+          side.execute('COMMIT');
+        }
+        earlier['receipts'] = [];
+        if (recovery == 'reopen') {
+          reopen();
+        } else if (recovery == 'next observation') {
+          expect(store.retainObservedHostChatUsage(second, hostSnapshot(second, [receipt]), now - 20), isTrue);
+        } else {
+          expect(store.retryDeferredHostChatUsage(), isTrue);
+          expect(store.retryDeferredHostChatUsage(), isFalse);
+        }
+        final row = store.requests().single;
+        expect(row['observed_at_ms'], now);
+        expect(row['delivery_ids'], unorderedEquals([first['id'], if (recovery == 'next observation') second['id']]));
+        expect(row['output_tokens'], 37);
+        reopen();
+        expect(store.requests(), [row]);
+      });
+    }
+
     for (final keepOne in [false, true]) {
       test('reconnect reads ${keepOne ? 'one old' : 'no'} pending root without visiting settled history', () {
         final wanted = [if (keepOne) delivery()];
@@ -2570,7 +3430,7 @@ void main() {
         throwsA(isA<DshRemoteException>()),
       );
       expect(store.requests(), isEmpty);
-      expect(database.select('PRAGMA user_version').single['user_version'], 24);
+      expect(database.select('PRAGMA user_version').single['user_version'], 25);
     });
 
     test('v3 upgrade preserves sources and existing once-only local receipts', () {

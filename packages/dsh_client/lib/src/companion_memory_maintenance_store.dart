@@ -773,24 +773,10 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   void _retryMaintenanceReceiptTable(Database journal, String table, {required bool notSent}) {
     if (journal.select("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [table]).isEmpty) return;
     final archiveId = archive['id'];
-    for (final saved in journal.select('SELECT * FROM $table WHERE archive_id=?', [archiveId])) {
-      final binding = [
-        for (final key in [
-          'archive_id',
-          'turn_id',
-          'request_id',
-          'provider',
-          'model',
-          'raw_usage',
-          'observed_sent_at_ms',
-        ])
-          saved[key],
-        if (notSent) false,
-      ];
-      if (_screenUsageChecksum(binding) != saved['checksum']) continue;
-      final usage = jsonDecode(saved['raw_usage'] as String) as Map<String, Object?>;
-      final terminal = usage['terminal'];
-      if (terminal is! String || (usage['usage_semantics'] != null && usage['usage_semantics'] is! String)) continue;
+    for (final saved in _usageReceiptsForArchive(journal, table, archiveId)) {
+      final receipt = _journalUsage(table, saved);
+      if (receipt == null) continue;
+      final usage = receipt.usage, terminal = usage['terminal'] as String;
       _transaction(() {
         final rows = _db.select(
           '''
@@ -860,11 +846,8 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           }
         }
       });
-      journal.execute('DELETE FROM $table WHERE archive_id=? AND request_id=? AND checksum=?', [
-        archiveId,
-        saved['request_id'],
-        saved['checksum'],
-      ]);
+      _deleteReplayedReceipt(journal, false, (table: table, id: saved['request_id'] as String,
+        hostRequest: null, checksum: saved['checksum'] as String));
     }
   }
 

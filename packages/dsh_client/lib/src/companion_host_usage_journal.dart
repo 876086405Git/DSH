@@ -1,8 +1,26 @@
 part of 'companion_memory_store.dart';
 
+typedef _WaitingHostUsage = ({String deliveryId, int at, String snapshot});
+
 /// The bridge may retire after a successful GET. Keep the returned observation
 /// on this phone until the original delivery can accept it.
 extension CompanionHostUsageJournal on CompanionMemoryStore {
+  static final _waiting = <(String, String), Map<_WaitingHostUsage, MemoryRow>>{};
+  static final _parked = <(String, String), Timer>{};
+  static final _parkedWrites = StreamController<(String, String)>.broadcast();
+
+  void _listenForParkedHostUsage() {
+    if (_mainFile.isEmpty) return;
+    final own = (_mainFile, archiveId);
+    _parkedHostUsageWrites = _parkedWrites.stream.where((key) => key == own).listen((_) {
+      _hostUsageAwaitingImport = true;
+      onParkedHostChatUsage?.call();
+    });
+  }
+
+  bool get hasUnwrittenHostChatUsage => _waiting.containsKey((_mainFile, archiveId));
+  bool get hasPendingHostChatUsage => _hostUsageAwaitingImport || hasUnwrittenHostChatUsage;
+
   bool deferHostChatUsage({
     required String archiveId,
     required String deliveryId,
@@ -15,55 +33,211 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
     final original = delivery ?? _hostDeliveryRow(deliveryId);
     if (original['id'] != deliveryId || original['archive_id'] != archiveId) throw _conflict;
     _checkHostUsageBinding(original, incoming);
-    final raw = _canonicalJson({
-      ..._hostUsageCoverage(incoming),
-      'receipts': [for (final receipt in incoming.receipts) _hostReceiptData(receipt)],
-    });
-    final checksum = _screenUsageChecksum([archiveId, deliveryId, raw, observed]);
-    return _withHostUsageJournal(create: true, (journal) {
-      journal.execute('''CREATE TABLE IF NOT EXISTS observed_host_usage (
-        checksum TEXT PRIMARY KEY, archive_id TEXT NOT NULL, delivery_id TEXT NOT NULL,
-        snapshot TEXT NOT NULL, observed_at_ms INTEGER NOT NULL
-      )''');
-      journal.execute('INSERT OR IGNORE INTO observed_host_usage VALUES(?,?,?,?,?)', [
-        checksum,
-        archiveId,
-        deliveryId,
-        raw,
-        observed,
-      ]);
-    });
+    final raw = _hostUsageSnapshot(incoming);
+    final saved = _withHostUsageJournal(
+      (journal) => _writeObservation(journal, archiveId, deliveryId, raw, observed),
+      create: true,
+    );
+    if (saved) _hostUsageAwaitingImport = true;
+    return saved;
   }
 
-  /// Null means both persistent routes were unavailable and the caller still owns the observation.
-  bool? retainObservedHostChatUsage(MemoryRow delivery, Map<String, Object?> snapshot, int observedAt) {
+  String _hostUsageSnapshot(CompanionChatUsageSnapshot incoming) => _canonicalJson({
+    ..._hostUsageCoverage(incoming),
+    'receipts': [for (final receipt in incoming.receipts) _hostReceiptData(receipt)],
+  });
+
+  static void _writeObservation(Database journal, String archive, String id, String raw, int observed) {
+    journal.execute('''CREATE TABLE IF NOT EXISTS observed_host_usage (
+      checksum TEXT PRIMARY KEY, archive_id TEXT NOT NULL, delivery_id TEXT NOT NULL,
+      snapshot TEXT NOT NULL, observed_at_ms INTEGER NOT NULL
+    )''');
+    journal.execute('INSERT OR IGNORE INTO observed_host_usage VALUES(?,?,?,?,?)', [
+      _screenUsageChecksum([archive, id, raw, observed]), archive, id, raw, observed,
+    ]);
+  }
+
+  /// The bridge may be gone by the time either file accepts this observation.
+  bool? retainObservedHostChatUsage(
+    MemoryRow delivery,
+    Map<String, Object?> snapshot,
+    int observedAt, {
+    void Function()? onPartialCommit,
+  }) {
+    final key = (_mainFile, archiveId);
+    final waiting = _waiting[key];
+    if (waiting == null) {
+      final saved = _saveHostChatUsage(delivery, snapshot, observedAt, onPartialCommit: onPartialCommit);
+      if (saved != null || _mainFile.isEmpty) return saved;
+    } else {
+      _checkedNow(observedAt);
+      if (delivery['archive_id'] != archiveId) throw _conflict;
+      _checkHostUsageBinding(delivery, CompanionChatUsageSnapshot.fromJson(snapshot));
+    }
+    final item = _queueHostObservation(delivery, snapshot, observedAt);
+    if (waiting == null) return null;
+    final changed = _flushWaitingHostUsage(waiting, current: item, onPartialCommit: onPartialCommit);
+    return waiting.containsKey(item) ? null : changed;
+  }
+
+  _WaitingHostUsage _queueHostObservation(MemoryRow delivery, Map<String, Object?> snapshot, int observedAt) {
+    final item = (
+      deliveryId: delivery['id']! as String,
+      at: observedAt,
+      snapshot: _hostUsageSnapshot(CompanionChatUsageSnapshot.fromJson(snapshot)),
+    );
+    _waiting.putIfAbsent((_mainFile, archiveId), () => {}).putIfAbsent(item, () => Map.of(delivery));
+    return item;
+  }
+
+  bool _flushWaitingHostUsage(
+    Map<_WaitingHostUsage, MemoryRow> queue, {
+    _WaitingHostUsage? current,
+    void Function()? onPartialCommit,
+  }) {
+    var changed = false, reachedCurrent = false;
+    try {
+      while (queue.isNotEmpty) {
+        final first = queue.entries.first;
+        final item = first.key;
+        try {
+          final saved = _saveHostChatUsage(
+            first.value, jsonDecode(item.snapshot) as MemoryRow, item.at, onPartialCommit: () => changed = true,
+          );
+          if (saved == null) break;
+          if (saved) changed = true;
+        } on SqliteException catch (error) {
+          // Only a row rejected by SQLite can be retired. An inaccessible
+          // archive can recover later, and cannot establish that its data is invalid.
+          if (error.resultCode != SqlError.SQLITE_CONSTRAINT && error.resultCode != SqlError.SQLITE_MISMATCH) {
+            if (current == item) rethrow;
+            log('Pending Host usage is unavailable (SQLite ${error.extendedResultCode})', name: 'companion.usage');
+            break;
+          }
+          queue.remove(item);
+          if (current == item) rethrow;
+          log('Rejected pending Host usage (SQLite ${error.extendedResultCode})', name: 'companion.usage');
+          continue;
+        } on DshRemoteException catch (error) {
+          queue.remove(item);
+          if (current == item) rethrow;
+          log('Rejected pending Host usage (${error.code})', name: 'companion.usage');
+          continue;
+        }
+        queue.remove(item);
+        if (current == item) {
+          reachedCurrent = true;
+          break;
+        }
+      }
+    } finally {
+      if (queue.isEmpty) _waiting.remove((_mainFile, archiveId));
+      if (changed && !reachedCurrent) onPartialCommit?.call();
+    }
+    return changed;
+  }
+
+  bool? _saveHostChatUsage(
+    MemoryRow delivery, Map<String, Object?> snapshot, int observedAt, {void Function()? onPartialCommit}
+  ) {
     final prior = _restoreHostChatUsage();
-    if (prior.ready) {
+    bool? saved;
+    try {
+      saved = _writeHostChatUsage(delivery, snapshot, observedAt, mainReady: prior.ready);
+    } finally {
+      if (prior.changed && saved == null) onPartialCommit?.call();
+    }
+    return saved == null ? null : saved || prior.changed;
+  }
+
+  bool? _writeHostChatUsage(
+    MemoryRow delivery, Map<String, Object?> snapshot, int observedAt, {required bool mainReady}
+  ) {
+    if (mainReady) {
       try {
-        final updated = importHostChatUsage(
+        return importHostChatUsage(
           deliveryId: delivery['id']! as String,
           snapshot: snapshot,
           observedAtMs: observedAt,
         );
-        return updated || prior.changed;
       } on SqliteException catch (error) {
-        if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+        if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED &&
+            error.resultCode != SqlError.SQLITE_FULL) {
+          rethrow;
+        }
       }
     }
-    final durable = deferHostChatUsage(
-      archiveId: delivery['archive_id']! as String,
-      deliveryId: delivery['id']! as String,
-      snapshot: snapshot,
-      observedAtMs: observedAt,
-      delivery: delivery,
-    );
-    return durable ? prior.changed : null;
+    try {
+      final durable = deferHostChatUsage(
+        archiveId: delivery['archive_id']! as String,
+        deliveryId: delivery['id']! as String,
+        snapshot: snapshot,
+        observedAtMs: observedAt,
+        delivery: delivery,
+      );
+      return durable ? false : null;
+    } on SqliteException catch (error) {
+      // Isolating the damaged fallback does not save the observation that found it.
+      if (error.resultCode == SqlError.SQLITE_CORRUPT || error.resultCode == SqlError.SQLITE_NOTADB) {
+        _queueHostObservation(delivery, snapshot, observedAt);
+      }
+      rethrow;
+    }
   }
 
-  bool retryDeferredHostChatUsage() => _restoreHostChatUsage().changed;
+  // Only a closed connection hands off its undurable rows. Do not retain
+  // the room, its database handle, or any network client in this timer.
+  void _parkUnwrittenHostUsage() {
+    final key = (_mainFile, archiveId);
+    if (_waiting.containsKey(key)) _scheduleParkedUsage(key, const Duration(seconds: 1));
+  }
+
+  static void _scheduleParkedUsage((String, String) key, Duration delay) {
+    _parked.putIfAbsent(key, () => Timer(delay, () {
+      _parked.remove(key);
+      final queue = _waiting[key];
+      if (queue == null) return;
+      final before = queue.length;
+      Database? main;
+      try {
+        // Reading an existing archive by its persisted id prevents a new phone
+        // archive at the same path from inheriting the previous one's journal.
+        main = sqlite3.open(key.$1, mode: OpenMode.readOnly);
+        final rows = main.select('SELECT id FROM memory_archive WHERE singleton=1');
+        final identity = rows.length == 1 ? rows.first['id'] : null;
+        if (identity == key.$2) {
+          _accessUsageJournal('${key.$1}.host-usage.sqlite', key.$2, (journal) {
+            while (queue.isNotEmpty) {
+              final item = queue.keys.first;
+              _writeObservation(journal, key.$2, item.deliveryId, item.snapshot, item.at);
+              queue.remove(item);
+            }
+          }, create: true, settledCopies: {});
+        }
+      } on SqliteException catch (error) {
+        log('Pending Host usage is unavailable (SQLite ${error.extendedResultCode})', name: 'companion.usage');
+      } on FileSystemException {
+        log('Pending Host usage archive is inaccessible', name: 'companion.usage');
+      } finally {
+        main?.close();
+      }
+      if (queue.length < before) _parkedWrites.add(key);
+      if (queue.isEmpty) {
+        _waiting.remove(key);
+      } else {
+        _scheduleParkedUsage(key, const Duration(seconds: 15));
+      }
+    }));
+  }
+
+  bool retryDeferredHostChatUsage() {
+    final waiting = _waiting[(_mainFile, archiveId)];
+    return waiting == null ? _restoreHostChatUsage().changed : _flushWaitingHostUsage(waiting);
+  }
 
   ({bool changed, bool ready}) _restoreHostChatUsage() {
     var changed = false, ready = true;
+    final imported = <(String, Object?)>{};
     void replay(Database journal) {
       final completed = <({String table, Object? checksum})>[];
       final tables = journal
@@ -79,14 +253,27 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
         // An unreadable main archive does not say anything about these journal bytes.
         return;
       }
+      SqliteException? unreadable;
       // The first format had no phone observation clock. Old code can read its own entries in either direction.
       for (final table in ['host_chat_snapshots', 'observed_host_usage']) {
         if (!tables.contains(table)) continue;
-        for (final saved in journal.select('SELECT * FROM $table WHERE archive_id=? ORDER BY rowid', [archiveId])) {
+        Iterable<Row> savedRows;
+        try {
+          savedRows = journal.select('SELECT * FROM $table WHERE archive_id=? ORDER BY rowid', [archiveId]);
+        } on SqliteException catch (error) {
+          if (error.resultCode != SqlError.SQLITE_CORRUPT && error.resultCode != SqlError.SQLITE_NOTADB) {
+            rethrow;
+          }
+          unreadable ??= error;
+          savedRows = _readableUsageRows(journal, table).where((row) => row['archive_id'] == archiveId);
+        }
+        for (final saved in savedRows) {
           try {
             if (_importSavedHostUsage(archiveId, saved, timed: table == 'observed_host_usage')) changed = true;
+            imported.add((table, saved['checksum']));
           } on SqliteException {
             // The main transaction did not finish. Keep this observation available for replay.
+            _hostUsageAwaitingImport = true;
             return;
           } on Object catch (error) {
             if (error is FormatException || error is DshProtocolException) {
@@ -104,6 +291,9 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
       for (final row in completed) {
         journal.execute('DELETE FROM ${row.table} WHERE archive_id=? AND checksum IS ?', [archiveId, row.checksum]);
       }
+      if (unreadable != null) {
+        throw unreadable;
+      }
     }
 
     if (_mainFile.isEmpty) return (changed: false, ready: true);
@@ -119,7 +309,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
       if (type == FileSystemEntityType.notFound) {
         // A directory that cannot be searched also looks empty to typeSync.
         try {
-          File(path).openSync().closeSync();
+          File(path).lastModifiedSync();
         } on PathNotFoundException {
           continue;
         } on FileSystemException {
@@ -127,52 +317,64 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
         }
       }
       ready = false;
-      _withHostUsageJournal(replay, create: false, path: path, onIsolated: () => ready = true);
+      imported.clear();
+      _withHostUsageJournal(replay, create: false, path: path,
+        imported: imported,
+        onIsolated: () => ready = true,
+        // A cold owner has no in-memory observation to start its retry timer.
+        onBusy: () => _hostUsageAwaitingImport = true,
+      );
     }
+    if (ready) _hostUsageAwaitingImport = false;
     return (changed: changed, ready: ready);
   }
 
   bool _importSavedHostUsage(Object? archiveId, Row saved, {required bool timed}) {
-    final id = saved['delivery_id'], raw = saved['snapshot'];
-    final observed = timed ? saved['observed_at_ms'] : null;
-    const invalid = FormatException('Invalid saved Host usage observation');
-    if (id is! String || raw is! String || (timed && observed is! int)) throw invalid;
-    if (_screenUsageChecksum([archiveId, id, raw, ?observed]) != saved['checksum']) throw invalid;
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, Object?>) throw invalid;
-    if (observed is int) {
-      try {
-        _checkedNow(observed);
-      } on DshRemoteException {
-        throw invalid;
-      }
-    }
-    return importHostChatUsage(deliveryId: id, snapshot: decoded, observedAtMs: observed as int?);
+    final row = _journalHostUsage(saved, timed: timed);
+    if (row == null || saved['archive_id'] != archiveId) throw const FormatException('Invalid saved Host usage observation');
+    return importHostChatUsage(deliveryId: row.id, snapshot: row.snapshot, observedAtMs: row.observed);
   }
 
   bool _withHostUsageJournal(void Function(Database) action, {
     required bool create,
     String? path,
     void Function()? onIsolated,
+    Set<(String, Object?)> imported = const {},
+    void Function()? onBusy,
   }) {
     if (_mainFile.isEmpty) return false;
-    final file = path ?? '$_mainFile.host-usage.sqlite';
-    Database? journal;
+    return _accessUsageJournal(path ?? '$_mainFile.host-usage.sqlite', archiveId, action,
+      create: create, onIsolated: onIsolated, onBusy: onBusy, imported: imported, settledCopies: _settledDamagedCopies);
+  }
+
+  static bool _accessUsageJournal(String file, String archiveId, void Function(Database) action, {
+    required Set<(String, Object?)> settledCopies,
+    required bool create,
+    void Function()? onIsolated,
+    void Function()? onBusy,
+    Set<(String, Object?)> imported = const {},
+  }) {
+    Database? journal, guard;
     try {
       journal = sqlite3.open(file, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
+      if (create) guard = _usageWriterGuard(file);
       if (file.endsWith('.screen-usage.sqlite')) journal.execute('PRAGMA busy_timeout=1000');
       if (create) journal.select('PRAGMA journal_mode=WAL');
       action(journal);
       return true;
     } on SqliteException catch (error) {
-      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED ||
-          (create && error.resultCode == SqlError.SQLITE_FULL)) {
+      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) {
+        onBusy?.call();
         return false;
       }
+      if (create && error.resultCode == SqlError.SQLITE_FULL) return false;
       if (error.resultCode == SqlError.SQLITE_CORRUPT || error.resultCode == SqlError.SQLITE_NOTADB) {
+        journal?.config.setIntConfig(_noCheckpointOnClose, 1);
         journal?.close();
         journal = null;
-        if (_isolateUnreadableUsageJournal(file, error.resultCode)) onIsolated?.call();
+        guard?.close();
+        guard = null;
+        if (_isolateUnreadableUsageJournal(file, error.resultCode, archiveId, settledCopies, imported: imported)) onIsolated?.call();
       } else {
         log('Host usage journal failed with SQLite code ${error.extendedResultCode}', name: 'companion.usage');
       }
@@ -181,29 +383,138 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
       return false;
     } finally {
       journal?.close();
+      guard?.close();
     }
   }
 
-  bool _isolateUnreadableUsageJournal(String path, int code) {
+  static bool _isolateUnreadableUsageJournal(String path, int code, String archiveId, Set<(String, Object?)> settledCopies, {
+    bool originals = false, Set<(String, Object?)> imported = const {}, Set<(String, Object?)> expired = const {},
+  }) {
+    // An original replay also writes to the main archive. Verify the side
+    // independently, and leave it with a peer that still has a write transaction.
+    final mixed = path.endsWith('.screen-usage.sqlite');
+    if (mixed) settledCopies.addAll(imported);
+    final consumed = mixed ? {...settledCopies, ...expired} : imported;
+    Database? recovery;
+    Database? probe;
+    var locked = false;
+    ResultSet? usageTables;
+    try {
+      // The pathname must still refer to the damaged journal after a Windows
+      // sharing violation makes us close our own probe. Only recovery takes
+      // this guard exclusively. SQLite releases it even if the recovering process dies.
+      try {
+        recovery = sqlite3.open('$path.recovery-lock');
+        recovery.execute('BEGIN EXCLUSIVE');
+      } on SqliteException {
+        return false;
+      }
+      try {
+        probe = sqlite3.open(path, mode: OpenMode.readWrite);
+        probe.config.setIntConfig(_noCheckpointOnClose, 1);
+        probe.execute('PRAGMA locking_mode=EXCLUSIVE');
+        probe.execute('BEGIN EXCLUSIVE');
+        locked = true;
+        usageTables = probe.select("""SELECT name FROM sqlite_schema WHERE type='table' AND name IN
+          ('receipts','confirmed_receipts','unsent_receipts','host_chat_snapshots','observed_host_usage',
+           'wording_receipts','maintenance_receipts','maintenance_unsent_receipts')""");
+        if (mixed) {
+          final tables = probe.select("""SELECT name FROM sqlite_schema WHERE type='table' AND name IN
+            ('shown_screen_lines','completed_chat_replies','confirmed_host_replies','original_receipt_order')""");
+          var damagedOriginal = false;
+          for (final row in tables) {
+            final table = row['name'] as String;
+            try {
+              if (probe.select("PRAGMA quick_check('$table')").first.values.single != 'ok') {
+                damagedOriginal = true;
+              }
+              if (table != 'original_receipt_order' && _hasVerifiedOriginal(probe, table, archiveId, consumed)) {
+                // A readable original may still need a dispatch receipt or its live display callback.
+                return false;
+              }
+            } on SqliteException catch (error) {
+              if (error.resultCode != SqlError.SQLITE_CORRUPT && error.resultCode != SqlError.SQLITE_NOTADB) rethrow;
+              damagedOriginal = true;
+            }
+          }
+          if (originals && !damagedOriginal) return false;
+        }
+        if (!originals && probe.select('PRAGMA quick_check(1)').first.values.single == 'ok') {
+          if (mixed) settledCopies.clear();
+          return false;
+        }
+      } on SqliteException catch (error) {
+        if (error.resultCode != SqlError.SQLITE_CORRUPT && error.resultCode != SqlError.SQLITE_NOTADB) return false;
+        // A writer can hold RESERVED before its first page write creates a journal.
+        if (!locked && !Platform.isWindows) {
+          probe?.close();
+          probe = _claimDamagedJournal(path);
+          if (probe == null) return false;
+        }
+      }
+      // Either recovery route can get here first in a mixed journal. A row
+      // owned by the other route still needs its ordinary replay opportunity.
+      if (usageTables != null) {
+        for (final row in usageTables) {
+          try {
+            if (_hasVerifiedUsageRow(probe!, row['name'] as String, archiveId, consumed)) {
+              return false;
+            }
+          } on SqliteException catch (error) {
+            if (error.resultCode != SqlError.SQLITE_CORRUPT && error.resultCode != SqlError.SQLITE_NOTADB) {
+              return false;
+            }
+          }
+        }
+      }
+      // Keep the recovery guard exclusive across both rename attempts.
+      final moved = _moveUnreadableUsageJournal(path, code, primaryFirst: Platform.isWindows && !locked, releaseProbe: () {
+        probe?.close();
+        probe = null;
+      });
+      if (moved && mixed) settledCopies.clear();
+      return moved;
+    } finally {
+      probe?.close();
+      recovery?.close();
+    }
+  }
+
+  static bool _moveUnreadableUsageJournal(String path, int code, {bool primaryFirst = false, void Function()? releaseProbe}) {
     final aside = '$path.unreadable-${uuidV4()}';
     log('Isolating unreadable usage journal (SQLite $code)', name: 'companion.usage');
     final moved = <String>[];
     try {
       // Keep the database and any existing journal companions together, including rollback mode.
-      for (final suffix in ['-journal', '-wal', '-shm', '']) {
+      // With an unreadable Windows header let an active handle reject the
+      // primary rename before touching any companion files.
+      final members = primaryFirst ? ['', '-journal', '-wal', '-shm'] : ['-journal', '-wal', '-shm', ''];
+      for (final suffix in members) {
         final member = File('$path$suffix');
         if (suffix.isNotEmpty && !member.existsSync()) continue;
         member.renameSync('$aside$suffix');
         moved.add(suffix);
       }
       return true;
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
+      var restored = true;
       for (final suffix in moved.reversed) {
         try {
           File('$aside$suffix').renameSync('$path$suffix');
         } on FileSystemException {
+          restored = false;
           log('A usage journal companion remains isolated', name: 'companion.usage');
         }
+      }
+      // Prefer moving under the exclusive SQLite lock. Windows SQLite handles
+      // do not share delete access, so our own probe can prevent that move.
+      // Restore any companions before releasing it. A live peer can still
+      // refuse the second move, which leaves the journal available for retry.
+      final errno = error.osError?.errorCode;
+      final sharingViolation = errno == 32 || (Platform.isWindows && (errno == 5 || errno == 33));
+      if (restored && sharingViolation && releaseProbe != null) {
+        releaseProbe();
+        return _moveUnreadableUsageJournal(path, code, primaryFirst: primaryFirst);
       }
       log('Could not move unreadable usage journal (SQLite $code)', name: 'companion.usage');
       return false;

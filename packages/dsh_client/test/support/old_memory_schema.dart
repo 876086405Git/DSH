@@ -3,6 +3,11 @@ import 'package:sqlite3/sqlite3.dart';
 /// Reconstruct a real previous schema before exercising the production upgrade.
 /// Changing only user_version would leave new columns and hide migration bugs.
 void restoreOldMemorySchema(Database database, int version) {
+  if (version < 25) {
+    database.execute('DROP TRIGGER IF EXISTS memory_legacy_read_guard_insert');
+    database.execute('DROP TRIGGER IF EXISTS memory_legacy_read_guard_update');
+    database.execute('DROP TABLE IF EXISTS memory_legacy_reads');
+  }
   if (version < 24 &&
       database.select('PRAGMA table_info(memory_affinity_presentations)').any((row) => row['name'] == 'answer_from_seq')) {
     database.execute('ALTER TABLE memory_affinity_presentations DROP COLUMN answer_from_seq');

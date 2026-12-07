@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createFixture, requestSystemText, textResponse } from './fixtures/companion-recall-engine.mjs';
+import { createUsage } from '../bridge/dsh-go-bridge/lib/usage.js';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
 
 const integration = (name, run) => test(name, {
@@ -762,3 +763,67 @@ for (const provider of ['google', 'google-vertex']) {
     });
   });
 }
+
+async function piAiScreenFixture(t, api) {
+  let wire;
+  const provider = 'compatible-screen', model = 'chosen-piai-model';
+  const f = await fixture(t, {
+    transport: () => new Response(wire, { headers: { 'content-type': 'text/event-stream' } }),
+    async configureLlm({ ctx, engine, providerOptions }) {
+      const plugin = await engine.load('dsh-llm-pi-ai');
+      ctx.provide('credentials', { resolve: async () => ({ value: 'local-test-credential' }) });
+      plugin.apply(ctx, plugin.Config({ providers: { [provider]: { api, baseURL: providerOptions.baseURL,
+        apiKeyEnv: 'FIXTURE_SCREEN', models: [{ id: model, input: ['text', 'image'], contextWindow: 8192, maxTokens: 256 }] } } }));
+    },
+  });
+  const image = { mediaType: 'image/jpeg', width: 1, height: 1, data: '/9j/wAALCAABAAEBAREA/9k=' };
+  return async (name, rows) => {
+    wire = rows.map(row => (api === 'anthropic-messages' ? 'event: ' + row.type + '\n' : '')
+      + `data: ${JSON.stringify(row)}\n\n`).join('') + (api === 'openai-completions' ? 'data: [DONE]\n\n' : '');
+    const before = f.requests.length;
+    const result = await f.http('POST', { v: 1, instanceId: f.body.instanceId, requestId: name.replaceAll(' ', '-'),
+      kind: 'screen', provider, model, system: 'Describe the picture.', input: 'What changed?', image, maxTokens: 128 }, path + '/screen');
+    assert.equal(f.requests.length, before + 1);
+    assert.equal(result.status, 200);
+    return result.body;
+  };
+}
+
+integration('Anthropic screen replies retain previously observed input across nullable message deltas', async t => {
+  const send = await piAiScreenFixture(t, 'anthropic-messages');
+  const start = { input_tokens: 11, cache_read_input_tokens: 7, cache_creation_input_tokens: 3, output_tokens: 1 };
+  const nullable = { input_tokens: null, cache_read_input_tokens: null, cache_creation_input_tokens: null };
+  for (const [name, early, late, input, read, write, billed] of [
+    ['omitted counters', start, {}, 11, 7, 3, 21],
+    ['nullable counters', start, nullable, 11, 7, 3, 21],
+    ['only cache reads revised', start, { ...nullable, cache_read_input_tokens: 9 }, 11, 9, 3, 23],
+    ['cache writes revised to zero', start, { cache_creation_input_tokens: 0 }, 11, 7, 0, 18],
+    ['explicit zeros', start, { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, 0, 0, 0, 0],
+    ['no previous cache counts', { input_tokens: 11, output_tokens: 1 }, nullable, 11, undefined, undefined, 11],
+    ['nullable starting cache counts', { ...start, cache_read_input_tokens: null, cache_creation_input_tokens: null },
+      nullable, 11, undefined, undefined, 11],
+    ['invalid starting input', { ...start, input_tokens: null }, nullable, -1, 7, 3, 0],
+    ['invalid cache count', start, { ...nullable, cache_read_input_tokens: -2 }, 11, -1, 3, 0],
+  ]) await t.test(name, async () => {
+    const frames = await send(name, [
+      { type: 'message_start', message: { type: 'message', id: 'msg_bird', role: 'assistant', model: 'chosen-piai-model',
+        content: [], stop_reason: null, stop_sequence: null, usage: early } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'A bird.' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { ...late, output_tokens: 5 } },
+      { type: 'message_stop' },
+    ]);
+    assert.equal(frames.filter(frame => frame.type === 'text').map(frame => frame.text).join(''), 'A bird.');
+    const finish = frames.at(-1);
+    assert.equal(finish.terminal, 'complete');
+    const [usage] = finish.usage.runtime_normalized_usage;
+    const ledger = createUsage(() => Date.parse('2026-12-07T12:00:00Z'));
+    ledger.pull(true);
+    ledger.observe({ type: 'assistant/message', data: { usage } });
+    const day = ledger.pull(true).days['2026-12-07'];
+    assert.deepEqual([day.values[0], day.values[1]], [billed, 5]);
+    assert.deepEqual([usage.reported.inputTokens, usage.reported.cacheReadTokens,
+      usage.reported.cacheWriteTokens, usage.reported.outputTokens], [input, read, write, 5]);
+  });
+});

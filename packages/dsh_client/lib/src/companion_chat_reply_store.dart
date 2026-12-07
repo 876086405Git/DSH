@@ -33,23 +33,26 @@ extension CompanionChatReplyStore on CompanionMemoryStore {
     });
   }
 
-  void _replayCompletedChatReply(Database journal, MemoryRow current, Row row, bool deferLockedCleanup) {
-    final binding = [row['archive_id'], row['request_id'], row['source_id'], row['source_rev'],
-      row['control_revision'], row['words'], row['said_at'], row['offset_minutes']];
-    if (binding case [String _, final String request, final String source, int _, final int revision,
-        final String words, final int at, final int offset] when _screenUsageChecksum(binding) == row['checksum']) {
+  _ReplayedReceipt? _replayCompletedChatReply(MemoryRow current, Row row, {required void Function(int) onMissingDispatch}) {
+    final reply = _journalReply(row, host: false);
+    if (reply != null) {
+      final (input: source, :request, :rev, control: revision, :words, :at, :offset) = reply;
       // A forget within this turn can move the history cutoff past its own input.
       final id = 'reply:$source:$request';
-      final input = _db.select('''SELECT m.session_id, m.character_id, r.sent_at_ms FROM memory_messages m
+      final input = _db.select('''SELECT m.session_id, m.character_id, r.sent_at_ms,
+        COALESCE(r.uncertain_at_ms, r.reserved_at_ms) AS waiting_since FROM memory_messages m
         JOIN memory_requests r ON r.id=? AND r.category='chat'
           AND (r.sent_at_ms IS NOT NULL OR r.state='reserved' OR r.terminal='dispatch_unknown')
         WHERE m.id=? AND m.role='user' AND m.source_rev=?
         AND NOT EXISTS(SELECT 1 FROM memory_messages WHERE id=?)
         AND NOT EXISTS(SELECT 1 FROM memory_deleted_messages WHERE id=?)''',
-        [request, source, row['source_rev'], id, id]);
-      if (input.isNotEmpty && current['control_revision'] == revision) {
+        [request, source, rev, id, id]);
+      if (input.isNotEmpty && current['control_revision'] == revision && _recoverableReply(reply)) {
         // An unresolved request can still acquire dispatch evidence after the original stream completes.
-        if (input.single['sent_at_ms'] == null) return;
+        if (input.single['sent_at_ms'] == null) {
+          onMissingDispatch(input.single['waiting_since'] as int);
+          return null;
+        }
         try {
           submitMessage(id: id, sessionId: input.single['session_id']! as String, role: 'assistant', text: words,
             characterId: input.single['character_id'] as String?, saidAtUtc: at,
@@ -61,8 +64,8 @@ extension CompanionChatReplyStore on CompanionMemoryStore {
           }
         }
       }
-      _deleteReplayedReceipt(journal, deferLockedCleanup,
-          (table: 'completed_chat_replies', id: request, hostRequest: null, checksum: row['checksum']! as String));
+      return (table: 'completed_chat_replies', id: request, hostRequest: null, checksum: row['checksum']! as String);
     }
+    return null;
   }
 }

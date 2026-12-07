@@ -273,21 +273,23 @@ class CompanionMapLedgerTest : AndroidTestCase() {
         assertEquals(0L, f.count("1=1"))
     }
 
-    fun testVersion24OpensTheExistingMapWithoutChangingItsState() {
+    fun testSupportedVersionsOpenTheExistingMapWithoutChangingItsState() {
         f.revision(1)
-        f.sql.version = 24
-        val opened = checkNotNull(f.probe())
-        assertEquals("queued", opened.state)
-        assertEquals(ADDRESS, opened.argument.address)
-        assertEquals(24, f.sql.version)
-        assertEquals(1L, f.currentRevision())
-        assertEquals(0L, f.count("1=1"))
+        for (version in listOf(24, 25)) {
+            f.sql.version = version
+            val opened = checkNotNull(f.probe())
+            assertEquals("queued", opened.state)
+            assertEquals(ADDRESS, opened.argument.address)
+            assertEquals(version, f.sql.version)
+            assertEquals(1L, f.currentRevision())
+            assertEquals(0L, f.count("1=1"))
+        }
     }
 
     fun testSchemaGateRejectsUnmigratedAndUnknownFutureStoresWithoutChangingTheTask() {
         f.revision(1)
         try {
-            for (version in listOf(13, 25)) {
+            for (version in listOf(13, 26)) {
                 f.sql.version = version
                 try { f.probe(); fail("Unsupported version $version was opened") }
                 catch (_: IllegalStateException) { }

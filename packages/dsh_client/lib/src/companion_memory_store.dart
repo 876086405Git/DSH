@@ -1,9 +1,10 @@
 /// The phone owns one memory database. Network work stays outside transactions.
 library;
 
+import 'dart:async' show StreamController, StreamSubscription, Timer;
 import 'dart:convert';
 import 'dart:developer' show log;
-import 'dart:io' show File, FileSystemEntity, FileSystemEntityType, FileSystemException, PathNotFoundException;
+import 'dart:io' show Directory, File, FileSystemEntity, FileSystemEntityType, FileSystemException, Link, PathNotFoundException, Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -32,6 +33,7 @@ part 'companion_chat_reply_store.dart';
 part 'companion_shown_screen_store.dart';
 part 'companion_host_reply_store.dart';
 part 'companion_host_usage_journal.dart';
+part 'companion_usage_journal_recovery.dart';
 
 const _memoryEvidenceSelect = '''
   SELECT s.*, m.role, m.scope, m.first_seq, m.said_at_utc, m.offset_minutes, m.edited_at_utc
@@ -443,10 +445,27 @@ class CompanionMemoryStore {
           _db.execute('PRAGMA user_version = 24');
         });
       }
+      if (version < 25) {
+        _migrateTo(25, () {
+          _db.execute('''
+            CREATE TABLE IF NOT EXISTS memory_legacy_reads (
+              legacy_store_id TEXT PRIMARY KEY NOT NULL, read_revision INTEGER NOT NULL
+            );
+            INSERT INTO memory_legacy_reads(legacy_store_id,read_revision)
+              SELECT legacy_store_id,MAX(cleanup_read_revision) FROM memory_migrations GROUP BY legacy_store_id
+              ON CONFLICT(legacy_store_id) DO UPDATE SET read_revision=MAX(read_revision,excluded.read_revision);
+            PRAGMA user_version = 25;
+          ''');
+          _installLegacyReadGuards();
+        });
+      }
+      _presenceArchiveId = archive['id']! as String;
       _recoveringOnOpen = true;
       // Read a durable provider verdict before retiring an interrupted scope.
       _retryMaintenanceUsage();
       _transaction(() {
+        // Early v25 archives already have per-source reads but may lack the guards.
+        _installLegacyReadGuards();
         _initializeShownScreenPermission();
         // Chat reads a separate window of screen speech, even when the room has none.
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_messages_screen_history
@@ -567,12 +586,12 @@ class CompanionMemoryStore {
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_request_budget_clock
           ON memory_requests($_latestRequestClock) WHERE $_sharedBudgetRows''');
       });
-      _presenceArchiveId = archive['id']! as String;
       _lastShownScreenGrant = _readShownScreenGrant();
       _retryWordingUsage();
       if (!screenMemoryEnabled) _retireDisabledScreenMemory();
       _retryDeferredScreenUsage(recoverOriginals: true);
       retryDeferredHostChatUsage();
+      _listenForParkedHostUsage();
       _recoveringOnOpen = false;
     } catch (_) {
       _db.close();
@@ -586,7 +605,7 @@ class CompanionMemoryStore {
   bool _hasNewTranscriptOriginal({Set<String> pendingEarlierScreenIds = const {}, String? throughId}) {
     _retrySettledReceiptCleanup();
     var found = false;
-    _withScreenUsageJournal(create: false, waitForLock: false, (journal) {
+    _withScreenUsageJournal(checkOriginals: true, create: false, waitForLock: false, (journal) {
       final tables = journal.select("""SELECT name FROM sqlite_master WHERE type='table' AND name IN
         ('shown_screen_lines','completed_chat_replies','confirmed_host_replies')""");
       for (final row in tables) {
@@ -612,7 +631,8 @@ class CompanionMemoryStore {
     // A replay calls submitMessage itself. Publish an error only after its
     // pass unwinds, so the current row cannot wait on its own transcript.
     _originalRecoveryFailure = null;
-    _withScreenUsageJournal(create: false, onFailure: (error) {
+    final consumed = <(String, Object?)>{}, expired = <(String, Object?)>{};
+    _withScreenUsageJournal(checkOriginals: true, create: false, consumed: consumed, expired: expired, onFailure: (error) {
       // Only a lock or a full archive clears up later. A damaged journal must
       // not keep every new message out for good.
       if (const [SqlError.SQLITE_BUSY, SqlError.SQLITE_LOCKED, SqlError.SQLITE_FULL].contains(error.resultCode)) {
@@ -627,20 +647,36 @@ class CompanionMemoryStore {
       final current = archive;
       final tables = journal.select("SELECT name FROM sqlite_master WHERE type='table'").map((r) => r['name']).toSet();
       final tracked = tables.contains('original_receipt_order');
+      SqliteException? unreadable;
       final legacy = <bool Function()>[];
       final pending = <({int sequence, bool Function() replay})>[];
       for (final (table, apply) in [
         ('shown_screen_lines', _replayShownScreenLine),
-        ('completed_chat_replies', _replayCompletedChatReply),
+        ('completed_chat_replies', (MemoryRow current, Row row) =>
+            _replayCompletedChatReply(current, row, onMissingDispatch: (since) {
+              // A damaged journal can wait one day for new dispatch evidence.
+              if (_now() - since >= Duration.millisecondsPerDay) {
+                expired.add(('completed_chat_replies', row['checksum']));
+              }
+            })),
         ('confirmed_host_replies', _replayHostReply),
       ]) {
         if (!tables.contains(table)) continue;
         final order = tracked ? 'o.rowid' : 'NULL';
         final join = tracked ? "LEFT JOIN original_receipt_order o ON o.receipt_table='$table' AND o.slot=r.rowid" : '';
-        for (final row in journal.select(
-          'SELECT r.*,$order AS receipt_sequence FROM $table r $join WHERE r.archive_id=? ORDER BY r.rowid',
-          [current['id']],
-        )) {
+        final ResultSet rows;
+        try {
+          rows = journal.select(
+            'SELECT r.*,$order AS receipt_sequence FROM $table r $join WHERE r.archive_id=? ORDER BY r.rowid',
+            [current['id']],
+          );
+        } on SqliteException catch (error) {
+          if (!_damagedUsagePage(error)) rethrow;
+          // Keep collecting the other tables under this same read snapshot.
+          unreadable ??= error;
+          continue;
+        }
+        for (final row in rows) {
           if (table == 'shown_screen_lines' && row['source_id'] != throughId &&
               pendingEarlierScreenIds.contains(row['source_id'])) {
             continue;
@@ -649,7 +685,13 @@ class CompanionMemoryStore {
             _replayingTranscript = true;
             try {
               // A completed main write stays visible even if its receipt copy cannot be removed yet.
-              apply(journal, current, row, true);
+              final settled = apply(current, row);
+              if (settled != null) {
+                consumed.add((table, settled.checksum));
+                if (unreadable == null) {
+                  _deleteReplayedReceipt(journal, true, settled);
+                }
+              }
             } finally {
               _replayingTranscript = false;
             }
@@ -671,6 +713,7 @@ class CompanionMemoryStore {
         if (replay()) break;
       }
       journal.execute('COMMIT');
+      if (unreadable != null) throw unreadable;
     });
   }
 
@@ -681,6 +724,10 @@ class CompanionMemoryStore {
   static const _sharedBudgetRows = "category!='chat' AND state!='released'";
 
   final Database _db;
+  bool _hostUsageAwaitingImport = false;
+  StreamSubscription<(String, String)>? _parkedHostUsageWrites;
+  /// Called when another, already closed store finishes persisting a Host observation.
+  void Function()? onParkedHostChatUsage;
   late final String _mainFile =
       _db.select('PRAGMA database_list').firstWhere((row) => row['name'] == 'main')['file'] as String;
   final String? Function(String archive, String? character, String session, String id)? _legacyScreenHost;
@@ -693,6 +740,8 @@ class CompanionMemoryStore {
   SqliteException? _originalRecoveryFailure;
   bool _replayingTranscript = false;
   final _settledReceiptCleanup = <_ReplayedReceipt>{};
+  // Mixed journals have separate replay passes for Host and phone receipts.
+  final _settledDamagedCopies = <(String, Object?)>{};
   Set<String> Function()? _pendingEarlierPhoneScreens;
 
   /// At publication of a new Full room, leave its earlier phone screens to
@@ -721,6 +770,9 @@ class CompanionMemoryStore {
 
   void close() {
     _pendingEarlierPhoneScreens = null;
+    _parkedHostUsageWrites?.cancel();
+    onParkedHostChatUsage = null;
+    _parkUnwrittenHostUsage();
     invalidateRawErase();
     _controlRevisionQuery?.close();
     _db.close();
@@ -927,11 +979,47 @@ class CompanionMemoryStore {
     );
   }
 
+  void _installLegacyReadGuards() {
+    // A v24 process may have opened this file before the upgrade. Its original
+    // import creates the card and topic before writing their migration mapping.
+    for (final (name, event) in [('insert', 'INSERT'), ('update', 'UPDATE OF cleanup_read_revision,cleanup_state')]) {
+      _db.execute('''
+        DROP TRIGGER IF EXISTS memory_legacy_read_$name;
+        CREATE TRIGGER IF NOT EXISTS memory_legacy_read_guard_$name BEFORE $event ON memory_migrations
+        WHEN NOT EXISTS (SELECT 1 FROM memory_legacy_reads
+          WHERE legacy_store_id=NEW.legacy_store_id AND read_revision=NEW.cleanup_read_revision)
+        BEGIN
+          SELECT RAISE(ROLLBACK,'Stale complete legacy memory read')
+            WHERE NEW.cleanup_read_revision < (SELECT read_revision FROM memory_legacy_reads
+              WHERE legacy_store_id=NEW.legacy_store_id);
+          INSERT OR REPLACE INTO memory_legacy_reads(legacy_store_id,read_revision)
+            VALUES(NEW.legacy_store_id,NEW.cleanup_read_revision);
+        END
+      ''');
+    }
+  }
+
+  // A complete list also speaks for entries that have never had a mapping.
+  // Record its generation in the same transaction as its import or absence check.
+  bool _acceptLegacyRead(CompanionMigrationSnapshot snapshot) {
+    final prior = _db.select(
+      'SELECT read_revision FROM memory_legacy_reads WHERE legacy_store_id=?',
+      [snapshot.storeId],
+    ).firstOrNull?['read_revision'] as int?;
+    if (prior != null && prior >= snapshot.revision) return prior == snapshot.revision;
+    _db.execute('''
+      INSERT INTO memory_legacy_reads(legacy_store_id,read_revision) VALUES(?,?)
+      ON CONFLICT(legacy_store_id) DO UPDATE SET read_revision=excluded.read_revision
+    ''', [snapshot.storeId, snapshot.revision]);
+    return true;
+  }
+
   /// Returns IDs whose original source fingerprint matches this complete read.
   /// A newer source revision can re-prove unchanged cards after partial cleanup.
   /// Reality needs separate evidence; a legacy manual/pinned label is not it.
   List<String> importLegacy(CompanionMigrationSnapshot snapshot, {Set<String> realityKnownIds = const {}}) =>
       _transaction(() {
+        if (!_acceptLegacyRead(snapshot)) return const <String>[];
         final cleanup = <String>[];
         final realIds = realityKnownIds.map((id) => id.toLowerCase()).toSet();
         var changed = false;
@@ -1031,6 +1119,8 @@ class CompanionMemoryStore {
         LEFT JOIN memory_cards c ON c.id = m.local_card_id
         WHERE m.legacy_store_id = ? AND m.legacy_card_id = ? AND m.cleanup_read_revision = ?
           AND m.cleanup_state = 'pending' AND m.source_fingerprint = ?
+          AND NOT EXISTS (SELECT 1 FROM memory_legacy_reads r
+            WHERE r.legacy_store_id=m.legacy_store_id AND r.read_revision>m.cleanup_read_revision)
       ''',
         [snapshot.storeId, id.toLowerCase(), snapshot.revision, _legacyFingerprint(snapshot.storeId, memory)],
       );
@@ -1053,6 +1143,8 @@ class CompanionMemoryStore {
         UPDATE memory_migrations SET cleanup_state = 'done'
         WHERE legacy_store_id = ? AND legacy_card_id = ? AND cleanup_read_revision = ?
           AND cleanup_state = 'pending' AND source_fingerprint IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM memory_legacy_reads r
+            WHERE r.legacy_store_id=memory_migrations.legacy_store_id AND r.read_revision>memory_migrations.cleanup_read_revision)
       ''',
             [legacyStoreId.toLowerCase(), id.toLowerCase(), expectedReadRevision],
           );
@@ -1062,6 +1154,7 @@ class CompanionMemoryStore {
   /// A complete source read can prove absence even for a pre-v5 mapping without
   /// a fingerprint. An older read cannot erase a more recent pending observation.
   void finishMissingLegacyCleanup(CompanionMigrationSnapshot snapshot) => _transaction(() {
+    if (!_acceptLegacyRead(snapshot)) return;
     final present = snapshot.memories.map((memory) => memory.id.toLowerCase()).toSet();
     final rows = _db.select(
       '''
@@ -4970,7 +5063,7 @@ class CompanionMemoryStore {
 
   int _supportedSchemaVersion() {
     final version = _db.userVersion;
-    if (version > 24) {
+    if (version > 25) {
       throw const DshRemoteException('companion/newer-store', 'This memory store needs a newer app', {'status': 409});
     }
     return version;

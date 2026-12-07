@@ -617,13 +617,14 @@ class DshConnection {
     var settled = false;
     final unsubscribe = abort?._listen(() {
       if (settled) return;
+      // Cancelling a pending moveNext can look like normal EOF to run().
+      cancelled.completeError(const DshClosedException('HTTP request cancelled'));
       unawaited(responseBody?.cancel().catchError((Object _) {}));
       try {
         request?.abort(const DshClosedException('HTTP request cancelled'));
       } catch (_) {
         /* Already closed. */
       }
-      if (!cancelled.isCompleted) cancelled.completeError(const DshClosedException('HTTP request cancelled'));
     });
     Future<DshHttpResponse> run() async {
       request = await _http.openUrl(method, uri);
@@ -653,6 +654,12 @@ class DshConnection {
         req.add(body);
       }
       final response = await req.close();
+      if (expired != null || abort?.isAborted == true) {
+        // close() can deliver headers after the caller has already left. The
+        // response now owns the socket, even if the request was aborted.
+        await response.listen(null, onError: (Object _, StackTrace _) {}).cancel();
+        throw expired ?? const DshClosedException('HTTP request cancelled');
+      }
       final setCookies = response.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
       final builder = BytesBuilder(copy: false);
       final chunks = responseBody = StreamIterator(response);

@@ -77,7 +77,10 @@ class CompanionMemoryOwner extends ChangeNotifier {
     int Function()? nowMilliseconds,
     CompanionMemoryEmbeddings? embeddings,
   }) : _now = nowMilliseconds ?? (() => DateTime.now().millisecondsSinceEpoch),
-       embeddings = embeddings ?? CompanionMemoryEmbeddings();
+       embeddings = embeddings ?? CompanionMemoryEmbeddings() {
+    store.onParkedHostChatUsage = _retryUnwrittenHostUsage;
+    _retryUnwrittenHostUsage();
+  }
 
   final CompanionMemoryStore store;
   final CompanionLocal legacy;
@@ -106,6 +109,7 @@ class CompanionMemoryOwner extends ChangeNotifier {
   final Map<String, void Function()> _drainedScreenReceipts = {};
   final Map<String, DshClient> _queuedUsageReads = {};
   final Map<String, Future<void>> _usageReads = {};
+  Timer? _hostUsageRetry;
   final Map<String, ({String host, int at, int delay})> _usageAttempts = {};
   CompanionMemoryWorker? _worker;
   FutureOr<CompanionMemoryTransport?> Function()? _route;
@@ -611,8 +615,22 @@ class CompanionMemoryOwner extends ChangeNotifier {
   void _saveObservedHostChatUsage(MemoryRow delivery, Map<String, Object?> snapshot) {
     final observedAt = _now();
     bool save() {
-      final saved = store.retainObservedHostChatUsage(delivery, snapshot, observedAt);
-      if (saved == true) changed();
+      var partialCommit = false;
+      final bool? saved;
+      try {
+        saved = store.retainObservedHostChatUsage(
+          delivery, snapshot, observedAt, onPartialCommit: () => partialCommit = true,
+        );
+      } catch (_) {
+        try {
+          _retryUnwrittenHostUsage();
+          if (partialCommit) changed();
+        } finally {
+          rethrow;
+        }
+      }
+      if (saved != null) _retryUnwrittenHostUsage();
+      if (saved == true || partialCommit) changed();
       return saved != null;
     }
 
@@ -636,13 +654,25 @@ class CompanionMemoryOwner extends ChangeNotifier {
         await Future<void>.delayed(const Duration(seconds: 1));
         if (save()) return;
       }
-      debugPrint('Companion Host usage could not be saved while both files remained busy.');
+      _retryUnwrittenHostUsage();
     }
 
     final pending = _pendingHostUsageSaves[_chatArchive] = persist();
     retainReceipt(pending.whenComplete(() {
       if (identical(_pendingHostUsageSaves[_chatArchive], pending)) _pendingHostUsageSaves.remove(_chatArchive);
     }));
+  }
+
+  // The read's bounded retry budget need not keep its owner or bridge alive.
+  // This owner can also pick up a previous owner's outstanding observations.
+  void _retryUnwrittenHostUsage([Duration delay = const Duration(seconds: 1)]) {
+    if (_disposed || _hostUsageRetry != null || !store.hasPendingHostChatUsage) return;
+    _hostUsageRetry = Timer(delay, () {
+      _hostUsageRetry = null;
+      final saved = store.retryDeferredHostChatUsage();
+      _retryUnwrittenHostUsage(_hostUsageRefresh);
+      if (saved) changed();
+    });
   }
 
   final _pendingFinalPresence = <String, void Function()>{};
@@ -1010,6 +1040,8 @@ class CompanionMemoryOwner extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    store.onParkedHostChatUsage = null;
+    _hostUsageRetry?.cancel();
     maintenanceWork.dispose();
     store.invalidateRawErase();
     _cancelRawEraseExpiry();

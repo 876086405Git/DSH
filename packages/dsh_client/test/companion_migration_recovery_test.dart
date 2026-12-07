@@ -100,7 +100,7 @@ Future<List<String>> _overlap(String file, {bool newerWriter = false, SendPort? 
     await started.future.timeout(const Duration(seconds: 5));
     if (newerWriter) {
       gate.execute(
-        'CREATE TABLE future_marker(value INTEGER); INSERT INTO future_marker VALUES(41); PRAGMA user_version=25',
+        'CREATE TABLE future_marker(value INTEGER); INSERT INTO future_marker VALUES(41); PRAGMA user_version=26',
       );
     }
     if (committing != null) {
@@ -159,7 +159,32 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  for (final version in [0, 4, 16, 19, 23, 24]) {
+  final legacySqlite = Platform.environment['DSH_TEST_LEGACY_SQLITE'];
+  for (final earlyArchive in [false, true]) {
+    test('Android SQLite can read the map and reminder tables after migration (early v25: $earlyArchive)', () async {
+      if (earlyArchive) {
+        // The first v25 writer stored UPSERT syntax in its triggers. Older system
+        // readers parse all triggers even when querying unrelated ledger tables.
+        database.execute('''
+          DROP TRIGGER IF EXISTS memory_legacy_read_insert;
+          CREATE TRIGGER memory_legacy_read_insert BEFORE INSERT ON memory_migrations BEGIN
+            INSERT INTO memory_legacy_reads VALUES(NEW.legacy_store_id,NEW.cleanup_read_revision)
+              ON CONFLICT(legacy_store_id) DO UPDATE SET read_revision=excluded.read_revision;
+          END;
+        ''');
+        reopen();
+      }
+      final read = await Process.run(legacySqlite!, [
+        '${directory.path}/memory.sqlite',
+        'SELECT (SELECT COUNT(*) FROM companion_map_scopes), '
+            '(SELECT COUNT(*) FROM companion_task_revisions r JOIN companion_tasks t ON t.task_id=r.task_id);',
+      ]);
+      expect(read.exitCode, 0, reason: read.stderr.toString());
+      expect(read.stdout.toString().trim(), '0|0');
+    }, skip: legacySqlite == null ? 'Set DSH_TEST_LEGACY_SQLITE to a SQLite 3.18 or 3.22 CLI' : false);
+  }
+
+  for (final version in [0, 4, 16, 19, 23, 24, 25]) {
     test('overlapping opens of a v$version archive preserve one identity and its original messages', () async {
       final path = '${directory.path}/concurrent.sqlite';
       String? id;
@@ -174,13 +199,13 @@ void main() {
           saidAtUtc: 9000,
           offsetMinutes: 480,
         );
-        if (version < 24) restoreOldMemorySchema(db, version);
+        if (version < 25) restoreOldMemorySchema(db, version);
         previous.close();
       }
       final opened = await _overlap(path);
       final db = sqlite3.open(path);
       addTearDown(db.close);
-      expect(db.userVersion, 24);
+      expect(db.userVersion, 25);
       final archive = db.select('SELECT id FROM memory_archive').single['id'];
       expect(opened, [archive, archive]);
       if (id != null) {
@@ -191,17 +216,17 @@ void main() {
     });
   }
 
-  for (final version in [4, 24]) {
+  for (final version in [4, 25]) {
     test('a newer writer ahead of two v$version openers keeps its version and data', () async {
       final path = '${directory.path}/concurrent.sqlite';
       final db = sqlite3.open(path);
       final previous = CompanionMemoryStore(db, nowMilliseconds: () => 10000);
-      if (version < 24) restoreOldMemorySchema(db, version);
+      if (version < 25) restoreOldMemorySchema(db, version);
       previous.close();
       expect(await _overlap(path, newerWriter: true), ['companion/newer-store', 'companion/newer-store']);
       final after = sqlite3.open(path);
       addTearDown(after.close);
-      expect(after.userVersion, 25);
+      expect(after.userVersion, 26);
       expect(after.select('SELECT value FROM future_marker').single['value'], 41);
       if (version == 4) {
         expect(
@@ -216,7 +241,7 @@ void main() {
     final path = '${directory.path}/concurrent.sqlite';
     CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => 10000).close();
     final reader = sqlite3.open(path)..execute('BEGIN');
-    expect(reader.userVersion, 24);
+    expect(reader.userVersion, 25);
     final committing = ReceivePort();
     Future<void> releaseReader() async {
       try {
@@ -234,7 +259,7 @@ void main() {
     ]);
     final after = sqlite3.open(path);
     addTearDown(after.close);
-    expect(after.userVersion, 25);
+    expect(after.userVersion, 26);
     expect(after.select('SELECT value FROM future_marker').single['value'], 41);
   });
 
@@ -242,7 +267,7 @@ void main() {
     final path = '${directory.path}/concurrent.sqlite';
     final before = sqlite3.open(path);
     final previous = CompanionMemoryStore(before, nowMilliseconds: () => now);
-    restoreOldMemorySchema(before, 23);
+    restoreOldMemorySchema(before, 24);
     previous.close();
 
     final db = sqlite3.open(path);
@@ -251,10 +276,10 @@ void main() {
     var writes = 0;
     db.trace = SqliteTraceCallback((event) {
       if (event is SqliteTraceStatement && event.sql == 'BEGIN IMMEDIATE' && ++writes == 2) {
-        // v24 has committed. The peer wins the next lock, before normal startup writes.
+        // v25 has committed. The peer wins the next lock, before normal startup writes.
         peer.execute('BEGIN IMMEDIATE');
         peer.execute('DROP INDEX IF EXISTS memory_request_budget_clock');
-        peer.execute('PRAGMA user_version=25');
+        peer.execute('PRAGMA user_version=26');
         peer.execute('COMMIT');
       }
       return 0;
@@ -262,7 +287,7 @@ void main() {
 
     expect(() => CompanionMemoryStore(db, nowMilliseconds: () => now).close(),
         throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', 'companion/newer-store')));
-    expect(peer.userVersion, 25);
+    expect(peer.userVersion, 26);
     expect(peer.select("SELECT name FROM sqlite_master WHERE name='memory_request_budget_clock'"), isEmpty);
   });
 
@@ -283,7 +308,7 @@ void main() {
     expect(screenIndexes(), isEmpty);
 
     reopen();
-    expect(database.userVersion, 24);
+    expect(database.userVersion, 25);
     expect(screenIndexes(), current);
   });
 
@@ -403,6 +428,125 @@ void main() {
     expect(store.verifyLegacyImport(source, [_oldCard]), isFalse);
     expect(mapping()['cleanup_read_revision'], 5);
     expect(store.migrationCleanup(), isEmpty);
+  });
+
+  for (final keepSibling in [false, true]) {
+    test('a delayed full read cannot import an unmapped card absent from the newer list (sibling: $keepSibling)', () {
+      final removed = _card();
+      final sibling = _card(id: _otherCard, text: '另一个独立手记');
+      final stale = _read(cards: [removed, if (keepSibling) sibling]);
+      final latest = _read(revision: 3, cards: [if (keepSibling) sibling]);
+      store.importLegacy(latest);
+      store.finishMissingLegacyCleanup(latest);
+      reopen();
+
+      final saved = store.cards();
+      final before = store.archive;
+      expect(store.importLegacy(stale), isEmpty);
+      store.finishMissingLegacyCleanup(stale);
+      reopen();
+      expect(store.cards(), saved);
+      expect(store.archive, before);
+      expect(store.verifyLegacyImport(stale, [_oldCard]), isFalse);
+
+      // A genuinely later addition and another store with the same card id
+      // remain independent of this source's earlier absence.
+      final other = CompanionMigrationSnapshot.fromJson(_wire(cards: [removed])..['storeId'] = _otherCard);
+      expect(store.importLegacy(other), [_oldCard]);
+      expect(store.importLegacy(_read(revision: 4, cards: [removed])), [_oldCard]);
+      expect(store.cards().where((card) => card['text'] == _originalText), hasLength(2));
+    });
+  }
+
+  test('a full absence seen by cleanup also fences an older first import', () {
+    final stale = _read();
+    store.finishMissingLegacyCleanup(_read(revision: 3, cards: []));
+    reopen();
+    expect(store.importLegacy(stale), isEmpty);
+    expect(store.cards(), isEmpty);
+    expect(store.migrationCleanup(), isEmpty);
+  });
+
+  test('an older absent list cannot finish a card seen in newer full cleanup', () {
+    final initial = _read();
+    store.importLegacy(initial);
+    store.finishMissingLegacyCleanup(_read(revision: 4));
+    store.finishMissingLegacyCleanup(_read(revision: 3, cards: []));
+    expect(store.migrationCleanup().single['legacy_card_id'], _oldCard);
+    expect(store.importLegacy(_read(revision: 4)), [_oldCard]);
+    expect(store.verifyLegacyImport(_read(revision: 4), [_oldCard]), isTrue);
+  });
+
+  test('a migration insert from an already open older writer rolls back its stale transaction', () {
+    final oldWriter = sqlite3.open(store.databasePath);
+    addTearDown(oldWriter.close);
+    final current = _read(revision: 3, cards: []);
+    store.importLegacy(current);
+    oldWriter.execute('BEGIN IMMEDIATE');
+    try {
+      oldWriter.execute("INSERT INTO memory_topics(id) VALUES('old-topic')");
+      expect(
+        () => oldWriter.execute('''
+          INSERT INTO memory_migrations(legacy_store_id,legacy_card_id,read_revision,
+            local_card_id,result,source_fingerprint,cleanup_read_revision) VALUES(?,?,2,?,'imported',?,2)
+        ''', [_oldStore, _oldCard, 'old-card', 'sha256-v1:298541073299e45ff7571324f61cdc0d0ec20b90a8e66c5b452938c13daf9142']),
+        throwsA(isA<SqliteException>().having((error) => error.resultCode & 255, 'code', SqlError.SQLITE_CONSTRAINT)),
+      );
+      expect(oldWriter.autocommit, isTrue);
+      expect(database.select("SELECT 1 FROM memory_topics WHERE id='old-topic'"), isEmpty);
+    } finally {
+      if (!oldWriter.autocommit) oldWriter.execute('ROLLBACK');
+    }
+  });
+
+  test('a stale cleanup write from the old client cannot mark a surviving card done', () {
+    final oldWriter = sqlite3.open(store.databasePath);
+    addTearDown(oldWriter.close);
+    store.importLegacy(_read());
+    store.finishMissingLegacyCleanup(_read(revision: 4));
+    expect(() => oldWriter.execute("""
+      UPDATE memory_migrations SET cleanup_state='done'
+      WHERE legacy_store_id=? AND legacy_card_id=? AND cleanup_read_revision=2
+    """, [_oldStore, _oldCard]), throwsA(isA<SqliteException>()));
+    expect(mapping()['cleanup_state'], 'pending');
+  });
+
+  test('a complete newer source revision recorded by the old writer also fences an unknown card', () {
+    final oldWriter = sqlite3.open(store.databasePath);
+    addTearDown(oldWriter.close);
+    final sibling = _card(id: _otherCard);
+    store.importLegacy(_read(cards: [sibling]));
+    // The v24 full-list reader updates this column for every previously mapped
+    // card it sees. Its single conditional delete acknowledgement never advances it.
+    oldWriter.execute("""
+      UPDATE memory_migrations SET cleanup_read_revision=5,cleanup_state='pending'
+      WHERE legacy_store_id=? AND legacy_card_id=?
+    """, [_oldStore, _otherCard]);
+    reopen();
+    expect(store.importLegacy(_read(revision: 4)), isEmpty);
+    expect(store.cards(), hasLength(1));
+  });
+
+  test('a copy prepared for a v23 reader keeps its retained complete read when reopened', () {
+    store.importLegacy(_read(cards: [_card(id: _otherCard)]));
+    store.finishMissingLegacyCleanup(_read(revision: 7, cards: [_card(id: _otherCard)]));
+    // The rollback reader leaves compatible later tables and frame boundaries in place.
+    database.userVersion = 23;
+    reopen();
+    expect(store.importLegacy(_read(revision: 6)), isEmpty);
+    expect(store.cards(), hasLength(1));
+  });
+
+  test('a v24 archive carries its latest proven full source read into the new store', () {
+    final survivor = _card(id: _otherCard);
+    store.importLegacy(_read(revision: 6, cards: [survivor]));
+    final cards = store.cards();
+    restoreOldMemorySchema(database, 24);
+    expect(database.select("SELECT 1 FROM sqlite_schema WHERE name='memory_legacy_reads'"), isEmpty);
+    reopen();
+    expect(store.importLegacy(_read(revision: 5)), isEmpty);
+    expect(store.cards(), cards);
+    expect(store.importLegacy(_read(revision: 6, cards: [survivor])), [_otherCard]);
   });
 
   test('a newer unchanged read fences a late previous proof without losing the new proof', () {
@@ -533,7 +677,7 @@ void main() {
     final archive = store.archive;
     final card = store.cards().single;
     reopenFromV4();
-    expect(database.select('PRAGMA user_version').single['user_version'], 24);
+    expect(database.select('PRAGMA user_version').single['user_version'], 25);
     expect(store.archive, archive);
     expect(mapping()['source_fingerprint'], isNull);
     expect(mapping()['cleanup_read_revision'], 2);
