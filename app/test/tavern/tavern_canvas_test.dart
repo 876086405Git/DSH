@@ -33,6 +33,14 @@ class _Canvas {
   var builds = 0;
 }
 
+class _HeldGroupTavern extends PreviewTavern {
+  final active = StreamController<TavernGroupEvent>.broadcast(sync: true);
+  @override
+  Stream<TavernGroupEvent> sendGroup(String chatId, String text, {String? speakerCharacterId}) => active.stream;
+  @override
+  void stop(String chatId) => active.add(TavernGroupFinished(chatId: chatId, reason: TavernGroupEndReason.cancelled));
+}
+
 /// A script the chat runs: the card's, unless [kind] says otherwise.
 TavernRunnableScript _script(
   String id, {
@@ -61,9 +69,10 @@ Future<(PreviewTavern, String, _Canvas)> _chat(
   Duration tick = Duration.zero,
   List<Override> overrides = const [],
   int lines = 0,
+  PreviewTavern? source,
 }) async {
   SharedPreferences.setMockInitialValues({TavernSettingsController.canvasKey: true, ...prefs});
-  final tavern = PreviewTavern(tick: tick);
+  final tavern = source ?? PreviewTavern(tick: tick);
   final String chat;
   if (group) {
     chat = (await tester.runAsync(
@@ -583,6 +592,83 @@ void main() {
     expect(canvas.entries.where((entry) => entry.html == '<p>新内容</p>'), hasLength(1));
     expect(canvas.builds, greaterThan(before));
     expect(passes, 60);
+  });
+
+  testWidgets('held drafts across ordinary rebuilds, group changes and cancellation', (tester) async {
+    final held = _HeldGroupTavern();
+    final (_, chat, canvas) = await _chat(tester, group: true, source: held);
+    final prefs = ProviderScope.containerOf(tester.element(find.byType(TavernChatPage)))
+        .read(tavernSettingsProvider.notifier);
+    TavernGroupProgress speaking(String id) => TavernGroupProgress(
+      chatId: chat,
+      roundId: 'round',
+      startedAt: DateTime.utc(2026),
+      phase: TavernGroupPhase.speaking,
+      speakerCharacterId: id,
+      plannedCharacterIds: ['sample-innkeeper', 'sample-navigator'],
+      remainingCharacterIds: [],
+      completedNodeIds: [],
+    );
+    Future<void> begin() async {
+      await tester.enterText(find.byType(TextField), '大家好');
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('发送'));
+      await tester.pump();
+    }
+
+    Future<void> show(String id, String draft) async {
+      final progress = speaking(id);
+      held.active.add(TavernGroupProgressChanged(progress));
+      held.active.add(
+        TavernGroupMemberEvent(progress: progress, characterId: id, event: TavernTextDelta('draft', draft)),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+
+    const a = 'sample-innkeeper', b = 'sample-navigator';
+    await begin();
+    final body = '草木清风。' * (102400 ~/ 5);
+    final draft = '$body**末**';
+    await show(a, draft);
+    final initial = canvas.streaming!.value!;
+    expect(initial.$1, '林晚');
+    expect(initial.$2, contains('<strong>末</strong>'));
+
+    for (var i = 0; i < 12; i++) {
+      await prefs.setTextSpeed(i.isEven ? TavernTextSpeed.fast : TavernTextSpeed.normal);
+      await tester.pump(const Duration(milliseconds: 70));
+    }
+
+    held.active.add(TavernGroupProgressChanged(speaking(b)));
+    await tester.pump(const Duration(milliseconds: 70));
+    final changed = canvas.streaming!.value!;
+    expect(changed.$1, '星图');
+    expect(changed.$2, initial.$2);
+    // A new writer still gets the existing draft HTML. Real UI rebuilds have
+    // not replaced it with an identical, freshly formatted string.
+    expect(identical(changed.$2, initial.$2), isTrue);
+    held.stop(chat);
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(canvas.streaming!.value, isNull);
+    await begin();
+    await show(a, '短稿一');
+    final old = canvas.streaming!;
+    await prefs.setCanvas(false);
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(old.value, isNull);
+    held.stop(chat);
+    await tester.pump(const Duration(milliseconds: 70));
+    await prefs.setCanvas(true);
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(canvas.streaming!.value, isNull);
+    await begin();
+    await show(a, '短稿二');
+    final gone = canvas.streaming!;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(gone.value, isNull);
+    await held.active.close();
   });
 
   testWidgets('in a group, the reply being written goes under whoever speaks now', (tester) async {

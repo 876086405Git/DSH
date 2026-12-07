@@ -193,6 +193,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// null while nothing is being written. Fed only while the canvas shows.
   final _canvasStream = ValueNotifier<(String, String)?>(null);
   bool _canvasOn = false;
+  String? _canvasDraftSource;
 
   /// Each message's HTML on the canvas, by node, with the text it was made
   /// from.
@@ -313,14 +314,21 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   Map<String, String> _canvasNames = const {};
 
   void _feedCanvas() {
-    if (!_canvasOn) return;
     final text = _live.shown;
-    // In a group, the member speaking as of their own events, which come
-    // before the page rebuilds for them.
+    if (!_canvasOn || !_running || _drafting || text.isEmpty) {
+      _canvasDraftSource = null;
+      _canvasStream.value = null;
+      return;
+    }
+    // A page rebuild and a stream beat can see the same displayed reply.
+    // Its author may still change independently in a group.
     final speaker = _canvasNames[_group == null ? null : _groupProgress?.speakerCharacterId] ?? _canvasSpeaker;
-    _canvasStream.value = _running && !_drafting && text.isNotEmpty
-        ? (speaker, tavernStoryHtml(tavernComponentTagsOut(tavernStripMarkers(text)), streaming: true))
-        : null;
+    final previous = _canvasStream.value;
+    final html = previous != null && text == _canvasDraftSource
+        ? previous.$2
+        : tavernStoryHtml(tavernComponentTagsOut(tavernStripMarkers(text)), streaming: true);
+    _canvasDraftSource = text;
+    _canvasStream.value = (speaker, html);
   }
 
   /// The reply as it grows, fed to the canvas at most once every
@@ -456,6 +464,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _live.removeListener(_feelBeat);
     _canvasBeat?.cancel();
     _live.dispose();
+    _canvasDraftSource = null;
+    _canvasStream.value = null;
     _canvasStream.dispose();
     unawaited(_calls?.close());
     _stopThinking();
@@ -1803,7 +1813,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _canvasSpeaker = name;
     _canvasNames = names;
     _canvasCharacter = _groupChat ? null : characterId;
-    if (canvas) _feedCanvas();
+    if (canvas || _canvasDraftSource != null) _feedCanvas();
     // A card that uses MVU: its variables kept by the engine in this chat,
     // whichever way the story is shown.
     if (!_mvuAsked && !_groupChat && characterId != null) {
