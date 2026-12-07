@@ -560,8 +560,10 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _lastRows = keys;
     final streamed = _streamed;
     // Its stored row is drawn: from here on it is a reply like any other.
-    if (keys.contains(streamed)) _streamed = null;
-    if (last == null) return const {};
+    if (streamed != null && keys.contains(streamed)) _streamed = null;
+    // Only an unseen suffix can arrive. With the same last row there is
+    // no suffix to check, even if older rows changed during this build.
+    if (last == null || keys.isEmpty || (last.isNotEmpty && last.last == keys.last)) return const {};
     final before = last.toSet();
     var start = keys.length;
     while (start > 0 && !before.contains(keys[start - 1])) {
