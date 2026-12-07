@@ -1204,6 +1204,7 @@ class _CompanionAgentVisit {
           memoryHistoryAfterSeq: owner.store.archive['history_after_seq']! as int,
           phoneScreenAfterSeq: (owner.store.archive['next_seq']! as int) - 1,
           earlierPhoneScreenIds: owner.pendingPhoneScreenIds,
+          onPublished: (ids) => owner.store.keepPendingEarlierPhoneScreens(ids, () => owner.pendingPhoneScreenIds),
         );
         fresh = true;
       } on DshException {

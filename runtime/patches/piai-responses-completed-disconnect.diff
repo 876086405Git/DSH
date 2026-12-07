@@ -1,0 +1,103 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
+@@ -422,6 +422,7 @@
+     let snapshotOnly = model.api === "openai-responses";
+     let snapshotId, lastSequence;
+     let finalText;
++    let plainTextStream = snapshotOnly && options?.completedDisconnect === true, completedBeforeDisconnect = false, itemId, lastEventSequence;
+     const outputSlots = new Map();
+     // Tool calls whose output_item.done has not arrived yet.
+     const unfinishedToolCalls = new Set();
+@@ -591,7 +592,22 @@
+             output.stopReason = "toolUse";
+         }
+     };
+-    for await (const event of openaiStream) {
++    // Catch only a failed next read. Errors thrown by callbacks or parsing the event still propagate.
++    const iterator = openaiStream[Symbol.asyncIterator]();
++    const events = {
++        [Symbol.asyncIterator]() { return this; },
++        async next() {
++            try { return await iterator.next(); }
++            catch (error) {
++                if (completedBeforeDisconnect && error instanceof TypeError && error.cause?.code === "UND_ERR_SOCKET")
++                    return { done: true };
++                throw error;
++            }
++        },
++        return: iterator.return?.bind(iterator),
++    };
++    for await (const event of events) {
++        completedBeforeDisconnect = false;
+         await options?.onProviderStreamEvent?.(event, model);
+         if (snapshotOnly) {
+             const response = event.response;
+@@ -611,6 +627,49 @@
+                 if (completed) finalText = completedTextItem(response);
+             }
+         }
++        // The Responses terminal snapshot can survive a lost socket if it agrees with all visible text.
++        if (plainTextStream) {
++            const seq = event.sequence_number;
++            plainTextStream = !sawTerminalResponseEvent && (seq == null || Number.isSafeInteger(seq) && seq >= 0
++                && (lastEventSequence === undefined || seq > lastEventSequence));
++            if (seq != null) lastEventSequence = seq;
++            if (event.type === "response.created" || event.type === "response.in_progress") {
++                plainTextStream &&= snapshotOnly;
++            }
++            else if (event.type === "response.completed") {
++                const r = event.response;
++                const item = Array.isArray(r?.output) ? completedTextItem(r) : undefined;
++                completedBeforeDisconnect = plainTextStream && r?.object === "response" && r.status === "completed"
++                    && typeof r.id === "string" && r.id.trim() !== "" && (snapshotId === undefined || snapshotId === r.id)
++                    && r.error == null && r.incomplete_details == null && Array.isArray(r.output)
++                    && (snapshotOnly && (item !== undefined || r.output.length === 0 && (r.output_text == null || r.output_text === ""))
++                        || item !== undefined && item.id === itemId && output.content.length === 1
++                            && output.content[0].type === "text" && output.content[0].text === item.content[0].text);
++            }
++            else if (event.type === "response.output_item.added") {
++                const item = event.item;
++                plainTextStream &&= itemId === undefined && event.output_index === 0 && item?.type === "message"
++                    && item.role === "assistant" && item.status === "in_progress" && typeof item.id === "string" && item.id.trim() !== ""
++                    && Array.isArray(item.content) && item.content.length === 0;
++                itemId = item?.id;
++            }
++            else {
++                const slot = getSlot(0, "text");
++                plainTextStream &&= slot !== undefined && event.output_index === 0;
++                if (event.type === "response.output_item.done") {
++                    const item = completedTextItem({ output: [event.item] });
++                    plainTextStream &&= item !== undefined && item.id === itemId && item.content[0].text === slot.block.text;
++                }
++                else {
++                    plainTextStream &&= event.item_id === itemId && event.content_index === 0;
++                    if (event.type === "response.output_text.delta") plainTextStream &&= typeof event.delta === "string";
++                    else if (event.type === "response.output_text.done") plainTextStream &&= event.text === slot.block.text;
++                    else if (event.type === "response.content_part.added" || event.type === "response.content_part.done")
++                        plainTextStream &&= event.part?.type === "output_text" && event.part.text === slot.block.text;
++                    else plainTextStream = false;
++                }
++            }
++        }
+         if (event.type === "response.created" || event.type === "response.in_progress") {
+             observeUsage(event.response.id, event.response.usage);
+         }
+@@ -780,7 +839,7 @@
+     if (!sawTerminalResponseEvent) {
+         throw new Error("OpenAI Responses stream ended before a terminal response event");
+     }
+-    // Commit only after the stream ends cleanly. An item, delta, or second terminal
++    // Commit after EOF or a socket loss following the verified terminal. An item, delta, or second terminal
+     // event leaves the normal streaming result authoritative.
+     if (snapshotOnly && finalText && output.content.length === 0) {
+         const slot = createSlot(0, finalText);
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js
+@@ -154,6 +154,7 @@
+             await options?.onResponse?.({ status: response.status, headers: headersToRecord(response.headers) }, model);
+             stream.push({ type: "start", partial: output });
+             await processResponsesStream(openaiStream, output, stream, model, {
++                completedDisconnect: response.status === 200 && response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === "text/event-stream",
+                 onProviderStreamEvent: options?.onProviderStreamEvent,
+                 serviceTier: options?.serviceTier,
+                 grammarToolInputProperties,

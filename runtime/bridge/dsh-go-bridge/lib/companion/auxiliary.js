@@ -378,6 +378,12 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
       else if (finish?.kind === 'error') {
         record.terminal = 'provider_error';
         failureCode = errorCode(finish.failure);
+        const rejection = finish.failure?.[Symbol.for('dsh-go.initialAnthropicRejection')];
+        if (rejection === 'rate_limit_error' || rejection === 'overloaded_error') {
+          // The Messages parser verified HTTP 200 and the order of the provider's SSE frames.
+          record.httpStatus = 200;
+          record.initialProviderRejection = rejection;
+        }
         if (body.kind === 'agent' && failureCode === 'EMPTY_RESPONSE' &&
             finish.failure?.[Symbol.for('dsh-go.emptyResponseCompleted')] === true) emptyResponseCompleted = true;
       }

@@ -155,7 +155,7 @@ extension CompanionNoticeStore on CompanionMemoryStore {
     // the complete rebuild and checks every foreign key before committing.
     _db.execute('PRAGMA foreign_keys=OFF');
     try {
-      _transaction(() {
+      _migrateTo(17, () {
         final triggers = [
           for (final row in _db.select(
             "SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='memory_cards'",

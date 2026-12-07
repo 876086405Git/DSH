@@ -393,13 +393,13 @@ integration('full engine marks only a completed, content-free Anthropic Messages
   const end = delta('end_turn', { output_tokens: 0 });
   const unknown = frame('content_block_start', { index: 0, content_block: { type: 'future_output', value: 'other' } })
     + frame('content_block_stop', { index: 0 });
-  let wire;
+  let wire, status = 200, contentType = 'text/event-stream';
   const posts = [];
   const peer = createServer(async (req, res) => {
     const bytes = [];
     for await (const part of req) bytes.push(part);
     posts.push({ path: new URL(req.url, 'http://localhost').pathname, body: JSON.parse(Buffer.concat(bytes)) });
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.writeHead(status, contentType ? { 'content-type': contentType } : {});
     res.end(wire);
   });
   peer.listen(0, '127.0.0.1'); await once(peer, 'listening');
@@ -453,6 +453,58 @@ integration('full engine marks only a completed, content-free Anthropic Messages
     if (finish.emptyResponseCompleted === true) marked.push(name);
   }
   assert.deepEqual(marked, ['empty', 'nonzero usage', 'no final usage']);
+  const reject = kind => frame('error', { error: { type: kind, message: 'Synthetic provider message' } });
+  for (const [name, httpStatus, events, expected] of [
+    ['initial limit', 200, frame('error', { request_id: 'provider-id', error: { type: 'rate_limit_error', message: 'Busy' } }), 'rate_limit_error'],
+    ['nullable request identifier', 200, frame('error', { request_id: null, error: { type: 'overloaded_error', message: 'Busy' } }), 'overloaded_error'],
+    ['documented error detail', 200, frame('error', { error: { type: 'rate_limit_error', message: 'Rate limited',
+      details: { error_code: 'enforced_spend_limit_reached' } } }), 'rate_limit_error'],
+    ['detail with unrelated evidence', 200, frame('error', { error: { type: 'rate_limit_error', message: 'Busy',
+      details: { error_code: 'enforced_spend_limit_reached', usage: { input_tokens: 1 } } } })],
+    ['heartbeat then overload', 200, ': keepalive\n\n' + frame('ping') + frame('ping') + reject('overloaded_error'), 'overloaded_error'],
+    ['started', 200, start() + reject('rate_limit_error')],
+    ['unknown event', 200, frame('extension') + reject('overloaded_error')],
+    ['unknown unnamed data', 200, 'data: {}\n\n' + reject('overloaded_error')],
+    ['nonempty ping', 200, frame('ping', { text: 'part' }) + reject('rate_limit_error')],
+    ['invalid ping', 200, 'event: ping\ndata: {\n\n' + reject('overloaded_error')],
+    ['wrong ping envelope', 200, frame('content_block_delta', {}, 'ping') + reject('overloaded_error')],
+    ['wrong error envelope', 200, frame('other', { error: { type: 'overloaded_error', message: 'Busy' } }, 'error')],
+    ['error alongside output', 200, frame('error', { content: 'part', error: { type: 'overloaded_error', message: 'Busy' } })],
+    ['unrecognized nested error evidence', 200, frame('error', { error: { type: 'rate_limit_error', message: 'Busy', usage: { input_tokens: 1 } } })],
+    ['missing error message', 200, frame('error', { error: { type: 'rate_limit_error' } })],
+    ['incomplete final block', 200, reject('rate_limit_error').trimEnd()],
+    ['unterminated with single newline', 200, reject('overloaded_error').trimEnd() + '\n'],
+    ['malformed error', 200, 'event: error\ndata: {\n\n'],
+    ['message alone', 200, frame('error', { error: { type: 'api_error', message: 'overloaded_error' } })],
+    ['wrong content type', 200, reject('rate_limit_error')],
+    ['missing content type', 200, reject('overloaded_error')],
+    ['different response status', 201, reject('rate_limit_error')],
+    ['HTTP error response', 400, reject('overloaded_error')],
+  ]) await t.test('Anthropic Messages provider rejection: ' + name, async () => {
+    status = httpStatus;
+    contentType = name === 'wrong content type' ? 'application/json'
+      : name === 'missing content type' ? null : 'text/event-stream; charset=utf-8';
+    wire = events;
+    const requestId = 'maintenance-' + name.replaceAll(' ', '-');
+    const count = posts.length;
+    const result = await f.http('POST', { ...f.body, provider, model, requestId, kind: 'consolidate' });
+    assert.equal(result.status, 200);
+    const finish = result.body.at(-1);
+    assert.equal(finish.complete, false);
+    assert.notEqual(finish.dispatched, false);
+    assert.equal(finish.usage.initial_provider_rejection, expected);
+    if (expected) {
+      assert.equal(finish.terminal, 'provider_error');
+      assert.equal(finish.httpStatus, 200);
+      assert.equal(finish.usage.http_status, 200);
+    }
+    assert.equal(finish.usage.input_uncached, null);
+    assert.equal(finish.usage.output_tokens, null);
+    const replay = await f.http('GET', undefined, `${path}/requests/${requestId}?instanceId=${f.body.instanceId}`);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(replay.body.finish, finish);
+    assert.equal(posts.length, count + 1);
+  });
 });
 
 integration('a single empty Gemini candidate paces the next screen observation', async t => {

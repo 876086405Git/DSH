@@ -82,14 +82,15 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     if (!const ['extract', 'organize'].contains(kind) || (offsetMinutes != null && offsetMinutes.abs() > 1440)) {
       throw ArgumentError('Invalid maintenance opportunity');
     }
-    if (_originalRecoveryFailure != null || _maintenanceRecoveryLocked) {
+    final recoverOriginals = _originalRecoveryFailure != null || _hasNewTranscriptOriginal();
+    if (recoverOriginals || _maintenanceRecoveryLocked) {
       // A normal opportunity must not wait on another writer or replay stale
       // material. Reconcile the existing receipt and transcript queues in order.
       _pollingRecoveryJournal = true;
       try {
         if (_maintenanceRecoveryLocked) _retryMaintenanceUsage();
-        if (_originalRecoveryFailure != null) {
-          retryDeferredScreenUsage();
+        if (recoverOriginals) {
+          _retryDeferredScreenUsage(recoverOriginals: true);
           if (_originalRecoveryFailure != null) return null;
         }
       } finally {
@@ -488,6 +489,9 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           at,
         ],
       );
+      if (kind == 'organize') {
+        _db.execute('INSERT INTO memory_organize_quota_wait(claim_id) VALUES(?)', [id]);
+      }
       if (contextOwners.isNotEmpty) {
         _db.execute('INSERT INTO memory_agent_extraction_context(claim_id,owners) VALUES(?,?)', [id, _canonicalJson(contextOwners)]);
       }
@@ -1197,35 +1201,53 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   MemoryRow? _resumeInterruptedOrganize(
     MemoryRow current, int at, int Function(String) estimate, int Function(MemoryRow)? estimateContext,
   ) {
+    // A prior diary can spend today's allowance while finishing its original day.
+    // Use the reservation's observed blocker. Older writers only left dated receipts.
+    // Selecting the old capture again still passes the normal reservation check.
     final rows = _db.select('''
-      SELECT p.id AS claim_id,t.id AS turn_id,c.full_write FROM (
-        SELECT turn_id,1 AS full_write FROM memory_agent_calls WHERE code='storage_full'
-        UNION SELECT turn_id,1 FROM memory_organize_write_outcomes WHERE phase='full'
-        UNION SELECT a.turn_id,0 FROM memory_requests r
+      SELECT p.id AS claim_id,t.id AS turn_id,c.reason FROM (
+        SELECT turn_id,'full' AS reason FROM memory_agent_calls WHERE code='storage_full'
+        UNION SELECT turn_id,'full' FROM memory_organize_write_outcomes WHERE phase='full'
+        UNION SELECT a.turn_id,'rejection' FROM memory_requests r
           JOIN memory_agent_maintenance_requests a ON a.request_id=r.id
           JOIN memory_agent_turns shared ON shared.id=a.turn_id
-          WHERE r.category='organize' AND r.terminal IN ('http_error','provider_error')
+          WHERE r.category='organize' AND r.terminal IN ('http_error','provider_error','dispatch_unknown')
             AND shared.character_id IS NULL AND CASE WHEN json_valid(r.raw_usage) THEN ($_initialOrganizeRejection) END
+        UNION SELECT t.id,'quota' FROM memory_agent_maintenance_claims q
+          JOIN memory_agent_turns t ON t.claim_id=q.id AND t.character_id IS NULL
+          LEFT JOIN memory_organize_quota_wait w ON w.claim_id=q.id
+          WHERE q.kind='organize' AND q.state='not_sent' AND q.archive_id=?1
+            AND NOT EXISTS(SELECT 1 FROM memory_agent_maintenance_claims claimed
+              WHERE claimed.kind='organize' AND claimed.state!='not_sent' AND claimed.local_day=q.local_day)
+            AND (EXISTS(SELECT 1 FROM memory_requests blocker WHERE blocker.id=w.request_id
+                  AND blocker.terminal IS NOT NULL AND blocker.state!='released')
+              OR (w.claim_id IS NULL AND NOT EXISTS(SELECT 1 FROM memory_agent_maintenance_requests own WHERE own.claim_id=q.id)
+                AND EXISTS(SELECT 1 FROM memory_requests r
+                  JOIN memory_agent_maintenance_claims older ON older.id=r.batch_id
+                  WHERE r.category='organize' AND r.terminal IS NOT NULL AND r.state!='released'
+                    AND COALESCE(r.sent_at_ms,r.uncertain_at_ms)>q.created_at_ms-86400000
+                    AND COALESCE(r.sent_at_ms,r.uncertain_at_ms)<=q.created_at_ms
+                    AND older.archive_id=q.archive_id AND older.local_day<q.local_day)))
       ) c JOIN memory_agent_turns t ON t.id=c.turn_id
       JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
-      WHERE p.kind='organize' AND p.state='interrupted' AND t.closed=1
-        AND p.archive_id=? AND t.control_revision=p.control_revision
-        AND (c.full_write=0 OR NOT EXISTS(SELECT 1 FROM json_each(p.source_revisions) src
+      WHERE p.kind='organize' AND p.state=CASE WHEN c.reason='quota' THEN 'not_sent' ELSE 'interrupted' END
+        AND t.closed=1 AND p.archive_id=?1 AND t.control_revision=p.control_revision
+        AND (c.reason!='full' OR NOT EXISTS(SELECT 1 FROM json_each(p.source_revisions) src
           LEFT JOIN memory_messages m ON m.id=src.key AND m.source_rev=src.value
-          WHERE m.id IS NULL OR m.scope!='real' OR m.first_seq<=?))
+          WHERE m.id IS NULL OR m.scope!='real' OR m.first_seq<=?2))
         AND NOT EXISTS(SELECT 1 FROM memory_agent_maintenance_requests a
           JOIN memory_requests r ON r.id=a.request_id
           LEFT JOIN memory_organize_clock o ON o.receipt='request:'||r.id
-            AND o.recorded_ms=COALESCE(r.sent_at_ms,r.uncertain_at_ms) AND o.recorded_ms>?
+            AND o.recorded_ms=COALESCE(r.sent_at_ms,r.uncertain_at_ms) AND o.recorded_ms>?3
           WHERE a.claim_id=p.id AND r.state!='released' AND
-            COALESCE(o.observed_ms,r.sent_at_ms,r.uncertain_at_ms,r.reserved_at_ms)>?)
-      ORDER BY p.created_at_ms,t.rowid,c.full_write DESC
+            COALESCE(o.observed_ms,r.sent_at_ms,r.uncertain_at_ms,r.reserved_at_ms)>?4)
+      ORDER BY p.created_at_ms,t.rowid,(c.reason='full') DESC
     ''', [current['id'], current['history_after_seq'], at, at - Duration.millisecondsPerDay]);
     for (final row in rows) {
       final claim = _agentClaim(row['claim_id'] as String);
       final turn = _agentTurn(row['turn_id'] as String);
       final role = turn['character_id'] as String?;
-      final full = row['full_write'] == 1;
+      final full = row['reason'] == 'full';
       if (!full && _agentMaintenanceEffectPossible(turn)) continue;
       // Only the scope the worker would start next. A scope pruned from the
       // claim (screen memory turned off) or already finished stays closed.
@@ -1246,7 +1268,15 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       final sources = _agentMaintenanceSources(claim, role);
       // A shared screen source belongs to its captured diary date. Reopen
       // that original opportunity after cooldown instead of dating it anew.
-      if (!full && !sources.any((s) => s['character_id'] == null && isCompanionScreenMemorySource(s))) continue;
+      if (row['reason'] == 'quota') {
+        // A private child may retain material that the shared context cannot use.
+        final privateWork = unfinished.whereType<String>();
+        if (sources.isEmpty && !privateWork.any((child) => _agentMaintenanceSources(claim, child).isNotEmpty)) {
+          continue;
+        }
+      } else if (!full && !sources.any((s) => s['character_id'] == null && isCompanionScreenMemorySource(s))) {
+        continue;
+      }
       final scopes = jsonDecode(claim['scope_card_revisions'] as String) as Map<String, dynamic>;
       final grants = (scopes[role ?? ''] as Map<String, dynamic>).cast<String, int>();
       final savedTickets = jsonDecode(claim['scope_presentations'] as String) as Map<String, dynamic>;
@@ -1270,6 +1300,9 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       _db.execute("UPDATE memory_agent_maintenance_claims SET state='claimed', control_revision=?, memory_revision=?, "
           'scope_card_revisions=?,scope_presentations=? WHERE id=?', [current['control_revision'],
             current['memory_revision'], _canonicalJson(scopes), _canonicalJson(savedTickets), claim['id']]);
+      // Only a resumed diary can spend the next diary's daily opportunity.
+      // A first request dated in the future keeps its ordinary clock cooldown.
+      _db.execute('INSERT OR IGNORE INTO memory_organize_resumed_claims VALUES(?)', [claim['id']]);
       final turnId = row['turn_id'] as String;
       _db.execute("UPDATE memory_agent_turns SET closed=0,control_revision=?,memory_revision=?,shown_cards='{}' WHERE id=?",
           [current['control_revision'], current['memory_revision'], turnId]);

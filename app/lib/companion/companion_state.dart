@@ -251,9 +251,10 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     required int memoryHistoryAfterSeq,
     int phoneScreenAfterSeq = 0,
     Set<String> earlierPhoneScreenIds = const {},
+    void Function(Set<String>)? onPublished,
   }) => _ensure(sourceKey, memoryArchiveId, memoryControlRevision,
       startNew: true, memoryHistoryAfterSeq: memoryHistoryAfterSeq, phoneScreenAfterSeq: phoneScreenAfterSeq,
-      earlierPhoneScreenIds: earlierPhoneScreenIds);
+      earlierPhoneScreenIds: earlierPhoneScreenIds, onPublished: onPublished);
 
   Future<CompanionBinding> _ensure(
     String? sourceKey,
@@ -265,6 +266,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     int? memoryHistoryAfterSeq,
     int? phoneScreenAfterSeq,
     Set<String>? earlierPhoneScreenIds,
+    void Function(Set<String>)? onPublished,
   }) async {
     final owner = ref;
     final epoch = _ownershipEpoch;
@@ -319,6 +321,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
         final changedRoom = prior != null && !_sameScreenRoom(prior, binding.sessionId, binding.memoryArchiveId);
         final next = changedRoom ? _retireScreenBinding(key, sourceKey) : {...state};
         if (!changedRoom && prior?.hadSharedScreenRoom == true) binding = binding._markSharedScreenRoom();
+        onPublished?.call(binding.earlierPhoneScreenIds);
         state = {...next, key: binding};
         final saved = await _save(current);
         checkCurrent();

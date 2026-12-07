@@ -79,7 +79,7 @@ extension CompanionShownScreenStore on CompanionMemoryStore {
         journal.execute('DELETE FROM shown_screen_lines WHERE archive_id=? AND source_id=?', [archiveId, sourceId]);
       });
 
-  void _replayShownScreenLine(Database journal, MemoryRow current, Row row) {
+  void _replayShownScreenLine(Database journal, MemoryRow current, Row row, bool deferLockedCleanup) {
     final archiveId = current['id']! as String;
     final fields = [row['archive_id'], row['source_id'], row['cutoff'], row['session_id'], row['character_id'],
       row['host_key'], row['words'], row['said_at'], row['offset_minutes'], row['saw'], row['app_label']];
@@ -109,8 +109,8 @@ extension CompanionShownScreenStore on CompanionMemoryStore {
           rethrow;
         }
       }
-      journal.execute('DELETE FROM shown_screen_lines WHERE archive_id=? AND source_id=? AND checksum=?',
-        [archiveId, id, row['checksum']]);
+      _deleteReplayedReceipt(journal, deferLockedCleanup,
+          (table: 'shown_screen_lines', id: id, hostRequest: null, checksum: row['checksum']! as String));
     }
   }
 }

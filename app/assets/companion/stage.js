@@ -1821,6 +1821,7 @@
     // Her voice from a speech API: how loud it is every frameMs, from now.
     loudness: ({ levels, frameMs }) => {
       const valid = Array.isArray(levels) && levels.length && levels.every(Number.isFinite);
+      if (valid) life.speech = 0; // The new clip replaces the previous line's estimated rhythm.
       life.voice = valid ? { levels: levels.map((v) => clamp(v, 0, 1)), frameMs: Math.max(10, frameMs || 40), start: performance.now() } : null;
       touched();
     },

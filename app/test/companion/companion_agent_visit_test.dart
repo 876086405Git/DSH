@@ -272,11 +272,13 @@ class _RestartScreenBinding extends CompanionSessions {
     required int memoryHistoryAfterSeq,
     int phoneScreenAfterSeq = 0,
     Set<String> earlierPhoneScreenIds = const {},
+    void Function(Set<String>)? onPublished,
   }) async {
     if (publishBeforeFailure) {
       binding = CompanionBinding('new-screen-room',
           memoryArchiveId: memoryArchiveId, memoryControlRevision: memoryControlRevision,
           phoneScreenAfterSeq: phoneScreenAfterSeq, earlierPhoneScreenIds: earlierPhoneScreenIds);
+      onPublished?.call(earlierPhoneScreenIds);
     }
     throw const DshClosedException('controlled restart allocation failure');
   }
