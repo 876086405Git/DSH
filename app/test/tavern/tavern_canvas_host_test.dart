@@ -71,6 +71,18 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
+  test('inline message owners are released when rows leave the canvas (under Node)', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-canvas-owner-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_message_owner_test.mjs'],
+      environment: {'DSH_OWNER_PAGE': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
   test('a queued delivery runs only in its own canvas document (under Node)', () async {
     final dir = Directory.systemTemp.createTempSync('dsh-canvas-delivery-');
     addTearDown(() => dir.deleteSync(recursive: true));

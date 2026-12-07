@@ -162,6 +162,7 @@ const tavernCanvasFramesJs = r'''
     if(!runScripts){mount();return Promise.resolve();}
     var scripted=fresh.filter(function(m){return m.querySelector('script');});
     if(!fronts.length&&!scripted.length)return Promise.resolve();
+    if(scripted.length)scripted.forEach(mark);
     if(loaded&&fronts.concat(scripted).some(function(m){return floorOf(m.dataset.node)<0;}))reload();
     function go(){
       mount();
