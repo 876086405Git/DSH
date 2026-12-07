@@ -100,12 +100,12 @@ function dshScope(m){
   // The page's root, as an element name (not a ::part(body) argument), and
   // `html body` / `html > body` / `:root body`, which are one root here.
   var chain=/(^|[\s,>+~(])(?:html|:root)\s*>?\s*(?=body(?![\w-]))/gi;
-  var top=/(^|[\s,>+~]|(?<!::part)\()(?:html|body|:root)(?=$|[\s,>+~.#:\[)])/gi;
+  var top=/(^|::part\(|[\s,>+~(])(?:html|body|:root)(?=$|[\s,>+~.#:\[)])/gi;
   function rules(list){
     for(var i=0;i<list.length;i++){
       var r=list[i],sel=r.selectorText;
       if(sel){
-        var scoped=sel.replace(chain,'$1').replace(top,'$1'+at);
+        var scoped=sel.replace(chain,'$1').replace(top,function(all,lead){return lead.length>1?all:lead+at;});
         if(scoped!==sel)r.selectorText=scoped;
       }
       if(r.cssRules)rules(r.cssRules);

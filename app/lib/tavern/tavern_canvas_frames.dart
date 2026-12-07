@@ -108,8 +108,11 @@ const tavernCanvasFramesJs = r'''
   // Keep viewport-height lengths anchored to the outer viewport as the
   // frame itself grows. Quoted strings, URLs and comments are literal CSS.
   function frontVh(css){
-    return css.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\((?:\\.|[^)\\])*\)|(?<![\w.-])(-?(?:\d*\.\d+|\d+))[dls]?vh(?![\w-])/gi,
-      function(all,n){return n===undefined?all:'calc(var(--dsh-vh) * '+n+')';});
+    return css.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\((?:\\.|[^)\\])*\)|(-?(?:\d*\.\d+|\d+))[dls]?vh(?![\w-])/gi,
+      function(all,n,offset){
+        if(n===undefined||(offset>0&&/[\w.-]/.test(css[offset-1])))return all;
+        return 'calc(var(--dsh-vh) * '+n+')';
+      });
   }
   function frontDocument(html,enabled){
     var doc=new DOMParser().parseFromString(html,'text/html');

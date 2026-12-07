@@ -64,6 +64,11 @@ function front(host, id, view = {}) {
   return { doc, events, child, frame, app, spinner };
 }
 
+test('the generated canvas can load on WebKit versions without regexp lookbehind', () => {
+  // One unsupported regexp literal prevents even the first bridge call.
+  assert.equal(/\(\?<[=!]/.test(script), false);
+});
+
 test('five independent front ends read and update their own floor after ready, a timer and a Promise', async () => {
   const { host, messages } = canvas();
   await host.waitGlobalInitialized('Mvu');

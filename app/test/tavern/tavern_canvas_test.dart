@@ -172,6 +172,12 @@ void main() {
     const escaped = '<p>用 <code>&lt;b title=&quot;字&quot;&gt;标记&lt;/b&gt;</code> 表示。</p>';
     expect(draft(inline), escaped);
     expect(tavernStoryHtml(inline), escaped);
+    const styleCode = '用 `<style>.card{display:none}</style>` 表示。';
+    for (final rendered in [draft(styleCode), tavernStoryHtml(styleCode)]) {
+      final nodes = html.parseFragment(rendered);
+      expect(nodes.querySelectorAll('style'), isEmpty);
+      expect(nodes.querySelector('code')?.text, '<style>.card{display:none}</style>');
+    }
     expect(draft('名字 <span title="`名字`">标签</span>。'), '<p>名字 <span title="`名字`">标签</span>。</p>');
     expect(draft('<pre>一行\n另一行</pre>'), '<pre>一行\n另一行</pre>');
     expect(draft('<pre>纯文本 &lt;svg&gt;</pre>'), '<pre>纯文本 &lt;svg&gt;</pre>');
