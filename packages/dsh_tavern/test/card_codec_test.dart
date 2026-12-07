@@ -175,6 +175,49 @@ void main() {
     expect(codec.decode(exported).name, '知更');
   });
 
+  test('PNG V2 preserves opaque world-book entries without modifying the V3 book', () {
+    final source = _json(_fixture('card-v3.json'));
+    final data = source['data'] as Map<String, Object?>;
+    data['character_book'] = {
+      'entries': [
+        null,
+        7,
+        ['opaque'],
+        {
+          'content': {'opaque': 1},
+          'use_regex': true,
+        },
+        {
+          'content': '@@depth 2\r\n正文',
+          'use_regex': false,
+          'other': [1, 2],
+        },
+      ],
+    };
+    final card = codec.decode(_bytes(source));
+    final before = jsonEncode(card.json);
+    final blocks = _textChunks(codec.encode(card, modifiedAt: exportedAt));
+    Map<String, Object?> book(String key) {
+      final doc = _json(base64Decode(blocks.singleWhere((part) => part.$1 == key).$2));
+      return (doc['data'] as Map<String, Object?>)['character_book'] as Map<String, Object?>;
+    }
+
+    expect(book('ccv3'), data['character_book']);
+    expect(book('chara')['entries'], [
+      null,
+      7,
+      ['opaque'],
+      {
+        'content': {'opaque': 1},
+      },
+      {
+        'content': '正文',
+        'other': [1, 2],
+      },
+    ]);
+    expect(jsonEncode(card.json), before);
+  });
+
   test('PNG checksums respect the input view and reject truncated or corrupt chunks', () {
     final source = _fixture('card-both.png');
     final padded = Uint8List(source.length + 11)..setRange(7, 7 + source.length, source);

@@ -600,10 +600,13 @@ Map<String, Object?> _upgrade(Map<String, Object?> source) {
 }
 
 Map<String, Object?> _toV2(Map<String, Object?> v3) {
-  final json = _cloneMap(v3);
+  // This projection is serialized immediately. Copy only containers changed
+  // below so V3-only fields such as inline media are never cloned for V2.
+  final json = Map<String, Object?>.of(v3);
   json['spec'] = 'chara_card_v2';
   json['spec_version'] = '2.0';
-  final data = json['data'] as Map<String, Object?>;
+  final data = Map<String, Object?>.of(v3['data']! as Map<String, Object?>);
+  json['data'] = data;
   for (final field in const [
     'nickname',
     'creator_notes_multilingual',
@@ -619,7 +622,11 @@ Map<String, Object?> _toV2(Map<String, Object?> v3) {
   if (book is Map<String, Object?>) {
     final entries = book['entries'];
     if (entries is List<Object?>) {
-      for (final entry in entries.whereType<Map<String, Object?>>()) {
+      final projected = [
+        for (final entry in entries) entry is Map<String, Object?> ? Map<String, Object?>.of(entry) : entry,
+      ];
+      data['character_book'] = {...book, 'entries': projected};
+      for (final entry in projected.whereType<Map<String, Object?>>()) {
         entry.remove('use_regex');
         if (entry['content'] case final String content) {
           entry['content'] = content.replaceAll(RegExp(r'^@@[^\r\n]*(?:\r?\n|$)', multiLine: true), '');
