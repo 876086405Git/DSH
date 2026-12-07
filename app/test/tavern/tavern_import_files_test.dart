@@ -202,6 +202,22 @@ void main() {
     expect(skipped, 1);
   });
 
+  test('chat import reads the first nonblank header and validates UTF-8 throughout', () {
+    final headers = [
+      '\ufeff\r\n\u3000\r\n{"character_name":"  阿青  "}',
+      '\r\n\t\n{"character_name":"阿青"}\r',
+      '{"character_name":"阿青"}\n{"mes":"another character_name"}',
+    ];
+    for (final header in headers) {
+      expect(tavernChatCharacterName(Uint8List.fromList(utf8.encode(header))), '阿青');
+    }
+    for (final invalid in ['\t\r\n', '[]\n{"character_name":"later"}', '{"character_name":3}']) {
+      expect(tavernChatCharacterName(Uint8List.fromList(utf8.encode(invalid))), isNull);
+    }
+    final invalidBody = Uint8List.fromList([...utf8.encode('{"character_name":"header"}\n'), 0xff]);
+    expect(tavernChatCharacterName(invalidBody), isNull);
+  });
+
   testWidgets('one preset from a file goes to the library, and its 体检 opens', (tester) async {
     final tavern = _Importing();
     await _home(tester, tavern, [_file('长篇小说.json', _preset)]);
