@@ -229,6 +229,21 @@ void main() {
     expect(reloaded.assetBytes('https://example.invalid/avatar.png'), isNull);
   });
 
+  test('CHARX stored and compressed assets own their bytes after decoding', () {
+    final payload = Uint8List.fromList([0, 1, 2, 255]);
+    final archive = Archive()
+      ..addFile(ArchiveFile.noCompress('stored.bin', payload.length, payload))
+      ..addFile(ArchiveFile.bytes('compressed.bin', payload)..compression = CompressionType.deflate)
+      ..addFile(ArchiveFile.bytes('card.json', _fixture('card-v3.json')));
+    final input = Uint8List.fromList(ZipEncoder().encode(archive));
+    final seed = codec.decodeSeed(input);
+    input.fillRange(0, input.length, 0);
+    expect(seed.assets['stored.bin'], orderedEquals(payload));
+    expect(seed.assets['compressed.bin'], orderedEquals(payload));
+    seed.assets['stored.bin']![0] = 99;
+    expect(seed.assets['compressed.bin'], orderedEquals(payload));
+  });
+
   test('CHARX rejects truncated archives and missing root card.json', () {
     final bytes = _fixture('card-assets.charx');
     expect(() => codec.decode(Uint8List.sublistView(bytes, 0, bytes.length - 12)), throwsA(isA<TavernImportError>()));

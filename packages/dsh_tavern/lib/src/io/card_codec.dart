@@ -409,6 +409,8 @@ class CardCodec {
       } else {
         assets[file.name] = Uint8List.fromList(content);
       }
+      // Each asset now owns its copy. Drop the archive's decompressed cache before the next entry.
+      file.clear();
     }
     if (source == null) {
       throw const TavernImportError('CHARX 根目录缺少 card.json。');
