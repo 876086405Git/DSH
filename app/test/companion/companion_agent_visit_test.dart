@@ -4935,7 +4935,7 @@ void main() {
       const character = CompanionCharacter(name: '伙伴');
       const sourceKey = 'builtin:companion/whale-girl';
       visit.attachment.updateCharacter(character, const CompanionMoves(), sourceKey: sourceKey);
-      final ambient = _AmbientUi();
+      final ambient = _AmbientUi()..entered = Completer<void>();
       final resident = visit.agent.retainAlwaysOn(
         root: Future.value(visit.root),
         character: character,
@@ -4979,12 +4979,13 @@ void main() {
           case 'native stale':
             native.valid = false;
         }
-        native.releaseNote.complete();
-        // Drain the held native callback and its async continuations. There is
-        // no speech wait or presentation delay in this regression fixture.
-        await Future<void>.delayed(Duration.zero);
-        expect(ambient.presented, isEmpty);
-        expect(visit.memory.store.messages().where((row) => (row['id']! as String).startsWith('screen:')), isEmpty);
+        final waitsOnOldNote = boundary == 'restart' || boundary == 'host route';
+        if (!waitsOnOldNote) {
+          native.releaseNote.complete();
+          await Future<void>.delayed(Duration.zero);
+          expect(ambient.presented, isEmpty);
+          expect(visit.memory.store.messages().where((row) => (row['id']! as String).startsWith('screen:')), isEmpty);
+        }
         expect(observer.state.value['enabled'], isTrue);
         if (boundary == 'submit preparation') {
           releaseClock.complete();
@@ -4992,11 +4993,12 @@ void main() {
           expect(visit.requests, hasLength(2));
           expect(resident.recentMessages.map((row) => row['text']), ['先听我说这一件事。', '我在听。']);
         }
-        if (boundary == 'restart') {
-          // The same Observer and timer still work after the real 5-second
-          // live cadence; cancellation must not permanently disable watching.
-          ambient.entered = Completer<void>();
-          await ambient.entered!.future.timeout(const Duration(seconds: 8));
+        if (waitsOnOldNote) {
+          // The new room can speak while the former native note is still pending.
+          final shown = await ambient.entered!.future.then((_) => true)
+              .timeout(const Duration(seconds: 8), onTimeout: () => false);
+          expect(shown, isTrue, reason: 'a retired observation cannot occupy the next room');
+          native.releaseNote.complete();
           await Future<void>.delayed(Duration.zero);
           expect(visit.requests, hasLength(2));
           expect(ambient.presented.single.text, freshQuip);

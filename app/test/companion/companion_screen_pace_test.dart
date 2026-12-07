@@ -102,6 +102,59 @@ void main() {
     }
   });
 
+  for (final frequency in ['quiet', 'normal']) {
+    test('a high-salience $frequency reading can ask for an aside after an unpresentable quip', () {
+      final pace = CompanionScreenPace()..frequency = frequency;
+      for (final input in ['……', '！？', 'a${List.filled(50, '\u0301').join()}又有新进展']) {
+        final sample = CompanionScreenReading.parse({'salience': .85, 'quip': input})!;
+        expect(pace.quipIsNew(sample.quip), isFalse);
+        expect(pace.seriousDue(0, sample, userBusy: true), isTrue);
+        final quieter = CompanionScreenReading.parse({'salience': .84, 'quip': input})!;
+        expect(pace.seriousDue(0, quieter, userBusy: false), isFalse);
+      }
+    });
+  }
+
+  test('invisible controls around screen punctuation leave the aside available', () {
+    final pace = CompanionScreenPace();
+    for (final words in ['！\u2060', '\u200d……', '（\ufe0f）']) {
+      final sample = CompanionScreenReading.parse({'salience': 1, 'quip': words})!;
+      expect(pace.quipIsNew(sample.quip), isFalse);
+      expect(pace.seriousDue(0, sample, userBusy: false), isTrue);
+    }
+    for (final words in ['👩‍🚀！', '❤️', '新进展\u2060！']) {
+      final sample = CompanionScreenReading.parse({'salience': 1, 'quip': words})!;
+      expect(pace.quipIsNew(sample.quip), isTrue);
+      expect(pace.seriousDue(0, sample, userBusy: false), isFalse);
+    }
+  });
+
+  test('an old punctuation-only row does not match a visible subdivision flag', () {
+    const tags = '\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}';
+    const old = '！$tags';
+    const flag = '🏴$tags';
+    final pace = CompanionScreenPace()..shown(0, reading(quip: old), quip: true);
+    expect(pace.quipIsNew(flag), isTrue);
+    expect(companionScreenLineRepeats(flag, [(text: old, at: 0)]), isFalse);
+    pace.shown(1, reading(quip: flag), quip: true);
+    expect(pace.quipIsNew(flag), isFalse);
+    expect(companionScreenLineRepeats(flag, [(text: flag, at: 1)]), isTrue);
+  });
+
+  test('a real quip or its repetition does not start a second request', () {
+    final pace = CompanionScreenPace();
+    final sample = CompanionScreenReading.parse({'salience': 1, 'quip': '🐋！'})!;
+    expect(pace.quipIsNew(sample.quip), isTrue);
+    expect(pace.seriousDue(0, sample, userBusy: false), isFalse);
+    pace.shown(0, sample, quip: true);
+    expect(pace.quipIsNew(sample.quip), isFalse);
+    expect(pace.seriousDue(180000, sample, userBusy: false), isFalse);
+    for (final frequency in ['chatty', 'live']) {
+      pace.frequency = frequency;
+      expect(pace.seriousDue(180000, reading(quip: '……'), userBusy: false), isFalse);
+    }
+  });
+
   test('a shown quip uses the quiet or normal line interval before a later aside', () {
     for (final (frequency, gap) in [('normal', 60000), ('quiet', 180000)]) {
       final pace = CompanionScreenPace()..frequency = frequency;

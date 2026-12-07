@@ -364,6 +364,8 @@ class CompanionScreenObserver {
   // This callback only drops the sample; it never cancels the Agent again.
   void _retireSample() {
     _generation++;
+    _sampling = false;
+    _validating = false;
     _inFlightSample = null;
     _emptyText = null;
     _captureRetry?.cancel();
@@ -544,7 +546,9 @@ class CompanionScreenObserver {
     } on Object {
       valid = false;
     } finally {
-      _validating = false;
+      if (generation == _generation) {
+        _validating = false;
+      }
     }
     if (!valid && generation == _generation && _inFlightSample == sample) _cancel();
   }
@@ -835,8 +839,10 @@ class CompanionScreenObserver {
           // A failed native acknowledgement cannot erase a line already shown.
         }
       }
-      if (generation == _generation) _inFlightSample = null;
-      _sampling = false;
+      if (generation == _generation) {
+        _inFlightSample = null;
+        _sampling = false;
+      }
     }
   }
 }

@@ -71,7 +71,7 @@ class CompanionScreenPace {
 
   bool seriousDue(int now, CompanionScreenReading reading, {required bool userBusy}) {
     if (frequency == 'chatty' || frequency == 'live') return false;
-    if (!_repliedRecently(now) && (reading.quip.isNotEmpty || reading.salience < busySalience)) return false;
+    if (!_repliedRecently(now) && (_hasQuipWords(reading.quip) || reading.salience < busySalience)) return false;
     return quipDue(now, reading, userBusy: userBusy);
   }
 
@@ -80,7 +80,7 @@ class CompanionScreenPace {
 
   bool quipIsNew(String text, {int? now, bool Function()? earlierRepeats}) {
     if (now != null) _recentQuips.removeWhere((line) => now - line.at > companionScreenRepeatWindow);
-    return _normalize(text).isNotEmpty &&
+    return _hasQuipWords(text) &&
         !(_repeats(text, _recentQuips.map((line) => line.text)) ?? earlierRepeats?.call() ?? false);
   }
 
@@ -97,6 +97,9 @@ class CompanionScreenPace {
       _recentQuips.add((text: words, at: now));
     }
   }
+
+  static final _quipContent = RegExp(r'[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]', unicode: true);
+  static bool _hasQuipWords(String text) => _quipContent.hasMatch(_normalize(text));
 
   static String _normalize(String text) =>
       text.toLowerCase().replaceAll(RegExp(r'[\s，。！？、；：,.．!?;:“”「」『』（）()【】\[\]—…]+'), '');
@@ -284,10 +287,11 @@ class CompanionScreenPace {
   /// forward is still the same observation, not that kind of progress. Null
   /// means no related line here, so the caller may consult earlier history.
   static bool? _repeats(String line, Iterable<String> earlier) {
-    if (_normalize(line).isEmpty) return null;
+    if (!_hasQuipWords(line)) return null;
     final current = _withoutClockTimes(line);
     final words = _words(current);
     for (final old in earlier.toList().reversed) {
+      if (!_hasQuipWords(old)) continue;
       final previous = _withoutClockTimes(old);
       final oldScore = _separateScoreWords(previous, current);
       final newScore = _separateScoreWords(current, previous);
