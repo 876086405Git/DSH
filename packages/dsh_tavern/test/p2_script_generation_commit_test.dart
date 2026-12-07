@@ -303,6 +303,45 @@ void main() {
     h.expectNoGeneration();
   });
 
+  test('unrelated historical import metadata does not change the captured selection', () async {
+    final h = await generationFixture();
+    final character = await h.card('Historical metadata', greeting: 'Start');
+    final chat = await h.engine.createChat(character);
+    final context = await h.context(chat, characterId: character);
+    final original = (await h.engine.path(chat)).single.nodeId;
+    await h.bridge.createChatMessages(context.id, [
+      TavernScriptMessageDraft(role: TavernScriptRole.user, message: 'Current'),
+    ]);
+    final saved = h.inspect(
+      (db) => db.select('SELECT original FROM nodes WHERE id = ?', [original]).single['original'],
+    );
+    final host = GenerationHost();
+    host.onInvoke = (request, cancellation) async {
+      h.inspect((db) => db.execute('UPDATE nodes SET original = ? WHERE id = ?', ['{', original]), writable: true);
+      try {
+        await h.engine.setSettings({
+          'generation': {'showThoughts': true},
+        }, chatId: chat);
+      } finally {
+        h.inspect((db) => db.execute('UPDATE nodes SET original = ? WHERE id = ?', [saved, original]), writable: true);
+      }
+      return TavernScriptCallbackResult(requestId: request.requestId, status: 'completed', value: true);
+    };
+    h.bridge.attachHost(host);
+    final reply = h.reply('ok');
+    final generation = await h.bridge.generateRaw(
+      context.id,
+      _input('metadata-selection', '{{setvar::value::new}}{{lastMessage}}', filter: _filter(context)),
+    );
+    final wire = await generationRequest(generation, reply);
+    await generation.result;
+    expect(generationMessages(wire), [
+      {'role': 'user', 'content': 'Current'},
+    ]);
+    expect(host.invocations, hasLength(1));
+    expect((await h.engine.readVariables(chat))['value'], 'new');
+  });
+
   test('a selection round trip is observed even when the same leaf is selected again before acceptance', () async {
     final h = await generationFixture(allowModel: false);
     final character = await h.card('Selection ABA', greeting: 'S');
