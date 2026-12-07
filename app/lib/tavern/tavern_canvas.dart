@@ -464,7 +464,8 @@ $preload
     els.forEach(function(m){
       [].slice.call(m.querySelectorAll('script')).forEach(function(old){
         running=running.then(function(){return new Promise(function(done){
-          if(!marks.has(m._dshMark)||!m.isConnected||!old.parentNode||inert(old)){done();return;}
+          // A refreshed message body can leave the script inside a detached wrapper.
+          if(!marks.has(m._dshMark)||!m.isConnected||!old.isConnected||!old.parentNode||inert(old)){done();return;}
           // MagVarUpdate is built in (Mvu): not fetched.
           if(isMvuSrc(old.getAttribute('src'))){old.remove();done();return;}
           var s=document.createElement('script');
