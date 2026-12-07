@@ -830,16 +830,21 @@ class _GroupCoordinator {
             ? ''
             : last.message.text;
         final words = RegExp(r'\b\w+\b', caseSensitive: false);
-        List<String> tokens(String value) => [for (final match in words.allMatches(value)) match[0]!.toLowerCase()];
-        for (final word in tokens(text)) {
-          for (final id in ids) {
-            final name = view.cards[id]!.card.name;
-            if (name != banned && tokens(name).contains(word)) {
-              selected.add(id);
-              break;
+        Iterable<String> tokens(String value) => words.allMatches(value).map((match) => match[0]!.toLowerCase());
+        final mentions = <String, String?>{for (final word in tokens(text)) word: null};
+        var unmatched = mentions.length;
+        for (final id in ids) {
+          if (unmatched == 0) break;
+          final name = view.cards[id]!.card.name;
+          if (name == banned) continue;
+          for (final word in tokens(name)) {
+            if (mentions.containsKey(word) && mentions[word] == null) {
+              mentions[word] = id;
+              unmatched--;
             }
           }
         }
+        selected.addAll(mentions.values.whereType<String>());
         final shuffled = [...members];
         for (var count = shuffled.length; count > 0;) {
           final index = (engine._random() * count).floor();

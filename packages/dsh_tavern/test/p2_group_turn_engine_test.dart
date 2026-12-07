@@ -326,6 +326,42 @@ void main() {
     expect(h.keyReads, 16);
   });
 
+  test('natural mentions use text order and the first available member for a shared word', () async {
+    var draws = 0;
+    final h = await _Harness.open(
+      random: () {
+        draws++;
+        return 0.75;
+      },
+    );
+    final a = await h.card('Aster Shared Shared', talkativeness: 0);
+    final b = await h.card('Beryl Shared', talkativeness: 0);
+    final c = await h.card('Cormorant', talkativeness: 0);
+    final chat = await h.engine.createGroupChat(
+      [a, b, c],
+      activation: TavernGroupActivation.natural,
+      addGreetings: false,
+    );
+
+    h.json('first');
+    h.json('second');
+    h.json('shared ASTER cormorant');
+    final round = await h.engine.sendGroup(chat, '(Cormorant) Beryl shared! SHARED.').toList();
+    expect(_done(round).map((message) => message.speakerCharacterId), [c, b, a]);
+    expect(draws, 6);
+
+    h.json('first');
+    h.json('second');
+    final next = await h.engine.sendGroup(chat, '').toList();
+    expect(_done(next).map((message) => message.speakerCharacterId), [b, c]);
+    expect(draws, 11);
+
+    h.json('last');
+    final cjk = await h.engine.sendGroup(chat, '你好，鲸鱼！').toList();
+    expect(_done(cjk).single.speakerCharacterId, c);
+    expect(draws, 18);
+  });
+
   test('director scheduling consumes durable proposals on a branch only after an actor is retained', () async {
     final h = await _Harness.open();
     final a = await h.card('Same', greeting: 'source greeting');
