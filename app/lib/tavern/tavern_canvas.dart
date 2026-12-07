@@ -448,6 +448,7 @@ $preload
   // timer, a handler, after an await.
   var nextMark=0,marks=new Map();
   var weakMarks=typeof WeakRef==='function';
+  function weakRow(m){return weakMarks?new WeakRef(m):{deref:function(){return m;}};}
   function mark(m){
     m._dshMark=++nextMark;
     marks.set(m._dshMark,weakMarks?new WeakRef(m):true);
@@ -681,7 +682,7 @@ $tavernPrepareFontStylesJs
   function kept(s){
     var e=vars[s.key];
     if(e)return e;
-    var m=s.id===undefined?null:msgs[s.id];
+    var m=s.key==='message'?msgs[msgs.length-1]:msgs[s.id];
     return vars[s.key]={target:s.target||{scope:'message'},version:null,value:m&&m.data?m.data:{},seq:0};
   }
   function getVariables(o){
@@ -689,11 +690,21 @@ $tavernPrepareFontStylesJs
     if(phaseView&&(s.id===phaseView.id||(s.key==='message'&&phaseView.id===msgs.length-1)))return clone(phaseView.data);
     var e=kept(s);return clone(e.pending!==undefined?e.pending:e.value);
   }
+  var localVariableValues=new WeakSet();
   function replaceVariables(variables,o){
-    var e=kept(slot(o)),mine=++e.seq;
+    var e=kept(slot(o)),mine=++e.seq,base=e.value;
     e.pending=clone(variables)||{};
     return call('replaceVariables',{target:e.target,value:variables}).then(function(r){
-      e.value=r.value;e.version=r.version;
+      // Each promise answers its own write. An older success may establish
+      // the fallback after a later failure, but cannot replace a newer success.
+      if(mine>(e.ack||0)){
+        e.ack=mine;
+        // A cache/snapshot for this very slot arrived while we were writing.
+        // The engine refreshes the page's cache before answering the write.
+        if(e.value===base||localVariableValues.has(e.value)){
+          e.value=r.value;e.version=r.version;localVariableValues.add(r.value);
+        }
+      }
       if(e.seq===mine)e.pending=undefined;
       return clone(r.value);
     },function(x){if(e.seq===mine)e.pending=undefined;throw x;});
@@ -708,10 +719,14 @@ $tavernPrepareFontStylesJs
   function setVar(v){
     var t=v.target||{};
     if(t.scope!=='message'){var k=varKey(t),e=vars[k]||(vars[k]={seq:0});e.target=t;e.version=v.version;e.value=v.value;return;}
+    var latest=vars.message,tail=msgs[msgs.length-1];
+    if(latest&&sameRef(tail?tail.ref:latest.target&&latest.target.messageRef,t.messageRef)){
+      latest.version=v.version;latest.value=v.value;
+    }
     for(var i=msgs.length-1;i>=0;i--)if(sameRef(msgs[i].ref,t.messageRef)){
       msgs[i].data=v.value;var at=vars['message:'+i];if(at){at.version=v.version;at.value=v.value;}
       if(i===msgs.length-1){
-        var latest=vars.message||(vars.message={seq:0});
+        latest=vars.message||(vars.message={seq:0});
         latest.target=t;latest.version=v.version;latest.value=v.value;
       }
       break;
@@ -770,8 +785,17 @@ $tavernPrepareFontStylesJs
   dsh.scripts={
     ready:function(){
       if(!loading)loading=call('snapshot').then(function(s){
-        msgs=s.messages||[];
-        for(var k in vars)if(k.indexOf('message:')===0&&vars[k].pending===undefined)delete vars[k];
+        var previous=msgs;msgs=s.messages||[];
+        for(var k in vars){
+          var latest=k==='message';
+          if(!latest&&k.indexOf('message:')!==0)continue;
+          var id=Number(k.slice(8)),old=previous[latest?previous.length-1:id],next=msgs[latest?msgs.length-1:id];
+          var entry=vars[k];
+          if(entry.pending===undefined||!old||!next||!sameRef(old.ref,next.ref)){delete vars[k];continue;}
+          // Retain a pending edit only for its physical floor. A rejection
+          // exposes the newly published value, even for a non-latest floor.
+          entry.value=next.data||{};entry.version=null;
+        }
         (s.variables||[]).forEach(function(v){
           var k=varKey(v.target),e=vars[k]||(vars[k]={seq:0});
           e.target=v.target;e.version=v.version;e.value=v.value;

@@ -95,6 +95,18 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
+  test('variable write promises and the committed canvas view stay consistent under reordered return', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-canvas-writes-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_writes_test.mjs'],
+      environment: {'DSH_CANVAS_PAGE': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
   test('a queued delivery runs only in its own canvas document (under Node)', () async {
     final dir = Directory.systemTemp.createTempSync('dsh-canvas-delivery-');
     addTearDown(() => dir.deleteSync(recursive: true));
