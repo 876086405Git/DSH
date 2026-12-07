@@ -115,6 +115,14 @@ final class RegexDisplayResult {
   final List<RegexDepthLimit> depthLimits;
 }
 
+/// A UTF-16 code unit accounts for one to three UTF-8 bytes. Scan only when
+/// the bounds straddle [limit] and the exact count could change admission.
+bool regexExceedsUtf8Limit(String text, int limit) {
+  if (text.length > limit) return true;
+  if (text.length <= limit ~/ 3) return false;
+  return regexUtf8Length(text, stopAfter: limit) > limit;
+}
+
 /// Counts without allocating an encoded copy and without changing the text.
 /// An unpaired surrogate has the same three-byte replacement size as Dart's
 /// UTF-8 encoder, but the original code unit remains in the actual string.

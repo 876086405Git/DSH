@@ -304,7 +304,7 @@ final class RegexEngine {
       return finish();
     }
     final limits = worker.limits;
-    if (regexUtf8Length(input, stopAfter: limits.maxInputBytes) > limits.maxInputBytes) {
+    if (regexExceedsUtf8Limit(input, limits.maxInputBytes)) {
       warnings.add(
         const RegexDisplayWarning(
           ruleId: '',

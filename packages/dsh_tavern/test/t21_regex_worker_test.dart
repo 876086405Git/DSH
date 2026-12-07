@@ -87,6 +87,22 @@ void main() {
     }
   });
 
+  test('capture input budgets match UTF-8 for mixed and unpaired UTF-16', () async {
+    const texts = ['', 'a', 'abcd', '¢', '家', '🌃', '\ud800A\udc00', 'A家🌃'];
+    for (var budget = 0; budget <= 9; budget++) {
+      final worker = RegexWorker(limits: RegexLimits(maxOutputBytes: budget));
+      try {
+        for (final text in texts) {
+          final result = await worker.findCaptures('z', text, references: [], maxMatches: 1);
+          final exceeds = utf8.encode(text).length > budget;
+          expect(result.code, exceeds ? 'input-limit' : null, reason: 'units ${text.codeUnits}, budget $budget');
+        }
+      } finally {
+        await worker.close();
+      }
+    }
+  });
+
   test('raw input and pattern boundaries count UTF8 bytes', () async {
     final worker = RegexWorker(limits: const RegexLimits(maxInputBytes: 8));
     addTearDown(worker.close);
