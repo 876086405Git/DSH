@@ -244,6 +244,7 @@ companion-screen-detail.diff
 companion-screen-line-checkpoint.diff
 piai-partial-openai-usage.diff
 piai-anthropic-initial-rejection.diff
+piai-anthropic-optional-opening-usage.diff
 piai-gemini-usage-snapshots.diff
 piai-responses-completed-disconnect.diff
 piai-anthropic-delta-input.diff

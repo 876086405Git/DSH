@@ -187,6 +187,49 @@ for (const context of ['claimed', 'pending', 'restored']) {
   });
 }
 
+test('a new interaction after a large wall rollback can reach the same or another room', () => {
+  for (const room of ['s', 'other']) {
+    const f = fixture(), s = f.service;
+    s.prepare(input('s', 'first'));
+    const wall = START - 30 * 60000 - 1;
+    f.setTime(wall);
+    s.prepare(input(room, 'after', { events: [event('fresh-pet', wall)] }));
+    s.claim(room, message('after'), 1);
+    assert.match(s.render(room), /fresh-pet/);
+  }
+});
+
+test('eight future-dated interactions leave room for a fresh same-turn steer after rollback', () => {
+  const f = fixture(), s = f.service;
+  const earlier = Array.from({ length: 8 }, (_, i) => event(`earlier-${i}`));
+  s.prepare(input('s', 'first', { events: earlier }));
+  s.claim('s', message('first'), 7);
+  assert.match(s.render('s'), /earlier-7/);
+  const wall = START - 3 * 60 * 60000;
+  f.setTime(wall);
+  s.prepare(input('other', 'corrected'));
+  assert.equal(s.render('s'), '');
+  s.prepare(input('s', 'steer', { events: [event('fresh-feed', wall)] }));
+  s.claim('s', message('steer'), 7);
+  assert.match(s.render('s'), /fresh-feed/);
+  assert.doesNotMatch(s.render('s'), /earlier-/);
+});
+
+test('a wall rollback keeps an expired interaction out of a retry carrying a new one', () => {
+  const f = fixture(), s = f.service, first = event('old-pet');
+  s.prepare(input('s', 'original', { events: [first] }));
+  s.discard('s', message('original'));
+  f.setTime(START + 60 * 60000);
+  s.prepare(input('other', 'clock-sample'));
+  const wall = START + 60000;
+  f.setTime(wall);
+  s.prepare(input('s', 'retry', { events: [first, event('fresh-pet', wall)] }));
+  s.claim('s', message('retry'), 1);
+  const rendered = s.render('s');
+  assert.doesNotMatch(rendered, /old-pet/);
+  assert.match(rendered, /fresh-pet/);
+});
+
 test('a brief forward wall correction does not spend an interaction’s remaining elapsed time', t => {
   let elapsed = 10000;
   t.mock.method(performance, 'now', () => elapsed);

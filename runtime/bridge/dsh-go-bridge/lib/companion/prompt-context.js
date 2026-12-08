@@ -175,7 +175,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
   const sessions = new Map(), tickets = new WeakMap(), disabledSessions = new WeakSet();
   const phoneArchives = new Map(), phoneRequests = new WeakMap(), retiredPhoneAgents = new WeakSet();
   const usage = createCompanionUsage({ now, instanceId, limits: usageLimits });
-  let closed = false, highWater = 0, leaseClock = 0, lastElapsed = Math.floor(performance.now());
+  let closed = false, lastWall = 0, highWater = 0, leaseClock = 0, lastElapsed = Math.floor(performance.now());
   const available = () => {
     if (closed) throw new CompanionError(503, 'unavailable', 'Companion context instance was disposed');
   };
@@ -183,6 +183,16 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
     available();
     const value = now();
     if (!time(value)) throw new CompanionError(503, 'unavailable', 'Companion clock is unavailable');
+    if (value < lastWall) {
+      // Remember which known interactions expired before the correction. A
+      // new phone event can then start at the corrected time in any room.
+      const expire = observed => { if (lastWall - observed.at > RECENT_MS) observed.expired = true; };
+      for (const session of sessions.values()) {
+        for (const receipt of session.receipts.values()) receipt.observations.forEach(expire);
+        for (const { observed } of session.events) expire(observed);
+      }
+    }
+    lastWall = value;
     highWater = Math.max(highWater, value);
     // A wall correction must not pause a prepared request's lifetime.
     const elapsed = Math.floor(performance.now());
@@ -268,7 +278,7 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
   }
   const owner = message => message?.source?.kind === 'user' && message.source.principal === undefined;
   const expired = lease => leaseClock - lease.at > RECENT_MS;
-  const recent = ({ event, observed }, clock) => clock >= event.at && highWater - event.at <= RECENT_MS &&
+  const recent = ({ event, observed }, clock) => !observed.expired && clock >= event.at && clock - event.at <= RECENT_MS &&
     lastElapsed - observed.elapsed <= RECENT_MS - (observed.wall - event.at);
   function prune(value) {
     usage.expireUnclaimed(value.session, leaseClock - RECENT_MS);
@@ -568,7 +578,12 @@ export function createCompanionPromptContext({ now = Date.now, instanceId = rand
       // A delayed same-turn steer can carry older interactions. Use the
       // phone's time and id ordering before keeping the most recent eight.
       current.events.sort(({ event: a }, { event: b }) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      current.events = current.events.slice(-8);
+      while (current.events.length > 8) {
+        // After a wall rollback, future-dated interactions must not crowd out
+        // a fresh steer. Preserve time order among the remaining events.
+        const hidden = current.events.findIndex(observation => !recent(observation, clock));
+        current.events.splice(Math.max(0, hidden), 1);
+      }
       if (!current.memoryDisabled && pending.memoryEpoch === current.memoryEpoch) current.memories = pending.memories;
       if (!current.phoneStale && (pending.phoneMemory || pending.deviceContext)) {
         current.activeInput = { requestId: message.source.rpcId, at: pending.at,

@@ -176,6 +176,21 @@ List<CompanionLogEntry> companionLogFromLight(
   if (speaking != null) ?_her(speaking, emotions, actions, streaming: true),
 ];
 
+final _visibleScreenCharacter = RegExp(r'[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]', unicode: true);
+
+/// Whether the wording drawn for an archived screen line has a visible character.
+bool companionLogHasVisibleText(String words) => _visibleScreenCharacter.hasMatch(words);
+
+/// A saved line can contain marks split by an embedded direction or NUL.
+String companionLogScreenWords(String text) {
+  var words = text;
+  for (;;) {
+    final next = companionWithoutCompleteMarks(words).replaceAll('\u0000', '');
+    if (next == words) return words;
+    words = next;
+  }
+}
+
 /// The log of her full-mode session: what the person said, what she said, and
 /// what she used on the host in between. [phoneScreenLines] retain old phone
 /// lines absent from the fetched host events. [hostScreenLineIds] are canonical
@@ -214,9 +229,9 @@ List<CompanionLogEntry> companionLogFromChat(
       if (item is AssistantChatItem && item.screenLine && item.time != null)
         ...(_read[item] ??= [?_entryOf(item, emotions, actions)]),
     for (final line in phoneScreenLines)
-      if (!hostScreenLineIds.contains(line.id) &&
-          (!olderToCome || (start != null && !line.at.isBefore(start))))
-        CompanionLogEntry.her(line.text, at: line.at, screen: true),
+      if (!hostScreenLineIds.contains(line.id) && (!olderToCome || (start != null && !line.at.isBefore(start))))
+        if (companionLogScreenWords(line.text) case final words when companionLogHasVisibleText(words))
+          CompanionLogEntry.her(words, at: line.at, screen: true),
   ].indexed.toList()
     ..sort((a, b) {
       final time = a.$2.at!.compareTo(b.$2.at!);
@@ -302,8 +317,11 @@ CompanionLogEntry? _her(
   DateTime? at,
   bool screen = false,
 }) {
+  if (screen) {
+    text = companionLogScreenWords(text);
+  }
   final words = parseCompanionReply(text, streaming: streaming, emotions: emotions, actions: actions).words;
-  if (words.isEmpty) return null;
+  if (words.isEmpty || (screen && !companionLogHasVisibleText(words))) return null;
   if (messageId == null) return CompanionLogEntry.her(words, at: at);
   // Drawn as Markdown, it keeps its own spacing (a code block's indents): only
   // her marks come out, as in the main chat.

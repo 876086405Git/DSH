@@ -3090,6 +3090,122 @@ void main() {
         });
       }
 
+      testWidgets('the phone room omits an invisible archived screen line but keeps other wording intact', (tester) async {
+        await openLight(tester, apiKey: '', client: MockClient((_) async => http.Response('', 500)));
+        final memory = await memoryOf(tester);
+        final store = memory.store;
+        const hidden = 'screen::00000000-0000-4000-8000-000000000011';
+        const emoji = 'screen::00000000-0000-4000-8000-000000000012';
+        const ghost = '[emo[action:nod]tion:calm]\u2060\u200d\u{e0100}';
+        const indented = '    第一行\n  第二行  ';
+        const layout = 'screen::00000000-0000-4000-8000-000000000013';
+        const words = '山河\u2060依旧。';
+        final now = DateTime.utc(2026, 11, 21, 10).millisecondsSinceEpoch;
+        for (final (id, text) in [(hidden, '此前的屏幕行。'), (emoji, '👩‍🚀'), (layout, indented), ('ordinary-turn', words)]) {
+          store.submitMessage(
+            id: id, sessionId: store.lightSessionId, role: 'assistant', text: text,
+            saidAtUtc: now, offsetMinutes: 0,
+          );
+        }
+        final file = sqlite3.open(store.databasePath);
+        try {
+          file.execute('UPDATE memory_messages SET text=? WHERE id=?', [ghost, hidden]);
+        } finally {
+          file.close();
+        }
+        memory.changed();
+        await tester.tap(find.byIcon(AppIcons.history));
+        await settleMixed(tester, CompanionLightHistory.at(root).load());
+        await tester.pumpAndSettle();
+        final entries = tester.widget<CompanionLog>(find.byType(CompanionLog)).entries;
+        expect(entries.where((entry) => entry.screen).map((entry) => entry.text), ['👩‍🚀', indented]);
+        expect(entries.where((entry) => !entry.screen).map((entry) => entry.text), contains(words));
+        expect(store.messages().singleWhere((row) => row['id'] == hidden)['text'], ghost);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+      });
+
+      testWidgets('a restored Host line with no visible words keeps the corrected phone entry in the room log', (tester) async {
+        final now = DateTime.utc(2026, 11, 21, 10).millisecondsSinceEpoch;
+        final database = sqlite3.open('${root.path}/memory.sqlite');
+        final memory = _RoomMemory2(
+          CompanionMemoryStore(database, nowMilliseconds: () => now),
+          CompanionLocal.at(root),
+        );
+        final peer = (await tester.runAsync(NotesPeer.open))!;
+        final host = CompanionSessionPeer(peer.connection);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 16));
+          await _drained(tester, memory);
+          memory.dispose();
+          await tester.runAsync(host.closeAll);
+          await tester.runAsync(peer.close);
+        });
+        peer.respond = (request, body) async {
+          final args = (body?['payload'] as Map?)?['args'] as Map?;
+          final value = switch (request.uri.path) {
+            '/api/session/projections' => {'sessionId': (args?['request'] as Map?)?['sessionId']},
+            '/api/agentPresets/list' => {'presets': [{'id': companionPresetId}]},
+            '/api/agentPresets/select' => companionPresetId,
+            _ => null,
+          };
+          if (value == null) {
+            await NotesPeer.json(request, {'error': {'code': 'gateway/not-found'}}, status: 404);
+          } else {
+            await NotesPeer.json(request, {
+              'type': 'server-response', 'rpcId': body!['rpcId'], 'result': {'ok': true, 'value': value},
+            });
+          }
+        };
+        await settleMixed(tester, memory.migrateLocal());
+        final key = (await settleMixed(tester, installedStore().characterKey()))!;
+        final character = memory.store.ensureCompanionCharacter(sourceKey: key)['id']! as String;
+        const id = 'screen::00000000-0000-4000-8000-000000000001';
+        const ghost = '[表情:开心][emo[action:nod]tion:calm]\u2060\u200d\u{e0100}';
+        const corrected = '江边那只水鸟飞走了。';
+        memory.store.submitMessage(
+          id: id, sessionId: memory.store.lightSessionId, role: 'assistant', text: '原有的屏幕行。',
+          characterId: character, saidAtUtc: now, offsetMinutes: 0,
+        );
+        // Older writers accepted this nonempty, well-formed wording. Preserve its original revision.
+        database.execute('UPDATE memory_messages SET text=? WHERE id=?', [ghost, id]);
+        memory.store.editMessage(id: id, expectedSourceRev: 1, text: corrected);
+        await openLight(tester, apiKey: '', client: MockClient((_) async => http.Response('', 500)),
+          connection: HostConnection(client: host, isLocal: true),
+          extra: [
+            companionModeProvider.overrideWith(_MapsFullMode.new),
+            sessionsProvider.overrideWith(_RestartLogSessions.new),
+            companionMemoryOwnerProvider(root.absolute.path).overrideWith((ref) => memory),
+          ],
+        );
+        final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
+        final binding = await settleMixed(tester, container.read(companionSessionsProvider.notifier).ensureForCharacter(
+          key, memoryArchiveId: memory.store.archiveId, memoryControlRevision: memory.store.archive['control_revision']! as int,
+        ));
+        host.journal(binding.sessionId, 'assistant/message', {
+          'turn': 1, 'step': 1, 'saidAtUtc': now,
+          'message': {'id': id, 'role': 'assistant', 'source': {'kind': 'model'},
+            'content': [{'type': 'text', 'text': ghost}]},
+        });
+        host.journal(binding.sessionId, 'user/message', {
+          'id': 'ordinary', 'role': 'user', 'source': {'kind': 'user'},
+          'content': [{'type': 'text', 'text': '刚才河边有什么？'}],
+        });
+        await tester.tap(find.byIcon(AppIcons.history));
+        List<CompanionLogEntry> entries() => tester.widget<CompanionLog>(find.byType(CompanionLog)).entries;
+        await _until2(tester, () => find.byType(CompanionLog).evaluate().isNotEmpty &&
+            entries().any((entry) => entry.text == '刚才河边有什么？'));
+        final screen = entries().where((entry) => entry.screen).toList();
+        expect(screen.map((entry) => entry.text), [corrected]);
+        expect(screen.single.messageId, isNull);
+        expect(memory.store.messages().singleWhere((row) => row['id'] == id)['source_rev'], 2);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+      });
+
       for (final result in ['partial', 'empty', 'error']) {
         testWidgets('a recovered full reply records only words shown in the room: $result', (tester) async {
           _resumeApp(tester);

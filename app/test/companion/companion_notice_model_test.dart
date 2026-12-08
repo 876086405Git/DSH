@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -222,4 +223,139 @@ void main() {
     expect(row.toString(), isNot(contains('替我运行工具')));
     expect(row.toString(), isNot(contains(_say['text'])));
   });
+
+  for (final (status, readOnly, fullUsage, changeBeforeDispatch) in [
+    (200, false, true, false),
+    (200, false, false, false),
+    (429, false, false, false),
+    (200, true, true, false),
+    (200, true, false, false),
+    (429, true, false, false),
+    (200, false, true, true),
+    (429, false, false, true),
+  ]) {
+    test(
+      'a returned notice receipt survives closing the archive after HTTP $status (readOnly: $readOnly, full usage: $fullUsage, switch before dispatch: $changeBeforeDispatch)',
+      () async {
+        final directory = await Directory.systemTemp.createTemp('companion-notice-receipt-');
+        addTearDown(() => directory.delete(recursive: true));
+        final path = '${directory.path}/memory.sqlite';
+        final database = sqlite3.open(path);
+        final owner = CompanionMemoryOwner(
+          CompanionMemoryStore(database, nowMilliseconds: () => 10000),
+          CompanionLocal.at(directory),
+        );
+        final writer = sqlite3.open(path);
+        final originalModel = companionLightModel;
+        addTearDown(() => companionLightModel = originalModel);
+        const unexpected = 'provider-private-test-field';
+        var posts = 0;
+        String? wireModel;
+        final model = CompanionNoticeModel(
+          owner: owner,
+          apiKey: () => 'test-only',
+          profile: () => const CompanionContextProfile(),
+          defaultPersona: () => '',
+          loadPrompt: () async => '',
+          client: () {
+            final replacement = companionLightModels.firstWhere((name) => name != originalModel);
+            if (changeBeforeDispatch) scheduleMicrotask(() => companionLightModel = replacement);
+            return MockClient((request) async {
+              posts++;
+              wireModel = (jsonDecode(request.body) as Map)['model'] as String;
+              if (readOnly) {
+                database.execute('PRAGMA query_only=ON');
+              } else {
+                writer.execute('BEGIN IMMEDIATE');
+              }
+              if (!changeBeforeDispatch) companionLightModel = replacement;
+              if (status == 429) return http.Response('{}', status);
+              final events = [
+                {
+                  'type': 'message_start',
+                  'message': {
+                    'usage': {'input_tokens': 11, 'unknown': unexpected},
+                  },
+                },
+                {
+                  'type': 'content_block_start',
+                  'index': 0,
+                  'content_block': {
+                    'type': 'text',
+                    'text': jsonEncode([_say, _ignore]),
+                  },
+                },
+                {'type': 'content_block_stop', 'index': 0},
+                {
+                  'type': 'message_delta',
+                  'delta': {'stop_reason': 'end_turn'},
+                  'usage': {if (fullUsage) 'input_tokens': 11, 'output_tokens': 7, 'unknown': unexpected},
+                },
+                {'type': 'message_stop'},
+              ];
+              return http.Response.bytes(
+                utf8.encode(events.map((event) => 'data: ${jsonEncode(event)}\n\n').join()),
+                status,
+              );
+            });
+          },
+        );
+        final classification = model.classify(
+          _batch(),
+          current: () => true,
+          authorize: () async => true,
+          reserve: () => true,
+          fingerprint: (_, _) => 'hash',
+        );
+        late final Map<String, Object?> dispatched;
+        try {
+          await expectLater(
+            classification,
+            throwsA(
+              isA<SqliteException>().having(
+                (e) => e.resultCode,
+                'code',
+                readOnly ? SqlError.SQLITE_READONLY : SqlError.SQLITE_BUSY,
+              ),
+            ),
+          );
+          dispatched = owner.store.requests().single;
+          expect(dispatched['sent_at_ms'], isA<int>());
+          owner.dispose();
+          await pumpEventQueue();
+          expect(() => database.select('SELECT 1'), throwsStateError);
+        } finally {
+          writer.close();
+        }
+        for (var opening = 0; opening < 2; opening++) {
+          final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => 12000);
+          try {
+            final row = cold.requests().single;
+            expect(
+              [row['id'], row['category'], row['model'], row['sent_at_ms']],
+              [dispatched['id'], 'notice', wireModel, dispatched['sent_at_ms']],
+            );
+            expect([
+              row['terminal'],
+              row['input_uncached'],
+              row['output_tokens'],
+            ], status == 200 ? ['complete', fullUsage ? 11 : null, 7] : ['http_error', null, null]);
+            final raw = row['raw_usage']! as Map;
+            expect(wireModel, originalModel);
+            expect(raw['model'], wireModel);
+            expect(raw['http_status'], status);
+            if (status == 200) {
+              expect(raw['start_usage'], {'input_tokens': 11});
+              expect(raw['final_usage'], {if (fullUsage) 'input_tokens': 11, 'output_tokens': 7});
+            }
+            expect(raw.toString(), isNot(contains(unexpected)));
+            expect(raw.toString(), isNot(contains(_say['text'])));
+            expect(posts, 1);
+          } finally {
+            cold.close();
+          }
+        }
+      },
+    );
+  }
 }

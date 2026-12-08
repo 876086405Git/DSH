@@ -115,6 +115,26 @@ test('Gateway writes a full-companion line without dispatching a user prompt', o
   assert.equal(screenEvents(f.agent.session).length, 1);
 });
 
+test('Relay reports a permanently rejected screen original before the following valid line', options, async t => {
+  const f = await rpcFixture(t);
+  const invoke = (original, peer = f.owner) => f.api.typertGateway.invokeRpc(
+    'session/prompt', { args: { request: { kind: 'companion-screen-line', ...original } } },
+    new AbortController().signal, peer,
+  );
+  const earlier = { ...line(f.agent.id), id: 'screen::earlier-line' };
+  const current = line(f.agent.id, '第二盏灯亮了。');
+  const rejected = await invoke(earlier);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.error.code, 'companion/invalid-request');
+  assert.equal(rejected.error.details.status, 400);
+  const denied = await invoke(current, f.guest);
+  assert.equal(denied.error.code, 'remote-access/denied');
+  assert.equal(screenEvents(f.agent.session).length, 0);
+  assert.equal((await invoke(current)).ok, true);
+  assert.deepEqual(screenEvents(f.agent.session).map(event => event.data.message.id), [current.id]);
+  assert.deepEqual(f.prompts, []);
+});
+
 test('first-bound phone lines keep their unbound id and precede the real user prompt', options, async t => {
   const f = await rpcFixture(t);
   const item = { ...line(f.agent.id, '刚才一起看到的结尾真意外。'),

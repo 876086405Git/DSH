@@ -1,7 +1,7 @@
 import fs from '@ohos.file.fs';
 import util from '@ohos.util';
 import type { BusinessError } from '@ohos.base';
-import { WidgetValues, WidgetValue, widgetDecode, widgetMerge } from './CompanionWidgetData';
+import { WidgetValues, WidgetValue, widgetAccepts, widgetDecode, widgetMerge } from './CompanionWidgetData';
 
 // A cache of transaction queues/failed-close handles, never a cache of widget data.
 // Each process reopens snapshot.json under the same application-level file lock.
@@ -21,17 +21,17 @@ export class CompanionWidgetStore {
   }
 
   transact(patch: Map<string, WidgetValue> | undefined,
-    publish: (values: WidgetValues) => Promise<void>): Promise<void> {
+    publish: (values: WidgetValues) => Promise<void>): Promise<boolean> {
     // A stalled system update must not retain an unbounded number of channel replies.
     if (this.queued >= 16) return Promise.reject(new Error('Companion widget update queue is full'));
     this.queued++;
-    const run: Promise<void> = this.tail.then((): Promise<void> => this.locked(patch, publish));
+    const run: Promise<boolean> = this.tail.then((): Promise<boolean> => this.locked(patch, publish));
     this.tail = run.then((): void => { this.queued--; }, (): void => { this.queued--; });
     return run;
   }
 
   private async locked(patch: Map<string, WidgetValue> | undefined,
-    publish: (values: WidgetValues) => Promise<void>): Promise<void> {
+    publish: (values: WidgetValues) => Promise<void>): Promise<boolean> {
     while (this.retained.length > 0) { await fs.close(this.retained[0]); this.retained.shift(); }
     try { await fs.mkdir(this.directory); }
     catch (error) { if ((error as BusinessError).code !== 13900015) throw error as Error; }
@@ -45,10 +45,14 @@ export class CompanionWidgetStore {
       // and never time it out/unlock its transaction: a later refresh can retry.
       lock.tryLock(true);
       const values: WidgetValues = await this.read();
-      if (patch !== undefined) await this.write(widgetMerge(values, patch));
+      if (patch !== undefined) {
+        if (!widgetAccepts(values, patch)) return false;
+        await this.write(widgetMerge(values, patch));
+      }
       // Keep the lock until the physical update completes. Otherwise a late Form
       // refresh can overwrite a newer main-process update even with atomic files.
       await publish(values);
+      return true;
     } finally { await this.close(lock); }
   }
 

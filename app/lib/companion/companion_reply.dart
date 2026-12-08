@@ -135,10 +135,13 @@ final _mark = RegExp(r'[\[【]\s*(表情|动作|emotion|action)\s*[:：]\s*([^\]
 bool companionHasMarks(String text, {bool streaming = false}) =>
     _mark.hasMatch(text) || (streaming && _partialMark.hasMatch(text));
 
+/// Remove complete stage directions while preserving the layout of saved words.
+String companionWithoutCompleteMarks(String text) => text.replaceAll(_markAndSpace, '');
+
 /// [text] without her marks (and the spaces right after them). While
 /// [streaming], a mark still arriving at the end is held back too.
 String companionWithoutMarks(String text, {bool streaming = false}) {
-  final done = text.replaceAll(_markAndSpace, '');
+  final done = companionWithoutCompleteMarks(text);
   return (streaming ? done.replaceFirst(_partialMark, '') : done).trim();
 }
 

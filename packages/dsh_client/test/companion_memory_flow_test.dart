@@ -3161,6 +3161,72 @@ void main() {
       });
     }
 
+    test('a failed notice receipt releases its damaged side table for a later write', () {
+      const model = 'deepseek-flash';
+      String reserve() {
+        final id = store.reserveRequest(category: 'notice', provider: 'deepseek', model: model,
+            inputTokens: 1, outputTokens: 1)!;
+        store.markRequestSent(id);
+        return id;
+      }
+      final earlier = reserve(), next = reserve();
+      final raw = usage(input: 12, read: 0, write: 0, output: 8);
+      expect(store.deferNoticeUsage(requestId: earlier, model: model, usage: raw), isTrue);
+      final journal = File('${store.databasePath}.screen-usage.sqlite');
+      damageTable(journal, 'notice_receipts');
+      expect(store.deferNoticeUsage(requestId: next, model: model, usage: raw), isFalse);
+      expect(store.deferNoticeUsage(requestId: next, model: model, usage: raw), isTrue);
+      store.retryDeferredScreenUsage();
+      final row = store.requests().singleWhere((row) => row['id'] == next);
+      expect([row['category'], row['terminal'], row['output_tokens']], ['notice', 'complete', 8]);
+    });
+
+    for (final kind in ['valid', 'bad checksum', 'missing terminal', 'invalid usage semantics', 'valid after invalid']) {
+      test('a mixed journal retains only recoverable notice usage: $kind', () {
+        const model = 'deepseek-flash';
+        final id = store.reserveRequest(category: 'notice', provider: 'deepseek', model: model,
+            inputTokens: 1, outputTokens: 1)!;
+        store.markRequestSent(id);
+        final raw = usage(input: 12, read: 0, write: 0, output: 8);
+        if (kind == 'missing terminal' || kind == 'valid after invalid') raw.remove('terminal');
+        if (kind == 'invalid usage semantics') raw['usage_semantics'] = false;
+        expect(store.deferNoticeUsage(requestId: id, model: model, usage: raw), isTrue);
+        String? sibling;
+        if (kind == 'valid after invalid') {
+          sibling = store.reserveRequest(category: 'notice', provider: 'deepseek', model: model,
+              inputTokens: 1, outputTokens: 1)!;
+          store.markRequestSent(sibling);
+          expect(store.deferNoticeUsage(requestId: sibling, model: model,
+              usage: usage(input: 3, read: 0, write: 0, output: 2)), isTrue);
+        }
+        final mixed = File('${store.databasePath}.screen-usage.sqlite');
+        final db = sqlite3.open(mixed.path);
+        db.execute('CREATE TABLE host_chat_snapshots(archive_id TEXT)');
+        if (kind == 'bad checksum') {
+          db.execute("UPDATE notice_receipts SET checksum='incomplete' WHERE request_id=?", [id]);
+        }
+        db.close();
+        damageTable(mixed, 'host_chat_snapshots');
+        store.retryDeferredHostChatUsage();
+        expect(mixed.existsSync(), kind == 'valid' || sibling != null);
+        final cold = CompanionMemoryStore(sqlite3.open(store.databasePath), nowMilliseconds: () => now);
+        try {
+          final row = cold.requests().singleWhere((row) => row['id'] == id);
+          if (kind == 'valid') {
+            expect([row['category'], row['terminal'], row['output_tokens']], ['notice', 'complete', 8]);
+          } else {
+            expect(row['raw_usage'], isNull);
+          }
+          if (sibling != null) {
+            final other = cold.requests().singleWhere((row) => row['id'] == sibling);
+            expect([other['category'], other['terminal'], other['output_tokens']], ['notice', 'complete', 2]);
+          }
+        } finally {
+          cold.close();
+        }
+      });
+    }
+
     for (final table in ['receipts', 'confirmed_receipts', 'unsent_receipts']) {
       test('Host recovery keeps the last readable $table row in a mixed journal', () {
         final id = store.reserveRequest(category: 'chat', provider: 'p', model: 'm', inputTokens: 1, outputTokens: 1)!;

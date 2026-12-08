@@ -1231,6 +1231,82 @@ void main() {
     }
   }
 
+  for (final kind in ['invitation', 'topic', 'extract', 'organize']) {
+    for (final initialModel in [companionLightModels.first, companionLightModels.last]) {
+      test('a worker sends its reserved model across a settings microtask ($kind, $initialModel)', () async {
+        final previous = companionLightModel;
+        addTearDown(() => companionLightModel = previous);
+        companionLightModel = initialModel;
+        final replacement = companionLightModels.firstWhere((value) => value != initialModel);
+        final directory = Directory.systemTemp.createTempSync('worker-reserved-model-');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final path = '${directory.path}/memory.sqlite';
+        final phone = _Phone(sqlite3.open(path));
+        phone.db.execute('PRAGMA busy_timeout=0');
+        final capture = switch (kind) {
+          'invitation' => phone.invite(),
+          'topic' => phone.sharedTopic(),
+          _ => null,
+        };
+        if (capture == null) phone.say('ticket', '车票在蓝色信封里。');
+        if (kind == 'organize') phone.now += Duration.millisecondsPerDay;
+        final arrived = Completer<String>(), answer = Completer<http.Response>();
+        var posts = 0;
+        final route = CompanionLightMemoryTransport(apiKey: () => 'test', client: () {
+          final reserved = phone.store.requests().single;
+          expect([reserved['model'], reserved['sent_at_ms']], [initialModel, null]);
+          scheduleMicrotask(() => companionLightModel = replacement);
+          return MockClient((request) {
+            posts++;
+            arrived.complete((jsonDecode(request.body) as Map)['model'] as String);
+            return answer.future;
+          });
+        });
+        final room = Object();
+        phone.memory.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+        final running = switch (kind) {
+          'invitation' => phone.memory.followup(room, capture!, persona: '自然', offsetMinutes: 480, isCurrent: () => true),
+          'topic' => phone.memory.memoryInitiative(room, capture!, persona: '自然', offsetMinutes: 480, isCurrent: () => true),
+          'extract' => phone.memory.extract(room, forceTail: true, offsetMinutes: 480),
+          _ => phone.memory.consolidate(room, offsetMinutes: 480),
+        };
+        final wire = await arrived.future.timeout(const Duration(seconds: 5));
+        final original = phone.store.requests().single;
+        expect(original['sent_at_ms'], isNotNull);
+        final sourceId = kind == 'invitation' ? 'invitation' : (kind == 'topic' ? 'shared-topic-source' : 'ticket');
+        phone.store.deleteMessage(id: sourceId, expectedSourceRev: 1);
+        final writer = sqlite3.open(path)..execute('BEGIN IMMEDIATE');
+        try {
+          answer.complete(capture != null ? _reply('{"action":"line","text":"还去海边吗？"}') :
+              _tool('remember', jsonEncode({'text': '车票在蓝色信封里。', 'source': 'ticket'})));
+          try {
+            await running;
+          } on SqliteException catch (error) {
+            expect(error.resultCode, SqlError.SQLITE_BUSY);
+          }
+          phone.dispose();
+          await pumpEventQueue();
+          expect(() => phone.db.select('SELECT 1'), throwsStateError);
+        } finally {
+          writer.close();
+        }
+        final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => phone.now);
+        try {
+          final row = cold.requests().single;
+          expect([wire, original['model'], row['model']], [initialModel, initialModel, initialModel]);
+          expect((row['raw_usage']! as Map)['model'], initialModel);
+          expect([row['id'], row['sent_at_ms'], row['terminal'], row['input_uncached'], row['output_tokens']],
+              [original['id'], original['sent_at_ms'], 'complete', 20, 12]);
+          expect(companionLightModel, replacement);
+          expect(posts, 1);
+          expect(cold.messages(), isEmpty);
+        } finally {
+          cold.close();
+        }
+      });
+    }
+  }
+
   for (final wording in [false, true]) {
     for (final placement in ['start', 'start and delta', 'delta']) {
       test('a Light ${wording ? 'memory suggestion' : 'persona line'} keeps text sent in $placement', () async {

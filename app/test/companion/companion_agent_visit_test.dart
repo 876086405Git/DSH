@@ -2380,6 +2380,119 @@ void main() {
     });
   }
 
+  for (final action in ['confirmed chat', 'rejected chat', 'classifier receipt', 'classifier source', 'displayed aside']) {
+    test('a changed Light model preserves the dispatched screen $action', () async {
+      final dir = Directory.systemTemp.createTempSync('screen-model-change-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/memory.sqlite';
+      final writer = sqlite3.open(path);
+      addTearDown(writer.close);
+      final originalModel = companionLightModel;
+      addTearDown(() => companionLightModel = originalModel);
+      final classifier = action.startsWith('classifier');
+      final rejected = action == 'rejected chat';
+      final aside = action == 'displayed aside';
+      late final _Visit visit;
+      late final String requestId;
+      visit = await _Visit.open([
+        if (rejected) http.Response('busy', 429)
+        else _message(words: classifier ? '{"scene":"reading"}' : '我看见船头的鲸了。'),
+      ], memoryPath: path, beforeReply: (body) async {
+        final reservation = visit.memory.store.requests().single;
+        expect([body['model'], reservation['model']], [originalModel, originalModel]);
+        expect(reservation['sent_at_ms'], isNotNull);
+        requestId = reservation['id']! as String;
+        companionLightModel = companionLightModels.firstWhere((model) => model != originalModel);
+        if (action != 'classifier source') writer.execute('BEGIN IMMEDIATE');
+      });
+      visit.database.execute('PRAGMA busy_timeout=0');
+      await _screenStoryResident(visit, _AmbientUi()).openMemory();
+      try {
+        if (classifier) {
+          final result = await visit.agent.classifyScreen(context: {'type': 'screen_observation', 'text': '正在读第八章。'});
+          expect(result?.reading['scene'], 'reading');
+          if (action == 'classifier source') {
+            expect([result?.source.provider, result?.source.model], ['deepseek', originalModel]);
+            return;
+          }
+        } else if (aside) {
+          expect(await visit.agent.observeScreen(
+            context: {'type': 'screen_observation', 'observed_at_ms': _now, 'capture_method': 'tree', 'text': '船长出海。'},
+            isCurrentObservation: () async => true,
+          ), isTrue);
+        } else {
+          expect(await visit.agent.presentScreenQuip(text: '船头那团蓝色在动。', emotion: 'calm', observedAtMs: _now,
+            source: const ModelSelection(provider: 'screen-provider', model: 'screen-model')), isTrue);
+          await visit.attachment.submit('你也看见了吗？');
+        }
+        expect(visit.requests, hasLength(1));
+        expect(visit.memory.store.requests().single['raw_usage'], isNull);
+        // Close the old owner while the archive is still locked, before replaying the side file.
+        await visit.close();
+      } finally {
+        if (!writer.autocommit) writer.execute('ROLLBACK');
+      }
+      for (var opening = 0; opening < 2; opening++) {
+        final fresh = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now);
+        try {
+          final row = fresh.requests().single;
+          expect([row['id'], row['provider'], row['model'], row['terminal']],
+              [requestId, 'deepseek', originalModel, rejected ? 'http_error' : 'complete']);
+          if (rejected) {
+            expect((row['raw_usage'] as Map)['http_status'], 429);
+          } else {
+            expect([row['input_uncached'], row['output_tokens']], [12, 8]);
+          }
+          if (aside) {
+            expect(fresh.messages().map((r) => r['text']), ['我看见船头的鲸了。']);
+          } else if (!classifier) {
+            expect(fresh.messages().map((r) => r['text']), [
+              '船头那团蓝色在动。', '你也看见了吗？', if (!rejected) '我看见船头的鲸了。',
+            ]);
+          }
+        } finally {
+          fresh.close();
+        }
+      }
+    });
+  }
+
+  for (final classify in [true, false]) {
+    test('the reserved screen model reaches dispatch across an observation check (classify: $classify)', () async {
+      final originalModel = companionLightModel;
+      addTearDown(() => companionLightModel = originalModel);
+      final visit = await _Visit.open([_message(words: classify ? '{"scene":"reading"}' : '海面有一头鲸。')]);
+      await _screenStoryResident(visit, _AmbientUi()).openMemory();
+      final replacement = companionLightModels.firstWhere((model) => model != originalModel);
+      late final String requestId;
+      var changed = false;
+      Future<bool> stillCurrent() async {
+        if (!changed && visit.memory.store.requests().isNotEmpty) {
+          final reserved = visit.memory.store.requests().single;
+          expect(reserved['model'], originalModel);
+          expect(reserved['sent_at_ms'], isNull);
+          expect(visit.requests, isEmpty);
+          requestId = reserved['id']! as String;
+          changed = true;
+          companionLightModel = replacement;
+        }
+        return true;
+      }
+      final context = {'type': 'screen_observation', 'observed_at_ms': _now, 'capture_method': 'tree', 'text': '海面附近。'};
+      if (classify) {
+        final result = await visit.agent.classifyScreen(context: context, isCurrentObservation: stillCurrent);
+        expect(result?.source.model, originalModel);
+      } else {
+        expect(await visit.agent.observeScreen(context: context, isCurrentObservation: stillCurrent), isTrue);
+      }
+      expect(changed, isTrue);
+      final row = visit.memory.store.requests().single;
+      expect([row['id'], row['model'], visit.requests.single['model'], (row['raw_usage'] as Map)['model']],
+          [requestId, originalModel, originalModel, originalModel]);
+      expect(companionLightModel, replacement);
+    });
+  }
+
   test('a completed screen classification keeps its receipt across a short SQLite write lock', () async {
     final directory = Directory.systemTemp.createTempSync('screen-usage-');
     addTearDown(() => directory.deleteSync(recursive: true));

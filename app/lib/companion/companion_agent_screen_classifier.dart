@@ -236,10 +236,11 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     ];
     const outputTokens = 220;
     final body = companionAgentRequestBody(system: system, messages: messages, maxTokens: outputTokens);
+    final source = ModelSelection(provider: route.provider, model: route.model);
     final id = owner.store.reserveRequest(
       category: 'chat',
-      provider: route.provider,
-      model: route.model,
+      provider: source.provider,
+      model: source.model,
       inputTokens: estimateTokens(jsonEncode(body)).ceil(),
       outputTokens: outputTokens,
     );
@@ -247,7 +248,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       if (id != null) owner.store.finishRequest(id, terminal: 'not_sent');
       return null;
     }
-    final request = _asideRequest = CompanionAgentModelRequest(id);
+    final request = _asideRequest = CompanionAgentModelRequest(id, lightModel: source.model);
     owner.retainReceipt(request.settled.future);
     var modelAttempted = false;
     var completeReceipt = false;
@@ -274,8 +275,8 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       journaled = owner.store.deferScreenUsage(
         archiveId: archive['id']! as String,
         requestId: id,
-        provider: route.provider,
-        model: route.model,
+        provider: source.provider,
+        model: source.model,
         usage: usage,
         observedSentAtMs: pendingHostSentAt,
       );
@@ -339,7 +340,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         failed('request_failed');
         return null;
       }
-      final decoded = _screenJson(message.text, ModelSelection(provider: route.provider, model: route.model));
+      final decoded = _screenJson(message.text, source);
       if (decoded == null) {
         // A complete, empty message can pace this screen even when its adapter has no dispatch receipt.
         if (image == null && completeReceipt && message.stopReason == 'end_turn' &&

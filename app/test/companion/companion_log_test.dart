@@ -62,6 +62,71 @@ void main() {
     expect(log, const [CompanionLogEntry.you('你好呀')]);
   });
 
+  for (final fromPhone in [false, true]) {
+    test('restored screen speech without visible words leaves no log entry (phone=$fromPhone)', () {
+      final at = DateTime.utc(2026, 11, 21, 10);
+      const id = 'screen:host:00000000-0000-4000-8000-000000000003';
+      const ghost = '\u2060\u200d\u{e0100}';
+      const visible = '👩‍🚀与葛\u{e0100}';
+      final transcript = ChatTranscript();
+      if (!fromPhone) {
+        transcript.apply(SessionLogEvent.fromJson({
+          'seq': 1, 'time': at.millisecondsSinceEpoch, 'type': 'assistant/message',
+          'data': {
+            'turn': 1, 'step': 1, 'saidAtUtc': at.millisecondsSinceEpoch,
+            'message': {
+              'id': id, 'role': 'assistant', 'source': {'kind': 'model'},
+              'content': [{'type': 'text', 'text': ghost}],
+            },
+          },
+        }));
+      }
+      final entries = companionLogFromChat(transcript.items, phoneScreenLines: [
+        if (fromPhone) (id: id, at: at, text: ghost),
+        (id: 'screen::00000000-0000-4000-8000-000000000004', at: at, text: visible),
+      ]);
+      expect(entries.map((entry) => entry.text), [visible]);
+      expect(entries.single.screen, isTrue);
+    });
+  }
+
+  test('phone screen corrections show only the words left after stage directions', () {
+    final at = DateTime.utc(2026, 12, 1);
+    final log = companionLogFromChat(const [], phoneScreenLines: [
+      (id: 'screen:host:unspoken', at: at, text: '[emotion:calm]\u2060'),
+      (id: 'screen:host:spoken', at: at, text: '[emotion:calm]水鸟。'),
+    ]);
+    expect(log.map((entry) => entry.text), ['水鸟。']);
+    expect(log.single.screen, isTrue);
+  });
+
+  test('archived phone corrections retain their line breaks and indentation', () {
+    final at = DateTime.utc(2026, 12, 1);
+    const words = '    第一行\n  第二行  ';
+    final log = companionLogFromChat(const [], phoneScreenLines: [
+      (id: 'screen:host:plain', at: at, text: words),
+      (id: 'screen:host:corrected', at: at, text: '    第一行[action:nod]\n  第二行  '),
+    ]);
+    expect(log.map((entry) => entry.text), [words, words]);
+  });
+
+  test('saved stage directions cannot become fresh words when phone history is reopened', () {
+    final at = DateTime.utc(2026, 12, 1);
+    const mark = '[emo[action:nod]tion:calm]';
+    const words = '    水鸟\n  飞过。  ';
+    final log = companionLogFromChat(const [], phoneScreenLines: [
+      (id: 'screen:host:silent', at: at, text: mark),
+      (id: 'screen:host:action', at: at, text: '[action:\u0000]'),
+      (id: 'screen:host:spacing', at: at, text: 'A[action:nod]\u0000  B'),
+      (id: 'screen:host:said', at: at, text: '    水\u0000鸟$mark\n  飞过。  '),
+    ]);
+    expect(log.map((entry) => entry.text), ['A  B', words]);
+    final restored = companionLogFromChat(const [], phoneScreenLines: [
+      (id: 'screen:host:said', at: at, text: log.last.text),
+    ]);
+    expect(restored.single.text, words);
+  });
+
   test('phone-only screen history survives and canonical IDs remove only its host copy', () {
     final at = DateTime.utc(2026, 12, 1, 12);
     final log = companionLogFromChat(

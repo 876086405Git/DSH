@@ -292,17 +292,18 @@ extension CompanionAgentAmbient on CompanionAgent {
       onFailure?.call('no_model');
       return false;
     }
+    final source = ModelSelection(provider: agentRoute.provider, model: agentRoute.model);
     final id = owner.store.reserveRequest(
       category: 'chat',
-      provider: route.provider,
-      model: route.model,
+      provider: source.provider,
+      model: source.model,
       inputTokens: estimateTokens(
         jsonEncode(companionAgentRequestBody(system: system, messages: messages, maxTokens: 800)),
       ).ceil(),
       outputTokens: 800,
     );
     if (id == null) return false;
-    final request = _asideRequest = CompanionAgentModelRequest(id);
+    final request = _asideRequest = CompanionAgentModelRequest(id, lightModel: source.model);
     owner.retainReceipt(request.settled.future);
     int? pendingHostSentAt;
     void recordHostDispatch() {
@@ -320,8 +321,8 @@ extension CompanionAgentAmbient on CompanionAgent {
         journaled = owner.store.deferScreenUsage(
           archiveId: archive['id']! as String,
           requestId: id,
-          provider: agentRoute.provider,
-          model: agentRoute.model,
+          provider: source.provider,
+          model: source.model,
           usage: usage,
           observedSentAtMs: pendingHostSentAt,
         );
@@ -424,7 +425,7 @@ extension CompanionAgentAmbient on CompanionAgent {
             said,
             id: sourceId,
             origin: origin,
-            source: ModelSelection(provider: agentRoute.provider, model: agentRoute.model),
+            source: source,
             app: context['app_label'] as String?,
             // The classifier's detail describes its quip; she can change the subject in an aside.
             saw: said == companionScreenLineWords(quip) ? companionScreenSaw(context['saw']) : null,

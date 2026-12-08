@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import java.io.ByteArrayOutputStream
@@ -37,7 +38,7 @@ internal class CompanionNotices private constructor(private val app: Context) {
         }
         NoticeIds(key)
     }
-    private val inbox = NoticeInbox()
+    private val inbox = NoticeInbox(elapsedMs = SystemClock::elapsedRealtime)
     private val posts = NoticePosts()
     private var listener: NoticeListener? = null
     private var retiring: NoticeListener? = null
@@ -156,7 +157,7 @@ internal class CompanionNotices private constructor(private val app: Context) {
             ?.let { ids.digest("conversation:$pkg", it) }
         val id = ids.digest("key", key)
         val count = posts.markCaptured(id)
-        if (inbox.add(pkg, id, System.currentTimeMillis(), postedMs, text, personId)) {
+        if (inbox.add(pkg, id, postedMs = postedMs, text = text, personId = personId)) {
             if (count) statistics.record(received = 1)
             signal?.invoke(epoch)
         }

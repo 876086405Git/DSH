@@ -329,6 +329,7 @@ class CompanionAgentMessage {
 /// after, partial unless message_stop arrived.
 Stream<String> streamCompanionReply({
   required http.Client client,
+  String? model,
   required String apiKey,
   required String system,
   required List<CompanionLine> lines,
@@ -345,6 +346,7 @@ Stream<String> streamCompanionReply({
     client: client,
     apiKey: apiKey,
     system: system,
+    selectedModel: model,
     messages: () => companionRequestMessages(
       [for (final line in lines) (role: line.role, text: line.text)],
       context: context,
@@ -367,6 +369,7 @@ Stream<String> streamCompanionAgentReply({
   required List<Map<String, Object?>> messages,
   required List<CompanionAgentTool> tools,
   required void Function(CompanionAgentMessage) onMessage,
+  String? model,
   int maxTokens = 800,
   void Function()? onSent,
   void Function(CompanionUsage usage)? onUsage,
@@ -381,6 +384,7 @@ Stream<String> streamCompanionAgentReply({
     messages: () => messages,
     tools: tools,
     collector: _CompanionAgentMessageBuilder(),
+    selectedModel: model,
     onMessage: onMessage,
     maxTokens: maxTokens,
     onSent: onSent,
@@ -395,9 +399,10 @@ Map<String, Object?> companionAgentRequestBody({
   required String system,
   required List<Map<String, Object?>> messages,
   List<CompanionAgentTool> tools = const [],
+  String? model,
   int maxTokens = 800,
 }) => {
-  'model': companionLightModel,
+  'model': model ?? companionLightModel,
   'stream': true,
   'max_tokens': maxTokens,
   'thinking': {'type': 'disabled'},
@@ -518,6 +523,7 @@ Stream<String> _streamCompanionMessage({
   required List<Map<String, Object?>> Function() messages,
   List<CompanionAgentTool> tools = const [],
   _CompanionAgentMessageBuilder? collector,
+  String? selectedModel,
   void Function(CompanionAgentMessage)? onMessage,
   int maxTokens = 800,
   void Function()? onSent,
@@ -526,7 +532,7 @@ Stream<String> _streamCompanionMessage({
 }) async* {
   if (exchange.abort.isCompleted) return;
   if (apiKey.trim().isEmpty) throw const CompanionLightError(CompanionLightFailure.noKey);
-  final model = companionLightModel;
+  final model = selectedModel ?? companionLightModel;
   final request = http.AbortableRequest('POST', Uri.parse(companionLightEndpoint), abortTrigger: exchange.abort.future)
     ..headers.addAll({
       'content-type': 'application/json',
@@ -535,7 +541,7 @@ Stream<String> _streamCompanionMessage({
       'anthropic-version': '2023-06-01',
     })
     ..body = jsonEncode(
-      companionAgentRequestBody(system: system, messages: messages(), tools: tools, maxTokens: maxTokens),
+      companionAgentRequestBody(system: system, messages: messages(), tools: tools, model: model, maxTokens: maxTokens),
     );
   Map<String, Object?>? startUsage;
   Map<String, Object?>? finalUsage;

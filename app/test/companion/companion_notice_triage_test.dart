@@ -60,7 +60,7 @@ class FakeCompanionNotices implements CompanionNotices {
   Future<List<CompanionNoticeApp>> recentApps() async => [];
   @override
   Future<List<CompanionNoticePending>> pending() async => [
-    for (final p in inbox) (pkg: p.pkg, key: p.key, atMs: p.atMs),
+    for (final p in inbox) (pkg: p.pkg, key: p.key, atMs: p.atMs, queuedElapsedMs: null),
   ];
   @override
   Future<CompanionNoticeBatch?> takeBatch(String pkg, List<String> keys, int expected) async {

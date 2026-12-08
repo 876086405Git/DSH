@@ -57,6 +57,7 @@ abstract interface class CompanionMemoryTransport {
 
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
+    String? reservedModel,
     required String category,
     required String system,
     required String input,
@@ -145,6 +146,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
   @override
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
+    String? reservedModel,
     required String category,
     required String system,
     required String input,
@@ -162,6 +164,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
     try {
       await for (final delta in streamCompanionReply(
         client: client,
+        model: reservedModel,
         apiKey: apiKey(),
         system: system,
         lines: [CompanionLine.user(input)],
@@ -411,6 +414,7 @@ class CompanionMemoryWorker {
       final archiveId = store.archive['id']! as String;
       final reply = await route.call(
         requestId: requestId,
+        reservedModel: requestModel,
         category: 'followup',
         system: system,
         input: input,
@@ -710,7 +714,7 @@ class CompanionMemoryWorker {
       outputTokens: memoryBatchOutputTokens,
     );
     if (id == null) throw const _MemoryRequestBudget();
-    final request = _request = CompanionAgentModelRequest(id);
+    final request = _request = CompanionAgentModelRequest(id, lightModel: requestModel);
     Map<String, Object?>? receipt;
     int? pendingHostSentAt;
     void finish(Map<String, Object?>? usage, String terminal) {

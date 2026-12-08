@@ -827,3 +827,36 @@ integration('Anthropic screen replies retain previously observed input across nu
       usage.reported.cacheWriteTokens, usage.reported.outputTokens], [input, read, write, 5]);
   });
 });
+
+integration('Anthropic screen wording survives an omitted opening usage object', async t => {
+  const send = await piAiScreenFixture(t, 'anthropic-messages');
+  const words = 'The harbor light is on.';
+  for (const [name, opening, closing, stopped] of [
+    ['no opening counts', undefined, { output_tokens: 5 }, true],
+    ['null opening counts', null, { output_tokens: 0 }, true],
+    ['no counts at either end', undefined, undefined, true],
+    ['starting input only', { input_tokens: 8 }, undefined, true],
+    ['cut before message stop', undefined, undefined, false],
+  ]) await t.test(name, async () => {
+    const frames = await send(name, [
+      { type: 'message_start', message: { type: 'message', id: 'msg_harbor', role: 'assistant', model: 'chosen-piai-model',
+        content: [], stop_reason: null, stop_sequence: null, ...(opening === undefined ? {} : { usage: opening }) } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: words } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, ...(closing && { usage: closing }) },
+      ...(stopped ? [{ type: 'message_stop' }] : []),
+    ]);
+    const finish = frames.at(-1);
+    if (!stopped) {
+      assert.equal(finish.complete, false);
+      assert.notEqual(finish.terminal, 'complete');
+      return;
+    }
+    assert.equal(finish.terminal, 'complete');
+    assert.equal(frames.filter(frame => frame.type === 'text').map(frame => frame.text).join(''), words);
+    const reported = finish.usage.runtime_normalized_usage.at(-1).reported;
+    assert.equal(reported.inputTokens, opening?.input_tokens);
+    assert.equal(reported.outputTokens, closing?.output_tokens);
+  });
+});

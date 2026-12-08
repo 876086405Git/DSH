@@ -231,7 +231,7 @@
     "companion-screen-lines-rpc.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
-          "after": "b7ea5ddf85cb9d1a9477365a635d206cf0e0f3608c016a3f4733c1fac793886f",
+          "after": "ae559ba7f9401d8be5fe79a726796bdc787cd509befabcc20d4e631057191e2a",
           "before": "5e14c333b6e401448f17205b5afc4abfcd52b8ed706ff9253a43215a061c73cd"
         },
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js": {
@@ -831,8 +831,8 @@
     "ohos-provider-stream-body-timeout.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
-          "after": "cc7bbd4a94a314687ee172a8d424bac16eb92e89e06f5f7be50e2dcb583e02e0",
-          "before": "ffe9953149a40fb2d41fdf5b8522cbb649e44fa2af03e278eaa0a8b19284b60e"
+          "after": "b869868a819c55d145972364bccf5389bd7786aa9464718b151386b1b1c01455",
+          "before": "099097b8f7b4653e96a59544eb9c4e4e1374e9f35e4c9bac4d6ccda2d62674f3"
         },
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js": {
           "after": "b5b5686b6dde6101eb634c97cd60c3401820b306632c95c4ea1f559a78506e95",
@@ -951,8 +951,8 @@
           "before": "5545b645c42e7b7387f7153552317cc94e323133d9857e17edf4fba3efa3a411"
         },
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
-          "after": "e809bd1cbc338ad89d9c9be98b87d565d5028ebd4f4c308b91b224743a283128",
-          "before": "b7ea5ddf85cb9d1a9477365a635d206cf0e0f3608c016a3f4733c1fac793886f"
+          "after": "5396f6f63073c12a46057e9e2b28fc787650a3bc0dbd327cc81d36b29c22773a",
+          "before": "ae559ba7f9401d8be5fe79a726796bdc787cd509befabcc20d4e631057191e2a"
         },
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js": {
           "after": "a00e2c7307843e3298ae6007267c2fc9baa7d93b58cb68da376fda8561666ed1",
@@ -1049,6 +1049,14 @@
         "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
           "after": "ffe9953149a40fb2d41fdf5b8522cbb649e44fa2af03e278eaa0a8b19284b60e",
           "before": "fc7856f67ff3e19710be03d4e09892cfa536ac306702a9a3537f55f1a4cb2c6a"
+        }
+      }
+    },
+    "piai-anthropic-optional-opening-usage.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js": {
+          "after": "099097b8f7b4653e96a59544eb9c4e4e1374e9f35e4c9bac4d6ccda2d62674f3",
+          "before": "ffe9953149a40fb2d41fdf5b8522cbb649e44fa2af03e278eaa0a8b19284b60e"
         }
       }
     },
@@ -3465,6 +3473,7 @@
       "companion-screen-line-checkpoint.diff",
       "piai-partial-openai-usage.diff",
       "piai-anthropic-initial-rejection.diff",
+      "piai-anthropic-optional-opening-usage.diff",
       "piai-gemini-usage-snapshots.diff",
       "piai-responses-completed-disconnect.diff",
       "piai-anthropic-delta-input.diff"
@@ -3713,6 +3722,7 @@
       "companion-screen-line-checkpoint.diff",
       "piai-partial-openai-usage.diff",
       "piai-anthropic-initial-rejection.diff",
+      "piai-anthropic-optional-opening-usage.diff",
       "piai-gemini-usage-snapshots.diff",
       "piai-responses-completed-disconnect.diff",
       "piai-anthropic-delta-input.diff",

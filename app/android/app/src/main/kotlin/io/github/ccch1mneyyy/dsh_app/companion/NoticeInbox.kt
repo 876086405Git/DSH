@@ -70,14 +70,23 @@ internal class NoticeIds(secret: ByteArray) {
 }
 
 /** Main-thread owned. No Android notification, tag, PendingIntent or original text reaches storage. */
-internal class NoticeInbox {
+internal class NoticeInbox(
+    private val wallMs: () -> Long = System::currentTimeMillis,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
+) {
     data class Segment(val text: String, val atMs: Long, val personId: String?)
-    data class Entry(val pkg: String, val key: String, val queuedMs: Long, val segments: ArrayDeque<Segment> = ArrayDeque())
+    data class Entry(
+        val pkg: String, val key: String, val queuedElapsedMs: Long,
+        val segments: ArrayDeque<Segment> = ArrayDeque(),
+    )
 
     private val entries = linkedMapOf<String, Entry>()
 
-    fun add(pkg: String, key: String, queuedMs: Long, postedMs: Long, text: String, personId: String? = null): Boolean {
-        val entry = entries.getOrPut(key) { Entry(pkg, key, queuedMs) }
+    fun add(
+        pkg: String, key: String, queuedElapsedMs: Long = elapsedMs(),
+        postedMs: Long, text: String, personId: String? = null,
+    ): Boolean {
+        val entry = entries.getOrPut(key) { Entry(pkg, key, queuedElapsedMs) }
         val last = entry.segments.lastOrNull()
         if (last?.text == text && last.personId == personId) return false
         entry.segments.addLast(Segment(text, postedMs, personId))
@@ -86,7 +95,16 @@ internal class NoticeInbox {
         return true
     }
 
-    fun pending() = entries.values.map { mapOf("pkg" to it.pkg, "key" to it.key, "atMs" to it.queuedMs) }
+    fun pending(): List<Map<String, Any>> {
+        // Dart batches by wall time. Express each in-memory arrival's elapsed age
+        // on the current clock, including time the phone spent asleep.
+        val elapsed = elapsedMs()
+        val wall = wallMs()
+        return entries.values.map {
+            val age = (elapsed - it.queuedElapsedMs).coerceAtLeast(0L)
+            mapOf("pkg" to it.pkg, "key" to it.key, "atMs" to wall - age, "queuedElapsedMs" to it.queuedElapsedMs)
+        }
+    }
 
     fun take(pkg: String, keys: List<String>): List<Entry> {
         require(keys.size in 1..8)

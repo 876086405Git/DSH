@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'companion_elapsed_clock.dart';
 import 'companion_notice_channel.dart';
 import 'companion_notice_decision.dart';
 import 'companion_notice_model.dart';
@@ -19,7 +20,9 @@ class CompanionNoticeTriage {
     required this.deliver,
     required this.onFailure,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+    int Function()? elapsedMilliseconds,
+  }) : _now = now ?? DateTime.now,
+       _elapsedOverride = elapsedMilliseconds;
 
   final CompanionNotices channel;
   final CompanionNoticeRate rate;
@@ -27,6 +30,9 @@ class CompanionNoticeTriage {
   final void Function(CompanionNoticeDecision) deliver;
   final void Function(String code) onFailure;
   final DateTime Function() _now;
+  final int Function()? _elapsedOverride;
+  // The native notice clock uses BOOTTIME, including sleep, across Flutter owners.
+  late final _elapsedMilliseconds = _elapsedOverride ?? CompanionElapsedClock(android: true).readMilliseconds;
   static const window = Duration(seconds: 20);
 
   StreamSubscription<int>? _signals;
@@ -66,10 +72,10 @@ class CompanionNoticeTriage {
     });
   }
 
-  void _later(int at) {
+  void _later(int delayMs) {
     if (_closed) return;
     _timer?.cancel();
-    _timer = Timer(Duration(milliseconds: math.max(1, at - _now().millisecondsSinceEpoch)), wake);
+    _timer = Timer(Duration(milliseconds: math.max(1, delayMs)), wake);
   }
 
   Future<void> _run() async {
@@ -98,21 +104,24 @@ class CompanionNoticeTriage {
     final at = now.millisecondsSinceEpoch;
     final modelReady = rate.availableAt(now);
     if (modelReady > at) {
-      _later(modelReady);
+      _later(modelReady - at);
       return;
     }
     final cooldown = rate.cooldowns(now);
     final queue = pending.where((p) => status.level(p.pkg) != CompanionNoticeLevel.off).toList()
       ..sort((a, b) => a.atMs.compareTo(b.atMs));
+    final elapsed = queue.any((p) => p.queuedElapsedMs != null) ? _elapsedMilliseconds() : -1;
     CompanionNoticePending? first;
     int? earliest;
     for (final p in queue) {
-      final due = math.max(p.atMs + window.inMilliseconds, cooldown[p.key] ?? 0);
-      if (due <= at) {
+      final queued = p.queuedElapsedMs;
+      final age = queued != null && queued >= 0 && queued <= elapsed ? elapsed - queued : at - p.atMs;
+      final wait = math.max(window.inMilliseconds - age, (cooldown[p.key] ?? at) - at);
+      if (wait <= 0) {
         first = p;
         break;
       }
-      earliest = earliest == null ? due : math.min(earliest, due);
+      earliest = earliest == null ? wait : math.min(earliest, wait);
     }
     if (first == null) {
       if (earliest != null) _later(earliest);
