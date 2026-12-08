@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_client/companion.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
@@ -3040,14 +3041,13 @@ void main() {
           return;
         }
         expect(() => legacy.openSync(), throwsA(isA<PathAccessException>()));
-        expect(() => store.retainObservedHostChatUsage(second, snapshot(second, 'newer'), now),
-            throwsA(isA<SqliteException>()));
+        expect(store.retainObservedHostChatUsage(second, snapshot(second, 'newer'), now), isNull);
         expect(store.requests(), isEmpty);
       } finally {
         expect((await Process.run('chmod', [mode.toRadixString(8), directory.path])).exitCode, 0);
       }
-      expect(store.retainObservedHostChatUsage(second, snapshot(second, 'newer'), now), isTrue);
-      expect(store.requests(), hasLength(2));
+      expect(store.retryDeferredHostChatUsage(), isTrue);
+      expect(store.requests().map((row) => row['receipt_id']), unorderedEquals(['older', 'newer']));
     }, skip: Platform.isWindows ? 'Uses POSIX filesystem permissions' : false);
 
     test('a full fallback journal retains the observed Host snapshot for retry', () {
@@ -3090,7 +3090,7 @@ void main() {
     });
 
     for (final link in [false, true]) {
-      test('a directory at the journal path does not block a later observation (link: $link)', () {
+      test('an unopenable journal retains both Host observations after main unlocks (link: $link)', () {
         final a = delivery();
         final b = delivery(request: 'rpc-2');
         final path = store.databasePath;
@@ -3104,14 +3104,18 @@ void main() {
         try {
           database.execute('PRAGMA busy_timeout=0');
           main.execute('BEGIN IMMEDIATE');
-          expect(
-            () => store.retainObservedHostChatUsage(a, hostSnapshot(a, [hostReceipt()]), now),
-            throwsA(isA<SqliteException>()),
-          );
+          final seenFirst = hostSnapshot(a, [hostReceipt(id: 'first')]);
+          expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: a['id'] as String,
+              snapshot: seenFirst, observedAtMs: now, delivery: a), isFalse);
+          expect(store.retainObservedHostChatUsage(a, seenFirst, now), isNull);
+          expect(store.requests(), isEmpty);
           main.execute('COMMIT');
           final seen = hostSnapshot(b, [hostReceipt(id: 'second', requestIds: ['rpc-2'])]);
-          expect(store.retainObservedHostChatUsage(b, seen, now), isTrue);
-          expect(store.requests().single['receipt_id'], 'second');
+          expect(store.retainObservedHostChatUsage(b, seen, now + 1), isTrue);
+          reopen();
+          expect({for (final row in store.requests()) row['receipt_id']: row['observed_at_ms']},
+              {'first': now, 'second': now + 1});
+          expect(store.pendingHostChatDeliveries('host-a'), isEmpty);
         } finally {
           main.close();
         }
@@ -3187,7 +3191,7 @@ void main() {
       }
     });
 
-    test('a temporarily uninitialized archive cannot consume a parked Host observation', () async {
+    test('a temporarily uninitialized archive cannot consume a parked Host observation', () => fakeAsync((time) {
       final first = delivery(), path = store.databasePath, archive = store.archiveId;
       final main = sqlite3.open(path), side = sqlite3.open('$path.host-usage.sqlite');
       database.execute('PRAGMA busy_timeout=0');
@@ -3213,21 +3217,22 @@ void main() {
         final unopened = sqlite3.open(path);
         unopened.execute('CREATE TABLE memory_archive(singleton INTEGER PRIMARY KEY, id TEXT)');
         unopened.close();
-        await Future<void>.delayed(const Duration(milliseconds: 1250));
+        time.elapse(const Duration(seconds: 1));
         expect(File('$path.host-usage.sqlite').existsSync(), isFalse);
         File(path).deleteSync();
         moveFiles(saved, directory);
         final journal = sqlite3.open('$path.host-usage.sqlite', mode: OpenMode.readOnly);
         try {
-          bool durable() =>
-              journal.select("SELECT 1 FROM sqlite_schema WHERE name='observed_host_usage'").isNotEmpty &&
-              journal.select('SELECT 1 FROM observed_host_usage WHERE archive_id=? AND delivery_id=?',
-                  [archive, first['id']]).isNotEmpty;
-          final clock = Stopwatch()..start();
-          while (!durable() && clock.elapsed < const Duration(seconds: 19)) {
-            await Future<void>.delayed(const Duration(milliseconds: 100));
-          }
-          expect(durable(), isTrue, reason: 'the original archive returned without a new room or bridge');
+          List<List<Object?>> parked() => journal.select(
+              "SELECT 1 FROM sqlite_schema WHERE name='observed_host_usage'").isEmpty
+              ? []
+              : journal.select('SELECT archive_id,delivery_id FROM observed_host_usage')
+                  .map((row) => row.values).toList();
+          expect(parked(), isEmpty);
+          time.elapse(const Duration(seconds: 14));
+          expect(parked(), isEmpty);
+          time.elapse(const Duration(seconds: 1));
+          expect(parked(), [[archive, first['id']]]);
         } finally {
           journal.close();
         }
@@ -3239,11 +3244,10 @@ void main() {
         }
         open();
       }
-    });
+    }));
 
-    test('a parked Host observation cannot enter a replacement archive at the same path', () async {
+    test('a parked Host observation cannot enter a replacement archive at the same path', () => fakeAsync((time) {
       final first = delivery(), path = store.databasePath, oldArchive = store.archiveId;
-      final clock = Stopwatch()..start();
       final main = sqlite3.open(path), side = sqlite3.open('$path.host-usage.sqlite');
       database.execute('PRAGMA busy_timeout=0');
       main.execute('BEGIN IMMEDIATE');
@@ -3263,8 +3267,7 @@ void main() {
       }
       open();
       expect(store.archiveId, isNot(oldArchive));
-      await Future<void>.delayed(const Duration(milliseconds: 1200));
-      expect(clock.elapsedMilliseconds, greaterThanOrEqualTo(1000));
+      time.elapse(const Duration(seconds: 1));
       expect(store.requests(), isEmpty);
       expect(File('$path.host-usage.sqlite').existsSync(), isFalse);
       store.close();
@@ -3277,18 +3280,21 @@ void main() {
       }
       final journal = sqlite3.open('$path.host-usage.sqlite', mode: OpenMode.readOnly);
       try {
-        bool durable() => journal.select("SELECT 1 FROM sqlite_schema WHERE name='observed_host_usage'").isNotEmpty &&
-            journal.select('SELECT 1 FROM observed_host_usage WHERE archive_id=? AND delivery_id=?', [oldArchive, first['id']]).isNotEmpty;
-        final restored = Stopwatch()..start();
-        while (!durable() && restored.elapsed < const Duration(seconds: 18)) {
-          await Future<void>.delayed(const Duration(milliseconds: 100));
+        List<(Object?, Object?)> committed() {
+          if (journal.select("SELECT 1 FROM sqlite_schema WHERE name='observed_host_usage'").isEmpty) {
+            return [];
+          }
+          return [for (final row in journal.select('SELECT archive_id,delivery_id FROM observed_host_usage'))
+            (row['archive_id'], row['delivery_id'])];
         }
-        expect(durable(), isTrue, reason: 'the parked receipt follows its own archive when it returns');
+        expect(committed(), isEmpty);
+        time.elapse(const Duration(seconds: 15));
+        expect(committed(), [(oldArchive, first['id'])]);
       } finally {
         journal.close();
         open();
       }
-    });
+    }));
 
     test('a closed store journals the original Host observation when the local files recover', () async {
       final first = delivery();

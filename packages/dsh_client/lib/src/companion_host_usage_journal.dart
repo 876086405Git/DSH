@@ -344,7 +344,27 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
   }) {
     if (_mainFile.isEmpty) return false;
     return _accessUsageJournal(path ?? '$_mainFile.host-usage.sqlite', archiveId, action,
-      create: create, onIsolated: onIsolated, onBusy: onBusy, imported: imported, settledCopies: _settledDamagedCopies);
+        create: create, onIsolated: onIsolated, settledCopies: _settledDamagedCopies,
+        onBusy: onBusy, imported: imported,
+        beforeMovingMixedJournal: path == '$_mainFile.screen-usage.sqlite'
+            ? (journal) => _originalRecoveryFailure == null && !_awaitsScreenUsage(journal) &&
+                _replayOriginals(journal, salvaging: true,
+                    pendingEarlierScreenIds: _pendingEarlierPhoneScreens?.call() ?? const {}) : null);
+  }
+
+  // The screen pass imports dispatch evidence before it replays originals.
+  // While a readable screen usage receipt still waits, leave both to it.
+  bool _awaitsScreenUsage(Database journal) {
+    final tables = journal.select("""SELECT name FROM sqlite_schema WHERE type='table' AND name IN
+      ('receipts','confirmed_receipts','unsent_receipts')""");
+    for (final row in tables) {
+      try {
+        if (_hasVerifiedUsageRow(journal, row['name'] as String, archiveId, _settledDamagedCopies)) return true;
+      } on SqliteException catch (error) {
+        if (error.resultCode != SqlError.SQLITE_CORRUPT && error.resultCode != SqlError.SQLITE_NOTADB) rethrow;
+      }
+    }
+    return false;
   }
 
   static bool _accessUsageJournal(String file, String archiveId, void Function(Database) action, {
@@ -353,6 +373,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
     void Function()? onIsolated,
     void Function()? onBusy,
     Set<(String, Object?)> imported = const {},
+    bool Function(Database)? beforeMovingMixedJournal,
   }) {
     Database? journal, guard;
     try {
@@ -367,14 +388,25 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
         onBusy?.call();
         return false;
       }
-      if (create && error.resultCode == SqlError.SQLITE_FULL) return false;
+      if (create && (error.resultCode == SqlError.SQLITE_FULL || error.resultCode == SqlError.SQLITE_CANTOPEN ||
+          error.resultCode == SqlError.SQLITE_READONLY)) {
+        return false;
+      }
       if (error.resultCode == SqlError.SQLITE_CORRUPT || error.resultCode == SqlError.SQLITE_NOTADB) {
         journal?.config.setIntConfig(_noCheckpointOnClose, 1);
         journal?.close();
         journal = null;
         guard?.close();
         guard = null;
-        if (_isolateUnreadableUsageJournal(file, error.resultCode, archiveId, settledCopies, imported: imported)) onIsolated?.call();
+        try {
+          if (_isolateUnreadableUsageJournal(file, error.resultCode, archiveId, settledCopies, checkWholeJournal: true, imported: imported,
+              beforeIsolatingOriginals: beforeMovingMixedJournal)) {
+            onIsolated?.call();
+          }
+        } on SqliteException {
+          // The main archive may still be unable to accept a readable original.
+          if (create) rethrow;
+        }
       } else {
         log('Host usage journal failed with SQLite code ${error.extendedResultCode}', name: 'companion.usage');
       }
@@ -388,13 +420,14 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
   }
 
   static bool _isolateUnreadableUsageJournal(String path, int code, String archiveId, Set<(String, Object?)> settledCopies, {
-    bool originals = false, Set<(String, Object?)> imported = const {}, Set<(String, Object?)> expired = const {},
+    Set<(String, Object?)> imported = const {}, Set<(String, Object?)> expiredProofs = const {},
+    bool checkWholeJournal = false, bool Function(Database)? beforeIsolatingOriginals,
   }) {
     // An original replay also writes to the main archive. Verify the side
     // independently, and leave it with a peer that still has a write transaction.
     final mixed = path.endsWith('.screen-usage.sqlite');
     if (mixed) settledCopies.addAll(imported);
-    final consumed = mixed ? {...settledCopies, ...expired} : imported;
+    final consumed = mixed ? settledCopies : imported;
     Database? recovery;
     Database? probe;
     var locked = false;
@@ -418,28 +451,17 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
         usageTables = probe.select("""SELECT name FROM sqlite_schema WHERE type='table' AND name IN
           ('receipts','confirmed_receipts','unsent_receipts','host_chat_snapshots','observed_host_usage',
            'wording_receipts','maintenance_receipts','maintenance_unsent_receipts')""");
-        if (mixed) {
-          final tables = probe.select("""SELECT name FROM sqlite_schema WHERE type='table' AND name IN
-            ('shown_screen_lines','completed_chat_replies','confirmed_host_replies','original_receipt_order')""");
-          var damagedOriginal = false;
-          for (final row in tables) {
-            final table = row['name'] as String;
-            try {
-              if (probe.select("PRAGMA quick_check('$table')").first.values.single != 'ok') {
-                damagedOriginal = true;
-              }
-              if (table != 'original_receipt_order' && _hasVerifiedOriginal(probe, table, archiveId, consumed)) {
-                // A readable original may still need a dispatch receipt or its live display callback.
-                return false;
-              }
-            } on SqliteException catch (error) {
-              if (error.resultCode != SqlError.SQLITE_CORRUPT && error.resultCode != SqlError.SQLITE_NOTADB) rethrow;
-              damagedOriginal = true;
-            }
-          }
-          if (originals && !damagedOriginal) return false;
+        final tables = probe.select("""SELECT name FROM sqlite_schema WHERE type='table' AND name IN
+          ('shown_screen_lines','completed_chat_replies','confirmed_host_replies','original_receipt_order')""");
+        if (beforeIsolatingOriginals == null && tables.any((row) => row['name'] != 'original_receipt_order' &&
+            _hasVerifiedOriginal(probe!, row['name'] as String, archiveId, consumed))) {
+          return false;
         }
-        if (!originals && probe.select('PRAGMA quick_check(1)').first.values.single == 'ok') {
+        if (beforeIsolatingOriginals != null && !checkWholeJournal &&
+            tables.every((row) => probe!.select("PRAGMA quick_check('${row['name']}')").first.values.single == 'ok')) {
+          return false;
+        }
+        if (checkWholeJournal && probe.select('PRAGMA quick_check(1)').first.values.single == 'ok') {
           if (mixed) settledCopies.clear();
           return false;
         }
@@ -452,12 +474,16 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
           if (probe == null) return false;
         }
       }
+      if (usageTables != null && beforeIsolatingOriginals != null && !beforeIsolatingOriginals(probe!)) {
+        return false;
+      }
       // Either recovery route can get here first in a mixed journal. A row
       // owned by the other route still needs its ordinary replay opportunity.
       if (usageTables != null) {
+        final skipped = expiredProofs.isEmpty ? consumed : consumed.union(expiredProofs);
         for (final row in usageTables) {
           try {
-            if (_hasVerifiedUsageRow(probe!, row['name'] as String, archiveId, consumed)) {
+            if (_hasVerifiedUsageRow(probe!, row['name'] as String, archiveId, skipped)) {
               return false;
             }
           } on SqliteException catch (error) {

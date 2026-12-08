@@ -82,20 +82,18 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     if (!const ['extract', 'organize'].contains(kind) || (offsetMinutes != null && offsetMinutes.abs() > 1440)) {
       throw ArgumentError('Invalid maintenance opportunity');
     }
-    final recoverOriginals = _originalRecoveryFailure != null || _hasNewTranscriptOriginal();
-    if (recoverOriginals || _maintenanceRecoveryLocked) {
-      // A normal opportunity must not wait on another writer or replay stale
-      // material. Reconcile the existing receipt and transcript queues in order.
-      _pollingRecoveryJournal = true;
-      try {
-        if (_maintenanceRecoveryLocked) _retryMaintenanceUsage();
-        if (recoverOriginals) {
-          _retryDeferredScreenUsage(recoverOriginals: true);
-          if (_originalRecoveryFailure != null) return null;
-        }
-      } finally {
-        _pollingRecoveryJournal = false;
-      }
+    final pendingEarlier = _pendingEarlierPhoneScreens?.call() ?? const <String>{};
+    final recoverOriginals = _originalRecoveryFailure != null ||
+        _hasNewTranscriptOriginal(pendingEarlierScreenIds: pendingEarlier);
+    // Maintenance also settles confirmed usage while a screen still belongs
+    // to its display callback. Probe the journal without waiting for a writer.
+    _pollingRecoveryJournal = true;
+    try {
+      if (_maintenanceRecoveryLocked) _retryMaintenanceUsage();
+      _retryDeferredScreenUsage(recoverOriginals: recoverOriginals, pendingEarlierScreenIds: pendingEarlier);
+      if (_originalRecoveryFailure != null) return null;
+    } finally {
+      _pollingRecoveryJournal = false;
     }
     MemoryRow context(
       List<MemoryRow> sources,

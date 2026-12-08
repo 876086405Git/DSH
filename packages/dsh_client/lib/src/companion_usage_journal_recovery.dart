@@ -122,7 +122,8 @@ _JournalUsage? _journalUsage(String table, Row row) {
 
 /// Fetch by rowid so an unreadable overflow chain in one body cannot conceal
 /// a sibling row whose complete receipt is still retrievable.
-Iterable<Row> _readableUsageRows(Database journal, String table) sync* {
+Iterable<Row> _readableUsageRows(Database journal, String table, {bool includeSlot = false}) sync* {
+  final columns = includeSlot ? 'rowid AS receipt_slot,*' : '*';
   try {
     ResultSet slots;
     try {
@@ -137,7 +138,7 @@ Iterable<Row> _readableUsageRows(Database journal, String table) sync* {
     }
     for (final slot in slots) {
       try {
-        final rows = journal.select('SELECT * FROM $table NOT INDEXED WHERE rowid=?', [slot.values.single]);
+        final rows = journal.select('SELECT $columns FROM $table NOT INDEXED WHERE rowid=?', [slot.values.single]);
         if (rows.isNotEmpty) yield rows.single;
       } on SqliteException catch (error) {
         if (!_damagedUsagePage(error)) rethrow;
@@ -146,6 +147,19 @@ Iterable<Row> _readableUsageRows(Database journal, String table) sync* {
   } on SqliteException catch (error) {
     if (!_damagedUsagePage(error)) rethrow;
   }
+}
+
+// A broken receipt-table index does not invalidate a separately stored order.
+// An unreadable or duplicated mapping cannot prove a position.
+Map<(String, int), int?> _readOriginalSequences(Database journal) {
+  final result = <(String, int), int?>{};
+  for (final row in _readableUsageRows(journal, 'original_receipt_order', includeSlot: true)) {
+    final table = row['receipt_table'], slot = row['slot'];
+    if (table is String && slot is int) {
+      result.update((table, slot), (_) => null, ifAbsent: () => row['receipt_slot'] as int);
+    }
+  }
+  return result;
 }
 
 Iterable<Row> _usageReceiptsForArchive(Database journal, String table, Object? archive) {
@@ -200,8 +214,10 @@ bool _recoverableReply(_JournalReply reply) =>
 }
 
 bool _hasVerifiedOriginal(Database journal, String table, String archive, Set<(String, Object?)> consumed) =>
-    _readableUsageRows(journal, table).any((row) {
-  if (row['archive_id'] != archive || consumed.contains((table, row['checksum']))) return false;
+    _readableUsageRows(journal, table).any((row) => row['archive_id'] == archive &&
+        !consumed.contains((table, row['checksum'])) && _verifiedOriginalRow(table, row));
+
+bool _verifiedOriginalRow(String table, Row row) {
   if (table != 'shown_screen_lines') {
     final reply = _journalReply(row, host: table == 'confirmed_host_replies');
     return reply != null && _recoverableReply(reply);
@@ -213,7 +229,7 @@ bool _hasVerifiedOriginal(Database journal, String table, String archive, Set<(S
       (line.hostKey == null || line.hostKey!.isNotEmpty && line.hostKey!.trim() == line.hostKey) &&
       (line.saw == null || line.saw!.trim() == line.saw && line.saw!.runes.length <= 20 && _recoverableOriginalText(line.saw!)) &&
       (line.appLabel == null || _recoverableOriginalText(line.appLabel!)) && _recoverableOriginalText(line.words);
-});
+}
 
 bool _recoverableOriginalText(String text) {
   try {
