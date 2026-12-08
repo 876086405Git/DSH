@@ -110,13 +110,11 @@ bool _linuxPeerHoldsJournal(String path) {
       for (final fd in Directory('${process.path}/fd').listSync(followLinks: false).whereType<Link>()) {
         try {
           final name = fd.targetSync();
-          if (name == target) {
-            return true;
+          if (name.endsWith(' (deleted)')) {
+            if (ownId != null && identity(process.path, fd) == ownId) return true;
+            continue;
           }
-          if (name.endsWith(' (deleted)') && ownId != null && identity(process.path, fd) == ownId) {
-            return true;
-          }
-          if (name.startsWith('/') && FileSystemEntity.identicalSync(name, target)) {
+          if (name == target || (name.startsWith('/') && FileSystemEntity.identicalSync(name, target))) {
             return true;
           }
         } on FileSystemException {

@@ -83,14 +83,15 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       throw ArgumentError('Invalid maintenance opportunity');
     }
     final pendingEarlier = _pendingEarlierPhoneScreens?.call() ?? const <String>{};
-    final recoverOriginals = _originalRecoveryFailure != null ||
-        _hasNewTranscriptOriginal(pendingEarlierScreenIds: pendingEarlier);
+    final probe = _originalRecoveryFailure != null
+        ? _TranscriptProbe.pending : _probeTranscriptOriginal(pendingEarlierScreenIds: pendingEarlier);
     // Maintenance also settles confirmed usage while a screen still belongs
     // to its display callback. Probe the journal without waiting for a writer.
     _pollingRecoveryJournal = true;
     try {
       if (_maintenanceRecoveryLocked) _retryMaintenanceUsage();
-      _retryDeferredScreenUsage(recoverOriginals: recoverOriginals, pendingEarlierScreenIds: pendingEarlier);
+      _retryDeferredScreenUsage(recoverOriginals: probe.needsReplay, observedOriginal: probe == _TranscriptProbe.pending,
+          pendingEarlierScreenIds: pendingEarlier);
       if (_originalRecoveryFailure != null) return null;
     } finally {
       _pollingRecoveryJournal = false;

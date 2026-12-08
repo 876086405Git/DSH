@@ -316,10 +316,15 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
           try {
             settleUsage(usage);
           } on SqliteException catch (error) {
-            if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+            final readOnly = error.resultCode == SqlError.SQLITE_READONLY;
+            if (!readOnly && error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) {
+              rethrow;
+            }
             // The model already replied. Keep the actual usage while its stream drains.
             pendingUsage = usage;
             preserveUsage(usage);
+            // Preserve the returned evidence before reporting the primary write failure.
+            if (readOnly) rethrow;
           }
           completeReceipt = usage['terminal'] == 'complete';
           hostTurnEnded = usage['terminal'] == 'provider_error' && usage['stop_reason'] == 'end_turn';

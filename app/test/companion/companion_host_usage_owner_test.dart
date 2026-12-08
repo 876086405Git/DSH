@@ -622,6 +622,79 @@ void main() {
     }
   });
 
+  for (final writerImports in [false, true]) {
+    test('a direct journal write refreshes live rooms after main unlocks (writer imports: $writerImports)', () async {
+      final dir = Directory.systemTemp.createTempSync('host-direct-replay-');
+      final path = '${dir.path}/archive.sqlite';
+      final writer = _Fixture(path: path);
+      final row = writer.delivery();
+      final rooms = [_Fixture(path: path), _Fixture(path: path), _Fixture(path: '${dir.path}/other.sqlite'), _Fixture(path: path)];
+      final notices = [for (final _ in rooms) <String?>[]];
+      final received = [Completer<void>(), Completer<void>()];
+      final lock = sqlite3.open(path);
+      try {
+        writer.database.execute('PRAGMA busy_timeout=0');
+        for (var i = 0; i < rooms.length; i++) {
+          final room = rooms[i];
+          room.owner.addListener(() {
+            notices[i].add(room.store.requests().singleOrNull?['receipt_id'] as String?);
+            if (i < 2 && !received[i].isCompleted) {
+              received[i].complete();
+            }
+          });
+          room.database.execute('PRAGMA busy_timeout=0');
+        }
+        lock.execute('BEGIN IMMEDIATE');
+        expect(writer.store.retainObservedHostChatUsage(row, _snapshot(row), _at), isFalse);
+        final side = sqlite3.open('$path.host-usage.sqlite', mode: OpenMode.readOnly);
+        try {
+          expect(side.select('SELECT delivery_id FROM observed_host_usage').single['delivery_id'], row['id']);
+        } finally {
+          side.close();
+        }
+        if (!writerImports) {
+          writer.store.close();
+        }
+        await Future<void>.delayed(Duration.zero);
+        rooms[3].disposeOwner();
+        await rooms[3].store.closed.future;
+        for (final room in rooms.take(2)) {
+          expect(room.store.hasPendingHostChatUsage, isTrue, reason: 'a live room must receive the durable observation');
+          expect(room.store.retryDeferredHostChatUsage(), isFalse);
+        }
+        expect(rooms.first.store.requests(), isEmpty);
+        expect(notices, everyElement(isEmpty));
+        lock.execute('COMMIT');
+        if (writerImports) {
+          expect(writer.store.retryDeferredHostChatUsage(), isTrue);
+          writer.store.close();
+        }
+        await Future.wait(received.map((signal) => signal.future)).timeout(const Duration(seconds: 20));
+        await Future<void>.delayed(Duration.zero);
+        for (final i in [0, 1]) {
+          final saved = rooms[i].store.requests().single;
+          expect([saved['receipt_id'], saved['observed_at_ms']], ['physical-request', _at]);
+          expect(notices[i], ['physical-request']);
+        }
+        expect(notices[2], isEmpty);
+        expect(rooms[2].store.requests(), isEmpty);
+        expect(notices[3], isEmpty);
+      } finally {
+        if (!lock.autocommit) {
+          lock.execute('ROLLBACK');
+        }
+        lock.close();
+        if (!writer.store.closed.isCompleted) {
+          writer.store.close();
+        }
+        for (final room in rooms) {
+          room.disposeOwner();
+        }
+        dir.deleteSync(recursive: true);
+      }
+    });
+  }
+
   for (final lateUnlock in [false, true]) {
     test('active Host usage listeners see the saved observation after the bridge leaves (late: $lateUnlock)', () async {
       final dir = await Directory.systemTemp.createTemp('host-usage-listener-');

@@ -185,7 +185,7 @@ void main() {
     return () => writeHeader(header);
   }
 
-  for (final access in ['original', 'removed hard link', 'different file']) {
+  for (final access in ['original', 'removed hard link', 'different file', 'deleted name collides']) {
     test('a damaged journal respects an idle Linux reader: $access', () async {
       deferScreen('screen::earlier');
       final path = '${store.databasePath}.screen-usage.sqlite';
@@ -194,18 +194,22 @@ void main() {
       final alias = '${other.path}/${File(path).uri.pathSegments.last}';
       if (access == 'removed hard link') {
         expect((await Process.run('ln', [path, alias])).exitCode, 0);
-      } else if (access == 'different file') {
+      } else if (access == 'different file' || access == 'deleted name collides') {
         File(path).copySync(alias);
       }
-      final sameFile = access != 'different file';
+      final sameFile = access == 'original' || access == 'removed hard link';
       final peer = await Process.start(Platform.resolvedExecutable,
           ['run', 'test/support/idle_journal_reader.dart', access == 'original' ? path : alias]);
       final diagnostics = peer.stderr.transform(utf8.decoder).join();
       try {
         final lines = peer.stdout.transform(utf8.decoder).transform(const LineSplitter());
         expect(await lines.first.timeout(const Duration(seconds: 20)), 'ready');
-        if (access == 'removed hard link') {
+        if (access == 'removed hard link' || access == 'deleted name collides') {
           File(alias).deleteSync();
+          if (access == 'deleted name collides') {
+            // procfs appends this suffix to the unrelated file that the peer still has open.
+            expect((await Process.run('ln', [path, '$alias (deleted)'])).exitCode, 0);
+          }
         }
         expect(store.deferShownScreenOriginal(shownLine('screen::next')), isFalse);
         expect(File(path).existsSync(), sameFile);
@@ -1469,6 +1473,35 @@ void main() {
     });
   }
 
+  test('an original seen before a peer locks the journal keeps its place ahead of hot input', () {
+    const earlier = 'screen::earlier';
+    const next = 'user::next';
+    deferScreen(earlier);
+    final path = '${store.databasePath}.screen-usage.sqlite';
+    final peer = sqlite3.open(path);
+    final outer = Zone.current;
+    var opens = 0;
+    try {
+      expect(peer.select('PRAGMA journal_mode=DELETE').single.values.single, 'delete');
+      IOOverrides.runZoned(() {
+        expect(() => say(next, '我看到了。', role: 'user'), throwsA(isA<SqliteException>()
+            .having((error) => error.resultCode, 'journal lock', isIn([SqlError.SQLITE_BUSY, SqlError.SQLITE_LOCKED]))));
+      }, createFile: (candidate) {
+        if (candidate == path && ++opens == 2) peer.execute('BEGIN EXCLUSIVE');
+        return outer.run(() => File(candidate));
+      });
+      expect(opens, greaterThanOrEqualTo(3));
+      expect(store.messages(), isEmpty);
+      expect(() => say(next, '我看到了。', role: 'user'), throwsA(isA<SqliteException>()));
+      expect(store.messages(), isEmpty);
+    } finally {
+      peer.close();
+    }
+    say(next, '我看到了。', role: 'user');
+    say(next, '我看到了。', role: 'user');
+    expect(store.messages().map((row) => row['id']), [earlier, next]);
+  });
+
   for (final lock in ['IMMEDIATE', 'EXCLUSIVE']) {
     test('an already open reader can accept input while only settled screen cleanup is locked ($lock)', () {
       const id = 'screen::settled';
@@ -1879,6 +1912,68 @@ void main() {
       open();
       expect(store.messages().map((row) => row['id']), expected);
     });
+  }
+
+  for (final legacy in [false, true]) {
+    for (final change in ['none', 'source', 'controls', 'both']) {
+      test('only a current Host reply holds chat behind full usage (legacy: $legacy, changed: $change)', () {
+        final question = say('user::source', '灯在哪里？', role: 'user');
+        say('user::other', '另一个话题。', role: 'user');
+        final originalControl = store.archive['control_revision']! as int;
+        if (change != 'none') {
+          store.editMessage(id: change == 'controls' ? 'user::other' : 'user::source',
+              expectedSourceRev: 1, text: '改过的问题。');
+        }
+        final currentControl = store.archive['control_revision']! as int;
+        // A late Host callback may hold the old source even after it sees newer controls.
+        final replyControl = change == 'source' ? currentControl : originalControl;
+        final currentSource = store.messages().firstWhere((row) => row['id'] == question['id']);
+        expect(currentSource['source_rev'] == question['source_rev'], change == 'none' || change == 'controls');
+        expect(currentControl == replyControl, change == 'none' || change == 'source');
+
+        final request = store.reserveRequest(category: 'chat', provider: 'local', model: 'm',
+            inputTokens: 2, outputTokens: 2)!;
+        store.markRequestUncertain(request);
+        expect(store.deferConfirmedHostReply(source: question, requestId: 'host', controlRevision: replyControl,
+            text: '灯在岸边。', saidAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true)), isTrue);
+        expect(store.deferScreenUsage(archiveId: store.archiveId, requestId: request, provider: 'local', model: 'm',
+            usage: {'terminal': 'complete', 'output_tokens': 2}, observedSentAtMs: now), isTrue);
+        if (legacy) {
+          final side = sqlite3.open('${store.databasePath}.screen-usage.sqlite');
+          try {
+            for (final row in side.select("SELECT name FROM sqlite_schema WHERE type='trigger'")) {
+              side.execute("DROP TRIGGER ${row['name']}");
+            }
+            side.execute('DROP TABLE original_receipt_order');
+          } finally {
+            side.close();
+          }
+        }
+
+        database.execute('''CREATE TABLE blocked(id INTEGER PRIMARY KEY AUTOINCREMENT);
+          INSERT INTO blocked VALUES(9223372036854775807);
+          CREATE TEMP TRIGGER full_usage BEFORE UPDATE OF raw_usage ON memory_requests
+          BEGIN INSERT INTO blocked VALUES(NULL); END;''');
+        final full = throwsA(isA<SqliteException>().having((error) => error.resultCode, 'usage write', SqlError.SQLITE_FULL));
+        expect(() => database.execute('UPDATE memory_requests SET raw_usage=raw_usage WHERE id=?', [request]), full);
+        void submit() => say('user::next', '继续。', role: 'user');
+        if (change == 'none') {
+          expect(submit, full);
+          expect(store.messages().map((row) => row['id']), ['user::source', 'user::other']);
+        } else {
+          submit();
+        }
+        expect(store.requests().singleWhere((row) => row['id'] == request)['raw_usage'], isNull);
+        database.execute('DROP TRIGGER full_usage');
+        if (change == 'none') submit();
+        store.close();
+        open();
+        expect(store.messages().map((row) => row['id']), [
+          'user::source', 'user::other', if (change == 'none') 'reply:user::source:host', 'user::next',
+        ]);
+        expect(store.requests().singleWhere((row) => row['id'] == request)['output_tokens'], 2);
+      });
+    }
   }
 
   test('an archived legacy screen copy does not hold back a reply behind an unreadable index', () {

@@ -2822,6 +2822,93 @@ void main() {
       }
     }
 
+    for (final obstacle in ['DELETE', 'WAL', 'recovery guard']) {
+      test('a readable Host receipt stays unique while recovery waits for $obstacle', () async {
+        final first = delivery(), second = delivery(request: 'rpc-2');
+        expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: first['id']! as String,
+            snapshot: hostSnapshot(first, [hostReceipt(id: 'legacy-one')]), observedAtMs: now), isTrue);
+        final host = File('${store.databasePath}.host-usage.sqlite');
+        final legacy = File('${store.databasePath}.screen-usage.sqlite');
+        host.renameSync(legacy.path);
+        expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: second['id']! as String,
+            snapshot: hostSnapshot(second, [hostReceipt(id: 'new-two', requestIds: ['rpc-2'])]), observedAtMs: now), isTrue);
+        final db = sqlite3.open(legacy.path);
+        final mode = obstacle == 'WAL' ? 'wal' : 'delete';
+        try {
+          db.execute('CREATE TABLE IF NOT EXISTS host_chat_snapshots(archive_id TEXT)');
+          expect(db.select('PRAGMA journal_mode=$mode').single.values.single, mode);
+        } finally {
+          db.close();
+        }
+        final peer = await Process.start(Platform.resolvedExecutable,
+            ['run', 'test/support/idle_journal_reader.dart', legacy.path]);
+        final diagnostics = peer.stderr.transform(utf8.decoder).join();
+        Database? guard;
+        try {
+          expect(await peer.stdout.transform(utf8.decoder).transform(const LineSplitter()).first
+              .timeout(const Duration(seconds: 20)), 'ready');
+          damageTable(legacy, 'host_chat_snapshots');
+          if (obstacle == 'recovery guard') {
+            guard = sqlite3.open('${legacy.path}.recovery-lock')..execute('BEGIN IMMEDIATE');
+          }
+          reopen();
+          for (var attempt = 0; attempt < 2; attempt++) {
+            expect(store.requests().map((row) => row['receipt_id']), ['legacy-one']);
+            expect(store.hasPendingHostChatUsage, isTrue);
+            store.retryDeferredHostChatUsage();
+          }
+        } finally {
+          guard?.close();
+          await peer.stdin.close();
+          final status = await peer.exitCode.timeout(const Duration(seconds: 10), onTimeout: () {
+            peer.kill(ProcessSignal.sigkill);
+            return peer.exitCode;
+          });
+          expect(status, 0, reason: await diagnostics);
+        }
+        expect(store.retryDeferredHostChatUsage(), isTrue);
+        expect(store.hasPendingHostChatUsage, isFalse);
+        expect(store.retryDeferredHostChatUsage(), isFalse);
+        reopen();
+        expect(store.requests().map((row) => row['receipt_id']), unorderedEquals(['legacy-one', 'new-two']));
+      }, skip: Platform.isLinux ? false : 'Observes a real Linux reader handle');
+    }
+
+    test('an idle reader postpones isolation but keeps the later Host journal pending', () async {
+      final row = delivery(), snapshot = hostSnapshot(row, [hostReceipt(id: 'waiting-for-peer')]);
+      expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: row['id']! as String,
+          snapshot: snapshot, observedAtMs: now), isTrue);
+      final legacy = File('${store.databasePath}.screen-usage.sqlite');
+      final side = sqlite3.open(legacy.path);
+      side.execute('CREATE TABLE observed_host_usage(checksum TEXT, archive_id TEXT, delivery_id TEXT, snapshot TEXT, observed_at_ms INTEGER)');
+      side.close();
+      final existing = legacy.readAsBytesSync();
+      final peer = await Process.start(Platform.resolvedExecutable,
+          ['run', 'test/support/idle_journal_reader.dart', legacy.path]);
+      final diagnostics = peer.stderr.transform(utf8.decoder).join();
+      try {
+        expect(await peer.stdout.transform(utf8.decoder).transform(const LineSplitter()).first
+            .timeout(const Duration(seconds: 20)), 'ready');
+        // The peer already completed its SQLite read. Damage the header between owners.
+        existing[0] ^= 0xff;
+        legacy.writeAsBytesSync(existing, flush: true);
+        reopen();
+        expect(store.requests(), isEmpty);
+        expect(store.hasPendingHostChatUsage, isTrue, reason: 'the legacy reader can release a waiting Host receipt');
+      } finally {
+        await peer.stdin.close();
+        final status = await peer.exitCode.timeout(const Duration(seconds: 10), onTimeout: () {
+          peer.kill(ProcessSignal.sigkill);
+          return peer.exitCode;
+        });
+        expect(status, 0, reason: await diagnostics);
+      }
+      expect(store.retryDeferredHostChatUsage(), isTrue);
+      expect(store.requests().map((r) => r['receipt_id']), ['waiting-for-peer']);
+      expect(store.hasPendingHostChatUsage, isFalse);
+    }, skip: Platform.isLinux ? false : 'Uses a visible Linux reader handle');
+
+
     for (final wording in [true, false]) {
       test('a settled background receipt can retire a damaged index (wording: $wording)', () {
         const provider = 'local', model = 'tiny';
