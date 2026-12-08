@@ -383,8 +383,11 @@ extension CompanionMemoryScopeStore on CompanionMemoryStore {
     return rows.isNotEmpty && _memoryReferencesCurrent(captured['card_id'] as String);
   }
 
+  bool _hasMemoryCharacter(String? characterId) => characterId == null ||
+      _db.select('SELECT 1 FROM memory_characters WHERE id=?', [characterId]).isNotEmpty;
+
   void _checkMemoryCharacter(String? characterId) {
-    if (characterId != null && _db.select('SELECT 1 FROM memory_characters WHERE id=?', [characterId]).isEmpty) {
+    if (!_hasMemoryCharacter(characterId)) {
       throw _conflict;
     }
   }

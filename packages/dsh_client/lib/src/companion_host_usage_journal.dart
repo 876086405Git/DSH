@@ -306,13 +306,17 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
           (type == FileSystemEntityType.link && FileSystemEntity.isDirectorySync(path))) {
         continue;
       }
-      if (type == FileSystemEntityType.notFound) {
-        // A directory that cannot be searched also looks empty to typeSync.
+      if (type == FileSystemEntityType.notFound || type == FileSystemEntityType.link) {
+        // typeSync cannot distinguish a missing target from an unsearchable directory.
         try {
           File(path).lastModifiedSync();
         } on PathNotFoundException {
           continue;
-        } on FileSystemException {
+        } on FileSystemException catch (error) {
+          // ELOOP (or Windows ERROR_CANT_RESOLVE_FILENAME) cannot name a journal.
+          final linkLoop = Platform.isWindows ? 1921 : (Platform.isMacOS || Platform.isIOS ? 62 : 40);
+          if (type == FileSystemEntityType.link && error.osError?.errorCode == linkLoop) continue;
+          _hostUsageAwaitingImport = true;
           return (changed: changed, ready: false);
         }
       }
@@ -322,7 +326,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
         imported: imported,
         onIsolated: () => ready = true,
         // A cold owner has no in-memory observation to start its retry timer.
-        onBusy: () => _hostUsageAwaitingImport = true,
+        onUnavailable: () => _hostUsageAwaitingImport = true,
       );
     }
     if (ready) _hostUsageAwaitingImport = false;
@@ -340,16 +344,27 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
     String? path,
     void Function()? onIsolated,
     Set<(String, Object?)> imported = const {},
-    void Function()? onBusy,
+    void Function()? onUnavailable,
   }) {
     if (_mainFile.isEmpty) return false;
-    return _accessUsageJournal(path ?? '$_mainFile.host-usage.sqlite', archiveId, action,
+    var needsScreenRecovery = false;
+    final saved = _accessUsageJournal(path ?? '$_mainFile.host-usage.sqlite', archiveId, action,
         create: create, onIsolated: onIsolated, settledCopies: _settledDamagedCopies,
-        onBusy: onBusy, imported: imported,
+        onUnavailable: onUnavailable, imported: imported,
         beforeMovingMixedJournal: path == '$_mainFile.screen-usage.sqlite'
-            ? (journal) => _originalRecoveryFailure == null && !_awaitsScreenUsage(journal) &&
-                _replayOriginals(journal, salvaging: true,
-                    pendingEarlierScreenIds: _pendingEarlierPhoneScreens?.call() ?? const {}) : null);
+            ? (journal) {
+                needsScreenRecovery = _awaitsScreenUsage(journal);
+                return !needsScreenRecovery && _originalRecoveryFailure == null &&
+                    _replayOriginals(journal, salvaging: true,
+                        pendingEarlierScreenIds: _pendingEarlierPhoneScreens?.call() ?? const {});
+              } : null);
+    // The isolation handle is closed. Settle dispatch evidence and replay the
+    // waiting originals on the live owner, in the same order as a cold open.
+    if (needsScreenRecovery) {
+      _retryDeferredScreenUsage(recoverOriginals: true,
+          pendingEarlierScreenIds: _pendingEarlierPhoneScreens?.call() ?? const {});
+    }
+    return saved;
   }
 
   // The screen pass imports dispatch evidence before it replays originals.
@@ -371,7 +386,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
     required Set<(String, Object?)> settledCopies,
     required bool create,
     void Function()? onIsolated,
-    void Function()? onBusy,
+    void Function()? onUnavailable,
     Set<(String, Object?)> imported = const {},
     bool Function(Database)? beforeMovingMixedJournal,
   }) {
@@ -384,12 +399,12 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
       action(journal);
       return true;
     } on SqliteException catch (error) {
-      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) {
-        onBusy?.call();
+      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED ||
+          error.resultCode == SqlError.SQLITE_CANTOPEN || error.resultCode == SqlError.SQLITE_READONLY) {
+        onUnavailable?.call();
         return false;
       }
-      if (create && (error.resultCode == SqlError.SQLITE_FULL || error.resultCode == SqlError.SQLITE_CANTOPEN ||
-          error.resultCode == SqlError.SQLITE_READONLY)) {
+      if (create && error.resultCode == SqlError.SQLITE_FULL) {
         return false;
       }
       if (error.resultCode == SqlError.SQLITE_CORRUPT || error.resultCode == SqlError.SQLITE_NOTADB) {
@@ -492,6 +507,9 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
             }
           }
         }
+      }
+      if (Platform.isLinux && _linuxPeerHoldsJournal(path)) {
+        return false;
       }
       // Keep the recovery guard exclusive across both rename attempts.
       final moved = _moveUnreadableUsageJournal(path, code, primaryFirst: Platform.isWindows && !locked, releaseProbe: () {

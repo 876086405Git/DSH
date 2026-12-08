@@ -322,6 +322,51 @@ void main() {
     });
   }
 
+  for (final legacy in [false, true]) {
+    test('a cold owner replays saved Host usage after journal access returns (legacy: $legacy)', () async {
+      final dir = Directory.systemTemp.createTempSync('cold-host-access-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/archive.sqlite';
+      final first = _Fixture(path: path);
+      final delivery = first.delivery('saved');
+      expect(first.store.deferHostChatUsage(archiveId: first.store.archiveId, deliveryId: delivery['id'] as String,
+          snapshot: _snapshot(delivery), observedAtMs: _at), isTrue);
+      first.store.close();
+      final file = File('$path.host-usage.sqlite');
+      final journal = legacy ? file.renameSync('$path.screen-usage.sqlite') : file;
+      final mode = journal.statSync().mode & 511;
+      expect((await Process.run('chmod', ['000', journal.path])).exitCode, 0);
+      try {
+        expect(() => sqlite3.open(journal.path, mode: OpenMode.readOnly).close(), throwsA(
+            isA<SqliteException>().having((error) => error.resultCode, 'journal open', SqlError.SQLITE_CANTOPEN)));
+        final cold = _Fixture(path: path);
+        final owner = cold.owner;
+        try {
+          expect(cold.store.requests(), isEmpty);
+          expect(cold.store.hasPendingHostChatUsage, isTrue);
+          final settled = Completer<void>();
+          owner.addListener(() {
+            if (!settled.isCompleted && cold.store.requests().isNotEmpty) settled.complete();
+          });
+          expect((await Process.run('chmod', [mode.toRadixString(8), journal.path])).exitCode, 0);
+          await settled.future.timeout(const Duration(seconds: 10));
+          final row = cold.store.requests().single;
+          expect([row['delivery_ids'], row['observed_at_ms'], row['output_tokens']], [
+            [delivery['id']], _at, 3,
+          ]);
+          expect(cold.store.hasPendingHostChatUsage, isFalse);
+          expect(cold.queries, isEmpty);
+        } finally {
+          owner.dispose();
+          await cold.store.closed.future;
+        }
+      } finally {
+        await Process.run('chmod', [mode.toRadixString(8), journal.path]);
+      }
+    }, skip: Platform.isWindows || Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+        ? 'Requires enforced POSIX permissions' : false);
+  }
+
   test('a cold owner with a damaged Host journal still settles a new delivery', () async {
     final dir = Directory.systemTemp.createTempSync('damaged-cold-host-usage-');
     addTearDown(() => dir.deleteSync(recursive: true));
