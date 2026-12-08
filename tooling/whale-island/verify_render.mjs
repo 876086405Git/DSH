@@ -319,6 +319,33 @@ const SHOT_PRESETS = [
       },
     },
   },
+  {
+    // Outside look: this is the one angle where a window god-ray that tilts the wrong
+    // way shows up as a beam hanging in the air behind the cabin.
+    file: 'shot_09_rear_exterior_night.png',
+    label: '屋外视角·窗光不得外溢',
+    camera: 'rear360',
+    hud: false,
+    t: 2.4,
+    cfg: {
+      serialNo: 1,
+      handle: 'stargazer',
+      daysTogether: 39,
+      starLit: true,
+      mood: 'night',
+      dna: {
+        theme: 'sunset_amber',
+        layout: 'collector_gallery',
+        windowStyle: 'arched_french',
+        whalePalette: 'honey_butter',
+        whaleAccessory: 'starry_cap',
+        accentPalette: 'terracotta_oat',
+        plantStyle: 'monstera',
+        heroProp: 'vinyl_turntable',
+        defaultMood: 'night',
+      },
+    },
+  },
 ];
 
 async function run() {
@@ -342,6 +369,11 @@ async function run() {
   delete process.env.http_proxy;
   delete process.env.https_proxy;
   delete process.env.ALL_PROXY;
+
+  const onlyIdx = process.argv.indexOf('--only');
+  const only = onlyIdx >= 0 ? process.argv[onlyIdx + 1] : null;
+  const shots = only ? SHOT_PRESETS.filter((s) => s.file.includes(only) || s.label.includes(only)) : SHOT_PRESETS;
+  if (!shots.length) throw new Error(`No shot matches --only ${only}`);
 
   const htmlBuf = fs.readFileSync(HTML_PATH);
   const httpPort = await getFreePort();
@@ -422,7 +454,7 @@ async function run() {
     if (!ready) throw new Error('Timed out waiting for window.__WHALE_API__.ready');
 
     const memSnapshots = [];
-    for (const shot of SHOT_PRESETS) {
+    for (const shot of shots) {
       const state = await cdp.evalAsync(`(async () => {
         const api = window.__WHALE_API__;
         await api.applyConfig(${JSON.stringify({ ...shot.cfg, resetCamera: true })});
@@ -449,6 +481,11 @@ async function run() {
       api.renderAt(4.2, 0.05);
       const syncedState = api.getState();
       const webp = api.captureWebP(640, 460);
+      // A poster taken from the overview must leave the live camera where it was.
+      api.setCamera('plaque', false);
+      api.renderAt(4.4, 0.05);
+      const posterShot = api.captureWebP(640, 460, 'overview');
+      const camAfterCapture = api.getState().camera;
       const rand = await api.randomizePreview();
       api.dispose();
       return {
@@ -457,6 +494,8 @@ async function run() {
         webpHead: webp ? webp.slice(0, 24) : '',
         syncedLit: syncedState.starLit,
         syncedSerial: syncedState.serialNo,
+        posterShotOk: typeof posterShot === 'string' && posterShot.startsWith('data:image/') && posterShot.length > 4000,
+        camAfterCapture,
         randHash: rand?.dnaHash || '',
         disposedReady: api.ready,
       };
@@ -468,6 +507,10 @@ async function run() {
     console.log('[verify] Console errors:', consoleErrors.length);
 
     if (!apiChecks.webpOk) throw new Error(`captureWebP failed: ${JSON.stringify(apiChecks)}`);
+    if (!apiChecks.posterShotOk) throw new Error(`captureWebP(cam) failed: ${JSON.stringify(apiChecks)}`);
+    if (apiChecks.camAfterCapture !== 'plaque') {
+      throw new Error(`captureWebP(cam) left the camera on ${apiChecks.camAfterCapture}, expected plaque`);
+    }
     if (apiChecks.disposedReady !== false) throw new Error('dispose() did not clear api.ready');
     if (externalRequests.length > 0) throw new Error(`Unexpected external requests: ${externalRequests.join(', ')}`);
     if (consoleErrors.length > 0) throw new Error(`Console errors detected: ${consoleErrors.join(' | ')}`);

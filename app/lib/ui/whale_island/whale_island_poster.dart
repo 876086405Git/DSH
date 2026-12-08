@@ -498,10 +498,16 @@ class WhaleIslandCollectorPoster extends StatelessWidget {
       aspectRatio: logicalWidth / logicalHeight,
       child: FittedBox(
         fit: BoxFit.contain,
-        child: SizedBox(
-          width: logicalWidth,
-          height: logicalHeight,
-          child: _CollectorPosterCanvas(data: data),
+        // The poster is one fixed 360x480 artboard that gets exported as an image,
+        // so it must not reflow with the phone's font size: at 2x the title, the
+        // tags and the footer would all break out of a canvas that cannot grow.
+        // The whole card scales with the FittedBox instead.
+        child: MediaQuery.withNoTextScaling(
+          child: SizedBox(
+            width: logicalWidth,
+            height: logicalHeight,
+            child: _CollectorPosterCanvas(data: data),
+          ),
         ),
       ),
     );
@@ -519,26 +525,25 @@ class _CollectorPosterCanvas extends StatelessWidget {
     final english = Localizations.localeOf(context).languageCode != 'zh';
     final dna = data.dna;
     final islandTheme = dna.theme;
+    final lit = data.starLit;
     final bgBase = Color(islandTheme.backdropArgb);
     final ambient = Color(islandTheme.ambientArgb);
-    final metal = Color(islandTheme.metalArgb);
-    final lit = data.starLit;
-
-    final champagne = lit ? Color.lerp(metal, const Color(0xFFFFF0C2), 0.42)! : const Color(0xFFCBD5E1);
-    final goldMid = lit ? metal : const Color(0xFF94A3B8);
-    final goldDeep = lit ? Color.lerp(metal, const Color(0xFF6B4A1E), 0.48)! : const Color(0xFF475569);
-
-    final serialText = data.isNumbered ? formatWhaleIslandSerial(data.serialNo!) : 'NO. ?????';
-    final plaquePrimary = data.githubId != null
-        ? '$serialText  ◆  ${l10n.whaleIslandGithubIdTag(data.githubId!)}'
-        : serialText;
+    // One soft room-coloured accent, used for the dusk wash and the theme dot only.
+    final accent = Color.lerp(ambient, Colors.white, lit ? 0.34 : 0.12)!;
 
     final handle = data.handle?.trim();
     final hasHandle = handle != null && handle.isNotEmpty;
-    final daysText = l10n.whaleIslandDaysTogether(math.max(1, data.daysTogether));
     final dateText = data.starredAtMs != null ? _formatPosterDate(data.starredAtMs!) : null;
-    final plaqueSecondary = lit
-        ? [if (hasHandle) '@$handle', ?dateText, daysText].join('  ·  ')
+    final idLine = [
+      if (data.isNumbered) formatWhaleIslandSerial(data.serialNo!),
+      if (data.githubId != null) l10n.whaleIslandGithubIdTag(data.githubId!),
+    ].join('   ·   ');
+    final metaLine = lit
+        ? [
+            if (hasHandle) '@$handle',
+            ?dateText,
+            l10n.whaleIslandDaysTogether(math.max(1, data.daysTogether)),
+          ].join('   ·   ')
         : l10n.whaleIslandPosterUnlitHint;
 
     return ClipRRect(
@@ -547,220 +552,126 @@ class _CollectorPosterCanvas extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
             colors: [
-              Color.lerp(const Color(0xFF0A0E1A), bgBase, 0.62)!,
+              Color.lerp(const Color(0xFF131A2B), bgBase, 0.52)!,
+              Color.lerp(const Color(0xFF0C111D), bgBase, 0.26)!,
               const Color(0xFF080B14),
-              Color.lerp(const Color(0xFF100E13), ambient, 0.28)!,
             ],
-            stops: const [0.0, 0.54, 1.0],
+            stops: const [0, 0.52, 1],
           ),
         ),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Soft top-right collector spotlight aura.
+            // A single soft wash in the room's own light, top-right.
             Positioned(
-              top: -70,
-              right: -50,
+              top: -84,
+              right: -60,
               child: Container(
-                width: 240,
-                height: 240,
+                width: 250,
+                height: 250,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      (lit ? metal : ambient).withValues(alpha: lit ? 0.24 : 0.18),
-                      Colors.transparent,
-                    ],
-                  ),
+                  gradient: RadialGradient(colors: [ambient.withValues(alpha: 0.20), Colors.transparent]),
                 ),
               ),
             ),
-            // Soft bottom-left whale accent tint.
-            Positioned(
-              bottom: -60,
-              left: -50,
-              child: Container(
-                width: 210,
-                height: 210,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [Color(dna.whalePalette.bodyArgb).withValues(alpha: 0.14), Colors.transparent],
-                  ),
-                ),
-              ),
-            ),
-            // Fine double-hairline museum frame with gilded corner diamonds.
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _CollectorFramePainter(
-                  outerColor: champagne.withValues(alpha: lit ? 0.42 : 0.24),
-                  innerColor: goldMid.withValues(alpha: lit ? 0.18 : 0.12),
-                ),
-              ),
-            ),
-            // Main 3:4 editorial layout.
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 17, 18, 15),
+              padding: const EdgeInsets.fromLTRB(20, 19, 20, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 1. Collector edition header + serial seal.
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'WHALE ISLAND · COLLECTOR EDITION',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppType.mono(
-                                size: 8.6,
-                                weight: FontWeight.w700,
-                                color: champagne.withValues(alpha: 0.92),
-                                height: 1.2,
-                              ).copyWith(letterSpacing: 1.35),
-                            ),
-                            const SizedBox(height: 2.5),
-                            Text(
-                              data.isNumbered ? l10n.whaleIslandNumberedTitle(data.serialNo!) : l10n.whaleIslandTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFFF8FAFC),
-                                height: 1.2,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      // Numbered collector seal stamp.
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [champagne, goldMid, goldDeep],
-                          ),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(1),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0E121E).withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3.5),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    lit ? AppIcons.favoriteActive : AppIcons.favorite,
-                                    size: 10.5,
-                                    color: lit ? const Color(0xFFFACC15) : const Color(0xFF94A3B8),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    serialText,
-                                    style: AppType.mono(
-                                      size: 9.5,
-                                      weight: FontWeight.w700,
-                                      color: champagne,
-                                      height: 1.15,
-                                    ).copyWith(letterSpacing: 0.6),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                  // 1. Title, then the identifiers in one quiet mono line.
+                  Text(
+                    data.isNumbered ? l10n.whaleIslandNumberedTitle(data.serialNo!) : l10n.whaleIslandTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFF8FAFC),
+                      height: 1.2,
+                      letterSpacing: 0.1,
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  // 2. Large 3D cabin showcase frame with continuous squircle and gilded rim.
+                  if (idLine.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      idLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.mono(
+                        size: 9,
+                        weight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.52),
+                        height: 1.2,
+                      ).copyWith(letterSpacing: 0.4),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  // 2. The room itself, as one clean plate.
                   Expanded(
                     child: DecoratedBox(
                       decoration: ShapeDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            champagne.withValues(alpha: lit ? 0.72 : 0.34),
-                            goldMid.withValues(alpha: lit ? 0.36 : 0.18),
-                            goldDeep.withValues(alpha: lit ? 0.50 : 0.22),
-                          ],
-                        ),
                         shape: Squircle.border(18),
                         shadows: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.42),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
+                            color: Colors.black.withValues(alpha: 0.38),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
                           ),
                         ],
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(1.3),
+                      child: DecoratedBox(
+                        position: DecorationPosition.foreground,
+                        decoration: ShapeDecoration(
+                          shape: Squircle.border(
+                            18,
+                            side: BorderSide(color: Colors.white.withValues(alpha: 0.13), width: 0.8),
+                          ),
+                        ),
                         child: Squircle.clip(
-                          radius: 16.8,
+                          radius: 18,
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
                               _PosterArtwork(data: data),
-                              // Soft inner vignette to frame the miniature room like a museum diorama.
                               const DecoratedBox(
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
                                     begin: Alignment.topCenter,
                                     end: Alignment.bottomCenter,
-                                    colors: [Color(0x22080B14), Color(0x00080B14), Color(0x66080B14)],
-                                    stops: [0.0, 0.52, 1.0],
+                                    colors: [Color(0x00080B14), Color(0x00080B14), Color(0x59080B14)],
+                                    stops: [0, 0.58, 1],
                                   ),
                                 ),
                               ),
-                              // Bottom-left quiet theme hallmark.
                               Positioned(
                                 left: 10,
-                                bottom: 9,
+                                bottom: 10,
                                 child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF0A0F1D).withValues(alpha: 0.68),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(color: champagne.withValues(alpha: 0.28), width: 0.7),
+                                  decoration: ShapeDecoration(
+                                    color: const Color(0xFF0A0F1D).withValues(alpha: 0.56),
+                                    shape: const StadiumBorder(),
                                   ),
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Container(
-                                          width: 5.5,
-                                          height: 5.5,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: lit ? const Color(0xFFFDE68A) : const Color(0xFF94A3B8),
-                                          ),
+                                          width: 5,
+                                          height: 5,
+                                          decoration: BoxDecoration(shape: BoxShape.circle, color: accent),
                                         ),
-                                        const SizedBox(width: 5),
+                                        const SizedBox(width: 5.5),
                                         Text(
                                           islandTheme.label(english: english),
                                           style: const TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w600,
+                                            fontSize: 9.2,
+                                            fontWeight: FontWeight.w500,
                                             color: Color(0xFFF1F5F9),
                                             height: 1.2,
                                           ),
@@ -776,17 +687,25 @@ class _CollectorPosterCanvas extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  // 3. Brushed-metal engraved collector nameplate bar.
-                  _BrushedMetalNameplate(
+                  const SizedBox(height: 13),
+                  // 3. Who it belongs to, in the same quiet mono. It breaks at the
+                  // separators rather than shrinking, so a long handle or an English
+                  // date line stays the same size and keeps its tail.
+                  Text(
+                    metaLine,
                     key: const ValueKey('whale-island-poster-plaque'),
-                    starLit: lit,
-                    metal: metal,
-                    primaryText: plaquePrimary,
-                    secondaryText: plaqueSecondary,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.mono(
+                      size: 9.6,
+                      weight: FontWeight.w500,
+                      color: Colors.white.withValues(alpha: lit ? 0.82 : 0.62),
+                      height: 1.35,
+                    ).copyWith(letterSpacing: 0.3),
                   ),
-                  const SizedBox(height: 10),
-                  // 4. Scarcity DNA trait pills (Theme / Layout / Whale / Hero Prop).
+                  const SizedBox(height: 12),
+                  // 4. The traits this room was rolled with.
                   Wrap(
                     key: const ValueKey('whale-island-poster-dna-tags'),
                     spacing: 5,
@@ -795,19 +714,20 @@ class _CollectorPosterCanvas extends StatelessWidget {
                     children: [
                       for (final tag in dna.summaryTags(english: english))
                         DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: champagne.withValues(alpha: 0.20), width: 0.65),
+                          decoration: ShapeDecoration(
+                            color: Colors.white.withValues(alpha: 0.07),
+                            shape: StadiumBorder(
+                              side: BorderSide(color: Colors.white.withValues(alpha: 0.10), width: 0.65),
+                            ),
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 2.5),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             child: Text(
                               tag,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 9.2,
                                 fontWeight: FontWeight.w500,
-                                color: Color(0xFFE2E8F0),
+                                color: Colors.white.withValues(alpha: 0.80),
                                 height: 1.2,
                               ),
                             ),
@@ -815,47 +735,18 @@ class _CollectorPosterCanvas extends StatelessWidget {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  // Thin fading gilded rule.
-                  Container(
-                    height: 0.8,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.transparent,
-                          champagne.withValues(alpha: lit ? 0.42 : 0.22),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  // 5. Scarcity & repository provenance footer.
-                  Text(
-                    l10n.whaleIslandPosterSubtitle,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 9.6,
-                      fontWeight: FontWeight.w600,
-                      color: champagne.withValues(alpha: 0.88),
-                      height: 1.25,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 2.5),
+                  const SizedBox(height: 13),
                   Text(
                     'DSH-Go  ·  github.com/ccch1mneyyy/dsh-go',
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppType.mono(
-                      size: 8.8,
+                      size: 8.6,
                       weight: FontWeight.w500,
-                      color: const Color(0xFF94A3B8),
+                      color: Colors.white.withValues(alpha: 0.34),
                       height: 1.25,
-                    ).copyWith(letterSpacing: 0.35),
+                    ).copyWith(letterSpacing: 0.3),
                   ),
                 ],
               ),
@@ -912,173 +803,6 @@ class _PosterCoverAsset extends StatelessWidget {
   );
 }
 
-class _BrushedMetalNameplate extends StatelessWidget {
-  const _BrushedMetalNameplate({
-    super.key,
-    required this.starLit,
-    required this.metal,
-    required this.primaryText,
-    required this.secondaryText,
-  });
-
-  final bool starLit;
-  final Color metal;
-  final String primaryText;
-  final String secondaryText;
-
-  @override
-  Widget build(BuildContext context) {
-    final rimStart = starLit ? Color.lerp(metal, const Color(0xFFFFF4CC), 0.50)! : const Color(0xFFCBD5E1);
-    final rimMid = starLit ? metal : const Color(0xFF64748B);
-    final rimEnd = starLit ? Color.lerp(metal, const Color(0xFF5A3E1B), 0.52)! : const Color(0xFF334155);
-
-    final plateGradient = starLit
-        ? [
-            Color.lerp(const Color(0xFF1D1810), metal, 0.24)!,
-            Color.lerp(const Color(0xFF2B2214), metal, 0.34)!,
-            Color.lerp(const Color(0xFF17130D), metal, 0.18)!,
-          ]
-        : const [Color(0xFF171D2B), Color(0xFF21293B), Color(0xFF141A26)];
-
-    final primaryColor = starLit ? const Color(0xFFFFF3CC) : const Color(0xFFE2E8F0);
-    final secondaryColor = starLit ? const Color(0xFFE7D3A3) : const Color(0xFF94A3B8);
-
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [rimStart, rimMid, rimEnd],
-        ),
-        shape: Squircle.border(13),
-        shadows: [
-          BoxShadow(
-            color: (starLit ? metal : Colors.black).withValues(alpha: starLit ? 0.24 : 0.30),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(1.1),
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: plateGradient,
-              stops: const [0.0, 0.52, 1.0],
-            ),
-            shape: Squircle.border(12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            child: Row(
-              children: [
-                _PlaqueRivet(color: rimStart),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        primaryText,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppType.mono(size: 11.8, weight: FontWeight.w700, color: primaryColor, height: 1.2)
-                            .copyWith(
-                              letterSpacing: 0.9,
-                              shadows: const [Shadow(color: Colors.black54, offset: Offset(0, 1), blurRadius: 2)],
-                            ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        secondaryText,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 9.8,
-                          fontWeight: FontWeight.w500,
-                          color: secondaryColor,
-                          height: 1.25,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _PlaqueRivet(color: rimStart),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlaqueRivet extends StatelessWidget {
-  const _PlaqueRivet({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 4.5,
-    height: 4.5,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      gradient: RadialGradient(center: const Alignment(-0.35, -0.35), colors: [color, color.withValues(alpha: 0.35)]),
-      boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 1.5, offset: Offset(0, 0.6))],
-    ),
-  );
-}
-
-class _CollectorFramePainter extends CustomPainter {
-  const _CollectorFramePainter({required this.outerColor, required this.innerColor});
-
-  final Color outerColor;
-  final Color innerColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final outerRect = Rect.fromLTWH(5.5, 5.5, size.width - 11, size.height - 11);
-    final innerRect = Rect.fromLTWH(9.5, 9.5, size.width - 19, size.height - 19);
-
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(outerRect, const Radius.circular(18)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..color = outerColor,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(innerRect, const Radius.circular(14.5)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.55
-        ..color = innerColor,
-    );
-
-    final diamondPaint = Paint()..color = outerColor.withValues(alpha: 0.72);
-    for (final center in [Offset(size.width / 2, 5.5), Offset(size.width / 2, size.height - 5.5)]) {
-      final path = Path()
-        ..moveTo(center.dx, center.dy - 2.6)
-        ..lineTo(center.dx + 2.6, center.dy)
-        ..lineTo(center.dx, center.dy + 2.6)
-        ..lineTo(center.dx - 2.6, center.dy)
-        ..close();
-      canvas.drawPath(path, diamondPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CollectorFramePainter old) => old.outerColor != outerColor || old.innerColor != innerColor;
-}
-
-/// Primary Share action: a native filled button in the app's accent colour.
 class _PosterShareButton extends StatelessWidget {
   const _PosterShareButton({
     super.key,

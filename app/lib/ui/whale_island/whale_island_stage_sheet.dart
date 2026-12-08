@@ -113,14 +113,21 @@ class WhaleIslandStageController {
     await _run('window.__WHALE_API__?.playStarUnlockFx?.()');
   }
 
-  Future<String?> captureWebP({int width = 640, int height = 460}) async {
-    onCommand?.call('captureWebP', {'width': width, 'height': height});
+  /// [from] renders the shot from a camera preset rather than wherever the user has
+  /// dragged the scene to, so saved posters and cached previews always show the room.
+  Future<String?> captureWebP({
+    int width = 640,
+    int height = 460,
+    WhaleIslandCameraPreset from = WhaleIslandCameraPreset.overview,
+  }) async {
+    onCommand?.call('captureWebP', {'width': width, 'height': height, 'from': from.wireId});
     if (captureOverride != null) return captureOverride!(width, height);
     final web = _web;
     if (web == null || !_ready) return null;
     try {
       final result = await web.runJavaScriptReturningResult(
-        '(function(){ try { return window.__WHALE_API__?.captureWebP?.($width, $height) ?? ""; } catch (_) { return ""; } })()',
+        '(function(){ try { return window.__WHALE_API__?.captureWebP?.'
+        '($width, $height, ${jsonEncode(from.wireId)}) ?? ""; } catch (_) { return ""; } })()',
       );
       if (result is String && result.isNotEmpty) return result;
       return result.toString();
@@ -227,6 +234,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
   WhaleIslandCameraPreset _selectedCamera = WhaleIslandCameraPreset.overview;
 
   bool _stageReady = false;
+  bool _loadingFadedOut = false;
   String? _stageError;
   int _stageRun = 0;
 
@@ -530,6 +538,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     setState(() {
       _stageError = null;
       _stageReady = false;
+      _loadingFadedOut = false;
       _stageRun++;
     });
   }
@@ -540,7 +549,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     setState(() => _capturingPoster = true);
     Uint8List? snapshotBytes;
     try {
-      final raw = await _controller.captureWebP(width: 960, height: 960);
+      final raw = await _controller.captureWebP(width: 960, height: 870);
       if (raw != null && raw.isNotEmpty) {
         snapshotBytes = WhaleIslandPreviewCache.decodeDataUrlOrBase64(raw);
       }
@@ -603,6 +612,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
         _controller._ready = false;
         setState(() {
           _stageReady = false;
+          _loadingFadedOut = false;
           _stageError = reason;
         });
       },
@@ -638,30 +648,31 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
       body: Stack(
         fit: StackFit.expand,
         children: [
+          // Room-coloured ground so the very first frame — and the edges the 3D canvas
+          // leaves bare — read as dusk rather than as a black hole.
+          Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: _stageBackdrop(dna.theme)))),
           Positioned.fill(child: stageWidget),
-          if (!_stageReady && _stageError == null)
+          // Scrims: the chrome has to stay legible over a bright morning room without
+          // sitting on panels of its own.
+          const Positioned(top: 0, left: 0, right: 0, height: 190, child: _StageScrim(top: true)),
+          const Positioned(bottom: 0, left: 0, right: 0, height: 260, child: _StageScrim(top: false)),
+          if (_stageError == null && !_loadingFadedOut)
             IgnorePointer(
-              child: Center(
-                child: GlassSurface(
-                  tier: GlassTier.chrome,
-                  stadium: true,
-                  style: chromeStyle,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox.square(
-                        dimension: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFE2E8F0)),
-                      ),
-                      const SizedBox(width: 9),
-                      Text(
-                        l10n.whaleIslandStageLoading,
-                        style: theme.textTheme.labelMedium?.copyWith(color: const Color(0xFFE2E8F0)),
-                      ),
-                    ],
-                  ),
-                ),
+              child: AnimatedOpacity(
+                opacity: _stageReady ? 0 : 1,
+                duration: AppMotion.of(context, AppMotion.slow),
+                curve: AppMotion.std,
+                // Taken out of the tree once faded: its progress line animates forever,
+                // and an invisible ticker should not keep the stage awake. With motion
+                // reduced the fade lasts zero and this fires inside the build phase, so
+                // the removal waits for the end of the frame either way.
+                onEnd: () {
+                  if (!_stageReady) return;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _stageReady) setState(() => _loadingFadedOut = true);
+                  });
+                },
+                child: _StageLoadingView(theme: dna.theme, label: l10n.whaleIslandStageLoading),
               ),
             ),
           // Title line, and the only two round chrome buttons.
@@ -837,6 +848,90 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
 }
 
 const _stageTextShadows = [Shadow(color: Color(0x99000000), blurRadius: 10)];
+
+/// Dusk ground behind the 3D canvas, tinted by the room the stargazer owns.
+LinearGradient _stageBackdrop(WhaleIslandTheme islandTheme) {
+  final base = Color.lerp(const Color(0xFF0B1020), Color(islandTheme.backdropArgb), 0.46)!;
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color.lerp(base, Colors.white, 0.07)!, base, const Color(0xFF070A12)],
+    stops: const [0, 0.46, 1],
+  );
+}
+
+/// Top/bottom reading scrim. Keeps the title and the dock legible over a bright
+/// morning room without putting a panel behind either of them.
+class _StageScrim extends StatelessWidget {
+  const _StageScrim({required this.top});
+
+  final bool top;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: top ? Alignment.topCenter : Alignment.bottomCenter,
+          end: top ? Alignment.bottomCenter : Alignment.topCenter,
+          colors: const [Color(0x8C05070E), Color(0x4D05070E), Color(0x0005070E)],
+          stops: const [0, 0.52, 1],
+        ),
+      ),
+    ),
+  );
+}
+
+/// What the stargazer looks at while the room is being built.
+class _StageLoadingView extends StatelessWidget {
+  const _StageLoadingView({required this.theme, required this.label});
+
+  final WhaleIslandTheme theme;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return DecoratedBox(
+      key: const ValueKey('whale-island-stage-loading'),
+      decoration: BoxDecoration(gradient: _stageBackdrop(theme)),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 62,
+              height: 62,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.07),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.75),
+              ),
+              child: Icon(AppIcons.whaleIsland, size: 26, color: Colors.white.withValues(alpha: 0.78)),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              label,
+              style: textTheme.labelMedium?.copyWith(color: Colors.white.withValues(alpha: 0.62)),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 92,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  minHeight: 2,
+                  backgroundColor: Colors.white.withValues(alpha: 0.10),
+                  valueColor: AlwaysStoppedAnimation(Colors.white.withValues(alpha: 0.62)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 GlassStyle _stageChromeStyle(WhaleIslandTheme islandTheme) {
   final tint = Color.lerp(const Color(0xFF0E1528), Color(islandTheme.backdropArgb), 0.34)!;
@@ -1259,7 +1354,10 @@ class _WhaleIslandWebViewStageState extends State<_WhaleIslandWebViewStage> {
         return;
       }
       _server = server;
-      final page = server.pageUrl();
+      // `embed=1` keeps the page's own standalone HUD off from the very first frame:
+      // the app draws its own chrome, and the page's badge would otherwise flash
+      // across the phone status bar while the scene loads.
+      final page = server.pageUrl(query: const {'embed': '1'});
       final web = WebViewController(onPermissionRequest: (req) => unawaited(req.deny()));
       await web.setJavaScriptMode(JavaScriptMode.unrestricted);
       await web.setBackgroundColor(const Color(0xFF0B1020));

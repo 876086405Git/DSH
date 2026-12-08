@@ -30,6 +30,11 @@ function buildHtmlShell(bundledJs) {
     background: radial-gradient(ellipse 76% 74% at 50% 48%, rgba(0,0,0,0) 54%, rgba(4,6,14,0.34) 100%);
   }
 
+  /* Standalone-only chrome. The Flutter app draws its own, so the page keeps this
+     hidden until boot.js opts in; otherwise it flashes over the phone status bar. */
+  #hudLayer { display: none; }
+  #hudLayer.standalone { display: block; }
+
   .hud-top {
     position: fixed; top: 16px; left: 18px; pointer-events: none; z-index: 10;
     display: flex; flex-direction: column; gap: 4px; max-width: calc(100vw - 36px);

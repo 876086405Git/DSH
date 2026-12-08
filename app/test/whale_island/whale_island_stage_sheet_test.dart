@@ -233,7 +233,7 @@ void main() {
       expect(
         commands.any(
           (c) =>
-              c.$1 == 'captureWebP' && c.$2 is Map && (c.$2! as Map)['width'] == 960 && (c.$2! as Map)['height'] == 960,
+              c.$1 == 'captureWebP' && c.$2 is Map && (c.$2! as Map)['width'] == 960 && (c.$2! as Map)['height'] == 870,
         ),
         isTrue,
       );

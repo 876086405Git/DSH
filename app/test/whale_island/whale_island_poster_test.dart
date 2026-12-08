@@ -100,16 +100,11 @@ void main() {
       expect(find.byKey(const ValueKey('whale-island-collector-poster')), findsOneWidget);
       expect(find.byKey(const ValueKey('whale-island-poster-snapshot')), findsOneWidget);
       expect(find.byKey(const ValueKey('whale-island-poster-cover')), findsNothing);
-      expect(find.text('WHALE ISLAND · COLLECTOR EDITION'), findsOneWidget);
-      expect(find.text('NO. 00042'), findsOneWidget);
-      expect(find.text('NO. 00042  ◆  ID #1048576'), findsOneWidget);
+      expect(find.text(english ? 'Whale Island #42' : '第 42 号鲸屿'), findsOneWidget);
+      expect(find.text('NO. 00042   ·   ID #1048576'), findsOneWidget);
       expect(find.textContaining('@flyingfish_dev'), findsOneWidget);
       expect(find.textContaining(english ? '19 days together' : '同行 19 天'), findsOneWidget);
       expect(find.text('DSH-Go  ·  github.com/ccch1mneyyy/dsh-go'), findsOneWidget);
-      expect(
-        find.text(english ? '1 of 829,440 unique dioramas · Numbered edition' : '829,440 种绝版基因 · 全球唯一顺号藏品'),
-        findsOneWidget,
-      );
       for (final tag in _sampleDna.summaryTags(english: english)) {
         expect(find.text(tag), findsWidgets);
       }
@@ -146,7 +141,8 @@ void main() {
 
     expect(find.byKey(const ValueKey('whale-island-poster-cover')), findsOneWidget);
     expect(find.byKey(const ValueKey('whale-island-poster-snapshot')), findsNothing);
-    expect(find.text('NO. ?????'), findsNWidgets(2));
+    // A preview has no number and no GitHub id, so the poster carries no serial line.
+    expect(find.textContaining('NO.'), findsNothing);
     expect(find.text('未点星预览版 · 点亮 GitHub Star 刻上专属编号'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -217,7 +217,9 @@ CREATE TABLE IF NOT EXISTS islands (
 - **宿主调用渲染器（`window.__WHALE_API__`）**：
   - `ready`: `boolean`
   - `applyConfig({ serialNo, handle, daysTogether, starLit, dna, mood, quality? })`
-  - `setMood(mood)` / `setCamera(preset)` / `setHudVisible(bool)` / `randomizePreview()` / `playStarUnlockFx()` / `captureWebP(w, h)` / `renderAt(t, dt)` / `dispose()`
+  - `setMood(mood)` / `setCamera(preset)` / `setHudVisible(bool)` / `randomizePreview()` / `playStarUnlockFx()` / `captureWebP(w, h, cam?)` / `renderAt(t, dt)` / `dispose()`
+  - 页面自带的 HUD（顶部编号条 + 底部按钮条）默认不显示，只有在浏览器里单独打开 `index.html` 时才由 `boot.js` 打开；App 以 `?embed=1` 加载，自己画标题行与底部分段控件，页面 HUD 不会闪现在手机状态栏上。
+  - `captureWebP` 的第三个参数指定取景机位（App 传 `overview`）：海报与缓存预览图因此总是拍到屋内，不会定格在用户恰好转到的外墙上。
 - **渲染器通知宿主（`window.WhaleIslandBridge?.postMessage(json)`）**：
   - `{ type: 'ready' }`：WebGL 舞台初始化完毕，可接收首次 `applyConfig`
   - `{ type: 'preview', dataUrl | base64, mimeType, width, height }`：`captureWebP` 输出的静态预览载荷
@@ -245,7 +247,7 @@ CREATE TABLE IF NOT EXISTS islands (
 |---|---|---|---|
 | **1. 打开视检** | 用户点击 `StargazerPlaqueCard` | 启动 `WhaleIslandServer` → 挂载 `WhaleIslandStageSheet` 中的 `WebViewController` 加载 `http://127.0.0.1:<port>/<token>/index.html` | 回环启动或资产加载失败时明确展示可关闭的错误态，不白屏卡死 |
 | **2. 握手下发** | 收到 `WhaleIslandBridge` `type: 'ready'` | 调用 `window.__WHALE_API__.applyConfig(...)` 透传 `serialNo`、`handle`、`daysTogether`、`starLit`、`dna`、`mood` | 未认领时以确定性本地预览 `dna` + `starLit: false` 下发 |
-| **3. 首帧截缓存** | 首帧就绪 | 异步触发 `captureWebP(640, 460)` 写入 `WhaleIslandPreviewCache` | 截帧失败仅记录并回退纯 Flutter 卡片，不阻断 3D 交互 |
+| **3. 首帧截缓存** | 首帧就绪 | 异步触发 `captureWebP(640, 460, 'overview')` 写入 `WhaleIslandPreviewCache` | 截帧失败仅记录并回退纯 Flutter 卡片，不阻断 3D 交互 |
 | **4. 触觉联动** | 收到 `WhaleIslandBridge` `type: 'event'` | `whale_pet` → `lightImpact`；`letter_open` → `selectionClick`；`star_unlocked` → 柔和领号庆贺节奏振动 | 遵循系统触觉/动效开关 |
 | **5. 退出销毁** | 关闭 Sheet / `dispose()` | 先执行 `window.__WHALE_API__.dispose()` 清理显存 → 卸载 WebView → `await server.close()` 释放端口 | 幂等关停，重复调用安全无泄漏 |
 

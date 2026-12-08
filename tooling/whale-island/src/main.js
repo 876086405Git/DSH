@@ -204,7 +204,7 @@ const MOOD_RIGS = {
     rainAmount: 1.0,
     shaftColor: '#6f9eff',
     shaftOpacity: 0.22,
-    shaftAngle: -0.64,
+    shaftAngle: 0.64,
     goboColor: '#76aaff',
     goboOpacity: 0.21,
     goboPosX: -0.78,
@@ -242,7 +242,7 @@ const MOOD_RIGS = {
     rainAmount: 0.0,
     shaftColor: '#ff9c4a',
     shaftOpacity: 0.28,
-    shaftAngle: -0.82,
+    shaftAngle: 0.82,
     goboColor: '#ff9c4a',
     goboOpacity: 0.29,
     goboPosX: -0.46,
@@ -280,7 +280,7 @@ const MOOD_RIGS = {
     rainAmount: 0.0,
     shaftColor: '#fff2cc',
     shaftOpacity: 0.18,
-    shaftAngle: -0.50,
+    shaftAngle: 0.50,
     goboColor: '#fff0c4',
     goboOpacity: 0.22,
     goboPosX: -0.92,
@@ -709,6 +709,9 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
       arch.rainGlassMat.uniforms.uRainAmount.value = noRainVista ? rig.rainAmount * 0.22 : rig.rainAmount;
       arch.shaftMat.uniforms.uColor.value.set(rig.shaftColor);
       arch.shaftMat.uniforms.uOpacity.value = rig.shaftOpacity;
+      // Positive only: the shafts must tilt INTO the room (+X) so they land on the
+      // floor gobo. A negative angle swings them through the wall and leaves a beam
+      // hanging in the air behind the cabin.
       arch.shaftGroup.rotation.z = rig.shaftAngle;
       arch.windowGoboMat.color.set(rig.goboColor);
       arch.windowGoboMat.opacity = rig.goboOpacity;
@@ -1147,8 +1150,22 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
   }
 
   // Synchronous high-quality WebP snapshot for Flutter static card cache (fallback to PNG if browser lacks WebP)
-  function captureWebP(w = 640, h = 460) {
+  // `cam` renders the shot from a preset instead of wherever the user has dragged to,
+  // so a shared poster never freezes on a half-turned wall. Switching, rendering and
+  // restoring all happen inside this one task, so nothing of it reaches the screen.
+  function captureWebP(w = 640, h = 460, cam = null) {
     if (disposed) return '';
+    const restore = cam
+      ? {
+        preset: currentCam,
+        pos: camera.position.clone(),
+        target: controls.target.clone(),
+        fov: camera.fov,
+        maxDistance: controls.maxDistance,
+        tween: camTween,
+      }
+      : null;
+    if (cam) applyCamera(cam, true);
     stepFrame(0.001);
     const src = renderer.domElement;
     const out = document.createElement('canvas');
@@ -1174,6 +1191,21 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
       sy = (src.height - sh) * 0.5;
     }
     ctx.drawImage(src, sx, sy, sw, sh, 0, 0, out.width, out.height);
+
+    if (restore) {
+      currentCam = restore.preset;
+      camera.position.copy(restore.pos);
+      controls.target.copy(restore.target);
+      camera.fov = restore.fov;
+      // applyCamera() sets the zoom-out limit per preset; without this the room
+      // keeps the overview's wider limit after a poster is taken from a close-up.
+      controls.maxDistance = restore.maxDistance;
+      camera.updateProjectionMatrix();
+      controls.update();
+      camTween = restore.tween;
+      updateHudDom();
+      stepFrame(0.001);
+    }
 
     let dataUrl = out.toDataURL('image/webp', 0.88);
     if (!dataUrl || !dataUrl.startsWith('data:image/webp')) {
@@ -1314,8 +1346,7 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
     setQuality: (q) => applyConfig({ quality: q }),
     setHudVisible: (visible) => {
       isEmbeddedMode = !visible;
-      const el = document.getElementById('hudLayer');
-      if (el) el.style.display = visible ? '' : 'none';
+      document.getElementById('hudLayer')?.classList.toggle('standalone', visible);
     },
     randomizePreview: async () => {
       randomSeedCounter += 7919;
