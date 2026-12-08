@@ -6,8 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../performance/performance_state.dart';
 import '../../state/android_features.dart';
+import '../common/expand_reveal.dart';
+import '../common/row_marks.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
+import '../theme/typography.dart';
+import 'index/spot_anchor.dart';
 import 'settings_widgets.dart';
 
 String performanceModeLabel(L10n l10n, PerformanceMode mode) => switch (mode) {
@@ -31,17 +35,41 @@ class PerformanceSettingsTile extends ConsumerWidget {
   );
 }
 
-class PerformancePage extends ConsumerWidget {
+class PerformancePage extends ConsumerStatefulWidget {
   const PerformancePage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PerformancePage> createState() => _PerformancePageState();
+}
+
+class _PerformancePageState extends ConsumerState<PerformancePage> {
+  static const _detailSpotIds = {'progressive-blur', 'text-shimmer', 'text-scramble', 'dynamic-toolbar'};
+
+  bool _detailsOpen = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final target = SpotFocus.maybeOf(context)?.target;
+    if (!_detailsOpen && target != null && _detailSpotIds.contains(target)) {
+      _detailsOpen = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final prefs = ref.watch(performancePrefsProvider);
     final defaults = ref.watch(performanceDefaultsProvider);
     final thermal = ref.watch(performanceProvider.select((s) => s.thermalLightweight));
     final notifier = ref.read(performancePrefsProvider.notifier);
     final ohos = ref.watch(operatingSystemProvider) == 'ohos';
+    final detailCount = [
+      defaults.progressiveBlur,
+      defaults.textShimmer,
+      defaults.textScramble,
+      defaults.dynamicToolbar,
+    ].where((on) => on).length;
     return AppPage.list(
       title: l10n.performanceTitle,
       children: [
@@ -116,7 +144,7 @@ class PerformancePage extends ConsumerWidget {
               onChanged: (value) => unawaited(notifier.setAnimations(value)),
             ),
             // A finer choice inside animations: with them off there is nothing to choose.
-            if (!defaults.reduceMotion && !MediaQuery.disableAnimationsOf(context))
+            if (!defaults.reduceMotion && !MediaQuery.disableAnimationsOf(context)) ...[
               SettingsSwitchTile(
                 key: const ValueKey('performance-fluid'),
                 spot: Spots.fluidMotion,
@@ -124,7 +152,70 @@ class PerformancePage extends ConsumerWidget {
                 value: defaults.fluidMotion,
                 onChanged: (value) => unawaited(notifier.setFluid(value)),
               ),
-            if (prefs.blur != null || prefs.animations != null || prefs.fluid != null)
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    expanded: _detailsOpen,
+                    child: SettingsTile(
+                      key: const ValueKey('performance-motion-details'),
+                      title: l10n.performanceMotionDetails,
+                      subtitle: l10n.performanceMotionDetailsHint,
+                      value: Text(
+                        '$detailCount/4',
+                        style: AppType.tabular(
+                          Theme.of(context).textTheme.bodyMedium!
+                              .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                      ),
+                      trailing: RowExpandArrow(open: _detailsOpen),
+                      onTap: () => setState(() => _detailsOpen = !_detailsOpen),
+                    ),
+                  ),
+                  ExpandReveal(
+                    open: _detailsOpen,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 2,
+                        children: [
+                          SettingsSwitchTile(
+                            key: const ValueKey('performance-progressive-blur'),
+                            spot: Spots.progressiveBlur,
+                            subtitle: l10n.performanceProgressiveBlurHint,
+                            value: defaults.progressiveBlur,
+                            onChanged: defaults.blur ? (value) => unawaited(notifier.setProgressiveBlur(value)) : null,
+                          ),
+                          SettingsSwitchTile(
+                            key: const ValueKey('performance-text-shimmer'),
+                            spot: Spots.textShimmer,
+                            subtitle: l10n.performanceTextShimmerHint,
+                            value: defaults.textShimmer,
+                            onChanged: (value) => unawaited(notifier.setTextShimmer(value)),
+                          ),
+                          SettingsSwitchTile(
+                            key: const ValueKey('performance-text-scramble'),
+                            spot: Spots.textScramble,
+                            subtitle: l10n.performanceTextScrambleHint,
+                            value: defaults.textScramble,
+                            onChanged: (value) => unawaited(notifier.setTextScramble(value)),
+                          ),
+                          SettingsSwitchTile(
+                            key: const ValueKey('performance-dynamic-toolbar'),
+                            spot: Spots.dynamicToolbar,
+                            subtitle: l10n.performanceDynamicToolbarHint,
+                            value: defaults.dynamicToolbar,
+                            onChanged: (value) => unawaited(notifier.setDynamicToolbar(value)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (prefs.hasEffectOverrides)
               SettingsTile(
                 key: const ValueKey('performance-reset-effects'),
                 title: l10n.performanceFollowMode,

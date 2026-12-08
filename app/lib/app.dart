@@ -238,7 +238,15 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     final locale = _resolveLocale();
     final performance = ref.watch(
       performanceDefaultsProvider.select(
-        (p) => (blur: p.blur, reduceMotion: p.reduceMotion, fluidMotion: p.fluidMotion),
+        (p) => (
+          blur: p.blur,
+          reduceMotion: p.reduceMotion,
+          fluidMotion: p.fluidMotion,
+          progressiveBlur: p.progressiveBlur,
+          textShimmer: p.textShimmer,
+          textScramble: p.textScramble,
+          dynamicToolbar: p.dynamicToolbar,
+        ),
       ),
     );
     final reduced =
@@ -292,6 +300,10 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
           data: media.copyWith(disableAnimations: media.disableAnimations || performance.reduceMotion),
           child: AppMotionScope(
             fluid: fluid,
+            progressiveBlur: performance.progressiveBlur && !reduced,
+            textShimmer: performance.textShimmer && !reduced,
+            textScramble: performance.textScramble && !reduced,
+            dynamicToolbar: performance.dynamicToolbar && !reduced,
             child: ThemeRevealHost(
               child: Stack(
                 fit: StackFit.expand,

@@ -14164,6 +14164,36 @@ class L10nEn extends L10n {
       'Springy releases, a soft glow under your finger, cards that open into pages. Costs almost no battery';
 
   @override
+  String get performanceMotionDetails => 'Motion details';
+
+  @override
+  String get performanceMotionDetailsHint => 'Tune progressive blur, shimmer, and text reveal';
+
+  @override
+  String get performanceProgressiveBlur => 'Progressive edge blur';
+
+  @override
+  String get performanceProgressiveBlurHint => 'Soften content fading under top and bottom bars';
+
+  @override
+  String get performanceTextShimmer => 'Thinking text shimmer';
+
+  @override
+  String get performanceTextShimmerHint => 'Subtle sheen across thinking and active status labels';
+
+  @override
+  String get performanceTextScramble => 'Text scramble reveal';
+
+  @override
+  String get performanceTextScrambleHint => 'Decode-style character transition on status and title changes';
+
+  @override
+  String get performanceDynamicToolbar => 'Dynamic toolbar motion';
+
+  @override
+  String get performanceDynamicToolbarHint => 'Spring transitions when toolbars expand and settle';
+
+  @override
   String get performanceFollowMode => 'Follow the performance mode';
 
   @override
@@ -21459,6 +21489,9 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwFluidMotion => 'fluid,spring,bounce,glow,smooth';
+
+  @override
+  String get searchKwMotionDetails => 'motion details,progressive blur,shimmer,scramble,toolbar';
 
   @override
   String get searchKwNotifyEnabled => 'notifications on,turn off notifications';

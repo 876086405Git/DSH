@@ -1245,6 +1245,7 @@ class _Steps extends StatelessWidget {
                       AnimatedRotation(
                         turns: open ? 0.5 : 0.0,
                         duration: AppMotion.of(context, AppMotion.quick),
+                        curve: AppMotion.collapseCurve,
                         child: Icon(AppIcons.expand, size: 14, color: colors.textTertiary),
                       ),
                     ],

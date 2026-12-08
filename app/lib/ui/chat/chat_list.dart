@@ -321,10 +321,11 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
     p.jumpTo(p.pixels + gap * (1 - math.exp(-seconds / _glideSeconds)));
   }
 
-  /// 回到底部按钮 / 新内容角标。用 notifier 而不是 setState:
-  /// 显隐翻转不该重建整个列表。
+  /// 回到底部按钮 / 新内容角标与未读数。用 notifier 而不是 setState:
+  /// 显隐翻转与未读累加不该重建整个列表。
   final _showJump = ValueNotifier<bool>(false);
   final _hasNew = ValueNotifier<bool>(false);
+  final _newCount = ValueNotifier<int>(0);
 
   _JumpToBottom? _jump;
 
@@ -334,7 +335,13 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
         state.questions.length + state.approvals.where((a) => !state.autoAnswered.contains(a.eventId)).length;
     final button = _jump;
     if (button != null && button.waiting == waiting) return button;
-    return _jump = _JumpToBottom(visible: _showJump, hasNew: _hasNew, waiting: waiting, onTap: jumpToBottom);
+    return _jump = _JumpToBottom(
+      visible: _showJump,
+      hasNew: _hasNew,
+      newCount: _newCount,
+      waiting: waiting,
+      onTap: jumpToBottom,
+    );
   }
 
   /// before 段最后一行的主键;null = before 段为空。首次加载完成时确定。
@@ -443,6 +450,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
     _scroll.dispose();
     _showJump.dispose();
     _hasNew.dispose();
+    _newCount.dispose();
     super.dispose();
   }
 
@@ -555,6 +563,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
     _snapNext = true;
     _stopGlide();
     _hasNew.value = false;
+    _newCount.value = 0;
     _showJump.value = false;
     _follow();
   }
@@ -659,7 +668,10 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
     // every tiny scroll/layout oscillation around 160.
     final far = !_atBottom(_showJump.value ? 24 : 160);
     if (_showJump.value != far) _showJump.value = far;
-    if (!far) _hasNew.value = false;
+    if (!far) {
+      _hasNew.value = false;
+      _newCount.value = 0;
+    }
     _maybeLoadOlder(metrics);
   }
 
@@ -727,6 +739,8 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
     final previousRows = _rows;
     final previousKeys = _index;
     final previousSplit = _split;
+    final hadSplit = _splitChosen;
+    final hadPending = previousRows.any((row) => row is PendingRow);
     final previousOldest = _oldestRowSeq;
     _oldestRowSeq = s.items
         .map(
@@ -775,7 +789,7 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
     }
     _autoAnswered = s.autoAnswered;
     if (!identical(previousKeys, _index)) {
-      _markFresh(previousKeys, hadPending: previousRows.any((row) => row is PendingRow), loading: s.loading);
+      _markFresh(previousKeys, hadPending: hadPending, loading: s.loading);
     }
 
     if (s.pending.length > _lastPendingCount) {
@@ -783,7 +797,10 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
       _pinned = true;
       _goingUp = false;
       _followNow = true;
-      _afterFrame(() => _hasNew.value = false);
+      _afterFrame(() {
+        _hasNew.value = false;
+        _newCount.value = 0;
+      });
     }
     _lastPendingCount = s.pending.length;
 
@@ -848,9 +865,64 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
 
     if (_pinned) {
       _follow();
-    } else if (_rows.length != previousLength || s.running) {
-      _afterFrame(() => _hasNew.value = true);
+    } else {
+      final added = !s.loading && hadSplit
+          ? _countAddedTrailingRows(
+              previousKeys,
+              previousRows: previousRows,
+              hadPending: hadPending,
+              prependedOldest: prepended ? previousOldest : null,
+            )
+          : 0;
+      if (added > 0 || (!prepended && _rows.length != previousLength) || s.running) {
+        _afterFrame(() {
+          if (_pinned) return;
+          _hasNew.value = true;
+          if (added > 0) _newCount.value += added;
+        });
+      }
     }
+  }
+
+  /// 统计本次派生在底端（`_split` 之后）真正新增的消息行数，用于非贴底未读计数。
+  /// 顶部拉取更早历史、合并工具组、收起回合过程与流式同消息续写均不重复累加。
+  int _countAddedTrailingRows(
+    Map<String, int> previous, {
+    required List<ChatRow> previousRows,
+    required bool hadPending,
+    int? prependedOldest,
+  }) {
+    Set<String>? previousFoldedKeys;
+    for (final row in previousRows) {
+      if (row is TurnProcessRow) {
+        final keys = previousFoldedKeys ??= <String>{};
+        for (final child in row.rows) {
+          keys.add(child.key);
+        }
+      }
+    }
+    var added = 0;
+    for (var i = _split; i < _rows.length; i++) {
+      final row = _rows[i];
+      if (previous.containsKey(row.key)) continue;
+      if (previousFoldedKeys != null && previousFoldedKeys.contains(row.key)) continue;
+      final counts = switch (row) {
+        PendingRow() ||
+        AssistantRow() ||
+        ToolCallRow() ||
+        NoticeRowData() ||
+        ApprovalRow() ||
+        QuestionRow() ||
+        ChangeCardRow() ||
+        ArtifactCardRow() ||
+        CommandNoticeRow() => true,
+        TurnFootnoteRow(:final trace) => prependedOldest == null || trace.startSeq >= prependedOldest,
+        UserRow() => !hadPending,
+        _ => false,
+      };
+      if (counts) added++;
+    }
+    return added;
   }
 
   /// Drafts trail the list (no seq yet).
@@ -2053,14 +2125,22 @@ class _HistoryHeader extends StatelessWidget {
 /// 同规格);离开期间有新内容加主色角标。有待确认的审批 / 提问时换成一枚
 /// 同高的胶囊。两种形态之间交叉淡变。
 class _JumpToBottom extends StatelessWidget {
-  const _JumpToBottom({required this.visible, required this.hasNew, required this.waiting, required this.onTap});
+  const _JumpToBottom({
+    required this.visible,
+    required this.hasNew,
+    required this.newCount,
+    required this.waiting,
+    required this.onTap,
+  });
 
   final ValueListenable<bool> visible;
   final ValueListenable<bool> hasNew;
+  final ValueListenable<int> newCount;
   final int waiting;
   final VoidCallback onTap;
 
   static const _size = 44.0;
+  static const _fluidOffset = 10.0;
 
   @override
   Widget build(BuildContext context) {
@@ -2070,6 +2150,7 @@ class _JumpToBottom extends StatelessWidget {
     final dsh = DshColors.of(context);
     final quick = AppMotion.of(context, AppMotion.quick);
     final fluid = AppMotion.fluid(context);
+    final popDuration = AppMotion.of(context, AppMotion.popCurve.duration);
 
     final pill = GlassSurface(
       key: const ValueKey('waiting'),
@@ -2087,7 +2168,7 @@ class _JumpToBottom extends StatelessWidget {
             children: [
               Icon(AppIcons.approval, size: 18, color: dsh.warning),
               const SizedBox(width: 8),
-              Text(l10n.chatWaitingCount(waiting), style: AppType.tabular(theme.textTheme.labelLarge!)),
+              RollingCount(l10n.chatWaitingCount(waiting), style: AppType.tabular(theme.textTheme.labelLarge!)),
               const SizedBox(width: 4),
               Icon(AppIcons.scrollToBottom, size: 18, color: colors.onSurfaceVariant),
             ],
@@ -2111,26 +2192,53 @@ class _JumpToBottom extends StatelessWidget {
               child: Center(child: Icon(AppIcons.scrollToBottom, size: 22, color: colors.onSurface)),
             ),
           ),
-          // 角标圆心落在圆钮 45° 的边上(离右上角 22·(1−cos45°) ≈ 6.4)。
+          // 无新增计数但有流式续写时，角标圆心落在圆钮 45° 的边上(离右上角 22·(1−cos45°) ≈ 6.4)。
           Positioned(
             top: 2,
             right: 2,
             child: ValueListenableBuilder<bool>(
               valueListenable: hasNew,
-              builder: (context, fresh, _) => AnimatedScale(
-                scale: fresh ? 1 : 0,
-                duration: fluid && fresh ? AppMotion.popCurve.duration : quick,
-                curve: fluid && fresh ? AppMotion.popCurve : AppMotion.std,
-                child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: colors.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: colors.surface, width: 1.5),
-                  ),
-                ),
+              builder: (context, fresh, _) => ValueListenableBuilder<int>(
+                valueListenable: newCount,
+                builder: (context, count, _) {
+                  final showDot = fresh && count == 0;
+                  return AnimatedScale(
+                    scale: showDot ? 1 : 0,
+                    duration: fluid && showDot ? popDuration : quick,
+                    curve: fluid && showDot ? AppMotion.popCurve : AppMotion.std,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: colors.primary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: colors.surface, width: 1.5),
+                      ),
+                    ),
+                  );
+                },
               ),
+            ),
+          ),
+          // 非贴底收到新消息行时显示未读数小徽章（>99 记 99+），灵动档滚动数字。
+          Positioned(
+            top: -4,
+            right: -4,
+            child: ValueListenableBuilder<int>(
+              valueListenable: newCount,
+              builder: (context, count, _) {
+                final showBadge = count > 0;
+                return AnimatedScale(
+                  scale: showBadge ? 1 : 0.9,
+                  duration: fluid && showBadge ? popDuration : quick,
+                  curve: fluid && showBadge ? AppMotion.popCurve : AppMotion.enter,
+                  child: AnimatedOpacity(
+                    opacity: showBadge ? 1 : 0,
+                    duration: quick,
+                    child: showBadge ? _UnreadCountBadge(count: count) : const SizedBox.shrink(),
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -2139,27 +2247,79 @@ class _JumpToBottom extends StatelessWidget {
 
     return ValueListenableBuilder<bool>(
       valueListenable: visible,
-      builder: (context, show, _) => PetAvoid(
-        active: show,
-        child: IgnorePointer(
-          ignoring: !show,
-          child: AnimatedScale(
-            scale: show ? 1 : (fluid ? 0.6 : 0.8),
-            duration: fluid && show ? AppMotion.popCurve.duration : quick,
-            curve: fluid && show ? AppMotion.popCurve : AppMotion.enter,
-            child: AnimatedOpacity(
-              opacity: show ? 1 : 0,
-              duration: quick,
-              child: Semantics(
-                button: true,
-                label: waiting > 0 ? l10n.chatWaitingBackToBottom(waiting) : l10n.chatBackToBottom,
-                excludeSemantics: true,
-                onTap: onTap,
-                child: AnimatedSwitcher(
+      builder: (context, show, _) {
+        final offsetY = fluid && !show ? _fluidOffset : 0.0;
+        return PetAvoid(
+          active: show,
+          child: IgnorePointer(
+            ignoring: !show,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: offsetY),
+              duration: fluid && show ? popDuration : quick,
+              curve: fluid && show ? AppMotion.popCurve : AppMotion.exit,
+              builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
+              child: AnimatedScale(
+                scale: show ? 1 : (fluid ? 0.6 : 0.8),
+                duration: fluid && show ? popDuration : quick,
+                curve: fluid && show ? AppMotion.popCurve : AppMotion.enter,
+                child: AnimatedOpacity(
+                  opacity: show ? 1 : 0,
                   duration: quick,
-                  layoutBuilder: (current, previous) =>
-                      Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
-                  child: waiting > 0 ? pill : circle,
+                  child: Semantics(
+                    button: true,
+                    label: waiting > 0 ? l10n.chatWaitingBackToBottom(waiting) : l10n.chatBackToBottom,
+                    excludeSemantics: true,
+                    onTap: onTap,
+                    child: AnimatedSwitcher(
+                      duration: quick,
+                      layoutBuilder: (current, previous) =>
+                          Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
+                      child: waiting > 0 ? pill : circle,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 回到底部圆钮右上角的紧凑未读数徽章（超 99 记 `99+`）。
+class _UnreadCountBadge extends StatelessWidget {
+  const _UnreadCountBadge({required this.count});
+
+  final int count;
+
+  static const _height = 18.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final label = count > 99 ? '99+' : '$count';
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: _height, minHeight: _height, maxHeight: _height),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: colors.primary,
+          shape: StadiumBorder(side: BorderSide(color: colors.surface, width: 1.5)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          child: Center(
+            widthFactor: 1,
+            child: RollingCount(
+              label,
+              textScaler: TextScaler.noScaling,
+              style: AppType.tabular(
+                theme.textTheme.labelSmall!.copyWith(
+                  fontSize: 10.5,
+                  color: colors.onPrimary,
+                  fontWeight: FontWeight.w600,
+                  height: 1,
                 ),
               ),
             ),

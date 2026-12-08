@@ -174,6 +174,22 @@ abstract final class AppMotion {
   static bool fluid(BuildContext context) =>
       !reduced(context) && (context.dependOnInheritedWidgetOfExactType<AppMotionScope>()?.fluid ?? false);
 
+  /// 渐进边缘模糊（设置 → 性能 → 动效细节），系统移除动画时一定是否。
+  static bool progressiveBlur(BuildContext context) =>
+      !reduced(context) && (context.dependOnInheritedWidgetOfExactType<AppMotionScope>()?.progressiveBlur ?? false);
+
+  /// 思考与执行状态文字扫光（设置 → 性能 → 动效细节），系统移除动画时一定是否。
+  static bool textShimmer(BuildContext context) =>
+      !reduced(context) && (context.dependOnInheritedWidgetOfExactType<AppMotionScope>()?.textShimmer ?? false);
+
+  /// 标题与状态切换文字乱序出场（设置 → 性能 → 动效细节，默认关闭），系统移除动画时一定是否。
+  static bool textScramble(BuildContext context) =>
+      !reduced(context) && (context.dependOnInheritedWidgetOfExactType<AppMotionScope>()?.textScramble ?? false);
+
+  /// 弹出与展开工具栏弹簧动效（设置 → 性能 → 动效细节），系统移除动画时一定是否。
+  static bool dynamicToolbar(BuildContext context) =>
+      !reduced(context) && (context.dependOnInheritedWidgetOfExactType<AppMotionScope>()?.dynamicToolbar ?? false);
+
   /// 灵动档下列表拉过头时回弹;否则交给平台默认(null)。别用在聊天列表和它里面的
   /// 滚动区:回弹不发 OverscrollNotification,`OverscrollForwarder` 会失效。
   static ScrollPhysics? scrollPhysics(BuildContext context) =>
@@ -186,15 +202,32 @@ abstract final class AppMotion {
   static Duration of(BuildContext context, Duration duration) => reduced(context) ? Duration.zero : duration;
 }
 
-/// 告诉子树当前是不是灵动档([AppMotion.fluid])。挂在 `MaterialApp.builder` 里;
-/// 树上没有它(测试、独立预览)就是标准档。
+/// 告诉子树当前的动效开关（[AppMotion.fluid] 及 4 项精细动效）。挂在 `MaterialApp.builder` 里；
+/// 树上没有它（测试、独立预览）就是标准档且精细动效全关。
 class AppMotionScope extends InheritedWidget {
-  const AppMotionScope({super.key, required this.fluid, required super.child});
+  const AppMotionScope({
+    super.key,
+    required this.fluid,
+    this.progressiveBlur = false,
+    this.textShimmer = false,
+    this.textScramble = false,
+    this.dynamicToolbar = false,
+    required super.child,
+  });
 
   final bool fluid;
+  final bool progressiveBlur;
+  final bool textShimmer;
+  final bool textScramble;
+  final bool dynamicToolbar;
 
   @override
-  bool updateShouldNotify(AppMotionScope oldWidget) => fluid != oldWidget.fluid;
+  bool updateShouldNotify(AppMotionScope oldWidget) =>
+      fluid != oldWidget.fluid ||
+      progressiveBlur != oldWidget.progressiveBlur ||
+      textShimmer != oldWidget.textShimmer ||
+      textScramble != oldWidget.textScramble ||
+      dynamicToolbar != oldWidget.dynamicToolbar;
 }
 
 /// 把弹簧换算成曲线,给只认「曲线 + 时长」的接口([AnimatedSwitcher]、

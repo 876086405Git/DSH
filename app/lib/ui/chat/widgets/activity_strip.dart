@@ -14,6 +14,7 @@ import '../../../state/android_features.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/run_pulse.dart';
 import '../../common/fluid_bits.dart';
+import '../../common/text_shimmer.dart';
 import '../../pets/pet_perch.dart';
 import '../../theme/theme.dart';
 import '../activity_copy.dart';
@@ -373,7 +374,7 @@ class _Line extends StatelessWidget {
             child: Row(
               key: ValueKey('${a.title}\u0000$second'),
               children: [
-                Text(a.title, style: titleStyle),
+                TextShimmer(a.title, style: titleStyle, active: !a.waiting),
                 if (second.isNotEmpty) ...[
                   const SizedBox(width: 6),
                   Flexible(

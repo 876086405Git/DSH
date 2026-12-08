@@ -17,11 +17,11 @@ import '../../state/models_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
-import '../common/fluid_bits.dart';
 import '../common/pressable.dart';
 import '../common/segmented_pill.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/smooth_size.dart';
+import '../common/text_scramble.dart';
 import '../common/read_list_status.dart';
 import '../common/ui_trace.dart';
 import '../onboarding/api_key_page.dart';
@@ -83,6 +83,7 @@ class ComposerModelPill extends ConsumerWidget {
       Composer.prepareFooterAction(context);
       showModelSheet(context, current: effective, onSelected: onSelected);
     }
+
     return Semantics(
       button: true,
       label: [
@@ -110,17 +111,14 @@ class ComposerModelPill extends ConsumerWidget {
                 duration: AppMotion.of(context, AppMotion.quick),
                 curve: AppMotion.std,
                 alignment: AlignmentDirectional.centerStart,
-                child: FluidTextSwap(
-                  value: label,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontSize: 12.5,
-                      color: colors.onSurface,
-                      fontWeight: FontWeight.w400,
-                    ),
+                child: TextScramble(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontSize: 12.5,
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -163,9 +161,75 @@ class ModelChip extends ConsumerWidget {
     final effort = effective?.reasoningEffort;
     final label = modelShortName(effective, catalog);
     final quick = AppMotion.of(context, AppMotion.quick);
+    final scramble = AppMotion.textScramble(context);
     final em = MediaQuery.textScalerOf(context).scale(13);
     final style = theme.textTheme.labelMedium?.copyWith(fontSize: 13);
     void open() => showModelSheet(context, current: effective, onSelected: onSelected);
+    final chipLabel = scramble
+        ? _ChipLabel(
+            gap: 5,
+            minTextWidth: em * 2.5,
+            maxTextWidth: em * 10,
+            children: [
+              if (effort != null)
+                Row(
+                  key: const ValueKey('chip-name-effort'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: TextScramble(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                    ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: em * 4.5),
+                      child: TextScramble(
+                        ' · ${effortLabel(effort)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w400),
+                      ),
+                    ),
+                  ],
+                ),
+              TextScramble(
+                label,
+                key: const ValueKey('chip-name'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+            ],
+          )
+        : AnimatedSwitcher(
+            duration: quick,
+            layoutBuilder: (current, previous) =>
+                Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+            child: _ChipLabel(
+              key: ValueKey('$label\u0000$effort'),
+              gap: 5,
+              // About two letters and an ellipsis; a long name
+              // stops at ten characters' width.
+              minTextWidth: em * 2.5,
+              maxTextWidth: em * 10,
+              children: [
+                if (effort != null)
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: label),
+                        TextSpan(
+                          text: ' · ${effortLabel(effort)}',
+                          style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontWeight: FontWeight.w400),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+              ],
+            ),
+          );
     return GlassSurface(
       tier: GlassTier.chrome,
       // Built by the screen, not by the header, so it asks for the header's glass itself.
@@ -192,42 +256,7 @@ class ModelChip extends ConsumerWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    child: AnimatedSwitcher(
-                      duration: quick,
-                      layoutBuilder: (current, previous) =>
-                          Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-                      child: _ChipLabel(
-                        key: ValueKey('$label\u0000$effort'),
-                        gap: 5,
-                        // About two letters and an ellipsis; a long name
-                        // stops at ten characters' width.
-                        minTextWidth: em * 2.5,
-                        maxTextWidth: em * 10,
-                        children: [
-                          if (effort != null)
-                            Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(text: label),
-                                  TextSpan(
-                                    text: ' · ${effortLabel(effort)}',
-                                    style: TextStyle(
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: style,
-                            ),
-                          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
-                        ],
-                      ),
-                    ),
-                  ),
+                  Flexible(child: chipLabel),
                   Icon(AppIcons.expand, size: _chevron, color: theme.colorScheme.onSurfaceVariant),
                 ],
               ),

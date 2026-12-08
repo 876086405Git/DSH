@@ -14,7 +14,9 @@ import '../../themes/theme_pack.dart';
 import '../../wallpaper/clip_texture.dart';
 import '../../wallpaper/wallpaper_frames.dart';
 import '../../wallpaper/wallpaper_render.dart' show WallpaperBake;
+import '../common/progressive_blur.dart';
 import 'backdrop_frame.dart';
+import 'motion.dart';
 import 'surfaces.dart';
 import 'theme_style.dart';
 
@@ -946,13 +948,26 @@ class _BackdropScope extends InheritedWidget {
 /// 整页、和页面左上角对齐。分栏布局里的一栏(宽屏的聊天栏、详情栏)由
 /// [BackdropFrame] 告知它在整张背景里的位置,照样对得上。
 class BackdropVeil extends StatelessWidget {
-  const BackdropVeil({super.key, required this.solidHeight, this.feather = 14, this.glow = true}) : fromTop = false;
+  const BackdropVeil({
+    super.key,
+    required this.solidHeight,
+    this.feather = 14,
+    this.glow = true,
+    this.progressiveBlur = false,
+    this.blurSigma = 8,
+  }) : fromTop = false;
 
   /// 顶部版:从顶边往下 [height] 实心,再往下 [feather] 缓缓淡出(页面顶栏
   /// 后面)。同样要铺满整页、和页面左上角对齐。
-  BackdropVeil.top({super.key, required double height, this.feather = 14, this.glow = true})
-    : solidHeight = _FixedHeight(height),
-      fromTop = true;
+  BackdropVeil.top({
+    super.key,
+    required double height,
+    this.feather = 14,
+    this.glow = true,
+    this.progressiveBlur = false,
+    this.blurSigma = 8,
+  }) : solidHeight = _FixedHeight(height),
+       fromTop = true;
 
   /// 从底边往上实心的高度。由页面布局在排好浮动控件时写入:遮罩画在布局
   /// 之后,不经过重建,这一帧就按新高度画,和控件严丝合缝。
@@ -961,6 +976,12 @@ class BackdropVeil extends StatelessWidget {
   /// 实心区之外(底部版在上、顶部版在下)的淡出高度。
   final double feather;
   final bool glow;
+
+  /// 在羽化淡出区下方叠一层 [ProgressiveBlur]（受 `AppMotion.progressiveBlur` 门控）。
+  final bool progressiveBlur;
+
+  /// [progressiveBlur] 开启时的最贴边最大模糊半径 σ。
+  final double blurSigma;
 
   /// 顶部版([BackdropVeil.top])。
   final bool fromTop;
@@ -992,31 +1013,91 @@ class BackdropVeil extends StatelessWidget {
         ),
       ),
     );
+    final useProgressiveBlur = progressiveBlur && AppMotion.progressiveBlur(context);
     final video = scope?.picture?.video;
+    final Widget content = !useProgressiveBlur && video == null
+        ? band
+        : Stack(
+            fit: StackFit.expand,
+            children: [
+              if (useProgressiveBlur)
+                _ProgressiveVeilBlur(solidHeight: solidHeight, feather: feather, fromTop: fromTop, maxSigma: blurSigma),
+              band,
+              if (video != null)
+                _VideoBand(
+                  video: video,
+                  fade: scope!.picture!.fade,
+                  area: area,
+                  origin: origin,
+                  solidHeight: solidHeight,
+                  feather: feather,
+                  fromTop: fromTop,
+                ),
+            ],
+          );
     return IgnorePointer(
       // A layer of its own: a moving picture's next frame repaints the band, not the bars and
       // the list around it.
-      child: RepaintBoundary(
-        child: video == null
-            ? band
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  band,
-                  _VideoBand(
-                    video: video,
-                    fade: scope!.picture!.fade,
-                    area: area,
-                    origin: origin,
-                    solidHeight: solidHeight,
-                    feather: feather,
-                    fromTop: fromTop,
-                  ),
-                ],
-              ),
+      child: RepaintBoundary(child: content),
+    );
+  }
+}
+
+/// 在 [BackdropVeil] 的羽化淡出区后叠 [ProgressiveBlur]，用 [SingleChildLayoutDelegate]
+/// 同步响应 [solidHeight] 布局变化，避免布局阶段写 `ValueNotifier` 触发 mid-layout rebuild。
+class _ProgressiveVeilBlur extends StatelessWidget {
+  const _ProgressiveVeilBlur({
+    required this.solidHeight,
+    required this.feather,
+    required this.fromTop,
+    required this.maxSigma,
+  });
+
+  final ValueListenable<double> solidHeight;
+  final double feather;
+  final bool fromTop;
+  final double maxSigma;
+
+  @override
+  Widget build(BuildContext context) {
+    if (feather <= 0) return const SizedBox.shrink();
+    final maxBlurHeight = feather * 1.35;
+    return CustomSingleChildLayout(
+      delegate: _ProgressiveVeilBlurDelegate(solidHeight: solidHeight, feather: feather, fromTop: fromTop),
+      child: ProgressiveBlur(
+        direction: fromTop ? AxisDirection.up : AxisDirection.down,
+        height: maxBlurHeight,
+        maxSigma: maxSigma,
       ),
     );
   }
+}
+
+class _ProgressiveVeilBlurDelegate extends SingleChildLayoutDelegate {
+  _ProgressiveVeilBlurDelegate({required this.solidHeight, required this.feather, required this.fromTop})
+    : super(relayout: solidHeight);
+
+  final ValueListenable<double> solidHeight;
+  final double feather;
+  final bool fromTop;
+
+  double get _overlap => math.min(math.max(0.0, solidHeight.value), feather * 0.35);
+
+  double get _blurHeight => solidHeight.value + feather <= 0 ? 0.0 : feather + _overlap;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(width: constraints.maxWidth, height: _blurHeight);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final offset = math.max(0.0, solidHeight.value - _overlap);
+    return Offset(0, fromTop ? offset : math.max(0.0, size.height - offset - childSize.height));
+  }
+
+  @override
+  bool shouldRelayout(_ProgressiveVeilBlurDelegate oldDelegate) =>
+      oldDelegate.solidHeight != solidHeight || oldDelegate.feather != feather || oldDelegate.fromTop != fromTop;
 }
 
 /// [BackdropVeil]'s band of a playing clip: the clip laid out over the whole backdrop (from the
@@ -1054,7 +1135,7 @@ class _VideoBand extends StatelessWidget {
               : Rect.fromLTWH(0, page.height - band, page.width, band);
           final edge = (feather / band).clamp(0.0, 1.0);
           // The veil's eased ramp, as a mask over the band.
-          const samples = 8;
+          final samples = feather > 16 ? 16 : 8;
           final stops = <double>[];
           final colors = <Color>[];
           for (var i = 0; i <= samples; i++) {
@@ -1151,7 +1232,7 @@ class _VeilPainter extends CustomPainter {
         : Rect.fromLTWH(0, size.height - band, size.width, band);
     final fade = (feather / band).clamp(0.0, 1.0);
     // Eased ramp: a linear one reads as a crease at both ends.
-    const samples = 8;
+    final samples = feather > 16 ? 16 : 8;
     final stops = <double>[];
     final colors = <Color>[];
     if (fromTop) {

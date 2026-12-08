@@ -13439,6 +13439,36 @@ class L10nZh extends L10n {
   String get performanceFluidHint => '弹性回弹、按压光晕、卡片展开成页面。几乎不增加耗电';
 
   @override
+  String get performanceMotionDetails => '动效细节';
+
+  @override
+  String get performanceMotionDetailsHint => '按需开启渐进模糊、扫光与文字出场';
+
+  @override
+  String get performanceProgressiveBlur => '渐进边缘模糊';
+
+  @override
+  String get performanceProgressiveBlurHint => '顶栏与底栏下方柔和过渡模糊';
+
+  @override
+  String get performanceTextShimmer => '思考文字扫光';
+
+  @override
+  String get performanceTextShimmerHint => '思考与执行状态文字轻柔扫光';
+
+  @override
+  String get performanceTextScramble => '文字乱序出场';
+
+  @override
+  String get performanceTextScrambleHint => '标题与状态切换时字符轻度解码过渡';
+
+  @override
+  String get performanceDynamicToolbar => '弹出工具栏动效';
+
+  @override
+  String get performanceDynamicToolbarHint => '工具栏展开与回落使用弹簧过渡';
+
+  @override
   String get performanceFollowMode => '效果跟随性能模式';
 
   @override
@@ -20398,6 +20428,9 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwFluidMotion => '灵动,弹性,回弹,光晕,丝滑';
+
+  @override
+  String get searchKwMotionDetails => '动效细节,渐进模糊,扫光,乱序,工具栏';
 
   @override
   String get searchKwNotifyEnabled => '通知开关,关闭通知';

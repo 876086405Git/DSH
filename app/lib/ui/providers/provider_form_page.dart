@@ -474,7 +474,12 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> with FieldP
                 SettingsTile(
                   key: _fieldKeys[_F.headers],
                   title: l10n.engineProviderHeaders,
-                  trailing: Icon(_headersOpen ? AppIcons.collapse : AppIcons.expand, size: 18),
+                  trailing: AnimatedRotation(
+                    turns: _headersOpen ? 0.5 : 0,
+                    duration: AppMotion.of(context, AppMotion.collapse),
+                    curve: AppMotion.collapseCurve,
+                    child: const Icon(AppIcons.expand, size: 18),
+                  ),
                   onTap: () => setState(() => _headersOpen = !_headersOpen),
                 ),
                 ExpandReveal(

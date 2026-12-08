@@ -1008,6 +1008,30 @@ class _FreeTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
+    final InputDecoration decoration;
+    if (hasWallpaper) {
+      final dark = theme.brightness == Brightness.dark;
+      const radius = BorderRadius.all(Radius.circular(DshUiMetrics.wellRadius));
+      final restingBorder = OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: colors.onSurface.withValues(alpha: dark ? 0.14 : 0.12), width: 0.8),
+      );
+      decoration = InputDecoration(
+        hintText: hint,
+        filled: true,
+        fillColor: context.dshUiWell,
+        border: restingBorder,
+        enabledBorder: restingBorder,
+        disabledBorder: restingBorder,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(color: colors.primary, width: 1.5),
+        ),
+      );
+    } else {
+      decoration = InputDecoration(hintText: hint);
+    }
     // 用 App 自己的输入框样式（圆角描边、聚焦换主色），和别的输入框一致。
     return TextField(
       key: const ValueKey('dsh-ui-freetext'),
@@ -1021,7 +1045,7 @@ class _FreeTextField extends StatelessWidget {
       onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
       style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
       cursorColor: colors.primary,
-      decoration: InputDecoration(hintText: hint),
+      decoration: decoration,
     );
   }
 }

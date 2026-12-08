@@ -6,10 +6,12 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -67,7 +69,10 @@ import '../../state/workspaces_state.dart' show selectedWorkspaceProvider, works
 import '../../usage/usage_stats.dart';
 import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
+import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
+import '../common/pressable.dart';
+import '../common/progressive_blur.dart';
 import '../common/ui_trace.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/smooth_size.dart';
@@ -207,6 +212,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       });
       _scheduleInteraction();
     } else {
+      _sendToolbar = null;
       _endInteraction?.call();
       _endInteraction = null;
     }
@@ -278,6 +284,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   void _updateSlashDraft() {
     final value = _input.value;
     final text = value.text;
+    if (_sendToolbar != null && text != _sendToolbar!.text) {
+      setState(() => _sendToolbar = null);
+    }
     final slash = text.trimLeft().startsWith('/');
     _slashDraft.value = slash ? value : null;
     final dismissed = _dismissedSlashText;
@@ -300,6 +309,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         );
 
   KeyEventResult _composerKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape && _sendToolbar != null) {
+      _dismissSendToolbar();
+      return KeyEventResult.handled;
+    }
     final mention = _mentions.handleKey(node, event);
     if (mention != KeyEventResult.ignored) return mention;
     final composing = _input.value.composing;
@@ -316,6 +329,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   /// How far the list has scrolled under the header (0..1), for its fade.
   final _scrolledUnder = ValueNotifier<double>(0);
+
+  /// How far message content extends into the bottom composer veil band (0..1).
+  final _bottomScrolled = ValueNotifier<double>(0);
+  bool _bottomScrolledScheduled = false;
+  double? _pendingBottomScrolled;
+
+  /// Active inline send-mode toolbar intent (when `AppMotion.dynamicToolbar` is on).
+  _SendToolbarIntent? _sendToolbar;
+
+  void _reportBottomOverflow(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.vertical) return;
+    final next = (metrics.extentAfter / 24).clamp(0.0, 1.0);
+    if ((_bottomScrolled.value - next).abs() < 0.005 && _pendingBottomScrolled == null) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      _pendingBottomScrolled = next;
+      if (!_bottomScrolledScheduled) {
+        _bottomScrolledScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _bottomScrolledScheduled = false;
+          final pending = _pendingBottomScrolled;
+          _pendingBottomScrolled = null;
+          if (mounted && pending != null && (_bottomScrolled.value - pending).abs() >= 0.005) {
+            _bottomScrolled.value = pending;
+          }
+        });
+      }
+    } else {
+      _pendingBottomScrolled = null;
+      if ((_bottomScrolled.value - next).abs() >= 0.005) _bottomScrolled.value = next;
+    }
+  }
+
+  void _dismissSendToolbar() {
+    if (_sendToolbar != null) setState(() => _sendToolbar = null);
+  }
 
   /// Picked in the ＋ menu, not sent yet.
   List<DraftAttachment> _drafts = const [];
@@ -411,6 +459,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     if (_voice.active) unawaited(_voice.cancel());
     _mentions.dismiss();
     _dismissedSlashText = null;
+    _sendToolbar = null;
+    _pendingBottomScrolled = null;
+    if (_bottomScrolled.value != 0) _bottomScrolled.value = 0;
     _saveDraft();
     _draftKey = key;
     _spoken = null;
@@ -487,10 +538,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     ref.listenManual(activeConnectionProvider.select((c) => c.value?.client), (_, _) {
       _dropPreparedPhoneSkill();
       _draftScope = Object();
-      if (_creating != null || _syncWait != null) {
+      if (_creating != null || _syncWait != null || _sendToolbar != null) {
         setState(() {
           _creating = null;
           _syncWait = null;
+          _sendToolbar = null;
         });
       }
     });
@@ -614,6 +666,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _input.dispose();
     _focus.dispose();
     _scrolledUnder.dispose();
+    _bottomScrolled.dispose();
     _veilHeight.dispose();
     super.dispose();
   }
@@ -753,6 +806,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   Future<void> _send({SendMode mode = SendMode.now}) async {
+    _dismissSendToolbar();
     // The `@` picker is open on a typed name: sending picks its marked row.
     if (_mentions.pickHighlighted()) return;
     final typed = _input.text.trim();
@@ -1034,20 +1088,53 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
   }
 
+  _SendToolbarIntent _captureSendIntent(String sessionId) {
+    final client = ref.read(activeConnectionProvider).value?.client;
+    return _SendToolbarIntent(
+      scope: _draftScope,
+      sessionId: sessionId,
+      client: client,
+      generation: client?.mux.generation,
+      readyNumber: client?.mux.lastReadyGenerationNumber,
+      text: _input.text,
+      drafts: _drafts,
+      quote: ref.read(composerQuoteProvider)[sessionId],
+    );
+  }
+
+  bool _matchesSendIntent(_SendToolbarIntent intent) =>
+      mounted &&
+      identical(_draftScope, intent.scope) &&
+      _draftKey == intent.sessionId &&
+      ref.read(currentSessionProvider) == intent.sessionId &&
+      intent.client != null &&
+      _sameConnection(intent.client!, intent.generation) &&
+      intent.client!.mux.lastReadyGenerationNumber == intent.readyNumber &&
+      _input.text == intent.text &&
+      identical(_drafts, intent.drafts) &&
+      ref.read(composerQuoteProvider)[intent.sessionId] == intent.quote;
+
+  void _pickSendToolbarMode(SendMode mode) {
+    final intent = _sendToolbar;
+    if (intent == null) return;
+    setState(() => _sendToolbar = null);
+    if (!_matchesSendIntent(intent)) return;
+    Feel.tick();
+    unawaited(_send(mode: mode));
+  }
+
   /// Long-press on send while a turn runs: how this message should land.
   Future<void> _sendOptions() async {
     final sessionId = ref.read(currentSessionProvider);
     final running = sessionId != null && ref.read(chatProvider(sessionId)).running;
     if (!running) return _send();
     // The choice belongs to the draft and connection that opened this menu.
-    // A surviving sheet must not send a newly selected conversation or draft.
-    final scope = _draftScope;
-    final client = ref.read(activeConnectionProvider).value?.client;
-    final generation = client?.mux.generation;
-    final readyNumber = client?.mux.lastReadyGenerationNumber;
-    final text = _input.text;
-    final drafts = _drafts;
-    final quote = ref.read(composerQuoteProvider)[sessionId];
+    // A surviving sheet or toolbar must not send a newly selected conversation or draft.
+    final intent = _captureSendIntent(sessionId);
+    if (AppMotion.dynamicToolbar(context)) {
+      setState(() => _sendToolbar = intent);
+      return;
+    }
     final mode = await showAppSheet<SendMode>(
       context,
       builder: (sheet) => SafeArea(
@@ -1080,17 +1167,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         ),
       ),
     );
-    if (mode == null ||
-        !mounted ||
-        !identical(_draftScope, scope) ||
-        _draftKey != sessionId ||
-        ref.read(currentSessionProvider) != sessionId ||
-        client == null ||
-        !_sameConnection(client, generation) ||
-        client.mux.lastReadyGenerationNumber != readyNumber ||
-        _input.text != text ||
-        !identical(_drafts, drafts) ||
-        ref.read(composerQuoteProvider)[sessionId] != quote) {
+    if (mode == null || !_matchesSendIntent(intent)) {
       return;
     }
     await _send(mode: mode);
@@ -1270,19 +1347,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       }
     }
     if (ok.isNotEmpty) {
-      setState(() => _drafts = [..._drafts, ...ok]);
+      setState(() {
+        _drafts = [..._drafts, ...ok];
+        _sendToolbar = null;
+      });
       _saveDraft();
     }
     if (problem != null) _toast(problem);
   }
 
   void _removeDraft(DraftAttachment a) {
-    setState(
-      () => _drafts = [
+    setState(() {
+      _drafts = [
         for (final d in _drafts)
           if (d.id != a.id) d,
-      ],
-    );
+      ];
+      _sendToolbar = null;
+    });
     _saveDraft();
   }
 
@@ -1828,6 +1909,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         if (running) {
           _spoken = null;
         } else if (previous == true) {
+          _dismissSendToolbar();
           final last = ref.read(chatProvider(sessionId)).turns.lastOrNull;
           final end = switch (last?.endReason?.kind) {
             'aborted' => AlertKind.stopped,
@@ -2104,20 +2186,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                               // Keyed by conversation: opening another one fades it in.
                               child: FluidFadeIn(
                                 key: ValueKey(sessionId),
-                                child: ChatList(
-                                  key: ValueKey(sessionId),
-                                  sessionId: sessionId,
-                                  toTop: _toTop,
-                                  topInset: headerHeight,
-                                  bottomInset: _ChatLayout.overlap,
-                                  scrolledUnder: _scrolledUnder,
-                                  onWithdraw: _withdraw,
-                                  onSendNow: _sendNow,
-                                  onEditPrompt: _compose,
-                                  onResend: _resend,
-                                  onQuote: readOnly ? null : (passage) => _quote(sessionId, passage),
-                                  onToast: _composerToast,
-                                  onSwitchModel: readOnly ? null : _switchModel,
+                                child: NotificationListener<ScrollMetricsNotification>(
+                                  onNotification: (n) {
+                                    if (n.depth == 0) _reportBottomOverflow(n.metrics);
+                                    return false;
+                                  },
+                                  child: NotificationListener<ScrollNotification>(
+                                    onNotification: (n) {
+                                      if (n.depth == 0) _reportBottomOverflow(n.metrics);
+                                      return false;
+                                    },
+                                    child: ChatList(
+                                      key: ValueKey(sessionId),
+                                      sessionId: sessionId,
+                                      toTop: _toTop,
+                                      topInset: headerHeight,
+                                      bottomInset: _ChatLayout.overlap,
+                                      scrolledUnder: _scrolledUnder,
+                                      onWithdraw: _withdraw,
+                                      onSendNow: _sendNow,
+                                      onEditPrompt: _compose,
+                                      onResend: _resend,
+                                      onQuote: readOnly ? null : (passage) => _quote(sessionId, passage),
+                                      onToast: _composerToast,
+                                      onSwitchModel: readOnly ? null : _switchModel,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -2133,14 +2227,49 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                       ),
                     ),
                   ),
+                  // Progressive blur right behind the bottom veil's 32dp feather
+                  // band, positioned synchronously by [_ChatLayout] so dynamic
+                  // composer growth never triggers a mid-layout rebuild.
+                  LayoutId(
+                    id: _Slot.veilBlur,
+                    child: IgnorePointer(
+                      child: sessionId == null || idleBlank
+                          ? const SizedBox.shrink()
+                          : ValueListenableBuilder<double>(
+                              valueListenable: _bottomScrolled,
+                              builder: (context, t, _) {
+                                if (t <= 0) return const SizedBox.shrink();
+                                // Scale blur sigma directly with scroll progress instead of
+                                // wrapping in Opacity, which would isolate BackdropFilter.
+                                return ProgressiveBlur(
+                                  key: const ValueKey('chat-bottom-progressive-blur'),
+                                  direction: AxisDirection.down,
+                                  height: _ChatLayout.bottomBlurHeight,
+                                  maxSigma: 10,
+                                  intensity: t,
+                                );
+                              },
+                            ),
+                    ),
+                  ),
                   // The page's own backdrop again under the composer area: content
                   // scrolled behind the composer and strip fades into it, so the
                   // gaps between them show the background, never a sliver of text.
-                  // Solid from 6 below the column's top; the fade above stays inside
-                  // the list's 8dp bottom padding, so the last message is untouched.
+                  // Solid from 12 below the column's top; at rest the 20dp fade
+                  // stops inside the list's 8dp bottom padding so the last message
+                  // stays crisp, and widens to 32dp with progressive blur once
+                  // messages extend toward the composer.
                   LayoutId(
                     id: _Slot.veil,
-                    child: BackdropVeil(solidHeight: _veilHeight),
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _bottomScrolled,
+                      builder: (context, t, _) {
+                        final feather = sessionId == null || idleBlank
+                            ? _ChatLayout.bottomRestFeather
+                            : lerpDouble(_ChatLayout.bottomRestFeather, _ChatLayout.bottomFeather, t)!;
+                        return BackdropVeil(solidHeight: _veilHeight, feather: feather);
+                      },
+                    ),
                   ),
                   LayoutId(
                     id: _Slot.header,
@@ -2194,10 +2323,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                             final mention = live && _mentions.isOpen;
                             final content = live && !mention ? _slashContent(commands) : null;
                             // The pet steps aside while a panel is up.
+                            final sendToolbarOpen =
+                                _sendToolbar != null &&
+                                !readOnly &&
+                                connected &&
+                                (chat?.running ?? false) &&
+                                AppMotion.dynamicToolbar(context);
                             return PopScope<Object?>(
-                              canPop: content == null,
+                              canPop: content == null && !sendToolbarOpen,
                               onPopInvokedWithResult: (didPop, _) {
-                                if (!didPop) _dismissSlashPalette();
+                                if (!didPop) {
+                                  if (sendToolbarOpen) {
+                                    _dismissSendToolbar();
+                                  } else {
+                                    _dismissSlashPalette();
+                                  }
+                                }
                               },
                               child: PetCover(
                                 active: mention || content != null,
@@ -2340,7 +2481,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                   curve: AppMotion.std,
                                   alignment: Alignment.bottomCenter,
                                   child: sessionId != null && !readOnly
-                                      ? PhoneSkillBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8))
+                                      ? PhoneSkillBanner(
+                                          sessionId: sessionId,
+                                          padding: const EdgeInsets.only(bottom: 8),
+                                        )
                                       : const SizedBox(width: double.infinity),
                                 ),
                                 SmoothSize(
@@ -2417,10 +2561,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                             style: Theme.of(context).textTheme.titleSmall,
                                           ),
                                           const SizedBox(height: 6),
-                                          SelectableText(
-                                            prepared.text,
-                                            style: Theme.of(context).textTheme.bodyMedium,
-                                          ),
+                                          SelectableText(prepared.text, style: Theme.of(context).textTheme.bodyMedium),
                                           const SizedBox(height: 10),
                                           Row(
                                             mainAxisAlignment: MainAxisAlignment.end,
@@ -2447,80 +2588,106 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 if (readOnly)
                                   const ReadOnlyBar()
                                 else
-                                  Composer(
-                                    hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                                    // The send sound plays from _send, once the message has gone.
-                                    sendSound: false,
-                                    controller: _input,
-                                    groupId: _composerGroup,
-                                    // The page's context: Scaffold drops the keyboard inset below.
-                                    maxLines: Composer.linesFor(context),
-                                    focusNode: _focus,
-                                    connected: connected,
-                                    running: chat?.running ?? false,
-                                    stopping: chat?.stopping ?? false,
-                                    sessionReady: chat?.controlReady ?? true,
-                                    busy: _creating != null || _syncWait != null,
-                                    // The header, the tool row and the strip
-                                    // already say an approval waits: the hint
-                                    // stays the plain one.
-                                    waiting: approval != null || question != null,
-                                    modeLabel: question == null
-                                        ? null
-                                        : answerInComposer
-                                        ? l10n.chatAnswerMode
-                                        : l10n.chatMessageMode,
-                                    waitHint: approval != null
-                                        ? null
-                                        : answerInComposer
-                                        ? l10n.chatAnswerHint
-                                        : question != null
-                                        ? l10n.commonWaitingAnswer
-                                        : null,
-                                    placeholder: generate == null
-                                        ? null
-                                        : _editing && !generate.isVideo
-                                        ? l10n.mediaHintEdit
-                                        : generate.isVideo
-                                        ? l10n.mediaHintVideo
-                                        : l10n.mediaHintImage,
-                                    onSend: _send,
-                                    onSendOptions: chat?.controlReady ?? true ? _sendOptions : null,
-                                    voice: _voice,
-                                    onKeyEvent: _composerKey,
-                                    onContentInserted: connected ? _pasteContent : null,
-                                    onStop: _stop,
-                                    hasAttachments: _drafts.isNotEmpty,
-                                    leading: AttachButton(onPressed: connected ? _attach : null),
-                                    keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                                    footer: _composerOpens(context) && !isChild
-                                        ? ComposerModelPill(
-                                            selection: sessionId == null ? pendingModel : chat?.model,
-                                            onSelected: _modelTarget(),
-                                          )
-                                        : null,
-                                    tray: ComposerTrayStack.maybe(
-                                      quote: switch (quote) {
-                                        final quote? => QuoteChip(
-                                          quote: quote,
-                                          onRemove: () => ref.read(composerQuoteProvider.notifier).clear(_draftKey),
+                                  PetCover(
+                                    active:
+                                        _sendToolbar != null &&
+                                        connected &&
+                                        (chat?.running ?? false) &&
+                                        AppMotion.dynamicToolbar(context),
+                                    child: ExpandableToolbar(
+                                      expanded:
+                                          _sendToolbar != null &&
+                                          connected &&
+                                          (chat?.running ?? false) &&
+                                          AppMotion.dynamicToolbar(context),
+                                      expandUpward: true,
+                                      gap: 8,
+                                      tapGroupId: _composerGroup,
+                                      decoratePanel: false,
+                                      deferEscapeToFocus: _focus,
+                                      onDismiss: _dismissSendToolbar,
+                                      panel: _SendModeToolbar(onPick: _pickSendToolbarMode),
+                                      bar: Composer(
+                                        hardwareEnterSends: ref.watch(
+                                          settingsProvider.select((s) => s.hardwareEnterSends),
                                         ),
-                                        null => null,
-                                      },
-                                      attachments: _drafts.isEmpty
-                                          ? null
-                                          : ComposerTray(
-                                              items: _drafts,
-                                              onRemove: _removeDraft,
-                                              labels: frameLabels(generate, generateModel, _drafts.length),
+                                        // The send sound plays from _send, once the message has gone.
+                                        sendSound: false,
+                                        controller: _input,
+                                        groupId: _composerGroup,
+                                        // The page's context: Scaffold drops the keyboard inset below.
+                                        maxLines: Composer.linesFor(context),
+                                        focusNode: _focus,
+                                        connected: connected,
+                                        running: chat?.running ?? false,
+                                        stopping: chat?.stopping ?? false,
+                                        sessionReady: chat?.controlReady ?? true,
+                                        busy: _creating != null || _syncWait != null,
+                                        // The header, the tool row and the strip
+                                        // already say an approval waits: the hint
+                                        // stays the plain one.
+                                        waiting: approval != null || question != null,
+                                        modeLabel: question == null
+                                            ? null
+                                            : answerInComposer
+                                            ? l10n.chatAnswerMode
+                                            : l10n.chatMessageMode,
+                                        waitHint: approval != null
+                                            ? null
+                                            : answerInComposer
+                                            ? l10n.chatAnswerHint
+                                            : question != null
+                                            ? l10n.commonWaitingAnswer
+                                            : null,
+                                        placeholder: generate == null
+                                            ? null
+                                            : _editing && !generate.isVideo
+                                            ? l10n.mediaHintEdit
+                                            : generate.isVideo
+                                            ? l10n.mediaHintVideo
+                                            : l10n.mediaHintImage,
+                                        onSend: _send,
+                                        onSendOptions: chat?.controlReady ?? true ? _sendOptions : null,
+                                        voice: _voice,
+                                        onKeyEvent: _composerKey,
+                                        onContentInserted: connected ? _pasteContent : null,
+                                        onStop: _stop,
+                                        hasAttachments: _drafts.isNotEmpty,
+                                        leading: AttachButton(onPressed: connected ? _attach : null),
+                                        keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                                        footer: _composerOpens(context) && !isChild
+                                            ? ComposerModelPill(
+                                                selection: sessionId == null ? pendingModel : chat?.model,
+                                                onSelected: _modelTarget(),
+                                              )
+                                            : null,
+                                        tray: ComposerTrayStack.maybe(
+                                          quote: switch (quote) {
+                                            final quote? => QuoteChip(
+                                              quote: quote,
+                                              onRemove: () {
+                                                _dismissSendToolbar();
+                                                ref.read(composerQuoteProvider.notifier).clear(_draftKey);
+                                              },
                                             ),
+                                            null => null,
+                                          },
+                                          attachments: _drafts.isEmpty
+                                              ? null
+                                              : ComposerTray(
+                                                  items: _drafts,
+                                                  onRemove: _removeDraft,
+                                                  labels: frameLabels(generate, generateModel, _drafts.length),
+                                                ),
+                                        ),
+                                        accessory: sessionId == null || contextFraction == null
+                                            ? null
+                                            : ContextRing(
+                                                fraction: contextFraction,
+                                                onTap: () => _openUsage(sessionId, chat?.model),
+                                              ),
+                                      ),
                                     ),
-                                    accessory: sessionId == null || contextFraction == null
-                                        ? null
-                                        : ContextRing(
-                                            fraction: contextFraction,
-                                            onTap: () => _openUsage(sessionId, chat?.model),
-                                          ),
                                   ),
                               ],
                             ),
@@ -2791,7 +2958,7 @@ class _HeaderAside extends StatelessWidget {
   }
 }
 
-enum _Slot { body, pluginOverlay, veil, header, palette, composer }
+enum _Slot { body, pluginOverlay, veilBlur, veil, header, palette, composer }
 
 /// 整页布局:先排输入条区域,挂在它上沿的东西(列表的下沿、底色遮罩、
 /// 斜杠面板)在同一次布局里跟上。
@@ -2801,8 +2968,16 @@ enum _Slot { body, pluginOverlay, veil, header, palette, composer }
 class _ChatLayout extends MultiChildLayoutDelegate {
   _ChatLayout(this.veilHeight);
 
-  /// 列表视口伸到输入条上沿以下的距离:底色在那里已经是实心,看不见裁切。
-  static const overlap = 6.0;
+  /// 列表视口伸到输入条上沿以下的距离:底色从这里往下实心;静止贴底时向上羽化
+  /// [bottomRestFeather]（恰好落在列表 8dp 底部留白内,末条消息保持清晰）,
+  /// 向上回看有内容滑入底栏时平滑拓宽至 [bottomFeather]（32dp）并叠渐进模糊。
+  static const overlap = 12.0;
+
+  /// 底部羽化与渐进模糊带高度（静止 20dp 不碰末条消息，滚动延伸时扩至 32dp）。
+  static const bottomRestFeather = 20.0;
+  static const bottomFeather = 32.0;
+  static const _bottomBlurOverlap = bottomFeather * 0.35;
+  static const bottomBlurHeight = bottomFeather + _bottomBlurOverlap;
 
   /// 斜杠面板离屏幕两边、离输入条上沿的距离。
   static const _side = 12.0;
@@ -2821,10 +2996,15 @@ class _ChatLayout extends MultiChildLayoutDelegate {
     final composer = layoutChild(_Slot.composer, along);
     final top = size.height - composer.height;
     positionChild(_Slot.composer, Offset(0, top));
-    veilHeight.value = math.max(0, composer.height - overlap);
+    final bodyOverlap = math.min(overlap, composer.height);
+    final solid = math.max(0.0, composer.height - bodyOverlap);
+    veilHeight.value = solid;
 
-    layoutChild(_Slot.body, BoxConstraints.tight(Size(width, math.max(0, top + overlap))));
+    layoutChild(_Slot.body, BoxConstraints.tight(Size(width, math.max(0, top + bodyOverlap))));
     positionChild(_Slot.body, Offset.zero);
+    final blurOffset = math.max(0.0, solid - _bottomBlurOverlap);
+    layoutChild(_Slot.veilBlur, BoxConstraints.tight(Size(width, bottomBlurHeight)));
+    positionChild(_Slot.veilBlur, Offset(0, size.height - blurOffset - bottomBlurHeight));
     layoutChild(_Slot.veil, BoxConstraints.tight(size));
     positionChild(_Slot.veil, Offset.zero);
     final header = layoutChild(_Slot.header, along);
@@ -2842,7 +3022,7 @@ class _ChatLayout extends MultiChildLayoutDelegate {
         'height': size.height,
         'composerHeight': composer.height,
         'composerTop': top,
-        'bodyHeight': math.max(0, top + overlap),
+        'bodyHeight': math.max(0, top + bodyOverlap),
         'paletteHeight': palette.height,
       });
     }
@@ -2850,6 +3030,120 @@ class _ChatLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_ChatLayout oldDelegate) => oldDelegate.veilHeight != veilHeight;
+}
+
+/// Captures the exact draft & connection ownership when opening the send-mode menu.
+class _SendToolbarIntent {
+  const _SendToolbarIntent({
+    required this.scope,
+    required this.sessionId,
+    required this.client,
+    required this.generation,
+    required this.readyNumber,
+    required this.text,
+    required this.drafts,
+    required this.quote,
+  });
+
+  final Object scope;
+  final String sessionId;
+  final DshClient? client;
+  final MuxGeneration? generation;
+  final int? readyNumber;
+  final String text;
+  final List<DraftAttachment> drafts;
+  final String? quote;
+}
+
+/// Compact floating glass capsule expanded directly above the composer when
+/// long-pressing send during a running turn (gated by `AppMotion.dynamicToolbar`).
+class _SendModeToolbar extends StatelessWidget {
+  const _SendModeToolbar({required this.onPick});
+
+  final ValueChanged<SendMode> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dsh = DshColors.of(context);
+    final items = [
+      (SendMode.steer, AppIcons.steer, l10n.chatSteer, l10n.chatSteerHint, colors.primary, true),
+      (SendMode.interrupt, AppIcons.interrupt, l10n.chatInterruptAndSend, l10n.chatInterruptHint, dsh.warning, false),
+      (SendMode.queue, AppIcons.queued, l10n.chatQueue, l10n.chatQueueHint, colors.onSurfaceVariant, false),
+    ];
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: Semantics(
+        container: true,
+        label: l10n.chatSendMode,
+        child: GlassSurface(
+          key: const ValueKey('send-mode-toolbar'),
+          tier: GlassTier.chrome,
+          stadium: true,
+          padding: const EdgeInsets.all(5),
+          child: Material(
+            type: MaterialType.transparency,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  for (final (mode, icon, label, hint, iconColor, highlight) in items)
+                    Tooltip(
+                      message: hint,
+                      child: Semantics(
+                        button: true,
+                        label: label,
+                        hint: hint,
+                        excludeSemantics: true,
+                        onTap: () => onPick(mode),
+                        child: Pressable(
+                          child: InkWell(
+                            key: ValueKey('send-mode-${mode.name}'),
+                            customBorder: const StadiumBorder(),
+                            onTap: () => onPick(mode),
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 36),
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              decoration: highlight
+                                  ? ShapeDecoration(
+                                      color: colors.primary.withValues(alpha: 0.1),
+                                      shape: const StadiumBorder(),
+                                    )
+                                  : null,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 6,
+                                children: [
+                                  Icon(icon, size: 16, color: iconColor),
+                                  Text(
+                                    label,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Applies the 对话字号 setting to chat content only (header and composer

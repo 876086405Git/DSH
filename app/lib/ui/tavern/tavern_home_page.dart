@@ -17,6 +17,7 @@ import '../../tavern/tavern_quick_replies.dart';
 import '../bots/bot_format.dart' show shortTime;
 import '../common/app_sheet.dart';
 import '../common/capsule_chip.dart';
+import '../common/fluid_bits.dart';
 import '../common/search_capsule.dart';
 import '../features/feature_kit.dart';
 import '../modes/mode_switch.dart';
@@ -816,22 +817,26 @@ class _CharacterTile extends ConsumerWidget {
                           ),
                         ),
                       ),
-                    if (favorite)
-                      Positioned(
-                        key: ValueKey('tavern-favorite-${character.id}'),
-                        top: 6,
-                        right: 6,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.32),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsets.all(5),
-                            child: Icon(AppIcons.favoriteActive, size: 14, color: Colors.white),
-                          ),
-                        ),
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: BounceToggleIcon(
+                        active: favorite,
+                        child: favorite
+                            ? DecoratedBox(
+                                key: ValueKey('tavern-favorite-${character.id}'),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.32),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(5),
+                                  child: Icon(AppIcons.favoriteActive, size: 14, color: Colors.white),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
+                    ),
                   ],
                 ),
               ),
