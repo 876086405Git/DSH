@@ -136,6 +136,8 @@ flutter:
     # Image generation placeholder (lib/ui/fx/image_gen), two passes.
     - shaders/fx/img_fx_field.frag
     - shaders/fx/img_fx_mosaic.frag
+    # Continuous per-pixel progressive backdrop blur for Impeller (lib/ui/common/progressive_blur.dart).
+    - shaders/fx/progressive_blur.frag
 
   fonts:
     # App icons: a Phosphor subset made by tool/make_icon_font.py; use AppIcons.

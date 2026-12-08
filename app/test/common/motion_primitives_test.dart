@@ -123,7 +123,7 @@ void main() {
         ),
       );
 
-      Future<(int, int)> samplePixel(bool blurOn) async {
+      Future<(int, int, int)> samplePixels(bool blurOn) async {
         await tester.pumpWidget(stripeScene(blurOn: blurOn));
         await tester.pump();
         final boundary = shotKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -131,23 +131,33 @@ void main() {
           final image = await boundary.toImage();
           try {
             final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-            // Sample just inside black stripe #6 (x = width/2 + 2) right next to white stripe #5, near top edge (y=6).
+            // Sample just inside black stripe #6 (x = width/2 + 2) right next to white stripe #5:
+            // inner edge (y=6, strongest blur) and outer clear edge (y=56, should stay near-sharp).
             final x = (image.width ~/ 2) + 2;
-            final idx = (6 * image.width + x) * 4;
-            return (bytes.getUint8(idx), bytes.getUint8(idx + 3));
+            final innerIdx = (6 * image.width + x) * 4;
+            final outerIdx = (56 * image.width + x) * 4;
+            return (bytes.getUint8(innerIdx), bytes.getUint8(outerIdx), bytes.getUint8(innerIdx + 3));
           } finally {
             image.dispose();
           }
         }))!;
       }
 
-      final (sharpRed, sharpAlpha) = await samplePixel(false);
-      final (blurredRed, blurredAlpha) = await samplePixel(true);
+      final (sharpInner, sharpOuter, sharpAlpha) = await samplePixels(false);
+      final (blurredInner, blurredOuter, blurredAlpha) = await samplePixels(true);
       expect(sharpAlpha, 255, reason: 'backdrop stripe must paint opaque pixels');
       expect(blurredAlpha, 255);
-      expect(sharpRed, 0, reason: 'disabled blur leaves black stripe pure black');
-      expect(blurredRed, greaterThan(20), reason: 'active ProgressiveBlur must soften backdrop pixels');
-      expect(blurredRed, lessThan(235));
+      expect(sharpInner, 0, reason: 'disabled blur leaves black stripe pure black');
+      expect(sharpOuter, 0);
+      expect(blurredInner, greaterThan(20), reason: 'inner progressive edge must strongly soften backdrop pixels');
+      expect(blurredInner, lessThan(235));
+      expect(
+        blurredOuter,
+        lessThan(18),
+        reason: 'outer progressive edge must ease in softly from near-zero without an abrupt blur cliff',
+      );
+      expect(blurredInner, greaterThan(blurredOuter + 15));
+      expect(ProgressiveBlur.layerSigma(0, 7, 8), lessThan(0.15));
     });
 
     testWidgets('degrades to zero BackdropFilter across all gate conditions', (tester) async {
@@ -212,7 +222,7 @@ void main() {
         ),
       );
       expect(find.byType(ProgressiveBlur), findsNWidgets(2));
-      expect(find.byType(BackdropFilter), findsNWidgets(8));
+      expect(find.byType(BackdropFilter), findsNWidgets(14));
 
       // Default progressiveBlur: false keeps zero BackdropFilter.
       await tester.pumpWidget(

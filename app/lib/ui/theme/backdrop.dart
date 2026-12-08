@@ -1061,7 +1061,7 @@ class _ProgressiveVeilBlur extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (feather <= 0) return const SizedBox.shrink();
-    final maxBlurHeight = feather * 1.35;
+    final maxBlurHeight = feather + 6.0;
     return CustomSingleChildLayout(
       delegate: _ProgressiveVeilBlurDelegate(solidHeight: solidHeight, feather: feather, fromTop: fromTop),
       child: ProgressiveBlur(
@@ -1081,7 +1081,7 @@ class _ProgressiveVeilBlurDelegate extends SingleChildLayoutDelegate {
   final double feather;
   final bool fromTop;
 
-  double get _overlap => math.min(math.max(0.0, solidHeight.value), feather * 0.35);
+  double get _overlap => math.min(math.max(0.0, solidHeight.value), 6.0);
 
   double get _blurHeight => solidHeight.value + feather <= 0 ? 0.0 : feather + _overlap;
 

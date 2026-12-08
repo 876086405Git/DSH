@@ -172,27 +172,37 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                   valueListenable: widget.scrolledUnder!,
                   builder: (context, t, child) {
                     if (t <= 0) return const SizedBox.shrink();
-                    final fadeHeight = top + barHeight + 14;
+                    final fadeHeight = top + barHeight + 24;
+                    final feather = math.min(fadeHeight, 56.0);
+                    final blurHeight = math.min(fadeHeight, feather + 6.0);
+                    final blurTop = fadeHeight - blurHeight;
                     return SizedBox(
                       height: fadeHeight,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          // Keep ProgressiveBlur outside Opacity so BackdropFilter samples the
-                          // chat render pass directly instead of an isolated Opacity saveLayer.
-                          ProgressiveBlur(
-                            key: const ValueKey('chat-top-progressive-blur'),
-                            direction: AxisDirection.up,
-                            height: fadeHeight,
-                            maxSigma: 10,
-                            intensity: t,
+                          // Align ProgressiveBlur 1:1 with TopFade's visible feather zone
+                          // (+6dp tucked behind the solid status-bar veil) and keep it
+                          // outside Opacity so BackdropFilter samples the chat pass directly.
+                          Positioned(
+                            top: blurTop,
+                            left: 0,
+                            right: 0,
+                            height: blurHeight,
+                            child: ProgressiveBlur(
+                              key: const ValueKey('chat-top-progressive-blur'),
+                              direction: AxisDirection.up,
+                              height: blurHeight,
+                              maxSigma: 8,
+                              intensity: t,
+                            ),
                           ),
                           Opacity(opacity: t, child: child),
                         ],
                       ),
                     );
                   },
-                  child: TopFade(height: top + barHeight + 14, feather: 28),
+                  child: TopFade(height: top + barHeight + 24, feather: math.min(top + barHeight + 24, 56.0)),
                 ),
         ),
         Padding(

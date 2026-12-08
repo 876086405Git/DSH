@@ -2227,9 +2227,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                       ),
                     ),
                   ),
-                  // Progressive blur right behind the bottom veil's 32dp feather
-                  // band, positioned synchronously by [_ChatLayout] so dynamic
-                  // composer growth never triggers a mid-layout rebuild.
+                  // Progressive blur aligned 1:1 with the bottom veil's dynamic feather
+                  // band (+6dp tucked behind the solid composer veil), positioned
+                  // synchronously by [_ChatLayout] so dynamic composer growth never
+                  // triggers a mid-layout rebuild.
                   LayoutId(
                     id: _Slot.veilBlur,
                     child: IgnorePointer(
@@ -2239,14 +2240,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                               valueListenable: _bottomScrolled,
                               builder: (context, t, _) {
                                 if (t <= 0) return const SizedBox.shrink();
+                                final currentFeather = lerpDouble(
+                                  _ChatLayout.bottomRestFeather,
+                                  _ChatLayout.bottomFeather,
+                                  t,
+                                )!;
+                                final blurHeight = currentFeather + _ChatLayout.bottomBlurOverlap;
                                 // Scale blur sigma directly with scroll progress instead of
                                 // wrapping in Opacity, which would isolate BackdropFilter.
-                                return ProgressiveBlur(
-                                  key: const ValueKey('chat-bottom-progressive-blur'),
-                                  direction: AxisDirection.down,
-                                  height: _ChatLayout.bottomBlurHeight,
-                                  maxSigma: 10,
-                                  intensity: t,
+                                return Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: ProgressiveBlur(
+                                    key: const ValueKey('chat-bottom-progressive-blur'),
+                                    direction: AxisDirection.down,
+                                    height: blurHeight,
+                                    maxSigma: 8,
+                                    intensity: t,
+                                  ),
                                 );
                               },
                             ),
@@ -2973,11 +2983,11 @@ class _ChatLayout extends MultiChildLayoutDelegate {
   /// 向上回看有内容滑入底栏时平滑拓宽至 [bottomFeather]（32dp）并叠渐进模糊。
   static const overlap = 12.0;
 
-  /// 底部羽化与渐进模糊带高度（静止 20dp 不碰末条消息，滚动延伸时扩至 32dp）。
+  /// 底部羽化与渐进模糊带高度（静止 20dp 不碰末条消息，滚动延伸时扩至 44dp 平滑溶解）。
   static const bottomRestFeather = 20.0;
-  static const bottomFeather = 32.0;
-  static const _bottomBlurOverlap = bottomFeather * 0.35;
-  static const bottomBlurHeight = bottomFeather + _bottomBlurOverlap;
+  static const bottomFeather = 44.0;
+  static const bottomBlurOverlap = 6.0;
+  static const bottomBlurHeight = bottomFeather + bottomBlurOverlap;
 
   /// 斜杠面板离屏幕两边、离输入条上沿的距离。
   static const _side = 12.0;
@@ -3002,7 +3012,7 @@ class _ChatLayout extends MultiChildLayoutDelegate {
 
     layoutChild(_Slot.body, BoxConstraints.tight(Size(width, math.max(0, top + bodyOverlap))));
     positionChild(_Slot.body, Offset.zero);
-    final blurOffset = math.max(0.0, solid - _bottomBlurOverlap);
+    final blurOffset = math.max(0.0, solid - bottomBlurOverlap);
     layoutChild(_Slot.veilBlur, BoxConstraints.tight(Size(width, bottomBlurHeight)));
     positionChild(_Slot.veilBlur, Offset(0, size.height - blurOffset - bottomBlurHeight));
     layoutChild(_Slot.veil, BoxConstraints.tight(size));

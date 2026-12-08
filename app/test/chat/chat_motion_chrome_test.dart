@@ -113,11 +113,13 @@ void main() {
       final topFadeFinder = find.byType(TopFade);
       expect(topFadeFinder, findsOneWidget);
       final topFade = tester.widget<TopFade>(topFadeFinder);
-      expect(topFade.feather, 28);
+      expect(topFade.feather, 56);
       final blurFinder = find.byKey(const ValueKey('chat-top-progressive-blur'));
       expect(blurFinder, findsOneWidget);
       expect(find.ancestor(of: blurFinder, matching: find.byType(Opacity)), findsNothing);
-      expect(find.descendant(of: blurFinder, matching: find.byType(BackdropFilter)), findsNWidgets(4));
+      expect(find.descendant(of: blurFinder, matching: find.byType(BackdropFilter)), findsNWidgets(7));
+      // Top progressive blur outer edge must end cleanly at TopFade's exact bottom edge.
+      expect(tester.getRect(blurFinder).bottom, closeTo(tester.getRect(topFadeFinder).bottom, 0.5));
     });
 
     testWidgets('degrades to zero BackdropFilter when progressiveBlur is off or reduced motion is on', (tester) async {
@@ -188,9 +190,14 @@ void main() {
       await tester.drag(find.byType(ChatList), const Offset(0, 320));
       await pumpFrames(tester, 4);
 
-      expect(tester.widget<BackdropVeil>(bottomVeil).feather, 32);
+      expect(tester.widget<BackdropVeil>(bottomVeil).feather, 44);
       expect(bottomBlur, findsOneWidget);
-      expect(find.descendant(of: bottomBlur, matching: find.byType(BackdropFilter)), findsNWidgets(4));
+      expect(find.descendant(of: bottomBlur, matching: find.byType(BackdropFilter)), findsNWidgets(7));
+      // Bottom progressive blur top edge must align 1:1 with BackdropVeil's outer feather edge.
+      final veil = tester.widget<BackdropVeil>(bottomVeil);
+      final veilBox = tester.getRect(bottomVeil);
+      final veilOuterTop = veilBox.bottom - (veil.solidHeight.value + veil.feather);
+      expect(tester.getRect(bottomBlur).top, closeTo(veilOuterTop, 0.5));
       expect(tester.takeException(), isNull);
     });
 
