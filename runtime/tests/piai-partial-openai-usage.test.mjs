@@ -130,3 +130,64 @@ test('OpenAI Responses retains a complete answer when the provider socket closes
       }
     });
   });
+
+test('Codex Responses keeps the failed response usage and its original error', { skip: !prefix }, async t => {
+  const { streamSimple } = await import(pathToFileURL(resolve(prefix,
+    'node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js')));
+  let rows, requests = 0;
+  const peer = createServer((req, res) => {
+    ++requests;
+    req.resume();
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(rows.map(row => `event: ${row.type}\ndata: ${JSON.stringify(row)}\n\n`).join(''));
+  });
+  peer.listen(0, '127.0.0.1'); await once(peer, 'listening');
+  t.after(async () => { peer.closeAllConnections(); await new Promise(resolve => peer.close(resolve)); });
+  const api = 'openai-codex-responses', baseUrl = 'http://127.0.0.1:' + peer.address().port;
+  const model = { id: 'fixture-model', name: 'fixture', api, provider: 'local', baseUrl,
+    input: ['text'], contextWindow: 8192, maxTokens: 128, cost: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } };
+  const account = { 'https://api.openai.com/auth': { chatgpt_account_id: 'loopback-fixture' } };
+  const apiKey = 'local.' + Buffer.from(JSON.stringify(account)).toString('base64') + '.not-a-signature';
+  const { PiAiAdapter } = await import(pathToFileURL(resolve(prefix,
+    'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')));
+  const adapters = [];
+  for (const api of ['azure-openai-responses', 'openai-codex-responses']) {
+    const sdk = await import(pathToFileURL(resolve(prefix, 'node_modules/@earendil-works/pi-ai/dist/api/' + api + '.js')));
+    const profiles = new Map([['local', { modelErrors: new Map(), configuredMaxTokens: new Map(), streamIdleTimeoutMs: 5000 }]]);
+    const adapter = new PiAiAdapter({ profiles: () => profiles, resolveApiKey: async () => apiKey });
+    adapter.snapshot = { profiles, models: { getModel: () => ({ ...model, api }),
+      streamSimple: (model, context, options) => sdk.streamSimple(model, context, { ...options, transport: 'sse', azureBaseUrl: baseUrl }) } };
+    adapters.push(adapter);
+  }
+  const bill = { input_tokens: 18, input_tokens_details: { cached_tokens: 3 }, output_tokens: 7, total_tokens: 25 };
+  for (const [name, first, final, id, expected] of [
+    ['failure repeats no counts', bill, undefined, 'a', [15, 3, 7, 25]],
+    ['first count is in failure', undefined, bill, 'a', [15, 3, 7, 25]],
+    ['failure corrects to zero', bill, { input_tokens: 0, input_tokens_details: { cached_tokens: 0 },
+      output_tokens: 0, total_tokens: 0 }, 'a', [0, 0, 0, 0]],
+    ['failure belongs to another response', bill, undefined, 'b', [0, 0, 0, 0]],
+  ]) await t.test(name, async () => {
+    rows = [
+      { type: 'response.created', response: { id: 'a', status: 'in_progress', usage: first } },
+      { type: 'response.failed', response: { id, status: 'failed', usage: final,
+        error: { code: 'fixture_error', message: 'Original provider failure' } } },
+    ];
+    const before = requests;
+    const result = await streamSimple(model, { messages: [{ role: 'user', content: 'Question', timestamp: 1 }] },
+      { apiKey, transport: 'sse', maxRetries: 0 }).result();
+    assert.equal(requests, before + 1);
+    assert.equal(result.stopReason, 'error');
+    assert.equal(result.errorMessage, 'Original provider failure');
+    assert.deepEqual([result.usage.input, result.usage.cacheRead, result.usage.output, result.usage.totalTokens], expected);
+    for (const adapter of adapters) {
+      let reported;
+      for await (const chunk of adapter.stream({ provider: 'local', model: model.id, maxTokens: 16, tools: [],
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Question' }] }] })) {
+        if (chunk.type === 'usage') reported = chunk.usage.reported;
+      }
+      const [inputTokens, cacheReadTokens, outputTokens] = expected;
+      assert.deepEqual(reported, id === 'b' ? {} : { inputTokens, cacheReadTokens, outputTokens, cacheWriteTokens: 0 });
+    }
+    assert.equal(requests, before + 3);
+  });
+});

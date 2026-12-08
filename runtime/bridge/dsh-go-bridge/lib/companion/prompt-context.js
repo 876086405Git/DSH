@@ -143,27 +143,75 @@ export function validatePromptContext(value) {
   return out;
 }
 
+const expressionMark = /[\[【]\s*(?:表情|动作|emotion|action)\s*[:：]\s*[^\]】\n]{1,40}?\s*[\]】][ \t]*/gi;
+
+// Dart trims NEXT LINE as well as ECMAScript whitespace. Match each edge run once.
+const screenPadding = /^[\s\u0085]+|(?<![\s\u0085])[\s\u0085]+$/g;
+
+function screenWords(text) {
+  for (;;) {
+    const words = text.replace(expressionMark, '').replace(screenPadding, '').replaceAll('\0', '');
+    if (words === text) return /[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(words) ? words : '';
+    text = words;
+  }
+}
+
+export function hasScreenWords(text) { return screenWords(text) !== ''; }
+
+export function legacyScreenDirection(message) {
+  return message.role === 'assistant' && message.id?.startsWith('screen:') && message.content.length === 1
+    && message.content[0].type === 'text' && !hasScreenWords(message.content[0].text);
+}
+
 // Match metadata to the assistant lines actually selected for this request.
 // The stored speech and Session events keep their original content.
 function withScreenDetails(session, options) {
-  const wanted = new Set(options.messages.filter(message =>
-    message.role === 'assistant' && message.id?.startsWith('screen:')).map(message => message.id));
-  if (!wanted.size) return options;
-  const notes = new Map();
+  const screen = options.messages.filter(message => message.role === 'assistant' && message.id?.startsWith('screen:'));
+  if (!screen.length) return options;
+  // Screen writes carry one text block. A prepared request may already have
+  // a detail block after it; match the original words to the actual receipt.
+  const wanted = new Map();
+  for (const message of screen) {
+    if (!wanted.has(message.id)) wanted.set(message.id, new Set());
+    wanted.get(message.id).add(message);
+  }
+  const receipts = new Map();
   for (let seq = session.seq - 1; seq >= 0 && wanted.size; seq--) {
     const event = session.eventAt(seq);
-    if (event?.type !== 'assistant/message' || !wanted.delete(event.data.message.id)) continue;
-    const { saw, saidAtUtc } = event.data;
-    if (typeof saw === 'string' && saw.trim()) notes.set(event.data.message.id,
-      `<companion_context>${contextJson({ type: 'screen_utterance', saw, said_at_utc: saidAtUtc })}</companion_context>`);
+    if (event?.type !== 'assistant/message') continue;
+    const original = event.data.message, matches = wanted.get(original.id);
+    if (!matches) continue;
+    for (const message of matches) {
+      if (message.content[0]?.text !== original.content[0]?.text) continue;
+      receipts.set(message, event.data);
+      matches.delete(message);
+    }
+    if (!matches.size) wanted.delete(original.id);
   }
-  let changed = false;
-  const messages = options.messages.map(message => {
-    const note = notes.get(message.id);
-    if (!note || message.content.some(part => part.type === 'text' && part.text === note)) return message;
+  const legacy = message => legacyScreenDirection(receipts.get(message)?.message ?? message);
+  const spoken = new Set(screen.filter(message => !legacy(message)).map(message => message.id));
+  // Do not introduce a corrected message when it was absent from this request.
+  const selected = options.messages.filter(message => !spoken.has(message.id) || !legacy(message));
+  let changed = selected.length !== options.messages.length;
+  const messages = selected.map(message => {
+    const receipt = receipts.get(message);
+    if (!receipt) return message;
+    let content = message.content;
+    const first = content[0];
+    if (first?.type === 'text' && Number.isSafeInteger(receipt.saidAtUtc)) {
+      const words = screenWords(first.text);
+      if (words && words !== first.text) content = [Object.freeze({ ...first, text: words }), ...content.slice(1)];
+    }
+    if (typeof receipt.saw === 'string' && receipt.saw.trim()) {
+      const note = `<companion_context>${contextJson({ type: 'screen_utterance', saw: receipt.saw,
+        said_at_utc: receipt.saidAtUtc })}</companion_context>`;
+      if (!content.some(part => part.type === 'text' && part.text === note)) {
+        content = [...content, Object.freeze({ type: 'text', text: note })];
+      }
+    }
+    if (content === message.content) return message;
     changed = true;
-    return Object.freeze({ ...message,
-      content: Object.freeze([...message.content, Object.freeze({ type: 'text', text: note })]) });
+    return Object.freeze({ ...message, content: Object.freeze(content) });
   });
   return changed ? Object.freeze({ ...options, messages: Object.freeze(messages) }) : options;
 }

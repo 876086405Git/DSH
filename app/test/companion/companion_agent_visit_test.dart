@@ -1555,6 +1555,57 @@ void main() {
     () => SharedPreferences.setMockInitialValues({'companion_mode': 'light', 'companion_initiative_enabled': false}),
   );
 
+  for (final classify in [false, true]) {
+    test('old screen direction marks do not take the eight remembered lines (classify=$classify)', () async {
+      final visit = await _Visit.open([
+        _message(words: classify ? '{"scene":"reading"}' : '山坡上传来一声鸟鸣。'),
+      ]);
+      final resident = _screenStoryResident(visit, _AmbientUi());
+      await resident.openMemory();
+      final store = visit.memory.store;
+      const spoken = [
+        '开场时天空还是灰的。', '灯塔刚亮起来。', '湖面映出月亮。', '修船匠正把缆绳放下。',
+        '桥洞里有只水鸟。', '航天员👩🏽‍🚀挥了挥手。', '白帆正在升起。', '水边下起了小雨。', '两只小船靠岸了。',
+      ];
+      final originals = [...spoken, for (var n = 0; n < 8; n++) '窗边第$n次亮起一盏灯。'];
+      for (final (i, words) in originals.indexed) {
+        expect(await visit.agent.presentScreenQuip(
+          text: words, emotion: 'calm', observedAtMs: _now + i, sampleId: 'reading-$i',
+          source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+        ), isTrue);
+        if (i >= spoken.length) {
+          final row = store.messages().singleWhere((row) => row['text'] == words);
+          store.editMessage(id: row['id']! as String, expectedSourceRev: row['source_rev']! as int,
+            text: i.isEven ? '[表情:开心]' : '[动作:点头]\u2060');
+        }
+      }
+      visit.memory.changed();
+      await pumpEventQueue();
+      final failures = <String>[];
+      final context = <String, Object?>{
+        'type': 'screen_observation', 'observed_at_ms': _now, 'package_name': 'test.reader',
+        'capture_method': 'tree', 'text': '月亮映在江面。',
+      };
+      if (classify) {
+        await visit.agent.classifyScreen(context: context, onFailure: failures.add);
+        expect(visit.requests, hasLength(1), reason: failures.toString());
+        final messages = visit.requests.single['messages'] as List;
+        final input = jsonDecode((messages.single as Map)['content'] as String) as Map;
+        final recent = (input['your_recent_screen_lines'] as List).cast<Map>();
+        expect(recent.map((row) => row['text']), spoken.skip(1));
+      } else {
+        await visit.agent.observeScreen(context: context, isCurrentObservation: () async => true, onFailure: failures.add);
+        expect(visit.requests, hasLength(1), reason: failures.toString());
+        final system = visit.requests.single['system'] as String;
+        expect(system, isNot(contains(spoken.first)));
+        for (final words in spoken.skip(1)) {
+          expect(system, contains(words));
+        }
+        expect(system, isNot(contains('「」（')));
+      }
+    });
+  }
+
   for (final control in ['keep', 'edit', 'delete']) {
     test('a fresh owner recovers only acknowledged screen originals after a locked display ($control)', () async {
       final directory = Directory.systemTemp.createTempSync('shown-original-');
@@ -5874,6 +5925,65 @@ void main() {
     }
   });
 
+  for (final aside in [false, true]) {
+    for (final repeats in [false, true]) {
+      test('late screen history is checked before display: aside=$aside, repeats=$repeats', () async {
+        const words = '渡口的小船靠岸了。';
+        final dir = await Directory.systemTemp.createTemp('screen-last-history-');
+        final path = '${dir.path}/memory.sqlite';
+        final visit = await _Visit.open([
+          _message(words: jsonEncode({'scene': 'video', 'mood': 'calm', 'salience': .95, 'busy': false,
+            'quip': aside ? '' : words, 'emotion': 'calm'})),
+          if (aside) _message(words: words),
+        ], memoryPath: path, clock: () => CompanionInitiativeClock(wallMs: _now, monoMs: 0, offsetMinutes: 0));
+        final ui = _AmbientUi();
+        final resident = _screenStoryResident(visit, ui);
+        await resident.openMemory();
+        final peer = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now);
+        final before = peer.submitMessage(id: 'screen::edited', sessionId: peer.lightSessionId, role: 'assistant',
+          text: '球场上起风了。', saidAtUtc: _now, offsetMinutes: 0, characterId: visit.attachment.characterId);
+        final native = _ScreenSamplePort(frequency: 'normal')..install();
+        final waiting = Completer<void>(), release = Completer<void>();
+        final observer = CompanionScreenObserver(agent: visit.agent, isPresenting: () async {
+          if (native.seriousPermitCalls > 0 && visit.requests.length == (aside ? 2 : 1) && !waiting.isCompleted) {
+            waiting.complete();
+            await release.future;
+          }
+          return false;
+        });
+        try {
+          observer.start();
+          await native.noted.future.timeout(const Duration(seconds: 8));
+          native.releaseNote.complete();
+          await waiting.future.timeout(const Duration(seconds: 8));
+          final latest = repeats ? words : '树梢有一只白鹭。';
+          if (aside) {
+            peer.submitMessage(id: 'screen::other-display', sessionId: peer.lightSessionId, role: 'assistant',
+              text: latest, saidAtUtc: _now, offsetMinutes: 0, characterId: visit.attachment.characterId);
+          } else {
+            peer.editMessage(id: before['id']! as String, expectedSourceRev: 1, text: latest);
+          }
+          release.complete();
+          await _until(() => native.finished.isNotEmpty);
+          expect(ui.presented.map((line) => line.text), repeats ? isEmpty : [words]);
+          expect(native.finished.single['outcome'], repeats ? 'skipped' : 'shown');
+          expect(visit.memory.store.messages().where((r) => r['text'] == words), hasLength(1));
+          expect(visit.requests, hasLength(aside ? 2 : 1));
+        } finally {
+          if (!native.releaseNote.isCompleted) native.releaseNote.complete();
+          if (!release.isCompleted) release.complete();
+          observer.dispose();
+          await pumpEventQueue();
+          native.close();
+          peer.close();
+          resident.close();
+          await visit.close();
+          await dir.delete(recursive: true);
+        }
+      });
+    }
+  }
+
   for (final scenario in ['new lease', 'same lease retry', 'reused token later']) {
     test('the floating chat keeps the presentation identity of each screen quip: $scenario', () async {
       const first = '水壶响起来了。';
@@ -6397,6 +6507,64 @@ void main() {
         await visit.close();
       }
     });
+  }
+
+  for (final withWeather in [false, true]) {
+    for (final returnsToFirst in [false, true]) {
+      test('a newer committed screen line decides the next count (weather: $withWeather, changed back: $returnsToFirst)', () async {
+        const first = '这一轮测试还剩18个失败。';
+        const next = '这一轮测试还剩1个失败。';
+        const weather = '草坪上停着一只白鹭。';
+        final candidate = returnsToFirst ? first : next;
+        final dir = await Directory.systemTemp.createTemp('screen-history-order-');
+        final path = '${dir.path}/memory.sqlite';
+        var elapsed = 100000;
+        final visit = await _Visit.open([
+          for (final text in [first, if (withWeather) weather, candidate])
+            _message(words: jsonEncode({
+              'scene': 'coding', 'mood': 'calm', 'salience': .99, 'busy': false, 'quip': text, 'emotion': 'calm',
+            })),
+        ], memoryPath: path, clock: () => CompanionInitiativeClock(
+          wallMs: _now + elapsed, monoMs: elapsed, offsetMinutes: 480,
+        ), screenElapsedMilliseconds: () => elapsed);
+        final ui = _AmbientUi();
+        final resident = _screenStoryResident(visit, ui);
+        await resident.openMemory();
+        final native = _ScreenSamplePort(frequency: 'normal')..install();
+        final other = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now + elapsed);
+        final observer = CompanionScreenObserver(agent: visit.agent);
+        try {
+          observer.start();
+          await native.noted.future.timeout(const Duration(seconds: 8));
+          native.releaseNote.complete();
+          await _until(() => native.finished.length == 1);
+          final archive = other.archive;
+          other.saveShownScreenOriginal((
+            id: 'screen::other-resident',
+            history: (id: archive['id']! as String, cutoff: archive['history_after_seq']! as int),
+            words: next, sessionId: other.lightSessionId, characterId: visit.attachment.characterId,
+            hostKey: null, saidAtUtc: _now + elapsed, offsetMinutes: 480, saw: null, appLabel: null,
+          ));
+          for (var i = 1; i <= (withWeather ? 2 : 1); i++) {
+            elapsed += companionScreenTempos['normal']!.aside;
+            await _until(() => native.finished.length == i + 1);
+          }
+          expect(ui.presented.map((line) => line.text), [first, if (withWeather) weather, if (returnsToFirst) first]);
+          expect(native.finished.last['outcome'], returnsToFirst ? 'shown' : 'skipped');
+          final saved = other.messages().where((r) => (r['id']! as String).startsWith('screen:'));
+          expect(saved.map((r) => r['text']), [first, next, if (withWeather) weather, if (returnsToFirst) first]);
+        } finally {
+          if (!native.releaseNote.isCompleted) native.releaseNote.complete();
+          observer.dispose();
+          await pumpEventQueue();
+          native.close();
+          resident.close();
+          await visit.close();
+          other.close();
+          await dir.delete(recursive: true);
+        }
+      });
+    }
   }
 
   for (final (asAside, count, modeChanges, change) in [
@@ -10768,6 +10936,34 @@ void main() {
       }, _Loopback()));
     }
   }
+
+  test('a legacy direction alone is not a Host receipt for the corrected screen words',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+    const room = 'first-screen-session';
+    final fixture = await _FirstScreenVisit.open();
+    fixture.bindings.binding = const CompanionBinding(room);
+    final store = fixture.visit.memory.store;
+    final stale = fixture.screen(17, _now - 3000, host: room);
+    final visible = fixture.screen(18, _now - 2000, host: room);
+    final id = stale['id']! as String;
+    store.editMessage(id: id, expectedSourceRev: 1, text: '【动作:点头】桥灯亮着。');
+    void receipt(MemoryRow source, String words) => fixture.peer.journal(room, 'assistant/message', {
+      'turn': 1, 'step': 1, 'saidAtUtc': source['said_at_utc'],
+      'message': {'id': source['id'], 'role': 'assistant', 'source': {'kind': 'model'},
+        'content': [{'type': 'text', 'text': words}]},
+    });
+    receipt(stale, '【动作:点头】');
+    receipt(visible, '🚏');
+    await fixture.visit.attachment.submit('刚才看到了什么？');
+    expect(fixture.writes.map((row) => [row['id'], row['text']]), [[id, '桥灯亮着。']]);
+    expect(fixture.peer.prompts, hasLength(1));
+    receipt(stale, '桥灯亮着。');
+    expect(await fixture.visit.container.read(chatProvider(room).notifier).resync(), isTrue);
+    await fixture.visit.attachment.submit('再接着聊。');
+    expect(fixture.writes, hasLength(1));
+    expect(fixture.peer.prompts, hasLength(2));
+    expect(store.messages().singleWhere((row) => row['id'] == id)['text'], '【动作:点头】桥灯亮着。');
+  }, _Loopback()));
 
   test(
     'each full send restores missing bound screen lines before prompting and skips host receipts',

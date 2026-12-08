@@ -1,0 +1,80 @@
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1472,8 +1472,27 @@
+ 	}
+ 	const raw = event?.response?.usage ?? event?.usage ?? event?.choices?.[0]?.usage ??
+ 		(event?.type === "message_start" ? event.message?.usage : undefined);
+-	function field(key, value) {
+-		if (value !== undefined) evidence[key] = Number.isSafeInteger(value) && value >= 0 ? value : -1;
++	function field(key, value, counts = evidence) {
++		if (value !== undefined) counts[key] = Number.isSafeInteger(value) && value >= 0 ? value : -1;
++	}
++	if (api === "openai-completions" || api === "openai-responses") {
++		const chat = api === "openai-completions";
++		const id = chat ? event?.id : event?.response?.id;
++		// Named Chat chunks and Responses lifecycle events delimit snapshots.
++		// An anonymous Chat chunk without usage carries no such evidence.
++		if (raw == null && (chat ? !id : !["response.created", "response.in_progress", "response.completed", "response.incomplete"].includes(event?.type))) return;
++		if (!id || evidence.openAI?.id !== id) evidence.openAI = { id, counts: {} };
++		const counts = evidence.openAI.counts;
++		const input = chat ? raw?.prompt_tokens : raw?.input_tokens;
++		const output = chat ? raw?.completion_tokens : raw?.output_tokens;
++		// Compatible streams can omit a cumulative counter or send null.
++		// Neither revises an observation, while a numeric zero does.
++		if (input != null) {
++			counts.hasNormalizedInput = true;
++			field("inputTokens", input, counts);
++		}
++		if (output != null) field("outputTokens", output, counts);
++		return;
+ 	}
+ 	if (raw != null && typeof raw === "object") {
+ 		if (Object.hasOwn(raw, "prompt_tokens")) evidence.hasNormalizedInput = true;
+@@ -1607,15 +1626,17 @@
+ }
+ function mapUsage(usage, evidence) {
+ 	if (evidence.google) return mapGoogleUsage(evidence.google);
+-	const { hasNormalizedInput, ...reported } = evidence;
++	const { hasNormalizedInput, ...reported } = evidence.openAI?.counts ?? evidence;
+ 	if (hasNormalizedInput) {
+-		reported.inputTokens = usage.input;
++		if (reported.inputTokens !== -1) reported.inputTokens = usage.input;
+ 		reported.cacheReadTokens = usage.cacheRead;
+ 		reported.cacheWriteTokens = usage.cacheWrite;
+ 	}
+ 	// Adapters without a raw-frame hook can still prove a non-zero count.
+-	if (reported.outputTokens === undefined && usage.output > 0) reported.outputTokens = usage.output;
+-	if (reported.inputTokens === undefined && usage.input > 0) reported.inputTokens = usage.input;
++	if (!evidence.openAI) {
++		if (reported.outputTokens === undefined && usage.output > 0) reported.outputTokens = usage.output;
++		if (reported.inputTokens === undefined && usage.input > 0) reported.inputTokens = usage.input;
++	}
+ 	return {
+ 		inputTokens: usage.input,
+ 		outputTokens: usage.output,
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
+@@ -338,6 +338,7 @@
+                 return { block, state };
+             };
+             const observeUsage = cumulativeOpenAIUsage();
++            let lastUsage;
+             for await (const chunk of openaiStream) {
+                 await options?.onProviderStreamEvent?.(chunk, model);
+                 if (!chunk || typeof chunk !== "object")
+@@ -351,8 +352,13 @@
+                 const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
+                 // Some compatible providers attach usage to the choice instead.
+                 const usage = chunk.usage ?? choice?.usage;
+-                if (usage)
+-                    output.usage = parseChunkUsage(observeUsage(chunk.id, usage), model);
++                if (usage || chunk.id) {
++                    const current = observeUsage(chunk.id, usage);
++                    if (current !== lastUsage) {
++                        output.usage = parseChunkUsage(current ?? {}, model);
++                        lastUsage = current;
++                    }
++                }
+                 if (!choice)
+                     continue;
+                 if (choice.finish_reason) {

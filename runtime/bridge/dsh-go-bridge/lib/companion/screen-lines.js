@@ -1,5 +1,5 @@
 import { CompanionError, fields, invalid, uuid } from './schema.js';
-import { contextId, FULL_PRESET } from './prompt-context.js';
+import { contextId, FULL_PRESET, hasScreenWords, legacyScreenDirection } from './prompt-context.js';
 
 function screenLine(body) {
   if (!fields(body, ['sessionId', 'id', 'text', 'saidAtUtc', 'source'], ['saw']) || !contextId(body.sessionId)
@@ -14,17 +14,6 @@ function screenLine(body) {
     throw invalid();
   }
   return body;
-}
-
-const expressionMark = /[\[【]\s*(?:表情|动作|emotion|action)\s*[:：]\s*[^\]】\n]{1,40}?\s*[\]】][ \t]*/gi;
-
-function hasScreenWords(text) {
-  // Match the phone's complete expression marks. Removing one can expose another.
-  for (;;) {
-    const words = text.replace(expressionMark, '').replaceAll('\0', '');
-    if (words === text) return /[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(words);
-    text = words;
-  }
 }
 
 // The Agent owns the queue so it can append between two consecutive turns.
@@ -51,7 +40,7 @@ export function createCompanionScreenLines({ ctx }) {
       }
       // Older phones could replay an invisible line. Leave its id available for visible words.
       if (!hasScreenWords(line.text)) return { ok: true, status: 'skipped' };
-      return agent.dshGoAppendScreenLine(line);
+      return agent.dshGoAppendScreenLine(line, legacyScreenDirection);
     },
     dispose() { closed = true; },
   };

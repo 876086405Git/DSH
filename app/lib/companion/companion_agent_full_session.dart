@@ -232,7 +232,10 @@ class _CompanionFullSession {
 
   void _rememberScreenReceipts(Iterable<SessionLogEvent> events) {
     for (final event in events.whereType<AssistantMessageEvent>()) {
-      if (event.message.id.startsWith('screen:')) _screenReceipts.add(event.message.id);
+      final message = event.message;
+      if (!message.id.startsWith('screen:')) continue;
+      if (message.parts case [TextPart(:final text)] when companionScreenLineWords(text).isEmpty) continue;
+      _screenReceipts.add(message.id);
     }
   }
 

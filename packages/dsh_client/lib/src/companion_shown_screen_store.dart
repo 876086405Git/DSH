@@ -6,6 +6,55 @@ final _screenTextContent = RegExp(r'[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]'
 /// line made only of spacing and invisible controls has no screen speech.
 bool companionScreenHasText(String text) => _screenTextContent.hasMatch(text);
 
+/// A complete action or expression in the stored or displayed reply.
+final companionReplyMark = RegExp(r'[\[【]\s*(表情|动作|emotion|action)\s*[:：]\s*([^\]】\n]{1,40}?)\s*[\]】]', caseSensitive: false);
+final _markAndSpace = RegExp('${companionReplyMark.pattern}[ \\t]*', caseSensitive: false);
+
+/// Removes complete marks and their following horizontal space. A streaming
+/// caller can still hold back the incomplete mark at the end.
+String companionStripReplyMarks(String text) => text.replaceAll(_markAndSpace, '');
+
+// Unicode mode matches an isolated UTF-16 surrogate and preserves a valid pair.
+final _unpairedSurrogate = RegExp(r'[\uD800-\uDFFF]', unicode: true);
+
+// Repeat checks, presentation, storage and her history use the same screen
+// line: marks and NUL go, again until nothing changes, so a mark that only
+// forms once an inner one is gone goes too, and a second pass changes nothing.
+String companionScreenLineWords(String text) => _screenLineWords(text);
+
+String _screenLineWords(String text, [List<int>? originalUnits]) {
+  var words = text.replaceAll(_unpairedSurrogate, '\uFFFD');
+  for (;;) {
+    final stripped = companionStripReplyMarks(words);
+    final trimmed = stripped.trim();
+    final next = trimmed.replaceAll('\u0000', '');
+    if (next == words) return companionScreenHasText(next) ? next : '';
+    if (originalUnits != null) {
+      _omitScreenUnits(words, _markAndSpace, originalUnits);
+      final left = stripped.length - stripped.trimLeft().length;
+      originalUnits.removeRange(left + trimmed.length, originalUnits.length);
+      originalUnits.removeRange(0, left);
+      _omitScreenUnits(trimmed, '\u0000', originalUnits);
+    }
+    words = next;
+  }
+}
+
+// Keep the original UTF-16 position of each surviving unit, including both
+// halves of a non-BMP character. Later passes can expose a nested mark.
+void _omitScreenUnits(String text, Pattern omitted, List<int> units) {
+  var from = 0, kept = 0;
+  for (final match in omitted.allMatches(text)) {
+    final end = kept + match.start - from;
+    units.setRange(kept, end, units, from);
+    kept = end;
+    from = match.end;
+  }
+  final end = kept + text.length - from;
+  units.setRange(kept, end, units, from);
+  units.length = end;
+}
+
 /// Everything captured by the phone when the display acknowledged this line.
 typedef CompanionShownScreenLine = ({
   ({String id, int cutoff}) history, String id, String sessionId, String? characterId, String? hostKey,

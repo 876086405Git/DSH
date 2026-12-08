@@ -1,0 +1,57 @@
+--- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -630,20 +630,28 @@
+ 			&& this.loopCtx.get("agentPresets")?.presetForSession(this.session) === "dsh-go-companion-full";
+ 	}
+ 	/** Record an already-generated response without making another model request. */
+-	async dshGoAppendScreenLine(line) {
++	async dshGoAppendScreenLine(line, legacyDirection) {
+ 		try {
+ 			if (!this.dshGoScreenLineLive()) {
+ 				this.dshGoScreenLines?.clear();
+ 				return { ok: true, status: "dropped" };
+ 			}
+-			this.dshGoScreenLineIds ??= new Set(this.session.snapshotEvents()
+-				.filter((event) => event.type === "assistant/message")
+-				.map((event) => event.data.message.id).filter((id) => id.startsWith("screen:")));
++			if (!this.dshGoScreenLineIds) {
++				this.dshGoScreenLineIds = new Map();
++				for (const event of this.session.snapshotEvents()) {
++					if (event.type !== "assistant/message") continue;
++					const message = event.data.message;
++					if (!message.id.startsWith("screen:") || this.dshGoScreenLineIds.get(message.id) === true) continue;
++					// Keep a legacy direction's exact surface node until the first actual words arrive.
++					this.dshGoScreenLineIds.set(message.id, legacyDirection?.(message) ? event.seq : true);
++				}
++			}
+ 			if (this.dshGoUnflushedScreenLines.has(line.id)) {
+ 				const flushed = await this.dshGoFlushScreenLines();
+ 				return { ok: true, status: flushed ? "duplicate" : "dropped" };
+ 			}
+-			if (this.dshGoScreenLineIds.has(line.id) || this.dshGoScreenLines.has(line.id)) return { ok: true, status: "duplicate" };
++			const receipt = this.dshGoScreenLineIds.get(line.id);
++			if (receipt === true || this.dshGoScreenLines.has(line.id) || receipt !== void 0 && !this.session.surface.nodes.includes(receipt)) return { ok: true, status: "duplicate" };
+ 			this.dshGoScreenLines.set(line.id, line);
+ 			if (this.phase.kind !== "idle") return { ok: true, status: "queued" };
+ 			const flushed = await this.runMaintenance(() => this.dshGoDrainScreenLines());
+@@ -669,6 +677,11 @@
+ 					if (!this.dshGoScreenLineLive()) {
+ 						this.dshGoScreenLines?.clear();
+ 						return false;
++					}
++					const previous = this.dshGoScreenLineIds.get(line.id);
++					if (typeof previous === "number" && !this.session.surface.nodes.includes(previous)) {
++						this.dshGoScreenLines.delete(line.id);
++						continue;
+ 					}
+ 					const turn = this.loopCtx.agents.turnBoundaryOf(this.session).lastTurn + 1, step = 1;
+ 					this.session.append("turn/start", { turn });
+@@ -687,7 +700,7 @@
+ 								message: { id: line.id, role: "assistant", content: [{ type: "text", text: line.text }],
+ 									source: { kind: "model", provider: line.source.provider, model: line.source.model } }
+ 							}, { surfaceOp: "append" });
+-							this.dshGoScreenLineIds.add(line.id);
++							this.dshGoScreenLineIds.set(line.id, true);
+ 							this.dshGoUnflushedScreenLines.add(line.id);
+ 						} finally {
+ 							this.session.append("step/end", { turn, step });

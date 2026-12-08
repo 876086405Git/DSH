@@ -2729,6 +2729,150 @@ void main() {
     });
   }
 
+  String saveScreenFact(String fact) {
+    final seed = say('user::seed-$fact', fact, role: 'user');
+    final chat = store.beginAgentTurn(
+      messageId: seed['id']! as String, expectedSourceRev: 1, shownCardRevisions: const {},
+    );
+    final card = write(chat, 'save', 'remember', {'collection': 'our_story', 'text': fact});
+    expect(card.applied, isTrue);
+    store.closeAgentTurn(chat['id']! as String);
+    return card.targetId!;
+  }
+
+  for (final mark in ['[表情:开心]', '[动[表情:开心]作:点头]']) {
+    for (final editAfter in [false, true]) {
+      test('forgetting a displayed screen fact survives a direction edit: $mark after=$editAfter', () {
+        const fact = '栈桥边的灯。', screen = 'screen::lamp';
+        const left = '左岸🌉亮了，', right = '，右岸亮了。';
+        final card = saveScreenFact('栈桥边的灯。');
+        final text = '$left栈桥$mark边的灯$right';
+        say(screen, '$left栈桥边的灯$right');
+        if (!editAfter) {
+          store.editMessage(id: screen, expectedSourceRev: 1, text: text);
+        }
+        store.deleteCard(id: card, expectedRowRev: 1);
+        if (editAfter) {
+          store.editMessage(id: screen, expectedSourceRev: 1, text: text);
+        }
+        store.close();
+        open();
+        final turn = begin(claim(), role: character);
+        final source = (turn['sources']! as List).cast<MemoryRow>().single;
+        expect(source['text'], '$left\n$right');
+        expect(store.messages().singleWhere((row) => row['id'] == screen)['text'], text);
+        final denied = write(turn, 'old-fact', 'remember', {
+          'text': fact, 'collection': 'our_story', 'sources': [screen],
+        });
+        expect(denied.code, 'source_fact_forgotten');
+        final kept = write(turn, 'other-facts', 'remember', {
+          'text': '左岸和右岸都亮了。', 'collection': 'our_story', 'sources': [screen],
+        });
+        expect(kept.applied, isTrue);
+        final proof = (store.cards().singleWhere((row) => row['id'] == kept.targetId)['evidence']! as List)
+            .cast<MemoryRow>();
+        expect(proof.map((row) => row['quote']), unorderedEquals([left, right]));
+        expect(proof.map((row) => row['support_group']).toSet(), hasLength(1));
+        store.finishAgentMaintenance(turnId: turn['id']! as String, complete: true);
+        store.close();
+        open();
+        expect(store.memoryRetrievalCandidates(characterId: character, input: fact).map((row) => row['text']),
+            isNot(contains(fact)));
+      });
+    }
+  }
+
+  test('a new spoken confirmation across a direction can restate a forgotten screen fact', () {
+    const fact = '栈桥边的灯。', old = 'screen::old', fresh = 'screen::fresh';
+    final card = saveScreenFact('栈桥边的灯。');
+    say(old, '左岸亮了，栈桥边的灯，右岸亮了。');
+    store.deleteCard(id: card, expectedRowRev: 1);
+    say(fresh, '栈桥[表情:开心]边的灯。');
+    final turn = begin(claim(), role: character);
+    expect(write(turn, 'only-old', 'remember', {
+      'text': fact, 'collection': 'our_story', 'sources': [old],
+    }).code, 'source_fact_forgotten');
+    expect(write(turn, 'confirmed', 'remember', {
+      'text': fact, 'collection': 'our_story', 'sources': [old, fresh],
+    }).applied, isTrue);
+  });
+
+  test('a direction outside the forgotten screen fact does not become an extraction source', () {
+    final card = saveScreenFact('栈桥边的灯。');
+    say('screen::only', '【动作：点头】栈桥[表情:开心]边的灯。');
+    store.deleteCard(id: card, expectedRowRev: 1);
+    store.close();
+    open();
+    expect(store.nextAgentMaintenance(kind: 'extract', offsetMinutes: 0,
+        estimateTokens: (text) => text.length, forceTail: true), isNull);
+  });
+
+  for (final maskedLabel in [false, true]) {
+    for (final actuallySpoken in [false, true]) {
+      test('only a spoken screen confirmation can restore a fact: cut=$maskedLabel spoken=$actuallySpoken', () {
+        const lamp = '栈桥边的灯。', envelope = '橙色信封。';
+        final oldCard = saveScreenFact(lamp), second = saveScreenFact(envelope);
+        const old = 'screen::old', fresh = 'screen::fresh';
+        say(old, '左岸🌉亮了，栈桥边的灯，另一岸也亮了。');
+        store.deleteCard(id: oldCard, expectedRowRev: 1);
+        say(fresh, '春天来了。');
+        store.editMessage(id: fresh, expectedSourceRev: 1, text: actuallySpoken
+            ? '春天来了。【动作:抬头。橙色信封。低头】栈桥[表情:开心]边的灯。'
+            : '春天来了。【动作:抬头。橙色信封。栈桥边的灯。低头】雨停了。');
+        if (maskedLabel) {
+          store.deleteCard(id: second, expectedRowRev: 1);
+        }
+        store.close();
+        open();
+        final turn = begin(claim(), role: character);
+        final result = write(turn, 'confirm', 'remember', {
+          'text': lamp, 'collection': 'our_story', 'sources': [old, fresh],
+        });
+        expect(result.applied, actuallySpoken);
+        if (!actuallySpoken) {
+          expect(result.code, 'source_fact_forgotten');
+        }
+      });
+    }
+  }
+
+  for (final cutLabel in [false, true]) {
+    test('maintenance reads displayed screen words and cites contiguous originals: cut=$cutLabel', () {
+      const id = 'screen::dock', left = '栈桥🌉', right = '边的灯。';
+      final card = cutLabel ? saveScreenFact('橙色信封。') : null;
+      final raw = cutLabel ? '$left【动作:抬头。橙色信封。低头】$right' : '【动作:点头】$left[emotion:happy]$right';
+      say(id, '栈桥的另一边。');
+      store.editMessage(id: id, expectedSourceRev: 1, text: raw);
+      if (card != null) {
+        store.deleteCard(id: card, expectedRowRev: 1);
+      }
+      store.close();
+      open();
+      final turn = begin(claim(), role: character);
+      final source = (turn['sources']! as List).cast<MemoryRow>().single;
+      expect([source['id'], source['source_rev'], source['text']], [id, 2, '$left$right']);
+      final saved = write(turn, 'save-dock', 'remember', {
+        'collection': 'our_story', 'text': '栈桥边还有一盏灯。', 'sources': [id],
+      });
+      expect(saved.applied, isTrue);
+      final proof = (store.cards().singleWhere((row) => row['id'] == saved.targetId)['evidence']! as List)
+          .cast<MemoryRow>();
+      expect(proof.map((row) => row['quote']), unorderedEquals([left, right]));
+      expect(proof.map((row) => row['support_group']).toSet(), hasLength(1));
+      expect(store.messages().singleWhere((row) => row['id'] == id)['text'], raw);
+    });
+  }
+
+  test('batch extraction separates literal proof around a screen mark and keeps ordinary user text', () {
+    const raw = '左🌉[动作:点头]右。';
+    say('screen::dock', raw);
+    say('user::literal', raw, role: 'user');
+    final batch = store.nextBatch(forceTail: true, estimateTokens: (text) => text.length)!;
+    final entries = (extractionInput(batch, processedAtUtc: now)['source']! as List).cast<MemoryRow>();
+    expect(entries.singleWhere((row) => row['id'] == 'screen::dock')['quote_parts'], ['左🌉', '右。']);
+    expect(entries.singleWhere((row) => row['id'] == 'user::literal')['text'], raw);
+  });
+
   for (final storage in ['original bytes', 'invalid bytes', 'shorter bytes']) {
     test('a repaired screen source keeps a previously forgotten fact excluded: $storage', () {
       const id = 'screen::damaged', fact = '紫色头盔。';
@@ -2812,6 +2956,23 @@ void main() {
       expect(store.messages().map((r) => r['id']), [visible, intervening, user]);
     });
   }
+
+  test('direction-only edits keep the answer with the last spoken screen line after restart', () {
+    const screen = 'screen:room:lamp', between = 'screen:room:door', user = 'user:room:answer';
+    say(screen, '门口亮起了蓝灯。', sourceHostKey: 'host:a');
+    say(between, '门打开了。', sourceHostKey: 'host:a');
+    final first = begin(claim(), role: character);
+    store.finishAgentMaintenance(turnId: first['id']! as String, complete: true);
+    store.editMessage(id: between, expectedSourceRev: 1, text: '[动作:点头]');
+    now += 3000;
+    say(user, '门口那盏蓝灯我也看到了。', role: 'user', sourceHostKey: 'host:a');
+    store.close();
+    open();
+    final turn = begin(claim(), role: character);
+    expect((turn['sources']! as List).cast<MemoryRow>().map((row) => row['id']), [screen, user]);
+    expect(store.screenMessageAnswered(screen), isTrue);
+    expect(store.screenMessageAnswered(between), isFalse);
+  });
 
   test('screen response keeps the visible presented line when later receipts carry no text', () {
     const screen = 'screen::lantern', hidden = 'screen::blank', user = 'user::answer';

@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createFixture, requestSystemText, textResponse } from './fixtures/companion-recall-engine.mjs';
+import { piAiSse } from './fixtures/companion-auxiliary-source.mjs';
 import { createUsage } from '../bridge/dsh-go-bridge/lib/usage.js';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
 
@@ -777,7 +778,7 @@ async function piAiScreenFixture(t, api) {
     },
   });
   const image = { mediaType: 'image/jpeg', width: 1, height: 1, data: '/9j/wAALCAABAAEBAREA/9k=' };
-  return async (name, rows) => {
+  return async (name, rows, checkSaved = false) => {
     wire = rows.map(row => (api === 'anthropic-messages' ? 'event: ' + row.type + '\n' : '')
       + `data: ${JSON.stringify(row)}\n\n`).join('') + (api === 'openai-completions' ? 'data: [DONE]\n\n' : '');
     const before = f.requests.length;
@@ -785,9 +786,162 @@ async function piAiScreenFixture(t, api) {
       kind: 'screen', provider, model, system: 'Describe the picture.', input: 'What changed?', image, maxTokens: 128 }, path + '/screen');
     assert.equal(f.requests.length, before + 1);
     assert.equal(result.status, 200);
+    if (checkSaved) {
+      const saved = await f.http('GET', undefined, path + '/requests/' + name.replaceAll(' ', '-') + '?instanceId=' + f.body.instanceId);
+      assert.equal(saved.status, 200);
+      assert.deepEqual(saved.body.finish.usage.runtime_normalized_usage, result.body.at(-1).usage.runtime_normalized_usage);
+    }
     return result.body;
   };
 }
+
+integration('OpenAI Completions receipts distinguish reported cache counts from missing details', async t => {
+  const send = await piAiScreenFixture(t, 'openai-completions');
+  const packet = { id: 'cache-details', object: 'chat.completion.chunk', created: 1, model: 'chosen-piai-model' };
+  const bill = { prompt_tokens: 11, completion_tokens: 2, total_tokens: 13 };
+  for (const [name, details, reported, split] of [
+    ['omitted', {}, {}, 0],
+    ['empty details', { prompt_tokens_details: {} }, {}, 0],
+    ['explicit zero read', { prompt_tokens_details: { cached_tokens: 0 } }, { cacheReadTokens: 0 }, 0],
+    ['explicit zero write', { prompt_tokens_details: { cache_write_tokens: 0 } }, { cacheWriteTokens: 0 }, 0],
+    ['both zeros', { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } }, { cacheReadTokens: 0, cacheWriteTokens: 0 }, 1],
+    ['two known fields', { prompt_tokens_details: { cached_tokens: 7, cache_write_tokens: 1 } }, { cacheReadTokens: 7, cacheWriteTokens: 1 }, 1],
+    ['compatible read', { prompt_cache_hit_tokens: 7 }, { cacheReadTokens: 7 }, 0],
+    ['compatible cached', { cached_tokens: 7 }, { cacheReadTokens: 7 }, 0],
+  ]) await t.test(name, async () => {
+    for (const mode of ['reply', 'empty', 'cut']) {
+      const rows = [{ ...packet, choices: [{ index: 0, delta: mode === 'reply' ? { content: 'A bird.' } : {}, finish_reason: null }],
+        usage: { ...bill, ...details } }];
+      if (mode !== 'cut') rows.push({ ...packet, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+      const frames = await send('cache ' + mode + ' ' + name, rows, true);
+      const finish = frames.at(-1), [usage] = finish.usage.runtime_normalized_usage;
+      assert.equal(finish.terminal, mode === 'reply' ? 'complete' : 'provider_error');
+      assert.deepEqual(frames.find(frame => frame.type === 'runtime-usage').usage, usage);
+      assert.deepEqual(usage.reported, { inputTokens: 11 - (reported.cacheReadTokens ?? 0) - (reported.cacheWriteTokens ?? 0),
+        outputTokens: 2, ...reported });
+      const ledger = createUsage(() => Date.UTC(2026, 11, 7, 12));
+      ledger.pull(true);
+      ledger.observe({ type: 'assistant/message', data: { usage, interrupted: mode !== 'reply' } });
+      const day = ledger.pull(true).days['2026-12-07'];
+      assert.equal(day.values[mode === 'reply' ? 0 : 8], 11);
+      assert.equal(day.values[7], mode === 'reply' ? split : 0);
+    }
+  });
+  for (const [name, early, late, expected] of [
+    ['separate cache observation', { prompt_tokens_details: { cached_tokens: 7 } }, { completion_tokens: 2 }, { cacheReadTokens: 7, outputTokens: 2 }],
+    ['later explicit zero', { cached_tokens: 7 }, { prompt_tokens_details: { cached_tokens: 0 } }, { cacheReadTokens: 0 }],
+    ['null preserves earlier write', { prompt_tokens_details: { cache_write_tokens: 3 } }, { prompt_tokens_details: { cache_write_tokens: null } }, { cacheWriteTokens: 3 }],
+    ['no cache observation', {}, { completion_tokens: 2 }, { outputTokens: 2 }],
+  ]) await t.test(name, async () => {
+    const frames = await send(name, [early, late].map(usage => ({ ...packet, choices: [], usage })), true);
+    const finish = frames.at(-1);
+    assert.equal(finish.terminal, 'provider_error');
+    assert.deepEqual(finish.usage.runtime_normalized_usage[0].reported, expected);
+  });
+});
+
+for (const api of ['openai-completions', 'openai-responses']) {
+  integration(api + ' preserves observed screen usage across nullable snapshots', async t => {
+    const send = await piAiScreenFixture(t, api);
+    const chat = api === 'openai-completions';
+    const input = chat ? 'prompt_tokens' : 'input_tokens', output = chat ? 'completion_tokens' : 'output_tokens';
+    const known = { [input]: 15, [output]: 7 };
+    const cached = { ...known, [input + '_details']: { cached_tokens: 3 } };
+    const cases = [
+      ['same values', known, known, 15, 7],
+      ['omitted counts', known, {}, 15, 7],
+      ['nullable counts', known, { [input]: null, [output]: null }, 15, 7],
+      ['null without previous counts', {}, { [input]: null, [output]: null }, undefined, undefined],
+      ['explicit zeros', known, { [input]: 0, [output]: 0 }, 0, 0],
+      ['invalid counts', known, { [input]: -3, [output]: -2 }, -1, -1],
+      ['valid correction after invalid counts', { [input]: -3, [output]: -2 }, known, 15, 7],
+      ['anonymous terminal without usage', known, undefined, chat ? 15 : undefined, chat ? 7 : undefined, 'terminal'],
+      ['anonymous intermediate without usage', known, { [output]: null },
+        chat ? 15 : undefined, chat ? 7 : undefined, 'intermediate'],
+      ['named replacement without usage', known, undefined, undefined, undefined, 'replacement'],
+      ['only replacement output', known, { [output]: 2 }, undefined, 2, 'replacement-middle'],
+      ['return to first id with input', cached, { [input]: 13 }, 13, undefined, 'returning'],
+      ['return to first id with output', cached, { [output]: 2 }, undefined, 2, 'returning'],
+      ['all absent', undefined, undefined, undefined, undefined],
+    ];
+    for (const [name, early, late, expectedInput, expectedOutput, identity] of cases) await t.test(name, async () => {
+      const rows = (await piAiSse(api).text()).split('\n').filter(line => line.startsWith('data: {'))
+        .map(line => JSON.parse(line.slice(6)));
+      (chat ? rows[0] : rows[0].response).usage = early;
+      const final = chat ? rows.at(-1) : rows.at(-1).response;
+      final.usage = late;
+      if (identity === 'terminal') delete final.id;
+      if (identity === 'replacement' || identity === 'replacement-middle') final.id = 'replacement';
+      if (identity === 'replacement-middle' || identity === 'returning') {
+        rows.splice(1, 0, chat ? { id: 'replacement', object: 'chat.completion.chunk', choices: [] }
+          : { type: 'response.in_progress', response: { id: 'replacement', status: 'in_progress' } });
+      }
+      if (identity === 'intermediate') {
+        rows.splice(1, 0, chat ? { object: 'chat.completion.chunk', choices: [] }
+          : { type: 'response.in_progress', response: { status: 'in_progress' } });
+      }
+      const frames = await send(name, rows);
+      assert.equal(frames.filter(frame => frame.type === 'text').map(frame => frame.text).join(''), 'PI_AI_SOURCE_REPLY');
+      const finish = frames.at(-1);
+      assert.equal(finish.terminal, 'complete');
+      assert.equal(finish.usage.output_tokens, null);
+      const [usage] = finish.usage.runtime_normalized_usage;
+      assert.deepEqual([usage.reported.inputTokens, usage.reported.outputTokens], [expectedInput, expectedOutput]);
+      if (identity === 'replacement' || identity === 'returning') {
+        assert.deepEqual([usage.inputTokens, usage.cacheReadTokens ?? 0, usage.outputTokens],
+          [expectedInput ?? 0, 0, expectedOutput ?? 0]);
+      }
+      const ledger = createUsage(() => Date.parse('2026-12-07T12:00:00Z'));
+      ledger.pull(true);
+      ledger.observe({ type: 'assistant/message', data: { usage } });
+      const day = ledger.pull(true).days['2026-12-07'];
+      assert.equal(day.values[0], Math.max(expectedInput ?? 0, 0));
+      assert.equal(day.values[1], Math.max(expectedOutput ?? 0, 0));
+      assert.equal(day.counts[expectedOutput === undefined ? 9 : expectedOutput < 0 ? 10 : expectedOutput === 0 ? 7 : 6], 1);
+    });
+  });
+}
+
+integration('interrupted OpenAI Responses screen calls retain observed usage without completing the answer', async t => {
+  const send = await piAiScreenFixture(t, 'openai-responses');
+  const frame = (phase, id, usage) => ({ type: 'response.' + phase, response: {
+    id, status: phase === 'created' ? 'in_progress' : phase, usage,
+    ...(phase === 'failed' ? { error: { code: 'server_error', message: 'Synthetic failure' } } : {}),
+  } });
+  const bill = { input_tokens: 18, input_tokens_details: { cached_tokens: 3 }, output_tokens: 7, total_tokens: 25 };
+  const known = frame('created', 'a', bill), empty = frame('created', 'a');
+  const reported = { inputTokens: 15, cacheReadTokens: 3, cacheWriteTokens: 0, outputTokens: 7 };
+  for (const [name, rows, expected, total] of [
+    ['EOF after counts', [known], reported, 25],
+    ['provider failure after counts', [known, frame('failed', 'a')], reported, 25],
+    ['counts first reported by failure', [empty, frame('failed', 'a', bill)], reported, 25],
+    ['revised output before EOF', [known, frame('in_progress', 'a', { output_tokens: 0, total_tokens: 18 })],
+      { ...reported, outputTokens: 0 }, 18],
+    ['superseded response before failure', [known, frame('failed', 'b')], {}, 0],
+    ['superseded response before EOF', [known, frame('in_progress', 'b', { output_tokens: 2 })],
+      { outputTokens: 2 }, 0],
+    ['failure without counts', [empty, frame('failed', 'a')], {}, 0],
+    ['EOF without counts', [empty], {}, 0],
+  ]) await t.test(name, async () => {
+    const frames = await send(name, rows);
+    const finish = frames.at(-1);
+    assert.equal(finish.terminal, 'provider_error');
+    assert.equal(finish.complete, false);
+    assert.notEqual(finish.dispatched, false);
+    assert.equal(frames.some(event => event.type === 'message'), false);
+    assert.equal(finish.usage.output_tokens, null);
+    const [usage] = finish.usage.runtime_normalized_usage;
+    assert.deepEqual(usage.reported, expected);
+    assert.deepEqual([usage.inputTokens, usage.cacheReadTokens ?? 0, usage.outputTokens, usage.totalTokens],
+      [expected.inputTokens ?? 0, expected.cacheReadTokens ?? 0, expected.outputTokens ?? 0, total]);
+    const ledger = createUsage(() => Date.parse('2026-12-07T12:00:00Z'));
+    ledger.pull(true);
+    ledger.observe({ type: 'assistant/attempt', data: { usage } });
+    const { values } = ledger.pull(true).days['2026-12-07'];
+    assert.deepEqual([values[0], values[1], values[8], values[9]],
+      [0, 0, (expected.inputTokens ?? 0) + (expected.cacheReadTokens ?? 0), expected.outputTokens ?? 0]);
+  });
+});
 
 integration('Anthropic screen replies retain previously observed input across nullable message deltas', async t => {
   const send = await piAiScreenFixture(t, 'anthropic-messages');

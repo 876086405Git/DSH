@@ -1,0 +1,108 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
+@@ -548,28 +548,23 @@
+             });
+         }
+     };
+-    const finalizeResponse = (response) => {
+-        sawTerminalResponseEvent = true;
+-        backfillReasoningSignatures(response.output ?? []);
+-        if (response?.id) {
+-            output.responseId = response.id;
+-        }
+-        const usage = observeUsage(response?.id, response?.usage);
+-        if (usage) {
+-            const inputDetails = usage.input_tokens_details;
+-            const cachedTokens = inputDetails?.cached_tokens || 0;
+-            const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
+-            output.usage = {
+-                // OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
+-                input: Math.max(0, (usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
+-                output: usage.output_tokens || 0,
+-                cacheRead: cachedTokens,
+-                cacheWrite: cacheWriteTokens,
+-                reasoning: usage.output_tokens_details?.reasoning_tokens || 0,
+-                totalTokens: usage.total_tokens || 0,
+-                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+-            };
+-        }
++    // The stream can fail before its terminal snapshot. Publish each cumulative
++    // observation to the partial message while retaining response identity.
++    const updateUsage = (response) => {
++        const usage = observeUsage(response?.id, response?.usage) ?? {};
++        const inputDetails = usage.input_tokens_details;
++        const cachedTokens = inputDetails?.cached_tokens || 0;
++        const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
++        output.usage = {
++            // OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
++            input: Math.max(0, (usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
++            output: usage.output_tokens || 0,
++            cacheRead: cachedTokens,
++            cacheWrite: cacheWriteTokens,
++            reasoning: usage.output_tokens_details?.reasoning_tokens || 0,
++            totalTokens: usage.total_tokens || 0,
++            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
++        };
+         calculateCost(model, output.usage);
+         if (options?.applyServiceTierPricing) {
+             const serviceTier = options.resolveServiceTier
+@@ -577,6 +572,14 @@
+                 : (response?.service_tier ?? options.serviceTier);
+             options.applyServiceTierPricing(output.usage, serviceTier);
+         }
++    };
++    const finalizeResponse = (response) => {
++        sawTerminalResponseEvent = true;
++        backfillReasoningSignatures(response.output ?? []);
++        if (response?.id) {
++            output.responseId = response.id;
++        }
++        updateUsage(response);
+         // Map status to stop reason. For incomplete responses, retain the provider's
+         // specific reason so max-output truncation and content filtering stay distinct.
+         const status = response?.status;
+@@ -600,6 +603,9 @@
+         async next() {
+             try { return await iterator.next(); }
+             catch (error) {
++                // Codex raises its typed error before yielding the failed frame.
++                if (model.api === "openai-codex-responses" && error?.name === "CodexApiError" && error.payload?.type === "response.failed")
++                    updateUsage(error.payload.response);
+                 if (completedBeforeDisconnect && error instanceof TypeError && error.cause?.code === "UND_ERR_SOCKET")
+                     return { done: true };
+                 throw error;
+@@ -672,7 +678,7 @@
+             }
+         }
+         if (event.type === "response.created" || event.type === "response.in_progress") {
+-            observeUsage(event.response.id, event.response.usage);
++            updateUsage(event.response);
+         }
+         if (event.type === "response.created") {
+             output.responseId = event.response.id;
+@@ -825,6 +831,7 @@
+             throw new Error(`Error Code ${event.code}: ${event.message}` || "Unknown error");
+         }
+         else if (event.type === "response.failed") {
++            updateUsage(event.response);
+             sawTerminalResponseEvent = true;
+             output.rawStopReason = event.response?.status;
+             const error = event.response?.error;
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1475,12 +1475,13 @@
+ 	function field(key, value, counts = evidence) {
+ 		if (value !== undefined) counts[key] = Number.isSafeInteger(value) && value >= 0 ? value : -1;
+ 	}
+-	if (api === "openai-completions" || api === "openai-responses") {
++	if (api === "openai-completions" || api === "openai-responses" || api === "azure-openai-responses" || api === "openai-codex-responses") {
+ 		const chat = api === "openai-completions";
+ 		const id = chat ? event?.id : event?.response?.id;
++		const phase = api === "openai-codex-responses" && event?.type === "response.done" ? "response.completed" : event?.type;
+ 		// Named Chat chunks and Responses lifecycle events delimit snapshots.
+ 		// An anonymous Chat chunk without usage carries no such evidence.
+-		if (raw == null && (chat ? !id : !["response.created", "response.in_progress", "response.completed", "response.incomplete"].includes(event?.type))) return;
++		if (raw == null && (chat ? !id : !["response.created", "response.in_progress", "response.completed", "response.incomplete", "response.failed"].includes(phase))) return;
+ 		if (!id || evidence.openAI?.id !== id) evidence.openAI = { id, counts: {} };
+ 		const counts = evidence.openAI.counts;
+ 		const input = chat ? raw?.prompt_tokens : raw?.input_tokens;

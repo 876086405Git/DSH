@@ -228,6 +228,14 @@
         }
       }
     },
+    "companion-screen-line-receipts.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
+          "after": "b2bafb623458e20a469214b8c8fca56cb2fabcc84e65cfe1423362477f58b54f",
+          "before": "902453b7bff35828d93d06ff6869a8f195abf047ff60963d2e31350b337ffd96"
+        }
+      }
+    },
     "companion-screen-lines-rpc.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
@@ -619,8 +627,8 @@
     "ohos-attachment-diagnostic.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "6b1b63dcfd7b1d281234e181d75a7599eb00013c10905c64d6bf94cdd6af1267",
-          "before": "7196e6717b7598b659531b6614ec3301e4a0e9c6aee4e73432a5f22be4db4597"
+          "after": "968ee22587d39eb35a8e283e8f057c0db33f0bd4fdfaa1a7f5126473fa50ffe1",
+          "before": "55a987aea989a61ce11917db032fc99a088075beab296bdae61f5520d11ed946"
         }
       }
     },
@@ -767,8 +775,8 @@
     "ohos-piai-text-preabort.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "f535414d3380be2da0a54a97fe6ea465125f357157fa6592a681d5c511fbc692",
-          "before": "6b1b63dcfd7b1d281234e181d75a7599eb00013c10905c64d6bf94cdd6af1267"
+          "after": "0d3bd551f122d0fa8fef25070f5f7a2aaaf4c2472d617c8ab7411cc47c0e455a",
+          "before": "968ee22587d39eb35a8e283e8f057c0db33f0bd4fdfaa1a7f5126473fa50ffe1"
         }
       }
     },
@@ -823,8 +831,8 @@
     "ohos-provider-body-timeout.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": {
-          "after": "d922719f670a4ffaa6ad9f9f7828d5335c0b7000f3dbbc204f7083631406f015",
-          "before": "2459aefc98f686b2f6692842a5b85d2071abcae165f6f6e09d0affc552d329a3"
+          "after": "53c79909f120ce753d1d2d3e449bf5e1a07289381add057ddab7eda3bdf7d00a",
+          "before": "697a3678773531259d0d8086caa810b4d94777fc1c97a2ee90b1280c738d6a8b"
         }
       }
     },
@@ -1035,8 +1043,8 @@
     "piai-anthropic-delta-input.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "7196e6717b7598b659531b6614ec3301e4a0e9c6aee4e73432a5f22be4db4597",
-          "before": "e283a61435c44508a94a4d32c361d2d4e2873dc39c20978732d045ae87dddb3a"
+          "after": "7bd01bfa9bbe07ad678c4ba48163c369676fc8a0b46e5aa184f18d0484358e3e",
+          "before": "e2850c78369320f74ee5c8bea51566701498da5a50c9584c2c46d30ff9719e36"
         }
       }
     },
@@ -1124,11 +1132,43 @@
         }
       }
     },
+    "piai-interrupted-responses-usage.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "e2850c78369320f74ee5c8bea51566701498da5a50c9584c2c46d30ff9719e36",
+          "before": "69db8918a82cdc6886345febc44f92fc0149437df968da0d3c546cc652fe1969"
+        },
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
+          "after": "537535e69824c1302290c630becce5d5f6cb1ecf1ba68572a32b28d2ac91be2f",
+          "before": "efff324d3e32dee7cf81d6b54ffdc317e1d709c7b278b791ec6c76be507d4cac"
+        }
+      }
+    },
     "piai-mistral-openai-store.diff": {
       "0.2.2-rc.1": {
         "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": {
           "after": "0f90990333c18d9470b3bb02148159cbcbe754e0e7238cba577da0c012d7ba8f",
           "before": "f10502eab12993c68c1f886e5de5d3aa707604f504660cb861fc1b45faffecaf"
+        }
+      }
+    },
+    "piai-openai-chat-cache-evidence.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "55a987aea989a61ce11917db032fc99a088075beab296bdae61f5520d11ed946",
+          "before": "7bd01bfa9bbe07ad678c4ba48163c369676fc8a0b46e5aa184f18d0484358e3e"
+        }
+      }
+    },
+    "piai-openai-reported-usage.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "69db8918a82cdc6886345febc44f92fc0149437df968da0d3c546cc652fe1969",
+          "before": "e283a61435c44508a94a4d32c361d2d4e2873dc39c20978732d045ae87dddb3a"
+        },
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": {
+          "after": "697a3678773531259d0d8086caa810b4d94777fc1c97a2ee90b1280c738d6a8b",
+          "before": "2459aefc98f686b2f6692842a5b85d2071abcae165f6f6e09d0affc552d329a3"
         }
       }
     },
@@ -2709,8 +2749,8 @@
     "zzzzzzzzzzzzz-ohos-lifecycle.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": {
-          "after": "55b913975aaab02b2138987dad7a86349635f3bbf9f5d852bbbf5a3b7ab75e91",
-          "before": "902453b7bff35828d93d06ff6869a8f195abf047ff60963d2e31350b337ffd96"
+          "after": "26a3d4f0b86551086ecf3b8d12f0d4c045b61e86990cc1b4ea669a51ce69e7bf",
+          "before": "b2bafb623458e20a469214b8c8fca56cb2fabcc84e65cfe1423362477f58b54f"
         },
         "node_modules/@deepseek-ai/dsh-http-proxy/lib/index.js": {
           "after": "61254bcefd6a84084c021ca83b69834790347d56ee8f154554cb86b74869ba4d",
@@ -3471,12 +3511,16 @@
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",
+      "companion-screen-line-receipts.diff",
       "piai-partial-openai-usage.diff",
       "piai-anthropic-initial-rejection.diff",
       "piai-anthropic-optional-opening-usage.diff",
       "piai-gemini-usage-snapshots.diff",
+      "piai-openai-reported-usage.diff",
       "piai-responses-completed-disconnect.diff",
-      "piai-anthropic-delta-input.diff"
+      "piai-interrupted-responses-usage.diff",
+      "piai-anthropic-delta-input.diff",
+      "piai-openai-chat-cache-evidence.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3720,12 +3764,16 @@
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",
+      "companion-screen-line-receipts.diff",
       "piai-partial-openai-usage.diff",
       "piai-anthropic-initial-rejection.diff",
       "piai-anthropic-optional-opening-usage.diff",
       "piai-gemini-usage-snapshots.diff",
+      "piai-openai-reported-usage.diff",
       "piai-responses-completed-disconnect.diff",
+      "piai-interrupted-responses-usage.diff",
       "piai-anthropic-delta-input.diff",
+      "piai-openai-chat-cache-evidence.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",

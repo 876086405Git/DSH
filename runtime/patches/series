@@ -242,12 +242,16 @@ piai-anthropic-split-crlf.diff
 phone-task-dispatch-seq.diff
 companion-screen-detail.diff
 companion-screen-line-checkpoint.diff
+companion-screen-line-receipts.diff
 piai-partial-openai-usage.diff
 piai-anthropic-initial-rejection.diff
 piai-anthropic-optional-opening-usage.diff
 piai-gemini-usage-snapshots.diff
+piai-openai-reported-usage.diff
 piai-responses-completed-disconnect.diff
+piai-interrupted-responses-usage.diff
 piai-anthropic-delta-input.diff
+piai-openai-chat-cache-evidence.diff
 # HarmonyOS-only overlays (pins.json targetSets.ohos), after the whole common chain.
 ohos-attachment-publication.diff
 ohos-attachment-diagnostic.diff

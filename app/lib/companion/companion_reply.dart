@@ -4,6 +4,7 @@
 // hands the marks to the stage. Pure full-text parsing, with a reader that
 // keeps the safe prefixes of one growing Agent reply.
 
+import 'package:dsh_client/companion.dart' show companionReplyMark, companionStripReplyMarks;
 import 'package:flutter/foundation.dart';
 
 /// A faces the stage knows (`emotions` in app/assets/companion/stage.js).
@@ -128,15 +129,13 @@ class CompanionReply {
   }
 }
 
-final _mark = RegExp(r'[\[【]\s*(表情|动作|emotion|action)\s*[:：]\s*([^\]】\n]{1,40}?)\s*[\]】]', caseSensitive: false);
-
 /// Whether [text] carries any of her marks (or, while [streaming], the
 /// start of one at its end).
 bool companionHasMarks(String text, {bool streaming = false}) =>
-    _mark.hasMatch(text) || (streaming && _partialMark.hasMatch(text));
+    companionReplyMark.hasMatch(text) || (streaming && _partialMark.hasMatch(text));
 
 /// Remove complete stage directions while preserving the layout of saved words.
-String companionWithoutCompleteMarks(String text) => text.replaceAll(_markAndSpace, '');
+String companionWithoutCompleteMarks(String text) => companionStripReplyMarks(text);
 
 /// [text] without her marks (and the spaces right after them). While
 /// [streaming], a mark still arriving at the end is held back too.
@@ -144,8 +143,6 @@ String companionWithoutMarks(String text, {bool streaming = false}) {
   final done = companionWithoutCompleteMarks(text);
   return (streaming ? done.replaceFirst(_partialMark, '') : done).trim();
 }
-
-final _markAndSpace = RegExp('${_mark.pattern}[ \\t]*', caseSensitive: false);
 
 /// Whether a label can be written in a mark at all.
 bool companionMarkLabelFits(String label) {
@@ -247,7 +244,7 @@ class CompanionReplyStream {
   final kept = StringBuffer();
   final rawOffsets = <int>[];
   var cursor = 0;
-  for (final m in _mark.allMatches(text)) {
+  for (final m in companionReplyMark.allMatches(text)) {
     kept.write(text.substring(cursor, m.start));
     rawOffsets.addAll([for (var i = cursor; i < m.start; i++) base + i]);
     cursor = m.end;
