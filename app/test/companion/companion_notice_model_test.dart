@@ -224,18 +224,21 @@ void main() {
     expect(row.toString(), isNot(contains(_say['text'])));
   });
 
-  for (final (status, readOnly, fullUsage, changeBeforeDispatch) in [
-    (200, false, true, false),
-    (200, false, false, false),
-    (429, false, false, false),
-    (200, true, true, false),
-    (200, true, false, false),
-    (429, true, false, false),
-    (200, false, true, true),
-    (429, false, false, true),
+  for (final (status, readOnly, fullUsage, changeBeforeDispatch, side) in [
+    (200, false, true, false, 'healthy'),
+    (200, false, false, false, 'healthy'),
+    (429, false, false, false, 'healthy'),
+    (200, true, true, false, 'healthy'),
+    (200, true, false, false, 'healthy'),
+    (429, true, false, false, 'healthy'),
+    (200, false, true, true, 'healthy'),
+    (429, false, false, true, 'healthy'),
+    (200, false, true, false, 'damaged'),
+    (200, true, true, false, 'damaged'),
+    (200, true, true, false, 'protected'),
   ]) {
     test(
-      'a returned notice receipt survives closing the archive after HTTP $status (readOnly: $readOnly, full usage: $fullUsage, switch before dispatch: $changeBeforeDispatch)',
+      'a returned notice receipt survives closing the archive after HTTP $status (readOnly: $readOnly, full usage: $fullUsage, switch before dispatch: $changeBeforeDispatch, side journal: $side)',
       () async {
         final directory = await Directory.systemTemp.createTemp('companion-notice-receipt-');
         addTearDown(() => directory.delete(recursive: true));
@@ -246,6 +249,37 @@ void main() {
           CompanionLocal.at(directory),
         );
         final writer = sqlite3.open(path);
+        final damagedSide = side != 'healthy';
+        late File prepared;
+        if (damagedSide) {
+          final store = owner.store;
+          expect(store.deferNoticeUsage(requestId: 'earlier', model: companionLightModel,
+              usage: {'terminal': 'complete'}), isTrue);
+          if (side == 'protected') {
+            expect(store.deferShownScreenOriginal((id: 'screen::earlier', history: (id: store.archiveId, cutoff: 0),
+              sessionId: store.lightSessionId, characterId: null, hostKey: null, words: '先看到的白鹭。', saidAtUtc: 9000,
+              offsetMinutes: 0, saw: null, appLabel: null)), isTrue);
+          }
+          prepared = File('$path.screen-usage.sqlite').renameSync('${directory.path}/prepared.sqlite');
+          final probe = sqlite3.open(prepared.path);
+          final root = probe.select("SELECT rootpage FROM sqlite_schema WHERE name='notice_receipts'").single['rootpage'] as int;
+          final size = probe.select('PRAGMA page_size').single.values.single as int;
+          probe.close();
+          final handle = prepared.openSync(mode: FileMode.writeOnlyAppend);
+          try {
+            handle.setPositionSync((root - 1) * size);
+            handle.writeByteSync(0xa5);
+          } finally {
+            handle.closeSync();
+          }
+          final damaged = sqlite3.open(prepared.path, mode: OpenMode.readOnly);
+          try {
+            expect(() => damaged.select('SELECT * FROM notice_receipts NOT INDEXED'),
+                throwsA(isA<SqliteException>().having((e) => e.resultCode, 'code', SqlError.SQLITE_CORRUPT)));
+          } finally {
+            damaged.close();
+          }
+        }
         final originalModel = companionLightModel;
         addTearDown(() => companionLightModel = originalModel);
         const unexpected = 'provider-private-test-field';
@@ -263,6 +297,7 @@ void main() {
             return MockClient((request) async {
               posts++;
               wireModel = (jsonDecode(request.body) as Map)['model'] as String;
+              if (damagedSide) prepared.renameSync('$path.screen-usage.sqlite');
               if (readOnly) {
                 database.execute('PRAGMA query_only=ON');
               } else {
@@ -319,6 +354,12 @@ void main() {
               ),
             ),
           );
+          if (damagedSide) {
+            expect(directory.listSync().whereType<File>().where((f) =>
+                f.uri.pathSegments.last.startsWith('memory.sqlite.screen-usage.sqlite.unreadable-')),
+                hasLength(side == 'protected' ? 0 : 1));
+          }
+          expect(posts, 1);
           dispatched = owner.store.requests().single;
           expect(dispatched['sent_at_ms'], isA<int>());
           owner.dispose();
@@ -335,6 +376,12 @@ void main() {
               [row['id'], row['category'], row['model'], row['sent_at_ms']],
               [dispatched['id'], 'notice', wireModel, dispatched['sent_at_ms']],
             );
+            if (side == 'protected') {
+              expect(row['raw_usage'], isNull);
+              expect([row['terminal'], row['input_uncached'], row['output_tokens']], ['interrupted', null, null]);
+              expect(cold.messages().where((r) => r['id'] == 'screen::earlier').map((r) => r['text']), ['先看到的白鹭。']);
+              continue;
+            }
             expect([
               row['terminal'],
               row['input_uncached'],

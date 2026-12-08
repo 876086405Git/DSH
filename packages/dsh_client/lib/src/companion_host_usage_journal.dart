@@ -399,7 +399,7 @@ extension CompanionHostUsageJournal on CompanionMemoryStore {
   // While a readable screen usage receipt still waits, leave both to it.
   bool _awaitsScreenUsage(Database journal) {
     final tables = journal.select("""SELECT name FROM sqlite_schema WHERE type='table' AND name IN
-      ('receipts','confirmed_receipts','unsent_receipts')""");
+      ('receipts','confirmed_receipts','unsent_receipts','notice_receipts')""");
     for (final row in tables) {
       try {
         if (_hasVerifiedUsageRow(journal, row['name'] as String, archiveId, _settledDamagedCopies)) return true;

@@ -2471,11 +2471,12 @@ void main() {
   for (final (kind, erase) in [('extract', false), ('organize', false), ('extract', true), ('organize', true)]) {
     for (final (locked, changeModel, readOnlyMode) in [
       (false, false, null), (true, false, null), (true, true, null),
-      (false, false, 'connection'), (false, false, 'directory'),
+      (false, false, 'connection'), (false, false, 'directory'), (true, false, 'damaged journal'),
     ]) {
-      final readOnly = readOnlyMode != null;
+      final damagedJournal = readOnlyMode == 'damaged journal';
+      final readOnly = readOnlyMode == 'connection' || readOnlyMode == 'directory';
       final directoryReadOnly = readOnlyMode == 'directory';
-      final archiveMode = readOnly ? ' on a read-only archive ($readOnlyMode)' : '';
+      final archiveMode = readOnly ? ' on a read-only archive ($readOnlyMode)' : damagedJournal ? ' with a damaged usage journal' : '';
       final modelChange = changeModel ? ' after changing the Light model' : '';
       test('a retired $kind keeps its late usage across archive close (locked: $locked, deleted: $erase)$modelChange$archiveMode', () async {
         final directory = Directory.systemTemp.createTempSync('companion-late-usage-');
@@ -2512,6 +2513,31 @@ void main() {
         }
         final originalMode = directory.statSync().mode & 511;
         final journal = directoryReadOnly ? sqlite3.open('$path.screen-usage.sqlite') : null;
+        if (damagedJournal) {
+          // Create the historical layout through the production writer. Damage
+          // only its table page while both SQLite handles are closed.
+          phone.store.deferAgentMaintenanceUsage(archiveId: phone.store.archiveId, turnId: 'older-turn',
+              requestId: 'older-request', provider: route.provider, model: wireModel, usage: {'terminal': 'complete'});
+          final side = File('$path.screen-usage.sqlite');
+          final probe = sqlite3.open(side.path);
+          final page = probe.select("SELECT rootpage FROM sqlite_schema WHERE name='maintenance_receipts'").single['rootpage'] as int;
+          final size = probe.select('PRAGMA page_size').single.values.single as int;
+          probe.close();
+          final file = side.openSync(mode: FileMode.writeOnlyAppend);
+          try {
+            file.setPositionSync((page - 1) * size);
+            file.writeByteSync(0xa5);
+          } finally {
+            file.closeSync();
+          }
+          final damaged = sqlite3.open(side.path, mode: OpenMode.readOnly);
+          try {
+            expect(() => damaged.select('SELECT * FROM maintenance_receipts NOT INDEXED'),
+                throwsA(isA<SqliteException>().having((error) => error.resultCode, 'code', SqlError.SQLITE_CORRUPT)));
+          } finally {
+            damaged.close();
+          }
+        }
         final writer = sqlite3.open(path);
         CompanionMemoryWork? work;
         SqliteException? readonlyFailure;

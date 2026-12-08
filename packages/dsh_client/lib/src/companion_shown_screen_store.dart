@@ -105,7 +105,9 @@ extension CompanionShownScreenStore on CompanionMemoryStore {
     offsetMinutes: line.offsetMinutes, screenSaw: line.saw, screenAppLabel: line.appLabel,
   );
 
-  bool deferShownScreenOriginal(CompanionShownScreenLine line, {int? displayGrant}) =>
+  bool deferShownScreenOriginal(
+    CompanionShownScreenLine line, {int? displayGrant, bool retryAfterIsolation = false}
+  ) =>
       _writeScreenReceipt((journal) {
     journal.execute('BEGIN IMMEDIATE');
     _prepareOriginalReceiptOrder(journal);
@@ -117,7 +119,7 @@ extension CompanionShownScreenStore on CompanionMemoryStore {
     journal.execute('INSERT OR IGNORE INTO shown_screen_lines VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
       [...fields, checksum]);
     journal.execute('COMMIT');
-  });
+  }, retryAfterIsolation: retryAfterIsolation);
 
   bool discardShownScreenReceipt({required String archiveId, required String sourceId}) =>
       _withScreenUsageJournal(create: false, ifMissing: true, onFailure: (error) {

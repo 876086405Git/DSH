@@ -743,7 +743,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     int? observedSentAtMs,
     bool notSent = false,
   }) {
-    _withScreenUsageJournal(create: true, (journal) {
+    _writeScreenReceipt((journal) {
       final table = notSent ? 'maintenance_unsent_receipts' : 'maintenance_receipts';
       journal.execute('''CREATE TABLE IF NOT EXISTS $table (
         archive_id TEXT NOT NULL, turn_id TEXT NOT NULL, request_id TEXT NOT NULL,
@@ -754,7 +754,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         ...receipt,
         _screenUsageChecksum([...receipt, if (notSent) false]),
       ]);
-    });
+    }, retryAfterIsolation: true);
   }
 
   void _retryMaintenanceUsage() {

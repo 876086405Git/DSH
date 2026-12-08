@@ -1739,6 +1739,103 @@ void main() {
     });
   }
 
+  for (final journalMode in ['healthy', 'damaged', 'primary writable first', 'journal writable first']) {
+    test('a shown unbound screen line survives a read-only archive: $journalMode', () async {
+      final directory = Directory.systemTemp.createTempSync('shown-readonly-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final journalPath = '$path.screen-usage.sqlite';
+      final visit = await _Visit.open([], memoryPath: path);
+      final resident = _screenStoryResident(visit, _AmbientUi());
+      await resident.openMemory();
+      final store = visit.memory.store, role = resident.characterId, session = store.lightSessionId;
+      final archive = store.archiveId;
+      const seed = 'screen::schema-only';
+      expect(store.deferShownScreenOriginal((
+        history: (id: archive, cutoff: store.archive['history_after_seq']! as int),
+        id: seed, sessionId: session, characterId: role, hostKey: null,
+        words: '旧样本。', saidAtUtc: _now - 1000, offsetMinutes: 480, saw: null, appLabel: null,
+      )), isTrue);
+      expect(store.discardShownScreenReceipt(archiveId: archive, sourceId: seed), isTrue);
+
+      final held = journalMode.endsWith('writable first');
+      final writer = held ? sqlite3.open(journalPath) : null;
+      var locked = false;
+      final displayed = <String>[];
+      const words = '河口的红色浮标正在闪烁。';
+      try {
+        if (journalMode == 'damaged') {
+          final journal = sqlite3.open(journalPath);
+          final root = journal.select("SELECT rootpage FROM sqlite_schema WHERE name='shown_screen_lines'")
+              .single['rootpage'] as int;
+          final size = journal.select('PRAGMA page_size').single.values.single as int;
+          journal.close();
+          final file = File(journalPath).openSync(mode: FileMode.writeOnlyAppend);
+          try {
+            file.setPositionSync((root - 1) * size);
+            file.writeByteSync(0xa5);
+          } finally {
+            file.closeSync();
+          }
+          final reader = sqlite3.open(journalPath, mode: OpenMode.readOnly);
+          try {
+            expect(() => reader.select('SELECT * FROM shown_screen_lines NOT INDEXED'),
+                throwsA(isA<SqliteException>().having((e) => e.resultCode, 'SQLite', SqlError.SQLITE_CORRUPT)));
+          } finally {
+            reader.close();
+          }
+        }
+        final shown = await visit.agent.presentScreenQuip(
+          text: words, emotion: 'calm', observedAtMs: _now, sampleId: 'red-buoy', app: 'Map', saw: '入海口',
+          source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
+          onShown: (text) {
+            displayed.add(text);
+            visit.database.execute('PRAGMA query_only=ON');
+            expect(() => visit.database.execute('UPDATE memory_archive SET cursor_seq=cursor_seq'),
+                throwsA(isA<SqliteException>().having((e) => e.resultCode, 'SQLite', SqlError.SQLITE_READONLY)));
+            if (writer != null) {
+              writer.execute('BEGIN EXCLUSIVE');
+              locked = true;
+            }
+          },
+        );
+        expect(shown, isTrue);
+        expect(displayed, [words]);
+        expect(store.messages(), isEmpty);
+
+        if (journalMode == 'primary writable first') {
+          visit.database.execute('PRAGMA query_only=OFF');
+          visit.memory.flushShownScreenLines();
+        } else if (journalMode == 'journal writable first') {
+          writer!.execute('ROLLBACK');
+          locked = false;
+          visit.memory.flushShownScreenLines();
+        }
+      } finally {
+        if (locked) writer!.execute('ROLLBACK');
+        writer?.close();
+        visit.database.execute('PRAGMA query_only=OFF');
+        await visit.close();
+      }
+
+      final histories = <List<MemoryRow>>[];
+      for (var i = 0; i < 2; i++) {
+        final fresh = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now);
+        try {
+          histories.add(fresh.messages());
+        } finally {
+          fresh.close();
+        }
+      }
+      expect(histories.map((rows) => rows.map((row) => row['text'])), [[words], [words]]);
+      final first = histories.first.single;
+      expect(first['id'], startsWith('screen::'));
+      expect(histories.last.single['id'], first['id']);
+      expect([first['source_rev'], first['character_id'], first['session_id'], first['role'],
+        first['screen_saw'], first['screen_app_label']], [1, role, session, 'assistant', '入海口', 'Map']);
+    });
+  }
+
   test('a recovered bound screen original retains its speaker and the approving Host', () async {
     final directory = Directory.systemTemp.createTempSync('shown-bound-');
     addTearDown(() => directory.deleteSync(recursive: true));

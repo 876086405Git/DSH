@@ -992,19 +992,15 @@ class CompanionMemoryOwner extends ChangeNotifier {
   Future<void> saveShownScreenLine(
     void Function() save, {String? phoneId, CompanionShownScreenLine? original, int? displayGrant}
   ) async {
-    (SqliteException, StackTrace)? full;
+    (SqliteException, StackTrace)? writeFailure;
     if (_shownScreenLines.isEmpty) {
       try {
         save();
         return;
       } on SqliteException catch (error, stack) {
-        if (error.resultCode == SqlError.SQLITE_READONLY && original != null) {
-          // The display already succeeded. Its receipt can outlive this read-only connection.
-          store.deferShownScreenOriginal(original, displayGrant: displayGrant);
-          rethrow;
-        }
-        if (error.resultCode == SqlError.SQLITE_FULL) {
-          full = (error, stack);
+        if (error.resultCode == SqlError.SQLITE_FULL ||
+            (error.resultCode == SqlError.SQLITE_READONLY && original != null)) {
+          writeFailure = (error, stack);
         } else if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) {
           rethrow;
         }
@@ -1015,18 +1011,24 @@ class CompanionMemoryOwner extends ChangeNotifier {
       }
     }
     _shownScreenLines.add((save: save, phoneId: phoneId, original: original, displayGrant: displayGrant));
-    _journalShownScreenLines();
-    await Future<void>.delayed(Duration.zero);
+    if (writeFailure?.$1.resultCode != SqlError.SQLITE_READONLY) {
+      _journalShownScreenLines();
+      await Future<void>.delayed(Duration.zero);
+    }
     flushShownScreenLines();
     // Keep the observation, but preserve the failure of the caller's own write.
-    if (full case (final error, final stack)) Error.throwWithStackTrace(error, stack);
+    if (writeFailure case (final error, final stack)) Error.throwWithStackTrace(error, stack);
   }
 
   void _journalShownScreenLines() {
     while (_durableShownLines < _shownScreenLines.length) {
       final queued = _shownScreenLines[_durableShownLines];
       final line = queued.original;
-      if (line != null && !store.deferShownScreenOriginal(line, displayGrant: queued.displayGrant)) return;
+      if (line != null && !store.deferShownScreenOriginal(
+        line, displayGrant: queued.displayGrant, retryAfterIsolation: true,
+      )) {
+        return;
+      }
       _durableShownLines++;
     }
   }
@@ -1046,6 +1048,13 @@ class CompanionMemoryOwner extends ChangeNotifier {
                   error.resultCode == SqlError.SQLITE_LOCKED ||
                   error.resultCode == SqlError.SQLITE_FULL)) {
             rethrow;
+          }
+          if (error is SqliteException && error.resultCode == SqlError.SQLITE_READONLY &&
+              queued.original != null && _durableShownLines == 0) {
+            // This owner still holds the only copy. A writable journal can accept it
+            // even while the archive remains read-only.
+            _journalShownScreenLines();
+            if (_durableShownLines == 0) rethrow;
           }
           settled = error is DshRemoteException;
           // A line the archive permanently rejects must
