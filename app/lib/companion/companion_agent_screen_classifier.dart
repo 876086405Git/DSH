@@ -343,7 +343,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       if (decoded == null) {
         // A complete, empty message can pace this screen even when its adapter has no dispatch receipt.
         if (image == null && completeReceipt && message.stopReason == 'end_turn' &&
-            message.text.trim().isEmpty) {
+            !companionScreenHasText(message.text)) {
           onEmptyText?.call();
         }
         failed('request_failed');

@@ -26,41 +26,48 @@ const _noCheckpointOnClose = 1006;
 
 // unix-excl locks the database at the first read, before SQLite parses a
 // malformed header. POSIX process locks still permit another local connection.
-Database? _claimDamagedJournal(String path) {
+({Database? probe, bool otherHandle}) _claimDamagedJournal(String path) {
   Database? probe;
+  var otherHandle = false;
   try {
     probe = sqlite3.open(path, mode: OpenMode.readWrite, vfs: 'unix-excl');
     probe.config.setIntConfig(_noCheckpointOnClose, 1);
     probe.select('SELECT count(*) FROM sqlite_schema');
   } on SqliteException catch (error) {
-    if (probe != null && _damagedUsagePage(error) && _onlyJournalHandle(path)) {
-      return probe;
+    if (probe != null && _damagedUsagePage(error)) {
+      final handles = _journalHandleCount(path);
+      if (handles == 1) return (probe: probe, otherHandle: false);
+      otherHandle = handles != null && handles > 1;
     }
   }
   probe?.close();
-  return null;
+  return (probe: null, otherHandle: otherHandle);
 }
 
-bool _onlyJournalHandle(String path) {
+int? _journalHandleCount(String path) {
   final unixProc = Platform.isLinux || Platform.isAndroid || Platform.operatingSystem == 'ohos';
   final handles = Directory(unixProc ? '/proc/self/fd' : '/dev/fd');
   try {
     final target = File(path).resolveSymbolicLinksSync();
     var matches = 0;
+    var incomplete = false;
     for (final handle in handles.listSync(followLinks: false)) {
       try {
         final name = handle is Link ? handle.targetSync() : handle.path;
         if (name.startsWith('/') && (name == target || FileSystemEntity.identicalSync(name, target))) {
-          if (++matches > 1) return false;
+          if (++matches > 1) return matches;
         }
       } on PathNotFoundException {
         // The enumeration itself can have already closed its directory handle.
         continue;
+      } on FileSystemException {
+        // Other entries can still prove that a second reader is present.
+        incomplete = true;
       }
     }
-    return matches == 1;
+    return incomplete ? null : matches;
   } on FileSystemException {
-    return false;
+    return null;
   }
 }
 

@@ -78,7 +78,26 @@ class _AppearingUsageJournal implements File {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+Future<int> _finishIdleJournalReader(Process reader, {Duration grace = const Duration(seconds: 10)}) async {
+  await reader.stdin.close();
+  return reader.exitCode.timeout(grace, onTimeout: () {
+    reader.kill(ProcessSignal.sigkill);
+    return reader.exitCode;
+  });
+}
+
 void main() {
+  test('idle journal reader teardown reaps a child that does not react to stdin EOF', () async {
+    final reader = await Process.start('sleep', ['120']);
+    try {
+      expect(await _finishIdleJournalReader(reader, grace: const Duration(milliseconds: 50)), -ProcessSignal.sigkill.signalNumber);
+      expect(reader.kill(ProcessSignal.sigkill), isFalse);
+    } finally {
+      reader.kill(ProcessSignal.sigkill);
+      await reader.exitCode;
+    }
+  }, skip: Platform.isLinux ? false : 'Uses Linux child process exit status');
+
   late Directory directory;
   late Database database;
   late CompanionMemoryStore store;
@@ -215,8 +234,7 @@ void main() {
         expect(File(path).existsSync(), sameFile);
         expect(directory.listSync().any((file) => file.path.contains('.unreadable-')), !sameFile);
       } finally {
-        await peer.stdin.close();
-        expect(await peer.exitCode.timeout(const Duration(seconds: 10)), 0, reason: await diagnostics);
+        expect(await _finishIdleJournalReader(peer), 0, reason: await diagnostics);
       }
       if (sameFile) {
         expect(store.deferShownScreenOriginal(shownLine('screen::next')), isFalse);
@@ -394,6 +412,9 @@ void main() {
         expect(() => peer.select('SELECT name FROM sqlite_schema'), throwsA(isA<SqliteException>()));
         retry();
         expect(broken.readAsBytesSync(), original, reason: 'the peer still owns a handle');
+        if (legacy && Platform.isLinux) {
+          expect(store.hasPendingHostChatUsage, isTrue, reason: 'retry the unreadable header after its local reader closes');
+        }
       } finally {
         peer.close();
       }
@@ -403,6 +424,25 @@ void main() {
       expect(saved.single.readAsBytesSync(), original);
     }, skip: Platform.isWindows || Platform.isLinux ? false : 'Requires Windows delete sharing or Linux descriptor inspection');
   }
+
+  test('an unlinked log leaves an idle reader of a damaged journal visible', () {
+    final journal = File('${store.databasePath}.screen-usage.sqlite')..writeAsBytesSync(List.filled(1024, 0x51));
+    final log = File('${directory.path}/old.log')..writeAsStringSync('old');
+    final logReader = log.openSync();
+    final peer = sqlite3.open(journal.path, mode: OpenMode.readOnly);
+    try {
+      log.deleteSync();
+      store.retryDeferredHostChatUsage();
+      expect(journal.existsSync(), isTrue);
+      expect(store.hasPendingHostChatUsage, isTrue);
+    } finally {
+      peer.close();
+      logReader.closeSync();
+    }
+    store.retryDeferredHostChatUsage();
+    expect(journal.existsSync(), isFalse);
+    expect(store.hasPendingHostChatUsage, isFalse);
+  }, skip: !Platform.isLinux);
 
   for (final host in [false, true]) {
     test('a journal appearing during a presence check keeps its SQLite handles intact (Host: $host)', () {

@@ -57,11 +57,39 @@ class CompanionScreenOrigins {
     try {
       final raw = preferences.getString(_key(room));
       if (raw == null) return _RoomOrigins();
-      final data = jsonDecode(raw) as Map;
-      return _RoomOrigins()
-        ..hosts.addAll((data['hosts'] as List).cast<String>())
-        ..sources.addAll((data['sources'] as Map).cast<String, String>())
-        ..uncertain = data['uncertain'] == true;
+      final data = jsonDecode(raw) as Map<String, Object?>;
+      final hosts = data['hosts'];
+      final sources = data['sources'];
+      // An incomplete directory cannot establish a sole Host. An explicit
+      // source in the same record can still name the Host that displayed it.
+      final origins = _RoomOrigins()..uncertain = data.containsKey('uncertain') && data['uncertain'] != false;
+      if (hosts is List<Object?>) {
+        for (final host in hosts) {
+          if (host is String) {
+            origins.hosts.add(host);
+          } else {
+            origins.uncertain = true;
+          }
+        }
+      } else {
+        origins.uncertain = true;
+      }
+      if (sources is Map<String, Object?>) {
+        for (final entry in sources.entries) {
+          final host = entry.value;
+          if (host is String) {
+            origins.sources[entry.key] = host;
+            if (host.isEmpty || !origins.hosts.contains(host)) {
+              origins.uncertain = true;
+            }
+          } else {
+            origins.uncertain = true;
+          }
+        }
+      } else {
+        origins.uncertain = true;
+      }
+      return origins;
     } on Object {
       // An unreadable record cannot attribute a legacy source to one Host.
       return _RoomOrigins()..uncertain = true;

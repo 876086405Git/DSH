@@ -367,6 +367,51 @@ void main() {
         ? 'Requires enforced POSIX permissions' : false);
   }
 
+  for (final side in ['host', 'screen']) {
+    test('a cold owner retries a damaged $side journal after its local reader closes', () async {
+      final dir = Directory.systemTemp.createTempSync('local-journal-reader-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/archive.sqlite';
+      final journal = File('$path.$side-usage.sqlite');
+      final original = List.filled(1024, 0x51);
+      journal.writeAsBytesSync(original);
+      final peer = sqlite3.open(journal.path, mode: OpenMode.readOnly);
+      var peerClosed = false;
+      final cold = _Fixture(path: path);
+      final retries = <void Function()>[];
+      final owner = runZoned(() => cold.owner, zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, delay, callback) {
+          final timer = parent.createTimer(zone, delay, callback);
+          if (delay == const Duration(seconds: 1) || delay == const Duration(seconds: 15)) {
+            retries.add(() {
+              timer.cancel();
+              zone.run(callback);
+            });
+          }
+          return timer;
+        },
+      ));
+      try {
+        expect(journal.existsSync(), isTrue);
+        expect(cold.store.hasPendingHostChatUsage, isTrue);
+        retries.removeAt(0)();
+        expect(journal.existsSync(), isTrue);
+        peer.close();
+        peerClosed = true;
+        retries.removeAt(0)();
+        expect(journal.existsSync(), isFalse);
+        expect(cold.store.hasPendingHostChatUsage, isFalse);
+        final saved = dir.listSync().whereType<File>().where((file) =>
+            file.uri.pathSegments.last.startsWith('${journal.uri.pathSegments.last}.unreadable-'));
+        expect(saved.single.readAsBytesSync(), original);
+      } finally {
+        if (!peerClosed) peer.close();
+        owner.dispose();
+        await cold.store.closed.future;
+      }
+    }, skip: !Platform.isLinux);
+  }
+
   test('a cold owner with a damaged Host journal still settles a new delivery', () async {
     final dir = Directory.systemTemp.createTempSync('damaged-cold-host-usage-');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -476,6 +521,46 @@ void main() {
       expect(cold.retryDeferredHostChatUsage(), isFalse);
       expect(File(file).existsSync(), isTrue);
       expect(dir.listSync().where((f) => f.path.contains('.unreadable-')), isEmpty);
+    });
+  }
+
+  for (final sameArchive in [true, false]) {
+    test('a room hears a late Host GET committed after the requesting owner leaves (same archive: $sameArchive)', () async {
+      final dir = Directory.systemTemp.createTempSync('late-host-room-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/memory.sqlite';
+      final first = _Fixture(path: path);
+      final delivery = first.delivery();
+      final release = Completer<void>();
+      first.answer = (_) async {
+        await release.future;
+        return _snapshot(delivery);
+      };
+      await first.open();
+      final pulling = first.pull();
+      await first.started.future;
+      first.disposeOwner();
+      expect(first.store.closed.isCompleted, isFalse);
+      final next = _Fixture(path: sameArchive ? path : '${dir.path}/other.sqlite');
+      final seen = <List<Object?>>[];
+      next.owner.addListener(() {
+        seen.add(next.store.requests().map((row) => row['receipt_id']).toList());
+      });
+      try {
+        release.complete();
+        await pulling;
+        await first.store.closed.future;
+        await pumpEventQueue();
+        final saved = next.store.requests();
+        expect(saved, hasLength(sameArchive ? 1 : 0));
+        if (sameArchive) expect(saved.single['delivery_ids'], [delivery['id']]);
+        expect(seen, sameArchive ? [[saved.single['receipt_id']]] : isEmpty);
+        expect(first.methods, ['GET']);
+        expect(next.queries, isEmpty);
+      } finally {
+        next.disposeOwner();
+        await next.store.closed.future;
+      }
     });
   }
 
