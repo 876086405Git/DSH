@@ -202,6 +202,7 @@ piai-bedrock-usage-evidence.diff
 empty-tool-name-replay.diff
 piai-dashscope-system-role.diff
 piai-google-tool-signature.diff
+piai-gemini-completed-disconnect.diff
 companion-phone-memory-request.diff
 companion-auxiliary-single-request.diff
 companion-chat-usage-receipts.diff
@@ -250,6 +251,7 @@ piai-gemini-usage-snapshots.diff
 piai-openai-reported-usage.diff
 piai-responses-completed-disconnect.diff
 piai-interrupted-responses-usage.diff
+piai-responses-completed-text-parts.diff
 piai-anthropic-delta-input.diff
 piai-openai-chat-cache-evidence.diff
 # HarmonyOS-only overlays (pins.json targetSets.ohos), after the whole common chain.

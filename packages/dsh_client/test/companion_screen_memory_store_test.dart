@@ -425,6 +425,38 @@ void main() {
     }, skip: Platform.isWindows || Platform.isLinux ? false : 'Requires Windows delete sharing or Linux descriptor inspection');
   }
 
+  for (final sameFile in [true, false]) {
+    test('a removed alias identifies the local journal reader by file (same file: $sameFile)', () async {
+      final journal = File('${store.databasePath}.screen-usage.sqlite')
+        ..writeAsBytesSync(List.filled(1024, 0x51));
+      final alias = File('${directory.path}/reader.sqlite');
+      if (sameFile) {
+        expect((await Process.run('ln', [journal.path, alias.path])).exitCode, 0);
+      } else {
+        journal.copySync(alias.path);
+      }
+      final reader = sqlite3.open(alias.path, mode: OpenMode.readOnly);
+      try {
+        alias.deleteSync();
+        if (!sameFile) {
+          // The kernel's display name for this unrelated descriptor now names the journal.
+          expect((await Process.run('ln', [journal.path, '${alias.path} (deleted)'])).exitCode, 0);
+        }
+        store.retryDeferredHostChatUsage();
+        expect(journal.existsSync(), sameFile);
+        expect(store.hasPendingHostChatUsage, sameFile);
+      } finally {
+        reader.close();
+      }
+      store.retryDeferredHostChatUsage();
+      expect(journal.existsSync(), isFalse);
+      expect(store.hasPendingHostChatUsage, isFalse);
+      final quarantined = directory.listSync().whereType<File>().where((file) =>
+          file.uri.pathSegments.last.startsWith('${journal.uri.pathSegments.last}.unreadable-'));
+      expect(quarantined.single.readAsBytesSync(), List.filled(1024, 0x51));
+    }, skip: !Platform.isLinux);
+  }
+
   test('an unlinked log leaves an idle reader of a damaged journal visible', () {
     final journal = File('${store.databasePath}.screen-usage.sqlite')..writeAsBytesSync(List.filled(1024, 0x51));
     final log = File('${directory.path}/old.log')..writeAsStringSync('old');

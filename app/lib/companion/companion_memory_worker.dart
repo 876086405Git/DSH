@@ -17,6 +17,7 @@ import 'companion_light.dart';
 bool _canJournalWorkerUsage(SqliteException error) =>
     error.resultCode == SqlError.SQLITE_BUSY ||
     error.resultCode == SqlError.SQLITE_LOCKED ||
+    error.resultCode == SqlError.SQLITE_FULL ||
     error.resultCode == SqlError.SQLITE_READONLY;
 
 enum CompanionMemoryWork { idle, waiting, configuration, stale, committed, invalid }

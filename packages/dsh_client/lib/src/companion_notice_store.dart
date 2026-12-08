@@ -10,6 +10,7 @@ extension CompanionNoticeStore on CompanionMemoryStore {
     required String appName,
     required String text,
     required int observedAtMs,
+    int? lifetimeStartMs,
     required int expectedControlRevision,
     String? personId,
   }) {
@@ -29,7 +30,9 @@ extension CompanionNoticeStore on CompanionMemoryStore {
     return _transaction(() {
       final at = _checkedNow();
       if (archive['control_revision'] != expectedControlRevision) throw _conflict;
-      if (observedAtMs < 0 || observedAtMs > at || at - observedAtMs >= _noticeLifetimeMs) return null;
+      // Keep the original publication time for attribution and ordering across a phone clock correction.
+      final start = lifetimeStartMs ?? observedAtMs;
+      if (observedAtMs < 0 || start > at || at - start >= _noticeLifetimeMs) return null;
       if (noticeSuppressed(eventId)) return null;
       final existing = _db.select('SELECT card_id FROM memory_notice_sources WHERE event_id=?', [eventId]);
       if (existing.isNotEmpty) return null;

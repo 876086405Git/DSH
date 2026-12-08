@@ -2169,7 +2169,7 @@ void main() {
       await _drained(tester, memory);
     });
 
-    testWidgets('她的设定: a new name, what she calls you and her own persona reach her', (tester) async {
+    Future<void> renameInRoom(WidgetTester tester, String name) async {
       tester.view.physicalSize = const Size(1080, 3200);
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
@@ -2206,7 +2206,7 @@ void main() {
       Finder field(String? hint) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == hint);
       // The persona starts as the default, to edit from.
       expect(find.textContaining('你是鲸鱼娘，一只住在这台手机小屋里'), findsOneWidget);
-      await tester.enterText(field('鲸鱼娘'), '小蓝');
+      await tester.enterText(field('鲸鱼娘'), name);
       await tester.enterText(field('比如 小周'), '阿周');
       await tester.enterText(
         find.byWidgetPredicate((w) => w is TextField && w.maxLines == 24),
@@ -2216,9 +2216,9 @@ void main() {
       Navigator.of(tester.element(find.text('她怎么叫你'))).pop();
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('「小蓝」……好，以后我就叫这个名字啦。'), findsOneWidget);
+      expect(find.text('「$name」……好，以后我就叫这个名字啦。'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('companion_name'), '小蓝');
+      expect(prefs.getString('companion_name'), name);
 
       await tester.pump(const Duration(seconds: 10));
       await tester.enterText(find.byType(TextField), '在吗');
@@ -2232,8 +2232,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       final system = chat().single['system']! as String;
-      expect(system, startsWith('你的名字是「小蓝」。\n你是一只爱撒娇的猫娘'));
+      expect(system, startsWith('你的名字是「$name」。\n你是一只爱撒娇的猫娘'));
       expect(system, contains('称呼对方为「阿周」。'));
+      final messages = (chat().single['messages']! as List<Object?>).cast<Map<String, Object?>>();
+      final parts = (messages.last['content']! as List<Object?>).cast<Map<String, Object?>>();
+      const open = '<companion_context>';
+      const close = '</companion_context>';
+      final contextText = parts.map((part) => part['text']).whereType<String>().singleWhere(
+        (text) => text.startsWith(open) && text.endsWith(close),
+      );
+      final payload = contextText.substring(open.length, contextText.length - close.length);
+      final context = jsonDecode(payload) as Map<String, Object?>;
+      final events = (context['events']! as List<Object?>).cast<Map<String, Object?>>();
+      final renamed = events.singleWhere((event) => event['kind'] == 'renamed');
+      final detail = renamed['detail'] as String?;
+      expect((detail ?? '').runes.length, lessThanOrEqualTo(160));
       // The marks her stage reads stay, whatever the persona says; the rest is theirs.
       expect(system, contains('[表情:开心]'));
       expect(system, contains(companionPersonaRules));
@@ -2241,7 +2254,18 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 20));
-    });
+    }
+
+    testWidgets(
+      '她的设定: a new name, what she calls you and her own persona reach her',
+      (tester) => renameInRoom(tester, '小蓝'),
+    );
+
+    for (final length in [148, 149]) {
+      testWidgets('the room keeps a rename with a $length-scalar name', (tester) async {
+        await renameInRoom(tester, List.filled(length, '🐋').join());
+      });
+    }
 
     testWidgets('another conversation finishing: the pill opens it; she says nothing on her own', (tester) async {
       SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
@@ -2994,6 +3018,37 @@ void main() {
       Future<CompanionMemoryOwner> memoryOf(WidgetTester tester) async {
         final container = ProviderScope.containerOf(tester.element(find.byType(CompanionPage)));
         return settleMixed(tester, container.read(companionMemoryOwnerProvider(root.absolute.path).future));
+      }
+
+      const erasePrefix = '我给码头相册新添的封面上原画着一面';
+      for (final (name, source, preview) in [
+        ('split flag', '$erasePrefix🇨🇳', '$erasePrefix…'),
+        ('split accent', '${erasePrefix}e\u0301。', '$erasePrefix…'),
+        ('exact fit', '我给码头相册新添的封面上画着一面🇨🇳', '我给码头相册新添的封面上画着一面🇨🇳'),
+      ]) {
+        testWidgets('the raw erase preview keeps whole characters: $name', (tester) async {
+          _resumeApp(tester);
+          const removal = '忘掉码头相册，连原话也删掉。';
+          late CompanionMemoryOwner memory;
+          final model = _AgentModel.script((said) {
+            if (said == source) {
+              return [('remember', <String, Object?>{'text': source, 'keywords': ['码头相册']})];
+            }
+            final card = memory.store.cards().singleWhere((row) => row['text'] == source);
+            return [('forget', <String, Object?>{'card': card['id'], 'deleteChat': true})];
+          });
+          await openLight(tester, apiKey: 'test-room-key', client: model.client);
+          memory = await memoryOf(tester);
+          await say(tester, source);
+          await _until2(tester, () => memory.store.cards().any((row) => row['text'] == source));
+          await say(tester, removal);
+          final question = find.textContaining('这句原话也一起删掉吗');
+          await _until2(tester, () => question.evaluate().isNotEmpty);
+          expect(tester.widget<Text>(question).data, contains('「$preview」'));
+          expect(memory.store.messages().where((row) => row['text'] == source), hasLength(1));
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 16));
+        });
       }
 
       testWidgets('a trailing hard line break in a streamed room reply speaks before the next words', (tester) async {
@@ -8390,6 +8445,46 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 10));
       });
+
+      for (final (name, count, cluster, ending) in [
+        ('exact UTF-16 limit', 78, '🐋', ''),
+        ('ordinary long reply', 79, '灯', '亮'),
+        ('supplementary character', 78, '🐋', '尾声'),
+        ('combining accent', 78, 'e\u0301', '尾声'),
+        ('joined emoji', 77, '👩‍🚀', '尾声'),
+        ('variation selector', 78, '❤\uFE0F', '尾声'),
+      ]) {
+        testWidgets('the home widget keeps whole characters from a room reply ($name)', (tester) async {
+          final prefix = '海' * count;
+          final words = '$prefix$cluster$ending';
+          final updates = <String>[];
+          const channel = MethodChannel('dsh/companion_widget');
+          final messenger = tester.binding.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.arguments case {'line': final String line}) {
+              updates.add(line);
+            }
+            return true;
+          });
+          final client = MockClient((request) async {
+            final body = jsonDecode(request.body) as Map<String, Object?>;
+            return _isChat2(body) ? _reply2(words: words) : http.Response('', 401);
+          });
+          addTearDown(() async {
+            await tester.pumpWidget(const SizedBox());
+            messenger.setMockMethodCallHandler(channel, null);
+            client.close();
+          });
+
+          await openLight(tester, apiKey: 'test-room-key', client: client);
+          await say(tester, '潮声怎么样？');
+          await _until2(tester, () => updates.any((line) => line.startsWith(prefix)));
+          expect(find.text(words), findsOneWidget);
+          final memory = await memoryOf(tester);
+          expect(memory.store.messages().map((row) => row['text']), contains(words));
+          expect(updates.where((line) => line.startsWith(prefix)).last, ending.isEmpty ? words : '$prefix…');
+        });
+      }
 
       testWidgets('with no host she answers straight from the model and keeps the chat here', (tester) async {
         final asked = <Map<String, Object?>>[];

@@ -8,6 +8,7 @@ import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import 'companion_agent_loop.dart';
 import 'companion_context.dart';
+import 'companion_initiative.dart';
 import 'companion_light.dart';
 import 'companion_memory.dart';
 import 'companion_notice_channel.dart';
@@ -51,12 +52,14 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
     required this.apiKey,
     required this.profile,
     required this.defaultPersona,
+    this.clock,
     this.onUsage,
     this.onUsageSettled,
     this.loadPrompt = _prompt,
   });
 
   final CompanionMemoryOwner owner;
+  final CompanionInitiativeClock Function()? clock;
   final http.Client Function() client;
   final String Function() apiKey, defaultPersona;
   final CompanionContextProfile Function() profile;
@@ -87,6 +90,7 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
     required String Function(String kind, String value) fingerprint,
   }) async {
     const maxTokens = 1600;
+    final batchClock = clock?.call();
     final prompt = await loadPrompt();
     if (!current() || !await authorize() || !current()) {
       throw const CompanionNoticeFailure('cancelled');
@@ -175,6 +179,7 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
         message.content.map((block) => block['text'] as String).join(),
         batch,
         fingerprint: fingerprint,
+        batchClock: batchClock,
       );
     } on CompanionLightError catch (error) {
       throw CompanionNoticeFailure('model_${error.failure.name}');

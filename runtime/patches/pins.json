@@ -1108,6 +1108,14 @@
         }
       }
     },
+    "piai-gemini-completed-disconnect.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@google/genai/dist/node/index.mjs": {
+          "after": "247d405c23c0e2bf85df626048623053e0d2337ce2eb2f64b5a0205aeac798ab",
+          "before": "a5775355f9271057cd1e089dd2bce71c5996a88d49da9cd0ed6f183e5905cdb8"
+        }
+      }
+    },
     "piai-gemini-usage-snapshots.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
@@ -1201,6 +1209,14 @@
         "node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js": {
           "after": "0492c0e472561892fbda2b01b87a5b3468d203b8a8856378fb9d25ee8d37b37b",
           "before": "904b218cb90ab1d2a3ba98ef1f2791660484e8444d358601d33156949b121b2b"
+        }
+      }
+    },
+    "piai-responses-completed-text-parts.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js": {
+          "after": "cc8b32d5183a0062fc477f62cfd05c1f45765f8a607b8ef810d47030ed3c165c",
+          "before": "537535e69824c1302290c630becce5d5f6cb1ecf1ba68572a32b28d2ac91be2f"
         }
       }
     },
@@ -3473,6 +3489,7 @@
       "empty-tool-name-replay.diff",
       "piai-dashscope-system-role.diff",
       "piai-google-tool-signature.diff",
+      "piai-gemini-completed-disconnect.diff",
       "companion-phone-memory-request.diff",
       "companion-auxiliary-single-request.diff",
       "companion-chat-usage-receipts.diff",
@@ -3519,6 +3536,7 @@
       "piai-openai-reported-usage.diff",
       "piai-responses-completed-disconnect.diff",
       "piai-interrupted-responses-usage.diff",
+      "piai-responses-completed-text-parts.diff",
       "piai-anthropic-delta-input.diff",
       "piai-openai-chat-cache-evidence.diff"
     ],
@@ -3726,6 +3744,7 @@
       "empty-tool-name-replay.diff",
       "piai-dashscope-system-role.diff",
       "piai-google-tool-signature.diff",
+      "piai-gemini-completed-disconnect.diff",
       "companion-phone-memory-request.diff",
       "companion-auxiliary-single-request.diff",
       "companion-chat-usage-receipts.diff",
@@ -3772,6 +3791,7 @@
       "piai-openai-reported-usage.diff",
       "piai-responses-completed-disconnect.diff",
       "piai-interrupted-responses-usage.diff",
+      "piai-responses-completed-text-parts.diff",
       "piai-anthropic-delta-input.diff",
       "piai-openai-chat-cache-evidence.diff",
       "ohos-attachment-publication.diff",

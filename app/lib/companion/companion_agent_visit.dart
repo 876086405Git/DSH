@@ -365,6 +365,7 @@ class _CompanionAgentVisit {
   int epoch = 0;
   int submission = 0;
   int controlRevision = 0;
+  bool _screenOriginsNeedPruning = false;
   CompanionMemoryOwner? memory;
   Future<CompanionMemoryOwner>? opening;
   MemoryRow? retrySource;
@@ -698,7 +699,7 @@ class _CompanionAgentVisit {
     // later tool or maintenance commit. This projection does not notify.
     owner.pendingRawErase(this, characterId: characterId);
     if (revision != controlRevision) {
-      ref.read(companionSessionsProvider.notifier).screenOrigins.prune(owner.store);
+      _screenOriginsNeedPruning = true;
       agent.cancelScreenObservation();
       final maintenance = owner.acceptsMaintenanceControl(this, revision);
       final own = maintenance || (identical(run, agent._run) && agent.acceptsControl(owner, revision));
@@ -728,6 +729,11 @@ class _CompanionAgentVisit {
     }
     changed();
     observe(ui.initiativeView);
+    // A committed control reaches the room even if its routing directory is busy.
+    if (_screenOriginsNeedPruning) {
+      ref.read(companionSessionsProvider.notifier).screenOrigins.prune(owner.store);
+      _screenOriginsNeedPruning = false;
+    }
   }
 
   Future<void> clearWidget() async {

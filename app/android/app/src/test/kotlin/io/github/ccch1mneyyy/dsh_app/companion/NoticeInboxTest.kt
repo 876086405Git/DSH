@@ -82,6 +82,22 @@ class NoticeInboxTest {
         assertEquals("🌦".repeat(500), NoticeFilter.segment(listOf(emoji)))
     }
 
+    @Test fun aNoticeSegmentKeepsBothRegionalIndicatorsOfAFlagTogether() {
+        val flag = "🇸🇬"
+        assertEquals("a".repeat(498) + flag, NoticeFilter.segment(listOf("a".repeat(498) + flag + "!")))
+        assertEquals("a".repeat(499), NoticeFilter.segment(listOf("a".repeat(499) + flag + "!")))
+    }
+
+    @Test fun aNoticeSegmentKeepsTheAccentOnItsLastLetter() {
+        val marked = "q\u0308"
+        assertEquals("a".repeat(498) + marked, NoticeFilter.segment(listOf("a".repeat(498) + marked + "!")))
+        assertEquals("a".repeat(499), NoticeFilter.segment(listOf("a".repeat(499) + marked + "!")))
+    }
+
+    @Test fun anOversizedFirstCharacterDoesNotLeaveAnEmptyNoticeSegment() {
+        assertNull(NoticeFilter.segment(listOf("q" + "\u0308".repeat(500))))
+    }
+
     @Test fun sameKeyKeepsTenLatestDistinctConsecutiveSegmentsAndItsFirstQueueTime() {
         val inbox = NoticeInbox(wallMs = { 22L }, elapsedMs = { 22L })
         repeat(12) { inbox.add("chat", "key", it.toLong(), it.toLong(), "message $it", "person$it") }

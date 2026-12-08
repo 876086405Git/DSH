@@ -1,0 +1,134 @@
+--- a/node_modules/@google/genai/dist/node/index.mjs
++++ b/node_modules/@google/genai/dist/node/index.mjs
+@@ -13510,6 +13510,8 @@
+  * WARNING: This is an internal API and may change without notice. Direct usage
+  * is not supported and may break your application.
+  */
++// Only the SSE reader can establish that no bytes of another event were pending.
++const socketDisconnectsBetweenEvents = new WeakSet();
+ class ApiClient {
+     constructor(opts) {
+         var _a, _b, _c;
+@@ -13787,10 +13789,22 @@
+             }
+             try {
+                 let buffer = '';
++                let unrecognizedEvent = false;
+                 const dataPrefix = 'data:';
+                 const delimiters = ['\n\n', '\r\r', '\r\n\r\n'];
+                 while (true) {
+-                    const { done, value } = yield __await(reader.read());
++                    let read;
++                    try {
++                        read = yield __await(reader.read());
++                    } catch (error) {
++                        if (error instanceof TypeError && error.cause?.code === 'UND_ERR_SOCKET' && !unrecognizedEvent &&
++                            response.status === 200 && /^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '') &&
++                            buffer === '' && decoder.decode() === '') {
++                            socketDisconnectsBetweenEvents.add(error);
++                        }
++                        throw error;
++                    }
++                    const { done, value } = read;
+                     if (done) {
+                         if (buffer.trim().length > 0) {
+                             throw new Error('Incomplete JSON segment at the end');
+@@ -13856,6 +13870,8 @@
+                             catch (e) {
+                                 throw new Error(`exception parsing stream chunk ${processedChunkString}. ${e}`);
+                             }
++                        } else if (trimmedEvent && !trimmedEvent.split(/\r\n|\r|\n/).every(line => line.startsWith(':'))) {
++                            unrecognizedEvent = true;
+                         }
+                     }
+                 }
+@@ -15767,6 +15783,49 @@
+     }
+     async generateContentStreamInternal(params) {
+         var _a, _b, _c, _d;
++        // A STOP ends candidate tokens. Keep consuming later usage snapshots. Read
++        // the original packet before conversion, which omits provider extensions.
++        let plain = shouldDisableAfc(params.config), id, hasText = false, stopped = false;
++        function observe(packet) {
++            if (!plain) return;
++            if (!packet || packet.error != null || packet.promptFeedback?.blockReason ||
++                packet.responseId != null && id !== undefined && id !== packet.responseId) {
++                plain = false;
++                return;
++            }
++            if (packet.responseId != null) id = packet.responseId;
++            const candidates = packet.candidates ?? [];
++            if (Array.isArray(candidates) && candidates.length === 0) {
++                const metadata = ['usageMetadata', 'responseId', 'modelVersion', 'createTime', 'candidates'];
++                plain = !!packet.usageMetadata && Object.keys(packet).every(key => metadata.includes(key));
++                return;
++            }
++            const candidate = candidates[0];
++            const parts = candidate?.content?.parts ?? [];
++            const ratings = candidate?.safetyRatings ?? [];
++            if (!Array.isArray(candidates) || candidates.length !== 1 || !candidate || stopped ||
++                candidate.index != null && candidate.index !== 0 ||
++                candidate.content?.role != null && candidate.content.role !== 'model' ||
++                !Array.isArray(ratings) || ratings.some(rating => rating?.blocked) || !Array.isArray(parts)) {
++                plain = false;
++                return;
++            }
++            for (const part of parts) {
++                if (typeof part?.text !== 'string' || Object.keys(part).some(key =>
++                    key !== 'text' && !(key === 'thought' && part.thought === false))) {
++                    plain = false;
++                    return;
++                }
++                if (part.text.trim()) hasText = true;
++            }
++            if (candidate.finishReason) {
++                stopped = candidate.finishReason === 'STOP';
++                plain = stopped;
++            }
++        }
++        function completedBeforeDisconnect(error) {
++            return plain && stopped && hasText && !params.config?.abortSignal?.aborted && socketDisconnectsBetweenEvents.has(error);
++        }
+         let response;
+         let path = '';
+         let queryParams = {};
+@@ -15793,7 +15852,9 @@
+                             _c = apiResponse_1_1.value;
+                             _d = false;
+                             const chunk = _c;
+-                            const resp = generateContentResponseFromVertex((yield __await(chunk.json())), params);
++                            const packet = yield __await(chunk.json());
++                            observe(packet);
++                            const resp = generateContentResponseFromVertex(packet, params);
+                             resp['sdkHttpResponse'] = {
+                                 headers: chunk.headers,
+                             };
+@@ -15802,7 +15863,7 @@
+                             yield yield __await(typedResp);
+                         }
+                     }
+-                    catch (e_2_1) { e_2 = { error: e_2_1 }; }
++                    catch (e_2_1) { if (!completedBeforeDisconnect(e_2_1)) e_2 = { error: e_2_1 }; }
+                     finally {
+                         try {
+                             if (!_d && !_a && (_b = apiResponse_1.return)) yield __await(_b.call(apiResponse_1));
+@@ -15835,7 +15896,9 @@
+                             _c = apiResponse_2_1.value;
+                             _d = false;
+                             const chunk = _c;
+-                            const resp = generateContentResponseFromMldev((yield __await(chunk.json())), params);
++                            const packet = yield __await(chunk.json());
++                            observe(packet);
++                            const resp = generateContentResponseFromMldev(packet, params);
+                             resp['sdkHttpResponse'] = {
+                                 headers: chunk.headers,
+                             };
+@@ -15844,7 +15907,7 @@
+                             yield yield __await(typedResp);
+                         }
+                     }
+-                    catch (e_3_1) { e_3 = { error: e_3_1 }; }
++                    catch (e_3_1) { if (!completedBeforeDisconnect(e_3_1)) e_3 = { error: e_3_1 }; }
+                     finally {
+                         try {
+                             if (!_d && !_a && (_b = apiResponse_2.return)) yield __await(_b.call(apiResponse_2));

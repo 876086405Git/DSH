@@ -20,6 +20,7 @@ internal fun noticeBinding(access: NoticeAccess, connected: Boolean): NoticeBind
 }
 
 internal object NoticeFilter {
+    private val grapheme = "\\X".toPattern()
     private val blocked = setOf("transport", "call", "missed_call", "alarm", "navigation", "stopwatch", "timer", "progress", "service")
     private val invisible = Regex("[\\p{Cc}\\p{Cf}&&[^\\t\\n\\r]]")
     private val whitespace = Regex("[\\s\\p{Z}]+")
@@ -50,8 +51,12 @@ internal object NoticeFilter {
         val joined = separators.replace(text, "")
         if (SensitiveWords.secretHit(text, joined, null) != null ||
             secretTerms.any { joined.contains(it) } || credential.containsMatchIn(text)) return null
-        val length = text.codePointCount(0, text.length).coerceAtMost(500)
-        return text.substring(0, text.offsetByCodePoints(0, length))
+        if (text.codePointCount(0, text.length) <= 500) return text
+        val limit = text.offsetByCodePoints(0, 500)
+        val characters = grapheme.matcher(text)
+        var end = 0
+        while (characters.find() && characters.end() <= limit) end = characters.end()
+        return text.substring(0, end).ifEmpty { null }
     }
 }
 

@@ -135,19 +135,27 @@ for (const [name, before, kind, early] of [
   });
 }
 
-for (const shape of ['delta', 'terminal', 'refusal', 'partial']) {
+for (const shape of ['delta', 'terminal', 'refusal', 'partial', 'split terminal', 'split stream', 'mixed terminal', 'conflicting summary']) {
   integration(`OpenAI Responses screen wording across ${shape} delivery`, async t => {
     const provider = 'COMPANION_RESPONSES', id = 'screen-model';
     const wording = JSON.stringify({ scene: 'reading', salience: 0.9, quip: '灯塔旁那艘小船，我也看见了。' });
     const part = { type: 'output_text', text: wording, annotations: [] };
     const item = { id: 'msg-screen', type: 'message', role: 'assistant', status: 'completed',
       content: shape === 'refusal' ? [{ type: 'refusal', refusal: 'No reading.' }] : [part] };
+    const split = shape.startsWith('split') || shape === 'mixed terminal' || shape === 'conflicting summary';
+    if (split) {
+      const cut = wording.indexOf('小船');
+      item.content = [{ ...part, text: wording.slice(0, cut) }, { ...part, text: wording.slice(cut) }];
+      if (shape === 'mixed terminal') item.content[1] = { type: 'refusal', refusal: 'No reading.' };
+    }
     const response = { id: 'resp-screen', object: 'response', model: id, status: 'completed', output: [item],
       usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 } };
+    if (shape === 'conflicting summary') response.output_text = '另一段话';
     const events = [];
-    if (shape === 'delta') {
+    if (shape === 'delta' || shape === 'split stream') {
       events.push({ type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', content: [] } },
-        { type: 'response.output_text.delta', output_index: 0, item_id: item.id, content_index: 0, delta: wording },
+        ...item.content.map((block, index) => ({ type: 'response.output_text.delta', output_index: 0,
+          item_id: item.id, content_index: index, delta: block.text })),
         { type: 'response.output_item.done', output_index: 0, item });
     }
     if (shape === 'partial') events.push({ type: 'response.output_text.delta', output_index: 0, item_id: item.id,
@@ -179,7 +187,7 @@ for (const shape of ['delta', 'terminal', 'refusal', 'partial']) {
     assert.equal(f.requests.length, 1);
     const finish = r.body.at(-1);
     const messages = r.body.filter(event => event.type === 'message');
-    if (shape === 'refusal' || shape === 'partial') {
+    if (shape === 'refusal' || shape === 'partial' || shape === 'mixed terminal' || shape === 'conflicting summary') {
       assert.equal(finish.error?.code, 'EMPTY_RESPONSE');
       assert.equal(messages.length, 0);
     } else {
@@ -200,7 +208,7 @@ for (const shape of ['delta', 'terminal', 'refusal', 'partial']) {
       assert.equal(last.terminal, 'complete');
       assert.equal(last.dispatched, true);
       assert.equal(last.usage.runtime_normalized_usage[0].outputTokens, 8);
-      assert.deepEqual(screen.body.filter(frame => frame.type === 'text').map(frame => frame.text), [wording]);
+      assert.equal(screen.body.filter(frame => frame.type === 'text').map(frame => frame.text).join(''), wording);
     }
   });
 }

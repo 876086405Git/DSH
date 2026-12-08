@@ -2579,6 +2579,81 @@ void main() {
     }
   }
 
+  for (final kind in ['extract', 'organize', 'wording']) {
+    test('a returned $kind receipt survives a full primary archive after a source edit', () async {
+      final directory = Directory.systemTemp.createTempSync('companion-full-returned-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/archive.sqlite';
+      final phone = _Phone(sqlite3.open(path));
+      const source = 'ticket', words = '我把车票放进了蓝信封。', corrected = '我把车票放进了绿信封。';
+      final invitation = kind == 'wording' ? phone.invite() : null;
+      if (invitation == null) phone.say(source, words);
+      if (kind == 'organize') phone.now += Duration.millisecondsPerDay;
+
+      final started = Completer<void>();
+      final answer = Completer<http.Response>();
+      var posts = 0;
+      final worker = phone.withHttp((request) {
+        posts++;
+        if (invitation == null && posts == 1) {
+          return Future.value(_tool('remember', jsonEncode({'source': source, 'text': words})));
+        }
+        started.complete();
+        return answer.future;
+      });
+      final running = invitation != null
+          ? worker.followup(invitation, persona: '自然简短', offsetMinutes: 480, isCurrent: () => true)
+          : kind == 'extract' ? worker.extract(forceTail: true) : worker.consolidate(offsetMinutes: 480);
+      await started.future.timeout(const Duration(seconds: 5));
+      final sent = phone.store.requests().singleWhere((row) => row['state'] == 'sent');
+      if (invitation == null) expect(phone.store.cards().single['text'], words);
+      final editedId = invitation == null ? source : 'invitation';
+      phone.store.editMessage(id: editedId, expectedSourceRev: 1, text: corrected);
+
+      // Exhaust just the primary file on usage writes. The separate journal is writable.
+      phone.db.execute('CREATE TABLE pressure(data BLOB)');
+      phone.db.execute('CREATE TEMP TRIGGER full_returned_usage BEFORE UPDATE OF raw_usage ON memory_requests '
+          'BEGIN INSERT INTO pressure VALUES(zeroblob(4194304)); END');
+      final pages = phone.db.select('PRAGMA page_count').single.values.single as int;
+      phone.db.execute('PRAGMA max_page_count=${pages + 8}');
+      expect(() => phone.db.execute('INSERT INTO pressure VALUES(zeroblob(4194304))'),
+          throwsA(isA<SqliteException>().having((error) => error.resultCode, 'resultCode', SqlError.SQLITE_FULL)));
+      answer.complete(invitation == null
+          ? _tool('remember', jsonEncode({'source': source, 'text': '迟到的旧车票回复。'}), id: 'late')
+          : _reply('{"action":"line","text":"琴修好了吗？"}'));
+      Object? failure;
+      try {
+        await running;
+      } catch (error) {
+        failure = error;
+      }
+      await worker.stop();
+      phone.worker = null;
+      phone.dispose();
+      await pumpEventQueue();
+
+      final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => phone.now);
+      try {
+        final row = cold.requests().singleWhere((item) => item['id'] == sent['id']);
+        expect([row['state'], row['terminal'], row['input_uncached'], row['output_tokens']],
+            ['finished', 'complete', 20, 12]);
+        expect((row['raw_usage']! as Map)['final_usage'], _usage);
+        expect(row['sent_at_ms'], sent['sent_at_ms']);
+        expect(cold.requests(), hasLength(posts));
+        expect(posts, invitation == null ? 2 : 1);
+        expect(cold.messages().singleWhere((message) => message['id'] == editedId)['text'], corrected);
+        expect(cold.cards(includeInactive: true).where((card) => card['text'] == '迟到的旧车票回复。'), isEmpty);
+        if (invitation == null) {
+          expect(failure, isNull);
+        } else {
+          expect(failure, isA<SqliteException>().having((error) => error.resultCode, 'resultCode', SqlError.SQLITE_FULL));
+        }
+      } finally {
+        cold.close();
+      }
+    });
+  }
+
   test('A2 editing an original source retires a late tool response without changing its original clock', () async {
     final phone = _Phone();
     phone.say('u1', '明天面试。');

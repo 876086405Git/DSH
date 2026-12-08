@@ -225,6 +225,61 @@ void main() {
     });
   }
 
+  for (final change in ['update', 'unchanged', 'no longer shelved']) {
+    test('shelved Workshop uninstall checks the observed receipt after $change', () async {
+      await seed(trackedCompanion: false);
+      final archive = workshopZip(temp, workshopCharacter(name: 'Original companion'));
+      final original = WorkshopReceipt(
+        kind: 'companion', id: 'character', version: '1.0.0', origin: workshopTestOrigin,
+        sha256: workshopMeta(bytes: archive.readAsBytesSync())['sha256'] as String,
+      );
+      await packages.install(archive, original, replaceExisting: true);
+      final neighbor = workshopZip(temp, {...workshopRuntime(), ...workshopCharacter(name: 'Neighbor')});
+      await companion.install(neighbor.path);
+      final neighborKey = (await companion.characterKey())!;
+      Future<WorkshopInstalled> listed() async => (await repository.installed())
+          .whereType<WorkshopInstalled>().singleWhere((row) => row.receipt.kind == 'companion');
+      final first = await listed();
+      expect(first.localId, isNot('companion'));
+      expect(first.receipt.same(original), isTrue);
+      if (change == 'update') {
+        final zip = workshopZip(temp, workshopCharacter(name: 'Updated companion'));
+        final updated = WorkshopReceipt(
+          kind: original.kind, id: original.id, origin: original.origin, version: '1.1.0',
+          sha256: workshopMeta(bytes: zip.readAsBytesSync())['sha256'] as String,
+        );
+        await packages.install(zip, updated, replaceExisting: true);
+        await companion.activate(neighborKey);
+        final replacement = await listed();
+        expect(replacement.localId, first.localId);
+        expect(replacement.receipt.same(updated), isTrue);
+        String? rejected;
+        try {
+          await repository.uninstall(first);
+        } on WorkshopException catch (error) {
+          rejected = error.code;
+        }
+        final survivors = (await repository.installed()).whereType<WorkshopInstalled>();
+        final kept = survivors.any((row) => row.receipt.same(updated));
+        expect((rejected, kept), ('workshop_install_conflict', true));
+        await repository.uninstall(replacement);
+      } else if (change == 'no longer shelved') {
+        final key = (await companion.roster()).singleWhere((entry) => entry.workshop != null).key;
+        await companion.activate(key);
+        await expectLater(repository.uninstall(first), workshopError('workshop_install_conflict'));
+        expect((await listed()).receipt.same(original), isTrue);
+        expect(await companion.characterKey(), key);
+        return;
+      } else {
+        await repository.uninstall(first);
+      }
+      expect((await repository.installed()).whereType<WorkshopInstalled>().where((row) => row.receipt.kind == 'companion'), isEmpty);
+      expect(await companion.characterKey(), neighborKey);
+      expect((await pets.workshopReceipt('user-dog'))!.same(receipt('pet', 'dog')), isTrue);
+      expect(http.requests, isEmpty);
+    });
+  }
+
   test('a valid companion receipt keeps its identity and strict uninstall target', () async {
     await seed();
     final local = await repository.installed();

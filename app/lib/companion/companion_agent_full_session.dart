@@ -353,7 +353,7 @@ class _CompanionFullSession {
         }
         run.unpresentedReplies[source] = (start: 0, end: text.length);
         if (visit.active && identical(visit.run, run)) visit.changed();
-      }, journalReply: confirmed ? () => run.memory.store.deferConfirmedHostReply(
+      }, journalReply: confirmed ? (_) => run.memory.store.deferConfirmedHostReply(
           source: run.source, requestId: req, controlRevision: revision, text: text, saidAt: saidAt,
         ) : null);
       replyQueued = true;

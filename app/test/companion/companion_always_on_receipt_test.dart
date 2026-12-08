@@ -1236,7 +1236,7 @@ void main() {
     }
   });
 
-  test('her answer in the floating chat is not shown again while she looks at the screen', () async {
+  Future<void> checkFloatingReply(String mark) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('float-answer-once-');
@@ -1300,7 +1300,7 @@ void main() {
             host: () => null,
             apiKey: () => 'controlled-float-key',
             client: () => MockClient((_) async {
-              if (++modelCalls == 1) return _reply(text: answer);
+              if (++modelCalls == 1) return _reply(text: '$mark$answer');
               // Anything else she notifies while looking at the screen.
               agent.notifyListeners();
               return _reply();
@@ -1331,7 +1331,13 @@ void main() {
       expect(await owner.submit('你在吗', fromFloat: true), isTrue);
       await finished.future.timeout(const Duration(seconds: 5));
       await pumpEventQueue();
-      expect(bubbles.where((b) => b.text == answer).map((b) => b.id).toSet(), hasLength(1));
+      expect(modelCalls, 1);
+      expect(memory.store.requests().where((row) => row['category'] == 'chat'), hasLength(1));
+      final completed = bubbles.where((bubble) => bubble.text.contains(answer)).toList();
+      expect(completed, isNotEmpty);
+      final firstShown = completed.first;
+      expect(completed.map((bubble) => bubble.text).toSet(), {answer});
+      expect(completed.map((bubble) => bubble.id).toSet(), {firstShown.id});
       final before = bubbles.length;
 
       await owner.screen.refresh();
@@ -1355,6 +1361,8 @@ void main() {
       );
 
       // Opening her floating chat again: the screen line is part of the conversation.
+      final callsBeforeOpening = modelCalls;
+      final requestIdsBeforeOpening = memory.store.requests().map((row) => row['id']).toSet();
       final opened = Completer<Object?>();
       await messenger.handlePlatformMessage(
         overlayChannel.name,
@@ -1362,10 +1370,11 @@ void main() {
         (data) => opened.complete(data == null ? null : overlayChannel.codec.decodeEnvelope(data)),
       );
       final target = await opened.future.timeout(const Duration(seconds: 5));
-      expect(
-        [for (final row in (target! as Map)['recent']! as List) ((row as Map)['role'], row['text'])],
-        [('user', '你在吗'), ('assistant', answer), ('assistant', _line)],
-      );
+      final recent = [for (final row in (target! as Map)['recent']! as List) ((row as Map)['role'], row['text'])];
+      expect(recent, [('user', '你在吗'), ('assistant', answer), ('assistant', _line)]);
+      expect(recent[1].$2, firstShown.text);
+      expect(modelCalls, callsBeforeOpening);
+      expect(memory.store.requests().map((row) => row['id']).toSet(), requestIdsBeforeOpening);
     } finally {
       agent.removeListener(onFinished);
       owner.close();
@@ -1388,5 +1397,11 @@ void main() {
         messenger.setMockMethodCallHandler(channel, null);
       }
     }
-  });
+  }
+
+  test('her answer in the floating chat is not shown again while she looks at the screen', () => checkFloatingReply(''));
+  for (final (kind, mark) in [('emotion', '[表情:开心]'), ('action', '[动作:点头]')]) {
+    test('the Android floating Light reply hides its $kind mark on first display and reopening',
+        () => checkFloatingReply(mark));
+  }
 }

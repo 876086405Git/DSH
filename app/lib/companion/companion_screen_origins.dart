@@ -185,8 +185,6 @@ class CompanionScreenOrigins {
     if (!loaded) return;
     final lastDeletion = store.latestMessageDeletion;
     if (identical(_prunedStore, store) && _lastDeletion == lastDeletion && _failed.isEmpty) return;
-    _prunedStore = store;
-    _lastDeletion = lastDeletion;
     final archive = store.archive['id'] as String;
     final rooms = {
       ..._rooms.keys.where((room) => room.archive == archive),
@@ -214,6 +212,8 @@ class CompanionScreenOrigins {
         if (data.sources.length != before || _failed.contains(room)) _save(room, data);
       }
     }
+    _prunedStore = store;
+    _lastDeletion = lastDeletion;
   }
 }
 

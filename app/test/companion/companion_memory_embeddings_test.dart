@@ -32,10 +32,10 @@ void main() {
   String id() => '00000000-0000-4000-8000-${(++nextId).toString().padLeft(12, '0')}';
   List<double> unit(int axis) => List<double>.filled(512, 0)..[axis] = 1;
 
-  MemoryRow shared(String text) {
+  MemoryRow shared(String text, {List<String> keywords = const []}) {
     final cardId = id();
     store.saveManual(
-      CompanionMemory(id: cardId, text: text, keywords: const []),
+      CompanionMemory(id: cardId, text: text, keywords: keywords),
       expectedRowRev: null,
       currentValueChange: true,
       realityKnown: true,
@@ -43,7 +43,7 @@ void main() {
     return store.cards().singleWhere((row) => row['id'] == cardId);
   }
 
-  MemoryRow story(String characterId, String text) {
+  MemoryRow story(String characterId, String text, {List<String> keywords = const []}) {
     final messageId = id();
     store.submitMessage(
       id: messageId,
@@ -59,7 +59,7 @@ void main() {
       turnId: turnId,
       callId: 'remember-story',
       toolName: 'remember',
-      input: {'collection': 'our_story', 'text': text, 'keywords': <String>[]},
+      input: {'collection': 'our_story', 'text': text, 'keywords': keywords},
     );
     expect(receipt.applied, isTrue);
     store.closeAgentTurn(turnId);
@@ -287,6 +287,40 @@ void main() {
     store.closeAgentTurn(recallTurn);
   });
 
+  test('recall stays available while another connection holds the archive write lock', () async {
+    const query = 'bookshop';
+    final role = store.ensureCompanionCharacter(sourceKey: 'test:reader')['id']! as String;
+    final other = store.ensureCompanionCharacter(sourceKey: 'test:other')['id']! as String;
+    final match = shared(query);
+    final hidden = story(other, query);
+    final memory = CompanionMemoryOwner(
+      store, CompanionLocal.at(directory, nowMilliseconds: () => now),
+      nowMilliseconds: () => now, embeddings: embeddings,
+    );
+    owner = memory;
+    native = (call) async {
+      if (call.method == 'load') return {'modelKey': 'local-test-model', 'dimensions': 512};
+      final args = call.arguments as Map;
+      return [for (final _ in args['texts'] as List) unit(0)];
+    };
+    Future<MemorySelection> recall() => memory.selectForAgent(
+      query, explicitUserInput: query, characterId: role, offsetMinutes: 0, isCurrent: () => true,
+    );
+    final writer = sqlite3.open(store.databasePath);
+    try {
+      writer.execute('BEGIN IMMEDIATE');
+      expect(store.memoryRetrievalCandidates(characterId: role).map((row) => row['id']), [match['id']]);
+      final result = await recall();
+      expect(result.ids, [match['id']]);
+      expect(result.ids, isNot(contains(hidden['id'])));
+      expect(database.select('SELECT card_id FROM memory_embeddings'), isEmpty);
+    } finally {
+      writer.close();
+    }
+    expect((await recall()).ids, [match['id']]);
+    expect(database.select('SELECT card_id FROM memory_embeddings').single['card_id'], match['id']);
+  });
+
   test('control change during query inference retires the result and stale cache writes lose CAS', () async {
     final card = shared('修改前的事实');
     final control = store.archive['control_revision'];
@@ -390,6 +424,81 @@ void main() {
     expect(embeddings.status, CompanionMemoryModelStatus.notDownloaded);
     expect(calls.map((call) => call.method), ['directory', 'load', 'load']);
   });
+
+  for (final failure in ['full', 'read-only']) {
+    test('confirmed cards remain searchable when the vector cache is $failure', () async {
+      final match = shared('我常去城南的咖啡店。', keywords: ['咖啡店', 'bookshop']);
+      final other = shared('天文台在另一条路上。', keywords: ['天文台']);
+      final role = store.ensureCompanionCharacter(sourceKey: 'test:reader')['id']! as String;
+      final otherRole = store.ensureCompanionCharacter(sourceKey: 'test:other')['id']! as String;
+      final hidden = story(otherRole, '另一位角色在咖啡店 bookshop 的私下约定。', keywords: ['咖啡店', 'bookshop']);
+      final memory = CompanionMemoryOwner(
+        store, CompanionLocal.at(directory, nowMilliseconds: () => now),
+        nowMilliseconds: () => now, embeddings: embeddings,
+      );
+      owner = memory;
+      native = (call) async {
+        if (call.method == 'load') return {'modelKey': 'local-test-model', 'dimensions': 512};
+        final args = call.arguments as Map;
+        return [for (final text in args['texts'] as List) unit(args['query'] == true || text == match['text'] ? 0 : 1)];
+      };
+      Future<MemorySelection> select(String input) => memory.selectForAgent(
+        input, explicitUserInput: input, characterId: role, offsetMinutes: 0, isCurrent: () => true,
+      );
+      const queries = ['再聊聊咖啡店', 'that bookshop'];
+      final before = store.cards();
+      final control = store.archive['control_revision']! as int;
+      for (final query in queries) {
+        final unscoped = selectMemoryContext(before, input: query, nowMs: now, controlRevision: control);
+        expect(unscoped.ids, contains(hidden['id']));
+      }
+      final pageLimit = database.select('PRAGMA max_page_count').single.values.single as int;
+      if (failure == 'full') {
+        database.execute('CREATE TABLE cache_pressure(data BLOB)');
+        database.execute('CREATE TEMP TRIGGER fill_cache BEFORE INSERT ON memory_embeddings '
+            'BEGIN INSERT INTO cache_pressure VALUES(zeroblob(4194304)); END');
+        final pages = database.select('PRAGMA page_count').single.values.single as int;
+        database.execute('PRAGMA max_page_count=${pages + 12}');
+      } else {
+        database.execute('PRAGMA query_only=ON');
+      }
+      try {
+        final expected = failure == 'full' ? SqlError.SQLITE_FULL : SqlError.SQLITE_READONLY;
+        expect(
+          () => database.execute(
+            'INSERT INTO memory_embeddings(card_id,card_row_rev,model_key,dimensions,vector,created_at_ms) '
+            'VALUES(?,?,?,512,zeroblob(2048),?)', [match['id'], match['row_rev'], 'probe', now],
+          ),
+          throwsA(isA<SqliteException>().having((error) => error.resultCode, 'resultCode', expected)),
+        );
+        for (final query in queries) {
+          final lexical = selectMemoryContext(
+            store.memoryRetrievalCandidates(characterId: role, input: query),
+            input: query, nowMs: now, controlRevision: control,
+          );
+          expect(lexical.ids, [match['id']]);
+          final selected = await select(query);
+          expect(selected.ids.first, match['id']);
+          expect(selected.block, contains(match['text']! as String));
+          expect(selected.ids, isNot(contains(hidden['id'])));
+          expect(selected.block, isNot(contains(hidden['text']! as String)));
+        }
+        expect(database.select('SELECT card_id FROM memory_embeddings'), isEmpty);
+        expect(store.cards(), before);
+        expect(store.archive['control_revision'], control);
+      } finally {
+        if (failure == 'full') {
+          database.execute('DROP TRIGGER fill_cache');
+          database.execute('PRAGMA max_page_count=$pageLimit');
+        } else {
+          database.execute('PRAGMA query_only=OFF');
+        }
+      }
+      expect((await select(queries.first)).ids.first, match['id']);
+      expect(database.select('SELECT card_id FROM memory_embeddings').map((row) => row['card_id']),
+          unorderedEquals([match['id'], other['id']]));
+    });
+  }
 
   test('missing optional model is null without downloading and empty candidates need no native call', () async {
     expect(await embeddings.rank(store: store, characterId: null, query: '空', isCurrent: () => true), isEmpty);

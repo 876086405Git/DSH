@@ -25,6 +25,7 @@ import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_public_lookup.dart';
 import 'package:dsh_app/companion/companion_screen_observer.dart';
 import 'package:dsh_app/companion/companion_screen_pace.dart';
+import 'package:dsh_app/companion/companion_session_tools.dart';
 import 'package:dsh_app/companion/companion_signal_consent.dart';
 import 'package:dsh_app/companion/companion_signals.dart';
 import 'package:dsh_app/companion/companion_state.dart';
@@ -324,6 +325,28 @@ class _HeldOrigins extends CompanionScreenOrigins {
   Future<void> get ready {
     if (!entered.isCompleted) entered.complete();
     return release.future;
+  }
+}
+
+class _ContendedOrigins extends CompanionScreenOrigins {
+  bool lockNext = false;
+  int completed = 0;
+
+  @override
+  void prune(CompanionMemoryStore store) {
+    if (lockNext) {
+      lockNext = false;
+      final writer = sqlite3.open(store.databasePath);
+      try {
+        writer.execute('BEGIN EXCLUSIVE');
+        super.prune(store);
+      } finally {
+        writer.close();
+      }
+    } else {
+      super.prune(store);
+    }
+    completed++;
   }
 }
 
@@ -1216,6 +1239,7 @@ class _FakePhone {
 class _NoticeInbox extends FakeCompanionNotices {
   final firstJudged = Completer<void>();
   final firstSaid = Completer<void>();
+  final segmentsByKey = <String, List<CompanionNoticeSegment>>{};
   @override
   Future<CompanionNoticeBatch?> takeBatch(String pkg, List<String> keys, int expected) async {
     final batch = await super.takeBatch(pkg, keys, expected);
@@ -1231,7 +1255,8 @@ class _NoticeInbox extends FakeCompanionNotices {
           (
             key: item.key,
             segments: [
-              for (final segment in item.segments) (text: segment.text, atMs: segment.atMs, personId: 'a' * 64),
+              for (final segment in segmentsByKey[item.key] ?? item.segments)
+                (text: segment.text, atMs: segment.atMs, personId: 'a' * 64),
             ],
           ),
       ],
@@ -1248,11 +1273,11 @@ class _NoticeInbox extends FakeCompanionNotices {
 }
 
 const _offer = '聊天里小石问起周末安排，要我帮你想个回复吗？';
-http.Response _noticeOutput({bool remember = false}) => _message(
+http.Response _noticeOutput({bool remember = false, int segment = 0}) => _message(
   words: jsonEncode([
     {
       'id': 0,
-      'segment': 0,
+      'segment': segment,
       'action': remember ? 'remember' : 'say',
       'person': '小石',
       'text': remember ? '周五有包裹要领。' : _offer,
@@ -1444,6 +1469,41 @@ class _ScreenSendVisit {
 }
 
 void main() {
+  test('a committed deletion clears the room while its screen source directory is locked', () async {
+    final directory = Directory.systemTemp.createTempSync('room-source-cleanup-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final origins = _ContendedOrigins();
+    final visit = await _Visit.open([], memoryPath: '${directory.path}/memory.sqlite',
+      extra: [companionScreenOriginsProvider.overrideWithValue(origins)]);
+    await origins.ready;
+    final store = visit.memory.store;
+    const id = '00000000-0000-4000-8000-000000000001';
+    store.submitMessage(id: id, sessionId: store.lightSessionId, text: 'Forget this line.',
+      saidAtUtc: _now, offsetMinutes: 0);
+    final controls = visit.ui.controlChanges.length;
+    final completed = origins.completed;
+    final previous = FlutterError.onError;
+    final reported = <FlutterErrorDetails>[];
+    origins.lockNext = true;
+    try {
+      FlutterError.onError = reported.add;
+      store.deleteMessage(id: id, expectedSourceRev: 1);
+      visit.memory.changed();
+    } finally {
+      FlutterError.onError = previous;
+    }
+    expect(store.messages().where((row) => row['id'] == id), isEmpty);
+    expect(reported.map((detail) => detail.exception),
+      [isA<SqliteException>().having((e) => e.resultCode, 'resultCode', SqlError.SQLITE_BUSY)]);
+    expect(visit.ui.controlChanges.skip(controls), [false]);
+    expect(origins.completed, completed);
+    visit.memory.changed();
+    expect(origins.completed, completed + 1);
+    expect(visit.ui.controlChanges.skip(controls), [false]);
+    visit.memory.changed();
+    expect(origins.completed, completed + 1);
+  });
+
   for (final action in ['confirmed chat', 'rejected chat', 'text classifier', 'screen aside']) {
     test('a foreground $action retains its returned usage when the archive becomes read-only', () async {
       final directory = Directory.systemTemp.createTempSync('foreground-readonly-');
@@ -2674,6 +2734,139 @@ void main() {
         expect(attempts().length, first == 'journal' ? 1 : 0);
       }, _Loopback()));
     }
+  }
+
+  for (final (pressure, sourceChange) in [
+    ('usage', 'keep'), ('reply', 'keep'), ('both', 'keep'),
+    ('both', 'correct'), ('both', 'delete'), ('both and journal', 'keep'),
+    ('both and journal', 'recover both'), ('both and journal', 'recover journal'), ('both and journal', 'recover archive'),
+    ('read-only and journal', 'recover archive'), ('read-only and journal', 'recover journal'),
+  ]) {
+    final readOnly = pressure == 'read-only and journal';
+    final status = readOnly ? 'becomes read-only' : 'fills';
+    test('a displayed chat reopens after the archive $status ($pressure, $sourceChange)', () async {
+      final room = Directory.systemTemp.createTempSync('full-displayed-chat-');
+      addTearDown(() => room.deleteSync(recursive: true));
+      final path = '${room.path}/memory.sqlite';
+      const question = '是鲸吗？';
+      const reply = '我看见灰鲸从水面露出尾巴。';
+      final nextTurn = sourceChange == 'recover both';
+      final archiveOnly = sourceChange == 'recover archive';
+      Database? lockedJournal;
+      addTearDown(() => lockedJournal?.close());
+      late _Visit visit;
+      visit = await _Visit.open([_message(words: reply), if (nextTurn) _message(words: '我听到了。')],
+          memoryPath: path, beforeReply: (_) async {
+        if (visit.requests.length > 1) return;
+        final db = visit.database;
+        if (readOnly) {
+          db.execute('PRAGMA query_only=ON');
+          expect(() => db.execute('UPDATE memory_requests SET state=state'),
+              throwsA(isA<SqliteException>().having((e) => e.resultCode, 'code', SqlError.SQLITE_READONLY)));
+          lockedJournal = sqlite3.open('$path.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE');
+          return;
+        }
+        db.execute('CREATE TABLE pressure(data BLOB)');
+        if (pressure != 'reply') {
+          db.execute('CREATE TEMP TRIGGER full_usage BEFORE UPDATE OF raw_usage ON memory_requests '
+              'BEGIN INSERT INTO pressure VALUES(zeroblob(4194304)); END');
+        }
+        if (pressure != 'usage') {
+          db.execute('CREATE TEMP TRIGGER full_reply BEFORE INSERT ON memory_messages '
+              "WHEN NEW.role='assistant' BEGIN INSERT INTO pressure VALUES(zeroblob(4194304)); END");
+        }
+        final pages = db.select('PRAGMA page_count').single.values.single as int;
+        db.execute('PRAGMA max_page_count=${pages + 8}');
+        expect(() => db.execute('INSERT INTO pressure VALUES(zeroblob(4194304))'),
+          throwsA(isA<SqliteException>().having((e) => e.resultCode, 'code', SqlError.SQLITE_FULL)));
+        if (pressure == 'both and journal') {
+          lockedJournal = sqlite3.open('$path.screen-usage.sqlite')..execute('BEGIN EXCLUSIVE');
+        }
+      });
+      final visible = <String>[];
+      visit.agent.addListener(() => visible.add(visit.attachment.text));
+      await visit.attachment.submit(question);
+      expect(visible, contains(reply));
+      expect(visit.requests, hasLength(1));
+      final sent = visit.memory.store.requests().single;
+      final source = visit.userSource;
+      final id = source['id']! as String;
+      final rev = source['source_rev']! as int;
+      if (sourceChange == 'correct') visit.memory.store.editMessage(id: id, expectedSourceRev: rev, text: '其实是海鸥。');
+      if (sourceChange == 'delete') visit.memory.store.deleteMessage(id: id, expectedSourceRev: rev);
+      if (sourceChange.startsWith('recover ')) {
+        if (!archiveOnly) {
+          lockedJournal?.close();
+          lockedJournal = null;
+        }
+        if (readOnly && archiveOnly) visit.database.execute('PRAGMA query_only=OFF');
+        if (!readOnly && (nextTurn || archiveOnly)) visit.database.execute('PRAGMA max_page_count=20000');
+        if (!readOnly && archiveOnly) {
+          visit.database.execute('DROP TRIGGER full_usage');
+          visit.database.execute('DROP TRIGGER full_reply');
+        }
+        await visit.attachment.openMemory();
+        if (archiveOnly) {
+          visit.memory.retryChatWrites();
+          final settled = visit.memory.store.requests().single;
+          expect([settled['id'], settled['sent_at_ms'], settled['terminal'], settled['input_uncached'], settled['output_tokens']],
+              [sent['id'], sent['sent_at_ms'], 'complete', 12, 8]);
+          expect(settled['raw_usage'], isNotNull);
+        }
+        if (readOnly && !archiveOnly) {
+          // Inspect the original receipt before restoring write access to the main archive.
+          final side = sqlite3.open('$path.screen-usage.sqlite', mode: OpenMode.readOnly);
+          try {
+            final present = side.select("SELECT 1 FROM sqlite_schema WHERE name='completed_chat_replies'").isNotEmpty;
+            final words = present ? side.select('SELECT words FROM completed_chat_replies WHERE request_id=?',
+                [sent['id']]).map((row) => row['words']).toList() : [];
+            expect(words, [reply]);
+          } finally {
+            side.close();
+            visit.database.execute('PRAGMA query_only=OFF');
+          }
+        }
+        if (nextTurn) {
+          await visit.attachment.submit('换个话题。');
+          expect(visible, contains('我听到了。'));
+          expect(visit.requests, hasLength(2));
+        }
+      }
+      await visit.close();
+      lockedJournal?.close();
+      lockedJournal = null;
+      for (var i = 0; i < 2; i++) {
+        final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _now);
+        try {
+          final requests = cold.requests();
+          expect(requests, hasLength(nextTurn ? 2 : 1));
+          final receipt = requests.singleWhere((row) => row['id'] == sent['id']);
+          expect([receipt['id'], receipt['sent_at_ms']], [sent['id'], sent['sent_at_ms']]);
+          final messages = cold.messages();
+          if (pressure == 'both and journal' && sourceChange == 'keep') {
+            expect(receipt['terminal'], isNot('complete'));
+            expect([receipt['raw_usage'], receipt['input_uncached'], receipt['output_tokens']], [null, null, null]);
+            expect(messages.map((row) => row['text']), [question]);
+          } else {
+            expect([receipt['terminal'], receipt['input_uncached'], receipt['output_tokens']], ['complete', 12, 8]);
+            if (archiveOnly) {
+              // The usage can settle without taking a sequence number through the locked journal.
+              expect(messages.first['text'], question);
+              expect(messages.skip(1).map((row) => [row['id'], row['text']]),
+                  anyOf(isEmpty, equals([['reply:$id:${sent['id']}', reply]])));
+              continue;
+            }
+            expect(messages.map((row) => row['text']), [
+              if (sourceChange == 'keep' || sourceChange.startsWith('recover ')) ...[question, reply],
+              if (sourceChange == 'correct') '其实是海鸥。', if (nextTurn) ...['换个话题。', '我听到了。'],
+            ]);
+            if (sourceChange == 'keep' || sourceChange.startsWith('recover ')) expect(messages[1]['id'], 'reply:$id:${sent['id']}');
+          }
+        } finally {
+          cold.close();
+        }
+      }
+    });
   }
 
   for (final change in ['keep', 'correct', 'delete', 'account after words', 'lock after billing']) {
@@ -7283,6 +7476,180 @@ void main() {
     expect(shown, isFalse);
     expect(delivered, isFalse);
   });
+
+  for (final testCase in [
+    (name: 'unchanged clock', initialAge: 30000, shift: 0, keep: true),
+    (name: 'clock moved backwards across midnight', initialAge: 30000, shift: -86400000, keep: true),
+    (name: 'one millisecond before the published deadline', initialAge: 604759999, shift: 0, keep: true),
+    (name: 'a forward correction crosses the published deadline', initialAge: 604759999, shift: 86400000, keep: null),
+    (name: 'exactly seven days after a backwards correction', initialAge: 604760000, shift: -86400000, keep: false),
+    (name: 'over seven days after a backwards correction', initialAge: 604760001, shift: -86400000, keep: false),
+    (name: 'clear', initialAge: 30000, shift: -86400000, keep: false),
+    (name: 'lock', initialAge: 30000, shift: -86400000, keep: false),
+    (name: 'permission revoked', initialAge: 30000, shift: -86400000, keep: false),
+  ]) {
+    test('a notice classified across a clock correction respects the original lifetime: ${testCase.name}', () async {
+      const week = 7 * 86400000, transit = 40000;
+      final inbox = _NoticeInbox();
+      addTearDown(inbox.events.close);
+      final sent = Completer<void>(), resume = Completer<void>(), returned = Completer<void>();
+      var wall = _now, elapsed = 100000;
+      final posted = wall - testCase.initialAge;
+      inbox.post('a', 'b' * 64, DateTime.fromMillisecondsSinceEpoch(posted), '小石 · 请留意周五送到门房的包裹');
+      final directory = Directory.systemTemp.createTempSync('notice-model-clock-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final visit = await _Visit.open(
+        [_noticeOutput(remember: true)],
+        notices: inbox,
+        memoryPath: path,
+        clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: elapsed, offsetMinutes: 480),
+        beforeReply: (_) async {
+          sent.complete();
+          await resume.future;
+          returned.complete();
+        },
+      );
+      try {
+        await sent.future.timeout(const Duration(seconds: 5));
+        final siblingAt = _now - 2 * 86400000;
+        final sibling = visit.memory.store.rememberNotice(
+          eventId: '4' * 64, notificationKey: '5' * 64, packageName: 'calendar', appName: '日历',
+          text: '会前要核对新的地点。', observedAtMs: siblingAt,
+          expectedControlRevision: visit.memory.store.archive['control_revision']! as int,
+        )!;
+        elapsed += transit;
+        wall += transit + testCase.shift;
+        if (testCase.name == 'clear') visit.memory.clearNoticeMemories();
+        if (testCase.name == 'lock') inbox.lock();
+        if (testCase.name == 'permission revoked') {
+          inbox.granted = false;
+          inbox.consentEpoch++;
+          inbox.events.add(++inbox.epoch);
+        }
+        resume.complete();
+        await returned.future.timeout(const Duration(seconds: 5));
+        final cancelled = testCase.name == 'clear' || testCase.name == 'lock' || testCase.name == 'permission revoked';
+        if (!cancelled) await inbox.firstJudged.future.timeout(const Duration(seconds: 5));
+        await pumpEventQueue();
+        expect(visit.requests, hasLength(1));
+        expect(inbox.judged, cancelled ? 0 : 1);
+        final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => wall);
+        try {
+          const summary = '周五有包裹要领。';
+          final readers = [visit.memory.store, cold];
+          Future<void> expectVisible(bool visible) async {
+            for (final store in readers) {
+              final context = selectMemoryContext(
+                store.memoryRetrievalCandidates(characterId: null, input: summary),
+                input: summary, nowMs: wall, controlRevision: store.archive['control_revision']! as int,
+              );
+              expect(context.block.contains(summary), visible);
+              final tool = companionRecentNoticesTool(
+                notices: inbox, readSummaries: store.noticeMemories, isCurrent: () => true,
+                now: () => DateTime.fromMillisecondsSinceEpoch(wall),
+              );
+              final result = await tool.execute(
+                CompanionAgentToolCall(id: 'count', name: tool.definition.name, input: const {}),
+              );
+              expect(result.isError, isFalse);
+              expect((jsonDecode(result.content) as Map)['retainedSummaryCount'], visible ? 1 : 0);
+            }
+          }
+          for (final store in readers) {
+            final rows = store.noticeMemories();
+            final summaries = rows.where((row) => row['id'] != sibling['id']).toList();
+            if (testCase.keep == null) {
+              // The wall deadline has passed. An archived management row may still exist.
+              expect(summaries.length, lessThanOrEqualTo(1));
+            } else {
+              expect(summaries, hasLength(testCase.keep == true ? 1 : 0));
+            }
+            if (testCase.name == 'clear') expect(rows, isEmpty);
+            if (summaries.isEmpty) {
+              continue;
+            }
+            final row = summaries.single;
+            expect(row['text'], summary);
+            expect(row['source_at_ms'], posted);
+            expect((row['source']! as Map)['observed_at_ms'], posted);
+            expect(rows.first['id'], posted > siblingAt ? row['id'] : sibling['id']);
+            final expires = posted + week;
+            expect(row['expires_at_ms'], expires);
+            expect(isMemoryContextEligible(row, nowMs: expires - 1), isTrue);
+            expect(isMemoryContextEligible(row, nowMs: expires), isFalse);
+          }
+          if (!cancelled) {
+            await expectVisible(testCase.keep == true);
+          }
+          if (testCase.name == 'one millisecond before the published deadline') {
+            elapsed++;
+            wall++;
+            await expectVisible(false);
+            for (final store in readers) {
+              expect(store.noticeMemories().map((row) => row['text']), contains(summary));
+            }
+          }
+        } finally {
+          cold.close();
+        }
+      } finally {
+        if (!resume.isCompleted) resume.complete();
+      }
+    });
+  }
+
+  for (final sample in [
+    (name: 'old version after rollback', index: 0, secondOffset: -30000, shift: -86400000, keep: false),
+    (name: 'new version after rollback', index: 1, secondOffset: -30000, shift: -86400000, keep: true),
+    (name: 'one millisecond ahead at dispatch', index: 1, secondOffset: 1, shift: 0, keep: true),
+    (name: 'reaches publication time at reply', index: 1, secondOffset: 40000, shift: 0, keep: true),
+    (name: 'still in the future at reply', index: 1, secondOffset: 40001, shift: 0, keep: false),
+  ]) {
+    test('a classified notice uses the selected segment lifetime: ${sample.name}', () async {
+      const week = 7 * 86400000, transit = 40000;
+      final inbox = _NoticeInbox();
+      addTearDown(inbox.events.close);
+      final key = 'b' * 64;
+      final oldAt = _now - 8 * 86400000, newAt = _now + sample.secondOffset;
+      inbox.post('a', key, DateTime.fromMillisecondsSinceEpoch(_now - 120000), '首批到件');
+      inbox.segmentsByKey[key] = [
+        (text: '小石 · 上周行程有调整', atMs: oldAt, personId: null),
+        (text: '小石 · 请留意门房刚到的快件', atMs: newAt, personId: null),
+      ];
+      final entered = Completer<void>(), resume = Completer<void>();
+      var wall = _now, mono = 100000;
+      final visit = await _Visit.open(
+        [_noticeOutput(remember: true, segment: sample.index)],
+        notices: inbox,
+        clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono, offsetMinutes: 480),
+        beforeReply: (_) async {
+          entered.complete();
+          await resume.future;
+        },
+      );
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        mono += transit;
+        wall += transit + sample.shift;
+        resume.complete();
+        await inbox.firstJudged.future.timeout(const Duration(seconds: 5));
+        await pumpEventQueue();
+        expect(visit.requests, hasLength(1));
+        expect(inbox.judged, 1);
+        final rows = visit.memory.store.noticeMemories();
+        expect(rows, hasLength(sample.keep ? 1 : 0));
+        if (sample.keep) {
+          final selected = sample.index == 0 ? oldAt : newAt;
+          expect(rows.single['source_at_ms'], selected);
+          expect((rows.single['source']! as Map)['observed_at_ms'], selected);
+          expect(rows.single['expires_at_ms'], selected + week);
+        }
+      } finally {
+        if (!resume.isCompleted) resume.complete();
+      }
+    });
+  }
 
   test('notice visit remembers a 48-hour event and discards a model result after lock', () async {
     final inbox = _NoticeInbox();

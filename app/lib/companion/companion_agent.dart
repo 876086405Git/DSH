@@ -738,14 +738,14 @@ class CompanionAgent extends ChangeNotifier {
             try {
               recordUsage(usage);
             } on SqliteException catch (error) {
-              final readOnly = error.resultCode == SqlError.SQLITE_READONLY;
-              if (!readOnly && error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) {
+              final locked = error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED;
+              if (!locked && error.resultCode != SqlError.SQLITE_READONLY && error.resultCode != SqlError.SQLITE_FULL) {
                 rethrow;
               }
               // The provider already answered. Let its stream and the reply finish.
               pendingUsage = usage;
               if (request.completedReply != null) {
-                _journalCompletedReply(run, request);
+                _journalCompletedReply(run, request, retrySeparately: !locked);
               } else {
                 run.memory.store.deferScreenUsage(
                   archiveId: run.memory.store.archiveId, requestId: requestId,
@@ -753,7 +753,7 @@ class CompanionAgent extends ChangeNotifier {
                 );
               }
               // Preserve the returned evidence before reporting the primary write failure.
-              if (readOnly) rethrow;
+              if (!locked) rethrow;
             }
             if (!_disposed) _onUsage?.call(CompanionUsage.fromReceipt(usage));
           },
@@ -831,13 +831,19 @@ class CompanionAgent extends ChangeNotifier {
     }
   }
 
-  bool _journalCompletedReply(_CompanionAgentRun run, _CompanionAgentRequest request) {
+  bool _journalCompletedReply(_CompanionAgentRun run, _CompanionAgentRequest request, {required bool retrySeparately}) {
     if (request.replyJournaled) return true;
     final reply = request.completedReply!;
-    return request.replyJournaled = run.memory.store.deferCompletedChatReply(
-      source: run.source, requestId: request.id, controlRevision: run.controlRevision, text: request.text,
+    // A later room visit can retry this exact receipt without keeping the turn or its transport alive.
+    final owner = run.memory;
+    final source = run.source;
+    final revision = run.controlRevision;
+    final id = request.id;
+    final words = request.text;
+    return request.replyJournaled = owner.journalChatReply(id, () => owner.store.deferCompletedChatReply(
+      source: source, requestId: id, controlRevision: revision, text: words,
       saidAt: reply.saidAt, provider: reply.provider, model: reply.model, usage: reply.usage,
-    );
+    ), retryUsage: retrySeparately ? reply.usage : null);
   }
 
   void _saveReply(_CompanionAgentRun run, _CompanionAgentRequest request) {
@@ -860,7 +866,8 @@ class CompanionAgent extends ChangeNotifier {
         rethrow;
       }
       run.unpresentedReplies[id] = range;
-    }, journalReply: request.completedReply == null ? null : () => _journalCompletedReply(run, request));
+    }, journalReply: request.completedReply == null ? null : (retrySeparately) =>
+        _journalCompletedReply(run, request, retrySeparately: retrySeparately));
     request.saved = true;
   }
 

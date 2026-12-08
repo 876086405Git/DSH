@@ -14,8 +14,24 @@ struct CompanionSnapshot: Codable, Equatable {
   var bond = 0
   var untilMs: Double?
   var saidAt: Double?
+  var memoryArchiveId: String?
+  var memoryControlRevision: Int?
 
-  mutating func update(_ values: [String: Any]) {
+  @discardableResult
+  mutating func update(_ values: [String: Any]) -> Bool {
+    if let archive = values["memoryArchiveId"] as? String {
+      guard memoryArchiveId == nil || memoryArchiveId == archive,
+        let revision = values["memoryControlRevision"] as? Int,
+        revision >= 0, revision >= (memoryControlRevision ?? -1) else { return false }
+      if memoryArchiveId == nil || revision != memoryControlRevision {
+        line = ""
+        saidAt = nil
+      }
+      memoryArchiveId = archive
+      memoryControlRevision = revision
+    } else if memoryArchiveId != nil && (values["line"] != nil || values["saidAt"] != nil) {
+      return false
+    }
     func text(_ key: String, _ old: String, limit: Int = 256) -> String {
       guard let value = values[key] else { return old }
       if value is NSNull { return "" }
@@ -36,6 +52,7 @@ struct CompanionSnapshot: Codable, Equatable {
       let time = value.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
       if key == "untilMs" { untilMs = time } else { saidAt = time }
     }
+    return true
   }
 
   func displayStatus(at date: Date) -> String {
