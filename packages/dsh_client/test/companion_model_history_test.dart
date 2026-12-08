@@ -44,6 +44,37 @@ void main() {
   });
   tearDown(() => store.close());
 
+  test('older invisible screen originals do not consume model or Host history slots', () {
+    MemoryRow add(String id, String text, {String role = 'assistant'}) => store.submitMessage(id: id,
+        sessionId: session, characterId: character, role: role, text: text, saidAtUtc: 1796140800000, offsetMinutes: 0);
+    const blank = '\u200b\u2060', visible = '❤️ می‌خوانم';
+    add('screen:user:legacy', blank, role: 'user');
+    add('screen::visible', visible);
+    for (var i = 0; i < 10; i++) {
+      add('screen::blank-$i', blank);
+    }
+    final after = add('user::after', '继续。', role: 'user');
+    final before = after['first_seq']! as int;
+    expect(ids(history(limit: 2, screenLimit: 1)), ['screen:user:legacy', 'screen::visible', 'user::after']);
+    expect(ids(store.modelMessages(sessionId: session, characterId: character, idPrefix: 'screen::', limit: 1)),
+        ['screen::visible']);
+    expect(ids(store.unboundScreenMessagesBefore(sessionId: session, characterId: character, beforeSeq: before,
+        saidAtUtc: 1796140800000)), ['screen::visible']);
+    expect(store.screenLineTextForDelivery('screen::blank-9', archiveId: store.archiveId), isNull);
+    expect(store.screenLineTextForDelivery('screen::visible', archiveId: store.archiveId), visible);
+    expect(store.messages(), hasLength(13));
+    store.editMessage(id: 'screen::blank-9', expectedSourceRev: 1, text: '灯亮了。');
+    expect(ids(history(limit: 2, screenLimit: 1)), ['screen:user:legacy', 'screen::blank-9', 'user::after']);
+  });
+
+  test('a damaged screen text cell does not hide healthy conversation history', () {
+    say('user-before', role: 'user');
+    say('screen::old');
+    say('screen::visible');
+    database.execute("UPDATE memory_messages SET text=X'ff00' WHERE id='screen::old'");
+    expect(ids(history(limit: 8, screenLimit: 8)), ['user-before', 'screen::visible']);
+  });
+
   test('model history keeps a real exchange after twenty-two screen lines', () {
     say('user-before', role: 'user');
     say('reply-before');

@@ -1,5 +1,11 @@
 part of 'companion_memory_store.dart';
 
+final _screenTextContent = RegExp(r'[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]', unicode: true);
+
+/// Joiners and variation selectors remain part of a word or emoji. A whole
+/// line made only of spacing and invisible controls has no screen speech.
+bool companionScreenHasText(String text) => _screenTextContent.hasMatch(text);
+
 /// Everything captured by the phone when the display acknowledged this line.
 typedef CompanionShownScreenLine = ({
   ({String id, int cutoff}) history, String id, String sessionId, String? characterId, String? hostKey,

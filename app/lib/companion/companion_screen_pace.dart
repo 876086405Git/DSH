@@ -1,4 +1,4 @@
-import 'package:dsh_client/companion.dart' show companionGraphemePrefix, companionScalarText;
+import 'package:dsh_client/companion.dart' show companionGraphemePrefix, companionScalarText, companionScreenHasText;
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../pets/pet_name_alias.dart' show unicodeNfc;
@@ -313,7 +313,7 @@ String companionScreenLineWords(String text) {
   var words = text.replaceAll(_unpairedSurrogate, '\uFFFD');
   for (;;) {
     final next = companionWithoutMarks(words).replaceAll('\u0000', '');
-    if (next == words) return next;
+    if (next == words) return companionScreenHasText(next) ? next : '';
     words = next;
   }
 }

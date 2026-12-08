@@ -8,7 +8,7 @@
     },
     {
       "path": "app/test/companion/companion_host_usage_owner_test.dart",
-      "sha256": "cf89828b71ca55126add5121096ae3beb97d63163861e636a3e929a63b524fba"
+      "sha256": "43cb93d5b4cb232fb5a5c9a63881f8308066904619a11ab544f823ac60c0cb5c"
     },
     {
       "path": "app/test/companion/companion_initiative_owner_test.dart",
@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/dsh_client/test/companion_memory_flow_test.dart",
-      "sha256": "9a63a3cb23735ff769f0cf06d17e7a797f680c15b8ad6f59768b9c522de18332"
+      "sha256": "b9f7931185edaa6bfa931cf0b357afbb8811a52274c0d1a7966531747d84ec73"
     },
     {
       "path": "packages/dsh_client/test/companion_memory_merge_rules_test.dart",

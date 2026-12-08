@@ -3187,6 +3187,44 @@ void main() {
       expect(store.requests().map((row) => row['receipt_id']), unorderedEquals(['older', 'newer']));
     }, skip: Platform.isWindows ? 'Uses POSIX filesystem permissions' : false);
 
+    test('a read-only archive directory still saves Host usage to an open journal', () async {
+      final row = delivery(), observed = now;
+      final snapshot = hostSnapshot(row, [hostReceipt()]);
+      final path = '${store.databasePath}.host-usage.sqlite';
+      final journal = sqlite3.open(path);
+      final mode = FileStat.statSync(directory.path).mode & 511;
+      try {
+        // Pin a writable WAL while the primary can no longer create its rollback journal.
+        journal.select('PRAGMA journal_mode=WAL');
+        journal.execute('CREATE TABLE probe(value INTEGER)');
+        expect((await Process.run('chmod', ['0555', directory.path])).exitCode, 0);
+        try {
+          store.importHostChatUsage(deliveryId: row['id']! as String, snapshot: snapshot, observedAtMs: observed);
+          markTestSkipped('The account bypasses the directory write restriction');
+          return;
+        } on SqliteException catch (error) {
+          expect(error.resultCode, SqlError.SQLITE_READONLY);
+        }
+        final peer = sqlite3.open(path);
+        try {
+          peer.execute('INSERT INTO probe VALUES(1)');
+        } finally {
+          peer.close();
+        }
+        expect(store.retainObservedHostChatUsage(row, snapshot, observed), isFalse);
+        final saved = journal.select('SELECT delivery_id,observed_at_ms FROM observed_host_usage').single;
+        expect([saved['delivery_id'], saved['observed_at_ms']], [row['id'], observed]);
+      } finally {
+        await Process.run('chmod', [mode.toRadixString(8), directory.path]);
+        journal.close();
+      }
+      now += 60000;
+      reopen();
+      final saved = store.requests().single;
+      expect([saved['delivery_ids'], saved['observed_at_ms']], [[row['id']], observed]);
+      expect(store.pendingHostChatDeliveries('host-a'), isEmpty);
+    }, skip: Platform.isWindows ? 'Uses POSIX directory permissions' : false);
+
     test('a full fallback journal retains the observed Host snapshot for retry', () {
       final seed = delivery(request: 'empty'), incoming = delivery();
       expect(store.deferHostChatUsage(archiveId: store.archiveId, deliveryId: seed['id']! as String,

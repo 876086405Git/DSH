@@ -890,6 +890,74 @@ void main() {
     });
   }
 
+  for (final permission in ['connection', 'directory']) {
+    test('shown sources from two hosts survive a read-only archive ($permission)', () async {
+      final folder = await Directory.systemTemp.createTemp('shown-readonly-');
+      final path = '${folder.path}/memory.sqlite';
+      final fixture = _Fixture(path: path);
+      final store = fixture.store, owner = fixture.owner;
+      final phoneSession = store.lightSessionId;
+      final history = (id: store.archiveId, cutoff: store.archive['history_after_seq']! as int);
+      final grant = store.shownScreenMemoryGrant;
+      CompanionShownScreenLine shown(String suffix, String host, String words) => (
+        history: history, id: 'screen:shared:$suffix', sessionId: phoneSession, characterId: null, hostKey: host,
+        words: words, saidAtUtc: _at, offsetMinutes: 480, saw: '海图', appLabel: '地图',
+      );
+      final first = shown('cd46d1a9-9ed2-4774-b029-000000000001', 'ssh:first', '蓝船进港了。');
+      final second = shown('cd46d1a9-9ed2-4774-b029-000000000002', 'ssh:second', '金船起航了。');
+      final side = sqlite3.open('$path.screen-usage.sqlite');
+      final mode = folder.statSync().mode & 511;
+      try {
+        if (permission == 'directory') {
+          side.select('PRAGMA journal_mode=WAL');
+          side.execute('CREATE TABLE writable (n INTEGER)');
+          expect(Process.runSync('chmod', ['0555', folder.path]).exitCode, 0);
+          final probe = sqlite3.open('$path.screen-usage.sqlite');
+          try {
+            probe.execute('INSERT INTO writable VALUES(1)');
+          } finally {
+            probe.close();
+          }
+        } else {
+          fixture.database.execute('PRAGMA query_only=ON');
+        }
+        for (final line in [first, first, second]) {
+          await expectLater(owner.saveShownScreenLine(
+            () => store.saveShownScreenOriginal(line, displayGrant: grant), original: line, displayGrant: grant,
+          ), throwsA(isA<SqliteException>().having((e) => e.resultCode, 'main write', SqlError.SQLITE_READONLY)));
+        }
+        expect(store.messages(), isEmpty);
+        if (permission == 'directory') {
+          expect(Process.runSync('chmod', [mode.toRadixString(8), folder.path]).exitCode, 0);
+        }
+        final cold = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _at);
+        try {
+          final rows = cold.messages();
+          expect(rows.map((row) => row['text']), [first.words, second.words]);
+          expect(rows.map((row) => row['id']), [first.id, second.id]);
+          expect(rows.every((row) => row['session_id'] == phoneSession && row['said_at_utc'] == _at &&
+              row['offset_minutes'] == 480 && row['screen_saw'] == '海图' && row['screen_app_label'] == '地图'), isTrue);
+          expect(cold.screenSourceHostMatches(hostKey: 'ssh:second', sourceIds: [first.id, second.id]),
+              {first.id: false, second.id: true});
+        } finally {
+          cold.close();
+        }
+      } finally {
+        if (permission == 'directory') {
+          Process.runSync('chmod', [mode.toRadixString(8), folder.path]);
+        } else {
+          fixture.database.execute('PRAGMA query_only=OFF');
+        }
+        owner.flushShownScreenLines();
+        fixture.disposeOwner();
+        await store.closed.future;
+        side.close();
+        await folder.delete(recursive: true);
+      }
+    }, skip: permission == 'directory' && (Platform.isWindows ||
+        Process.runSync('id', ['-u']).stdout.toString().trim() == '0') ? 'Requires enforced POSIX permissions' : false);
+  }
+
   for (final start in ['empty', 'waiting', 'journal available']) {
     test('shown words survive a full archive and keep their original order ($start)', () async {
       final folder = await Directory.systemTemp.createTemp('shown-full-');

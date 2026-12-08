@@ -57,13 +57,13 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   bool screenMessageAnswered(String id) {
     final screen = _db.select('''
       SELECT * FROM memory_messages WHERE id=? AND role='assistant' AND scope='real'
-        AND substr(id,1,7)='screen:' AND first_seq>?
+        AND substr(id,1,7)='screen:' AND first_seq>? AND companion_screen_has_text(text)
     ''', [id, archive['history_after_seq']]);
     if (screen.isEmpty) return false;
     final row = screen.single;
     final next = _db.select('''
-      SELECT * FROM memory_messages WHERE session_id=? AND character_id IS ? AND scope='real'
-        AND first_seq>? ORDER BY first_seq ASC LIMIT 1
+      SELECT m.* FROM memory_messages m WHERE m.session_id=? AND m.character_id IS ? AND m.scope='real'
+        AND m.first_seq>? AND $_conversationText ORDER BY m.first_seq ASC LIMIT 1
     ''', [row['session_id'], row['character_id'], row['first_seq']]);
     return next.isNotEmpty && next.single['role'] == 'user' &&
         _sameScreenReplyContext(Map<String, Object?>.from(next.single), Map<String, Object?>.from(row)) &&
@@ -242,7 +242,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
             JOIN memory_messages m ON m.id=p.assistant_source_id JOIN memory_events e ON e.seq=m.event_seq
             WHERE p.character_id=? AND m.character_id=? AND m.session_id=?
               AND m.scope='real' AND m.role='assistant' AND m.first_seq>? AND m.first_seq<?
-              AND (p.answer_from_seq<=? OR (p.answer_from_seq IS NULL AND p.presented_at_ms<=?))
+              AND $_conversationText AND (p.answer_from_seq<=? OR (p.answer_from_seq IS NULL AND p.presented_at_ms<=?))
               ORDER BY m.first_seq DESC LIMIT 1
           ''',
             [
@@ -302,7 +302,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         for (final row in _db.select(
           '''
           SELECT m.*,e.reason AS extraction_reason FROM memory_messages m
-          JOIN memory_events e ON e.seq=m.event_seq WHERE m.scope='real' AND m.first_seq>?
+          JOIN memory_events e ON e.seq=m.event_seq WHERE m.scope='real' AND m.first_seq>? AND $_conversationText
             AND m.said_at_utc+m.offset_minutes*60000>=?
             AND m.said_at_utc+m.offset_minutes*60000<? ORDER BY m.first_seq DESC
         ''',
@@ -512,7 +512,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         SELECT m.*,e.reason AS extraction_reason FROM memory_messages m
         JOIN memory_events e ON e.seq=m.event_seq
         WHERE m.session_id=? AND m.character_id=? AND m.scope='real' AND m.first_seq>?
-          AND m.first_seq${after ? '>' : '<'}? ORDER BY m.first_seq ${after ? 'ASC' : 'DESC'} LIMIT 1
+          AND m.first_seq${after ? '>' : '<'}? AND $_conversationText ORDER BY m.first_seq ${after ? 'ASC' : 'DESC'} LIMIT 1
         ''',
         [user['session_id'], user['character_id'], cutoff, source['first_seq']],
       );
@@ -533,7 +533,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       SELECT m.id,m.first_seq,m.said_at_utc,e.reason AS extraction_reason FROM memory_messages m
       JOIN memory_events e ON e.seq=m.event_seq
       WHERE m.session_id=? AND m.character_id=? AND m.scope='real' AND m.role='assistant'
-        AND m.first_seq>? AND m.first_seq<? AND substr(m.id,1,7)='screen:'
+        AND m.first_seq>? AND m.first_seq<? AND substr(m.id,1,7)='screen:' AND companion_screen_has_text(m.text)
       ORDER BY m.first_seq DESC LIMIT 1
     ''', [user['session_id'], user['character_id'], cutoff, user['first_seq']]).firstOrNull;
     if (screen == null || !available(screen) || _screenSourceHost(screen['id']! as String, 'screen:') != host) {
@@ -1681,7 +1681,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     for (final entry in captured.entries) {
       final rows = _db.select('SELECT m.*,e.reason AS extraction_reason FROM memory_messages m '
           'JOIN memory_events e ON e.seq=m.event_seq '
-          'WHERE m.id=? AND m.source_rev=? AND m.scope=? '
+          'WHERE m.id=? AND m.source_rev=? AND m.scope=? AND $_conversationText '
           'AND (m.first_seq>? OR (?=1 AND e.state=\'pending\'))', [
         entry.key,
         entry.value,
@@ -1761,7 +1761,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
                 ? (source['role'] == 'user' || isCompanionScreenMemorySource(source)) &&
                       (kind == 'organize' ? _agentSourceOnDay(source, localDay!) : source['character_id'] == null)
                 : source['character_id'] == characterId))
-          _memorySourceView(source),
+          if (_memorySourceView(source) case final view when !_hasEmptyExcludedQuotes(view)) view,
     ];
   }
 

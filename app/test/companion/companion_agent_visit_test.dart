@@ -2673,6 +2673,53 @@ void main() {
     });
   }
 
+  for (final route in ['quip', 'aside']) {
+    test('a screen $route with invisible text leaves the next opportunity open', () async {
+      const blank = '\u200b\u200d\ufe0f\u2060';
+      const words = '女航天员👩‍🚀看到了灯♥️。';
+      final visit = await _Visit.open([if (route == 'aside') ...[_message(words: blank), _message(words: words)]]);
+      final ui = _AmbientUi();
+      final resident = _screenStoryResident(visit, ui);
+      try {
+        await resident.openMemory();
+        Future<bool> show(String text) => route == 'quip'
+            ? visit.agent.presentScreenQuip(text: text, emotion: 'calm', observedAtMs: _now,
+                source: const ModelSelection(provider: 'deepseek', model: 'deepseek-chat'))
+            : visit.agent.observeScreen(
+                context: {'type': 'screen_observation', 'observed_at_ms': _now, 'package_name': 'test.reader',
+                    'capture_method': 'tree', 'text': '屏幕上有一盏灯。'},
+                isCurrentObservation: () async => true,
+              );
+        final shown = await show(blank);
+        expect((shown, ui.presented.length, visit.memory.store.messages().length), (false, 0, 0));
+        expect(await show(words), isTrue);
+        expect(ui.presented.map((line) => line.text), [words]);
+        expect(visit.memory.store.messages().map((row) => row['text']), [words]);
+      } finally {
+        resident.close();
+      }
+    });
+  }
+
+  test('invisible text in an older archive does not displace a visible recent screen line', () async {
+    final visit = await _Visit.open([]);
+    final resident = _screenStoryResident(visit, _AmbientUi());
+    try {
+      await resident.openMemory();
+      final store = visit.memory.store;
+      const words = ['点亮了❤️', 'می‌خوانم', '\u200b', '\u2060'];
+      for (final (i, text) in words.indexed) {
+        store.submitMessage(id: 'screen::old-$i', sessionId: store.lightSessionId,
+            characterId: resident.characterId, role: 'assistant', text: text, saidAtUtc: _now, offsetMinutes: 0);
+      }
+      expect(companionScreenLinesLately(visit.memory, resident.characterId, now: _now, limit: 2)
+          .map((line) => line.text), words.take(2));
+      expect(store.messages().map((row) => row['text']), words);
+    } finally {
+      resident.close();
+    }
+  });
+
   for (final route in ['quip', 'aside', 'full quip']) {
     for (final (shown, closeArchive) in [(true, false), (false, false), (true, true), (false, true)]) {
       test('a screen $route acknowledged after leaving its room retains the shown original: $shown, close archive: $closeArchive', () async {

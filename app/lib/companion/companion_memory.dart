@@ -952,6 +952,11 @@ class CompanionMemoryOwner extends ChangeNotifier {
         save();
         return;
       } on SqliteException catch (error, stack) {
+        if (error.resultCode == SqlError.SQLITE_READONLY && original != null) {
+          // The display already succeeded. Its receipt can outlive this read-only connection.
+          store.deferShownScreenOriginal(original, displayGrant: displayGrant);
+          rethrow;
+        }
         if (error.resultCode == SqlError.SQLITE_FULL) {
           full = (error, stack);
         } else if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) {
