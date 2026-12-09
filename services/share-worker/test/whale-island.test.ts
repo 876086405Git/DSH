@@ -391,6 +391,37 @@ describe('POST /api/island/claim and GET /api/island/stats', () => {
     }
   });
 
+  it.each(['bearer', 'bEaReR'])('accepts %s authorization scheme without changing the GitHub token', async scheme => {
+    const { env, registryNs } = makeRegistryEnv(), registry = vi.spyOn(registryNs, 'get');
+    const token = 'gho_Test_token_123', changed = 'gho_test_token_123';
+    const userUrl = 'https://api.github.com/user', starUrl = userUrl + '/starred/ccch1mneyyy/dsh-go';
+    const seen: [string, string | null][] = [], upstream = mockGitHubFetcher({});
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const authorization = new Headers(init?.headers).get('Authorization'); seen.push([url, authorization]);
+      if (url === userUrl && authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
+      return upstream(url, init);
+    });
+    try {
+      expect(env.ISLAND_ATTEST_KEY).toBeUndefined();
+      const canonical = await worker.fetch(claimRequest(`Bearer ${token}`), env, makeCtx().ctx);
+      expect(canonical.status).toBe(200);
+      const first = await canonical.json() as WhaleIslandClaimResponse;
+      expect(first).toMatchObject({ serialNo: 1, totalClaimed: 1, fishId: SAMPLE_FISH_ID, claimedAt: new Date(T0).toISOString() });
+      expect(first).not.toHaveProperty('workerSignature');
+      expect(seen).toEqual([[userUrl, `Bearer ${token}`], [starUrl, `Bearer ${token}`]]);
+      expect(registry).toHaveBeenCalledTimes(1);
+      const wrong = await worker.fetch(claimRequest(`Bearer ${changed}`), env, makeCtx().ctx);
+      expect(wrong.status).toBe(401); expect(await wrong.json()).toEqual({ error: 'unauthorized' });
+      expect(seen).toEqual([[userUrl, `Bearer ${token}`], [starUrl, `Bearer ${token}`], [userUrl, `Bearer ${changed}`]]);
+      expect(registry).toHaveBeenCalledTimes(1);
+      const accepted = await worker.fetch(claimRequest(`${scheme} ${token}`), env, makeCtx().ctx);
+      expect(accepted.status).toBe(200); expect(await accepted.json()).toEqual(first);
+      expect(seen).toEqual([[userUrl, `Bearer ${token}`], [starUrl, `Bearer ${token}`], [userUrl, `Bearer ${changed}`],
+        [userUrl, `Bearer ${token}`], [starUrl, `Bearer ${token}`]]);
+      expect(registry).toHaveBeenCalledTimes(2);
+    } finally { for (const { storage } of registryNs.objects.values()) storage.db.close(); }
+  });
+
   it('rejects missing/invalid Authorization headers and wrong HTTP methods', async () => {
     const { env } = makeRegistryEnv();
     const fetcher = vi.fn<GitHubFetch>();

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../diagnostics/ansi.dart';
 import '../../diagnostics/redact.dart';
+import '../../diagnostics/secret_mask.dart' show findSecrets;
 import 'social_types.dart' show SocialException, SocialFailure;
 
 typedef SocialModel = Future<String> Function({
@@ -119,10 +120,17 @@ String socialVisibleField(String text, [int? limit]) {
 }
 
 /// Empty means the clipped model text consists entirely of whitespace or invisible characters.
+/// [text] must already be cleaned by [socialOutput].
 String socialWrittenField(String text, [int? limit]) {
   var shown = socialVisibleField(text, limit);
-  // Clipping an identifier can leave a suffix that now matches the phone rule.
   if (shown.length < text.length) {
+    // Clipping clean text can expose only one bounded credential, at the end.
+    final secret = findSecrets(shown).firstOrNull;
+    if (secret != null) {
+      final masked = redactDiagnostics(shown.substring(secret.start, secret.end), truncateLongLines: false);
+      shown = socialVisibleField(shown.replaceRange(secret.start, secret.end, masked));
+    }
+    // Clipping an identifier can leave a suffix that now matches the phone rule.
     final masked = shown.replaceAll(_phone, redactionMark);
     if (masked != shown) shown = socialVisibleField(masked);
   }

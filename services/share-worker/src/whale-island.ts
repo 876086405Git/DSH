@@ -25,7 +25,7 @@ export const MAX_DNA_ATTEMPTS = 64;
 const GITHUB_API_ORIGIN = 'https://api.github.com';
 const GITHUB_TIMEOUT_MS = 10_000;
 const GITHUB_USER_AGENT = 'dshgo-share (+https://go.chimneys.ai)';
-const BEARER_RE = /^Bearer\s+([A-Za-z0-9_.-]{1,255})$/;
+const BEARER_RE = /^Bearer\s+([A-Za-z0-9_.-]{1,255})$/i;
 
 export type GitHubFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
