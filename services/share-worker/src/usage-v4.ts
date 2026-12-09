@@ -98,7 +98,7 @@ function parse(value: unknown, now: number): Report | undefined {
       if (!bins || !bins[0] || bins.slice(1, 5).reduce((a, b) => a + b, 0) !== bins[0] ||
         bins.slice(5, 15).reduce((a, b) => a + b, 0) !== bins[1]) return undefined;
       rows.push({ type: kind, counts: bins });
-      mask |= 1 << (index + 6);
+      mask |= 1 << (kind === 'crash' ? 29 : kind === 'anr' ? 30 : index + 6);
     }
   }
   if (!flags[0] && !rows.some((row) => row.counts[0]! > 0)) return undefined;

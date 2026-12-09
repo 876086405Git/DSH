@@ -908,7 +908,7 @@ input,select,textarea{width:100%;min-height:48px;border:1px solid #aebac9;border
 <hr><label for="review-reason">操作理由（必填，原文写入审计）</label><textarea id="review-reason" rows="3" maxlength="4000" placeholder="请填写通过、拒绝或撤回的理由"></textarea>
 <div class="stack spaced"><button id="approve" class="primary" type="button">通过此投稿</button><button id="reject" class="danger" type="button">拒绝此投稿</button><button id="withdraw" class="danger" type="button">撤回此已批准版本</button></div><p class="muted">撤回曾获批准的投稿会撤回同一版本的全部已批准记录，不会自动回退到旧版本。</p>
 <hr><h3>修正并重新发布（管理员）</h3>
-<p class="muted">用这条投稿现有的压缩包生成一条新记录并立即发布，作者归属保持原账号。用于修正已被撤回或被他人占用而卡住的版本号 / 作品标识，或给旧包补预览图。操作理由使用上面的输入框。</p>
+<p class="muted">用这条投稿现有的压缩包生成一条新记录并立即发布，保留作品标识和原作者。可更换版本号或为旧包补充预览图。更换作品标识需要作者重新投稿。操作理由使用上面的输入框。</p>
 <label for="rework-version">新版本号（留空保持不变）</label><input id="rework-version" maxlength="80" autocomplete="off" spellcheck="false">
 <label for="rework-preview">预览图 PNG（可选，≤512×512、≤2 MiB；不选则按包内声明自动生成）</label><input id="rework-preview" type="file" accept="image/png">
 <div class="stack spaced"><button id="rework" type="button">修正并重新发布</button></div></section></section>

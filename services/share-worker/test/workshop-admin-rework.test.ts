@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import worker from '../src/index';
+import { blobKey } from '../src/workshop-common';
 import { STATE_KEY } from '../src/workshop-state';
 import { makeCtx, makeEnv } from './fakes';
 import { PetBucket } from './pet-market-fakes';
-import { metaFor, pet, png } from './workshop-fixtures';
+import { largeCompanion, metaFor, pet, png } from './workshop-fixtures';
 
 const API = '/api/workshop/v1', ADMIN = API + '/admin';
 const USERS: Record<string, { id: number; login: string }> = {
@@ -125,4 +126,48 @@ it('only repairs uploaded records and validates the replacement metadata', async
   expect((await f.rework(item.sid, { version: 'not a version', reason: 'bad version' })).status).toBe(400);
   expect((await f.rework(item.sid, { id: 'Bad Id', reason: 'bad id' })).status).toBe(400);
   expect((await f.rework(item.sid, { version: '1.0.1', reason: 'ok' })).status).toBe(200);
+});
+it.each(['inspection', 'rework'] as const)('shares the large-archive lease while %s is reading', async holder => {
+  const f = setup(), bytes = largeCompanion(1, 2048);
+  expect(bytes.length).toBeGreaterThan(16 * 1024 * 1024);
+  const item = await f.create(bytes, { kind: 'companion' }), key = blobKey(item.meta.sha256);
+  const run = (operation: 'inspection' | 'rework') => operation === 'inspection'
+    ? f.call(ADMIN + '/submissions/' + item.sid)
+    : f.rework(item.sid, { version: '1.0.1', reason: 'Synthetic lease check' });
+  const competitor = holder === 'inspection' ? 'rework' : 'inspection';
+  let unblock!: () => void, entered!: () => void, blobGets = 0;
+  const gate = new Promise<void>(resolve => { unblock = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
+  const get = f.bucket.get.bind(f.bucket);
+  const spy = vi.spyOn(f.bucket, 'get').mockImplementation(async (path, options) => {
+    if (path === key && ++blobGets === 1) { entered(); await gate; }
+    return get(path, options);
+  });
+  try {
+    const pending = run(holder);
+    try {
+      await Promise.race([started, pending.then(response => { throw new Error(`Holder returned ${response.status} before reaching the archive`); })]);
+      const response = await run(competitor);
+      expect(response.status).toBe(429); expect(await response.json()).toEqual({ error: 'workshop_rate_limited' });
+      expect(response.headers.get('Retry-After')).toBe('60'); expect(blobGets).toBe(1);
+    } finally {
+      unblock();
+      const response = await pending;
+      expect(response.status).toBe(200); await response.arrayBuffer();
+    }
+    const retry = await run(competitor);
+    expect(retry.status).toBe(200); await retry.arrayBuffer(); expect(blobGets).toBe(2);
+  } finally { spy.mockRestore(); }
+});
+it('releases the large-archive lease after rejecting an explicit PNG', async () => {
+  const f = setup(), bytes = largeCompanion(1, 2048);
+  expect(bytes.length).toBeGreaterThan(16 * 1024 * 1024);
+  const item = await f.create(bytes, { kind: 'companion' }), key = blobKey(item.meta.sha256);
+  const blobGets = () => f.bucket.gets.filter(read => read.key === key).length, before = blobGets();
+  const invalid = Buffer.from(png()); invalid[0] = 0;
+  const rejected = await f.rework(item.sid, { version: '1.0.1', preview: invalid.toString('base64'), reason: 'Synthetic invalid PNG' });
+  expect(rejected.status).toBe(400); expect(await rejected.json()).toEqual({ error: 'workshop_png_header' });
+  expect(blobGets()).toBe(before + 1);
+  const inspection = await f.call(ADMIN + '/submissions/' + item.sid);
+  expect(inspection.status).toBe(200); expect((await inspection.json() as any).inspection.status).toBe('valid');
+  expect(blobGets()).toBe(before + 2);
 });

@@ -248,8 +248,8 @@ async function catalog(env: Env, ctx: Ctx): Promise<{ value: Snapshot; stale: bo
 /** The cron (wrangler.jsonc, every 10 minutes): a fresh valid catalog onto
  *  the public bucket, market/index.json and market/dsh-go.json, where apps
  *  read it without the Worker (DL_BASE_URL, docs/design/plugin-market.md §3),
- *  and into the snapshot the /market/ routes serve. A failure leaves both as
- *  they were. */
+ *  and into the snapshot the /market/ routes serve. Fetch or validation failure
+ *  returns before publishing; bucket and snapshot writes are independent. */
 export async function publishMarket(env: Env): Promise<void> {
   const base = marketSource(env);
   let value: Snapshot;

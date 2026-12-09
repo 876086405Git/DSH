@@ -405,8 +405,8 @@ async function adminRoute(request: Request, env: Env, ctx: Ctx, url: URL): Promi
       need(typeof body.preview === 'string' && body.preview.length > 0 && body.preview.length <= 2_800_000, 'bad_preview');
       try { uploaded = Uint8Array.from(atob(body.preview), value => value.charCodeAt(0)); } catch { throw new WorkshopError('bad_preview'); }
     }
-    // The archive binds its own work id; a row cannot be moved to another id
-    // without repacking the author's bytes. Only the version can be replaced.
+    // Rework preserves the original work id for every package kind.
+    // A different id must go through a new author submission.
     need(body.id === undefined || body.id === source.metadata.id, 'bad_request');
     const sourceName = source.metadata.kind === 'pet' ? 'pet-idle' : source.metadata.kind === 'theme' ? 'theme-preview' : 'companion-preview';
     const meta = metadata({ ...source.metadata,
@@ -417,19 +417,24 @@ async function adminRoute(request: Request, env: Env, ctx: Ctx, url: URL): Promi
     need(!holder || sameOwner(holder, source.owner), 'owner_conflict', 409);
     need(!previous.state.withdrawn.some(withdrawal => releaseId(withdrawal) === target), 'version_withdrawn', 409);
     need(!existing || existing.sha256 === meta.sha256 && existing.size === meta.size, 'version_rewritten', 409);
-    const bytes = await blobBytes(env, source.metadata), validation = validatePack(bytes, meta, MAX_MOC_VERSION);
-    // An explicit PNG replaces derivation; otherwise a declared preview source
-    // is derived from the archive exactly as a normal submission would be.
-    let preview: PublicPreview | undefined, image: Uint8Array | undefined;
-    if (uploaded !== undefined) {
-      const info = validatePublicPng(uploaded), digest = await sha256(uploaded);
-      preview = { path: previewUrl(meta, digest), sha256: digest, size: uploaded.length, width: info.width, height: info.height };
-      image = uploaded;
-    } else if (meta.previewSource !== undefined) {
-      const derived = await derivePreview(bytes, meta);
-      if (derived) { preview = derived.descriptor; image = derived.bytes; }
-    }
-    if (preview && image) await putPreview(env, preview, image);
+    const release = largeArchiveLease(source.metadata.size);
+    let validation: ReturnType<typeof validatePack>, preview: PublicPreview | undefined;
+    try {
+      const bytes = await blobBytes(env, source.metadata);
+      validation = validatePack(bytes, meta, MAX_MOC_VERSION);
+      // An explicit PNG replaces derivation; otherwise a declared preview source
+      // is derived from the archive exactly as a normal submission would be.
+      let image: Uint8Array | undefined;
+      if (uploaded !== undefined) {
+        const info = validatePublicPng(uploaded), digest = await sha256(uploaded);
+        preview = { path: previewUrl(meta, digest), sha256: digest, size: uploaded.length, width: info.width, height: info.height };
+        image = uploaded;
+      } else if (meta.previewSource !== undefined) {
+        const derived = await derivePreview(bytes, meta);
+        if (derived) { preview = derived.descriptor; image = derived.bytes; }
+      }
+      if (preview && image) await putPreview(env, preview, image);
+    } finally { release(); }
     const now = new Date().toISOString(), state = editState(previous), fresh = await newSubmissionId(state, source.owner);
     const submission: Submission = { submissionId: fresh, owner: source.owner, metadata: meta, status: 'pending',
       createdAt: now, updatedAt: now, submittedAt: now, validation, ...(preview ? { preview } : {}) };
