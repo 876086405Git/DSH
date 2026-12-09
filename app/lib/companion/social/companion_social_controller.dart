@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/widgets.dart' show AppLifecycleListener, StringCharacters;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderException;
 import 'package:path_provider/path_provider.dart';
@@ -39,6 +39,23 @@ final socialStoreProvider = FutureProvider<SocialStore>((ref) async {
   ref.onDispose(store.close);
   return store;
 }, retry: (_, _) => null);
+
+String _publicFishName(String name) {
+  const limit = 24;
+  final text = socialPublicText(name);
+  var remaining = limit;
+  final head = text.characters.takeWhile((grapheme) {
+    remaining -= grapheme.runes.length;
+    return remaining >= 0;
+  }).toList();
+  // Clipping can expose a phone-like suffix or split an existing redaction mark.
+  while (head.isNotEmpty) {
+    final masked = socialPublicText(head.join());
+    if (masked.runes.length <= limit && socialPublicText(masked) == masked) return masked;
+    head.removeLast();
+  }
+  return '';
+}
 
 class _SocialActionCancelled implements Exception {
   const _SocialActionCancelled();
@@ -147,6 +164,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     if (_db.reconcileRoster(key)) {
       _own = null;
       _cancelVisit();
+      _cancelDraft();
       _homecoming = null;
       _visitFailure = null;
       _render();
@@ -286,7 +304,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       _db.saveDraft(
         SocialCard(
           fishId: base.fishId,
-          fishName: socialPublicText(name.isEmpty ? card.fishName : name),
+          fishName: _publicFishName(name.isEmpty ? card.fishName : name),
           ownerAlias: socialPublicText(card.ownerAlias),
           githubLogin: alias,
           publicPersona: socialPublicText(card.publicPersona),
@@ -428,7 +446,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     final id = _db.stagePair(to.card, to.json, now, frame, token: code.token);
     _render();
     if (id != null) {
-      final pending = _db.pendingMail().where((entry) => entry.id == id).firstOrNull;
+      final pending = _db.pendingMailById(id);
       if (pending == null) return null;
       await _client.postMail(pending.fishId, pending.frame);
       _checkLive(epoch);
@@ -623,7 +641,9 @@ class RealCompanionSocialController extends CompanionSocialController {
   Future<void> sendVisit(String fishId, {required VisitGift gift, String? note}) =>
       _ordered(() => _depart(fishId, gift, note), forCurrentCompanion: true);
 
-  Future<void> _depart(String fishId, VisitGift gift, String? note) async {
+  /// [wanted], for an automatic outing, is asked once the lookups are done:
+  /// the pace may have changed while they were out.
+  Future<void> _depart(String fishId, VisitGift gift, String? note, {bool Function()? wanted}) async {
     final epoch = _rosterEpoch;
     _render();
     if (_outing != null) throw const SocialException(SocialFailure.outingUnderway);
@@ -640,6 +660,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     if (wire == null) throw const SocialException(SocialFailure.neighborGone);
     final cached = await _client.codec.verify(wire);
     _checkLive(epoch);
+    if (wanted != null && !wanted()) return;
     _render();
     final visitor = _model(runner);
     final trip = SocialOuting(neighbor: _neighbor(fishId), gift: gift, startedAt: _now);
@@ -739,7 +760,15 @@ class RealCompanionSocialController extends CompanionSocialController {
 
   Future<void> _autoVisit() async {
     if (_outing != null || _own == null) return;
-    final pace = state.pace;
+    // The saved pace: setPace doesn't wait for this, and the view may lag it.
+    final pace = _db.pace;
+    bool unchanged() {
+      final now = _db.pace;
+      return now.pace == pace.pace &&
+          now.customDays == pace.customDays &&
+          now.perNeighborDailyCap == pace.perNeighborDailyCap;
+    }
+
     final days = switch (pace.pace) {
       VisitPace.manual => 0,
       VisitPace.daily => 1,
@@ -769,11 +798,13 @@ class RealCompanionSocialController extends CompanionSocialController {
           );
     for (final peer in peers) {
       try {
-        await _depart(peer.card.fishId, VisitGift.values[Random.secure().nextInt(VisitGift.values.length)], null);
+        final gift = VisitGift.values[Random.secure().nextInt(VisitGift.values.length)];
+        await _depart(peer.card.fishId, gift, null, wanted: unchanged);
         return;
       } on SocialException catch (e) {
         if (e.failure != SocialFailure.neighborGone) rethrow;
       }
+      if (!unchanged()) return;
     }
   }
 
@@ -798,7 +829,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   });
 
   @override
-  Future<void> setPace(SocialPace pace) => _ordered(() async {
+  Future<void> setPace(SocialPace pace) => _local(() async {
     _db.setPace(pace);
     _render();
   });

@@ -156,10 +156,10 @@ export class BlindMailbox {
     sql.exec('DELETE FROM seen WHERE until <= ?', now);
   }
 
-  private async schedule(now?: number): Promise<void> {
+  private async schedule(now?: number, minLifetime = WINDOW + 1): Promise<void> {
     const previous = this.scheduledAlarm;
-    // After expiry, non-ACK requests only add deadlines at least WINDOW + 1 away.
-    if (now !== undefined && previous !== undefined && now < previous && previous <= now + WINDOW + 1) return;
+    // A future minimum survives when this request cannot add an earlier deadline.
+    if (now !== undefined && previous !== undefined && now < previous && previous <= now + minLifetime) return;
     this.scheduledAlarm = undefined;
     const { next } = this.state.storage.sql.exec<{ next: number | null }>(
       'SELECT MIN(deadline) AS next FROM (SELECT MIN(at) + ? AS deadline FROM frames UNION ALL SELECT MIN(until) FROM seen)', WEEK,
@@ -241,7 +241,7 @@ export class BlindMailbox {
       }
       return done();
     });
-    await this.schedule(action === '/mail/ack' ? undefined : now);
+    await this.schedule(action === '/mail/ack' ? undefined : now, body ? WEEK : WINDOW + 1);
     return result;
   }
 }

@@ -1,4 +1,5 @@
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker, { BlindMailbox, FishMailQuota } from '../src/index';
 import { canonicalJson } from '../src/fish-canonical';
@@ -97,6 +98,98 @@ async function expectError(r: Response, status: number, code: string) {
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(START); });
 afterEach(() => vi.useRealTimers());
+
+describe('mail frame alarm scans', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/fish-card/identity.json', import.meta.url), 'utf8'));
+  const source = createHash('sha256').update('dsh.fish.mail.quota.v1\n192.0.2.1').digest('hex');
+
+  function frameBox(now: () => number) {
+    const boxes = namespace(BlindMailbox, now);
+    const { object, storage } = boxes.entry(fixture.fishId);
+    const sql = vi.spyOn(storage.sql, 'exec');
+    const post = (byte: number) => object.fetch(new Request('https://mailbox/mail', {
+      method: 'POST', headers: { 'X-Fish-Source': source }, body: Uint8Array.of(byte),
+    }));
+    const observe = (response: Response) => ({
+      status: response.status, alarm: storage.alarm,
+      minScans: sql.mock.calls.filter(([query]) => query.startsWith('SELECT MIN(deadline)')).length,
+      expiryScans: sql.mock.calls.filter(([query]) => query.startsWith('DELETE FROM frames WHERE at <= ?') || query === 'DELETE FROM seen WHERE until <= ?').length,
+      frames: storage.db.prepare('SELECT at, bytes, body FROM frames ORDER BY at, rowid').all(),
+    });
+    return { boxes, storage, sql, post, observe, close() { sql.mockRestore(); storage.db.close(); } };
+  }
+
+  it('skips the warm anonymous MIN scan without changing frames or the alarm', async () => {
+    let now = START;
+    const f = frameBox(() => now);
+    try {
+      expect((await f.post(7)).status).toBe(204);
+      expect(f.storage.alarm).toBe(START + WEEK);
+      f.sql.mockClear();
+      now = START + 1000;
+      const observed = f.observe(await f.post(8));
+      expect(observed).toEqual({
+        status: 204, alarm: START + WEEK, minScans: 0, expiryScans: 0,
+        frames: [{ at: START, bytes: 1, body: 'Bw' }, { at: now, bytes: 1, body: 'CA' }],
+      });
+    } finally { f.close(); }
+  });
+
+  it('scans for an earlier frame after rollback and at the exact deadline', async () => {
+    let now = START;
+    const f = frameBox(() => now);
+    try {
+      expect((await f.post(7)).status).toBe(204);
+      expect(f.storage.alarm).toBe(START + WEEK);
+      f.sql.mockClear();
+      now = START - 1;
+      const rollback = f.observe(await f.post(8));
+      expect(rollback).toEqual({
+        status: 204, alarm: START - 1 + WEEK, minScans: 1, expiryScans: 0,
+        frames: [{ at: START - 1, bytes: 1, body: 'CA' }, { at: START, bytes: 1, body: 'Bw' }],
+      });
+      f.sql.mockClear();
+      now = START - 1 + WEEK;
+      const expired = f.observe(await f.post(9));
+      expect(expired).toEqual({
+        status: 204, alarm: START + WEEK, minScans: 1, expiryScans: 2,
+        frames: [{ at: START, bytes: 1, body: 'Bw' }, { at: now, bytes: 1, body: 'CQ' }],
+      });
+    } finally { f.close(); }
+  });
+
+  it('still scans a signed GET to schedule its shorter seen deadline', async () => {
+    let now = START;
+    const f = frameBox(() => now);
+    try {
+      expect((await f.post(7)).status).toBe(204);
+      expect(f.storage.alarm).toBe(START + WEEK);
+      f.sql.mockClear();
+      now = START + 1000;
+      const privateKey = createPrivateKey({ format: 'jwk', key: {
+        kty: 'OKP', crv: 'Ed25519', d: fixture.ed25519Seed, x: fixture.signingKey,
+      } });
+      const path = `/api/fish/v1/${fixture.fishId}/mail`;
+      const payload = ['dsh.fish.req.v1', 'GET', path, now, createHash('sha256').update('').digest('hex')].join('\n');
+      const { env } = makeEnv({ BLIND_MAILBOX: f.boxes.binding });
+      const response = await worker.fetch(new Request(ORIGIN + path, { headers: {
+        'X-Fish-Time': String(now), 'X-Fish-Key': fixture.signingKey,
+        'X-Fish-Sig': sign(null, Buffer.from(payload), privateKey).toString('base64url'),
+      } }), env, makeCtx().ctx);
+      const observed = f.observe(response);
+      const result = await response.json();
+      const seen = f.storage.db.prepare('SELECT until FROM seen').all();
+      expect({ observed, result, seen }).toEqual({
+        observed: {
+          status: 200, alarm: now + FIVE_MIN + 1, minScans: 1, expiryScans: 0,
+          frames: [{ at: START, bytes: 1, body: 'Bw' }],
+        },
+        result: { frames: [{ id: expect.any(String), at: START, body: 'Bw' }] },
+        seen: [{ until: now + FIVE_MIN + 1 }],
+      });
+    } finally { f.close(); }
+  });
+});
 
 describe('fish cards and blind mail', () => {
   it('publishes the signed card, validates its author and withdraws it without touching mail', async () => {

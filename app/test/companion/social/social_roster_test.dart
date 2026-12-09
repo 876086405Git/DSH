@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 class _Drafter implements SocialCardDrafter {
   Completer<void>? wait;
@@ -33,6 +34,21 @@ class _Drafter implements SocialCardDrafter {
       await gate.future;
     }
     return base.copyWith(publicPersona: '在雨中散步');
+  }
+}
+
+class _HandoffDisk extends InMemorySharedPreferencesStore {
+  _HandoffDisk() : super.empty();
+
+  bool rejectNameRemoval = false;
+
+  @override
+  Future<bool> remove(String key) {
+    if (key == 'flutter.companion_name' && rejectNameRemoval) {
+      rejectNameRemoval = false;
+      return Future.value(false);
+    }
+    return super.remove(key);
   }
 }
 
@@ -115,6 +131,88 @@ void main() {
     await companionAdoptIdentity(ref, 'A');
     expect(await currentSocialRosterOwner(), isNotNull);
     expect(ref.read(companionNameProvider), '阿蓝');
+  });
+
+  testWidgets('a late draft stays withdrawn after the room reconciles an incomplete handoff', (tester) async {
+    final previous = SharedPreferencesStorePlatform.instance;
+    final disk = _HandoffDisk();
+    SharedPreferencesStorePlatform.instance = disk;
+    SharedPreferences.resetStatic();
+    addTearDown(() {
+      SharedPreferences.resetStatic();
+      SharedPreferencesStorePlatform.instance = previous;
+    });
+
+    final root = Directory.systemTemp.createTempSync('social-draft-handoff-');
+    final store = SocialStore.open(root.path);
+    addTearDown(() {
+      store.close();
+      root.deleteSync(recursive: true);
+    });
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, endsWith('/mail'));
+      return http.Response('{"frames":[]}', 200);
+    });
+    addTearDown(client.close);
+    late final _Drafter drafter;
+    final container = ProviderContainer(
+      overrides: [
+        socialStoreProvider.overrideWith((_) async => store),
+        socialIdentityStoreProvider.overrideWithValue(MemorySecretStore()),
+        workshopAccountStoreProvider.overrideWithValue(MemorySecretStore()),
+        socialCardDrafterProvider.overrideWith((_) => drafter),
+        socialClientProvider.overrideWithValue(
+          SocialClient(origin: Uri.parse('https://relay.invalid'), httpClient: client),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    late WidgetRef room;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, _) {
+            room = ref;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
+    await tester.runAsync(() async {
+      // Both model gates must deliver their completions in this real async zone.
+      drafter = _Drafter();
+      await companionAdoptIdentity(room, 'A');
+      await room.read(companionNameProvider.notifier).set('阿蓝');
+      final actions = room.read(companionSocialProvider.notifier);
+      await actions.sync();
+      await actions.draftCard();
+      expect(room.read(companionSocialProvider).draft?.fishName, '阿蓝');
+      final generation = store.rosterGeneration;
+      final epoch = room.read(socialRosterChangeProvider);
+      final release = drafter.wait = Completer<void>();
+      final oldDraft = actions.draftCard();
+      const watchdog = Duration(seconds: 5);
+      try {
+        await drafter.started.future.timeout(watchdog);
+        disk.rejectNameRemoval = true;
+        expect(await companionAdoptIdentity(room, 'B').timeout(watchdog), isFalse);
+        expect(disk.rejectNameRemoval, isFalse);
+        expect(await currentSocialRosterOwner(), isNull);
+        expect(room.read(socialRosterChangeProvider), epoch);
+        await actions.sync().timeout(watchdog);
+        expect(store.rosterGeneration, generation + 1);
+        expect(room.read(companionSocialProvider).draft, isNull);
+      } finally {
+        release.complete();
+        await oldDraft.timeout(watchdog);
+      }
+
+      expect(store.snapshot(DateTime(2026, 12, 9)).draft, isNull);
+      expect(room.read(companionSocialProvider).draft, isNull);
+    });
   });
 
   test('late draft cannot cross a switch; offline withdrawal is retried before a fresh confirmation', () async {

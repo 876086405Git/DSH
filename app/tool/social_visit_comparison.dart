@@ -5,7 +5,7 @@ import 'dart:math';
 
 import 'package:dsh_app/companion/social/diplomatic_runner.dart' show visitText;
 import 'package:dsh_app/companion/social/social_generation.dart';
-import 'package:dsh_app/companion/social/social_models.dart';
+import 'package:dsh_app/companion/social/social_types.dart';
 
 Future<({VisitOutcome whole, VisitOutcome turns})> compareVisitWriting({
   required VisitGift gift,

@@ -5,9 +5,11 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:dsh_app/companion/companion_float.dart' show companionPackNameProvider;
 import 'package:dsh_app/companion/companion_roster.dart';
+import 'package:dsh_app/companion/companion_state.dart' show companionNameProvider;
 import 'package:dsh_app/companion/social/companion_social_controller.dart';
 import 'package:dsh_app/companion/social/companion_social_roster.dart';
 import 'package:dsh_app/companion/social/social_card_codec.dart';
+import 'package:dsh_app/companion/social/social_card_drafter.dart';
 import 'package:dsh_app/companion/social/social_client.dart';
 import 'package:dsh_app/companion/social/social_identity.dart';
 import 'package:dsh_app/companion/social/social_mail.dart';
@@ -244,8 +246,44 @@ class _HostingStore extends SocialStore {
   }
 }
 
+/// Records the frame projection returned to the Dart store by the real SQLite connection.
+class _OutboxReads extends Fake implements Database {
+  _OutboxReads(this.db);
+  final Database db;
+  bool measure = false;
+  int frameRows = 0;
+  int frameBytes = 0;
+
+  @override
+  ResultSet select(String sql, [List<Object?> parameters = const []]) {
+    final result = db.select(sql, parameters);
+    if (measure && sql.contains('FROM outbox') && result.columnNames.contains('frame')) {
+      for (final row in result) {
+        frameRows++;
+        frameBytes += (row['frame'] as List<int>).length;
+      }
+    }
+    return result;
+  }
+
+  @override
+  void execute(String sql, [List<Object?> parameters = const []]) => db.execute(sql, parameters);
+  @override
+  int get userVersion => db.userVersion;
+  @override
+  set userVersion(int value) => db.userVersion = value;
+  @override
+  int get updatedRows => db.updatedRows;
+  @override
+  int get lastInsertRowId => db.lastInsertRowId;
+  @override
+  bool get autocommit => db.autocommit;
+  @override
+  void close() => db.close();
+}
+
 class _Phone {
-  _Phone(this.worker, String name, {this.openStore = SocialStore.open})
+  _Phone(this.worker, String name, {this.openStore = SocialStore.open, this.cardDrafter})
     : identity = MemorySecretStore(),
       directory = Directory.systemTemp.createTempSync('dsh-social-phone-'),
       drafter = _Drafter(name) {
@@ -256,6 +294,7 @@ class _Phone {
   final Directory directory;
   final MemorySecretStore identity;
   final _Drafter drafter;
+  final SocialCardDrafter? cardDrafter;
   final SocialStore Function(String) openStore;
   final runner = _Runner();
   final account = MemorySecretStore();
@@ -303,7 +342,7 @@ class _Phone {
           beforeRunnerBuild?.call();
           return runner;
         }),
-        socialCardDrafterProvider.overrideWithValue(drafter),
+        socialCardDrafterProvider.overrideWithValue(cardDrafter ?? drafter),
       ],
     );
   }
@@ -442,6 +481,58 @@ void main() {
     checkJournal();
   });
 
+  test('rescanning one invite reads only its original queued ciphertext', () async {
+    late _OutboxReads reads;
+    final scanner = _Phone(
+      worker,
+      '海星',
+      openStore: (dir) {
+        reads = _OutboxReads(sqlite3.open('$dir/social.sqlite'));
+        return SocialStore(reads);
+      },
+    );
+    addTearDown(scanner.dispose);
+    await scanner.publish();
+    final other = (await guest.actions.createInvite())!;
+    final target = (await host.actions.createInvite())!;
+    worker.rejectedMailStatus[guest.id] = 429;
+    worker.rejectedMailStatus[host.id] = 429;
+    await expectLater(scanner.actions.acceptInvite(other.link.toString()), _failsWith(SocialFailure.rateLimited));
+    await expectLater(scanner.actions.acceptInvite(target.link.toString()), _failsWith(SocialFailure.rateLimited));
+
+    final store = await scanner.container.read(socialStoreProvider.future);
+    final before = store.pendingMail();
+    expect(before.map((row) => row.fishId), [guest.id, host.id]);
+    final original = before.last;
+    final first = before.first;
+    final posted = <List<int>>[];
+    worker.beforeRequest = (request) async {
+      if (request.method == 'POST') {
+        expect(request.url.path, '/api/fish/v1/${host.id}/mail');
+        posted.add(request.bodyBytes.toList());
+      }
+    };
+    worker.rejectedMailStatus.remove(host.id);
+    worker.advance(const Duration(seconds: 1));
+    reads.measure = true;
+    try {
+      final pending = await scanner.actions.acceptInvite(target.link.toString());
+      expect(pending?.card.fishId, host.id);
+    } finally {
+      reads.measure = false;
+    }
+    expect(posted, hasLength(1));
+    expect(posted.single, orderedEquals(original.frame));
+    final remaining = store.pendingMail().single;
+    expect(remaining.id, first.id);
+    expect(remaining.frame, orderedEquals(first.frame));
+    expect(
+      [reads.frameRows, reads.frameBytes],
+      [1, original.frame.length],
+      reason: 'target ${original.frame.length} bytes, unrelated ${first.frame.length} bytes',
+    );
+  });
+
   test('creating or accepting an invitation requires a published local card', () async {
     final newcomer = _Phone(worker, '新邻居');
     addTearDown(newcomer.dispose);
@@ -452,6 +543,53 @@ void main() {
     expect(newcomer.state.neighbors, isEmpty);
     expect(worker.mail[host.id], isEmpty);
   });
+
+  for (final (description, roomName, publicName) in [
+    ('a generated outfit for a long room name can be worn without editing it', '月' * 23 + '晚风', '月' * 23 + '晚'),
+    ('a generated outfit keeps a multi-code-point character whole at the name limit', '月' * 22 + '👩‍🔬海', '月' * 22),
+    (
+      'a generated outfit masks a phone-like suffix exposed by shortening the room name',
+      '月' * 17 + '1234567Z',
+      '月' * 17 + '•••',
+    ),
+    (
+      'a generated outfit preserves the visible room name when shortening splits a redaction mark',
+      '月' * 14 + 'password=x',
+      startsWith('月' * 14),
+    ),
+  ]) {
+    test(description, () async {
+      const persona = '下雨时在窗台看水滴。';
+      final drafter = ModelSocialCardDrafter(
+        ({required system, required input, required maxTokens, cancelled}) async => jsonEncode({
+          'ownerAlias': '屋主',
+          'publicPersona': persona,
+          'greetingLine': '来坐坐吧。',
+          'tags': ['雨天'],
+        }),
+        () => 'zh',
+      );
+      final phone = _Phone(worker, '小鱼', cardDrafter: drafter);
+      addTearDown(phone.dispose);
+      final names = phone.container.read(companionNameProvider.notifier);
+      await names.ready;
+      await names.set(roomName);
+
+      await phone.actions.sync();
+      await phone.actions.draftCard();
+      final draft = phone.state.draft!;
+      expect(draft.publicPersona, persona);
+      expect(worker.cards.containsKey(draft.fishId), isFalse);
+      await phone.actions.publishCard(draft);
+
+      final hosted = jsonDecode(utf8.decode(worker.cards[draft.fishId]!)) as Map;
+      expect(hosted['fishName'], draft.fishName);
+      expect(draft.fishName, publicName);
+      expect(draft.fishName.runes.length, lessThanOrEqualTo(24));
+      expect(phone.container.read(companionNameProvider), roomName);
+      expect(phone.state.draft, isNull);
+    });
+  }
 
   test('draft errors preserve their source and only transport failures report offline', () async {
     for (final error in [const FormatException('draft format'), Exception('local projection'), StateError('draft')]) {
@@ -561,6 +699,156 @@ void main() {
       watching.close();
     }
   });
+
+  test('switching to manual during inbox fetch prevents a new automatic outing', () async {
+    await pair();
+    await guest.actions.setPace(const SocialPace(pace: VisitPace.daily));
+    final store = await guest.container.read(socialStoreProvider.future);
+    final inbox = '/api/fish/v1/${guest.id}/mail';
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    worker.beforeRequest = (request) async {
+      if (request.method == 'GET' && request.url.path == inbox && !entered.isCompleted) {
+        entered.complete();
+        await release.future;
+      }
+    };
+    addTearDown(() async {
+      guest.finishWait.complete();
+      if (guest.state.outing != null) await guest.until((s) => s.outing == null);
+    });
+
+    final errors = <Object>[];
+    final operations = [guest.actions.sync().catchError(errors.add)];
+    try {
+      await entered.future.timeout(const Duration(seconds: 5));
+      expect(guest.state.pace.pace, VisitPace.daily);
+      expect(guest.state.outing, isNull);
+      expect(guest.runner.calls, isEmpty);
+      operations.add(guest.actions.setPace(const SocialPace(pace: VisitPace.manual)).catchError(errors.add));
+      await host.actions.sync();
+    } finally {
+      worker.beforeRequest = null;
+      release.complete();
+      await Future.wait(operations);
+    }
+
+    expect(errors, isEmpty);
+    expect(store.snapshot(worker.now).pace.pace, VisitPace.manual);
+    expect(guest.state.pace.pace, VisitPace.manual);
+    expect(guest.runner.calls, isEmpty);
+    expect(guest.state.outing, isNull);
+  });
+
+  test('switching to manual while an automatic outing looks up its host keeps her home', () async {
+    await pair();
+    await guest.actions.setPace(const SocialPace(pace: VisitPace.daily));
+    final card = '/api/fish/v1/${host.id}/card';
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    worker.beforeRequest = (request) async {
+      if (request.method == 'GET' && request.url.path == card && !entered.isCompleted) {
+        entered.complete();
+        await release.future;
+      }
+    };
+    addTearDown(() async {
+      if (!guest.finishWait.isCompleted) guest.finishWait.complete();
+      if (guest.state.outing != null) await guest.until((s) => s.outing == null);
+    });
+
+    final errors = <Object>[];
+    final operations = [guest.actions.sync().catchError(errors.add)];
+    try {
+      await entered.future.timeout(const Duration(seconds: 5));
+      operations.add(guest.actions.setPace(const SocialPace(pace: VisitPace.manual)).catchError(errors.add));
+      await operations.last;
+    } finally {
+      worker.beforeRequest = null;
+      release.complete();
+      await Future.wait(operations);
+    }
+
+    expect(errors, isEmpty);
+    expect(guest.state.pace.pace, VisitPace.manual);
+    expect(guest.runner.calls, isEmpty);
+    expect(guest.state.outing, isNull);
+  });
+
+  for (final nextPace in [VisitPace.manual, VisitPace.weekly]) {
+    test('switching to ${nextPace.name} during the first lookup prevents trying another neighbor', () async {
+      await pair();
+      await host.actions.setHidden(true);
+      worker.advance(const Duration(minutes: 1));
+      final other = _Phone(worker, '小螺');
+      addTearDown(other.dispose);
+      await other.publish();
+      final invite = (await other.actions.createInvite())!;
+      await guest.actions.acceptInvite(invite.link.toString());
+      await other.actions.sync();
+      await guest.actions.sync();
+      expect(guest.state.neighbors.map((p) => p.card.fishId), unorderedEquals([host.id, other.id]));
+      expect(worker.cards.containsKey(host.id), isFalse);
+      expect(worker.cards.containsKey(other.id), isTrue);
+      addTearDown(() async {
+        if (!guest.finishWait.isCompleted) guest.finishWait.complete();
+        if (guest.state.outing != null) await guest.until((s) => s.outing == null);
+      });
+      if (nextPace == VisitPace.weekly) {
+        await guest.actions.sendVisit(other.id, gift: VisitGift.tea);
+        await guest.waitStarted.future.timeout(const Duration(seconds: 5));
+        guest.finishWait.complete();
+        await guest.until((s) => s.homecoming?.host.fishId == other.id);
+        guest.waitStarted = Completer();
+        guest.finishWait = Completer();
+        worker.advance(const Duration(days: 1));
+      }
+      final previousHosts = [if (nextPace == VisitPace.weekly) other.id];
+      await guest.actions.setPace(const SocialPace(pace: VisitPace.daily));
+
+      final store = await guest.container.read(socialStoreProvider.future);
+      final firstCard = '/api/fish/v1/${host.id}/card';
+      final secondCard = '/api/fish/v1/${other.id}/card';
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final lookups = <String>[];
+      worker.beforeRequest = (request) async {
+        final path = request.url.path;
+        if (request.method != 'GET' || (path != firstCard && path != secondCard)) return;
+        lookups.add(path);
+        if (path == firstCard && !entered.isCompleted) {
+          entered.complete();
+          await release.future;
+        }
+      };
+
+      final errors = <Object>[];
+      final operations = [guest.actions.sync().catchError(errors.add)];
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        expect(lookups, [firstCard]);
+        expect(guest.state.outing, isNull);
+        expect(guest.runner.calls.map((call) => call.host), previousHosts);
+        operations.add(guest.actions.setPace(SocialPace(pace: nextPace)).catchError(errors.add));
+        await other.actions.sync();
+        expect(guest.state.pace.pace, nextPace);
+        expect(store.snapshot(worker.now).pace.pace, nextPace);
+      } finally {
+        release.complete();
+        try {
+          await Future.wait(operations);
+        } finally {
+          worker.beforeRequest = null;
+        }
+      }
+
+      expect(errors, isEmpty);
+      expect(guest.state.pace.pace, nextPace);
+      expect(lookups, [firstCard], reason: 'New outings: ${guest.runner.calls.skip(previousHosts.length).toList()}');
+      expect(guest.runner.calls.map((call) => call.host), previousHosts);
+      expect(guest.state.outing, isNull);
+    });
+  }
 
   test('pace persists typed settings without a second range check inside the controller', () async {
     await guest.actions.setPace(const SocialPace(customDays: 0, perNeighborDailyCap: 0));
