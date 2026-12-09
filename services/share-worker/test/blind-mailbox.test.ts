@@ -359,6 +359,36 @@ describe('fish cards and blind mail', () => {
     expect(storage.alarm).toBe(START + WEEK);
   });
 
+  it.each(['MIN', 'setAlarm'] as const)('recovers an earlier deadline after %s fails before a replay', async failure => {
+    let now = START;
+    const { fish, call, boxes } = setup(() => now);
+    const future = fish.signed('GET', 'mail', undefined, START + FIVE_MIN);
+    expect((await call(future.clone())).status).toBe(200);
+    const { storage } = boxes.entry(fish.id);
+    const later = START + 2 * FIVE_MIN + 1;
+    expect(storage.alarm).toBe(later);
+
+    if (failure === 'MIN') {
+      const exec = storage.sql.exec.bind(storage.sql);
+      let failed = false;
+      vi.spyOn(storage.sql, 'exec').mockImplementation((query, ...bindings) => {
+        if (!failed && query.startsWith('SELECT MIN(deadline)')) {
+          failed = true;
+          throw new Error('alarm scan failed');
+        }
+        return exec(query, ...bindings);
+      });
+    } else {
+      vi.spyOn(storage, 'setAlarm').mockRejectedValueOnce(new Error('alarm update failed'));
+    }
+
+    await expectError(await call(fish.signed('GET', 'mail', undefined, START)), 503, 'internal');
+    expect(storage.alarm).toBe(later);
+    now = START + FIVE_MIN;
+    await expectError(await call(future), 401, 'bad_signature');
+    expect(storage.alarm).toBe(START + FIVE_MIN + 1);
+  });
+
   it('backfills an existing queue across restart, late expiry, repeated acks and a storage rollback', async () => {
     const { fish, boxes, post, call, get } = setup();
     const bytes = new Uint8Array(8192);

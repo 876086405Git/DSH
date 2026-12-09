@@ -154,15 +154,19 @@ export class BlindMailbox {
     sql.exec('DELETE FROM seen WHERE until <= ?', now);
   }
 
-  private async schedule(): Promise<void> {
+  private async schedule(now?: number): Promise<void> {
+    const previous = this.scheduledAlarm;
+    // After expiry, non-ACK requests only add deadlines at least WINDOW + 1 away.
+    if (now !== undefined && previous !== undefined && now < previous && previous <= now + WINDOW + 1) return;
+    this.scheduledAlarm = undefined;
     const { next } = this.state.storage.sql.exec<{ next: number | null }>(
       'SELECT MIN(deadline) AS next FROM (SELECT MIN(at) + ? AS deadline FROM frames UNION ALL SELECT MIN(until) FROM seen)', WEEK,
     ).one();
     if (next !== null) {
-      if (next !== this.scheduledAlarm) {
+      if (next !== previous) {
         await this.state.storage.setAlarm(next);
-        this.scheduledAlarm = next;
       }
+      this.scheduledAlarm = next;
     } else if (this.state.storage.kv.get('card') === undefined) {
       // Dropping individual rows leaves billable SQLite metadata behind.
       this.initialized = false;
@@ -235,7 +239,7 @@ export class BlindMailbox {
       }
       return done();
     });
-    await this.schedule();
+    await this.schedule(action === '/mail/ack' ? undefined : now);
     return result;
   }
 }

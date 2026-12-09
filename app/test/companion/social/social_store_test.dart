@@ -329,6 +329,22 @@ void main() {
     expect(store.confirmStagedPair(_friend, _wire, token: 'new-code', now: newTime), isFalse);
   });
 
+  test('checking a live pending request can read while another connection holds the write lock', () {
+    final mail = store.stagePair(_friend, _wire, _at, _frame, token: 'code')!;
+    final deadline = _at.add(SocialStore.pendingPairLifetime);
+    final writer = sqlite3.open('${root.path}/social.sqlite');
+    try {
+      writer.execute('BEGIN IMMEDIATE');
+      store.expirePendingPairs(deadline.subtract(const Duration(milliseconds: 1)));
+      expect(store.hasPendingMail(mail), isTrue);
+    } finally {
+      writer.close();
+    }
+    store.expirePendingPairs(deadline);
+    expect(store.hasPendingMail(mail), isFalse);
+    expect(store.snapshot(deadline).pendingPairs, isEmpty);
+  });
+
   test('unanswered requests expire at 24 hours across reopen and cannot return on rollback', () {
     final id = store.stagePair(_friend, _wire, _at, _frame, token: 'code')!;
     final boundary = _at.add(SocialStore.pendingPairLifetime);
