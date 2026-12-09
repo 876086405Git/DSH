@@ -219,7 +219,7 @@ void main() {
     await tester.pumpWidget(
       goldenApp(
         brightness: Brightness.light,
-        home: OnboardingProgress(step: 1, steps: 2, child: RuntimeSetupPage(onDone: () {})),
+        home: OnboardingProgress(step: 1, steps: 4, child: RuntimeSetupPage(onDone: () {})),
         overrides: [
           localRuntimeProvider.overrideWith(
             () => FakeRuntime(

@@ -63,7 +63,7 @@ List<Override> _hostList() => [
 
 Widget _choice() => OnboardingProgress(
   step: 1,
-  steps: 2,
+  steps: 4,
   child: RuntimeSetupPage(onDone: () {}, choose: true, onRemote: () {}),
 );
 
@@ -136,9 +136,10 @@ void main() {
 
   _light(
     'setup_failed_remote',
+    // First run: step 1 of 4.
     () => OnboardingProgress(
       step: 1,
-      steps: 2,
+      steps: 4,
       child: RuntimeSetupPage(onDone: () {}, choose: true, onRemote: () {}),
     ),
     () => _missing(

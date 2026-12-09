@@ -467,7 +467,8 @@ void main() {
     await fixture.pump(tester);
     expect(_exportEntry, findsNothing);
     expect(find.widgetWithText(FilledButton, '重试'), findsNothing);
-    await tester.pump(const Duration(seconds: 1));
+    // Past the ring of light and the check.
+    await tester.pump(const Duration(seconds: 2));
     expect(fixture.completed, 1);
     expect(fixture.runtime.mutations, isEmpty);
     expect(fixture.exporterBuilds, 0);

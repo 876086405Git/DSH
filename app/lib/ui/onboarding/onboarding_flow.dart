@@ -21,9 +21,10 @@ enum OnboardingStep { welcome, runtime, appearance, access, apiKey, finishing }
 /// Moves between the first-run pages. The step itself is owned by the root
 /// gate, which also decides where a returning user resumes.
 ///
-/// The welcome and finishing pages stand alone; the steps between show a thin
-/// step bar at the top ([OnboardingProgress]) and, beside an unpack, its
-/// capsule at the bottom.
+/// The welcome and finishing pages stand alone; first run's steps between
+/// show a thin step bar at the top ([OnboardingProgress]) and, beside an
+/// unpack, its capsule at the bottom. An upgrade, a reset or the key on its
+/// own is a page or two, not a numbered flow: no bar.
 class OnboardingFlow extends StatefulWidget {
   const OnboardingFlow({
     super.key,
@@ -105,12 +106,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         onRemote: widget.onRemote,
       ),
     };
-    // The step bar counts the questions: where DSH runs, then (on this
-    // phone, first run) the look and what DSH Go should do, then the
-    // connection.
+    // The step bar counts first run's questions: where DSH runs, the look,
+    // what DSH Go should do, then the connection.
     final steps = widget.chooseRuntime || widget.beside
         ? const [OnboardingStep.runtime, OnboardingStep.appearance, OnboardingStep.access, OnboardingStep.apiKey]
-        : const [OnboardingStep.runtime, OnboardingStep.apiKey];
+        : const <OnboardingStep>[];
     final index = steps.indexOf(step);
     return OnboardingSwitcher(
       child: KeyedSubtree(

@@ -339,7 +339,7 @@ class _AwaitRuntime extends ConsumerWidget {
             value: progress?.fraction,
             size: 148,
             strokeWidth: 4,
-            child: progress == null ? null : SetupPercent(value: progress.fraction, size: 34),
+            builder: progress == null ? null : (context, shown, _) => SetupPercent(value: shown, size: 34),
           ),
         ),
         const SizedBox(height: 28),
