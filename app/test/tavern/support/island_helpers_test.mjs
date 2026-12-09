@@ -45,6 +45,80 @@ test('zod and YAML are there, and waitGlobalInitialized gives them', async () =>
   assert.equal(await later, 7);
 });
 
+for (const name of ['constructor', 'toString', 'hasOwnProperty']) {
+  test('waitGlobalInitialized queues before sharing ' + name, async () => {
+    const { run, window } = island();
+    const key = JSON.stringify(name);
+    run('var shared = {count: 1};');
+    const outcomes = [];
+    const done = run('waitGlobalInitialized(' + key + ')').then(
+      (value) => outcomes.push({value}),
+      (error) => outcomes.push({error}),
+    );
+    await Promise.resolve();
+    assert.deepEqual(outcomes, []);
+    assert.equal(run('initializeGlobal(' + key + ', shared)'), undefined);
+    await done;
+    assert.equal(outcomes.length, 1);
+    assert.equal(outcomes[0].value, window.shared);
+    assert.equal(window[name], window.shared);
+    assert.equal(await run('waitGlobalInitialized(' + key + ')'), window.shared);
+  });
+
+  test('waitGlobalInitialized reads an already shared ' + name, async () => {
+    const { run, window } = island();
+    const key = JSON.stringify(name);
+    run('var shared = {count: 1};');
+    assert.equal(run('initializeGlobal(' + key + ', shared)'), undefined);
+    assert.equal(await run('waitGlobalInitialized(' + key + ')'), window.shared);
+    assert.equal(window[name], window.shared);
+  });
+}
+
+test('global waiters share identities and later initialization replaces only future reads', async () => {
+  const { run, window } = island();
+  run('var first = {count: 1}, second = {count: 2};');
+  const early = [
+    run("waitGlobalInitialized('CardState')"),
+    run("waitGlobalInitialized('CardState')"),
+  ];
+  const values = Promise.all(early);
+  assert.equal(run("initializeGlobal('CardState', first)"), undefined);
+  const resolved = await values;
+  assert.equal(resolved[0], window.first);
+  assert.equal(resolved[1], window.first);
+  assert.equal(await run("waitGlobalInitialized('CardState')"), window.first);
+  assert.equal(run("initializeGlobal('CardState', second)"), undefined);
+  assert.equal(await run("waitGlobalInitialized('CardState')"), window.second);
+  assert.equal(window.CardState, window.second);
+  assert.equal(resolved[0], window.first);
+  assert.equal(await early[1], window.first);
+});
+
+for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+  test('custom island events accept the name ' + name, async () => {
+    const { run, posted } = island();
+    const key = JSON.stringify(name);
+    run('window.seen=[];window.listener=function(value){seen.push(value);};');
+    run('eventRemoveListener(' + key + ', listener)');
+    assert.equal(await run('eventEmit(' + key + ', "unknown")'), undefined);
+
+    run('window.subscription=eventOn(' + key + ', listener)');
+    await run('eventEmit(' + key + ', "first")');
+    run('subscription.stop()');
+    await run('eventEmit(' + key + ', "stopped")');
+    assert.deepEqual(plain(run('seen')), ['first']);
+
+    run('eventMakeFirst(' + key + ', listener)');
+    run('eventOnce(' + key + ', function(value){seen.push("once:"+value);})');
+    await run('eventEmit(' + key + ', "second")');
+    await run('eventEmit(' + key + ', "third")');
+    run('eventRemoveListener(' + key + ', listener)');
+    await run('eventEmit(' + key + ', "removed")');
+    assert.deepEqual(plain(run('seen')), ['first', 'second', 'once:second', 'third']);
+    assert.deepEqual(posted, []);
+  });
+}
 test('getAllVariables: global, character, chat, then this floor, each over the last', () => {
   const { run } = island();
   assert.deepEqual(plain(run('getAllVariables()')), {
@@ -65,6 +139,30 @@ test('getChatMessages: its own floor, the first, the latest, by number or range'
   assert.throws(() => run("getChatMessages('latest floor')"), /not a floor or a range/);
 });
 
+test('getChatMessages resolves the documented lastMessageId endpoint against the current story', () => {
+  const { window, run } = island();
+  const range = '0-{{lastMessageId}}';
+  const latest = '{{lastMessageId}}';
+  const ids = (query) => Array.from(window.getChatMessages(query), (row) => row.message_id);
+  assert.deepEqual(ids(range), [0, 2, 4]);
+  assert.deepEqual(ids('-2-{{lastMessageId}}'), [4]);
+  assert.deepEqual(ids(latest), ids(-1));
+  assert.deepEqual(ids('{{lastMessageId}}-{{lastMessageId}}'), ids('4'));
+  assert.deepEqual(Array.from(window.getChatMessages(range, { role: 'user' }), (row) => row.message_id), [4]);
+  assert.throws(() => window.getChatMessages('{{unknownFloor}}'), /not a floor or a range/);
+
+  // The selected path now ends on a different reply at floor 2.
+  run(`dshStoryUpdate({
+    ...dshStory, last: 2, latest: {turn: 2},
+    floors: {0: dshStory.floors[0], 2: {...dshStory.floors[2], message: '另一条回复', data: {turn: 2}}}
+  })`);
+  assert.deepEqual(ids(range), [0, 2]);
+  const [reply] = window.getChatMessages(latest);
+  assert.equal(reply.message, '另一条回复');
+  assert.equal(reply.data.turn, 2);
+  assert.deepEqual(ids('3'), []);
+});
+
 test("SillyTavern.getContext(): the chat as ST keeps it, the names, the character, the chat's variables", () => {
   const { run } = island();
   const ctx = run('SillyTavern.getContext()');
@@ -82,6 +180,141 @@ test("SillyTavern.getContext(): the chat as ST keeps it, the names, the characte
   assert.deepEqual(plain(ctx.chatMetadata.variables), { chat: 3 });
   assert.equal(ctx.variables.local.get('chat'), 3);
   assert.throws(() => ctx.variables.local.set('chat', 4), /Read only in an island/);
+});
+
+for (const [store, scope] of [['local', 'chat'], ['global', 'global']]) {
+  test(`context variable reads leave the ${scope} snapshot unchanged`, async () => {
+    const { window, run } = island();
+    const story = plain(window.dshStory);
+    const roster = { names: ['Zoe', 'Ada'], scores: { Zoe: 3 } };
+    story[scope] = { roster, empty: null, number: 2, text: '["Zoe","Ada"]' };
+    const update = () => run(`dshStoryUpdate(${JSON.stringify(story)})`);
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    update();
+    await settle();
+
+    let ended = 0;
+    window.eventOn(window.Mvu.events.VARIABLE_UPDATE_ENDED, () => { ended++; });
+    const variables = window.SillyTavern.getContext().variables[store];
+    const view = variables.get('roster');
+    view.names.sort();
+    view.scores.Zoe++;
+    assert.deepEqual(plain(view.names), ['Ada', 'Zoe']);
+    const nextRead = plain(variables.get('roster'));
+    const scopedRead = plain(window.getVariables({ type: scope }).roster);
+    const mergedRead = plain(window.getAllVariables().roster);
+    assert.equal(variables.get('empty'), null);
+    assert.equal(variables.get('missing'), undefined);
+    assert.equal(variables.get('number'), 2);
+    assert.equal(variables.get('text'), '["Zoe","Ada"]');
+
+    story.floors[0].message = 'Edited opening';
+    update();
+    await settle();
+    assert.equal(ended, 0);
+    for (const value of [nextRead, scopedRead, mergedRead]) assert.deepEqual(value, roster);
+    story[scope].roster.scores.Zoe = 4;
+    update();
+    await settle();
+    assert.equal(ended, 1);
+    assert.equal(variables.get('roster').scores.Zoe, 4);
+  });
+}
+
+test('overlapping event emissions invoke a one-time island listener only once', async () => {
+  const { window } = island();
+  const once = [];
+  const every = [];
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  window.eventOn('paint', value => value === 'first' ? waiting : undefined);
+  window.eventOnce('paint', value => once.push(value));
+  window.eventOn('paint', value => every.push(value));
+  const first = window.eventEmit('paint', 'first');
+  await window.eventEmit('paint', 'second');
+  release();
+  await first;
+  await window.eventEmit('paint', 'third');
+  assert.deepEqual(once, ['second']);
+  assert.deepEqual(every, ['second', 'first', 'third']);
+});
+
+test('a visible sibling keeps its own variables while latest reads the selected reply', async () => {
+  const { window: w } = island();
+  const message = { type: 'message' };
+  const read = id => w.getVariables({ ...message, message_id: id });
+  const events = [];
+  const own = { weather: 'sun' };
+  const selected = { weather: 'rain' };
+  const floor = { ...w.dshStory.floors[2], data: own };
+  const previous = { ...w.dshStory, messageId: 2, last: 2, data: own, latest: own, floors: { 2: floor } };
+  w.dshStoryUpdate(previous);
+  await new Promise(done => setImmediate(done));
+  w.eventOn(w.Mvu.events.VARIABLE_UPDATE_ENDED, after => {
+    events.push([after.weather, read('latest').weather]);
+  });
+  w.dshStoryUpdate({ ...previous, latest: selected });
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(events, [['rain', 'rain']]);
+  assert.deepEqual(plain(w.getVariables(message)), selected);
+  assert.deepEqual(plain(read(-1)), selected);
+  assert.deepEqual(plain(w.Mvu.getMvuData({ ...message, message_id: 'latest' })), selected);
+  assert.deepEqual(plain(w.Mvu.getCurrentMvuData()), own);
+  assert.deepEqual(plain(read(w.getCurrentMessageId())), own);
+  assert.deepEqual(plain(w.getChatMessages(2)[0].data), own);
+  assert.equal(w.getAllVariables().weather, 'sun');
+  assert.equal(w.Mvu.getMvuData().chat, 3);
+  read('latest').weather = 'edited copy';
+  assert.deepEqual(plain(read('latest')), selected);
+});
+
+test('registering and moving an island listener keeps a single call in order', async () => {
+  const { window } = island();
+  const calls = [];
+  const a = () => calls.push('A');
+  const b = () => calls.push('B');
+  window.eventOn('paint', a);
+  window.eventOn('paint', b);
+  window.eventOn('paint', a);
+  await window.eventEmit('paint');
+  window.eventMakeLast('paint', a);
+  await window.eventEmit('paint');
+  const handle = window.eventMakeFirst('paint', a);
+  await window.eventEmit('paint');
+  handle.stop();
+  handle.stop();
+  await window.eventEmit('paint');
+  assert.deepEqual(calls, ['A', 'B', 'B', 'A', 'A', 'B', 'B']);
+});
+
+test('moving or registering an existing listener preserves its lifetime', async () => {
+  const { window } = island();
+  const calls = [];
+  const once = () => calls.push('once');
+  const every = () => calls.push('every');
+  window.eventOnce('paint', once);
+  window.eventOn('paint', every);
+  window.eventOnce('paint', every);
+  window.eventOnce('paint', once);
+  window.eventMakeLast('paint', once);
+  await window.eventEmit('paint');
+  await window.eventEmit('paint');
+  assert.deepEqual(calls, ['every', 'once', 'every']);
+});
+
+test('a removed listener handle leaves a later registration of the same function alone', async () => {
+  const { window } = island();
+  const calls = [];
+  const listener = value => calls.push(value);
+  const old = window.eventOnce('paint', listener);
+  window.eventOn('resize', listener);
+  window.eventRemoveListener('paint', listener);
+  await window.eventEmit('paint', 'removed');
+  window.eventOn('paint', listener);
+  old.stop();
+  await window.eventEmit('paint', 'new');
+  await window.eventEmit('resize', 'other');
+  assert.deepEqual(calls, ['new', 'other']);
 });
 
 test("MVU's update events fire when the app says the story moved, not when it did not", async () => {

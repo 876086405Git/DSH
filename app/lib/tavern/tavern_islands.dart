@@ -406,7 +406,10 @@ const _storyJs = r'''
     if(t==='global')return clone(d.global)||{};
     if(t==='character')return clone(d.character)||{};
     if(t!=='message')return {};
-    return clone(floorData(floor(o&&o.message_id)))||{};
+    var id=o&&o.message_id;
+    // A visible sibling may share the selected tail's floor number.
+    if((id===undefined||id==='latest'||id===-1)&&d.latest!==undefined)return clone(d.latest)||{};
+    return clone(floorData(floor(id)))||{};
   }
   // 酒馆助手's getAllVariables: the global ones, the character's, the chat's,
   // then this floor's, each over the one before. Arrays are replaced, not
@@ -437,16 +440,17 @@ const _storyJs = r'''
     reloadInitVar:function(){return Promise.resolve(false);}
   };
   // The floors this page has (its own, the first, the latest), as
-  // getChatMessages gives them: a number, 'n', 'a-b' (negatives from the
-  // end); floors it does not have are not in what it gives.
+  // getChatMessages gives them: a number, 'n', or 'a-b'. Negative endpoints
+  // count from the end; {{lastMessageId}} names the current last floor.
+  function rangeEndpoint(s){return s==='{{lastMessageId}}'?d.last:parseInt(s,10);}
   function getChatMessages(range,o){
     o=o||{};
     var a,b;
     if(typeof range==='number'){a=b=range;}
     else{
-      var m=/^\s*(-?\d+)\s*(?:-\s*(-?\d+)\s*)?$/.exec(String(range));
+      var m=/^\s*(-?\d+|\{\{lastMessageId\}\})\s*(?:-\s*(-?\d+|\{\{lastMessageId\}\})\s*)?$/.exec(String(range));
       if(!m)throw new Error('getChatMessages: not a floor or a range: '+range);
-      a=parseInt(m[1],10);b=m[2]===undefined?a:parseInt(m[2],10);
+      a=rangeEndpoint(m[1]);b=m[2]===undefined?a:rangeEndpoint(m[2]);
     }
     a=floor(a);b=floor(b);
     if(a>b){var t=a;a=b;b=t;}
@@ -475,12 +479,16 @@ const _storyJs = r'''
     return {name:x.name,is_user:x.role==='user',is_system:!!x.is_hidden,mes:x.message,extra:{},swipe_id:0,
       swipes:[x.message],variables:[clone(x.data)||{}]};
   }
+  function contextVariable(scope,name){
+    var value=(scope||{})[name];
+    return value!==null&&typeof value==='object'?clone(value):value;
+  }
   var context={
     getContext:function(){return context;},
     getCurrentChatId:function(){return d.chatId||undefined;},
     variables:{
-      local:{get:function(n){return (d.chat||{})[n];},set:readOnlyNow},
-      global:{get:function(n){return (d.global||{})[n];},set:readOnlyNow}
+      local:{get:function(n){return contextVariable(d.chat,n);},set:readOnlyNow},
+      global:{get:function(n){return contextVariable(d.global,n);},set:readOnlyNow}
     }
   };
   Object.defineProperties(context,{
@@ -496,18 +504,42 @@ const _storyJs = r'''
     chatMetadata:{enumerable:true,get:function(){return {variables:clone(d.chat)||{}};}}
   });
   // Events: kept by name; MVU's update events fire when the story moves.
-  var listeners={};
-  function eventOn(name,fn){(listeners[name]||(listeners[name]=[])).push(fn);return {stop:function(){eventRemoveListener(name,fn);}};}
-  function eventMakeFirst(name,fn){(listeners[name]||(listeners[name]=[])).unshift(fn);return {stop:function(){eventRemoveListener(name,fn);}};}
-  function eventOnce(name,fn){
-    function once(){eventRemoveListener(name,once);return fn.apply(this,arguments);}
-    return eventOn(name,once);
+  var listeners=Object.create(null);
+  function removeEntry(list,entry){
+    var at=list.indexOf(entry);
+    if(at>=0)list.splice(at,1);
   }
-  function eventRemoveListener(name,fn){var l=listeners[name],i=l?l.indexOf(fn):-1;if(i>=0)l.splice(i,1);}
+  function listen(name,fn,position,once){
+    var list=listeners[name]||(listeners[name]=[]);
+    var at=list.findIndex(function(item){return item.fn===fn;});
+    var entry=at<0?{fn:fn,once:once,called:false}:list[at];
+    if(at<0||position){
+      if(at>=0)list.splice(at,1);
+      if(position==='first')list.unshift(entry);
+      else list.push(entry);
+    }
+    return {stop:function(){removeEntry(list,entry);}};
+  }
+  function eventOn(name,fn){return listen(name,fn);}
+  function eventOnce(name,fn){return listen(name,fn,null,true);}
+  function eventMakeFirst(name,fn){return listen(name,fn,'first');}
+  function eventMakeLast(name,fn){return listen(name,fn,'last');}
+  function eventRemoveListener(name,fn){
+    var list=listeners[name];
+    var at=list?list.findIndex(function(item){return item.fn===fn;}):-1;
+    if(at>=0)list.splice(at,1);
+  }
   function eventEmit(name){
-    var args=[].slice.call(arguments,1);
-    return (listeners[name]||[]).slice().reduce(function(p,fn){
-      return p.then(function(){return fn.apply(null,args);});
+    var args=[].slice.call(arguments,1),list=listeners[name]||[];
+    return list.slice().reduce(function(p,entry){
+      return p.then(function(){
+        if(entry.once){
+          if(entry.called)return;
+          entry.called=true;
+          removeEntry(list,entry);
+        }
+        return entry.fn.apply(null,args);
+      });
     },Promise.resolve()).then(function(){});
   }
   // Getters see the new snapshot immediately. Each notification carries the
@@ -527,7 +559,7 @@ const _storyJs = r'''
   };
   // Globals: what initializeGlobal shares, and what this page has (Mvu, z,
   // YAML); waiting for any other waits until it is shared.
-  var globals={Mvu:Mvu},waiters={};
+  var globals={Mvu:Mvu},waiters=Object.create(null);
   ['z','YAML'].forEach(function(n){if(window[n]!==undefined)globals[n]=window[n];});
   function initializeGlobal(n,v){
     n=String(n);globals[n]=v;window[n]=v;
@@ -580,7 +612,7 @@ const _storyJs = r'''
     getCurrentMessageId:function(){return d.messageId;},getLastMessageId:function(){return d.last;},
     getChatMessages:getChatMessages,getContext:context.getContext,SillyTavern:context,toastr:toastr,
     waitGlobalInitialized:waitGlobalInitialized,initializeGlobal:initializeGlobal,
-    eventOn:eventOn,eventOnce:eventOnce,eventMakeFirst:eventMakeFirst,eventMakeLast:eventOn,
+    eventOn:eventOn,eventOnce:eventOnce,eventMakeFirst:eventMakeFirst,eventMakeLast:eventMakeLast,
     eventRemoveListener:eventRemoveListener,eventEmit:eventEmit,
     tavern_events:{},replaceVariables:readOnly,insertOrAssignVariables:readOnly,insertVariables:readOnly,
     updateVariablesWith:readOnly,deleteVariable:readOnly};

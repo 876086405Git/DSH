@@ -90,6 +90,21 @@ import 'tavern_vn_view.dart';
 import 'tavern_tool_strip.dart';
 import 'tavern_widgets.dart';
 
+typedef _CanvasText = ({String source, String html, bool unmarked});
+
+_CanvasText _canvasText(String shown, _CanvasText? previous) {
+  if (previous != null && previous.unmarked && previous.source == shown) return previous;
+  final source = tavernStripMarkers(shown);
+  final unmarked = identical(source, shown);
+  if (previous != null && previous.source == source) {
+    if (unmarked && !previous.unmarked) return (source: source, html: previous.html, unmarked: true);
+    return previous;
+  }
+  // Stripping a marker can join its neighbours into another marker. Only the
+  // untouched input can safely skip stripping when it appears again.
+  return (source: source, html: tavernStoryHtml(source), unmarked: unmarked);
+}
+
 class TavernChatPage extends ConsumerStatefulWidget {
   const TavernChatPage({super.key, required this.chatId});
 
@@ -142,12 +157,12 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// Stops reading aloud if what is being read is one of the tavern's lines,
   /// and drops a read still waiting for its display text.
   void _quietTavern() {
-    _readAsk++;
+    _readAsk = null;
     _readAloud.stopWhere((id) => id.startsWith('tavern:'));
   }
 
-  /// Counts read-aloud asks: one overtaken while its text was made is dropped.
-  int _readAsk = 0;
+  /// The latest start request. A second start, even for the same line, gets its own token.
+  ({String id, Object token})? _readAsk;
   StreamSubscription<void>? _changes;
   StreamSubscription<Object?>? _turn;
 
@@ -197,7 +212,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
 
   /// Each message's HTML on the canvas, by node, with the text it was made
   /// from.
-  var _canvasHtml = <String, (String, String)>{};
+  var _canvasHtml = <String, _CanvasText>{};
 
   void _pruneCanvasHtml() {
     if (_canvasHtml.isEmpty) return;
@@ -245,21 +260,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// chat's own script context, opened on its first call.
   TavernCanvasCalls? _calls;
   String? _canvasCharacter;
-  TavernCanvasCalls get _canvasCalls => _calls ??=
-      TavernCanvasCalls(
-          _tavern.scripts,
-          chatId: widget.chatId,
-          characterId: () => _canvasCharacter,
-          pages: ref.read(tavernScriptPagesProvider),
-          avatar: (id) async => tavernImageDataUrl((await _tavern.character(id))?.avatarPath),
-          interact: _interact,
-        )
-        ..liveButtons.addListener(_buttonsChanged)
-        ..hostButtons.addListener(_buttonsChanged);
-
-  void _buttonsChanged() {
-    if (mounted) setState(() {});
-  }
+  TavernCanvasCalls get _canvasCalls => _calls ??= TavernCanvasCalls(
+    _tavern.scripts,
+    chatId: widget.chatId,
+    characterId: () => _canvasCharacter,
+    pages: ref.read(tavernScriptPagesProvider),
+    avatar: (id) async => tavernImageDataUrl((await _tavern.character(id))?.avatarPath),
+    interact: _interact,
+  );
 
   /// Whether this page has looked at the card for MVU.
   bool _mvuAsked = false;
@@ -267,24 +275,46 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// MVU being turned on for this chat; a reply starts after it, so its
   /// variables are counted from the first.
   Future<void>? _mvuOn;
+  bool _mvuSettled = false;
+  bool _waitingMvuReply = false;
+
+  // The turn's draft until send hands it to the engine.
+  String? _waitingMvuDraft;
 
   Stream<TavernEvent> _afterMvu(Stream<TavernEvent> Function() start) {
     final on = _mvuOn;
     return on == null ? start() : Stream.fromFuture(on.catchError((_) {})).asyncExpand((_) => start());
   }
 
+  Stream<TavernEvent> _sendAfterMvu(String text) {
+    Stream<TavernEvent> send() {
+      _waitingMvuDraft = null;
+      _countMessage();
+      return _tavern.send(widget.chatId, text);
+    }
+
+    final on = _mvuOn;
+    if (on == null) return send();
+    _waitingMvuDraft = text;
+    return Stream.fromFuture(on.catchError((_) {})).asyncExpand((_) => send());
+  }
+
   /// Turns the engine's MVU on for this chat, once: the card's [initvar]
   /// read in, and its replies' variable updates kept from then on.
   Future<void> _turnOnMvu() async {
-    final prefs = await SharedPreferences.getInstance();
-    final key = '$tavernMvuOnKey${widget.chatId}';
-    if (prefs.getBool(key) ?? false) return;
-    final reply = await _canvasCalls.handle({
-      'id': 0,
-      'method': 'setMvuEnabled',
-      'params': {'enabled': true},
-    });
-    if (reply['ok'] == true) await prefs.setBool(key, true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = '$tavernMvuOnKey${widget.chatId}';
+      if (prefs.getBool(key) ?? false) return;
+      final reply = await _canvasCalls.handle({
+        'id': 0,
+        'method': 'setMvuEnabled',
+        'params': {'enabled': true},
+      });
+      if (reply['ok'] == true) await prefs.setBool(key, true);
+    } finally {
+      _mvuSettled = true;
+    }
   }
 
   /// A card script's request to the person, shown here: a dialog, a notice,
@@ -541,7 +571,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       final (a, b) = (old[i], next[i]);
       if (a.nodeId != b.nodeId) return false;
       if (a.nodeId == streaming) continue;
-      if (a.text != b.text ||
+      if (a.speaker != b.speaker ||
+          a.role != b.role ||
+          a.text != b.text ||
           a.reasoning != b.reasoning ||
           a.hidden != b.hidden ||
           a.siblingIndex != b.siblingIndex ||
@@ -697,6 +729,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   void _run(Stream<TavernEvent> Function() start, {String? draft, bool rejoin = false, bool continuing = false}) {
     // A rejoin still listening for nothing must not end this turn when it closes.
     unawaited(_turn?.cancel());
+    _waitingMvuDraft = null;
+    _waitingMvuReply = false;
     _immersive.value = false;
     _rejoining = rejoin;
     _continuing = continuing;
@@ -778,7 +812,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                   calm: true,
                   action: (
                     label: l10n.tavernContinueReply,
-                    onPressed: () => _run(() => _tavern.continueReply(widget.chatId, message.nodeId), continuing: true),
+                    onPressed: () => _runReply(message.nodeId, continuing: true),
                   ),
                 );
               case 'content_filter':
@@ -787,7 +821,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                   calm: true,
                   action: (
                     label: l10n.tavernRegenerate,
-                    onPressed: () => _run(() => _tavern.regenerate(widget.chatId, message.nodeId)),
+                    onPressed: () => _runReply(message.nodeId),
                   ),
                 );
               default:
@@ -813,7 +847,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                   label: l10n.commonRetry,
                   onPressed: switch (partial) {
                     null when draft != null => _send,
-                    final p? => () => _run(() => _tavern.regenerate(widget.chatId, p.nodeId)),
+                    final p? => () => _runReply(p.nodeId),
                     null => () => _run(start, continuing: continuing),
                   },
                 ),
@@ -1181,13 +1215,17 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     }
     final text = _input.text;
     _input.clear();
-    _countMessage();
+    _sendDraft(text);
+  }
+
+  void _sendDraft(String text) {
     // A group: the line goes to all of them, who answer in turn.
     if (_groupChat) {
+      _countMessage();
       _runGroup(() => _tavern.sendGroup(widget.chatId, text), draft: text);
       return;
     }
-    _run(() => _afterMvu(() => _tavern.send(widget.chatId, text)), draft: text);
+    _run(() => _sendAfterMvu(text), draft: text);
   }
 
   /// /continue, /regen, /imp: as the message menu and 帮我写 do them, on the
@@ -1205,9 +1243,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _input.clear();
     switch (command) {
       case TavernSlash.continueReply:
-        _run(() => _tavern.continueReply(widget.chatId, last.nodeId), continuing: true);
+        _runReply(last.nodeId, continuing: true);
       case TavernSlash.regenerate:
-        _run(() => _tavern.regenerate(widget.chatId, last.nodeId));
+        _runReply(last.nodeId);
       case TavernSlash.narrate || TavernSlash.sendOnly || TavernSlash.impersonate:
         break;
     }
@@ -1216,6 +1254,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// Stop, as ST's button: the reply, and the scripts' generations that are
   /// not silent (silent ones go on).
   void _stop() {
+    if (_waitingMvuDraft case final draft?) {
+      _waitingMvuDraft = null;
+      if (_input.text.isEmpty) _input.text = draft;
+      _finish();
+    } else if (_waitingMvuReply) {
+      _waitingMvuReply = false;
+      _finish();
+    }
     _tavern.stop(widget.chatId);
     if (_tavern.scripts case final TavernHelperGenerationControl helper) {
       unawaited(helper.stopNonSilentHelperGenerations());
@@ -1318,12 +1364,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   void _sendQuick(String text) {
     if (_running) return;
     Feel.tick();
-    _countMessage();
-    if (_groupChat) {
-      _runGroup(() => _tavern.sendGroup(widget.chatId, text), draft: text);
-      return;
-    }
-    _run(() => _afterMvu(() => _tavern.send(widget.chatId, text)), draft: text);
+    _sendDraft(text);
   }
 
   /// Long-press: the quick reply goes into the box to change first.
@@ -1385,12 +1426,26 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _focus.requestFocus();
   }
 
+  void _runReply(String nodeId, {bool continuing = false}) {
+    Stream<TavernEvent> start() => continuing
+        ? _tavern.continueReply(widget.chatId, nodeId)
+        : _tavern.regenerate(widget.chatId, nodeId);
+    _run(() {
+      if (_groupChat || _mvuOn == null || _mvuSettled) return start();
+      _waitingMvuReply = true;
+      return _afterMvu(() {
+        _waitingMvuReply = false;
+        return start();
+      });
+    }, continuing: continuing);
+  }
+
   /// 接着写: the newest reply goes on from where it stopped.
   void _continueLast() {
     final last = _messages?.lastOrNull;
     if (_running || last == null || last.role != TavernRole.character) return;
     Feel.tick();
-    _run(() => _tavern.continueReply(widget.chatId, last.nodeId), continuing: true);
+    _runReply(last.nodeId, continuing: true);
   }
 
   /// 掷骰: what came up joins whatever is in the box, on a line of its own.
@@ -1482,7 +1537,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     if (_running) return;
     final index = message.siblingIndex + delta;
     if (index >= message.siblingCount) {
-      _run(() => _tavern.regenerate(widget.chatId, message.nodeId));
+      _runReply(message.nodeId);
       return;
     }
     Feel.tick();
@@ -1564,11 +1619,22 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       case _MessageAction.copy:
         await Clipboard.setData(ClipboardData(text: message.text));
       case _MessageAction.readAloud:
+        if (reading) {
+          // Honor the stop action that was shown, even if playback has moved.
+          if (_readAsk?.id == readId) _readAsk = null;
+          _readAloud.stopWhere((id) => id == readId);
+          return;
+        }
         // What the bubble shows (through the display regex), not what is stored.
-        final ask = ++_readAsk;
-        final shown = await _tavern.displayText(widget.chatId, nodeId: message.nodeId, text: message.text);
-        if (!mounted || ask != _readAsk) return;
-        readAloudReply(context, readId, tavernStripMarkers(shown.superseded ? message.text : shown.text));
+        final ask = (id: readId, token: Object());
+        _readAsk = ask;
+        try {
+          final shown = await _tavern.displayText(widget.chatId, nodeId: message.nodeId, text: message.text);
+          if (!mounted || ask != _readAsk) return;
+          readAloudReply(context, readId, tavernStripMarkers(shown.superseded ? message.text : shown.text));
+        } finally {
+          if (_readAsk == ask) _readAsk = null;
+        }
       case _MessageAction.edit:
         await _edit(message);
       case _MessageAction.bookmark:
@@ -1576,9 +1642,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
         final now = await ref.read(tavernBookmarksProvider(widget.chatId).notifier).toggle(message);
         messenger?.showBriefNotice(now ? l10n.tavernBookmarkAdded : l10n.tavernBookmarkRemoved);
       case _MessageAction.regenerate:
-        if (!_running) _run(() => _tavern.regenerate(widget.chatId, message.nodeId));
+        if (!_running) _runReply(message.nodeId);
       case _MessageAction.continueReply:
-        if (!_running) _run(() => _tavern.continueReply(widget.chatId, message.nodeId), continuing: true);
+        if (!_running) _runReply(message.nodeId, continuing: true);
       case _MessageAction.inspect:
         await Navigator.of(context).push(TavernInspectorPage.route(widget.chatId, nodeId: message.nodeId));
       case _MessageAction.branchHere:
@@ -1873,22 +1939,11 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
         if (tavernUsesMvu(card.value)) _mvuOn = _turnOnMvu();
       }
     }
-    // The buttons the chat's scripts (global, preset, card) show, by each
-    // one's key: only where those scripts run (the canvas, scripts on).
-    // A script that changed its buttons (replaceScriptButtons…) shows those.
-    final live = _calls?.liveButtons.value ?? const <String, List<String>>{};
-    final scriptButtons = canvas && !ref.watch(tavernSettingsProvider.select((s) => s.islandNoScripts))
-        ? [
-            for (final s
-                in ref.watch(tavernChatScriptsProvider((widget.chatId, _canvasCharacter))).value?.scripts ??
-                    const <TavernRunnableScript>[])
-              if (s.buttonsEnabled)
-                for (final b in live[tavernScriptKey(s.owner)] ?? tavernScriptButtons(s)) (tavernScriptKey(s.owner), b),
-            // And what they put in ST's places for buttons (its QR bar…).
-            for (final b in _calls?.hostButtons.value ?? const <({String id, String label})>[])
-              ('$tavernHostButtonPrefix${b.id}', b.label),
-          ]
-        : const <(String, String)>[];
+    // Script buttons belong to the canvas while its scripts run. The tray reads their current labels.
+    final buttonScripts = canvas && !ref.watch(tavernSettingsProvider.select((s) => s.islandNoScripts))
+        ? ref.watch(tavernChatScriptsProvider((widget.chatId, _canvasCharacter))).value?.scripts ??
+              const <TavernRunnableScript>[]
+        : null;
     // The card's own scripts, where they wait on 整页画布 being on (off, and
     // not 视觉小说, which has no canvas): said over the composer with the way
     // to turn it on, until put away for this card. Not where the player chose
@@ -1932,12 +1987,10 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     // Each message's HTML made again only when its shown text changed.
     final canvasEntries = <TavernCanvasEntry>[];
     if (canvas) {
-      final made = <String, (String, String)>{};
+      final made = <String, _CanvasText>{};
       for (final (i, m) in (messages ?? const <TavernMessage>[]).indexed) {
         if (_running && m.nodeId == _streamNode) continue;
-        final source = tavernStripMarkers(shownText[m.nodeId] ?? m.text);
-        final kept = _canvasHtml[m.nodeId];
-        final html = made[m.nodeId] = kept != null && kept.$1 == source ? kept : (source, tavernStoryHtml(source));
+        final text = made[m.nodeId] = _canvasText(shownText[m.nodeId] ?? m.text, _canvasHtml[m.nodeId]);
         canvasEntries.add(
           TavernCanvasEntry(
             mesid: i,
@@ -1945,7 +1998,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
             name: tavernSpeaker(context, m),
             isUser: m.role == TavernRole.user,
             isSystem: m.role == TavernRole.narrator || m.role == TavernRole.system,
-            html: html.$2,
+            html: text.html,
           ),
         );
       }
@@ -2255,7 +2308,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                               replies: ref.watch(tavernQuickRepliesProvider),
                               onSend: _sendQuick,
                               onEdit: _editQuick,
-                              scriptButtons: scriptButtons,
+                              scripts: buttonScripts ?? const [],
+                              scriptCalls: buttonScripts == null ? null : _calls,
                               onScriptButton: _pressScriptButton,
                               onDice: () => unawaited(_dice()),
                               onAll: () => unawaited(_allQuick()),
@@ -2674,14 +2728,15 @@ class _QuickReplyRow extends StatelessWidget {
     required this.replies,
     required this.onSend,
     required this.onEdit,
-    this.scriptButtons = const [],
+    this.scripts = const [],
+    this.scriptCalls,
     this.onScriptButton,
     required this.onDice,
     required this.onAll,
   });
 
-  /// The buttons the card's own scripts show, by script and name, as given.
-  final List<(String, String)> scriptButtons;
+  final List<TavernRunnableScript> scripts;
+  final TavernCanvasCalls? scriptCalls;
   final void Function(String scriptId, String name)? onScriptButton;
 
   /// A group's members, before all else: a tap has that one speak next.
@@ -2709,7 +2764,27 @@ class _QuickReplyRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => _TrayRow(
+  Widget build(BuildContext context) {
+    final calls = scriptCalls;
+    Widget row() {
+      final live = calls?.liveButtons.value ?? const <String, List<String>>{};
+      return _row([
+        for (final s in scripts)
+          if (s.buttonsEnabled)
+            for (final b in live[tavernScriptKey(s.owner)] ?? tavernScriptButtons(s)) (tavernScriptKey(s.owner), b),
+        for (final b in calls?.hostButtons.value ?? const <({String id, String label})>[])
+          ('$tavernHostButtonPrefix${b.id}', b.label),
+      ]);
+    }
+
+    if (calls == null) return row();
+    return ListenableBuilder(
+      listenable: Listenable.merge([calls.liveButtons, calls.hostButtons]),
+      builder: (context, _) => row(),
+    );
+  }
+
+  Widget _row(List<(String, String)> scriptButtons) => _TrayRow(
     child: ListView.separated(
       key: const ValueKey('tavern-quick-replies'),
       scrollDirection: Axis.horizontal,
@@ -2725,11 +2800,11 @@ class _QuickReplyRow extends StatelessWidget {
               selected: false,
               onSelected: () => onSpeak?.call(members[i].$1),
             )
-          : _directedOrReply(context, i - members.length),
+          : _directedOrReply(context, i - members.length, scriptButtons),
     ),
   );
 
-  Widget _directedOrReply(BuildContext context, int at) => at < directed.length
+  Widget _directedOrReply(BuildContext context, int at, List<(String, String)> scriptButtons) => at < directed.length
       ? TavernArrive(
           key: ValueKey(('tavern-directed-arrive', at, directed[at])),
           index: at,
@@ -2744,9 +2819,9 @@ class _QuickReplyRow extends StatelessWidget {
             ),
           ),
         )
-      : _item(context, at - directed.length);
+      : _item(context, at - directed.length, scriptButtons);
 
-  Widget _item(BuildContext context, int i) {
+  Widget _item(BuildContext context, int i, List<(String, String)> scriptButtons) {
     if (i < replies.length) {
       return GestureDetector(
         key: ValueKey('tavern-qr-$i'),

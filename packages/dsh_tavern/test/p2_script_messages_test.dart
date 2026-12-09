@@ -650,6 +650,93 @@ void main() {
     h.expectNoGeneration();
   });
 
+  test('scalar message patches keep each physical row and its own data', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Scalar patches');
+    final chat = await h.emptyChat(character);
+    final context = await h.context(chat, characterId: character);
+    final made = await h.bridge.createChatMessages(context.id, [
+      for (var i = 0; i < 20; i++) TavernScriptMessageDraft(role: TavernScriptRole.user, message: 'before $i'),
+    ]);
+    final refs = [for (final row in made.upsertMessages) row.ref];
+    expect(refs, hasLength(20));
+    await h.bridge.setChatMessages(context.id, [
+      for (var i = 0; i < refs.length; i++)
+        TavernScriptMessagePatch(
+          ref: refs[i],
+          fields: {
+            'message': 'after $i',
+            'name': 'speaker $i',
+            'hidden': i.isOdd,
+            'data': {'n': i},
+          },
+        ),
+    ]);
+    final rows = (await h.bridge.getChatMessages(context.id, const TavernMessageRange(), includeSwipes: true)).messages;
+    expect(rows.map((row) => row.ref), refs);
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      expect([row.message, row.name, row.hidden], ['after $i', 'speaker $i', i.isOdd]);
+      expect(row.data, {'n': i});
+      expect(row.swipes.single.ref, refs[i]);
+      expect(row.swipes.single.data, row.data);
+    }
+    h.expectNoGeneration();
+  });
+
+  test('swipe columns follow planned siblings and reject stale column lengths atomically', () async {
+    final h = await ScriptFixture.open();
+    final branch = await _branches(h, withFirstChild: true);
+    final id = branch.context.id;
+    await h.bridge.setChatMessages(id, [
+      TavernScriptMessagePatch(
+        ref: branch.s,
+        fields: {
+          'swipesData': [
+            {'owner': 'left'},
+            {'owner': 'right'},
+          ],
+          'swipesInfo': [
+            {'marker': 'L'},
+            {'marker': 'R'},
+          ],
+        },
+      ),
+    ]);
+    await expectLater(
+      () => h.bridge.setChatMessages(id, [
+        TavernScriptMessagePatch(ref: branch.p, fields: {'message': 'must roll back'}),
+        TavernScriptMessagePatch(
+          ref: branch.t,
+          fields: {
+            'swipes': ['S', 'T', 'U'],
+          },
+        ),
+        TavernScriptMessagePatch(
+          ref: branch.s,
+          fields: {
+            'swipesData': [
+              {'owner': 'wrong-left'},
+              {'owner': 'wrong-right'},
+            ],
+          },
+        ),
+      ]),
+      throwsA(scriptError(TavernScriptErrorCode.invalidArgument)),
+    );
+    final rows = (await h.bridge.getChatMessages(id, const TavernMessageRange(), includeSwipes: true)).messages;
+    expect(rows.map((row) => row.ref), [branch.p, branch.t, branch.y]);
+    expect(rows.first.message, 'P');
+    final family = rows[1].swipes;
+    expect(family.map((swipe) => swipe.ref), [branch.s, branch.t]);
+    expect(family.map((swipe) => swipe.data), [
+      {'owner': 'left'},
+      {'owner': 'right'},
+    ]);
+    expect(family.map((swipe) => swipe.info['marker']), ['L', 'R']);
+    h.expectNoGeneration();
+  });
+
   test('batch inputs are captured once and stale or invalid identities never partially write', () async {
     final h = await ScriptFixture.open();
     final character = await h.card('Identity');

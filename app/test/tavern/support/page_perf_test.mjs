@@ -316,6 +316,52 @@ test('dshPerf: frames, those over 50 ms, the longest, every 5 s; nothing for a s
   assert.equal(posted.length, 1);
 });
 
+test('styles added or replaced after a draw keep their message root', () => {
+  const w = page();
+  const listeners = new Map();
+  const chat = {
+    addEventListener(type, listener, capture) {
+      if (capture) listeners.set(type, listener);
+    },
+  };
+  const report = (type, target) => listeners.get(type)?.({ target, currentTarget: chat });
+  const row = {
+    parentElement: chat,
+    dataset: {},
+    classList: { contains: (name) => name === 'mes' },
+    querySelector: () => box,
+  };
+  const styles = [];
+  const box = {
+    parentElement: row, dataset: {},
+    contains: (node) => styles.includes(node),
+    querySelectorAll: () => styles,
+  };
+  const sheet = () => ({ cssRules: [{ selectorText: 'body .weather' }, { selectorText: '#chat .weather' }] });
+  const style = () => ({ localName: 'style', parentElement: box, sheet: sheet() });
+  const first = style();
+  styles.push(first);
+  // Page startup installs resource listeners before the initial draw.
+  w.dshWatchStyles?.(chat);
+  w.dshScope(row);
+  const local = first.sheet.cssRules[0].selectorText;
+  assert.notEqual(local, 'body .weather');
+
+  first.sheet = sheet();
+  report('load', first);
+  assert.deepEqual(first.sheet.cssRules.map((r) => r.selectorText), [local, '#chat .weather']);
+
+  const later = style();
+  styles.push(later);
+  report('error', later); // An imported resource can fail while the local rules exist.
+  assert.deepEqual(later.sheet.cssRules.map((r) => r.selectorText), [local, '#chat .weather']);
+
+  row.dataset.streaming = '1';
+  later.sheet = sheet();
+  report('load', later);
+  assert.equal(later.sheet.cssRules[0].selectorText, 'body .weather');
+});
+
 test("dshScope: a page's html, body and :root styles stay in its message", () => {
   const w = page();
   const rule = (selectorText, inner) => ({ selectorText, ...(inner ? { cssRules: inner } : {}) });

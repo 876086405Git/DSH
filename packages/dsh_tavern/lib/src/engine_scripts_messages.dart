@@ -1195,7 +1195,7 @@ class _ScriptMessagePlan {
   void applyPatch(_CapturedMessagePatch captured, _ScriptDataContext? dataContext) {
     final originalTarget = page(captured.nodeId);
     final parent = links[captured.nodeId]!.parentId;
-    var family = children(parent);
+    late var family = children(parent);
     final fields = captured.fields;
     final supplied = fields['swipes'] as List<Object?>?;
     if (supplied != null) {

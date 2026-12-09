@@ -333,6 +333,40 @@ void main() {
     expect(quiet, isNot(contains('window.lib')));
   });
 
+  test('the last selected node and its visible sibling carry separate message variables', () {
+    const old = TavernScriptMessageRef(chatId: 'chat', nodeId: 'old');
+    const selected = TavernScriptMessageRef(chatId: 'chat', nodeId: 'selected');
+    final snapshot = TavernScriptSnapshot(
+      context: const TavernScriptContext(id: 'island', engineEpoch: 'e', instanceId: 'page', chatId: 'chat'),
+      engineEpoch: 'e',
+      lastSeq: 1,
+      pathRevision: 'r1',
+      capabilities: TavernScriptCapabilities(adapterVersion: '', methods: {}, scopes: {}, hostAttached: false),
+      messages: [
+        TavernScriptMessage(
+          messageId: 0,
+          ref: selected,
+          name: '客人',
+          role: TavernScriptRole.assistant,
+          nativeRole: TavernRole.character,
+          message: '雨',
+          swipeId: 1,
+          hasData: true,
+          rawData: const {'weather': 'rain'},
+          swipes: [
+            TavernScriptSwipe(ref: old, swipeId: 0, text: '晴', hasData: true, rawData: const {'weather': 'sun'}),
+            TavernScriptSwipe(ref: selected, swipeId: 1, text: '雨', hasData: true, rawData: const {'weather': 'rain'}),
+          ],
+        ),
+      ],
+    );
+    final story = TavernIslandStory.of(snapshot);
+    expect(story.floors[old.nodeId]!.floor, story.last.floor);
+    expect(story.floors[old.nodeId]!.data['weather'], 'sun');
+    expect(story.floors[selected.nodeId]!.data['weather'], 'rain');
+    expect(story.last.data['weather'], 'rain');
+  });
+
   test("an island's story: each message's floor and variables, the latest's, the chat's", () {
     final story = TavernIslandStory(
       floors: {

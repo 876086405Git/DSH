@@ -66,6 +66,56 @@ void main() {
     expect(drawn.keys.any((t) => t.contains('*')), isFalse);
   });
 
+  testWidgets('changing the palette recolors the same finished and streaming text', (tester) async {
+    const finished = ValueKey('finished-words');
+    const live = ValueKey('live-words');
+    final draft = ValueNotifier('「还在说」*招手*');
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: withTestFonts(buildLightTheme()),
+          home: Scaffold(
+            body: TavernReading(
+              child: Column(
+                children: [
+                  const MarkdownBody(key: finished, text: '*微笑*「早安」', selectable: false),
+                  ValueListenableBuilder<String>(
+                    valueListenable: draft,
+                    builder: (_, text, _) => MarkdownBody(key: live, text: text, streaming: true, selectable: false),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final settings = ProviderScope.containerOf(tester.element(find.byType(TavernReading))).read(tavernSettingsProvider.notifier);
+    final finishedState = tester.state(find.byKey(finished));
+    final liveState = tester.state(find.byKey(live));
+
+    for (final palette in [TavernPalette.ember, TavernPalette.ocean, TavernPalette.ember]) {
+      await settings.setPalette(palette);
+      await tester.pump();
+      final ink = TavernInk.of(palette, Brightness.light);
+      final drawn = _drawn(tester);
+      expect(drawn['「早安」'], ink.dialogue);
+      expect(drawn['微笑'], ink.action);
+      expect(drawn['「还在说」'], ink.dialogue);
+      expect(drawn['招手'], ink.action);
+      expect(find.byType(StreamingCursor), findsOneWidget);
+      expect(tester.state(find.byKey(finished)), same(finishedState));
+      expect(tester.state(find.byKey(live)), same(liveState));
+    }
+    draft.value += '「再见」';
+    await tester.pump();
+    expect(_drawn(tester)['「再见」'], TavernInk.of(TavernPalette.ember, Brightness.light).dialogue);
+    expect(find.byType(StreamingCursor), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    draft.dispose();
+  });
+
   testWidgets('素 draws the text as the app does', (tester) async {
     SharedPreferences.setMockInitialValues({TavernSettingsController.paletteKey: 'plain'});
     await _pump(tester, const TavernReading(child: MarkdownBody(text: _line, selectable: false)));

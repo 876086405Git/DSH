@@ -190,6 +190,7 @@ class TavernAudioNow {
   const TavernAudioNow({
     this.title = '',
     this.playing = false,
+    this.hasCurrent = false,
     this.tracks = 0,
     this.enabled = true,
     this.mode = 'repeat_all',
@@ -202,6 +203,7 @@ class TavernAudioNow {
     return TavernAudioNow(
       title: json['title'] is String ? json['title'] as String : '',
       playing: json['playing'] == true,
+      hasCurrent: json['hasCurrent'] == true,
       tracks: json['tracks'] is num ? (json['tracks'] as num).toInt() : 0,
       enabled: settings['enabled'] != false,
       mode: tavernAudioModes.contains(settings['mode']) ? settings['mode'] as String : 'repeat_all',
@@ -213,26 +215,29 @@ class TavernAudioNow {
 
   final String title;
   final bool playing;
+  /// A current track, including one removed from the playlist.
+  final bool hasCurrent;
   final int tracks;
   final bool enabled;
   final String mode;
   final num volume;
 
   /// Anything for the player to see: a list, or a track on.
-  bool get any => tracks > 0 || title.isNotEmpty;
+  bool get any => hasCurrent || playing || tracks > 0 || title.isNotEmpty;
 
   @override
   bool operator ==(Object other) =>
       other is TavernAudioNow &&
       other.title == title &&
       other.playing == playing &&
+      other.hasCurrent == hasCurrent &&
       other.tracks == tracks &&
       other.enabled == enabled &&
       other.mode == mode &&
       other.volume == volume;
 
   @override
-  int get hashCode => Object.hash(title, playing, tracks, enabled, mode, volume);
+  int get hashCode => Object.hash(title, playing, hasCurrent, tracks, enabled, mode, volume);
 }
 
 /// [chatId]'s canvas players as its page says they are ('bgm', 'ambient'),

@@ -20,16 +20,17 @@ import 'tavern_display_format.dart';
 String tavernCanvasHelpersJs({required bool mvu}) => 'var mvuWanted=$mvu;$tavernDisplayFormatJs$_js';
 
 const _js = r'''
-  var res={},ctx=null,storedPresets={},presetsLoading=null;
+  var res={},ctx=null,storedPresets={},presetsLoading=null,preloadedPresets=new WeakSet();
   function adoptResources(r,context){
     if(context)ctx=context;
     if(!r||!Object.keys(r).length)return;
     var before=(res.presetLibrary||{}).version,was=res.preset;
-    res=r;
-    presetDelivered(was,r.preset);
     if(card&&r.characterData&&r.characterData.data)card=r.characterData.data;
-    if(r.regex)regexes=regexBuckets(r.regex);
+    res=r;
+    if(r.regex)regexes=regexBuckets(r.regex,r.preset);
     if((r.presetLibrary||{}).version!==before)storedPresets={};
+    // Listeners can read these resources synchronously inside either event.
+    presetDelivered(was,r.preset);
   }
   function chatIdNow(){return ctx&&ctx.chatId||SillyTavern.getCurrentChatId()||null;}
   function share(name,f){dsh.scripts[name]=f;if(!window[name])window[name]=f;if(shared.indexOf(name)<0)shared.push(name);}
@@ -81,7 +82,7 @@ const _js = r'''
   // them as MVU's own does. A card's import of MagVarUpdate is this.
   var MVU_EVENTS={VARIABLE_INITIALIZED:'mag_variable_initialized',VARIABLE_UPDATE_STARTED:'mag_variable_update_started',
     COMMAND_PARSED:'mag_command_parsed',VARIABLE_UPDATE_ENDED:'mag_variable_update_ended'};
-  var mvuImport=/import\s*(?:[\w*{}\s,]+from\s*)?(['"])[^'"\n]*MagVarUpdate[^'"\n]*\1\s*;?/g;
+  var mvuImport=/import\s*(?:[\w*{}\s,]+from\s*)?(['"])[^'"\n]*MagVarUpdate[^'"\n]*\1/g;
   function withoutMvuImport(code){return mvuWanted?String(code).replace(mvuImport,'/* MagVarUpdate: built in */'):code;}
   function isMvuSrc(src){return mvuWanted&&/MagVarUpdate/i.test(String(src||''));}
   function reportIssues(list){if(list&&list.length)post({type:'issues',issues:list});}
@@ -168,8 +169,9 @@ const _js = r'''
     if(rule.source!=='preset')out.scope=rule.source;
     return out;
   }
-  function regexBuckets(view){
-    var b={global:[],preset:[],character:[],chat:[]};
+  function regexBuckets(view,preset){
+    // The preset revision belongs to this list, including while a change listener runs.
+    var b={global:[],preset:[],character:[],chat:[],presetVersion:(preset&&preset.version)||null};
     (view.rules||[]).forEach(function(r){if(b[r.source])b[r.source].push(helperRegex(r));});
     return b;
   }
@@ -197,8 +199,9 @@ const _js = r'''
     if(type==='preset')return {kind:'preset',preset:{kind:'current'}};
     throw new TypeError('type is global, character or preset');
   }
-  function writeRegexes(target,list){
+  function writeRegexes(target,list,expectedVersion){
     return call('readTavernRegexesForWrite',{target:target}).then(function(s){
+      if(expectedVersion!==undefined&&s.version!==expectedVersion)throw refused('revisionConflict','The preset changed while its regexes were being updated.');
       var byId={};s.items.forEach(function(i){if(i.raw&&i.raw.id!=null)byId[i.raw.id]=i;});
       return call('replaceTavernRegexes',{target:target,expectedVersion:s.version,items:list.map(function(h){
         var old=byId[h.id];return {engineId:old?old.engineId:undefined,raw:rawRegex(h,old&&old.raw)};
@@ -217,19 +220,28 @@ const _js = r'''
       var inline={};both[1].items.forEach(function(i){if(i.raw&&i.raw.id!=null)inline[i.raw.id]=i;});
       var library=list.filter(function(h){return inLibrary[h.id];});
       var rest=list.filter(function(h){return !inLibrary[h.id];});
-      return call('replaceTavernRegexes',{target:{kind:'globalLibrary'},expectedVersion:both[0].version,items:library.map(function(h){
+      var libraryItems=library.map(function(h){
         var old=inLibrary[h.id];return {engineId:old.engineId,raw:rawRegex(h,old.raw)};
-      })}).then(function(){
-        return call('replaceTavernRegexes',{target:{kind:'globalInline'},expectedVersion:both[1].version,items:rest.map(function(h){
-          var old=inline[h.id];return {raw:rawRegex(h,old&&old.raw)};
-        })});
+      });
+      var inlineItems=rest.map(function(h){
+        var old=inline[h.id];return {raw:rawRegex(h,old&&old.raw)};
+      });
+      return call('replaceTavernRegexes',{target:{kind:'globalLibrary'},expectedVersion:both[0].version,items:libraryItems}).then(function(saved){
+        return call('replaceTavernRegexes',{target:{kind:'globalInline'},expectedVersion:both[1].version,items:inlineItems}).catch(function(e){
+          if(saved.version!==both[0].version)e.committed=true;
+          throw e;
+        });
       });
     }).then(function(){});
   });}
   function updateTavernRegexesWith(updater,o){return attempt(function(){
     var type=(o&&(o.type||o.scope))||'global';
-    var now=getTavernRegexes({type:type});
-    return Promise.resolve(updater(now)).then(function(n){n=n===undefined?now:n;return replaceTavernRegexes(n,o).then(function(){return n;});});
+    var now=getTavernRegexes({type:type}),version=type==='preset'&&regexes.presetVersion;
+    return Promise.resolve(updater(now)).then(function(n){
+      n=n===undefined?now:n;
+      var write=type==='preset'?writeRegexes(regexTarget(type),[].concat(n||[]),version):replaceTavernRegexes(n,{type:type});
+      return write.then(function(){return n;});
+    });
   });}
   share('replaceTavernRegexes',watched(replaceTavernRegexes));share('updateTavernRegexesWith',watched(updateTavernRegexesWith));
 
@@ -675,13 +687,21 @@ const _js = r'''
   function inUse(name){return name==null||name==='in_use';}
   function preloadPresets(){
     if(presetsLoading)return presetsLoading;
-    var token=(res.presetLibrary||{}).version;
-    presetsLoading=Promise.all(((res.presetLibrary||{}).presets||[]).map(function(p){
+    var library=res.presetLibrary||{},token=library.version;
+    // Only a read confirmed against this library can skip the next fetch.
+    // A write reply can arrive after a newer library was already loaded.
+    var missing=(library.presets||[]).filter(function(p){
+      return token==null||!preloadedPresets.has(storedPresets[p.id]);
+    });
+    if(!missing.length)return;
+    presetsLoading=Promise.all(missing.map(function(p){
       return call('readPreset',{ref:{kind:'stored',presetId:p.id}}).then(function(s){return s;},function(){return null;});
     })).then(function(list){
       presetsLoading=null;
       if((res.presetLibrary||{}).version!==token)return;
-      list.forEach(function(s){if(s)storedPresets[s.ref.presetId]=s;});
+      list.forEach(function(s){if(s){
+        storedPresets[s.ref.presetId]=s;preloadedPresets.add(s);
+      }});
     });
     return presetsLoading;
   }
@@ -760,9 +780,19 @@ const _js = r'''
     });
   });}
   function updateCharacterWith(name,updater){return attempt(function(){
-    return getCharacter(name).then(function(c){
-      return Promise.resolve(updater(c)).then(function(n){n=n===undefined?c:n;return replaceCharacter(name,n).then(function(){return n;});});
-    });
+    function update(){
+      var version=(res.characterData||{}).version;
+      return getCharacter(name).then(function(c){
+        if(!version)throw refused('revisionConflict','The character version is unavailable.');
+        return Promise.resolve(updater(c)).then(function(n){
+          if((res.characterData||{}).version!==version)throw refused('revisionConflict','The character changed while it was being edited.');
+          n=n===undefined?c:n;
+          return replaceCharacter(name,n).then(function(){return n;});
+        });
+      });
+    }
+    // The card embedded in the opening document has no write version yet.
+    return card&&!res.characterData?dsh.scripts.ready().then(update):update();
   });}
   share('replaceCharacter',watched(replaceCharacter));share('updateCharacterWith',watched(updateCharacterWith));
 ''';

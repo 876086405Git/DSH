@@ -499,6 +499,7 @@ $preload
   }
 $tavernOffscreenJs
 $tavernScopeJs
+  dshWatchStyles(chat);
   var sight=dshOffscreen();
   // 省电渲染: each newly drawn piece's styles calmed.
   var lowPower=$lowPower,webKitTextZoom=$webKitTextZoom;
@@ -690,7 +691,8 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
   function ask(method,params){
     return new Promise(function(ok,no){
       var id=++callSeq;calls[id]={ok:ok,no:no};
-      post({type:'call',id:id,method:method,params:params===undefined?{}:params});
+      try{post({type:'call',id:id,method:method,params:params===undefined?{}:params});}
+      catch(e){delete calls[id];throw e;}
     });
   }
   function call(method,params){
@@ -815,7 +817,12 @@ $tavernPrepareFontStylesJs
   // write reads back at once, then settles to what the engine kept, or back
   // to that if it was refused; only the latest write to a scope counts.
   var vars={},msgs=[],loading=null;
-  function clone(v){return v===undefined?undefined:JSON.parse(JSON.stringify(v));}
+  function clone(v){
+    if(v===null||v===undefined||typeof v==='string'||typeof v==='boolean')return v;
+    // JSON turns negative zero into zero and non-finite numbers into null.
+    if(typeof v==='number')return Number.isFinite(v)?v||0:null;
+    return JSON.parse(JSON.stringify(v));
+  }
   function slot(o){
     var type=(o&&o.type)||'chat';
     if(type==='message'){
@@ -1178,12 +1185,38 @@ $tavernPrepareFontStylesJs
   // variables), fresh from this page's copy at each reading; getContext();
   // the chat's id; its events and the preset in use (tavernCanvasHostJs).
   // The rest of ST's interface is not here, rather than faked.
+  function emptyStObject(value){
+    if(!value||typeof value!=='object'||Array.isArray(value))return false;
+    for(var key in value)return false;
+    return true;
+  }
   function stMessage(x){
     var ss=x.swipes&&x.swipes.length?x.swipes:null;
-    var out={name:x.name,is_user:x.role==='user',is_system:!!x.hidden,mes:x.message,extra:x.extra||{},
-      swipe_id:x.swipeId||0,variables:ss?ss.map(function(s){return s.data||{};}):[x.data||{}]};
-    if(ss)out.swipes=ss.map(function(s){return s.text;});
-    return clone(out);
+    var body=x.message,isText=typeof body==='string';
+    var vars=ss?ss.map(function(s){return s.data||{};}):[x.data||{}];
+    var swipeId=x.swipeId||0,extra=x.extra||{};
+    if(typeof x.name==='string'&&isText&&Number.isSafeInteger(swipeId)&&emptyStObject(extra)){
+      var i=0;
+      while(i<vars.length&&emptyStObject(vars[i])&&(!ss||typeof (ss[i]&&ss[i].text)==='string'))i++;
+      if(i===vars.length){
+        var emptyVars=[];
+        for(i=0;i<vars.length;i++)emptyVars.push({});
+        var fast={name:x.name,is_user:x.role==='user',is_system:!!x.hidden,mes:body,extra:{},
+          swipe_id:swipeId,variables:emptyVars};
+        if(ss)fast.swipes=ss.map(function(s){return s.text;});
+        return fast;
+      }
+    }
+    // Keep long immutable texts out of the JSON copy of the mutable fields.
+    var out=clone({name:x.name,is_user:x.role==='user',is_system:!!x.hidden,mes:isText?'':body,extra:extra,
+      swipe_id:swipeId,variables:vars});
+    if(isText)out.mes=body;
+    if(ss)out.swipes=Array.from(ss,function(s){
+      var text=s&&s.text;
+      // Unusual wire values keep JSON array semantics, including a missing text becoming null.
+      return typeof text==='string'?text:clone([text])[0];
+    });
+    return out;
   }
   var SillyTavern={
     getContext:function(){return SillyTavern;},
@@ -1360,7 +1393,7 @@ $tavernPrepareFontStylesJs
       var now={};
       ['bgm','ambient'].forEach(function(t){
         var c=channel(t),n=getCurrentAudio(t);
-        now[t]={title:n.title,playing:n.playing,tracks:c.list.length,settings:clone(c.settings)};
+        now[t]={title:n.title,playing:n.playing,hasCurrent:!!n.src,tracks:c.list.length,settings:clone(c.settings)};
       });
       post({type:'audioNow',now:now});
     },0);
@@ -1730,7 +1763,7 @@ $tavernPrepareFontStylesJs
     var entry={seen:false,failed:null,done:null};
     var out=new Watched(function(ok,no){p.then(ok,no);});
     out.w=entry;
-    entry.done=Promise.prototype.then.call(out,null,function(e){entry.failed=e||new Error('failed');});
+    entry.done=Promise.prototype.then.call(out,function(){},function(e){entry.failed=e||new Error('failed');});
     watching.forEach(function(w){w.entries.push(entry);});
     return out;
   }

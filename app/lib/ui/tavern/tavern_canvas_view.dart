@@ -20,6 +20,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_canvas.dart';
+import '../../tavern/tavern_canvas_answer.dart';
 import '../../tavern/tavern_canvas_audio.dart';
 import '../../tavern/tavern_canvas_calls.dart';
 import '../../tavern/tavern_canvas_helpers.dart' show tavernMvuIssueText;
@@ -596,6 +597,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final controller = _controller;
     final document = _document;
     final calls = widget.calls;
+    final method = request['method'];
     final reply = calls == null
         ? {
             'id': request['id'],
@@ -604,7 +606,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
           }
         : await calls.handle(request);
     if (!mounted || controller == null || !identical(controller, _controller) || document != _document) return;
-    await controller.runJavaScript('window.dsh&&dsh.answer(${jsonEncode(reply)})').catchError((_) {});
+    await controller.runJavaScript(tavernCanvasAnswerJs(method, reply)).catchError((_) {});
   }
 
   /// The user's personas and this chat's, for the card scripts that ask

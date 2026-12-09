@@ -186,8 +186,44 @@ void main() {
     final page = _canvas();
     expect(page, contains(tavernCanvasHostJs));
     expect(page.indexOf(tavernCanvasHostJs), greaterThan(page.indexOf('function adoptResources(')));
-    expect(page, contains('res=r;\n    presetDelivered(was,r.preset);'));
+    expect(page, stringContainsInOrder(['res=r;', 'presetDelivered(was,r.preset);']));
     expect(page, contains('function startFrame(s){\n    hostAnchors();'));
     expect(page, contains("if(d.kind==='press'){press(d.id);return;}"));
+  });
+
+  test('preset regex updates use the list read by the updater', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-regex-updates-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_regex_update_test.mjs'],
+      environment: {'DSH_REGEX_UPDATE_PAGE': file.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
+  test('variable helpers keep JSON values independent without serializing each scalar', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-variable-scalars-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final page = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_variable_scalars_test.mjs'],
+      environment: {'DSH_CANVAS_PAGE': page.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
+
+  test('canvas context detaches empty message data without JSON round trips', () async {
+    final dir = Directory.systemTemp.createTempSync('dsh-context-empty-data-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final page = File('${dir.path}/canvas.html')..writeAsStringSync(_canvas());
+    final result = await Process.run(
+      'node',
+      ['--test', 'test/tavern/support/canvas_context_empty_data_test.mjs'],
+      environment: {'DSH_CANVAS_PAGE': page.path},
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 }

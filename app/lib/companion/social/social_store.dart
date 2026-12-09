@@ -48,7 +48,6 @@ class SocialStore {
         seen INTEGER NOT NULL, kept INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS postcards_at ON postcards(at DESC);
-      CREATE INDEX IF NOT EXISTS postcards_recent ON postcards(kept) WHERE kept=0;
       -- Receipts survive trimming a postcard, disconnection and re-pairing.
       CREATE TABLE IF NOT EXISTS receipts (
         id TEXT PRIMARY KEY, peer TEXT NOT NULL, sent_at INTEGER
@@ -533,12 +532,7 @@ class SocialStore {
     _db.execute('DELETE FROM outbox WHERE fish=? AND pair_card IS NOT NULL', [fishId]);
   }
 
-  void expirePendingPairs(DateTime now) {
-    final due = _db.select('SELECT 1 FROM pending_pairs WHERE refused IS NULL AND sent_at<=? LIMIT 1', [
-      now.subtract(pendingPairLifetime).millisecondsSinceEpoch,
-    ]);
-    if (due.isNotEmpty) _transaction(() => _expirePendingPairs(now));
-  }
+  void expirePendingPairs(DateTime now) => _transaction(() => _expirePendingPairs(now));
 
   void _expirePendingPairs(DateTime now) {
     final cutoff = now.subtract(pendingPairLifetime).millisecondsSinceEpoch;
