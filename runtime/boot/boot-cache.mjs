@@ -177,9 +177,11 @@ export function install({ roots = ROOTS, fsImpl = fs, stdout = process.stdout, m
   }
 
   let timer;
+  let tail = '';
   function uninstall() {
     if (!active) return;
     active = false;
+    tail = '';
     cache.clear();
     clearTimeout(timer);
     if (fsImpl.realpathSync === realpathSync) fsImpl.realpathSync = original.realpathSync;
@@ -192,7 +194,9 @@ export function install({ roots = ROOTS, fsImpl = fs, stdout = process.stdout, m
   function watch(chunk, ...rest) {
     const result = Reflect.apply(original.write, this, [chunk, ...rest]);
     const text = typeof chunk === 'string' ? chunk : ArrayBuffer.isView(chunk) ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString() : String(chunk);
-    if (text.includes('?token=')) uninstall();
+    const window = tail + text;
+    if (window.includes('?token=')) uninstall();
+    else tail = window.slice(-6);
     return result;
   }
 

@@ -139,6 +139,8 @@ class TawcrootLinksTest {
             // Running as root (some CI containers) reads it anyway.
             if (home.canRead()) return
             assertTrue(result.unseen)
+            assertEquals(1, result.unreadableDirs)
+            assertEquals(0, result.missingObjects)
             assertFalse(result.storeRemoved)
             assertTrue(store.exists())
         } finally {
@@ -167,7 +169,7 @@ class TawcrootLinksTest {
         obj("1", "one")
         val good = name("root/good", "1")
         val dangling = name("root/dangling", "2")
-        assertEquals(TawcrootLinks.Result.Done(1, false, unseen = true), migration().run())
+        assertEquals(TawcrootLinks.Result.Done(1, false, unseen = true, unreadableDirs = 0, missingObjects = 1), migration().run())
         assertEquals("one", good.readText())
         assertTrue(Files.isSymbolicLink(dangling.toPath()))
         assertTrue(store.exists())

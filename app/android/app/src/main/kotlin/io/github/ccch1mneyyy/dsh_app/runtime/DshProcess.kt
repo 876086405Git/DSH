@@ -74,6 +74,10 @@ class DshProcess(
     var tawc: Boolean = false
         private set
 
+    /** True only once tawcroot-specific launch setup (dev-view or process spawn) begins. */
+    @Volatile var tawcLaunchAttempted: Boolean = false
+        private set
+
     val launchDiagnostics = LaunchDiagnostics()
     val executionMode: String? get() = launchDiagnostics.currentMode(process?.isAlive == true)
 
@@ -200,7 +204,9 @@ class DshProcess(
             env.putAll(plan.environment)
         }
         if (tawcPlan != null) {
+            tawcLaunchAttempted = true
             TawcrootLaunch.writeDevView(tawcPlan.devView)
+            tawcLaunchAttempted = false
             builder.command(tawcPlan.argv).directory(File(tawcPlan.cwd))
             env.clear()
             env.putAll(tawcPlan.environment)
@@ -218,6 +224,7 @@ class DshProcess(
             return
         }
         onLaunchMethod?.invoke(direct)
+        if (tawcPlan != null) tawcLaunchAttempted = true
         val p = builder.start()
         process = p
         launchDiagnostics.spawned()
@@ -302,7 +309,14 @@ class DshProcess(
             throw IllegalStateException("files from the tawcroot launch need ${result.need shr 20} MB plus " +
                 "${L2sMigration.MARGIN shr 20} MB spare to switch back, ${result.free shr 20} MB free; free up space or turn tawcroot on again")
         }
-        listener.onLog("[dsh-app] tawcroot: turned ${(result as TawcrootLinks.Result.Done).names} linked names into files in ${(System.nanoTime() - started) / 1_000_000} ms", "system")
+        val done = result as TawcrootLinks.Result.Done
+        listener.onLog("[dsh-app] tawcroot: turned ${done.names} linked names into files in ${(System.nanoTime() - started) / 1_000_000} ms", "system")
+        if (done.unseen) {
+            listener.onLog(
+                "[dsh-app] tawcroot: conversion incomplete (${done.unreadableDirs} unreadable path(s), ${done.missingObjects} missing object(s)); kept link store so data can still be recovered",
+                "system",
+            )
+        }
     }
 
     /** Waits for cleanup and exit reporting; zero waits until completion. */

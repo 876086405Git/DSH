@@ -144,43 +144,47 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     internal fun shouldAutoStart(autoStart: Boolean): Boolean =
         LaunchStart.shouldStart(autoStart, phase.wire, safeState.wire, autoSafe(), strikes)
 
-    fun status(): Map<String, Any?> = mapOf(
-        "abi" to (runCatching { manifest.abi }.getOrNull() ?: Build.SUPPORTED_ABIS.firstOrNull()),
-        "bundledVersion" to runCatching { manifest.runtimeVersion }.getOrNull(),
-        "installedVersion" to runCatching { installer.installedVersion() }.getOrNull(),
-        "dshVersion" to runCatching { manifest.dshVersion }.getOrNull(),
-        "nodeVersion" to runCatching { manifest.nodeVersion }.getOrNull(),
-        "phase" to phase.wire,
-        "baseUrl" to baseUrl,
-        "token" to token,
-        "managedSkillGeneration" to managedSkillGate.generationFor(token),
-        "error" to error,
-        "mode" to if (currentModeSafe()) "safe" else "normal",
-        "safeState" to safeState.wire,
-        "safeReason" to safeReason,
-        "strikes" to strikes,
-        "autoSafe" to autoSafe(),
-        "workspaceRecovery" to workspaceRecovery.enabled,
-        "failure" to failure?.toMap(),
-        "mainFailure" to mainFailure?.toMap(),
-        "healthyAt" to healthyAt,
-        "networkBlocked" to networkAccess.isBlocked,
-        "networkBlockedAt" to networkAccess.blockedAt,
-        "directEngineEnabled" to directEngine().enabled,
-        "directEngineAvailable" to directEngineAvailable(),
-        "directEngineActive" to (process?.executionMode == "direct"),
-        "directEngineFallbackReason" to lastLaunch?.fallbackReason,
-        "tawcEngineEnabled" to tawcEngine().enabled,
-        "tawcEngineAvailable" to (tawcEngineUnavailable() == null),
-        "tawcEngineActive" to (process?.executionMode == "tawcroot"),
-        "tawcRecoveryAvailable" to (failure?.prootCompatibilityFailure == true && !currentModeSafe() &&
-            tawcEngine().saved != true && tawcEngineUnavailable() == null),
-        "currentExecutionMode" to process?.executionMode,
-        "launchSelectedMode" to lastLaunch?.selectedMode,
-        "launchSpawned" to (lastLaunch?.spawned == true),
-        "launchFailureReason" to lastLaunch?.failureReason,
-        "tidyingFiles" to tidyingFiles,
-    )
+    fun status(): Map<String, Any?> {
+        val direct = directEngine()
+        val tawc = tawcEngine()
+        return mapOf(
+            "abi" to (runCatching { manifest.abi }.getOrNull() ?: Build.SUPPORTED_ABIS.firstOrNull()),
+            "bundledVersion" to runCatching { manifest.runtimeVersion }.getOrNull(),
+            "installedVersion" to runCatching { installer.installedVersion() }.getOrNull(),
+            "dshVersion" to runCatching { manifest.dshVersion }.getOrNull(),
+            "nodeVersion" to runCatching { manifest.nodeVersion }.getOrNull(),
+            "phase" to phase.wire,
+            "baseUrl" to baseUrl,
+            "token" to token,
+            "managedSkillGeneration" to managedSkillGate.generationFor(token),
+            "error" to error,
+            "mode" to if (currentModeSafe()) "safe" else "normal",
+            "safeState" to safeState.wire,
+            "safeReason" to safeReason,
+            "strikes" to strikes,
+            "autoSafe" to autoSafe(),
+            "workspaceRecovery" to workspaceRecovery.enabled,
+            "failure" to failure?.toMap(),
+            "mainFailure" to mainFailure?.toMap(),
+            "healthyAt" to healthyAt,
+            "networkBlocked" to networkAccess.isBlocked,
+            "networkBlockedAt" to networkAccess.blockedAt,
+            "directEngineEnabled" to direct.enabled,
+            "directEngineAvailable" to direct.available,
+            "directEngineActive" to (process?.executionMode == "direct"),
+            "directEngineFallbackReason" to lastLaunch?.fallbackReason,
+            "tawcEngineEnabled" to tawc.enabled,
+            "tawcEngineAvailable" to tawc.available,
+            "tawcEngineActive" to (process?.executionMode == "tawcroot"),
+            "tawcRecoveryAvailable" to (failure?.prootCompatibilityFailure == true && !currentModeSafe() &&
+                tawc.saved != true && tawc.available),
+            "currentExecutionMode" to process?.executionMode,
+            "launchSelectedMode" to lastLaunch?.selectedMode,
+            "launchSpawned" to (lastLaunch?.spawned == true),
+            "launchFailureReason" to lastLaunch?.failureReason,
+            "tidyingFiles" to tidyingFiles,
+        )
+    }
 
     private fun directEngine() = DirectLaunch.Preference(
         saved = if (prefs.contains(K_DIRECT_ENGINE)) prefs.getBoolean(K_DIRECT_ENGINE, false) else null,
@@ -699,7 +703,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                     if (gen != runGen) return@execute
                     process = null
                     PhoneControl.get(app).onEngineStopped()
-                    if (launched?.tawc == true && stopGen < gen && !resetting) {
+                    val failedProcess = launched
+                    if (failedProcess != null &&
+                        SafePolicy.tawcStartExceptionFailed(e, failedProcess.tawc, failedProcess.tawcLaunchAttempted) &&
+                        stopGen < gen && !resetting) {
                         // A tawcroot start that threw: the same fallback as onExit's, unless
                         // onExit (through awaitExit) already took it.
                         val runtime = manifest.runtimeVersion
@@ -1177,7 +1184,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
             token = null
             healthyAt = null
             log("[dsh-app] DSH exited with code $code", "system")
-            if (source.tawc && readyAt == null && !expected && stopGen < runGen) {
+            val tail = synchronized(runTail) { runTail.toList() }
+            var f = CrashClassifier.classify(code, readyAt, SystemClock.elapsedRealtime(), System.currentTimeMillis(), tail, runSafe, source.direct)
+            if (readyAt == null && !expected && stopGen < runGen &&
+                SafePolicy.tawcLaunchFailed(f, source.tawc, source.tawcLaunchAttempted)) {
                 // tawcroot never got DSH up: PRoot from now on with this runtime, no failure card,
                 // no strike. A new runtime, or turning tawcroot on again, gives it another try.
                 prefs.edit().putString(K_TAWC_FAILED, manifest.runtimeVersion).apply()
@@ -1188,8 +1198,6 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 restartNow("with compatible launch")
                 return
             }
-            val tail = synchronized(runTail) { runTail.toList() }
-            var f = CrashClassifier.classify(code, readyAt, SystemClock.elapsedRealtime(), System.currentTimeMillis(), tail, runSafe, source.direct)
             val startupError = source.startupError
             // A token deadline must not hide crash evidence already in the tail (#75); a silent
             // loader or a STOP that followed still ends as a plain startup failure.
