@@ -14,15 +14,16 @@ import 'package:intl/intl.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
-import '../../state/app_pulse_state.dart';
+import '../../state/github_stars_state.dart';
 import '../../state/visit_days_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/sliding_number.dart';
 import '../common/smooth_size.dart';
-import '../common/status_dot.dart';
+import '../common/pressable.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import '../star/star_prompt_dialog.dart' show openStarProject;
 import 'brand_mark.dart';
 
 Future<void> showVisitCalendar(BuildContext context) =>
@@ -68,6 +69,7 @@ class _VisitCalendarState extends ConsumerState<VisitCalendar> with SingleTicker
     _month = DateTime(now.year, now.month);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(ref.read(githubStarsProvider.notifier).refresh());
       // Open across midnight: today still counts.
       unawaited(ref.read(visitDaysProvider.notifier).mark());
       ref.listenManual(visitDaysProvider, (_, visits) => _begin(visits), fireImmediately: true);
@@ -113,7 +115,7 @@ class _VisitCalendarState extends ConsumerState<VisitCalendar> with SingleTicker
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final visits = ref.watch(visitDaysProvider);
-    final pulse = ref.watch(appPulseProvider).value;
+    final stars = ref.watch(githubStarsProvider);
     final now = ref.watch(visitClockProvider)();
     final today = dayKey(now);
     // Until today's bubble is lit, the counts are yesterday's; they roll on with it.
@@ -192,20 +194,28 @@ class _VisitCalendarState extends ConsumerState<VisitCalendar> with SingleTicker
                       ),
                     ),
                   ),
-                  if (pulse != null) ...[
+                  if (stars != null) ...[
                     const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const StatusDot(tone: StatusTone.ok, size: 6),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            l10n.pulseOnlineLine(pulse.online, pulse.today),
-                            style: AppType.tabular(TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                    // Goes to the project's page, as 关于's 「给 dsh-go 点个 star」 does.
+                    Pressable(
+                      onTap: () => openStarProject(
+                        ProviderScope.containerOf(context, listen: false),
+                        ScaffoldMessenger.maybeOf(context),
+                      ),
+                      haptic: false,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(AppIcons.starProject, size: 13, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              l10n.visitStarsLine(stars),
+                              style: AppType.tabular(TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ],

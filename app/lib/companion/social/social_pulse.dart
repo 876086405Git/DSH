@@ -9,14 +9,7 @@ import 'social_pulse_cadence.dart';
 import 'social_store.dart';
 import 'social_types.dart';
 
-/// The Ocean Pulse while [enabled]: a count every few minutes in the
-/// foreground. It posts the anonymous heartbeat only while [heartbeat] holds;
-/// otherwise it just reads the count.
-Stream<OceanPulse?> watchSocialPulse(
-  Ref ref, {
-  required bool Function() enabled,
-  bool Function() heartbeat = _always,
-}) {
+Stream<OceanPulse?> watchSocialPulse(Ref ref, {required bool Function() enabled}) {
   final output = StreamController<OceanPulse?>();
   final client = ref.read(socialClientProvider);
   final store = ref.read(socialStoreProvider.future);
@@ -43,9 +36,8 @@ Stream<OceanPulse?> watchSocialPulse(
     try {
       final db = await store;
       if (!current()) return;
-      final beat = heartbeat();
-      final post = beat && cadence.reserveFor(db, now());
-      reserved = beat;
+      final post = cadence.reserveFor(db, now());
+      reserved = true;
       final count = await client.pulse(heartbeat: post);
       if (current()) output.add(count);
     } on Object {
@@ -87,5 +79,3 @@ Stream<OceanPulse?> watchSocialPulse(
   unawaited(refresh());
   return output.stream;
 }
-
-bool _always() => true;

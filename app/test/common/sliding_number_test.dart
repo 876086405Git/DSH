@@ -1,8 +1,4 @@
-import 'package:dsh_app/companion/social/social_types.dart';
-import 'package:dsh_app/state/app_pulse_state.dart';
 import 'package:dsh_app/ui/common/sliding_number.dart';
-import 'package:dsh_app/ui/shell/brand_mark.dart';
-import 'package:dsh_app/ui/shell/drawer_pulse.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,37 +50,5 @@ void main() {
     await tester.pumpWidget(number(6, still: true));
     await tester.pump();
     expect(_shown(tester), '6');
-  });
-
-  group('the drawer\'s top line', () {
-    testWidgets('is the wordmark until a count arrives', (tester) async {
-      await tester.pumpWidget(
-        testApp(
-          const Center(child: DrawerPulse()),
-          overrides: [appPulseProvider.overrideWith((ref) => const Stream<OceanPulse>.empty())],
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('DSH'), findsOneWidget);
-      expect(find.byType(SlidingNumber), findsNothing);
-    });
-
-    testWidgets('then the whale and how many are online', (tester) async {
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(
-        testApp(
-          const Center(child: DrawerPulse()),
-          overrides: [
-            appPulseProvider.overrideWith((ref) => Stream.value(const OceanPulse(online: 128, today: 902))),
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('DSH'), findsNothing);
-      expect(find.byType(BrandMark), findsOneWidget);
-      expect(find.text('人在线'), findsOneWidget);
-      expect(find.bySemanticsLabel('此刻 128 人在线，今天 902 人来过\n来过的日子'), findsOneWidget);
-      semantics.dispose();
-    });
   });
 }

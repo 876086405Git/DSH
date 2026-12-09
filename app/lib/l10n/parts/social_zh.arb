@@ -8,14 +8,6 @@
       "today": {"type": "int", "format": "decimalPattern"}
     }
   },
-  "pulseOnline": "人在线",
-  "pulseOnlineLine": "此刻 {online} 人在线，今天 {today} 人来过",
-  "@pulseOnlineLine": {
-    "placeholders": {
-      "online": {"type": "int", "format": "decimalPattern"},
-      "today": {"type": "int", "format": "decimalPattern"}
-    }
-  },
   "porchPulseHidden": "深潜中 · 邻居暂时找不到你家",
   "porchCardSection": "外出名片",
   "porchCardHint": "邻居只看得到这张名片上的内容",

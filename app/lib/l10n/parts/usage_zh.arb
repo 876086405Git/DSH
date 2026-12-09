@@ -1,12 +1,12 @@
 {
   "usageStatsTitle": "发送匿名使用统计",
   "usageStatsSection": "改进 DSH Go",
-  "usageStatsFooter": "仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号；App 开着时每几分钟发一次匿名在线心跳（每天换号，不记 IP）。不影响 Google ML Kit SDK 的统计。",
+  "usageStatsFooter": "仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号。不影响 Google ML Kit SDK 的统计。",
   "usageNoticeBody": "不含对话和个人信息，可随时关闭",
   "usageUpgradeNotice": "新增匿名使用统计，帮我们把 DSH Go 做得更好。\n不含对话和个人信息。",
   "usageV4Welcome": "按日汇总功能与模型用量，不含对话，可随时关闭。",
   "usageV4Notice": "按日汇总功能使用、模型用量和崩溃情况，不含对话。",
   "usageUpgradeLearn": "了解",
   "usageUpgradeOff": "关闭",
-  "usageStatsAndroidFooter": "上报匿名功能统计（不含对话、文件和账号），App 开着时每几分钟发一次匿名在线心跳。关闭后 Android 仅统计基础日活。"
+  "usageStatsAndroidFooter": "上报匿名功能统计（不含对话、文件和账号）。关闭后 Android 仅统计基础日活。"
 }

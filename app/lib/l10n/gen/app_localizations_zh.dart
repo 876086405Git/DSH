@@ -21937,19 +21937,6 @@ class L10nZh extends L10n {
   }
 
   @override
-  String get pulseOnline => '人在线';
-
-  @override
-  String pulseOnlineLine(int online, int today) {
-    final intl.NumberFormat onlineNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String onlineString = onlineNumberFormat.format(online);
-    final intl.NumberFormat todayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String todayString = todayNumberFormat.format(today);
-
-    return '此刻 $onlineString 人在线，今天 $todayString 人来过';
-  }
-
-  @override
   String get porchPulseHidden => '深潜中 · 邻居暂时找不到你家';
 
   @override
@@ -28345,8 +28332,7 @@ class L10nZh extends L10n {
   String get usageStatsSection => '改进 DSH Go';
 
   @override
-  String get usageStatsFooter =>
-      '仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号；App 开着时每几分钟发一次匿名在线心跳（每天换号，不记 IP）。不影响 Google ML Kit SDK 的统计。';
+  String get usageStatsFooter => '仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号。不影响 Google ML Kit SDK 的统计。';
 
   @override
   String get usageNoticeBody => '不含对话和个人信息，可随时关闭';
@@ -28367,7 +28353,7 @@ class L10nZh extends L10n {
   String get usageUpgradeOff => '关闭';
 
   @override
-  String get usageStatsAndroidFooter => '上报匿名功能统计（不含对话、文件和账号），App 开着时每几分钟发一次匿名在线心跳。关闭后 Android 仅统计基础日活。';
+  String get usageStatsAndroidFooter => '上报匿名功能统计（不含对话、文件和账号）。关闭后 Android 仅统计基础日活。';
 
   @override
   String viewArtifactSaved(String value) {
@@ -29890,6 +29876,19 @@ class L10nZh extends L10n {
 
   @override
   String get visitMilestone365 => '一整年，谢谢你每天都来';
+
+  @override
+  String visitTopLine(int count) {
+    return '来过 $count 天';
+  }
+
+  @override
+  String visitStarsLine(int stars) {
+    final intl.NumberFormat starsNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String starsString = starsNumberFormat.format(stars);
+
+    return '$starsString 人在 GitHub 点了 Star';
+  }
 
   @override
   String get voiceSettingsTitle => '语音';

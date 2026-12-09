@@ -13146,20 +13146,6 @@
       }
     }
   },
-  "pulseOnline": "人在线",
-  "pulseOnlineLine": "此刻 {online} 人在线，今天 {today} 人来过",
-  "@pulseOnlineLine": {
-    "placeholders": {
-      "online": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "today": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
   "porchPulseHidden": "深潜中 · 邻居暂时找不到你家",
   "porchCardSection": "外出名片",
   "porchCardHint": "邻居只看得到这张名片上的内容",
@@ -17117,14 +17103,14 @@
   },
   "usageStatsTitle": "发送匿名使用统计",
   "usageStatsSection": "改进 DSH Go",
-  "usageStatsFooter": "仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号；App 开着时每几分钟发一次匿名在线心跳（每天换号，不记 IP）。不影响 Google ML Kit SDK 的统计。",
+  "usageStatsFooter": "仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号。不影响 Google ML Kit SDK 的统计。",
   "usageNoticeBody": "不含对话和个人信息，可随时关闭",
   "usageUpgradeNotice": "新增匿名使用统计，帮我们把 DSH Go 做得更好。\n不含对话和个人信息。",
   "usageV4Welcome": "按日汇总功能与模型用量，不含对话，可随时关闭。",
   "usageV4Notice": "按日汇总功能使用、模型用量和崩溃情况，不含对话。",
   "usageUpgradeLearn": "了解",
   "usageUpgradeOff": "关闭",
-  "usageStatsAndroidFooter": "上报匿名功能统计（不含对话、文件和账号），App 开着时每几分钟发一次匿名在线心跳。关闭后 Android 仅统计基础日活。",
+  "usageStatsAndroidFooter": "上报匿名功能统计（不含对话、文件和账号）。关闭后 Android 仅统计基础日活。",
   "viewArtifactSaved": "已存到 {value}",
   "@viewArtifactSaved": {
     "placeholders": {
@@ -18563,6 +18549,23 @@
   "visitMilestone30": "连续 30 天，攒满一个月的泡泡",
   "visitMilestone100": "100 天了，这片海有你一份",
   "visitMilestone365": "一整年，谢谢你每天都来",
+  "visitTopLine": "来过 {count} 天",
+  "@visitTopLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "visitStarsLine": "{stars} 人在 GitHub 点了 Star",
+  "@visitStarsLine": {
+    "placeholders": {
+      "stars": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "voiceSettingsTitle": "语音",
   "voiceModeAuto": "自动",
   "voiceModeSystem": "系统",

@@ -8,14 +8,6 @@
       "today": {"type": "int", "format": "decimalPattern"}
     }
   },
-  "pulseOnline": "online",
-  "pulseOnlineLine": "{online} online now, {today} came by today",
-  "@pulseOnlineLine": {
-    "placeholders": {
-      "online": {"type": "int", "format": "decimalPattern"},
-      "today": {"type": "int", "format": "decimalPattern"}
-    }
-  },
   "porchPulseHidden": "Diving · neighbors can't find your home for now",
   "porchCardSection": "Outfit card",
   "porchCardHint": "Neighbors see only what's on this card",

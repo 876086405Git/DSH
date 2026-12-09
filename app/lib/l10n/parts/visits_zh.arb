@@ -27,5 +27,22 @@
   "visitMilestone14": "两周没断，浪都认得你了",
   "visitMilestone30": "连续 30 天，攒满一个月的泡泡",
   "visitMilestone100": "100 天了，这片海有你一份",
-  "visitMilestone365": "一整年，谢谢你每天都来"
+  "visitMilestone365": "一整年，谢谢你每天都来",
+  "visitTopLine": "来过 {count} 天",
+  "@visitTopLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "visitStarsLine": "{stars} 人在 GitHub 点了 Star",
+  "@visitStarsLine": {
+    "placeholders": {
+      "stars": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  }
 }
