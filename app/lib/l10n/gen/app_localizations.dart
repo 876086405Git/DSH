@@ -10541,7 +10541,7 @@ abstract class L10n {
   /// No description provided for @companionModelFullHint.
   ///
   /// In zh, this message translates to:
-  /// **'她这个会话的模型，看屏吐槽和整理记忆也跟着用'**
+  /// **'看屏吐槽、整理记忆也用它'**
   String get companionModelFullHint;
 
   /// No description provided for @companionModelFlash.
@@ -44727,19 +44727,19 @@ abstract class L10n {
   /// No description provided for @tavernErrorNoKey.
   ///
   /// In zh, this message translates to:
-  /// **'先在设置里填 DeepSeek API Key'**
+  /// **'先在酒馆设置里配好模型：填 DeepSeek API Key，或加一个渠道'**
   String get tavernErrorNoKey;
 
   /// No description provided for @tavernKeyMissing.
   ///
   /// In zh, this message translates to:
-  /// **'还没填 DeepSeek API Key'**
+  /// **'还没配模型：填 DeepSeek Key，或加一个渠道'**
   String get tavernKeyMissing;
 
   /// No description provided for @tavernKeyMissingAction.
   ///
   /// In zh, this message translates to:
-  /// **'去填写'**
+  /// **'去配置'**
   String get tavernKeyMissingAction;
 
   /// No description provided for @tavernErrorBadKey.
@@ -48033,7 +48033,7 @@ abstract class L10n {
   /// No description provided for @tavernComposerNoKey.
   ///
   /// In zh, this message translates to:
-  /// **'填好 Key 就能开始'**
+  /// **'配好模型就能开始'**
   String get tavernComposerNoKey;
 
   /// No description provided for @tavernWriteOwn.
@@ -50039,6 +50039,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'从 App 的渠道复制'**
   String get tavernChannelCopyFromApp;
+
+  /// No description provided for @tavernSetupDeepSeek.
+  ///
+  /// In zh, this message translates to:
+  /// **'填 DeepSeek API Key'**
+  String get tavernSetupDeepSeek;
+
+  /// No description provided for @tavernSetupChannelNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'第三方、中转站或自己电脑上的模型'**
+  String get tavernSetupChannelNote;
+
+  /// No description provided for @tavernChannelFromApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'酒馆改用 App 里的「{name}」'**
+  String tavernChannelFromApp(String name);
 
   /// No description provided for @tavernModelName.
   ///

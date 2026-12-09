@@ -45,6 +45,7 @@ import 'companion_initiative_owner.dart';
 import 'companion_maps.dart';
 import 'companion_moves.dart';
 import 'companion_pack.dart';
+import 'companion_roster.dart' show currentCompanionSourceKey;
 import 'companion_public_lookup.dart';
 import 'companion_recall_prefs.dart';
 import 'companion_reminder.dart';
@@ -327,12 +328,24 @@ class CompanionAgent extends ChangeNotifier {
       run.isCurrent() &&
       run.memory.store.hasControlRevision(run.controlRevision);
 
+  /// Her model for one stateless text round outside a turn (the porch's card and visits): Full,
+  /// the bound Host session's model, whichever provider the engine serves it from (a third-party
+  /// one included, Agent calls or not); otherwise the phone's DeepSeek route. With neither, a
+  /// [CompanionHostError]. With the room closed, she is the character the settings hold.
+  Future<CompanionMemoryTransport?> auxiliaryRoute() async => _modelTransport(
+    isCurrent: () => !_disposed,
+    textOnly: true,
+    sourceKey: _visit?.characterSourceKey ?? await currentCompanionSourceKey() ?? companionBundledCharacterKey,
+  );
+
   /// Resolve before reserving a physical request. The Session supplies only
   /// the selected model; this stateless route never reads its old transcript
   /// or starts its AgentLoop. Every round uses the phone's current context.
   Future<CompanionMemoryTransport?> _modelTransport({
     required bool Function() isCurrent,
     bool forMemory = false,
+    bool textOnly = false,
+    String? sourceKey,
   }) async {
     if (!isCurrent()) throw const DshClosedException('Companion turn changed');
     final ref = _ref;
@@ -379,7 +392,7 @@ class CompanionAgent extends ChangeNotifier {
       // A stateless round may borrow an existing selection. Only an explicit
       // Session operation may create, archive or renegotiate a binding.
       final bindings = ref.read(companionSessionsProvider.notifier);
-      final selected = await bindings.existingForCharacter(host, _visit?.characterSourceKey);
+      final selected = await bindings.existingForCharacter(host, sourceKey ?? _visit?.characterSourceKey);
       if (!current()) throw const DshClosedException('Companion Host route changed');
       if (selected == null) return forMemory ? _memoryTransport?.call() ?? phone : phone;
       final capability = await client.readCompanionAuxiliaryCapability(selected.sessionId);
@@ -387,7 +400,8 @@ class CompanionAgent extends ChangeNotifier {
         return phoneOrFail(const CompanionHostError(CompanionHostFailure.unavailable));
       }
       if (!current()) throw const DshClosedException('Companion Host route changed');
-      if (!capability.agentSupported && phone.configured) return phone;
+      // A text-only round needs no Agent calls: her Host model serves it either way.
+      if (!textOnly && !capability.agentSupported && phone.configured) return phone;
       // Without a phone key, legacy auxiliary can still serve no-tool followup.
       return CompanionHostMemoryTransport(client: client, capability: capability, isCurrent: current);
     } on CompanionAuxiliaryFailure catch (error) {

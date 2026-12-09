@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:dsh_app/companion/companion_state.dart' show companionLightClientProvider;
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/diagnostics/redact.dart' show redactionMark;
+import 'package:dsh_app/state/companion_agent_state.dart'
+    show companionAgentMemoryTransportProvider, companionSocialRouteProvider;
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/usage/usage_stats.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +52,11 @@ ProviderContainer _phone(_Usage usage, MockClientHandler reply, {String key = 'f
       settingsProvider.overrideWithBuild((_, _) => AppSettings(apiKey: key, companionLightModel: 'deepseek-v4-pro')),
       companionLightClientProvider.overrideWithValue(() => MockClient(reply)),
       usageStatsProvider.overrideWith(() => usage),
+      // The phone's own wire: no Host session to take her route through.
+      companionSocialRouteProvider.overrideWith(
+        (ref) =>
+            () async => ref.read(companionAgentMemoryTransportProvider),
+      ),
     ],
   );
   addTearDown(phone.dispose);

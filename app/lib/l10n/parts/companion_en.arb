@@ -204,7 +204,7 @@
   "companionModeFull": "Full",
   "companionModeFullHint": "DSH on the host, with tools and phone control",
   "companionModelTitle": "Her model",
-  "companionModelFullHint": "Her conversation's model; her screen remarks and memory use it too",
+  "companionModelFullHint": "Screen remarks and memory use it too",
   "companionModelFlash": "DeepSeek Flash",
   "companionModelFlashHint": "Fast and cheap",
   "companionModelPro": "DeepSeek V4 Pro",

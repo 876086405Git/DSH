@@ -83,7 +83,7 @@ void main() {
     await tester.tap(find.byIcon(AppIcons.send));
     await _settle(tester);
 
-    expect(find.text('先在设置里填 DeepSeek API Key'), findsOneWidget);
+    expect(find.text('先在酒馆设置里配好模型：填 DeepSeek API Key，或加一个渠道'), findsOneWidget);
     expect(find.widgetWithText(TextField, '外面怎么了？'), findsOneWidget);
     final banner = find.byKey(const ValueKey('tavern-error'));
     expect(find.descendant(of: banner, matching: find.text('设置')), findsOneWidget);
@@ -314,7 +314,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tavern-write-for-me')));
     await _settle(tester);
 
-    expect(find.text('先在设置里填 DeepSeek API Key'), findsOneWidget);
+    expect(find.text('先在酒馆设置里配好模型：填 DeepSeek API Key，或加一个渠道'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('tavern-error')), matching: find.text('设置')), findsOneWidget);
   });
 }

@@ -99,6 +99,12 @@ void main() {
     expect(find.byType(Texture), findsNWidgets(2));
     expect(tester.widget<Texture>(find.byType(Texture).first).textureId, 9);
     expect(find.byType(ImageFiltered), findsNWidgets(2), reason: 'blurred as the bake is');
+    // The band's mask covers the veil's whole box, so an edge row the engine rounds out of the
+    // band's clip is multiplied by it too (it read as a hairline above the bar).
+    expect(
+      tester.getSize(find.descendant(of: find.byType(BackdropVeil), matching: find.byType(ShaderMask))),
+      tester.getSize(find.byType(BackdropVeil)),
+    );
     // Once live video is playing at full fade, the static poster veil is omitted so it cannot bleed through the feather.
     expect(find.descendant(of: find.byType(BackdropVeil), matching: find.byType(CustomPaint)), findsNothing);
   });

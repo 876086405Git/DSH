@@ -58,6 +58,14 @@ final companionAgentMemoryTransportProvider = Provider<CompanionMemoryTransport>
   );
 });
 
+/// The porch's text-only model route (her card, her visits): her own, so whatever model she talks
+/// with (a third-party one the engine serves included) works there too; the phone's DeepSeek
+/// route when she has no Host session. Throws CompanionHostError when there is neither.
+final companionSocialRouteProvider = Provider<Future<CompanionMemoryTransport> Function()>((ref) {
+  return () async =>
+      await ref.read(companionAgentProvider).auxiliaryRoute() ?? ref.read(companionAgentMemoryTransportProvider);
+});
+
 typedef CompanionAgentHost = ({HostRef host, DshClient? client});
 
 /// The existing unset preference means full with a connection, light without

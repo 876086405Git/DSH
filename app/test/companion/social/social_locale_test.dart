@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:dsh_app/companion/companion_memory_worker.dart' show CompanionAuxiliaryReply, CompanionMemoryTransport;
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/l10n/l10n.dart';
-import 'package:dsh_app/state/companion_agent_state.dart' show companionAgentMemoryTransportProvider;
+import 'package:dsh_app/state/companion_agent_state.dart' show companionSocialRouteProvider;
 import 'package:dsh_app/state/settings_state.dart' show AppSettings, settingsProvider;
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,7 +93,7 @@ void main() {
       });
       final container = ProviderContainer(
         overrides: [
-          companionAgentMemoryTransportProvider.overrideWithValue(transport),
+          companionSocialRouteProvider.overrideWithValue(() async => transport),
           settingsProvider.overrideWithBuild((_, _) => const AppSettings()),
         ],
       );

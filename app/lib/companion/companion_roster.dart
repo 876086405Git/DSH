@@ -29,6 +29,13 @@ Future<bool> _enqueue(Future<bool> Function() handoff) {
   });
 }
 
+/// The character whose name and persona the settings hold (her source key), with no room open;
+/// null before any companion has moved in.
+Future<String?> currentCompanionSourceKey() async {
+  await _queue;
+  return (await SharedPreferences.getInstance()).getString(_ownerKey);
+}
+
 /// Read a settled durable owner, including on restart after a handoff.
 Future<String?> currentSocialRosterOwner() async {
   await _queue;

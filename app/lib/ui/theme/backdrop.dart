@@ -1145,9 +1145,12 @@ class _VideoBand extends StatelessWidget {
               ? Rect.fromLTWH(0, 0, page.width, band)
               : Rect.fromLTWH(0, page.height - band, page.width, band);
           final cushion = feather > 0 ? _VeilPainter.edgeCushion : 0.0;
+          // The clip's open edge on a whole device pixel: a fractional one is rounded out by the
+          // engine, and that extra row read as a hairline across the page above the bar.
+          final dpr = MediaQuery.devicePixelRatioOf(context);
           final maskedRect = fromTop
-              ? Rect.fromLTRB(0, 0, page.width, math.min(page.height, rect.bottom + cushion))
-              : Rect.fromLTRB(0, math.max(0.0, rect.top - cushion), page.width, page.height);
+              ? Rect.fromLTRB(0, 0, page.width, math.min(page.height, ((rect.bottom + cushion) * dpr).ceil() / dpr))
+              : Rect.fromLTRB(0, math.max(0.0, ((rect.top - cushion) * dpr).floor() / dpr), page.width, page.height);
           final edge = (feather / band).clamp(0.0, 1.0);
           // The veil's eased ramp, as a mask over the band.
           final samples = feather > 16 ? 16 : 8;
@@ -1171,21 +1174,24 @@ class _VideoBand extends StatelessWidget {
           final pad = math.max(cushion, video.sigma > 0 ? 3 * video.sigma : 0.0);
           final sample = bandInArea.inflate(pad).intersect(Offset.zero & area);
           if (sample.isEmpty) return const SizedBox.shrink();
-          final shaderRect = rect.shift(-maskedRect.topLeft);
-          return Stack(
-            children: [
-              Positioned.fromRect(
-                rect: maskedRect,
-                child: FadeTransition(
-                  opacity: fade,
-                  child: ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (_) => LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: colors,
-                      stops: stops,
-                    ).createShader(shaderRect),
+          // The mask spans the whole page, not just the band: every pixel of the band's layer,
+          // rounded-out edges included, is multiplied by it, and outside the ramp that is 0
+          // (as [_VeilPainter] covers its layer with drawPaint).
+          return FadeTransition(
+            opacity: fade,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (_) => LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: colors,
+                stops: stops,
+              ).createShader(rect),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fromRect(
+                    rect: maskedRect,
                     child: ClipRect(
                       child: OverflowBox(
                         alignment: Alignment.topLeft,
@@ -1200,9 +1206,9 @@ class _VideoBand extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           );
         },
       );
