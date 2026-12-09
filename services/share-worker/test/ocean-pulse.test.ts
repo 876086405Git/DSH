@@ -153,8 +153,8 @@ describe('ocean pulse', () => {
       const before = now;
       now += random(16_000);
       if (before < MIDNIGHT && now >= MIDNIGHT) seen.clear();
-      vi.setSystemTime(now);
       if (i % 43 === 0) f.restart();
+      f.pulse.now = () => now;
       if (i % 97 === 0) await f.pulse.alarm();
       const headers = new Headers();
       if (random(5) !== 0) {

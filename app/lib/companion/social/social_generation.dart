@@ -36,7 +36,10 @@ final _hostPath = RegExp(
 );
 final _hostDot = RegExp(r'[.．｡]');
 final _trailingPunctuation = RegExp(r'[.,!?:;)\]}）】》」』]+$');
-final _phone = RegExp(r'(?<![a-z\d])(?:\+?\d[ ().-]*){6,14}\d(?![a-z\d])', caseSensitive: false);
+final _phone = RegExp(
+  r'(?<![a-z\d\uFF10-\uFF19])(?:\+?[\d\uFF10-\uFF19][ ().-]*){6,14}[\d\uFF10-\uFF19](?![a-z\d\uFF10-\uFF19])',
+  caseSensitive: false,
+);
 // A bare slash can join Unicode words; multiple segments remain path candidates.
 final _path = RegExp(
   r'''(?:[A-Za-z]:[\\/]|\\\\|(?<![\w<])(?:~|\.{1,2})/'''
@@ -56,17 +59,18 @@ String _maskWithPunctuation(Match match) => '$redactionMark${_trailingPunctuatio
 
 String _maskContacts(String text) {
   var cleaned = text.replaceAll(_privateKey, redactionMark);
-  if (cleaned.contains('@')) cleaned = cleaned.replaceAll(_email, redactionMark);
+  final at = cleaned.indexOf('@');
+  if (at >= 0 && cleaned.indexOf('.', at + 1) >= 0) cleaned = cleaned.replaceAll(_email, redactionMark);
   if (_urlMarker.hasMatch(cleaned)) cleaned = cleaned.replaceAllMapped(_url, _maskWithPunctuation);
   // A host/path link needs a dot before a slash. A local filename may end in .txt.
   final dot = cleaned.indexOf(_hostDot);
   if (dot >= 0 && cleaned.indexOf('/', dot + 1) >= 0) {
     cleaned = cleaned.replaceAllMapped(_hostPath, _maskWithPunctuation);
   }
-  return cleaned
-      .replaceAll(_quotedPath, redactionMark)
-      .replaceAllMapped(_path, _maskWithPunctuation)
-      .replaceAll(_phone, redactionMark);
+  if (cleaned.contains('/') || cleaned.contains(r'\')) {
+    cleaned = cleaned.replaceAll(_quotedPath, redactionMark).replaceAllMapped(_path, _maskWithPunctuation);
+  }
+  return cleaned.replaceAll(_phone, redactionMark);
 }
 
 String socialInput(String text) {
