@@ -119,6 +119,106 @@ describe('mail frame alarm scans', () => {
     return { boxes, storage, sql, post, observe, close() { sql.mockRestore(); storage.db.close(); } };
   }
 
+  describe('mail ack alarm scans', () => {
+    const unknownId = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+
+    function signedMail(f: ReturnType<typeof frameBox>) {
+      const privateKey = createPrivateKey({ format: 'jwk', key: {
+        kty: 'OKP', crv: 'Ed25519', d: fixture.ed25519Seed, x: fixture.signingKey,
+      } });
+      const { env } = makeEnv({ BLIND_MAILBOX: f.boxes.binding });
+      return (ids?: string[]) => {
+        const method = ids === undefined ? 'GET' : 'POST';
+        const path = `/api/fish/v1/${fixture.fishId}/mail${ids === undefined ? '' : '/ack'}`;
+        const body = ids === undefined ? undefined : JSON.stringify({ ids });
+        const time = Date.now();
+        const payload = ['dsh.fish.req.v1', method, path, time, createHash('sha256').update(body ?? '').digest('hex')].join('\n');
+        return worker.fetch(new Request(ORIGIN + path, { method, body, headers: {
+          'X-Fish-Time': String(time), 'X-Fish-Key': fixture.signingKey,
+          'X-Fish-Sig': sign(null, Buffer.from(payload), privateKey).toString('base64url'),
+        } }), env, makeCtx().ctx);
+      };
+    }
+
+    it.each([{ ids: [] }, { ids: [unknownId] }])('keeps a warm minimum without scanning when ack removes no frames: $ids', async ({ ids }) => {
+      let now = START;
+      const f = frameBox(() => now), signed = signedMail(f);
+      try {
+        expect((await f.post(7)).status).toBe(204);
+        expect((await signed()).status).toBe(200);
+        expect(f.storage.alarm).toBe(START + FIVE_MIN + 1);
+        f.sql.mockClear();
+        now = START + 1000;
+        vi.setSystemTime(now);
+        const response = await signed(ids);
+        expect({ observed: f.observe(response), body: await response.text(), cache: response.headers.get('Cache-Control') }).toEqual({
+          observed: {
+            status: 204, alarm: START + FIVE_MIN + 1, minScans: 0, expiryScans: 0,
+            frames: [{ at: START, bytes: 1, body: 'Bw' }],
+          },
+          body: '', cache: 'no-store',
+        });
+        expect(f.storage.db.prepare('SELECT until FROM seen ORDER BY until').all()).toEqual([
+          { until: START + FIVE_MIN + 1 }, { until: now + FIVE_MIN + 1 },
+        ]);
+        expect(f.storage.db.prepare('SELECT COUNT(*) AS count FROM frame_sources').get()).toEqual({ count: 1 });
+      } finally { f.close(); }
+    });
+
+    it('executes every ack batch and retains earlier deletions when the last batch misses', async () => {
+      let now = START - WEEK + 1000;
+      const f = frameBox(() => now), signed = signedMail(f);
+      try {
+        expect((await f.post(7)).status).toBe(204);
+        now += 1000;
+        expect((await f.post(8)).status).toBe(204);
+        now = START;
+        const frames = (await (await signed()).json() as { frames: { id: string }[] }).frames;
+        expect(frames).toHaveLength(2);
+        expect(f.storage.alarm).toBe(START + 1000);
+        const ids = Array<string>(1001).fill(unknownId);
+        ids[0] = frames[0]!.id;
+        ids[500] = frames[1]!.id;
+        f.sql.mockClear();
+        expect(f.observe(await signed(ids))).toEqual({
+          status: 204, alarm: START + FIVE_MIN + 1, minScans: 1, expiryScans: 0, frames: [],
+        });
+        expect(f.storage.db.prepare('SELECT COUNT(*) AS count FROM frame_sources').get()).toEqual({ count: 0 });
+      } finally { f.close(); }
+    });
+
+    it('recomputes the minimum when ack removes a zero-byte legacy row', async () => {
+      const f = frameBox(() => START), signed = signedMail(f);
+      try {
+        expect((await f.post(7)).status).toBe(204);
+        const legacyId = '00000000-0000-0000-0000-000000000000';
+        f.storage.db.prepare('INSERT INTO frames VALUES (?, ?, ?, ?)').run(legacyId, START - WEEK + 1000, '', 0);
+        f.boxes.restart(fixture.fishId);
+        expect((await signed()).status).toBe(200);
+        expect(f.storage.alarm).toBe(START + 1000);
+        f.sql.mockClear();
+        expect(f.observe(await signed([legacyId]))).toEqual({
+          status: 204, alarm: START + FIVE_MIN + 1, minScans: 1, expiryScans: 0,
+          frames: [{ at: START, bytes: 1, body: 'Bw' }],
+        });
+      } finally { f.close(); }
+    });
+
+    it('still scans when an empty ack introduces an earlier seen deadline', async () => {
+      const f = frameBox(() => START), signed = signedMail(f);
+      try {
+        expect((await f.post(7)).status).toBe(204);
+        expect(f.storage.alarm).toBe(START + WEEK);
+        f.sql.mockClear();
+        expect(f.observe(await signed([]))).toEqual({
+          status: 204, alarm: START + FIVE_MIN + 1, minScans: 1, expiryScans: 0,
+          frames: [{ at: START, bytes: 1, body: 'Bw' }],
+        });
+        expect(f.storage.db.prepare('SELECT until FROM seen').all()).toEqual([{ until: START + FIVE_MIN + 1 }]);
+      } finally { f.close(); }
+    });
+  });
+
   it('skips the warm anonymous MIN scan without changing frames or the alarm', async () => {
     let now = START;
     const f = frameBox(() => now);

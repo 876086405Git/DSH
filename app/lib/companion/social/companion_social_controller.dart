@@ -279,6 +279,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       _checkLive(epoch);
       final name = ref.read(companionNameProvider) ?? await ref.read(companionPackNameProvider.future) ?? '';
       _checkLive(epoch);
+      if (ticket != _draftTicket) return;
       final alias = ref.read(workshopAccountProvider).login;
       final base = SocialCard(
         fishId: _self.fishId,
@@ -449,10 +450,15 @@ class RealCompanionSocialController extends CompanionSocialController {
     }, forCurrentCompanion: true);
   }
 
-  SocialNeighbor _neighbor(String fishId) => state.neighbors.firstWhere(
-    (n) => n.card.fishId == fishId,
-    orElse: () => throw const SocialException(SocialFailure.neighborGone),
-  );
+  SocialNeighbor _visitNeighbor(String fishId) {
+    final peer = state.neighbors.firstWhere(
+      (n) => n.card.fishId == fishId,
+      orElse: () => throw const SocialException(SocialFailure.neighborGone),
+    );
+    final cap = state.pace.perNeighborDailyCap;
+    if (cap != null && peer.visitsToday >= cap) throw const SocialException(SocialFailure.dailyCapReached);
+    return peer;
+  }
 
   @override
   Future<void> sync() => _syncing ??= _ordered(_poll).whenComplete(() => _syncing = null).then((_) async {
@@ -640,9 +646,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     final epoch = _rosterEpoch;
     _render();
     if (_outing != null) throw const SocialException(SocialFailure.outingUnderway);
-    final peer = _neighbor(fishId);
-    final cap = state.pace.perNeighborDailyCap;
-    if (cap != null && peer.visitsToday >= cap) throw const SocialException(SocialFailure.dailyCapReached);
+    _visitNeighbor(fishId);
     if (note != null) requirePublicText([note]);
     final from = _published();
     final hosted = await _client.getCard(fishId);
@@ -653,10 +657,12 @@ class RealCompanionSocialController extends CompanionSocialController {
     if (wire == null) throw const SocialException(SocialFailure.neighborGone);
     final cached = await _client.codec.verify(wire);
     _checkLive(epoch);
+    // Reconciliation may withdraw the card without advancing the notifier epoch.
+    if (_own != from) return;
     if (wanted != null && !wanted()) return;
     _render();
     final visitor = _model(runner);
-    final trip = SocialOuting(neighbor: _neighbor(fishId), gift: gift, startedAt: _now);
+    final trip = SocialOuting(neighbor: _visitNeighbor(fishId), gift: gift, startedAt: _now);
     final previousHomecoming = _homecoming;
     final previousFailure = _visitFailure;
     _outing = trip;

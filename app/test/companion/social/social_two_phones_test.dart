@@ -857,6 +857,67 @@ void main() {
     expect(guest.state.outing, isNull);
   });
 
+  test('a tighter daily cap during a manual host lookup prevents another model run', () async {
+    await pair();
+    await guest.actions.setPace(const SocialPace(pace: VisitPace.manual, perNeighborDailyCap: null));
+    await guest.actions.sendVisit(host.id, gift: VisitGift.tea);
+    await guest.waitStarted.future.timeout(const Duration(seconds: 5));
+    guest.finishWait.complete();
+    await guest.until((s) => s.homecoming != null);
+    await guest.actions.sync();
+    await host.actions.sync();
+    final first = guest.state.postcards.single.id;
+    final received = host.state.postcards.single.id;
+    expect(guest.runner.calls, hasLength(1));
+    expect(guest.state.neighbors.single.visitsToday, 1);
+    guest.actions.acknowledgeHomecoming();
+    guest.waitStarted = Completer();
+    guest.finishWait = Completer();
+
+    final store = await guest.container.read(socialStoreProvider.future);
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final card = '/api/fish/v1/${host.id}/card';
+    worker.beforeRequest = (request) async {
+      if (request.method == 'GET' && request.url.path == card && !entered.isCompleted) {
+        entered.complete();
+        await release.future;
+      }
+    };
+
+    SocialFailure? rejected;
+    final departure = guest.actions.sendVisit(host.id, gift: VisitGift.shell).catchError((Object error) {
+      if (error is! SocialException || error.failure != SocialFailure.dailyCapReached) throw error;
+      rejected = error.failure;
+    });
+    try {
+      await entered.future.timeout(const Duration(seconds: 5));
+      expect(guest.state.outing, isNull);
+      expect(guest.runner.calls, hasLength(1));
+      expect(store.pace.perNeighborDailyCap, isNull);
+      await guest.actions
+          .setPace(const SocialPace(pace: VisitPace.manual, perNeighborDailyCap: 1))
+          .timeout(const Duration(seconds: 5));
+      expect(guest.state.pace.perNeighborDailyCap, 1);
+      expect(store.pace.perNeighborDailyCap, 1);
+    } finally {
+      worker.beforeRequest = null;
+      release.complete();
+      guest.finishWait.complete();
+      await departure.timeout(const Duration(seconds: 5));
+      if (guest.state.outing != null) await guest.until((s) => s.outing == null);
+    }
+
+    await guest.actions.sync();
+    await host.actions.sync();
+    final saved = store.snapshot(worker.now);
+    expect(saved.neighbors.single.visitsToday, 1);
+    expect(saved.postcards.single.id, first);
+    expect(host.state.postcards.single.id, received);
+    expect(guest.runner.calls, hasLength(1), reason: 'The first visit already used the new daily cap.');
+    expect(rejected, SocialFailure.dailyCapReached);
+  });
+
   test('switching to manual while an automatic outing looks up its host keeps her home', () async {
     await pair();
     await guest.actions.setPace(const SocialPace(pace: VisitPace.daily));
@@ -1102,6 +1163,75 @@ void main() {
       expect(worker.mail[hostId], isEmpty);
     });
   }
+
+  testWidgets('a manual visit cannot leave after its card was withdrawn during the host lookup', (tester) async {
+    final previous = SharedPreferencesStorePlatform.instance;
+    final disk = _HandoffDisk({...await previous.getAll(), 'flutter.companion_identity_owner': 'A'});
+    SharedPreferencesStorePlatform.instance = disk;
+    SharedPreferences.resetStatic();
+    addTearDown(() {
+      SharedPreferences.resetStatic();
+      SharedPreferencesStorePlatform.instance = previous;
+    });
+    late WidgetRef room;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: guest.container,
+        child: Consumer(
+          builder: (context, ref, _) {
+            room = ref;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await guest.publish();
+      await host.publish();
+      await pair();
+      final hostId = host.id;
+      final actions = guest.actions;
+      final store = await guest.container.read(socialStoreProvider.future);
+      final generation = store.rosterGeneration;
+      final epoch = room.read(socialRosterChangeProvider);
+      const watchdog = Duration(seconds: 5);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      worker.beforeRequest = (request) async {
+        if (request.method == 'GET' && request.url.path == '/api/fish/v1/$hostId/card' && !entered.isCompleted) {
+          entered.complete();
+          await release.future;
+        }
+      };
+      final errors = <Object>[];
+      final attempt = actions.sendVisit(hostId, gift: VisitGift.tea).catchError(errors.add);
+      try {
+        await entered.future.timeout(watchdog);
+        expect(guest.state.card, isNotNull);
+        expect(guest.state.outing, isNull);
+        disk.rejectNameRemoval = true;
+        expect(await companionAdoptIdentity(room, 'B').timeout(watchdog), isFalse);
+        expect(disk.rejectNameRemoval, isFalse);
+        expect(await currentSocialRosterOwner(), isNull);
+        expect(room.read(socialRosterChangeProvider), epoch);
+        await actions.setSharePulse(!guest.state.sharePulse).timeout(watchdog);
+        expect(store.rosterGeneration, generation + 1);
+        expect(store.ownWire, isNull);
+        expect(guest.state.card, isNull);
+        expect(guest.state.neighbors.single.card.fishId, hostId);
+        release.complete();
+        await attempt.timeout(watchdog);
+        expect(errors, isEmpty);
+        expect((guest.state.outing?.neighbor.card.fishId, guest.runner.calls.length), (null, 0));
+      } finally {
+        worker.beforeRequest = null;
+        if (!release.isCompleted) release.complete();
+        await attempt.timeout(watchdog);
+        if (guest.state.outing != null) await actions.removeNeighbor(hostId).timeout(watchdog);
+        if (!guest.finishWait.isCompleted) guest.finishWait.complete();
+      }
+    });
+  });
 
   for (final boundary in ['fetch', 'verify']) {
     testWidgets('a failed handoff during $boundary cannot confirm the prior pending pair', (tester) async {

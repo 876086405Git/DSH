@@ -114,6 +114,26 @@ void main() {
     expect((await api.pulse(heartbeat: true)).today, 3);
   });
 
+  test('fetchMail reports offline when the response body is interrupted', () async {
+    Stream<List<int>> interruptedBody() async* {
+      yield utf8.encode('{"frames":[');
+      throw http.ClientException('Connection closed while receiving data');
+    }
+
+    final api = SocialClient(
+      origin: origin,
+      httpClient: MockClient.streaming((_, _) async => http.StreamedResponse(interruptedBody(), 200)),
+    );
+    await expectLater(
+      api.fetchMail(self),
+      throwsA(
+        isA<SocialClientException>()
+            .having((e) => e.code, 'code', 'offline')
+            .having((e) => e.failure, 'failure', SocialFailure.offline),
+      ),
+    );
+  });
+
   test('one corrupt entry retains its ack ID and does not starve later mail', () async {
     final api = client(
       (_) async => http.Response(
@@ -131,6 +151,23 @@ void main() {
     expect(frames.first.body, isEmpty);
     expect(frames.last.body, [255]);
   });
+
+  for (final (status, contentType, body, failure) in [
+    (429, 'text/plain', 'Too many requests', SocialFailure.rateLimited),
+    (503, 'text/html', '<html>Service unavailable</html>', SocialFailure.offline),
+  ]) {
+    test('mail fetch preserves HTTP $status when the error response is not JSON', () async {
+      final api = client((_) async => http.Response(body, status, headers: {'content-type': contentType}));
+      await expectLater(
+        api.fetchMail(self),
+        throwsA(
+          isA<SocialClientException>()
+              .having((e) => e.code, 'code', 'http_$status')
+              .having((e) => e.failure, 'failure', failure),
+        ),
+      );
+    });
+  }
 
   test('maps Worker and network failures while retaining the Worker error code', () async {
     for (final (status, code, failure) in [

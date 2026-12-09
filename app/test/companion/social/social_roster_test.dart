@@ -20,13 +20,16 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 class _Drafter implements SocialCardDrafter {
+  final variants = <int>[];
   Completer<void>? wait;
   final started = Completer<void>();
 
   @override
   Future<SocialCard> draft({required SocialCard base, required String persona, required int variant}) async {
+    variants.add(variant);
     final gate = wait;
     if (gate != null) {
       wait = null;
@@ -212,6 +215,95 @@ void main() {
 
       expect(store.snapshot(DateTime(2026, 12, 9)).draft, isNull);
       expect(room.read(companionSocialProvider).draft, isNull);
+    });
+  });
+
+  testWidgets('a reconciled handoff skips a draft still waiting for its pack name', (tester) async {
+    final previous = SharedPreferencesStorePlatform.instance;
+    final disk = _HandoffDisk();
+    SharedPreferencesStorePlatform.instance = disk;
+    SharedPreferences.resetStatic();
+    addTearDown(() {
+      SharedPreferences.resetStatic();
+      SharedPreferencesStorePlatform.instance = previous;
+    });
+
+    final root = Directory.systemTemp.createTempSync('social-draft-pack-name-');
+    final store = SocialStore.open(root.path);
+    final db = sqlite3.open('${root.path}/social.sqlite', mode: OpenMode.readOnly);
+    addTearDown(() {
+      db.close();
+      store.close();
+      root.deleteSync(recursive: true);
+    });
+    int variant() => db.select('SELECT draft_variant FROM settings').single['draft_variant'] as int;
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, endsWith('/mail'));
+      return http.Response('{"frames":[]}', 200);
+    });
+    addTearDown(client.close);
+    final drafter = _Drafter();
+    late final Completer<void> readingName;
+    late final Completer<String?> name;
+    late WidgetRef room;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          socialStoreProvider.overrideWith((_) async => store),
+          socialIdentityStoreProvider.overrideWithValue(MemorySecretStore()),
+          workshopAccountStoreProvider.overrideWithValue(MemorySecretStore()),
+          companionPackNameProvider.overrideWith((_) {
+            if (!readingName.isCompleted) readingName.complete();
+            return name.future;
+          }),
+          socialCardDrafterProvider.overrideWithValue(drafter),
+          socialClientProvider.overrideWithValue(
+            SocialClient(origin: Uri.parse('https://relay.invalid'), httpClient: client),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            room = ref;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
+    await tester.runAsync(() async {
+      const watchdog = Duration(seconds: 5);
+      readingName = Completer<void>();
+      name = Completer<String?>();
+      await companionAdoptIdentity(room, 'A').timeout(watchdog);
+      expect(await currentSocialRosterOwner(), isNotNull);
+      expect(room.read(companionNameProvider), isNull);
+      final actions = room.read(companionSocialProvider.notifier);
+      await actions.sync().timeout(watchdog);
+      final generation = store.rosterGeneration;
+      final epoch = room.read(socialRosterChangeProvider);
+
+      final oldDraft = actions.draftCard();
+      try {
+        await readingName.future.timeout(watchdog);
+        expect(room.read(companionSocialProvider).drafting, isTrue);
+        expect((drafter.variants.length, variant()), (0, 0));
+        disk.rejectNameRemoval = true;
+        expect(await companionAdoptIdentity(room, 'B').timeout(watchdog), isFalse);
+        expect(disk.rejectNameRemoval, isFalse);
+        expect(await currentSocialRosterOwner(), isNull);
+        expect(room.read(socialRosterChangeProvider), epoch);
+        await actions.sync().timeout(watchdog);
+        expect(store.rosterGeneration, generation + 1);
+        expect(room.read(companionSocialProvider).drafting, isFalse);
+        expect((drafter.variants.length, variant()), (0, 0));
+      } finally {
+        name.complete('阿蓝');
+        await oldDraft.timeout(watchdog);
+      }
+      expect(store.snapshot(DateTime(2026, 12, 9)).draft, isNull);
+      expect(room.read(companionSocialProvider).draft, isNull);
+      expect((drafter.variants.length, variant()), (0, 0));
     });
   });
 
