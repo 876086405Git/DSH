@@ -216,15 +216,24 @@ class SocialStore {
     return at == null ? null : _date(at);
   }
 
+  DateTime? get _visitAnchor {
+    final rows = _db.select('SELECT at FROM visit_clock');
+    return rows.isEmpty ? lastVisitAt : _date(rows.single['at'] as int);
+  }
+
   /// An adjusted wall clock can move behind a completed visit. Re-anchor the
   /// schedule once without moving that visit into a different quota day.
-  DateTime? autoVisitAnchor(DateTime now) => _transaction(() {
-    final rows = _db.select('SELECT at FROM visit_clock');
-    final last = rows.isEmpty ? lastVisitAt : _date(rows.single['at'] as int);
+  DateTime? autoVisitAnchor(DateTime now) {
+    final last = _visitAnchor;
     if (last == null || !last.isAfter(now)) return last;
-    _db.execute('INSERT OR REPLACE INTO visit_clock VALUES (1,?)', [now.millisecondsSinceEpoch]);
-    return now;
-  });
+    return _transaction(() {
+      // Another connection may have settled the clock before this write lock.
+      final current = _visitAnchor;
+      if (current == null || !current.isAfter(now)) return current;
+      _db.execute('INSERT OR REPLACE INTO visit_clock VALUES (1,?)', [now.millisecondsSinceEpoch]);
+      return now;
+    });
+  }
 
   /// Secure storage and app data may be restored separately. Never adopt a
   /// journal already bound to a different key, including after a pack switch.

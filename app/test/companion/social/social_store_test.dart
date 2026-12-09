@@ -486,6 +486,24 @@ void main() {
     expect(store.snapshot(_at).postcards.single.guest.localDraftGeneration, isNull);
   });
 
+  test('automatic scheduling reads a settled clock without taking a write lock', () {
+    final writer = sqlite3.open('${root.path}/social.sqlite');
+    addTearDown(writer.close);
+    void read(DateTime? expected) {
+      writer.execute('BEGIN IMMEDIATE');
+      try {
+        expect(store.autoVisitAnchor(_at), expected);
+      } finally {
+        writer.execute('ROLLBACK');
+      }
+    }
+
+    read(null);
+    store.addNeighbor(_friend, _wire, _at);
+    store.finishVisit(_post('settled', sent: true), _frame);
+    read(_at);
+  });
+
   test('clock correction re-arms automatic scheduling without changing past visit history', () {
     store.addNeighbor(_friend, _wire, _at);
     final future = _at.add(const Duration(days: 42));

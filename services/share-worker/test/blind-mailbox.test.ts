@@ -331,6 +331,20 @@ describe('fish cards and blind mail', () => {
     expect((await (await get()).json()).frames).toEqual([]);
   });
 
+  it('expires a frame at its exact deadline on a warm object without an alarm', async () => {
+    let now = START - WEEK;
+    const { fish, post, boxes, get } = setup(() => now);
+    expect((await post(Uint8Array.of(7))).status).toBe(204);
+    const { storage } = boxes.entry(fish.id);
+    expect(storage.alarm).toBe(START);
+
+    now = START;
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ frames: [] });
+    expect(storage.alarm).toBe(START + FIVE_MIN + 1);
+  });
+
   it('rearms a consumed alarm at the same deadline after the clock moves backward', async () => {
     const { fish, post, boxes, get } = setup();
     expect((await post(Uint8Array.of(7))).status).toBe(204);
@@ -357,6 +371,36 @@ describe('fish cards and blind mail', () => {
     expect(storage.alarm).toBe(null);
     expect((await post(Uint8Array.of(8))).status).toBe(204);
     expect(storage.alarm).toBe(START + WEEK);
+  });
+
+  it.each(['MIN', 'setAlarm'] as const)('recovers an earlier deadline after %s fails before a replay', async failure => {
+    let now = START;
+    const { fish, call, boxes } = setup(() => now);
+    const future = fish.signed('GET', 'mail', undefined, START + FIVE_MIN);
+    expect((await call(future.clone())).status).toBe(200);
+    const { storage } = boxes.entry(fish.id);
+    const later = START + 2 * FIVE_MIN + 1;
+    expect(storage.alarm).toBe(later);
+
+    if (failure === 'MIN') {
+      const exec = storage.sql.exec.bind(storage.sql);
+      let failed = false;
+      vi.spyOn(storage.sql, 'exec').mockImplementation((query, ...bindings) => {
+        if (!failed && query.startsWith('SELECT MIN(deadline)')) {
+          failed = true;
+          throw new Error('alarm scan failed');
+        }
+        return exec(query, ...bindings);
+      });
+    } else {
+      vi.spyOn(storage, 'setAlarm').mockRejectedValueOnce(new Error('alarm update failed'));
+    }
+
+    await expectError(await call(fish.signed('GET', 'mail', undefined, START)), 503, 'internal');
+    expect(storage.alarm).toBe(later);
+    now = START + FIVE_MIN;
+    await expectError(await call(future), 401, 'bad_signature');
+    expect(storage.alarm).toBe(START + FIVE_MIN + 1);
   });
 
   it('backfills an existing queue across restart, late expiry, repeated acks and a storage rollback', async () => {
