@@ -5326,6 +5326,15 @@ class L10nZh extends L10n {
   String get companionLogHalf => '半屏看记录';
 
   @override
+  String get companionOrbFrameHint => '拖动挪她，双指缩放';
+
+  @override
+  String get companionOrbFrameReset => '复位';
+
+  @override
+  String get companionOrbFrameDone => '完成';
+
+  @override
   String get companionMenuHistory => '查看聊天记录';
 
   @override

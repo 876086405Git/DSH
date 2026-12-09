@@ -16,10 +16,13 @@ is needed. The JSON has a developer-report format, not the App adapter format.
 ## Exact code and input provenance
 
 The default stage is `app/assets/companion/stage.js`, pinned to the reviewed
-SHA-256 `ca5dbcc95cc5893bf7f22acfda957e7e85af34a25429f2e1b093cc3e108cee0c`
-(the full log's window frames her upper half, and settled there she draws at
-thirty with the water at rest, outside the replayed `STANDARD`…`encodePath`
-slice). The stage before it, `ee971faa135034715c04648a8c25182ca7257ee1e06ddfb01904e7b2532e52ae`,
+SHA-256 `ffbeb8756dc579d94ca0c28c1d4cdddfb86c5cc0f90ceb12cc2806c81f55c2ef`
+(the full log's window centres her on what it shows of her, without her
+sideways drift, and takes the person's move and zoom of her in it, outside the
+replayed `STANDARD`…`encodePath` slice). The stage before it,
+`ca5dbcc95cc5893bf7f22acfda957e7e85af34a25429f2e1b093cc3e108cee0c`, had that window frame her upper
+half and, settled there, draw at thirty with the water at rest.
+The stage before that, `ee971faa135034715c04648a8c25182ca7257ee1e06ddfb01904e7b2532e52ae`,
 had the GPU idle pass cap a low-budget float window at 2x and reread its bounds
 less often, outside the replayed `STANDARD`…`encodePath` slice.
 The previous stage `bb440a9208644b20a13b263703042a69d2b0666c708e66954d4597664a1b7fb6`

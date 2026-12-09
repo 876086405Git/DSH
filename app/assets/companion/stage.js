@@ -1453,56 +1453,77 @@
   // Where the app has put her (`place`): the whole room; the top of the screen
   // over the half log; her head and shoulders in the full log's little window.
   // A scale and a shift after the camera, in clip space, eased so she glides
-  // there. The person's pinch is the room's alone.
-  const placed = { s: 1, x: 0, y: 0 };
-  let placeTarget = { s: 1, x: 0, y: 0 };
+  // there. The person's pinch is the room's alone. `lean` is how much of her
+  // drift sideways (resting, reaching, the phone's tilt) she keeps: none in the
+  // window, where it would carry her half out of it.
+  const placed = { s: 1, x: 0, y: 0, lean: 1 };
+  let placeTarget = { s: 1, x: 0, y: 0, lean: 1 };
   let placeMode = 'room';
   let placeArgs = null;
+  // Eased at this rate: quicker while the person moves her in the window by hand.
+  let placeRate = 9;
 
   const placing = () =>
     Math.abs(placeTarget.s - placed.s) > 0.001 ||
     Math.abs(placeTarget.x - placed.x) > 0.001 ||
-    Math.abs(placeTarget.y - placed.y) > 0.001;
+    Math.abs(placeTarget.y - placed.y) > 0.001 ||
+    Math.abs(placeTarget.lean - placed.lean) > 0.001;
 
   // Settled in the full log's window, a small ball over an opaque page: thirty
   // frames hold her there, and the water behind her rests.
   const windowed = () => placeMode === 'portrait' && !placing();
 
-  function placeTargetFor() {
-    if (placeMode === 'top') {
-      const share = clamp(Number(placeArgs?.share) || 0.45, 0.2, 1);
-      return { s: share, x: 0, y: 1 - share };
-    }
-    if (placeMode !== 'portrait' || !model) return { s: 1, x: 0, y: 0 };
-    // Her upper half: the top of her drawn extent (the default zones put head
-    // and face in the top 30%) down to about her waist, the top of her hair
-    // just inside the window and the rest running out at its bottom.
+  /** Her drawn extent sideways and down from `from` (model space), and her top and bottom. */
+  function drawnExtent(from = -Infinity) {
     const { core, matrix } = model;
     let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
     for (let i = 0; i < core.getDrawableCount(); i++) {
       if (core.getDrawableOpacity(i) <= 0 || !core.getDrawableDynamicFlagIsVisible(i)) continue;
       const vertices = core.getDrawableVertices(i);
       for (let j = 0; j < vertices.length; j += 2) {
-        const x = matrix.transformX(vertices[j]);
         const y = matrix.transformY(vertices[j + 1]);
-        left = Math.min(left, x);
-        right = Math.max(right, x);
         bottom = Math.min(bottom, y);
         top = Math.max(top, y);
+        if (y < from) continue;
+        const x = matrix.transformX(vertices[j]);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
       }
     }
-    const rect = canvas.getBoundingClientRect();
+    return { left, right, bottom, top };
+  }
+
+  function placeTargetFor() {
+    if (placeMode === 'top') {
+      const share = clamp(Number(placeArgs?.share) || 0.45, 0.2, 1);
+      return { s: share, x: 0, y: 1 - share, lean: 1 };
+    }
+    const room = { s: 1, x: 0, y: 0, lean: 1 };
+    if (placeMode !== 'portrait' || !model) return room;
+    // Her upper half: the top of her drawn extent (the default zones put head
+    // and face in the top 30%) down to about her waist, the top of her hair
+    // just inside the window and the rest running out at its bottom. Centred
+    // on what the window shows of her, not on all of her: a tail or a long
+    // lock of hair to one side would push her head off the middle.
+    const { bottom, top } = drawnExtent();
     const height = top - bottom;
-    const radius = Number(placeArgs?.r);
-    if (!(height > 0) || !(radius > 0) || !(rect.width > 0) || !(rect.height > 0)) return { s: 1, x: 0, y: 0 };
-    const aspect = canvas.height / (canvas.width || 1);
     const half = 0.42 * height;
+    const { left, right } = drawnExtent(top - half);
+    const rect = canvas.getBoundingClientRect();
+    const radius = Number(placeArgs?.r);
+    if (!(height > 0) || !(right >= left) || !(radius > 0) || !(rect.width > 0) || !(rect.height > 0)) return room;
+    const aspect = canvas.height / (canvas.width || 1);
     const hx = ((left + right) / 2 - camera.x) * camera.zoom * aspect;
     const hy = (top - half * 0.46 - camera.y) * camera.zoom;
-    const s = clamp(((radius / rect.height) * 4 * 1.04) / (half * camera.zoom), 0.05, 6);
-    const wx = (Number(placeArgs.cx) / rect.width) * 2 - 1;
-    const wy = 1 - (Number(placeArgs.cy) / rect.height) * 2;
-    return { s, x: wx - s * hx, y: wy - s * hy };
+    // Moved and grown in the window by the person: `dx`, `dy` in the window's
+    // radii (right, down), `zoom` times her own framing.
+    const zoom = clamp(Number(placeArgs.zoom) || 1, 0.5, 3);
+    const dx = clamp(Number(placeArgs.dx) || 0, -2, 2);
+    const dy = clamp(Number(placeArgs.dy) || 0, -2, 2);
+    const s = clamp((((radius / rect.height) * 4 * 1.04) / (half * camera.zoom)) * zoom, 0.05, 12);
+    const wx = ((Number(placeArgs.cx) + dx * radius) / rect.width) * 2 - 1;
+    const wy = 1 - ((Number(placeArgs.cy) + dy * radius) / rect.height) * 2;
+    return { s, x: wx - s * hx, y: wy - s * hy, lean: 0 };
   }
 
   function modelLift() {
@@ -1512,7 +1533,7 @@
 
   /** Where she is sideways: at home, reaching, and carried a little by the water. */
   function modelShift() {
-    return home.rest * 0.07 + home.reach + life.sway.x * 0.05;
+    return (home.rest * 0.07 + home.reach + life.sway.x * 0.05) * placed.lean;
   }
 
   function projection() {
@@ -1882,9 +1903,12 @@
     // Where her log leaves room for her: 'room' (all of it), 'top' (`share` of
     // the screen from the top) or 'portrait' (a window at `cx`, `cy`, radius `r`,
     // in CSS pixels of the stage).
+    // `dx`, `dy` and `zoom` move her in that window (see placeTargetFor), and
+    // `quick` has her follow a finger doing it.
     place: (args) => {
       placeMode = args.mode === 'top' || args.mode === 'portrait' ? args.mode : 'room';
       placeArgs = args;
+      placeRate = args.quick ? 36 : 9;
       placeTarget = placeTargetFor();
       if (REDUCED) Object.assign(placed, placeTarget);
       touched();
@@ -2037,10 +2061,11 @@
     life.hop.step(0, dt);
     resize();
     if (placing()) {
-      const k = 1 - Math.exp(-dt * 9);
+      const k = 1 - Math.exp(-dt * placeRate);
       placed.s += (placeTarget.s - placed.s) * k;
       placed.x += (placeTarget.x - placed.x) * k;
       placed.y += (placeTarget.y - placed.y) * k;
+      placed.lean += (placeTarget.lean - placed.lean) * k;
     }
     model.tick(dt, animate);
     drawCharacter(projection());

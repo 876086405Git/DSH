@@ -5674,6 +5674,15 @@ class L10nEn extends L10n {
   String get companionLogHalf => 'Half-screen log';
 
   @override
+  String get companionOrbFrameHint => 'Drag to move her, pinch to resize';
+
+  @override
+  String get companionOrbFrameReset => 'Reset';
+
+  @override
+  String get companionOrbFrameDone => 'Done';
+
+  @override
   String get companionMenuHistory => 'View chat history';
 
   @override

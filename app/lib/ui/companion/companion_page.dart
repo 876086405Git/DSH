@@ -129,6 +129,9 @@ const _homeHintDoneKey = 'companion_home_hint_done';
 /// its glass ball), 'half' (the log under her) or nothing (her stage).
 const _roomViewKey = 'companion_room_view';
 
+/// Where the person put her in the full log's ball, per model (her moves' key).
+const _orbFrameKey = 'companion_orb_frame';
+
 /// Her input's height before it is measured: what the open log keeps clear.
 const _composerRoom = 64.0;
 
@@ -263,6 +266,11 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   bool _logOpen = false;
   bool _logFull = false;
   ({Offset center, double radius})? _portrait;
+
+  /// Where she's been moved in that window, this model's ([_movesKey]): read
+  /// for [_orbFrameOf].
+  CompanionOrbFrame _orbFrame = CompanionOrbFrame.none;
+  String? _orbFrameOf;
   bool _phoneLog = false;
   bool _viewRestored = false;
 
@@ -1573,11 +1581,19 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     final key = fingerprint == null ? (_character.name ?? 'default') : 'moc:$fingerprint';
     final saved = await companionMovesSaved(key);
     if (!mounted || epoch != _movesEpoch) return;
+    final model = key != _orbFrameOf;
     _movesKey = key;
+    _orbFrameOf = key;
     setState(() {
       _moves = CompanionMoves.from(info, saved);
+      if (model) _orbFrame = CompanionOrbFrame.none;
       _rebaseMarks();
     });
+    if (model) {
+      // Another model: her own framing until this one's is read, not the last one's.
+      if (_logOpen && _logFull) _placeForLog();
+      unawaited(_loadOrbFrame(key));
+    }
     _attachment.updateCharacter(_character, _moves, sourceKey: _characterSourceKey);
   }
 
@@ -2814,18 +2830,21 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
 
   /// Her stage leaves room for the log: above the drawer, in the full log's
   /// window once it has reported where that is, or the whole room again.
-  void _placeForLog() {
+  void _placeForLog({bool quick = false}) {
     final portrait = _portrait;
     if (!_logOpen) {
       _stage.command('place', {'mode': 'room'});
     } else if (!_logFull) {
       _stage.command('place', {'mode': 'top', 'share': companionLogHalfTop + 0.04});
     } else if (portrait != null) {
+      final frame = _orbFrame;
       _stage.command('place', {
         'mode': 'portrait',
         'cx': portrait.center.dx,
         'cy': portrait.center.dy,
         'r': portrait.radius,
+        if (frame != CompanionOrbFrame.none) ...{'dx': frame.dx, 'dy': frame.dy, 'zoom': frame.zoom},
+        if (quick) 'quick': true,
       });
     }
   }
@@ -2841,6 +2860,30 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   void _onPortrait(Offset center, double radius) {
     _portrait = (center: center, radius: radius);
     if (_logOpen && _logFull) _placeForLog();
+  }
+
+  Future<void> _loadOrbFrame(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final frame = CompanionOrbFrame.decode(prefs.getString('$_orbFrameKey.$key')) ?? CompanionOrbFrame.none;
+    if (!mounted || key != _movesKey || frame == _orbFrame) return;
+    setState(() => _orbFrame = frame);
+    if (_logOpen && _logFull) _placeForLog();
+  }
+
+  /// Moved in her ball by the person: she follows the finger, and where she
+  /// was left is where this model sits in it from now on.
+  void _onOrbFrame(CompanionOrbFrame frame, {required bool settled}) {
+    if (frame != _orbFrame) {
+      setState(() => _orbFrame = frame);
+      if (_logOpen && _logFull) _placeForLog(quick: !settled);
+    }
+    if (!settled) return;
+    final key = '$_orbFrameKey.$_movesKey';
+    unawaited(
+      SharedPreferences.getInstance().then(
+        (prefs) => frame == CompanionOrbFrame.none ? prefs.remove(key) : prefs.setString(key, frame.encode()),
+      ),
+    );
   }
 
   void _showPreview(Widget page) {
@@ -3007,6 +3050,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             sessionId: id,
             bottomInset: bottomInset,
             onPortrait: _onPortrait,
+            orbFrame: _orbFrame,
+            onOrbFrame: _onOrbFrame,
             richScope: (entry, child) {
               final reply = entry.messageId == null ? null : replies[entry.messageId];
               final seq = entry.tool?.item.seq ?? reply?.seq;
@@ -3053,6 +3098,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       activity: _activity,
       bottomInset: bottomInset,
       onPortrait: _onPortrait,
+      orbFrame: _orbFrame,
+      onOrbFrame: _onOrbFrame,
     );
   }
 

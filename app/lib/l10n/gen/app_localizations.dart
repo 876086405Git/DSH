@@ -9860,6 +9860,24 @@ abstract class L10n {
   /// **'半屏看记录'**
   String get companionLogHalf;
 
+  /// No description provided for @companionOrbFrameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖动挪她，双指缩放'**
+  String get companionOrbFrameHint;
+
+  /// No description provided for @companionOrbFrameReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'复位'**
+  String get companionOrbFrameReset;
+
+  /// No description provided for @companionOrbFrameDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get companionOrbFrameDone;
+
   /// No description provided for @companionMenuHistory.
   ///
   /// In zh, this message translates to:

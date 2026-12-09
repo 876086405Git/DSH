@@ -16,7 +16,7 @@ async function canvasAllocation(search, pixelRatio = 3, recording) {
     getContext(type, attributes) {
       if (type === '2d') return { setTransform() {} };
       options.push(attributes);
-      return { getContextAttributes: () => ({ alpha: true }) };
+      return { getContextAttributes: () => ({ alpha: true }), ...recording?.gl };
     },
   });
   const canvases = { stage: makeCanvas(), fx: makeCanvas() };
@@ -30,7 +30,11 @@ async function canvasAllocation(search, pixelRatio = 3, recording) {
     },
     window: {
       devicePixelRatio: pixelRatio, addEventListener() {},
-      CubismFw: { CubismUserModel: class { constructor() { if (recording) return recording.model; } }, Option: class {}, CubismFramework: { startUp() {}, initialize() {} } },
+      CubismFw: {
+        CubismUserModel: class { constructor() { if (recording) return recording.model; } },
+        CubismMatrix44: class { setMatrix(m) { this.m = Array.from(m); } },
+        Option: class {}, CubismFramework: { startUp() {}, initialize() {} },
+      },
     },
     // Stop at the external model boundary, after the real context and resize
     // paths run. This fixture does not claim to render Cubism or emulate a GPU.
@@ -200,4 +204,59 @@ test("settled in the full log's window she draws at thirty, even while she speak
   assert.equal(drawn(10), 5, 'in the window: thirty');
   stage.command({ type: 'place', mode: 'room' });
   assert.equal(drawn(10), 10, 'back in her room: sixty again');
+});
+
+test("her ball centres on what it shows of her, then on where the person moved her", async () => {
+  let now = 0;
+  let nextFrame;
+  const recorded = new Error('stop at the draw');
+  const emptyModel = { parameters: { count: 0 }, drawables: { count: 0 }, parts: { count: 0 } };
+  // Her body across -0.5…0.5 from her feet (-1) to the top of her head (1),
+  // and a tail far out to one side near her feet, under what the ball shows.
+  const drawables = [[-0.5, -1, 0.5, -1, 0.5, 1, -0.5, 1], [0.4, -0.95, 1.5, -0.9, 1.5, -0.8]];
+  let view = null;
+  const model = {
+    async load() {}, adapt() {}, setRenderTargetSize() {}, startExpression() {},
+    getRenderer: () => ({ setModelColor() {} }),
+    core: {
+      getModel: () => emptyModel,
+      getDrawableCount: () => drawables.length,
+      getDrawableOpacity: () => 1,
+      getDrawableDynamicFlagIsVisible: () => true,
+      getDrawableVertices: (i) => drawables[i],
+    },
+    matrix: { transformX: (x) => x, transformY: (y) => y },
+    expressions: new Map(), motions: new Map(), alias: new Map(), ruleAlias: new Map(),
+    tailIds: [], hitZones: [], set() {}, add() {}, tick() {},
+    draw(projection) { view = projection.m; throw recorded; },
+  };
+  const gl = { viewport() {}, clearColor() {}, clear() {}, enable() {}, blendFunc() {}, isContextLost: () => false };
+  const { stage } = await canvasAllocation('?hour=12&reduceMotion=1', 2, {
+    model, gl, clock: { now: () => now }, schedule: (callback) => { nextFrame = callback; return 1; },
+  });
+  const frame = () => {
+    view = null;
+    for (let i = 0; i < 3 && !view; i++) {
+      now += 40;
+      try {
+        nextFrame(now);
+      } catch (error) {
+        if (error !== recorded) throw error;
+      }
+    }
+    assert.ok(view, 'a frame was drawn');
+    // Model space to the stage's CSS pixels (390 x 844), for her centre line
+    // and a point at the top of her head.
+    const [sx, , , , , sy, , , , , , , tx, ty] = view;
+    return { x: ((sx * 0 + tx + 1) / 2) * 390, top: ((1 - (sy * 1 + ty)) / 2) * 844, scale: sx };
+  };
+  stage.command({ type: 'place', mode: 'portrait', cx: 195, cy: 82, r: 38 });
+  const own = frame();
+  assert.ok(Math.abs(own.x - 195) < 1e-6, `her middle at the ball's, not pulled toward her tail: ${own.x}`);
+  assert.ok(own.top > 82 - 38 && own.top < 82, `the top of her head just inside the ball: ${own.top}`);
+  stage.command({ type: 'place', mode: 'portrait', cx: 195, cy: 82, r: 38, dx: 0.5, dy: -0.25, zoom: 2 });
+  const moved = frame();
+  assert.ok(Math.abs(moved.x - (195 + 19)) < 1e-6, `moved right half the ball's radius: ${moved.x}`);
+  assert.ok(Math.abs(moved.scale / own.scale - 2) < 1e-9, 'twice her own framing');
+  assert.ok(moved.top < own.top, 'grown, and moved up a quarter of it');
 });

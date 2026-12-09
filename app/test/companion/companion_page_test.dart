@@ -8867,6 +8867,52 @@ void main() {
         await tester.pump(const Duration(seconds: 20));
       });
 
+      testWidgets('where the person moved her in the ball is where this model sits in it, kept and put back', (
+        tester,
+      ) async {
+        final client = MockClient.streaming(
+          (_, _) async => http.StreamedResponse(Stream.value(utf8.encode(_sse(['你来啦。']))), 200),
+        );
+        final commands = await openLight(
+          tester,
+          apiKey: 'sk-test',
+          client: client,
+          model: const CompanionModelInfo(),
+          prefs: {'companion_room_view': 'chat', 'companion_orb_frame.鲸鱼娘': '0.5,-0.25,2.0'},
+        );
+        await tester.runAsync(() => CompanionLightHistory.at(root).load());
+        await tester.pumpAndSettle();
+        CompanionLog log() => tester.widget<CompanionLog>(find.byType(CompanionLog));
+        Map<String, Object?> placed() => commands.lastWhere((command) => command.$1 == 'place').$2;
+        Future<String?> kept() async => (await tester.runAsync<String?>(
+          () async => (await SharedPreferences.getInstance()).getString('companion_orb_frame.鲸鱼娘'),
+        ));
+        expect(log().orbFrame, const CompanionOrbFrame(dx: 0.5, dy: -0.25, zoom: 2));
+        expect(placed(), containsPair('mode', 'portrait'));
+        expect(placed(), containsPair('dx', 0.5));
+        expect(placed(), containsPair('dy', -0.25));
+        expect(placed(), containsPair('zoom', 2.0));
+
+        // Under the finger she follows it quickly, and is kept once it lets go.
+        log().onOrbFrame!(const CompanionOrbFrame(dx: 0.1), settled: false);
+        await tester.pump();
+        expect(placed(), containsPair('dx', 0.1));
+        expect(placed(), containsPair('quick', true));
+        log().onOrbFrame!(const CompanionOrbFrame(dx: 0.1), settled: true);
+        await tester.pump();
+        expect(await kept(), '0.1,0.0,1.0');
+
+        // Put back: her own framing, eased there, nothing kept.
+        log().onOrbFrame!(CompanionOrbFrame.none, settled: true);
+        await tester.pump();
+        expect(placed(), isNot(contains('dx')));
+        expect(placed(), isNot(contains('quick')));
+        expect(await kept(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
       testWidgets("her model's own expressions and motions: she is told, and they play", (tester) async {
         final asked = <Map<String, Object?>>[];
         final client = MockClient.streaming((request, body) async {
