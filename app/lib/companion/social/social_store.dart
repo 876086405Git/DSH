@@ -219,6 +219,8 @@ class SocialStore {
     return rows.isEmpty ? null : rows.single['hosting_revision'] as int;
   }
 
+  bool get hidden => _db.select('SELECT hidden FROM settings').single['hidden'] == 1;
+
   void hostingApplied(int revision) =>
       _db.execute('UPDATE settings SET hosting_dirty=0 WHERE hosting_revision=? AND hosting_dirty=1', [revision]);
 

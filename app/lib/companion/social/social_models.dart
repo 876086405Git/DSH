@@ -20,7 +20,9 @@ import 'social_types.dart';
 
 export 'social_types.dart';
 
-final socialCardDrafterProvider = Provider<SocialCardDrafter>((ref) => ModelSocialCardDrafter(socialModel(ref), socialLanguage));
+final socialCardDrafterProvider = Provider<SocialCardDrafter>(
+  (ref) => ModelSocialCardDrafter(socialModel(ref), socialLanguage),
+);
 final visitRunnerProvider = Provider<VisitRunner>((ref) => DiplomaticRunner(socialModel(ref), socialLanguage));
 
 /// The room reads this provider and calls its notifier for social actions.
@@ -41,19 +43,22 @@ Future<void> resumeExistingSocial(WidgetRef ref) async {
   }
 }
 
-/// The room's subscription also refreshes incoming mail when the room opens.
-final oceanPulseProvider = StreamProvider.autoDispose<OceanPulse?>((ref) {
-  final sharing = companionSocialProvider.select((s) => s.ready && s.sharePulse && !s.hidden);
-  final enabled = ref.watch(sharing);
+// Keep the porch's mail timer running when the person changes pulse sharing.
+final _porchMailProvider = Provider.autoDispose<void Function()>((ref) {
   final controller = ref.read(companionSocialProvider.notifier);
   void sync() => unawaited(controller.sync().catchError((Object _) {}));
-  ref.onResume(sync);
   scheduleMicrotask(() {
     if (ref.mounted) sync();
   });
-  // While the porch is open, mail and due trips are checked on the pulse's
-  // cadence whether or not the count itself is shared.
   final mail = Timer.periodic(SocialStore.pulseInterval, (_) => sync());
   ref.onDispose(mail.cancel);
+  return sync;
+});
+
+/// The room's subscription also refreshes incoming mail when the room opens.
+final oceanPulseProvider = StreamProvider.autoDispose<OceanPulse?>((ref) {
+  ref.onResume(ref.watch(_porchMailProvider));
+  final sharing = companionSocialProvider.select((s) => s.ready && s.sharePulse && !s.hidden);
+  final enabled = ref.watch(sharing);
   return enabled ? watchSocialPulse(ref, enabled: () => ref.read(sharing)) : Stream.value(null);
 });

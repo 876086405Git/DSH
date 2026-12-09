@@ -372,7 +372,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     _checkLive();
     final rev = _db.pendingHosting;
     if (rev == null) return;
-    if (state.hidden || _own == null) {
+    if (_db.hidden || _own == null) {
       try {
         await _client.deleteCard(_self);
       } on SocialClientException catch (e) {
@@ -792,7 +792,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   });
 
   @override
-  Future<void> keepPostcard(String postcardId) => _ordered(() async {
+  Future<void> keepPostcard(String postcardId) => _local(() async {
     _db.keepPostcard(postcardId);
     _render();
   });

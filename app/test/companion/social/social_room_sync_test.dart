@@ -5,15 +5,19 @@ import 'package:dsh_app/companion/social/companion_social_controller.dart';
 import 'package:dsh_app/companion/social/social_client.dart';
 import 'package:dsh_app/companion/social/social_identity.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
+import 'package:dsh_app/companion/social/social_pulse_cadence.dart';
 import 'package:dsh_app/companion/social/social_store.dart';
 import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/state/workshop_account_state.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import 'social_fakes.dart';
 
 /// Wait for the poll that production code actually requested. Waiting never
 /// starts a poll on behalf of the room.
@@ -30,6 +34,33 @@ class _ObservedController extends RealCompanionSocialController {
     await lastSync;
   }
 }
+
+class _CountingController extends FakeSocialController {
+  _CountingController() : super(const CompanionSocialState(ready: true));
+
+  int syncs = 0;
+
+  @override
+  Future<void> sync() async {
+    syncs++;
+  }
+}
+
+ProviderContainer _roomContainer(CompanionSocialController controller, http.Client httpClient) => ProviderContainer(
+  overrides: [
+    companionSocialProvider.overrideWith(() => controller),
+    socialIdentityStoreProvider.overrideWithValue(MemorySecretStore()),
+    socialPulseCadenceProvider.overrideWithValue(SocialPulseCadence(() => Duration.zero)),
+    socialStoreProvider.overrideWith((ref) async {
+      final store = SocialStore(sqlite3.openInMemory());
+      ref.onDispose(store.close);
+      return store;
+    }),
+    socialClientProvider.overrideWithValue(
+      SocialClient(origin: Uri.parse('https://worker.invalid'), httpClient: httpClient),
+    ),
+  ],
+);
 
 class _HeldDrafter implements SocialCardDrafter {
   final entered = Completer<void>();
@@ -122,6 +153,85 @@ void main() {
     expect(container.read(companionSocialProvider).draft?.publicPersona, '在雨中散步');
   });
 
+  test('sharing the ocean count does not poll the mailbox again while the porch stays open', () async {
+    TestWidgetsFlutterBinding.ensureInitialized().handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    SharedPreferences.setMockInitialValues({});
+    var inboxGets = 0;
+    final pulseMethods = <String>[];
+    final httpClient = MockClient((request) async {
+      if (request.url.path == '/api/ocean/v1/pulse') {
+        pulseMethods.add(request.method);
+        return http.Response('{"online":2,"today":3,"at":1}', 200);
+      }
+      expect(request.method, 'GET');
+      expect(request.url.path, matches(r'^/api/fish/v1/[0-9a-f]{20}/mail$'));
+      inboxGets++;
+      return http.Response('{"frames":[]}', 200);
+    });
+    addTearDown(httpClient.close);
+    final controller = _ObservedController();
+    final container = _roomContainer(controller, httpClient);
+    addTearDown(container.dispose);
+    final room = container.listen(companionSocialProvider, (_, _) {});
+    addTearDown(room.close);
+    await controller.settle();
+    final beforeOpening = inboxGets;
+
+    final porch = container.listen(oceanPulseProvider, (_, _) {});
+    addTearDown(porch.close);
+    expect((await container.read(oceanPulseProvider.future))?.online, 2);
+    await controller.settle();
+    final afterOpening = inboxGets;
+    await controller.setSharePulse(false);
+    await container.pump();
+    expect(await container.read(oceanPulseProvider.future), isNull);
+    await controller.settle();
+    final afterDisabling = inboxGets;
+    final pulsesWhileDisabled = List.of(pulseMethods);
+
+    await controller.setSharePulse(true);
+    await container.pump();
+    expect((await container.read(oceanPulseProvider.future))?.online, 2);
+    await controller.settle();
+    expect(pulsesWhileDisabled, ['POST']);
+    expect(pulseMethods, ['POST', 'GET']);
+    expect([afterOpening - beforeOpening, afterDisabling - afterOpening, inboxGets - afterDisabling], [1, 0, 0]);
+  });
+
+  testWidgets('the porch keeps its mail tick across a sharing change and stops it on disposal', (tester) async {
+    final controller = _CountingController();
+    final httpClient = MockClient((_) async => http.Response('{"online":2,"today":3,"at":1}', 200));
+    final container = _roomContainer(controller, httpClient);
+    final room = container.listen(companionSocialProvider, (_, _) {});
+    final porch = container.listen(oceanPulseProvider, (_, _) {});
+    try {
+      await tester.pump(Duration.zero);
+      final afterOpening = controller.syncs;
+      await tester.pump(const Duration(seconds: 90));
+      await controller.setSharePulse(false);
+      await tester.pump(Duration.zero);
+      final afterDisabling = controller.syncs;
+      await tester.pump(const Duration(seconds: 89));
+      final beforeTick = controller.syncs;
+      await tester.pump(const Duration(seconds: 1));
+      final onTick = controller.syncs;
+
+      porch.pause();
+      await tester.pump(Duration.zero);
+      porch.resume();
+      await tester.pump(Duration.zero);
+      final afterResume = controller.syncs;
+      porch.close();
+      await tester.pump(Duration.zero);
+      await tester.pump(const Duration(seconds: 180));
+      expect([afterOpening, afterDisabling, beforeTick, onTick, afterResume, controller.syncs], [1, 1, 1, 2, 3, 3]);
+    } finally {
+      room.close();
+      container.dispose();
+      httpClient.close();
+    }
+  });
+
   test('the ordinary room fetches mail on opening and reopening without the porch', () async {
     SharedPreferences.setMockInitialValues({});
     var inboxGets = 0;
@@ -133,20 +243,7 @@ void main() {
     });
     addTearDown(httpClient.close);
     final controller = _ObservedController();
-    final container = ProviderContainer(
-      overrides: [
-        companionSocialProvider.overrideWith(() => controller),
-        socialIdentityStoreProvider.overrideWithValue(MemorySecretStore()),
-        socialStoreProvider.overrideWith((ref) async {
-          final store = SocialStore(sqlite3.openInMemory());
-          ref.onDispose(store.close);
-          return store;
-        }),
-        socialClientProvider.overrideWithValue(
-          SocialClient(origin: Uri.parse('https://worker.invalid'), httpClient: httpClient),
-        ),
-      ],
-    );
+    final container = _roomContainer(controller, httpClient);
     addTearDown(container.dispose);
 
     // The home shell has initialized the controller; no room is mounted.
