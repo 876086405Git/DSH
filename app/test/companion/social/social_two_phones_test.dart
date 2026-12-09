@@ -236,6 +236,7 @@ class _Phone {
   final runner = _Runner();
   final account = MemorySecretStore();
   DateTime Function()? currentTime;
+  void Function()? beforeRunnerBuild;
   SocialCardCodec codec = const SocialCardCodec();
   late ProviderContainer container;
   Completer<Duration> waitStarted = Completer();
@@ -274,7 +275,10 @@ class _Phone {
           waitStarted.complete(duration);
           return finishWait.future;
         }),
-        visitRunnerProvider.overrideWithValue(runner),
+        visitRunnerProvider.overrideWith((_) {
+          beforeRunnerBuild?.call();
+          return runner;
+        }),
         socialCardDrafterProvider.overrideWithValue(drafter),
       ],
     );
@@ -386,6 +390,84 @@ void main() {
       expect(guest.state.pace.pace, VisitPace.manual);
     } finally {
       db.close();
+    }
+  });
+
+  test('a failed departure write can retry on the same controller', () async {
+    final watching = guest.container.listen(companionSocialProvider, (_, _) {});
+    try {
+      await pair();
+      final actions = guest.actions;
+      expect(guest.state.pace.pace, VisitPace.manual);
+      final writer = sqlite3.open('${guest.directory.path}/social.sqlite');
+      var runnerBuilds = 0;
+      guest.beforeRunnerBuild = () {
+        guest.beforeRunnerBuild = null;
+        runnerBuilds++;
+        // The runner is first read after the earlier departure renders. Block
+        // only the final render, after outing is set but before run can start.
+        writer.execute('BEGIN IMMEDIATE');
+      };
+      try {
+        await expectLater(
+          actions.sendVisit(host.id, gift: VisitGift.tea),
+          throwsA(isA<SqliteException>().having((e) => e.resultCode, 'SQLITE_BUSY', 5)),
+        );
+        expect(runnerBuilds, 1);
+        expect(writer.autocommit, isFalse);
+        expect(guest.runner.calls, isEmpty);
+      } finally {
+        guest.beforeRunnerBuild = null;
+        if (!writer.autocommit) writer.execute('ROLLBACK');
+        writer.close();
+      }
+
+      await actions.sync();
+      expect(guest.actions, same(actions));
+      expect(guest.state.outing, isNull);
+      expect(guest.runner.calls, isEmpty);
+      await actions.sendVisit(host.id, gift: VisitGift.tea);
+      expect(runnerBuilds, 1);
+      expect(guest.runner.calls, hasLength(1));
+      expect(guest.state.outing?.neighbor.card.fishId, host.id);
+    } finally {
+      watching.close();
+    }
+  });
+
+  test('a failed draft write clears busy state before retry', () async {
+    final watching = guest.container.listen(companionSocialProvider, (_, _) {});
+    try {
+      final actions = guest.actions;
+      await actions.sync();
+      expect(guest.state.ready, isTrue);
+      expect(guest.state.card, isNotNull);
+      expect(guest.state.drafting, isFalse);
+      final calls = guest.drafter.variants.length;
+      final writer = sqlite3.open('${guest.directory.path}/social.sqlite');
+      try {
+        writer.execute('BEGIN IMMEDIATE');
+        await expectLater(
+          actions.draftCard(),
+          throwsA(isA<SqliteException>().having((e) => e.resultCode, 'SQLITE_BUSY', 5)),
+        );
+        expect(guest.drafter.variants, hasLength(calls));
+      } finally {
+        if (!writer.autocommit) writer.execute('ROLLBACK');
+        writer.close();
+      }
+
+      await actions.sync();
+      expect(guest.actions, same(actions));
+      expect(guest.state.drafting, isFalse);
+      expect(guest.drafter.variants, hasLength(calls));
+      guest.drafter.nextPersona = '恢复后重新草拟';
+      await actions.draftCard();
+      expect(guest.drafter.variants, hasLength(calls + 1));
+      expect(guest.state.draft?.publicPersona, '恢复后重新草拟');
+      expect(guest.state.drafting, isFalse);
+    } finally {
+      watching.close();
     }
   });
 
@@ -582,7 +664,6 @@ void main() {
 
     await guest.actions.setHidden(true);
     expect(worker.cards.containsKey(guest.id), isFalse);
-    await expectLater(host.actions.sendVisit(guest.id, gift: VisitGift.none), _failsWith(SocialFailure.neighborGone));
 
     worker.duplicateNextPostFor = host.id;
     final departure = Stopwatch()..start();
@@ -612,6 +693,33 @@ void main() {
     expect(host.state.postcards.single.report, '客人带来了茶。');
     expect(host.state.postcards.single.transcript.map((line) => line.text), ['你好', '欢迎']);
     final id = host.state.postcards.single.id;
+    // Returning after receipt still requires the sender's currently hosted card.
+    final db = sqlite3.open('${host.directory.path}/social.sqlite', mode: OpenMode.readOnly);
+    final previousHook = worker.beforeRequest;
+    var returnReads = 0;
+    try {
+      expect(guest.state.hidden, isTrue);
+      expect(worker.cards.containsKey(guest.id), isFalse);
+      expect(db.select('SELECT COUNT(*) AS n FROM receipts').single['n'], 1);
+      expect(db.select('SELECT COUNT(*) AS n FROM outbox').single['n'], 0);
+      worker.beforeRequest = (request) async {
+        if (previousHook != null) await previousHook(request);
+        if (request.method == 'GET' && request.url.path == '/api/fish/v1/${guest.id}/card') returnReads++;
+      };
+      await expectLater(host.actions.sendVisit(guest.id, gift: VisitGift.none), _failsWith(SocialFailure.neighborGone));
+      expect(returnReads, 1);
+      expect(host.runner.calls, isEmpty);
+      expect(host.state.outing, isNull);
+      expect(host.state.homecoming, isNull);
+      expect(host.state.visitFailure, isNull);
+      expect(host.state.postcards.single.id, id);
+      expect(host.state.neighbors.single.card.fishId, guest.id);
+      expect(db.select('SELECT COUNT(*) AS n FROM receipts').single['n'], 1);
+      expect(db.select('SELECT COUNT(*) AS n FROM outbox').single['n'], 0);
+    } finally {
+      worker.beforeRequest = previousHook;
+      db.close();
+    }
     await host.actions.keepPostcard(id);
     await host.actions.markRead(id);
     final settled = host.state;

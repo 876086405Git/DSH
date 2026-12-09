@@ -107,13 +107,13 @@
     - **透明提示**：单行说明「仅自家伙伴主动出门时消耗本机模型额度；好友伙伴来你家串门离线零消耗、不耗电」。
 
 #### 沙盒推演与归来汇报（发起方本机执行）
-1. 发起方拉取好友托管的静态 `CompanionSocialCard`（≤ 8 KiB），在零工具外交沙盒 `DiplomaticTurnRunner` 中执行 **≤ 4 回合（至多 8 条发言，单条 ≤ 120 字）** 的自然互动。
-2. 最后一次轻量调用浓缩生成结构化 `VisitPostcard`：
-   - `summaryForOwnerA`：自家伙伴回家对主人 A 说的一段话（3–4 句，带温暖细节和所带伴手礼）；
-   - `summaryForOwnerB`：留给主人 B 的明信片正面摘要；
-   - `souvenirExchanged`：双方互换的小纪念物名称；
+1. 发起方拉取好友托管的静态 `SocialCard`（≤ 8 KiB），在零工具外交沙盒 `DiplomaticRunner` 中执行 **≤ 4 回合（至多 8 条发言，单条 ≤ 120 字）** 的自然互动。
+2. 收尾调用生成两份报告，与先前已接受的对白及礼名一起组成 `VisitOutcome`：
+   - `reportForGuestOwner`：自家伙伴回家对主人 A 说的一段话（3–4 句，带温暖细节和所带伴手礼）；
+   - `reportForHostOwner`：留给主人 B 的明信片正面摘要；
+   - `guestGift`、`hostGift`：访客带去的伴手礼与对方伙伴回赠的小纪念物名称；
    - `transcript`：实际生成的完整对话（至多 8 条发言，折叠在明信片背面/下方，默认不铺满屏幕）。
-3. `VisitPostcard` 经 `Noise_IK` 加密投递进好友的 `BlindMailbox`；发起方小屋内自家伙伴归来汇报，弹出可收藏的明信片。
+3. 发起方将 `reportForGuestOwner` 保存到本机 `VisitPostcard.report`；将 `reportForHostOwner` 连同礼名、对白、卡片 ID 与时间等字段写入投递正文，加密投递到好友信箱。收件方再将 `reportForHostOwner` 保存到收到卡片的 `VisitPostcard.report`。发起方小屋内自家伙伴归来汇报，弹出可收藏的明信片。
 
 #### 《串门手账明信片》页面排版（原生纸面信笺风）
 - **明信片头部**：左侧「谁家的伙伴 拜访了 谁的小屋」+ 日期；右上角一枚**单色等宽邮戳**（点 Star 岛主盖 `✦ NO. 00042`，普通旅人盖 `VISITOR`），用 0.75px 细线边框表现邮戳感，配色完全跟主题走。

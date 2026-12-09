@@ -188,8 +188,8 @@ class RealCompanionSocialController extends CompanionSocialController {
     final now = _now.toLocal();
     _db.expirePendingPairs(now);
     final day = SocialStore.localDay(now);
-    final revision = _db.revision;
-    final pending = _db.pendingHosting != null;
+    final (revision: revision, pendingHosting: hosting) = _db.snapshotMetadata;
+    final pending = hosting != null;
     if (_revision != revision || day != _day) {
       _saved = _db.snapshot(now);
       _revision = revision;
@@ -257,7 +257,12 @@ class RealCompanionSocialController extends CompanionSocialController {
     if (_rosterKey == null && _db.rosterGeneration > 0) return;
     final epoch = _rosterEpoch;
     _drafting = true;
-    _render();
+    try {
+      _render();
+    } catch (_) {
+      _drafting = false;
+      rethrow;
+    }
     try {
       await Future.wait([
         ref.read(companionNameProvider.notifier).ready,
@@ -638,10 +643,19 @@ class RealCompanionSocialController extends CompanionSocialController {
     _render();
     final visitor = _model(runner);
     final trip = SocialOuting(neighbor: _neighbor(fishId), gift: gift, startedAt: _now);
+    final previousHomecoming = _homecoming;
+    final previousFailure = _visitFailure;
     _outing = trip;
     _homecoming = null;
     _visitFailure = null;
-    _render();
+    try {
+      _render();
+    } catch (_) {
+      _outing = null;
+      _homecoming = previousHomecoming;
+      _visitFailure = previousFailure;
+      rethrow;
+    }
     unawaited(_travel(trip, visitor, from, cached, note));
   }
 

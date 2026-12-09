@@ -190,7 +190,7 @@ String visitText(Object? value, int? limit, {bool allowEmpty = false}) {
 
 final _lineBreak = RegExp(r'[\r\n\u000b\u000c\u0085\u2028\u2029]+');
 final _metaVoice = RegExp(
-  r'作为\s*(一[个名]\s*)?AI|主人让我|\bas an AI\b'
+  r'作为\s*(一[个名]\s*)?AI\b|主人让我|\bas an AI\b'
   r'|\bmy\s+owner\s+(?:asked|told)\s+me\s+to\b'
   r'|\bi\s+was\s+(?:asked|told)\s+by\s+my\s+owner\s+to\b'
   r'|\b(?:my\s+owner\s+sent\s+me|i\s+was\s+sent\s+by\s+my\s+owner)\s+to\s+(?:visit|see\s+you)\b',

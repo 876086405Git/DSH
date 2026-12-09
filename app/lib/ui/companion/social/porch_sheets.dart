@@ -289,15 +289,19 @@ class _PairSheetState extends ConsumerState<_PairSheet> {
   Future<void> _accept(String text) async {
     if (_busy || text.trim().isEmpty) return;
     setState(() => _busy = true);
-    final pending = await runPorchAction(
-      context,
-      () => ref.read(companionSocialProvider.notifier).acceptInvite(text.trim()),
-    );
+    SocialPendingPair? pending;
+    try {
+      pending = await runPorchAction<SocialPendingPair?>(
+        context,
+        () => ref.read(companionSocialProvider.notifier).acceptInvite(text.trim()),
+      );
+    } finally {
+      // A raw store error (the database busy) passes through: the sheet can
+      // still be tried again.
+      if (mounted) setState(() => _busy = false);
+    }
     if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _sentTo = pending?.card.fishId ?? _sentTo;
-    });
+    setState(() => _sentTo = pending?.card.fishId ?? _sentTo);
   }
 
   Future<void> _dismiss({required bool close}) async {

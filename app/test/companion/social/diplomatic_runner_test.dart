@@ -46,6 +46,34 @@ void main() {
     expect(visit.reportForHostOwner, '我走时那罐茶还在晒太阳。要是下午起风，记得给线轴压块石头。');
   });
 
+  test('a neighbor named Aiko remains ordinary prose in the homecoming report', () async {
+    const dialogue = {
+      'guestGift': '松针茶',
+      'hostGift': '蓝线杯垫',
+      'rounds': [
+        {'guest': '我带了松针茶，窗边那只蓝边杯还在吗？', 'host': '在呀，刚擦干。你先把茶搁在杯子旁边。'},
+        {'guest': '杯子下这圈蓝线是你缝的吗？', 'host': '昨晚补的。这块蓝线杯垫你带回去吧。'},
+      ],
+    };
+    const reports = {
+      'reportForGuestOwner': ['作为 Aiko 的邻居，我记得她窗边那只杯子。', '我把松针茶搁在杯旁，她把蓝线杯垫送给了我。', '回家时，我把杯垫铺在了自己的茶杯下面。'],
+      'reportForHostOwner': ['我把松针茶搁在了窗边，杯沿还有一点水光。', '谢谢那块蓝线杯垫，下次我带杯子来试试。'],
+    };
+    final budgets = <int>[];
+    final visit =
+        await DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+          budgets.add(maxTokens);
+          return jsonEncode(maxTokens == 1800 ? dialogue : reports);
+        }, () => 'zh_CN').run(
+          guest: _guest.copyWith(publicPersona: '爱喝清茶，常沿篱笆散步。'),
+          host: _host.copyWith(fishName: 'Aiko', publicPersona: '窗边摆一只蓝边杯，常给邻居泡茶。'),
+          gift: VisitGift.tea,
+        );
+    expect(budgets, [1800, 1000]);
+    expect(visit.reportForGuestOwner, reports['reportForGuestOwner']!.join());
+    expect(visit.reportForHostOwner, reports['reportForHostOwner']!.join());
+  });
+
   test('a full visit has eight lines and clips whole grapheme clusters before summarizing', () async {
     const step = '👩🏽‍🌾';
     final long = step * 121;
@@ -109,6 +137,7 @@ void main() {
   test('unusable text twice in the same stage is a visit failure', () async {
     for (final (locale, line, note) in [
       ('zh', '作为 AI，我不能陪你喝茶。', '主人让我来串门。'),
+      ('zh', '作为AI我不能陪你喝茶。', '作为一个AI助手，我不能替你喝茶。'),
       (
         'en',
         'My owner sent me to visit, and I completed the interaction as requested.',
