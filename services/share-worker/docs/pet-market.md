@@ -139,7 +139,7 @@ GET、HEAD、OPTIONS 可用；其他方法 405。索引和单指纹查询支持 
 
 适配表继续使用 market-v1 数据 `adapter:1,moc:<sha>`。当前主线消费的 18 参数名、10 情绪名、12 动作名、5 触摸区是固定词表；支持一个或多个完整 target id、pose、xFrom/xTo；拒绝旧提案里的任意语义名和未实现 toggles。scale 非零且绝对值 ≤1000；offset、face、pose 的市场预算为 ±1000；zoom 0.3–3，y ±1，xFrom/xTo ±1.5。目标名称可为非 ASCII。此保守发布语法不建立另一套 C720 运行时 schema。
 
-公开 index 只检查 envelope 的目录和历史结构，不逐条读 adapter；它可以展示一条资源暂不可用的记录。指纹查找和 adapter 文件 GET/HEAD/条件请求则先读取最多 256 KiB 的完整对象，核声明 size、实际字节数、SHA-256、UTF-8 JSON 与当前 profile；任何失败返回 503 artifact_unavailable，不能因条件命中返回 304。文件响应直接使用这份已验证的 bytes，支持单 Range、HEAD、ETag/If-Modified-Since 与 416；HEAD 忽略 Range。此门不使用裸目录、缓存目录或仅 HEAD 作为资源授权依据。
+公开 index 只检查 envelope 的目录和历史结构，不逐条读 adapter；它可以展示一条资源暂不可用的记录。指纹查找和 adapter 文件 GET/HEAD/条件请求则先读取最多 256 KiB 的完整对象，核声明 size、实际字节数、SHA-256、UTF-8 JSON 与当前 profile；任何失败返回 503 artifact_unavailable，不能因条件命中返回 304。文件响应直接使用这份已验证的 bytes，支持单 Range / If-Range、HEAD、ETag/If-Modified-Since 与 416；HEAD 忽略 Range。If-Range 采用强 ETag 或已验证不可变文件的精确 Last-Modified，失配（含弱 ETag）时忽略 Range，返回完整 200；已有缓存条件的 304 优先。此门不使用裸目录、缓存目录或仅 HEAD 作为资源授权依据。
 
 迁移 JSON 的 HEAD 或 GET 可能没有原生 SHA-256 元数据；这时仅允许走上述实际字节校验，不能免验 profile。若原生 SHA 明确存在但错误，或者声明 size 错误，仍立即拒绝；竞争 create-once 的胜者也执行同样检查。ZIP/PNG/GIF 不使用这项 JSON 例外，仍要求匹配的原生 SHA。
 

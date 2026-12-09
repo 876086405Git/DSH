@@ -176,7 +176,7 @@ export function validators(request: Request): Headers | undefined {
   return headers;
 }
 
-function matchesIfRange(value: string, etag: string | null, modified: string | null, immutable: boolean): boolean {
+export function matchesIfRange(value: string, etag: string | null, modified: string | null, immutable: boolean): boolean {
   const text = value.trim();
   if (text.startsWith('"')) return text === etag;
   // A date is a strong validator only under the caller's immutable-file contract.

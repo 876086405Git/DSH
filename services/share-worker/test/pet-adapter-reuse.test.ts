@@ -214,6 +214,57 @@ it('serves exactly the fully verified adapter buffer with existing conditional a
   expect(c.feed).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['tag', 206], ['stale-tag', 200], ['weak-tag', 200],
+  ['date', 206], ['stale-date', 200], ['invalid-date', 200],
+] as const)('evaluates %s If-Range against the verified adapter representation', async (kind, status) => {
+  const c = setup(true); await c.stage(); await c.restore();
+  const first = await petMarket(request(c.row.url), c.env, c.ctx);
+  const etag = first.headers.get('ETag')!, modified = first.headers.get('Last-Modified')!;
+  expect(first.status).toBe(200); expect(new Uint8Array(await first.arrayBuffer())).toEqual(c.body);
+  const conditions = {
+    tag: etag, 'stale-tag': '"different-representation"', 'weak-tag': `W/${etag}`,
+    date: modified, 'stale-date': new Date(Date.parse(modified) - 60_000).toUTCString(),
+    'invalid-date': 'not-an-http-date',
+  };
+  const response = await petMarket(request(c.row.url, 'GET', {
+    Range: 'bytes=5-10', 'If-Range': conditions[kind],
+  }), c.env, c.ctx);
+  expect(response.status).toBe(status);
+  expect(response.headers.get('Content-Range')).toBe(status === 206 ? `bytes 5-10/${c.body.length}` : null);
+  expect(response.headers.get('Content-Length')).toBe(String(status === 206 ? 6 : c.body.length));
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(status === 206 ? c.body.slice(5, 11) : c.body);
+  expect(c.feed).not.toHaveBeenCalled();
+});
+
+it('orders adapter If-Range after cache conditions and before range bounds, while HEAD ignores ranges', async () => {
+  const c = setup(true); await c.stage(); await c.restore();
+  const etag = `"${sha(c.body)}"`, range = `bytes=${c.body.length}-`;
+  const stale = await petMarket(request(c.row.url, 'GET', { Range: range, 'If-Range': '"stale"' }), c.env, c.ctx);
+  expect(stale.status).toBe(200); expect(new Uint8Array(await stale.arrayBuffer())).toEqual(c.body);
+  const current = await petMarket(request(c.row.url, 'GET', { Range: range, 'If-Range': etag }), c.env, c.ctx);
+  expect(current.status).toBe(416); expect(current.headers.get('Content-Range')).toBe(`bytes */${c.body.length}`);
+  const cached = await petMarket(request(c.row.url, 'GET', {
+    Range: range, 'If-Range': '"stale"', 'If-None-Match': etag,
+  }), c.env, c.ctx);
+  expect(cached.status).toBe(304); expect(await cached.text()).toBe('');
+  const head = await petMarket(request(c.row.url, 'HEAD', { Range: range, 'If-Range': etag }), c.env, c.ctx);
+  expect(head.status).toBe(200); expect(await head.text()).toBe('');
+  expect(head.headers.get('Content-Length')).toBe(String(c.body.length));
+  expect(head.headers.get('Content-Range')).toBeNull();
+});
+
+it('allows If-Range in the adapter read preflight', async () => {
+  const c = setup(true);
+  const response = await petMarket(request(c.row.url, 'OPTIONS', {
+    Origin: 'https://reader.example', 'Access-Control-Request-Method': 'GET',
+    'Access-Control-Request-Headers': 'range, if-range',
+  }), c.env, c.ctx);
+  expect(response.status).toBe(204);
+  expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  expect(response.headers.get('Access-Control-Allow-Headers')!.toLowerCase().split(',').map(v => v.trim())).toContain('if-range');
+});
+
 it.each(['index', 'lookup', 'file'])('compares complete quoted ETag tokens for %s responses', async kind => {
   const c = setup(true); await c.stage(); await c.restore();
   const path = kind === 'index' ? '/market/adapters.json' : kind === 'lookup' ? `/market/adapters/${moc}.json` : c.row.url;

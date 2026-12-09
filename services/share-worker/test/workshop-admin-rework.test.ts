@@ -4,7 +4,7 @@ import { blobKey } from '../src/workshop-common';
 import { STATE_KEY } from '../src/workshop-state';
 import { makeCtx, makeEnv } from './fakes';
 import { PetBucket } from './pet-market-fakes';
-import { largeCompanion, metaFor, pet, png } from './workshop-fixtures';
+import { BASE_META, largeCompanion, metaFor, pet, png, zip } from './workshop-fixtures';
 
 const API = '/api/workshop/v1', ADMIN = API + '/admin';
 const USERS: Record<string, { id: number; login: string }> = {
@@ -170,4 +170,51 @@ it('releases the large-archive lease after rejecting an explicit PNG', async () 
   const inspection = await f.call(ADMIN + '/submissions/' + item.sid);
   expect(inspection.status).toBe(200); expect((await inspection.json() as any).inspection.status).toBe('valid');
   expect(blobGets()).toBe(before + 2);
+});
+
+const themeJson = Buffer.from(JSON.stringify({ schema: 1, id: BASE_META.id, name: 'Synthetic theme',
+  author: BASE_META.author, license: BASE_META.license, source: BASE_META.source }));
+it('repairs a theme with an explicit PNG outside the archive', async () => {
+  const f = setup(), bytes = zip([['theme.json', themeJson]]), item = await f.create(bytes, { kind: 'theme' });
+  expect(f.state().submissions.find((s: any) => s.submissionId === item.sid).preview).toBeUndefined();
+  const image = png(2, 2), response = await f.rework(item.sid, {
+    version: '1.0.1', preview: image.toString('base64'), reason: 'Add the missing theme preview',
+  });
+  const payload = await response.json() as any;
+  expect(response.status, JSON.stringify(payload)).toBe(200);
+  const { submission } = payload;
+  expect(submission.status).toBe('approved');
+  expect(submission.owner).toMatchObject({ accountId: 42, username: 'Alice fixture' });
+  expect(submission.metadata).toMatchObject({ kind: 'theme', previewSource: 'theme-preview', sha256: item.meta.sha256, size: bytes.length });
+  expect(submission.preview).toMatchObject({ width: 2, height: 2, size: image.length });
+  const detail = await f.call(ADMIN + '/submissions/' + submission.submissionId);
+  expect(detail.status).toBe(200);
+  const { inspection } = await detail.json() as any;
+  expect(inspection.status).toBe('valid');
+  expect(inspection.summary).toMatchObject({ files: 1, expandedBytes: themeJson.length });
+  expect(inspection.files.map((file: any) => file.path)).toEqual(['theme.json']);
+  const served = await f.call(submission.preview.path);
+  expect(served.status).toBe(200); expect(Buffer.from(await served.arrayBuffer())).toEqual(image);
+  expect((await f.catalog()).entries[0].preview).toEqual(submission.preview);
+  const before = f.state();
+  const missing = await f.rework(submission.submissionId, { version: '1.0.2', reason: 'Derive from the original archive' });
+  expect(missing.status).toBe(400); expect(await missing.json()).toEqual({ error: 'workshop_preview_missing' });
+  expect(f.state()).toEqual(before);
+  const again = await f.rework(submission.submissionId, { version: '1.0.2', preview: image.toString('base64'), reason: 'Supply the preview again' });
+  expect(again.status).toBe(200);
+  expect((await again.json() as any).submission.preview).toMatchObject({ width: 2, height: 2, size: image.length });
+});
+it.each(['missing', 'invalid'] as const)('rejects a %s declared archive preview on a theme upload', async problem => {
+  const f = setup(), image = png(2, 2); image[0] = 0;
+  const members: [string, Uint8Array][] = [['theme.json', themeJson]];
+  if (problem === 'invalid') members.push(['preview.png', image]);
+  const bytes = zip(members), meta = metaFor(bytes, { kind: 'theme', previewSource: 'theme-preview' });
+  const made = await f.call(API + '/submissions', 'POST', { ...meta, requestId: 'theme_preview_' + problem + '_request' });
+  expect(made.status).toBe(201);
+  const sid = (await made.json() as any).submission.submissionId;
+  const upload = await f.call(API + '/submissions/' + sid + '/archive', 'PUT', bytes);
+  expect(upload.status).toBe(400);
+  expect(await upload.json()).toEqual({ error: problem === 'missing' ? 'workshop_preview_missing' : 'workshop_png_header' });
+  expect(f.state().submissions[0].status).toBe('draft');
+  expect(f.state().submissions[0].preview).toBeUndefined();
 });
