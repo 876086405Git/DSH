@@ -1627,6 +1627,7 @@
   "companionLogScreenTag": "On screen",
   "companionLogExpand": "Expand the log",
   "companionLogCollapse": "Back to the room",
+  "companionLogHalf": "Half-screen log",
   "companionMenuHistory": "View chat history",
   "companionMenuRestart": "Start over",
   "companionMenuRestartHint": "Begin a new conversation",

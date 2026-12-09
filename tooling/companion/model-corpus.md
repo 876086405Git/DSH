@@ -16,8 +16,11 @@ is needed. The JSON has a developer-report format, not the App adapter format.
 ## Exact code and input provenance
 
 The default stage is `app/assets/companion/stage.js`, pinned to the reviewed
-SHA-256 `ee971faa135034715c04648a8c25182ca7257ee1e06ddfb01904e7b2532e52ae`
-(the GPU idle pass caps a low-budget float window at 2x and rereads its bounds
+SHA-256 `ca5dbcc95cc5893bf7f22acfda957e7e85af34a25429f2e1b093cc3e108cee0c`
+(the full log's window frames her upper half, and settled there she draws at
+thirty with the water at rest, outside the replayed `STANDARD`…`encodePath`
+slice). The stage before it, `ee971faa135034715c04648a8c25182ca7257ee1e06ddfb01904e7b2532e52ae`,
+had the GPU idle pass cap a low-budget float window at 2x and reread its bounds
 less often, outside the replayed `STANDARD`…`encodePath` slice.
 The previous stage `bb440a9208644b20a13b263703042a69d2b0666c708e66954d4597664a1b7fb6`
 added `backdrop=custom` / `stage.command({type: 'backdrop'})`

@@ -5671,6 +5671,9 @@ class L10nEn extends L10n {
   String get companionLogCollapse => 'Back to the room';
 
   @override
+  String get companionLogHalf => 'Half-screen log';
+
+  @override
   String get companionMenuHistory => 'View chat history';
 
   @override

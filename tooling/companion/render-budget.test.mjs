@@ -11,6 +11,7 @@ async function canvasAllocation(search, pixelRatio = 3, recording) {
   const options = [];
   const makeCanvas = () => ({
     clientWidth: 390, clientHeight: 844, width: 0, height: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
     addEventListener() {},
     getContext(type, attributes) {
       if (type === '2d') return { setTransform() {} };
@@ -161,4 +162,42 @@ test('an unreadable loudness sample leaves the text rhythm available', async () 
   room.command({ type: 'say', chars: 24 });
   room.command({ type: 'loudness', levels: [NaN], frameMs: 40 });
   assert.ok(room.frame() > 0);
+});
+
+test("settled in the full log's window she draws at thirty, even while she speaks", async () => {
+  let now = 0;
+  let nextFrame;
+  const recorded = new Error('stop before GPU draw');
+  const emptyModel = { parameters: { count: 0 }, drawables: { count: 0 }, parts: { count: 0 } };
+  const model = {
+    async load() {}, adapt() {}, setRenderTargetSize() {}, startExpression() {},
+    getRenderer: () => ({ setModelColor() {} }), core: { getModel: () => emptyModel, getDrawableCount: () => 0 },
+    expressions: new Map(), motions: new Map(), alias: new Map(), ruleAlias: new Map(),
+    tailIds: [], hitZones: [], set() {}, add() {},
+    tick() { throw recorded; },
+  };
+  const { stage, ready } = await canvasAllocation('?hour=12&reduceMotion=1', 2, {
+    model, clock: { now: () => now }, schedule: (callback) => { nextFrame = callback; return 1; },
+  });
+  assert.equal(ready, '1');
+  // Frames offered every 20 ms: how many of them she draws.
+  const drawn = (offered) => {
+    let count = 0;
+    for (let i = 0; i < offered; i++) {
+      now += 20;
+      try {
+        nextFrame(now);
+      } catch (error) {
+        if (error !== recorded) throw error;
+        count++;
+      }
+    }
+    return count;
+  };
+  stage.command({ type: 'say', chars: 100 });
+  assert.equal(drawn(10), 10, 'speaking in her room: sixty');
+  stage.command({ type: 'place', mode: 'portrait', cx: 195, cy: 82, r: 38 });
+  assert.equal(drawn(10), 5, 'in the window: thirty');
+  stage.command({ type: 'place', mode: 'room' });
+  assert.equal(drawn(10), 10, 'back in her room: sixty again');
 });

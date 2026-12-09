@@ -9854,6 +9854,12 @@ abstract class L10n {
   /// **'回到小屋'**
   String get companionLogCollapse;
 
+  /// No description provided for @companionLogHalf.
+  ///
+  /// In zh, this message translates to:
+  /// **'半屏看记录'**
+  String get companionLogHalf;
+
   /// No description provided for @companionMenuHistory.
   ///
   /// In zh, this message translates to:

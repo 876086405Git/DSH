@@ -5323,6 +5323,9 @@ class L10nZh extends L10n {
   String get companionLogCollapse => '回到小屋';
 
   @override
+  String get companionLogHalf => '半屏看记录';
+
+  @override
   String get companionMenuHistory => '查看聊天记录';
 
   @override

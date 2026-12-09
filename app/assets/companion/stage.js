@@ -1464,14 +1464,19 @@
     Math.abs(placeTarget.x - placed.x) > 0.001 ||
     Math.abs(placeTarget.y - placed.y) > 0.001;
 
+  // Settled in the full log's window, a small ball over an opaque page: thirty
+  // frames hold her there, and the water behind her rests.
+  const windowed = () => placeMode === 'portrait' && !placing();
+
   function placeTargetFor() {
     if (placeMode === 'top') {
       const share = clamp(Number(placeArgs?.share) || 0.45, 0.2, 1);
       return { s: share, x: 0, y: 1 - share };
     }
     if (placeMode !== 'portrait' || !model) return { s: 1, x: 0, y: 0 };
-    // Her head and shoulders: the top of her drawn extent (the default zones put
-    // head and face in the top 30%), framed a little wider than the window.
+    // Her upper half: the top of her drawn extent (the default zones put head
+    // and face in the top 30%) down to about her waist, the top of her hair
+    // just inside the window and the rest running out at its bottom.
     const { core, matrix } = model;
     let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
     for (let i = 0; i < core.getDrawableCount(); i++) {
@@ -1491,10 +1496,10 @@
     const radius = Number(placeArgs?.r);
     if (!(height > 0) || !(radius > 0) || !(rect.width > 0) || !(rect.height > 0)) return { s: 1, x: 0, y: 0 };
     const aspect = canvas.height / (canvas.width || 1);
-    const head = 0.34 * height;
+    const half = 0.42 * height;
     const hx = ((left + right) / 2 - camera.x) * camera.zoom * aspect;
-    const hy = (top - head / 2 - camera.y) * camera.zoom;
-    const s = clamp(((radius / rect.height) * 4 * 1.15) / (head * camera.zoom), 0.05, 6);
+    const hy = (top - half * 0.46 - camera.y) * camera.zoom;
+    const s = clamp(((radius / rect.height) * 4 * 1.04) / (half * camera.zoom), 0.05, 6);
     const wx = (Number(placeArgs.cx) / rect.width) * 2 - 1;
     const wy = 1 - (Number(placeArgs.cy) / rect.height) * 2;
     return { s, x: wx - s * hx, y: wy - s * hy };
@@ -2021,7 +2026,7 @@
       home.show !== null ||
       placing() ||
       scene.busy();
-    const target = life.sleep > 0.9 || covered ? 12 : busy ? 60 : 30;
+    const target = life.sleep > 0.9 || covered ? 12 : busy && !windowed() ? 60 : 30;
     if (ts - last < 1000 / target - 2) return;
     // Over half a second is a gap (paused, hidden, waking), not a late frame.
     const gap = ts - last;
@@ -2272,7 +2277,7 @@
 
   /** The far water moves a touch less than she does: depth, not a parallax show. */
   function parallax(dt) {
-    if (REDUCED || sceneHidden()) return;
+    if (REDUCED || sceneHidden() || windowed()) return;
     tilt.sx += (tilt.x - tilt.sx) * Math.min(1, dt * 5);
     tilt.sy += (tilt.y - tilt.sy) * Math.min(1, dt * 5);
     const x = Math.round((life.body.x.x * 4 + tilt.sx * 9) * 10) / 10;
@@ -2326,6 +2331,7 @@
       }
       return;
     }
+    if (windowed()) return;
     const s = ts / 1000;
     shafts.forEach((el, i) => {
       const [tilt, period, start] = SHAFTS[i % SHAFTS.length];

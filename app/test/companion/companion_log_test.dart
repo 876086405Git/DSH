@@ -767,6 +767,95 @@ void main() {
     expect(expanded, 1);
   });
 
+  testWidgets('the full log holds her in a ball across its top: pulled down it halves, a double tap on her is her stage', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var closed = 0;
+    var shrunk = 0;
+    var left = 0;
+    (Offset, double)? portrait;
+    Widget log({bool phone = false}) => MaterialApp(
+      theme: buildDarkTheme(),
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      locale: const Locale('zh'),
+      home: Scaffold(
+        body: CompanionLog(
+          entries: const [CompanionLogEntry.you('在吗'), CompanionLogEntry.her('在呀。')],
+          name: '小鲸',
+          onClose: () => closed++,
+          onLeave: phone ? null : () => left++,
+          onShrink: phone ? null : () => shrunk++,
+          layout: CompanionLogLayout.full,
+          onPortrait: (center, radius) => portrait = (center, radius),
+        ),
+      ),
+    );
+    await tester.pumpWidget(log());
+    await tester.pumpAndSettle();
+    final (center, radius) = portrait!;
+    expect(center.dx, 195);
+    expect(radius, greaterThan(30));
+    // Her name under her, the lines below that.
+    final name = find.text('小鲸').first;
+    expect(tester.getCenter(name).dx, moreOrLessEquals(195, epsilon: 1));
+    expect(tester.getTopLeft(name).dy, greaterThan(center.dy + radius));
+    expect(tester.getTopLeft(find.text('在呀。')).dy, greaterThan(tester.getBottomLeft(name).dy));
+
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(closed, 0, reason: 'one tap is not two');
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(closed, 1);
+
+    await tester.dragFrom(tester.getCenter(name), const Offset(0, 90));
+    await tester.pumpAndSettle();
+    expect(shrunk, 1);
+    await tester.tap(find.bySemanticsLabel('半屏看记录'));
+    expect(shrunk, 2);
+    await tester.tap(find.bySemanticsLabel('返回'));
+    expect(left, 1);
+    expect(closed, 1);
+
+    // This phone's log, over her room: no way out of the room from it, and
+    // its key puts it away.
+    await tester.pumpWidget(log(phone: true));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('返回'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('回到小屋').last);
+    expect(closed, 2);
+  });
+
+  testWidgets('the half log shows everything the full one narrowed, and the full log narrows again', (tester) async {
+    const entries = [
+      CompanionLogEntry.you('在吗'),
+      CompanionLogEntry.her('在呀。'),
+      CompanionLogEntry.her('这家火锅看着好辣', screen: true),
+    ];
+    await tester.pumpWidget(room(entries, layout: CompanionLogLayout.full));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('她看屏说的'));
+    await tester.pumpAndSettle();
+    expect(find.text('在呀。'), findsNothing);
+
+    // The same log, pulled down: no filter in sight, none applied.
+    await tester.pumpWidget(room(entries));
+    await tester.pumpAndSettle();
+    expect(find.text('在呀。'), findsOneWidget);
+    expect(find.text('这家火锅看着好辣'), findsOneWidget);
+
+    await tester.pumpWidget(room(entries, layout: CompanionLogLayout.full));
+    await tester.pumpAndSettle();
+    expect(find.text('在呀。'), findsNothing);
+    expect(find.text('这家火锅看着好辣'), findsOneWidget);
+  });
+
   testWidgets('the full log narrows to what she said about the screen, and to what is searched', (tester) async {
     await tester.pumpWidget(
       room(const [

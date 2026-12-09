@@ -69,6 +69,7 @@
   "companionLogScreenTag": "看屏",
   "companionLogExpand": "展开聊天记录",
   "companionLogCollapse": "回到小屋",
+  "companionLogHalf": "半屏看记录",
   "companionMenuHistory": "查看聊天记录",
   "companionMenuRestart": "清空对话",
   "companionMenuRestartHint": "开始一段新对话",

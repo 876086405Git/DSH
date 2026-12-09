@@ -2972,8 +2972,13 @@ void main() {
         List<Override> extra = const [],
         HostConnection? connection,
         Override? connectionOverride,
+        Map<String, Object> prefs = const {},
       }) async {
-        SharedPreferences.setMockInitialValues({'companion_touch_hint_done': true, 'companion_home_hint_done': true});
+        SharedPreferences.setMockInitialValues({
+          'companion_touch_hint_done': true,
+          'companion_home_hint_done': true,
+          ...prefs,
+        });
         final commands = <(String, Map<String, Object?>)>[];
         CompanionStageEvents? stageEvents;
         await tester.pumpWidget(
@@ -3050,6 +3055,35 @@ void main() {
           await tester.pump(const Duration(seconds: 16));
         });
       }
+
+      testWidgets('erasing original words is asked and answered over the full log, the room left in it', (tester) async {
+        _resumeApp(tester);
+        const source = '码头相册的封面换成了灯塔。';
+        late CompanionMemoryOwner memory;
+        final model = _AgentModel.script((said) {
+          if (said == source) {
+            return [('remember', <String, Object?>{'text': source, 'keywords': ['码头相册']})];
+          }
+          final card = memory.store.cards().singleWhere((row) => row['text'] == source);
+          return [('forget', <String, Object?>{'card': card['id'], 'deleteChat': true})];
+        });
+        await openLight(tester, apiKey: 'test-room-key', client: model.client, prefs: {'companion_room_view': 'chat'});
+        await tester.runAsync(() => CompanionLightHistory.at(root).load());
+        await _settle(tester);
+        expect(tester.widget<CompanionLog>(find.byType(CompanionLog)).layout, CompanionLogLayout.full);
+        memory = await memoryOf(tester);
+        await say(tester, source);
+        await _until2(tester, () => memory.store.cards().any((row) => row['text'] == source));
+        await say(tester, '忘掉码头相册，连原话也删掉。');
+        final question = find.textContaining('这句原话也一起删掉吗');
+        await _until2(tester, () => question.evaluate().isNotEmpty);
+        expect(find.byType(CompanionLog), findsOneWidget);
+        await tester.tap(find.text('删掉'));
+        await _until2(tester, () => memory.store.messages().every((row) => row['text'] != source));
+        expect(tester.widget<CompanionLog>(find.byType(CompanionLog)).layout, CompanionLogLayout.full);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 16));
+      });
 
       testWidgets('a trailing hard line break in a streamed room reply speaks before the next words', (tester) async {
         const voice = MethodChannel('dsh/companion_voice');
@@ -8770,6 +8804,64 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(CompanionLog), findsNothing);
         expect(find.byType(CompanionPage), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
+      testWidgets('her room opens in the view last chosen: the full log, the half one or her stage', (tester) async {
+        final client = MockClient.streaming(
+          (_, _) async => http.StreamedResponse(Stream.value(utf8.encode(_sse(['你来啦。']))), 200),
+        );
+        final commands = await openLight(
+          tester,
+          apiKey: 'sk-test',
+          client: client,
+          prefs: {'companion_room_view': 'chat'},
+        );
+        await tester.runAsync(() => CompanionLightHistory.at(root).load());
+        await tester.pumpAndSettle();
+        CompanionLog log() => tester.widget<CompanionLog>(find.byType(CompanionLog));
+        Map<String, Object?> placed() => commands.lastWhere((command) => command.$1 == 'place').$2;
+        // Read on the real event loop: a tap made there (the log loads real files)
+        // wrote there too.
+        Future<String?> view() async =>
+            (await tester.runAsync<String?>(() async => (await SharedPreferences.getInstance()).getString('companion_room_view')));
+        expect(log().layout, CompanionLogLayout.full);
+        // She is in the ball at its top, and the room's own bar gives way to the log's.
+        expect(placed()['mode'], 'portrait');
+        expect(find.byIcon(AppIcons.history), findsNothing);
+
+        await tester.tap(find.bySemanticsLabel('半屏看记录'));
+        await tester.pumpAndSettle();
+        expect(log().layout, CompanionLogLayout.half);
+        expect(placed()['mode'], 'top');
+        expect(await view(), 'half');
+
+        // Back puts the log away; the view it was in stays the room's.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(CompanionLog), findsNothing);
+        expect(await view(), 'half');
+
+        // Her one key on the bar: the full log.
+        await tester.runAsync(() async {
+          await tester.tap(find.byIcon(AppIcons.history));
+          await CompanionLightHistory.at(root).load();
+        });
+        await tester.pumpAndSettle();
+        expect(log().layout, CompanionLogLayout.full);
+        expect(await view(), 'chat');
+
+        // A double tap on her in the ball: her stage, from now on.
+        final ball = Offset((placed()['cx']! as num).toDouble(), (placed()['cy']! as num).toDouble());
+        await tester.tapAt(ball);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(ball);
+        await tester.pumpAndSettle();
+        expect(find.byType(CompanionLog), findsNothing);
+        expect(placed()['mode'], 'room');
+        expect(await view(), isNull);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 20));
