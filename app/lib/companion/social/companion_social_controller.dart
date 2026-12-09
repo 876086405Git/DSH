@@ -38,7 +38,7 @@ final socialStoreProvider = FutureProvider<SocialStore>((ref) async {
   final store = SocialStore.open(root.path);
   ref.onDispose(store.close);
   return store;
-});
+}, retry: (_, _) => null);
 
 class _SocialActionCancelled implements Exception {
   const _SocialActionCancelled();
@@ -113,6 +113,8 @@ class RealCompanionSocialController extends CompanionSocialController {
   Future<void> _open() async {
     _self = await ref.read(socialIdentityProvider.future);
     _checkLive();
+    final store = ref.read(socialStoreProvider);
+    if (store.hasError && !store.isLoading) ref.invalidate(socialStoreProvider);
     _db = await ref.read(socialStoreProvider.future);
     _checkLive();
     _db.bindIdentity(_self.fishId);
@@ -484,8 +486,30 @@ class RealCompanionSocialController extends CompanionSocialController {
       // A preceding hosting or mail request may have crossed this deadline.
       _db.expirePendingPairs(_now);
       if (delayed.contains(item.fishId) || !_db.hasPendingMail(item.id)) continue;
+      var frame = item.frame;
+      if (item.pairToken case final token?) {
+        final wire = _db.neighborWire(item.fishId);
+        if (wire == null) {
+          // A redelivered request for a neighbor the person has since removed.
+          _db.mailSent(item.id);
+          continue;
+        }
+        final to = await _client.codec.verify(wire);
+        _checkLive();
+        await _reconcileRoster();
+        final from = _own;
+        if (from == null || !_db.hasPendingMail(item.id)) continue;
+        frame = sealSocialMail(
+          self: _self,
+          from: from,
+          to: to,
+          kind: 'pair_ok',
+          at: _now.millisecondsSinceEpoch,
+          body: {'token': token},
+        );
+      }
       try {
-        await _client.postMail(item.fishId, item.frame);
+        await _client.postMail(item.fishId, frame);
         _checkLive();
         _db.mailSent(item.id);
       } on SocialException catch (e) {

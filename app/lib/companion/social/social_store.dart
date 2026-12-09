@@ -84,6 +84,10 @@ class SocialStore {
         );
         _db.userVersion = 3;
       }
+      if (_db.userVersion == 3) {
+        _db.execute('ALTER TABLE outbox ADD COLUMN pair_token TEXT');
+        _db.userVersion = 4;
+      }
     });
     _db.execute('''
       CREATE TRIGGER IF NOT EXISTS changed_settings AFTER UPDATE OF card,wire,draft,pace,days,cap,pulse,hidden ON settings
@@ -280,7 +284,9 @@ class SocialStore {
       );
       _db.execute('DELETE FROM invites');
       _db.execute('DELETE FROM pending_pairs');
-      _db.execute('DELETE FROM outbox WHERE card_update=1 OR pair_card IS NOT NULL OR pair_reply=1');
+      _db.execute(
+        'DELETE FROM outbox WHERE card_update=1 OR pair_card IS NOT NULL OR (pair_reply=1 AND pair_token IS NULL)',
+      );
       return true;
     });
   }
@@ -397,6 +403,14 @@ class SocialStore {
     if (isBlocked(card.fishId)) return false;
     final at = now.millisecondsSinceEpoch;
     final digest = _digest(token);
+    if (_db.select('SELECT 1 FROM outbox WHERE fish=? AND token_digest=? AND pair_token IS NOT NULL', [
+      card.fishId,
+      digest,
+    ]).isNotEmpty) {
+      // A companion change may have removed the invite after this acceptance.
+      _queuePairReply(card.fishId, digest, confirmation, token: token);
+      return true;
+    }
     final rows = _db.select('SELECT expires,used,expired,accepted_by FROM invites WHERE digest=?', [digest]);
     final invite = rows.isEmpty ? null : rows.single;
     SocialFailure? failure;
@@ -421,13 +435,18 @@ class SocialStore {
       _db.execute('UPDATE invites SET used=1,accepted_by=? WHERE digest=?', [card.fishId, digest]);
       _insertNeighbor(card, wire, now);
     }
-    _queuePairReply(card.fishId, digest, confirmation);
+    _queuePairReply(card.fishId, digest, confirmation, token: token);
     return true;
   });
 
-  void _queuePairReply(String fishId, String digest, Uint8List frame) {
+  void _queuePairReply(String fishId, String digest, Uint8List frame, {String? token}) {
     _db.execute('DELETE FROM outbox WHERE fish=? AND pair_reply=1 AND token_digest=?', [fishId, digest]);
-    _db.execute('INSERT INTO outbox(fish,frame,pair_reply,token_digest) VALUES (?,?,1,?)', [fishId, frame, digest]);
+    _db.execute('INSERT INTO outbox(fish,frame,pair_reply,token_digest,pair_token) VALUES (?,?,1,?,?)', [
+      fishId,
+      frame,
+      digest,
+      token,
+    ]);
   }
 
   void _insertNeighbor(SocialCard card, Map<String, dynamic> wire, DateTime paired) {
@@ -494,9 +513,14 @@ class SocialStore {
   bool scannedInviteUsed(String fishId, String token) =>
       _db.select('SELECT 1 FROM scanned WHERE digest=?', [_digest('$fishId\n$token')]).isNotEmpty;
 
-  List<({int id, String fishId, Uint8List frame})> pendingMail() => [
-    for (final row in _db.select('SELECT id,fish,frame FROM outbox ORDER BY id'))
-      (id: row['id'] as int, fishId: row['fish'] as String, frame: row['frame'] as Uint8List),
+  List<({int id, String fishId, Uint8List frame, String? pairToken})> pendingMail() => [
+    for (final row in _db.select('SELECT id,fish,frame,pair_token FROM outbox ORDER BY id'))
+      (
+        id: row['id'] as int,
+        fishId: row['fish'] as String,
+        frame: row['frame'] as Uint8List,
+        pairToken: row['pair_token'] as String?,
+      ),
   ];
 
   bool hasPendingMail(int id) => _db.select('SELECT 1 FROM outbox WHERE id=?', [id]).isNotEmpty;

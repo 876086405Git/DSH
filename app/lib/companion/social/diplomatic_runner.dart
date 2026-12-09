@@ -112,7 +112,7 @@ Return only {"guestGift":"…","hostGift":"…","rounds":[{"guest":"…","host":
       system: '''$system
 The quoted scene already fixes guestGift and hostGift. Keep those exact names.
 Write two separate notes in the visiting fish's first person; the visitor came to the host's house.
-At home: 3–4 sentences. Recall a particular sight or sound; name the gifts exactly as in the two short labels.
+Back home, speak to the guest's owner in 3–4 sentences. Recall a particular sight or sound; name the gifts exactly as in the two short labels.
 For an empty-handed visit recall arriving without a parcel and name only the return gift.
 On the postcard left for the host's owner: 2–3 sentences about a moment at their home, as the visitor would write it.
 Let the two notes notice different things. Use ordinary sentence endings, one complete sentence per array item.

@@ -395,6 +395,7 @@ void main() {
     old.execute('DROP TABLE pending_pairs');
     old.execute('ALTER TABLE invites DROP COLUMN expired');
     old.execute('ALTER TABLE invites DROP COLUMN accepted_by');
+    old.execute('ALTER TABLE outbox DROP COLUMN pair_token');
     old.execute('UPDATE invites SET used=1');
     old.userVersion = 2;
     old.close();
@@ -492,12 +493,12 @@ void main() {
     expect(store.reconcileRoster('second'), isTrue);
     expect(store.hasPendingMail(scanner), isFalse);
     expect(store.snapshot(_at).pendingPairs, isEmpty);
-    expect(store.hasPendingMail(reply), isFalse);
+    expect(store.hasPendingMail(reply), isTrue);
     expect(store.hasPendingMail(delivery), isTrue);
-    expect(store.pendingMail(), hasLength(1));
+    expect(store.pendingMail(), hasLength(2));
     expect(store.redeemInvite('hosted', scanned, _wire, _at, _frame, rejection: _rejection), isFalse);
     expect(store.pendingMail().last.frame, orderedEquals(_rejection(SocialFailure.inviteInvalid)));
-    expect(store.redeemInvite('reply', _friend, _wire, _at, _frame, rejection: _rejection), isFalse);
+    expect(store.redeemInvite('reply', _friend, _wire, _at, _frame, rejection: _rejection), isTrue);
     expect(store.needsRosterDraft, isTrue);
     expect(store.ownWire, isNull);
     expect(store.journalHost!.fishId, _me.fishId);

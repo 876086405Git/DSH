@@ -10,6 +10,7 @@ import 'package:dsh_app/companion/social/companion_social_roster.dart';
 import 'package:dsh_app/companion/social/social_card_codec.dart';
 import 'package:dsh_app/companion/social/social_client.dart';
 import 'package:dsh_app/companion/social/social_identity.dart';
+import 'package:dsh_app/companion/social/social_mail.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/companion/social/social_pulse_cadence.dart';
 import 'package:dsh_app/companion/social/social_store.dart';
@@ -520,6 +521,56 @@ void main() {
       });
     });
   }
+
+  test('an accepted pair confirmation waits for the new companion card', () async {
+    final hostId = host.id;
+    final guestId = guest.id;
+    final invite = (await host.actions.createInvite())!;
+    await guest.actions.acceptInvite(invite.link.toString());
+    final prefs = await SharedPreferences.getInstance();
+    final accepted = Completer<void>();
+    final release = Completer<void>();
+    worker.beforeRequest = (request) async {
+      if (request.method == 'POST' && request.url.path == '/api/fish/v1/$hostId/mail/ack' && !accepted.isCompleted) {
+        accepted.complete();
+        await release.future;
+      }
+    };
+    final syncing = host.actions.sync();
+    try {
+      await accepted.future.timeout(const Duration(seconds: 5));
+      // The host has committed the neighbor and reply, but has not sent it.
+      expect(host.state.neighbors.single.card.fishId, guestId);
+      expect(worker.mail[guestId], isEmpty);
+      await prefs.setString('companion_identity_owner', 'new host companion');
+      host.container.read(socialRosterChangeProvider.notifier).changed();
+      await host.until((state) => state.card == null && state.draft != null);
+    } finally {
+      release.complete();
+    }
+    await syncing;
+    expect(worker.mail[guestId], isEmpty);
+    await host.actions.publishCard(host.state.draft!.copyWith(fishName: '新伙伴'));
+    final recipient = await SocialIdentity.load(guest.identity);
+    final delivered = [
+      for (final frame in worker.mail[guestId]!)
+        await openSocialMail(recipient, base64Url.decode(base64Url.normalize(frame['body']! as String))),
+    ];
+    final confirmations = delivered.where((mail) => mail.kind == 'pair_ok').toList();
+    expect(confirmations, hasLength(1));
+    expect(confirmations.single.from.card.fishName, '新伙伴');
+    expect(confirmations.single.from.json, (await host.container.read(socialStoreProvider.future)).ownWire);
+
+    // Each fake phone has its own database; restore the scanner's preferences
+    // before returning to it in this process-wide SharedPreferences fixture.
+    await prefs.remove('companion_identity_owner');
+    worker.beforeRequest = null;
+    await guest.actions.sync();
+    expect(host.state.neighbors.single.card.fishId, guestId);
+    expect(guest.state.pendingPairs, isEmpty);
+    expect(guest.state.neighbors.single.card.fishId, hostId);
+    expect(guest.state.neighbors.single.card.fishName, '新伙伴');
+  });
 
   test('pair, visit, retry delivery and reopen the journal on two independent phones', () async {
     worker.duplicateNextPostFor = host.id;
