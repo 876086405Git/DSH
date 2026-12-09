@@ -62,6 +62,9 @@ class RealCompanionSocialController extends CompanionSocialController {
   (int, int)? _day;
   bool _drafting = false;
   int _draftTicket = 0;
+
+  /// Withdrawals per neighbor: a scan that began before one doesn't stage.
+  final _withdrawals = <String, int>{};
   Future<void>? _pendingDraft;
   SocialOuting? _outing;
   Completer<void>? _visitCancel;
@@ -407,8 +410,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   @override
   Future<SocialPendingPair?> acceptInvite(String text) async {
     final code = SocialInviteCode.fromText(text);
-    final pendingAtInvocation =
-        ref.mounted && state.ready && code != null && _db.hasPendingInvite(code.fishId, code.token);
+    final withdrawals = _withdrawals[code?.fishId] ?? 0;
     return _ordered<SocialPendingPair?>(() async {
       final epoch = _rosterEpoch;
       final from = _published();
@@ -417,7 +419,6 @@ class RealCompanionSocialController extends CompanionSocialController {
       if (_db.scannedInviteUsed(code.fishId, code.token)) throw const SocialException(SocialFailure.inviteUsed);
       if (_db.isBlocked(code.fishId)) throw const SocialException(SocialFailure.neighborGone);
       if (_db.hasNeighbor(code.fishId)) throw const SocialException(SocialFailure.alreadyNeighbors);
-      final wasPending = pendingAtInvocation || _db.hasPendingInvite(code.fishId, code.token);
       final to = await _client.getCard(code.fishId);
       _checkLive(epoch);
       if (to == null) throw const SocialException(SocialFailure.neighborGone);
@@ -433,7 +434,8 @@ class RealCompanionSocialController extends CompanionSocialController {
         at: now.millisecondsSinceEpoch,
         body: {'token': code.token},
       );
-      final id = _db.stagePair(to.card, to.json, now, frame, token: code.token, requirePending: wasPending);
+      if ((_withdrawals[code.fishId] ?? 0) != withdrawals) return null;
+      final id = _db.stagePair(to.card, to.json, now, frame, token: code.token);
       _render();
       if (id != null) {
         final pending = _db.pendingMailById(id);
@@ -840,10 +842,13 @@ class RealCompanionSocialController extends CompanionSocialController {
   });
 
   @override
-  Future<void> dismissPendingPair(String fishId) => _local(() async {
-    _db.dismissPendingPair(fishId);
-    _render();
-  });
+  Future<void> dismissPendingPair(String fishId) {
+    _withdrawals.update(fishId, (n) => n + 1, ifAbsent: () => 1);
+    return _local(() async {
+      _db.dismissPendingPair(fishId);
+      _render();
+    });
+  }
 
   @override
   Future<void> removeNeighbor(String fishId, {bool block = false}) => _local(() async {

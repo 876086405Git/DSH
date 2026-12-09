@@ -1842,6 +1842,53 @@ void main() {
     );
   });
 
+  test('a same-code scan queued behind the first stays out once the first is withdrawn', () async {
+    final link = (await host.actions.createInvite())!.link.toString();
+    final store = await guest.container.read(socialStoreProvider.future);
+    final card = '/api/fish/v1/${host.id}/card';
+    final mail = '/api/fish/v1/${host.id}/mail';
+    final looking = Completer<void>();
+    final lookUp = Completer<void>();
+    final posting = Completer<void>();
+    final post = Completer<void>();
+    const watchdog = Duration(seconds: 5);
+    worker.beforeRequest = (request) async {
+      if (request.method == 'GET' && request.url.path == card && !looking.isCompleted) {
+        looking.complete();
+        await lookUp.future;
+      } else if (request.method == 'POST' && request.url.path == mail && !posting.isCompleted) {
+        posting.complete();
+        await post.future;
+      }
+    };
+    final errors = <Object>[];
+    final results = <SocialPendingPair?>[];
+    final scans = <Future<void>>[];
+    try {
+      scans.add(guest.actions.acceptInvite(link).then(results.add).catchError(errors.add));
+      await looking.future.timeout(watchdog);
+      // Closing and reopening the sheet scans the same code again.
+      scans.add(guest.actions.acceptInvite(link).then(results.add).catchError(errors.add));
+      lookUp.complete();
+      await posting.future.timeout(watchdog);
+      await guest.actions.dismissPendingPair(host.id).timeout(watchdog);
+    } finally {
+      if (!lookUp.isCompleted) lookUp.complete();
+      post.complete();
+      try {
+        await Future.wait(scans).timeout(watchdog);
+      } finally {
+        worker.beforeRequest = null;
+      }
+    }
+
+    expect(errors, isEmpty);
+    expect(results, [isNull, isNull]);
+    expect(store.snapshot(worker.now).pendingPairs, isEmpty);
+    expect(guest.state.pendingPairs, isEmpty);
+    expect(worker.mail[host.id], hasLength(1));
+  });
+
   test('withdrawing a request while the same-code rescan is queued keeps it withdrawn', () async {
     final link = (await host.actions.createInvite())!.link.toString();
     await guest.actions.acceptInvite(link);
