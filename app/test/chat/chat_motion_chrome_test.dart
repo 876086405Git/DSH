@@ -156,7 +156,7 @@ void main() {
   });
 
   group('Bottom BackdropVeil progressive blur', () {
-    testWidgets('empty chat mounts zero ProgressiveBlur; scrolling up activates bottom progressive blur', (
+    testWidgets('empty chat mounts zero bottom BackdropVeil or ProgressiveBlur; scrolling up activates both', (
       tester,
     ) async {
       usePhoneView(tester);
@@ -167,8 +167,7 @@ void main() {
 
       final emptyBottomVeil = find.byWidgetPredicate((w) => w is BackdropVeil && !w.fromTop);
       final emptyBottomBlur = find.byKey(const ValueKey('chat-bottom-progressive-blur'));
-      expect(emptyBottomVeil, findsOneWidget);
-      expect(tester.widget<BackdropVeil>(emptyBottomVeil).feather, 20);
+      expect(emptyBottomVeil, findsNothing);
       expect(emptyBottomBlur, findsNothing);
       expect(find.byType(ProgressiveBlur), findsNothing);
 

@@ -1022,7 +1022,18 @@ class BackdropVeil extends StatelessWidget {
             children: [
               if (useProgressiveBlur)
                 _ProgressiveVeilBlur(solidHeight: solidHeight, feather: feather, fromTop: fromTop, maxSigma: blurSigma),
-              band,
+              if (video == null)
+                band
+              else
+                // Once the live video texture is playing at full opacity, hide the
+                // static poster veil behind [_VideoBand] so the frozen first frame
+                // cannot bleed through the feathered edge.
+                ListenableBuilder(
+                  listenable: Listenable.merge([video.clip, scope!.picture!.fade]),
+                  builder: (context, child) =>
+                      video.clip.texture != null && scope.picture!.fade.value >= 1 ? const SizedBox.shrink() : child!,
+                  child: band,
+                ),
               if (video != null)
                 _VideoBand(
                   video: video,
@@ -1133,6 +1144,10 @@ class _VideoBand extends StatelessWidget {
           final rect = fromTop
               ? Rect.fromLTWH(0, 0, page.width, band)
               : Rect.fromLTWH(0, page.height - band, page.width, band);
+          final cushion = feather > 0 ? _VeilPainter.edgeCushion : 0.0;
+          final maskedRect = fromTop
+              ? Rect.fromLTRB(0, 0, page.width, math.min(page.height, rect.bottom + cushion))
+              : Rect.fromLTRB(0, math.max(0.0, rect.top - cushion), page.width, page.height);
           final edge = (feather / band).clamp(0.0, 1.0);
           // The veil's eased ramp, as a mask over the band.
           final samples = feather > 16 ? 16 : 8;
@@ -1152,23 +1167,25 @@ class _VideoBand extends StatelessWidget {
             colors.add(Colors.black);
           }
           final bandInArea = rect.shift(origin);
-          final pad = video.sigma > 0 ? 3 * video.sigma : 0.0;
+          final maskedInArea = maskedRect.shift(origin);
+          final pad = math.max(cushion, video.sigma > 0 ? 3 * video.sigma : 0.0);
           final sample = bandInArea.inflate(pad).intersect(Offset.zero & area);
           if (sample.isEmpty) return const SizedBox.shrink();
+          final shaderRect = rect.shift(-maskedRect.topLeft);
           return Stack(
             children: [
               Positioned.fromRect(
-                rect: rect,
+                rect: maskedRect,
                 child: FadeTransition(
                   opacity: fade,
                   child: ShaderMask(
                     blendMode: BlendMode.dstIn,
-                    shaderCallback: (bounds) => LinearGradient(
+                    shaderCallback: (_) => LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: colors,
                       stops: stops,
-                    ).createShader(bounds),
+                    ).createShader(shaderRect),
                     child: ClipRect(
                       child: OverflowBox(
                         alignment: Alignment.topLeft,
@@ -1177,7 +1194,7 @@ class _VideoBand extends StatelessWidget {
                         minHeight: sample.height,
                         maxHeight: sample.height,
                         child: Transform.translate(
-                          offset: sample.topLeft - bandInArea.topLeft,
+                          offset: sample.topLeft - maskedInArea.topLeft,
                           child: _ClipLayer(video: video, area: area, region: sample),
                         ),
                       ),
@@ -1223,6 +1240,10 @@ class _VeilPainter extends CustomPainter {
   final _BackdropPainter backdrop;
   final bool fromTop;
 
+  /// Transparent cushion beyond the feathered edge so Impeller's rounded-out
+  /// `saveLayer` boundary never coincides with the `dstIn` gradient edge.
+  static const edgeCushion = 2.0;
+
   @override
   void paint(Canvas canvas, Size size) {
     final band = (solidHeight.value + feather).clamp(0.0, size.height);
@@ -1251,11 +1272,14 @@ class _VeilPainter extends CustomPainter {
     }
 
     canvas.saveLayer(rect, Paint());
-    canvas.clipRect(rect);
+    if (feather <= 0) canvas.clipRect(rect);
     // The whole backdrop from the page's top, so the band lines up with it.
     backdrop.paint(canvas, size);
-    canvas.drawRect(
-      rect,
+    // Cover the entire subpass (including any rounded-out fractional edge) with
+    // the clamped gradient anchored to [rect] so every pixel beyond the feather
+    // boundary multiplies strictly to alpha == 0 while keeping [saveLayer] at
+    // [rect]'s exact origin (preserving dither phase).
+    canvas.drawPaint(
       Paint()
         ..blendMode = BlendMode.dstIn
         ..shader = LinearGradient(
