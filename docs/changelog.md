@@ -2,6 +2,48 @@
 
 每个版本先中文、后英文。发版时把对应版本的正文（不含版本标题）作为 Release 正文，见 `docs/release.md`。
 
+## 1.8.0 · 2026-12-10
+
+### 中文
+
+#### 新功能
+
+- **伙伴「门廊」：邻里、串门与明信片。** 伙伴小屋新增「门廊」页签，可按名字与人设草拟外出名片并就地修改（Star 持有者附编号鲸屿印记），通过一次性结契码（二维码、口令或 `dshgo://` 链接）添加邻居；选伴手礼与留言即可派她串门，回来后双方各收到一张明信片（可翻看对话、收进手账本、派她回访或只读逛 TA 的鲸屿），支持出门节奏、单邻每日上限与深潜隐身模式。跨设备信件基于本地 X25519 + Ed25519 身份与 Noise IK 盲信箱密封，外发自动遮蔽手机号、邮箱、链接与本地路径。
+- **鲸屿 3D 盒庭藏品与观感重做。** 新增离线 3D 程序化鲸屿藏品与全球顺号发号，支持分享固定总览机位、不受系统字号缩放影响的鲸屿海报；同步修复窗外体积光穿墙与加载期 HUD 压住状态栏，重做小屋暮色底与加载态，并在关于页新增 3D 像素观星者铭牌。
+- **伙伴小屋视图记忆与全记录玻璃球。** 进入伙伴小屋自动恢复上次选中的视图（舞台 / 半屏记录 / 全屏记录）；在全屏记录顶部新增可居中拖动微调的玻璃球悬浮视窗，双击回到舞台、下拉切回半屏，展开记录时来源、笔记、地图与工作对话链接均可直接点击，静置时自动降帧省电。
+- **Android Ubuntu 目录共享（SAF）与根目录维护模式。** 在 设置 → 引擎 中支持通过系统存储访问框架（SAF）开放 `/root/workspace` 给 MT 管理器、Material Files 等外部文件管理器（支持引擎运行期并发读写，关闭开关立即收回授权）；同时提供高危「Ubuntu 根目录（维护模式）」，停机并锁定启动入口供外部抢修完整 rootfs，写回与截断保留特殊权限位。
+- **抽屉「来过的日子」日历、文本引用与技能导入。** 侧边栏顶部新增你来过的天数与月度泡泡日历（含 GitHub Star 数与弹性数字滚动），「网页界面」入口归入「模式」切换；对话中新增选中文本段落直接引用回复，Android 手机操控支持从 Markdown 导入经审阅的试跑技能脚本。
+
+#### 改进与修复
+
+- **全栈性能优化与酒馆 35+ 项修复。** 落地覆盖聊天流、酒馆/远程、UI/GPU、冷启动与运行时的全栈优化；集中修复酒馆画布阅读位置保持、未读楼层按视口裁剪与变量延迟拷贝、上下文快照与正则冗余序列化、预设与全局正则异步保存竞态、MVU 启动与续写顺序、脚本按钮与音频面板控制以及失败桥接请求释放。
+- **聊天渐进模糊、自定义壁纸材质与动效细节。** 聊天顶 / 底栏（含新对话空态）改用 Impeller 连续着色器与羽化对齐，消除滚动渐进模糊硬边界；修复伙伴小屋底栏切换液态滑块失效的回归；开启自定义壁纸时柔化卡片、代码、表格与提问框表面材质；在 设置 → 性能 → 动效细节 提供文字扫光、长按发送弹出玻璃工具栏、可选文字乱序解码与回底未读滚动数字等克制动效；升级运行时安装页呼吸光环，并在非首次安装时隐藏步骤条。
+- **伙伴记忆、用量统计与多端稳定性。** 完整保留满盘、系统校时、只读归档、长改名、编辑屏幕话术与流式中断（Gemini / OpenAI / Anthropic）下的记忆日志与用量记录，支持损坏记忆日志逐行恢复与 1.7.0 前既有伙伴会话自动接管；修复 `tawcroot` 回退归因与 `boot-cache` 清理、ChatGPT 令牌拒绝后请求恢复、手机操控后台收尾清理以及鸿蒙本地附件持久化与 JPEG 扫描。
+
+#### 验证情况
+
+这版改动已通过 CI 全量自动化测试（Flutter 分片、Dart 包、Android JVM 单测、运行时与记忆回放、鸿蒙 ArkTS 编译与 iOS 编译检查），但伙伴门廊两机真实串门、Android SAF 在各厂商 ROM 上的外部挂载、以及全机型下的渐进模糊与高帧率表现仍以实机为准。
+
+### English
+
+#### New
+
+- **Companion Porch: neighbors, visits, and postcards.** Adds the Porch section to the companion room. Draft and edit an outfit card in place from her name and persona (with numbered Whale Island stamps for Star holders), pair via one-time QR codes, short codes, or `dshgo://` links, and send her visiting with a gift and note. Both homes receive a postcard with the visit transcript, return-visit action, journal keeping, and read-only access to the neighbor's Whale Island, alongside pacing, per-neighbor daily limits, and hidden mode. Cross-device mail is sealed with local X25519 + Ed25519 identities over a Noise IK blind mailbox and automatically masks phone numbers, emails, links, and local paths.
+- **3D Whale Island collectible and visual rework.** Adds an offline procedural 3D Whale Island diorama with global serial claiming and shareable posters framed from a fixed overview independent of system font scale. Fixes exterior window volumetric beams and startup HUD overlap, reworks the cabin dusk backdrop and loading state, and adds a 3D voxel Stargazer nameplate in About.
+- **Remembered room view and full-log glass ball.** Reopens the companion room in the view last chosen (stage, half log, or full log). Over the full log, she sits in a centered, adjustable glass ball at the top — double-tap to return to stage, pull down to halve the log, keep sources, notes, maps, and active chat links clickable, and settle to a lower frame rate at rest.
+- **Android SAF Ubuntu workspace sharing and rootfs maintenance mode.** Under Settings → Engine, shares `/root/workspace` via Android SAF to external file managers such as MT Manager and Material Files (including live concurrent access while the engine runs, revoking bookmarks immediately when disabled), and adds a guarded rootfs maintenance mode that stops and locks engine starts for recovery while preserving special mode bits on write and truncate.
+- **Drawer visit calendar, passage quoting, and Markdown phone skills.** Adds your active days and a monthly bubble calendar (`来过的日子`) with GitHub Star count and spring-rolling numbers at the top of the drawer, moves Web UI into the mode switcher, supports quoting selected text passages directly in chats, and lets Android phone control import reviewed Markdown trial skills.
+
+#### Improvements & Fixes
+
+- **Full-stack performance and 35+ tavern fixes.** Lands full-stack improvements across chat, tavern/remote, UI/GPU, cold start, and runtime; fixes tavern reading-position retention, viewport-bounded island views, deferred variable copies, redundant snapshot and regex serialization, async preset/regex save races, MVU startup/regenerate ordering, script button and audio panel controls, and failed bridge request cleanup.
+- **Progressive blur, wallpaper surface harmony, and motion details.** Replaces chat top/bottom progressive blur (including the new-chat composer) with an Impeller continuous shader and aligned feathering to eliminate hard edges; restores liquid pill sliding on companion room tab switches; softens cards, inline code, tables, and recessed inputs over custom wallpapers; adds configurable Motion Primitives (`Settings → Performance → Motion details`: Text Shimmer, Expandable Toolbar, opt-in Text Scramble, rolling unread counters); and upgrades the runtime setup progress halo while hiding the step bar outside first run.
+- **Companion memory resilience, usage tracking, and platform fixes.** Preserves memory logs, spoken screen history, and engine-reported usage across full storage, clock corrections, read-only archives, long renames, edits, and interrupted Gemini/OpenAI/Anthropic streams; adds line-by-line recovery for damaged memory journals and automatic adoption of pre-1.7.0 companion bindings; and fixes `tawcroot` fallback attribution, `boot-cache` teardown, ChatGPT token-rejection recovery, phone-control background cleanup, and HarmonyOS local attachment persistence and JPEG scanning.
+
+#### Testing
+
+Covered by full CI suites (Flutter shards, Dart packages, Android JVM unit tests, runtime and memory replay, HarmonyOS ArkTS compile, and iOS compile checks); real-device verification across OEMs is still pending for two-phone Companion Porch visits, external SAF mounting across custom Android ROMs, and progressive-blur frame pacing across all GPUs.
+
 ## 1.7.0 · 2026-12-06
 
 ### 中文
