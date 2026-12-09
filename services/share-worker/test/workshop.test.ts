@@ -58,6 +58,24 @@ it('requires a well-formed GitHub bearer token at every author entry before any 
   }
   expect(fetch).not.toHaveBeenCalled(); expect(f.bucket.objects.size).toBe(0);
 });
+it.each(['bearer', 'bEaReR'])('accepts %s authorization scheme without changing the GitHub token', async scheme => {
+  const f = setup(), token = 'synthetic_Github_token', changed = 'synthetic_github_token', seen: (string | null)[] = [];
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    expect(url).toBe('https://api.github.com/user');
+    const authorization = new Headers(init?.headers).get('Authorization'); seen.push(authorization);
+    return authorization === `Bearer ${token}`
+      ? Response.json({ id: 42, login: 'synthetic-42' }) : new Response(null, { status: 401 });
+  });
+  const canonical = await f.call(API + '/submissions', 'GET', undefined, false, { Authorization: `Bearer ${token}` });
+  expect(canonical.status).toBe(200); expect(await canonical.json()).toEqual({ submissions: [], nextCursor: null });
+  expect(seen).toEqual([`Bearer ${token}`]);
+  const wrong = await f.call(API + '/submissions', 'GET', undefined, false, { Authorization: `Bearer ${changed}` });
+  expect(wrong.status).toBe(401); expect(await wrong.json()).toEqual({ error: 'workshop_account_auth_invalid' });
+  expect(seen).toEqual([`Bearer ${token}`, `Bearer ${changed}`]); expect(f.bucket.objects.size).toBe(0);
+  const accepted = await f.call(API + '/submissions', 'GET', undefined, false, { Authorization: `${scheme} ${token}` });
+  expect(accepted.status).toBe(200); expect(await accepted.json()).toEqual({ submissions: [], nextCursor: null });
+  expect(seen).toEqual([`Bearer ${token}`, `Bearer ${changed}`, `Bearer ${token}`]); expect(f.bucket.objects.size).toBe(0);
+});
 it('requires the GitHub account assertion at every author entry before any upstream call', async () => {
   const f = setup();
   for (const expected of [undefined, '', 'https://github.com/', 'https://api.github.com', 'https://forum.dshtui.com']) {

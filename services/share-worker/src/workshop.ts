@@ -174,7 +174,10 @@ async function serveBlob(request: Request, env: Env, ctx: Ctx, meta: SubmissionM
   const ifRange = request.headers.get('If-Range');
   if (request.headers.has('Range') && ifRange !== null) {
     const date = parseHttpDate(ifRange), matches = ifRange.trim() === head.httpEtag || date !== null && Math.floor(head.uploaded.getTime() / 1000) * 1000 === date;
-    if (!matches) { const headers = new Headers(request.headers); headers.delete('Range'); input = new Request(request, { headers }); }
+    const headers = new Headers(request.headers);
+    headers.delete('If-Range');
+    if (!matches) headers.delete('Range');
+    input = new Request(request, { headers });
   }
   const bucket = {
     head: async (key: string) => checked(await env.BUCKET.head(key)),
@@ -386,7 +389,7 @@ async function adminRoute(request: Request, env: Env, ctx: Ctx, url: URL): Promi
   }
   if (match[2] === 'rework') {
     // Admin repair: rebuild one submission from the author's existing archive
-    // with a corrected id/version and/or a supplied preview, then publish it.
+    // with a corrected version and/or a supplied preview, then publish it.
     // Ownership stays with the author; release bytes stay the same ZIP.
     method(request, 'POST');
     // The optional base64 preview (≤2 MiB PNG) makes this body up to ~2.8 MB;
