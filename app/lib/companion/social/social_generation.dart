@@ -19,10 +19,11 @@ class SocialReplyUnavailable implements Exception {
   const SocialReplyUnavailable();
 }
 
-final _email = RegExp(
-  r"[\p{L}\p{M}\p{N}_.!#$%&'*+/=?^`{|}~-]+@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+",
-  unicode: true,
-);
+const _emailLocal = r"[\p{L}\p{M}\p{N}_.!#$%&'*+/=?^`{|}~-]";
+const _emailTail = r'@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+';
+final _email = RegExp('$_emailLocal+$_emailTail', unicode: true);
+// One local character is enough to check for a match without retrying a long prefix.
+final _emailMarker = RegExp('$_emailLocal$_emailTail', unicode: true);
 final _urlMarker = RegExp(r'://|www[.．｡]', caseSensitive: false);
 final _url = RegExp(r'''(?:[a-z][\w+.-]*://|\bwww[.．｡])[^\s<>"'，。！？；、]+''', caseSensitive: false);
 // A host and slash together distinguish a written web link from notes.md.
@@ -61,7 +62,9 @@ String _maskWithPunctuation(Match match) => '$redactionMark${_trailingPunctuatio
 String _maskContacts(String text) {
   var cleaned = text.replaceAll(_privateKey, redactionMark);
   final at = cleaned.indexOf('@');
-  if (at >= 0 && cleaned.indexOf('.', at + 1) >= 0) cleaned = cleaned.replaceAll(_email, redactionMark);
+  if (at >= 0 && cleaned.indexOf('.', at + 1) >= 0 && _emailMarker.hasMatch(cleaned)) {
+    cleaned = cleaned.replaceAll(_email, redactionMark);
+  }
   if (_urlMarker.hasMatch(cleaned)) cleaned = cleaned.replaceAllMapped(_url, _maskWithPunctuation);
   // A host/path link needs a dot before a slash. A local filename may end in .txt.
   final dot = cleaned.indexOf(_hostDot);

@@ -497,38 +497,50 @@ class SocialStore {
     _insertNeighbor(card, wire, now);
   });
 
+  bool hasPendingInvite(String fishId, String token) => _db.select(
+    'SELECT 1 FROM pending_pairs WHERE fish=? AND token_digest=?',
+    [fishId, _digest('$fishId\n$token')],
+  ).isNotEmpty;
+
   /// Save the verified peer and sealed request together before posting. A
   /// delivered request keeps its original deadline while awaiting confirmation.
-  int? stagePair(SocialCard card, Map<String, dynamic> wire, DateTime now, Uint8List frame, {required String token}) =>
-      _transaction(() {
-        _expirePendingPairs(now);
-        if (isBlocked(card.fishId)) throw const SocialException(SocialFailure.neighborGone);
-        if (scannedInviteUsed(card.fishId, token)) throw const SocialException(SocialFailure.inviteUsed);
-        if (hasNeighbor(card.fishId)) throw const SocialException(SocialFailure.alreadyNeighbors);
-        final digest = _digest('${card.fishId}\n$token');
-        final pending = _db.select('SELECT token_digest FROM pending_pairs WHERE fish=?', [card.fishId]);
-        if (pending.isNotEmpty && pending.single['token_digest'] == digest) {
-          final queued = _db.select('SELECT id FROM outbox WHERE fish=? AND pair_card IS NOT NULL', [card.fishId]);
-          return queued.isEmpty ? null : queued.single['id'] as int;
-        }
-        _db.execute('DELETE FROM outbox WHERE fish=? AND pair_card IS NOT NULL', [card.fishId]);
-        _db.execute('INSERT OR REPLACE INTO pending_pairs(fish,card,wire,sent_at,token_digest) VALUES (?,?,?,?,?)', [
-          card.fishId,
-          jsonEncode(_cardJson(card)),
-          jsonEncode(wire),
-          now.millisecondsSinceEpoch,
-          digest,
-        ]);
-        _db.execute('INSERT INTO outbox(fish,frame,pair_card,pair_wire,paired,token_digest) VALUES (?,?,?,?,?,?)', [
-          card.fishId,
-          frame,
-          jsonEncode(_cardJson(card)),
-          jsonEncode(wire),
-          now.millisecondsSinceEpoch,
-          digest,
-        ]);
-        return _db.lastInsertRowId;
-      });
+  int? stagePair(
+    SocialCard card,
+    Map<String, dynamic> wire,
+    DateTime now,
+    Uint8List frame, {
+    required String token,
+    bool requirePending = false,
+  }) => _transaction(() {
+    if (requirePending && !hasPendingInvite(card.fishId, token)) return null;
+    _expirePendingPairs(now);
+    if (isBlocked(card.fishId)) throw const SocialException(SocialFailure.neighborGone);
+    if (scannedInviteUsed(card.fishId, token)) throw const SocialException(SocialFailure.inviteUsed);
+    if (hasNeighbor(card.fishId)) throw const SocialException(SocialFailure.alreadyNeighbors);
+    final digest = _digest('${card.fishId}\n$token');
+    final pending = _db.select('SELECT token_digest FROM pending_pairs WHERE fish=?', [card.fishId]);
+    if (pending.isNotEmpty && pending.single['token_digest'] == digest) {
+      final queued = _db.select('SELECT id FROM outbox WHERE fish=? AND pair_card IS NOT NULL', [card.fishId]);
+      return queued.isEmpty ? null : queued.single['id'] as int;
+    }
+    _db.execute('DELETE FROM outbox WHERE fish=? AND pair_card IS NOT NULL', [card.fishId]);
+    _db.execute('INSERT OR REPLACE INTO pending_pairs(fish,card,wire,sent_at,token_digest) VALUES (?,?,?,?,?)', [
+      card.fishId,
+      jsonEncode(_cardJson(card)),
+      jsonEncode(wire),
+      now.millisecondsSinceEpoch,
+      digest,
+    ]);
+    _db.execute('INSERT INTO outbox(fish,frame,pair_card,pair_wire,paired,token_digest) VALUES (?,?,?,?,?,?)', [
+      card.fishId,
+      frame,
+      jsonEncode(_cardJson(card)),
+      jsonEncode(wire),
+      now.millisecondsSinceEpoch,
+      digest,
+    ]);
+    return _db.lastInsertRowId;
+  });
 
   bool scannedInviteUsed(String fishId, String token) =>
       _db.select('SELECT 1 FROM scanned WHERE digest=?', [_digest('$fishId\n$token')]).isNotEmpty;

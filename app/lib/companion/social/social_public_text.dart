@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import '../../diagnostics/redact.dart';
 import '../../share_code/conversation_redact.dart' show redactPaths;
 import 'social_types.dart';
@@ -21,6 +23,23 @@ String socialPublicText(String text) => redactPaths(
       })
       .replaceAll(_file, redactionMark),
 );
+
+String socialPublicName(String name) {
+  const limit = 24;
+  final text = socialPublicText(name);
+  var remaining = limit;
+  final head = text.characters.takeWhile((grapheme) {
+    remaining -= grapheme.runes.length;
+    return remaining >= 0;
+  }).toList();
+  // Clipping can expose a phone-like suffix or split an existing redaction mark.
+  while (head.isNotEmpty) {
+    final masked = socialPublicText(head.join());
+    if (masked.runes.length <= limit && socialPublicText(masked) == masked) return masked;
+    head.removeLast();
+  }
+  return '';
+}
 
 void requirePublicText(Iterable<String> fields) {
   for (final text in fields) {
