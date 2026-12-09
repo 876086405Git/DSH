@@ -368,35 +368,75 @@ class NoiseIkSession {
     }
   }
 
+  /// Opens only message one for an asynchronous recipient that does not know
+  /// the sender yet. The caller must bind the returned sender key to an independently
+  /// verified identity before acting on the payload. No transport is created.
+  static ({Uint8List payload, Uint8List senderPublicKey}) openFirstMessage({
+    required X25519KeyPair recipient,
+    required List<int> prologue,
+    required List<int> message,
+  }) {
+    _checkHandshakeSize(message, NoiseRole.responder);
+    final symmetric = _SymmetricState(noiseIkProtocol);
+    try {
+      symmetric.mixHash(prologue);
+      symmetric.mixHash(recipient.publicKey);
+      final ephemeral = message.sublist(0, _dhLen);
+      symmetric.mixHash(ephemeral);
+      return _openInitiatorMessage(symmetric, recipient, ephemeral, message);
+    } finally {
+      symmetric.destroy();
+    }
+  }
+
+  static void _checkHandshakeSize(List<int> message, NoiseRole role) {
+    if (message.length > maxNoiseMessageBytes) {
+      throw const NoiseSessionError('NOISE_MESSAGE_INVALID', 'Noise handshake message is too large.');
+    }
+    final minimum = role == NoiseRole.responder ? _dhLen + _dhLen + _tagBytes + _tagBytes : _dhLen + _tagBytes;
+    if (message.length < minimum) {
+      throw const NoiseSessionError('NOISE_MESSAGE_INVALID', 'Noise handshake message is truncated.');
+    }
+  }
+
+  static ({Uint8List payload, Uint8List senderPublicKey}) _openInitiatorMessage(
+    _SymmetricState symmetric,
+    X25519KeyPair recipient,
+    List<int> ephemeral,
+    List<int> message, {
+    void Function(Uint8List)? verify,
+  }) {
+    // -> e, es, s, ss
+    const payloadOffset = _dhLen * 2 + _tagBytes;
+    symmetric.mixKey(x25519(recipient.privateKey, ephemeral));
+    final sender = symmetric.decryptAndHash(message.sublist(_dhLen, payloadOffset));
+    verify?.call(sender);
+    symmetric.mixKey(x25519(recipient.privateKey, sender));
+    final payload = symmetric.decryptAndHash(message.sublist(payloadOffset));
+    return (payload: payload, senderPublicKey: sender);
+  }
+
   /// Reads the peer's handshake message and returns its payload.
   Uint8List readHandshake(List<int> message) {
     _assertHandshake(reading: true);
     try {
-      if (message.length > maxNoiseMessageBytes) {
-        throw const NoiseSessionError('NOISE_MESSAGE_INVALID', 'Noise handshake message is too large.');
-      }
-      final minimum = role == NoiseRole.responder ? _dhLen + _dhLen + _tagBytes + _tagBytes : _dhLen + _tagBytes;
-      if (message.length < minimum) {
-        throw const NoiseSessionError('NOISE_MESSAGE_INVALID', 'Noise handshake message is truncated.');
-      }
+      _checkHandshakeSize(message, role);
       final remoteEphemeral = _remoteEphemeral = Uint8List.fromList(message.sublist(0, _dhLen));
       _symmetric.mixHash(remoteEphemeral);
-      var offset = _dhLen;
+      final Uint8List payload;
       if (role == NoiseRole.responder) {
-        // -> e, es, s, ss
-        _symmetric.mixKey(x25519(_static.privateKey, remoteEphemeral));
-        final encryptedStatic = message.sublist(offset, offset + _dhLen + _tagBytes);
-        offset += _dhLen + _tagBytes;
-        final remoteStatic = _remoteStatic = _symmetric.decryptAndHash(encryptedStatic);
-        _verifyRemoteStatic(remoteStatic);
-        _symmetric.mixKey(x25519(_static.privateKey, remoteStatic));
+        final opened = _openInitiatorMessage(_symmetric, _static, remoteEphemeral, message, verify: (sender) {
+          _remoteStatic = sender;
+          _verifyRemoteStatic(sender);
+        });
+        payload = opened.payload;
       } else {
         // <- e, ee, se
         _remoteStatic = _expectedRemoteStatic;
         _symmetric.mixKey(x25519(_ephemeral!.privateKey, remoteEphemeral));
         _symmetric.mixKey(x25519(_static.privateKey, remoteEphemeral));
+        payload = _symmetric.decryptAndHash(message.sublist(_dhLen));
       }
-      final payload = _symmetric.decryptAndHash(message.sublist(offset));
       _messageIndex++;
       _finishIfReady();
       return payload;

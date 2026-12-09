@@ -414,6 +414,13 @@ abstract final class AppIcons {
 
   /// 鲸屿: the little cabin a stargazer owns (ui/whale_island/).
   static const whaleIsland = DshGlyphs.house;
+
+  /// 伙伴小屋's 门廊: neighbors, their companions' visits, her outfit card (ui/companion/social/).
+  static const porch = DshGlyphs.doorOpen;
+  static const porchActive = DshGlyphs.doorOpenFill;
+
+  /// 门廊: the postcards neighbors' companions left.
+  static const postcards = DshGlyphs.envelopeOpen;
   static const important = DshGlyphs.sealWarning;
   static const theme = DshGlyphs.palette;
   static const textSize = DshGlyphs.textAa;

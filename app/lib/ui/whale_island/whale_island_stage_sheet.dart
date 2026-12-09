@@ -179,16 +179,30 @@ typedef WhaleIslandStageBuilder =
 /// Test override so widget tests can mount a fake 3D stage without native WebView.
 final whaleIslandStageBuilderProvider = Provider<WhaleIslandStageBuilder?>((_) => null);
 
-/// Opens the full-screen 360° Whale Island diorama stage.
+/// A neighbor's island, opened from 伙伴小屋's porch: shown as it is, read-only.
+class WhaleIslandGuest {
+  const WhaleIslandGuest({required this.dna, required this.serialNo, this.handle});
+
+  final WhaleIslandDna dna;
+  final int serialNo;
+  final String? handle;
+}
+
+/// Opens the full-screen 360° Whale Island diorama stage: one's own, or a
+/// [guest]'s without the poster, claim and unlock parts.
 Future<void> showWhaleIslandStageSheet(
   BuildContext context, {
   bool triggerUnlockCeremony = false,
   int? totalClaimedHint,
+  WhaleIslandGuest? guest,
 }) => Navigator.of(context, rootNavigator: true).push<void>(
   MaterialPageRoute<void>(
     fullscreenDialog: true,
-    builder: (_) =>
-        WhaleIslandStageSheet(triggerUnlockCeremony: triggerUnlockCeremony, totalClaimedHint: totalClaimedHint),
+    builder: (_) => WhaleIslandStageSheet(
+      triggerUnlockCeremony: triggerUnlockCeremony,
+      totalClaimedHint: totalClaimedHint,
+      guest: guest,
+    ),
   ),
 );
 
@@ -203,7 +217,11 @@ class WhaleIslandStageSheet extends ConsumerStatefulWidget {
     this.posterCaptureOverride,
     this.onSavePosterPng,
     this.onSharePosterPng,
+    this.guest,
   });
+
+  /// Someone else's island, visited read-only.
+  final WhaleIslandGuest? guest;
 
   /// When true, triggers `playStarUnlockFx()` as soon as the 3D scene reports ready.
   final bool triggerUnlockCeremony;
@@ -282,6 +300,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
   }
 
   WhaleIslandDna _ownDna(EasterEggState egg, WorkshopAccountState account) {
+    if (widget.guest case final guest?) return guest.dna;
     final stargazer = egg.stargazer;
     if (stargazer != null) return stargazer.effectiveDna;
     final signedIn = account.phase == WorkshopAccountPhase.signedIn;
@@ -307,6 +326,18 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     final stargazer = egg.stargazer;
     final signedIn = account.phase == WorkshopAccountPhase.signedIn;
     final signedInLogin = signedIn ? account.login : null;
+    if (widget.guest case final guest?) {
+      return {
+        'serialNo': guest.serialNo,
+        'githubId': null,
+        'handle': guest.handle ?? '',
+        'daysTogether': 1,
+        'starLit': true,
+        'dna': dna.toJson(),
+        'mood': mood.wireId,
+        'quality': 'auto',
+      };
+    }
     final now = ref.read(easterEggClockProvider)();
     return {
       'serialNo': stargazer?.serialNo,
@@ -353,6 +384,8 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
 
   void _schedulePreviewCapture({required Duration delay}) {
     _captureTimer?.cancel();
+    // The cached preview is one's own island's; a visit leaves it alone.
+    if (widget.guest != null) return;
     final key = _previewKeyFor(ref.read(easterEggProvider), ref.read(workshopAccountProvider));
     if (_lastCapturedKey == key) return;
     _captureTimer = Timer(delay, () {
@@ -375,7 +408,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
   }
 
   void _onPreviewMessage(String dataUrl) {
-    if (!mounted) return;
+    if (!mounted || widget.guest != null) return;
     final key = _previewKeyFor(ref.read(easterEggProvider), ref.read(workshopAccountProvider));
     unawaited(_persistPreviewData(key, dataUrl));
   }
@@ -598,7 +631,8 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     final account = ref.watch(workshopAccountProvider);
     final verify = ref.watch(stargazerVerifyProvider);
     final signedInLogin = account.phase == WorkshopAccountPhase.signedIn ? account.login : null;
-    final lit = stargazer != null;
+    final guest = widget.guest;
+    final lit = guest != null || stargazer != null;
     final dna = _ownDna(egg, account);
     final activeMood = _selectedMood ?? dna.defaultMood;
     final stageBuilder = widget.stageBuilder ?? ref.watch(whaleIslandStageBuilderProvider);
@@ -636,11 +670,18 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     final fetchedTotalClaimed = lit ? null : ref.watch(whaleIslandTotalClaimedProvider).value;
     final claimedCount = widget.totalClaimedHint ?? stargazer?.totalClaimed ?? fetchedTotalClaimed;
 
-    final numbered = lit && stargazer.serialNo != null;
-    final title = numbered ? l10n.whaleIslandNumberedTitle(stargazer.serialNo!) : l10n.whaleIslandTitle;
-    final caption = numbered
-        ? '@${stargazer.login} · ${l10n.whaleIslandGithubIdTag(stargazer.githubId)} · ${_formatStageDate(stargazer.starredAtMs)}'
-        : dna.summaryTags(english: english).join(' · ');
+    final serialNo = guest?.serialNo ?? stargazer?.serialNo;
+    final numbered = serialNo != null;
+    final title = numbered ? l10n.whaleIslandNumberedTitle(serialNo) : l10n.whaleIslandTitle;
+    final caption = switch ((guest, stargazer)) {
+      (final guest?, _) => [
+        if (guest.handle case final handle?) '@$handle',
+        ...dna.summaryTags(english: english),
+      ].join(' · '),
+      (_, final stargazer?) when numbered =>
+        '@${stargazer.login} · ${l10n.whaleIslandGithubIdTag(stargazer.githubId)} · ${_formatStageDate(stargazer.starredAtMs)}',
+      _ => dna.summaryTags(english: english).join(' · '),
+    };
 
     return Scaffold(
       key: const ValueKey('whale-island-stage-sheet'),
@@ -721,16 +762,18 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
                         ),
                       ),
                       const SizedBox(width: 12),
-                      _StageRoundButton(
-                        buttonKey: const ValueKey('whale-island-poster-button'),
-                        style: chromeStyle,
-                        tooltip: l10n.whaleIslandPosterTitle,
-                        semanticLabel: l10n.whaleIslandPosterBtn,
-                        icon: AppIcons.shareImage,
-                        busy: _capturingPoster,
-                        onTap: _capturingPoster ? null : () => unawaited(_openPosterSheet()),
-                      ),
-                      const SizedBox(width: 8),
+                      if (guest == null) ...[
+                        _StageRoundButton(
+                          buttonKey: const ValueKey('whale-island-poster-button'),
+                          style: chromeStyle,
+                          tooltip: l10n.whaleIslandPosterTitle,
+                          semanticLabel: l10n.whaleIslandPosterBtn,
+                          icon: AppIcons.shareImage,
+                          busy: _capturingPoster,
+                          onTap: _capturingPoster ? null : () => unawaited(_openPosterSheet()),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       _StageRoundButton(
                         buttonKey: const ValueKey('whale-island-stage-close'),
                         style: chromeStyle,
@@ -795,7 +838,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
                           ),
                         ),
                         const SizedBox(height: 10),
-                      ] else if (stargazer.serialNo == null) ...[
+                      ] else if (guest == null && stargazer?.serialNo == null) ...[
                         _StageCard(
                           style: chromeStyle,
                           child: _PendingSyncSection(verify: verify, onSync: () => unawaited(_syncClaimNumber())),

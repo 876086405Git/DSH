@@ -131,10 +131,13 @@ Color companionActivityDot(BuildContext context, CompanionActivity activity) {
 /// Her name and what she's doing: a refined floating glass capsule with a subtle
 /// glowing status indicator and smooth vertical status transitions.
 class CompanionNamePlate extends StatelessWidget {
-  const CompanionNamePlate({super.key, required this.name, required this.activity, this.onTap});
+  const CompanionNamePlate({super.key, required this.name, required this.activity, this.status, this.onTap});
 
   final String name;
   final CompanionActivity activity;
+
+  /// Says more than [activity]'s word would (「去阿哲家串门了」).
+  final String? status;
   final VoidCallback? onTap;
 
   bool get _lively =>
@@ -146,7 +149,7 @@ class CompanionNamePlate extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final status = companionActivityLabel(context, activity);
+    final status = this.status ?? companionActivityLabel(context, activity);
     final dot = companionActivityDot(context, activity);
     final duration = AppMotion.of(context, AppMotion.standard);
     final statusStyle = theme.textTheme.labelMedium?.copyWith(

@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../companion/social/social_identity.dart';
 import '../update/update_config.dart' show updateRepo;
 import '../whale_island/whale_island_client.dart';
 import '../workshop/workshop_models.dart';
@@ -13,15 +14,7 @@ import 'easter_egg_state.dart';
 import 'star_prompt.dart';
 import 'workshop_account_state.dart';
 
-enum StargazerVerifyPhase {
-  idle,
-  checking,
-  notStarred,
-  authRequired,
-  unconfigured,
-  networkError,
-  verified,
-}
+enum StargazerVerifyPhase { idle, checking, notStarred, authRequired, unconfigured, networkError, verified }
 
 class StargazerVerifyState {
   const StargazerVerifyState({
@@ -54,7 +47,11 @@ final stargazerRepoCheckProvider = Provider<StargazerRepoCheck>((_) {
 });
 
 final whaleIslandClaimProvider = Provider<WhaleIslandClaimCheck>((_) {
-  return (ref, token) => ref.read(whaleIslandClientProvider).claim(token);
+  return (ref, token) async {
+    final client = ref.read(whaleIslandClientProvider);
+    final identity = await ref.read(socialIdentityProvider.future);
+    return client.claim(token, fishId: identity.fishId);
+  };
 });
 
 final stargazerVerifyProvider = NotifierProvider.autoDispose<StargazerVerifyController, StargazerVerifyState>(
@@ -66,10 +63,7 @@ class StargazerVerifyController extends Notifier<StargazerVerifyState> {
   StargazerVerifyState build() {
     final existing = ref.read(easterEggProvider).stargazer;
     if (existing != null) {
-      return StargazerVerifyState(
-        phase: StargazerVerifyPhase.verified,
-        checkedLogin: existing.login,
-      );
+      return StargazerVerifyState(phase: StargazerVerifyPhase.verified, checkedLogin: existing.login);
     }
     return const StargazerVerifyState();
   }
@@ -101,11 +95,7 @@ class StargazerVerifyController extends Notifier<StargazerVerifyState> {
 
       final egg = ref.read(easterEggProvider.notifier);
       await egg.ready;
-      final newlyForged = egg.recordVerifiedStargazer(
-        githubId: id,
-        login: login,
-        starredAtMs: res.starredAtMs,
-      );
+      final newlyForged = egg.recordVerifiedStargazer(githubId: id, login: login, starredAtMs: res.starredAtMs);
       unawaited(ref.read(starPromptProvider.notifier).finish());
 
       final claimError = await _claimIsland(credential.token);
@@ -158,11 +148,7 @@ class StargazerVerifyController extends Notifier<StargazerVerifyState> {
       return false;
     }
 
-    state = StargazerVerifyState(
-      phase: StargazerVerifyPhase.verified,
-      checkedLogin: login,
-      syncingClaim: true,
-    );
+    state = StargazerVerifyState(phase: StargazerVerifyPhase.verified, checkedLogin: login, syncingClaim: true);
     final claimError = await _claimIsland(credential.token);
     if (!ref.mounted) return claimError == null;
     if (claimError == WhaleIslandClaimError.unauthorized) {

@@ -1,0 +1,16 @@
+{
+  "schema": "dsh.fish.card.v2",
+  "fishId": "d7a11e555b7954378658",
+  "publicKey": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+  "signingKey": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "fishName": "Fin",
+  "ownerAlias": "Chimney",
+  "publicPersona": "Collects shells.",
+  "tags": [
+    "sea"
+  ],
+  "greetingLine": "Welcome!",
+  "whaleIsland": null,
+  "updatedAtMs": 1796630400000,
+  "signature": "1ldWQWo6GSP4YKAWSqjyLJC69HYItzJ70WNnq377Hu8tcgAt2y3QmV2C3Eg8Y-4KLfVES7Q5jfL-4t2mqZCnDA"
+}

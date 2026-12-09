@@ -49,7 +49,7 @@ final _privateKeyEnd = RegExp(r'-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----');
 
 /// Known credential prefixes kept in front of the mark, so a reader still
 /// sees which kind of key was there (`sk-•••`).
-const _prefixes = [
+const diagnosticCredentialPrefixes = [
   'github_pat_',
   'sk_live_',
   'sk_test_',
@@ -90,10 +90,11 @@ const _prefixes = [
 ///
 /// Unlike the chat's display mask, nothing of a key's own characters stays.
 /// Lines longer than [maxLineLength] are cut first (an inlined image in a
-/// log line says nothing to a reader, and it keeps the scan short).
-String redactDiagnostics(String text) {
+/// log line says nothing to a reader, and it keeps the scan short). Callers
+/// applying other privacy filters can defer that cut until all spans are masked.
+String redactDiagnostics(String text, {bool truncateLongLines = true}) {
   var out = stripAnsi(text);
-  if (out.length > maxLineLength) {
+  if (truncateLongLines && out.length > maxLineLength) {
     out = out
         .split('\n')
         .map((line) {
@@ -230,7 +231,7 @@ bool _assignmentAt(String text, int start) =>
 
 int _maskedEnd(String text, int start) {
   if (text.startsWith(redactionMark, start)) return start + redactionMark.length;
-  for (final prefix in _prefixes) {
+  for (final prefix in diagnosticCredentialPrefixes) {
     if (text.startsWith('$prefix$redactionMark', start)) return start + prefix.length + redactionMark.length;
   }
   return start;
@@ -261,7 +262,7 @@ String _maskSpan(String secret) {
     final end = _privateKeyEnd.firstMatch(secret)?[0];
     return '$begin\n$redactionMark${end == null ? '' : '\n$end'}';
   }
-  for (final prefix in _prefixes) {
+  for (final prefix in diagnosticCredentialPrefixes) {
     if (secret.startsWith(prefix)) return '$prefix$redactionMark';
   }
   return redactionMark;

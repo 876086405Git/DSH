@@ -34,16 +34,22 @@ import { beta, isBetaPath } from './beta';
 export { BetaGuard } from './beta-guard';
 import { accessMode, download, isDownloadPath } from './download';
 export { StatsSalt } from './stats';
+import { oceanPulse } from './ocean-pulse';
+export { OceanPulse } from './ocean-pulse';
+import { fishMailbox } from './blind-mailbox';
+export { BlindMailbox } from './blind-mailbox';
+export { FishMailQuota } from './fish-mail-quota';
 import { usage } from './usage';
 import { usageV4 } from './usage-v4';
 import { githubStars } from './github';
-import { claimWhaleIsland, whaleIslandStats } from './whale-island';
+import { claimWhaleIsland, whaleIslandAttestKey, whaleIslandStats } from './whale-island';
 export { WhaleIslandRegistry } from './whale-island';
 import { isMarketPath, market, publishMarket } from './market';
 import { isPetMarketPath, petMarket, publishPetMarket } from './pet-market';
 import type { Ctx } from './files';
 import { isWorkshopPath, workshop } from './workshop';
 import { notFound, redirect, viewer } from './site';
+import { fishPairPage } from './fish-pair-page';
 
 const VIEWER_PATH = /^\/c\/([0-9A-Za-z]{6,32})\/?$/;
 const BLOB_PATH = /^\/api\/v1\/c\/([^/]+)$/;
@@ -58,10 +64,13 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
 
   if (isWorkshopPath(path)) return workshop(request, env, ctx);
   if (path.startsWith('/api/')) {
+    if (path === '/api/ocean/v1/pulse') return oceanPulse(request, env);
+    if (path.startsWith('/api/fish/v1/')) return fishMailbox(request, env);
     if (path === '/api/usage/v1') return usage(request, env);
     if (path === '/api/usage/v4') return usageV4(request, env);
     if (path === '/api/github/stars') return githubStars(request, env, ctx);
     if (path === '/api/island/claim') return claimWhaleIsland(request, env);
+    if (path === '/api/island/v1/attest-key') return whaleIslandAttestKey(request, env);
     if (path === '/api/island/stats') return whaleIslandStats(request, env);
     if (path === '/api/v1/c') {
       return method === 'POST' ? upload(request, env) : json(405, { error: 'method_not_allowed' }, { Allow: 'POST' });
@@ -82,6 +91,7 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
   if (isDownloadPath(path) && accessMode(env) === 'public') return download(request, env, ctx);
   if (RETIRED.test(path) || path.startsWith('/__edge/')) return notFound();
   if (method !== 'GET' && method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  if (path === '/f') return fishPairPage(request);
   if (VIEWER_PATH.test(path)) return viewer(request, env);
   if (path === '/share') return redirect('/share/', 301);
   // The site's files never get here (wrangler.jsonc assets): no such file, or a hidden one.

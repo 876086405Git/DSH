@@ -237,5 +237,8 @@
  "microphoneSlash": 57579,
  "ear": 57580,
  "gitPullRequest": 57581,
- "gitMerge": 57582
+ "gitMerge": 57582,
+ "doorOpen": 57583,
+ "doorOpenFill": 57584,
+ "envelopeOpen": 57585
 }

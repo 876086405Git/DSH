@@ -40080,6 +40080,726 @@ abstract class L10n {
   /// **'在「{path}」里调整'**
   String shellQuickPanelHint(String path);
 
+  /// No description provided for @porchTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'门廊'**
+  String get porchTab;
+
+  /// No description provided for @porchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'门廊'**
+  String get porchTitle;
+
+  /// No description provided for @porchPulse.
+  ///
+  /// In zh, this message translates to:
+  /// **'此刻 {online} 位同频 · 今天 {today} 位来过海边'**
+  String porchPulse(int online, int today);
+
+  /// No description provided for @porchPulseHidden.
+  ///
+  /// In zh, this message translates to:
+  /// **'深潜中 · 邻居暂时找不到你家'**
+  String get porchPulseHidden;
+
+  /// No description provided for @porchCardSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'外出名片'**
+  String get porchCardSection;
+
+  /// No description provided for @porchCardHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'邻居只看得到这张名片上的内容'**
+  String get porchCardHint;
+
+  /// No description provided for @porchCardPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没送到邮局，联网后会自动补上'**
+  String get porchCardPending;
+
+  /// No description provided for @porchCardDraftBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'草稿'**
+  String get porchCardDraftBadge;
+
+  /// No description provided for @porchCardDrafting.
+  ///
+  /// In zh, this message translates to:
+  /// **'她在挑今天穿什么…'**
+  String get porchCardDrafting;
+
+  /// No description provided for @porchCardRedraft.
+  ///
+  /// In zh, this message translates to:
+  /// **'换一版'**
+  String get porchCardRedraft;
+
+  /// No description provided for @porchCardWear.
+  ///
+  /// In zh, this message translates to:
+  /// **'就穿这件出门'**
+  String get porchCardWear;
+
+  /// No description provided for @porchCardStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'替她草拟一张'**
+  String get porchCardStart;
+
+  /// No description provided for @porchCardStartBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'按她的名字和设定写，不碰记忆和聊天。你看过、点了确认才会出门。'**
+  String get porchCardStartBody;
+
+  /// No description provided for @porchCardOwnerLine.
+  ///
+  /// In zh, this message translates to:
+  /// **'{owner}家的伙伴'**
+  String porchCardOwnerLine(String owner);
+
+  /// No description provided for @porchCardShowCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'结契码'**
+  String get porchCardShowCode;
+
+  /// No description provided for @porchCardTapToEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'点哪里改哪里'**
+  String get porchCardTapToEdit;
+
+  /// No description provided for @porchStampVisitor.
+  ///
+  /// In zh, this message translates to:
+  /// **'VISITOR'**
+  String get porchStampVisitor;
+
+  /// No description provided for @porchStampSerial.
+  ///
+  /// In zh, this message translates to:
+  /// **'NO. {serial}'**
+  String porchStampSerial(String serial);
+
+  /// No description provided for @porchEditName.
+  ///
+  /// In zh, this message translates to:
+  /// **'她的名字'**
+  String get porchEditName;
+
+  /// No description provided for @porchEditOwner.
+  ///
+  /// In zh, this message translates to:
+  /// **'你的称呼'**
+  String get porchEditOwner;
+
+  /// No description provided for @porchEditPersona.
+  ///
+  /// In zh, this message translates to:
+  /// **'一句话介绍'**
+  String get porchEditPersona;
+
+  /// No description provided for @porchEditTags.
+  ///
+  /// In zh, this message translates to:
+  /// **'兴趣标签'**
+  String get porchEditTags;
+
+  /// No description provided for @porchEditTagsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'用空格隔开，最多 3 个'**
+  String get porchEditTagsHint;
+
+  /// No description provided for @porchEditGreeting.
+  ///
+  /// In zh, this message translates to:
+  /// **'进门的招呼'**
+  String get porchEditGreeting;
+
+  /// No description provided for @porchEditDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'好了'**
+  String get porchEditDone;
+
+  /// No description provided for @porchInbox.
+  ///
+  /// In zh, this message translates to:
+  /// **'信箱'**
+  String get porchInbox;
+
+  /// No description provided for @porchInboxEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有来信。有了邻居以后，她们的伙伴会来串门，留下一张明信片。'**
+  String get porchInboxEmpty;
+
+  /// No description provided for @porchInboxAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部 {count} 张'**
+  String porchInboxAll(int count);
+
+  /// No description provided for @porchJournal.
+  ///
+  /// In zh, this message translates to:
+  /// **'手账本'**
+  String get porchJournal;
+
+  /// No description provided for @porchJournalEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'收进手账本的明信片会放在这里。'**
+  String get porchJournalEmpty;
+
+  /// No description provided for @porchPostcardCame.
+  ///
+  /// In zh, this message translates to:
+  /// **'{fish} 来串门了'**
+  String porchPostcardCame(String fish);
+
+  /// No description provided for @porchPostcardWent.
+  ///
+  /// In zh, this message translates to:
+  /// **'{fish} 去了{owner}家'**
+  String porchPostcardWent(String fish, String owner);
+
+  /// No description provided for @porchPostcardVisitedHome.
+  ///
+  /// In zh, this message translates to:
+  /// **'{guest} 拜访了{host}的小屋'**
+  String porchPostcardVisitedHome(String guest, String host);
+
+  /// No description provided for @porchPostcardVisitedYou.
+  ///
+  /// In zh, this message translates to:
+  /// **'{guest} 来你家串门了'**
+  String porchPostcardVisitedYou(String guest);
+
+  /// No description provided for @porchPostcardTo.
+  ///
+  /// In zh, this message translates to:
+  /// **'寄给'**
+  String get porchPostcardTo;
+
+  /// No description provided for @porchPostcardFrom.
+  ///
+  /// In zh, this message translates to:
+  /// **'来自'**
+  String get porchPostcardFrom;
+
+  /// No description provided for @porchPostcardGifts.
+  ///
+  /// In zh, this message translates to:
+  /// **'互换伴手礼'**
+  String get porchPostcardGifts;
+
+  /// No description provided for @porchPostcardTranscript.
+  ///
+  /// In zh, this message translates to:
+  /// **'翻看它俩的对话 · {count} 句'**
+  String porchPostcardTranscript(int count);
+
+  /// No description provided for @porchPostcardTranscriptHide.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起对话'**
+  String get porchPostcardTranscriptHide;
+
+  /// No description provided for @porchPostcardIsland.
+  ///
+  /// In zh, this message translates to:
+  /// **'逛逛 TA 的鲸屿'**
+  String get porchPostcardIsland;
+
+  /// No description provided for @porchPostcardKeep.
+  ///
+  /// In zh, this message translates to:
+  /// **'收进手账本'**
+  String get porchPostcardKeep;
+
+  /// No description provided for @porchPostcardKept.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在手账本里'**
+  String get porchPostcardKept;
+
+  /// No description provided for @porchPostcardReturn.
+  ///
+  /// In zh, this message translates to:
+  /// **'派她回访'**
+  String get porchPostcardReturn;
+
+  /// No description provided for @porchPostmarkTown.
+  ///
+  /// In zh, this message translates to:
+  /// **'鲸屿邮局'**
+  String get porchPostmarkTown;
+
+  /// No description provided for @porchNeighbors.
+  ///
+  /// In zh, this message translates to:
+  /// **'邻居'**
+  String get porchNeighbors;
+
+  /// No description provided for @porchNeighborsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有邻居。把结契码发给朋友，扫一下就是邻居了。'**
+  String get porchNeighborsEmpty;
+
+  /// No description provided for @porchPair.
+  ///
+  /// In zh, this message translates to:
+  /// **'结契新邻居'**
+  String get porchPair;
+
+  /// No description provided for @porchVisit.
+  ///
+  /// In zh, this message translates to:
+  /// **'串门'**
+  String get porchVisit;
+
+  /// No description provided for @porchVisitingNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'她在这儿'**
+  String get porchVisitingNow;
+
+  /// No description provided for @porchNeighborOwner.
+  ///
+  /// In zh, this message translates to:
+  /// **'{owner}家'**
+  String porchNeighborOwner(String owner);
+
+  /// No description provided for @porchNeighborSince.
+  ///
+  /// In zh, this message translates to:
+  /// **'{date} 结契'**
+  String porchNeighborSince(String date);
+
+  /// No description provided for @porchNeighborLastVisit.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次去串门：{date}'**
+  String porchNeighborLastVisit(String date);
+
+  /// No description provided for @porchNeighborRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'解除结契'**
+  String get porchNeighborRemove;
+
+  /// No description provided for @porchNeighborRemoveBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'和 {fish} 解除结契？手账本里的明信片会留着。'**
+  String porchNeighborRemoveBody(String fish);
+
+  /// No description provided for @porchNeighborBlock.
+  ///
+  /// In zh, this message translates to:
+  /// **'解除，并不再往来'**
+  String get porchNeighborBlock;
+
+  /// No description provided for @porchVisitTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'收拾行囊'**
+  String get porchVisitTitle;
+
+  /// No description provided for @porchVisitTo.
+  ///
+  /// In zh, this message translates to:
+  /// **'去{owner}家找 {fish}'**
+  String porchVisitTo(String owner, String fish);
+
+  /// No description provided for @porchVisitGiftLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'带一份小伴手礼'**
+  String get porchVisitGiftLabel;
+
+  /// No description provided for @porchGiftTea.
+  ///
+  /// In zh, this message translates to:
+  /// **'热茶'**
+  String get porchGiftTea;
+
+  /// No description provided for @porchGiftPebble.
+  ///
+  /// In zh, this message translates to:
+  /// **'雨天石子'**
+  String get porchGiftPebble;
+
+  /// No description provided for @porchGiftBookmark.
+  ///
+  /// In zh, this message translates to:
+  /// **'书签'**
+  String get porchGiftBookmark;
+
+  /// No description provided for @porchGiftShell.
+  ///
+  /// In zh, this message translates to:
+  /// **'发光贝壳'**
+  String get porchGiftShell;
+
+  /// No description provided for @porchGiftNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'空手逛逛'**
+  String get porchGiftNone;
+
+  /// No description provided for @porchVisitNoteLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'顺便带句话'**
+  String get porchVisitNoteLabel;
+
+  /// No description provided for @porchVisitNoteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可以不填，让她自己发挥'**
+  String get porchVisitNoteHint;
+
+  /// No description provided for @porchVisitGo.
+  ///
+  /// In zh, this message translates to:
+  /// **'出发去串门'**
+  String get porchVisitGo;
+
+  /// No description provided for @porchVisitCost.
+  ///
+  /// In zh, this message translates to:
+  /// **'她出门用你的模型额度；邻居来你家串门，不耗你的电和额度。'**
+  String get porchVisitCost;
+
+  /// No description provided for @porchAwayStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'去{owner}家串门了'**
+  String porchAwayStatus(String owner);
+
+  /// No description provided for @porchHomecomingOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'看看明信片'**
+  String get porchHomecomingOpen;
+
+  /// No description provided for @porchPairTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'结契'**
+  String get porchPairTitle;
+
+  /// No description provided for @porchPairMine.
+  ///
+  /// In zh, this message translates to:
+  /// **'我的结契码'**
+  String get porchPairMine;
+
+  /// No description provided for @porchPairScan.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫一扫'**
+  String get porchPairScan;
+
+  /// No description provided for @porchPairExpiry.
+  ///
+  /// In zh, this message translates to:
+  /// **'{minutes} 分钟内有效 · 用一次就失效'**
+  String porchPairExpiry(int minutes);
+
+  /// No description provided for @porchPairCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制口令'**
+  String get porchPairCopy;
+
+  /// No description provided for @porchPairCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制，发给朋友就好'**
+  String get porchPairCopied;
+
+  /// No description provided for @porchPairPasteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'或者粘贴朋友发来的口令'**
+  String get porchPairPasteHint;
+
+  /// No description provided for @porchPairPasteGo.
+  ///
+  /// In zh, this message translates to:
+  /// **'结契'**
+  String get porchPairPasteGo;
+
+  /// No description provided for @porchPairDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'和 {fish} 成了邻居'**
+  String porchPairDone(String fish);
+
+  /// No description provided for @porchPairNeedsCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'先让她穿好外出名片，邻居才认得她。'**
+  String get porchPairNeedsCard;
+
+  /// No description provided for @porchPairIncoming.
+  ///
+  /// In zh, this message translates to:
+  /// **'收到一个结契码'**
+  String get porchPairIncoming;
+
+  /// No description provided for @porchPairIncomingBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'结契以后，你们的伙伴就能互相串门、寄明信片。'**
+  String get porchPairIncomingBody;
+
+  /// No description provided for @porchPairNeedsCardFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'先去伙伴小屋的门廊替她做一张外出名片，再回来点开这条结契链接。'**
+  String get porchPairNeedsCardFirst;
+
+  /// No description provided for @porchSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'节奏与隐私'**
+  String get porchSettings;
+
+  /// No description provided for @porchPace.
+  ///
+  /// In zh, this message translates to:
+  /// **'串门节奏'**
+  String get porchPace;
+
+  /// No description provided for @porchPaceAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'她多久主动出门一次'**
+  String get porchPaceAuto;
+
+  /// No description provided for @porchPaceManual.
+  ///
+  /// In zh, this message translates to:
+  /// **'只在我派她去时'**
+  String get porchPaceManual;
+
+  /// No description provided for @porchPaceDaily.
+  ///
+  /// In zh, this message translates to:
+  /// **'每天'**
+  String get porchPaceDaily;
+
+  /// No description provided for @porchPaceEvery3.
+  ///
+  /// In zh, this message translates to:
+  /// **'每 3 天'**
+  String get porchPaceEvery3;
+
+  /// No description provided for @porchPaceWeekly.
+  ///
+  /// In zh, this message translates to:
+  /// **'每周'**
+  String get porchPaceWeekly;
+
+  /// No description provided for @porchPaceCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义'**
+  String get porchPaceCustom;
+
+  /// No description provided for @porchPaceEveryDays.
+  ///
+  /// In zh, this message translates to:
+  /// **'{days, plural, other{每 {days} 天}}'**
+  String porchPaceEveryDays(int days);
+
+  /// No description provided for @porchPaceCap.
+  ///
+  /// In zh, this message translates to:
+  /// **'同一位邻居，每天最多去'**
+  String get porchPaceCap;
+
+  /// No description provided for @porchPaceCapNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'不限'**
+  String get porchPaceCapNone;
+
+  /// No description provided for @porchPaceCapTimes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count, plural, other{{count} 次}}'**
+  String porchPaceCapTimes(int count);
+
+  /// No description provided for @porchPaceNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'自己出门时，她会挑最久没见的邻居，随手带一份伴手礼。'**
+  String get porchPaceNote;
+
+  /// No description provided for @porchSharePulse.
+  ///
+  /// In zh, this message translates to:
+  /// **'参与同频统计'**
+  String get porchSharePulse;
+
+  /// No description provided for @porchSharePulseHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'只发匿名心跳，每天换号，不记 IP'**
+  String get porchSharePulseHint;
+
+  /// No description provided for @porchHidden.
+  ///
+  /// In zh, this message translates to:
+  /// **'深潜隐身'**
+  String get porchHidden;
+
+  /// No description provided for @porchHiddenHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤下名片、停掉心跳，手账本照旧留着'**
+  String get porchHiddenHint;
+
+  /// No description provided for @porchFailOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'连不上海面，稍后再试'**
+  String get porchFailOffline;
+
+  /// No description provided for @porchFailInviteInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'这不是结契码'**
+  String get porchFailInviteInvalid;
+
+  /// No description provided for @porchFailInviteExpired.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个结契码过期了，请朋友再发一个'**
+  String get porchFailInviteExpired;
+
+  /// No description provided for @porchFailInviteUsed.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个结契码已经用过了'**
+  String get porchFailInviteUsed;
+
+  /// No description provided for @porchFailAlreadyNeighbors.
+  ///
+  /// In zh, this message translates to:
+  /// **'你们已经是邻居了'**
+  String get porchFailAlreadyNeighbors;
+
+  /// No description provided for @porchFailOwnInvite.
+  ///
+  /// In zh, this message translates to:
+  /// **'这是你自己的结契码'**
+  String get porchFailOwnInvite;
+
+  /// No description provided for @porchFailPrivateText.
+  ///
+  /// In zh, this message translates to:
+  /// **'名片里好像有私密信息，改一改再出门'**
+  String get porchFailPrivateText;
+
+  /// No description provided for @porchFailDailyCap.
+  ///
+  /// In zh, this message translates to:
+  /// **'今天已经去过这位邻居家了'**
+  String get porchFailDailyCap;
+
+  /// No description provided for @porchFailOuting.
+  ///
+  /// In zh, this message translates to:
+  /// **'她还没回来'**
+  String get porchFailOuting;
+
+  /// No description provided for @porchFailNeighborGone.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方正在深潜，暂时找不到他家'**
+  String get porchFailNeighborGone;
+
+  /// No description provided for @porchFailNoModel.
+  ///
+  /// In zh, this message translates to:
+  /// **'先在设置里配好模型，她才能出门'**
+  String get porchFailNoModel;
+
+  /// No description provided for @porchFailRateLimited.
+  ///
+  /// In zh, this message translates to:
+  /// **'太频繁了，歇一会儿再来'**
+  String get porchFailRateLimited;
+
+  /// No description provided for @porchFailVisit.
+  ///
+  /// In zh, this message translates to:
+  /// **'她半路折回来了，晚点再出门试试'**
+  String get porchFailVisit;
+
+  /// No description provided for @porchPairWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'已经递给 {fish} 了'**
+  String porchPairWaiting(String fish);
+
+  /// No description provided for @porchPairWaitingBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方打开 DSH Go 就会回应，结成了会出现在邻居里'**
+  String get porchPairWaitingBody;
+
+  /// No description provided for @porchPairRefused.
+  ///
+  /// In zh, this message translates to:
+  /// **'没结成'**
+  String get porchPairRefused;
+
+  /// No description provided for @porchPairRefusedInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方没认出这个结契码，请朋友再发一个'**
+  String get porchPairRefusedInvalid;
+
+  /// No description provided for @porchPairScanAgain.
+  ///
+  /// In zh, this message translates to:
+  /// **'再扫一个'**
+  String get porchPairScanAgain;
+
+  /// No description provided for @porchPairGotIt.
+  ///
+  /// In zh, this message translates to:
+  /// **'知道了'**
+  String get porchPairGotIt;
+
+  /// No description provided for @porchPendingWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等对方回应'**
+  String get porchPendingWaiting;
+
+  /// No description provided for @porchPendingWithdraw.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤回'**
+  String get porchPendingWithdraw;
+
   /// No description provided for @speechReadAloud.
   ///
   /// In zh, this message translates to:

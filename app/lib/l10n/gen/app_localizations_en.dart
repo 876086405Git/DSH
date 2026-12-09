@@ -23007,6 +23007,419 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get porchTab => 'Porch';
+
+  @override
+  String get porchTitle => 'Porch';
+
+  @override
+  String porchPulse(int online, int today) {
+    final intl.NumberFormat onlineNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String onlineString = onlineNumberFormat.format(online);
+    final intl.NumberFormat todayNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String todayString = todayNumberFormat.format(today);
+
+    return '$onlineString in tune now · $todayString by the sea today';
+  }
+
+  @override
+  String get porchPulseHidden => 'Diving · neighbors can\'t find your home for now';
+
+  @override
+  String get porchCardSection => 'Outfit card';
+
+  @override
+  String get porchCardHint => 'Neighbors see only what\'s on this card';
+
+  @override
+  String get porchCardPending => 'Not at the post office yet; it goes out once you\'re online';
+
+  @override
+  String get porchCardDraftBadge => 'Draft';
+
+  @override
+  String get porchCardDrafting => 'She\'s picking what to wear…';
+
+  @override
+  String get porchCardRedraft => 'Try another';
+
+  @override
+  String get porchCardWear => 'Wear this out';
+
+  @override
+  String get porchCardStart => 'Draft one for her';
+
+  @override
+  String get porchCardStartBody =>
+      'Written from her name and persona only — never her memory or chats. Nothing goes out until you confirm.';
+
+  @override
+  String porchCardOwnerLine(String owner) {
+    return '$owner\'s companion';
+  }
+
+  @override
+  String get porchCardShowCode => 'Pairing code';
+
+  @override
+  String get porchCardTapToEdit => 'Tap anything to edit it';
+
+  @override
+  String get porchStampVisitor => 'VISITOR';
+
+  @override
+  String porchStampSerial(String serial) {
+    return 'NO. $serial';
+  }
+
+  @override
+  String get porchEditName => 'Her name';
+
+  @override
+  String get porchEditOwner => 'What neighbors call you';
+
+  @override
+  String get porchEditPersona => 'One line about her';
+
+  @override
+  String get porchEditTags => 'Interests';
+
+  @override
+  String get porchEditTagsHint => 'Separate with spaces, up to 3';
+
+  @override
+  String get porchEditGreeting => 'Greeting at the door';
+
+  @override
+  String get porchEditDone => 'Done';
+
+  @override
+  String get porchInbox => 'Mailbox';
+
+  @override
+  String get porchInboxEmpty =>
+      'No letters yet. Once you have neighbors, their companions drop by and leave a postcard.';
+
+  @override
+  String porchInboxAll(int count) {
+    return 'All $count';
+  }
+
+  @override
+  String get porchJournal => 'Journal';
+
+  @override
+  String get porchJournalEmpty => 'Postcards you keep will live here.';
+
+  @override
+  String porchPostcardCame(String fish) {
+    return '$fish came by';
+  }
+
+  @override
+  String porchPostcardWent(String fish, String owner) {
+    return '$fish visited $owner\'s';
+  }
+
+  @override
+  String porchPostcardVisitedHome(String guest, String host) {
+    return '$guest visited $host\'s home';
+  }
+
+  @override
+  String porchPostcardVisitedYou(String guest) {
+    return '$guest came to visit you';
+  }
+
+  @override
+  String get porchPostcardTo => 'To';
+
+  @override
+  String get porchPostcardFrom => 'From';
+
+  @override
+  String get porchPostcardGifts => 'Gifts exchanged';
+
+  @override
+  String porchPostcardTranscript(int count) {
+    return 'Read their conversation · $count lines';
+  }
+
+  @override
+  String get porchPostcardTranscriptHide => 'Hide the conversation';
+
+  @override
+  String get porchPostcardIsland => 'Visit their island';
+
+  @override
+  String get porchPostcardKeep => 'Keep in journal';
+
+  @override
+  String get porchPostcardKept => 'In your journal';
+
+  @override
+  String get porchPostcardReturn => 'Send her back to visit';
+
+  @override
+  String get porchPostmarkTown => 'WHALE POST';
+
+  @override
+  String get porchNeighbors => 'Neighbors';
+
+  @override
+  String get porchNeighborsEmpty =>
+      'No neighbors yet. Send a friend your pairing code — one scan and you\'re neighbors.';
+
+  @override
+  String get porchPair => 'Add a neighbor';
+
+  @override
+  String get porchVisit => 'Visit';
+
+  @override
+  String get porchVisitingNow => 'She\'s here';
+
+  @override
+  String porchNeighborOwner(String owner) {
+    return '$owner\'s';
+  }
+
+  @override
+  String porchNeighborSince(String date) {
+    return 'Neighbors since $date';
+  }
+
+  @override
+  String porchNeighborLastVisit(String date) {
+    return 'Last visit: $date';
+  }
+
+  @override
+  String get porchNeighborRemove => 'Unpair';
+
+  @override
+  String porchNeighborRemoveBody(String fish) {
+    return 'Unpair from $fish? Postcards in your journal stay.';
+  }
+
+  @override
+  String get porchNeighborBlock => 'Unpair and block';
+
+  @override
+  String get porchVisitTitle => 'Pack a little bag';
+
+  @override
+  String porchVisitTo(String owner, String fish) {
+    return 'Off to see $fish at $owner\'s';
+  }
+
+  @override
+  String get porchVisitGiftLabel => 'Bring a little gift';
+
+  @override
+  String get porchGiftTea => 'Hot tea';
+
+  @override
+  String get porchGiftPebble => 'Rain pebble';
+
+  @override
+  String get porchGiftBookmark => 'Bookmark';
+
+  @override
+  String get porchGiftShell => 'Glowing shell';
+
+  @override
+  String get porchGiftNone => 'Just stroll';
+
+  @override
+  String get porchVisitNoteLabel => 'A word to pass along';
+
+  @override
+  String get porchVisitNoteHint => 'Optional — she\'ll improvise';
+
+  @override
+  String get porchVisitGo => 'Set off';
+
+  @override
+  String get porchVisitCost =>
+      'Her trips use your model quota. Visits to your home cost you nothing — no battery, no quota.';
+
+  @override
+  String porchAwayStatus(String owner) {
+    return 'Visiting $owner\'s';
+  }
+
+  @override
+  String get porchHomecomingOpen => 'See the postcard';
+
+  @override
+  String get porchPairTitle => 'Pair';
+
+  @override
+  String get porchPairMine => 'My code';
+
+  @override
+  String get porchPairScan => 'Scan';
+
+  @override
+  String porchPairExpiry(int minutes) {
+    return 'Valid for $minutes min · works once';
+  }
+
+  @override
+  String get porchPairCopy => 'Copy link';
+
+  @override
+  String get porchPairCopied => 'Copied — send it to a friend';
+
+  @override
+  String get porchPairPasteHint => 'Or paste a link a friend sent';
+
+  @override
+  String get porchPairPasteGo => 'Pair';
+
+  @override
+  String porchPairDone(String fish) {
+    return 'You and $fish are neighbors now';
+  }
+
+  @override
+  String get porchPairNeedsCard => 'Dress her in an outfit card first, so neighbors know who she is.';
+
+  @override
+  String get porchPairIncoming => 'A pairing code arrived';
+
+  @override
+  String get porchPairIncomingBody => 'Once paired, your companions can visit each other and send postcards.';
+
+  @override
+  String get porchPairNeedsCardFirst =>
+      'First make her an outfit card on the porch of the companion room, then open this link again.';
+
+  @override
+  String get porchSettings => 'Pace & privacy';
+
+  @override
+  String get porchPace => 'Visit pace';
+
+  @override
+  String get porchPaceAuto => 'How often she goes out on her own';
+
+  @override
+  String get porchPaceManual => 'Only when I send her';
+
+  @override
+  String get porchPaceDaily => 'Every day';
+
+  @override
+  String get porchPaceEvery3 => 'Every 3 days';
+
+  @override
+  String get porchPaceWeekly => 'Every week';
+
+  @override
+  String get porchPaceCustom => 'Custom';
+
+  @override
+  String porchPaceEveryDays(int days) {
+    String _temp0 = intl.Intl.pluralLogic(days, locale: localeName, other: 'Every $days days', one: 'Every day');
+    return '$_temp0';
+  }
+
+  @override
+  String get porchPaceCap => 'Most visits to one neighbor a day';
+
+  @override
+  String get porchPaceCapNone => 'No limit';
+
+  @override
+  String porchPaceCapTimes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count times', one: 'Once');
+    return '$_temp0';
+  }
+
+  @override
+  String get porchPaceNote =>
+      'On her own, she picks the neighbor she hasn\'t seen the longest and brings something on a whim.';
+
+  @override
+  String get porchSharePulse => 'Count me in the pulse';
+
+  @override
+  String get porchSharePulseHint => 'One anonymous heartbeat, renewed daily, no IP kept';
+
+  @override
+  String get porchHidden => 'Dive out of sight';
+
+  @override
+  String get porchHiddenHint => 'Takes down your card and stops the heartbeat; your journal stays';
+
+  @override
+  String get porchFailOffline => 'Can\'t reach the surface — try again later';
+
+  @override
+  String get porchFailInviteInvalid => 'That isn\'t a pairing code';
+
+  @override
+  String get porchFailInviteExpired => 'This code has expired — ask your friend for a new one';
+
+  @override
+  String get porchFailInviteUsed => 'This code was already used';
+
+  @override
+  String get porchFailAlreadyNeighbors => 'You\'re already neighbors';
+
+  @override
+  String get porchFailOwnInvite => 'That\'s your own code';
+
+  @override
+  String get porchFailPrivateText => 'The card seems to hold something private — edit it first';
+
+  @override
+  String get porchFailDailyCap => 'She\'s already visited them today';
+
+  @override
+  String get porchFailOuting => 'She isn\'t back yet';
+
+  @override
+  String get porchFailNeighborGone => 'They\'re diving out of sight for now';
+
+  @override
+  String get porchFailNoModel => 'Set up a model in Settings first, so she can go out';
+
+  @override
+  String get porchFailRateLimited => 'Too many tries — rest a bit';
+
+  @override
+  String get porchFailVisit => 'She turned back halfway; try again a little later';
+
+  @override
+  String porchPairWaiting(String fish) {
+    return 'Sent to $fish';
+  }
+
+  @override
+  String get porchPairWaitingBody => 'They\'ll answer next time they open DSH Go, then show up under Neighbors';
+
+  @override
+  String get porchPairRefused => 'That didn\'t go through';
+
+  @override
+  String get porchPairRefusedInvalid => 'They didn\'t recognize this code — ask your friend for a new one';
+
+  @override
+  String get porchPairScanAgain => 'Scan another';
+
+  @override
+  String get porchPairGotIt => 'Got it';
+
+  @override
+  String get porchPendingWaiting => 'Waiting for them';
+
+  @override
+  String get porchPendingWithdraw => 'Withdraw';
+
+  @override
   String get speechReadAloud => 'Read aloud';
 
   @override

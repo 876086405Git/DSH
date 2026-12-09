@@ -1,0 +1,61 @@
+[
+  {
+    "name": "utf16-key-order",
+    "value": {
+      "阿": "中",
+      "a": 3,
+      "Z": 2,
+      "0": 4,
+      "10": "十",
+      "2": 2,
+      "🐋": 1,
+      "": 42,
+      "A": 1
+    },
+    "canonical": "{\"0\":4,\"10\":\"十\",\"2\":2,\"A\":1,\"Z\":2,\"a\":3,\"阿\":\"中\",\"🐋\":1,\"\":42}",
+    "sha256": "7b6aa96b14e4d278daed709110f6b527737e17cb7d691e5a8ebdf4b25b2daed0"
+  },
+  {
+    "name": "nested-empty-and-null",
+    "value": {
+      "z": null,
+      "tokens": [],
+      "nested": {
+        "A": [],
+        "a": {
+          "x": null
+        }
+      },
+      "rows": [
+        null,
+        {},
+        [],
+        false,
+        true
+      ]
+    },
+    "canonical": "{\"nested\":{\"A\":[],\"a\":{\"x\":null}},\"rows\":[null,{},[],false,true],\"tokens\":[],\"z\":null}",
+    "sha256": "2d4d65ce1fc2c8641e38e47973b878a0477af81db8478a112e4025cae6a813e8"
+  },
+  {
+    "name": "json-string-escaping",
+    "value": {
+      "text": "引号\"、反斜线\\、斜线/、\b\t\n\f\r、\u0001",
+      "form": "é",
+      "é": "é",
+      "é": "é"
+    },
+    "canonical": "{\"é\":\"é\",\"form\":\"é\",\"text\":\"引号\\\"、反斜线\\\\、斜线/、\\b\\t\\n\\f\\r、\\u0001\",\"é\":\"é\"}",
+    "sha256": "0d8edee3e02874e3c381fe21fabe82abe77bb050b105a1d5f136d6c84ce2e9d1"
+  },
+  {
+    "name": "safe-integer-boundaries",
+    "value": [
+      9007199254740991,
+      -9007199254740991,
+      0
+    ],
+    "canonical": "[9007199254740991,-9007199254740991,0]",
+    "sha256": "b80bd42d5351670aefcf3e66750d64961095073307e52f6d6b3554d97ed6578f"
+  }
+]

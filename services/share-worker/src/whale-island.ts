@@ -3,11 +3,13 @@
 //
 //   POST /api/island/claim   verify GitHub Bearer token + 204 star on
 //                            ccch1mneyyy/dsh-go, then atomically claim or
-//                            return the user's permanent numbered island
+//                            return the user's permanent numbered island,
+//                            attested for the requested fishId
 //   GET  /api/island/stats   public count of claimed islands (no PII)
 
 import { json } from './api';
 import type { Env } from './env';
+import { burstAllowed, clientKey, hashKey } from './limits';
 import { GITHUB_REPO } from './routes';
 import {
   WHALE_ISLAND_SCHEMA_VERSION,
@@ -38,11 +40,15 @@ export interface WhaleIslandClaimResponse {
   serialNo: number;
   githubId: number;
   handle: string;
+  fishId: string;
   dnaHash: string;
   dna: WhaleIslandDna;
+  workerSignature?: string;
   claimedAt: string;
   totalClaimed: number;
 }
+
+type RegistryClaim = Omit<WhaleIslandClaimResponse, 'fishId' | 'workerSignature'>;
 
 export interface WhaleIslandStatsResponse {
   schemaVersion: typeof WHALE_ISLAND_SCHEMA_VERSION;
@@ -163,6 +169,7 @@ export async function verifyGitHubStargazer(
 export class WhaleIslandRegistry {
   private initialized = false;
   private cachedSaltHex: string | null = null;
+  private cachedTotal?: number;
 
   /** Injectable clock for deterministic tests. */
   now = () => Date.now();
@@ -214,10 +221,10 @@ export class WhaleIslandRegistry {
   }
 
   private totalClaimed(): number {
-    return this.state.storage.sql.exec<CountRow>('SELECT COUNT(*) AS total FROM islands').one().total;
+    return this.cachedTotal ??= this.state.storage.sql.exec<CountRow>('SELECT COUNT(*) AS total FROM islands').one().total;
   }
 
-  private toClaimResponse(row: IslandRow, handle: string, totalClaimed: number): WhaleIslandClaimResponse {
+  private toClaimResponse(row: IslandRow, handle: string, totalClaimed: number): RegistryClaim {
     return {
       schemaVersion: WHALE_ISLAND_SCHEMA_VERSION,
       serialNo: row.serial_no,
@@ -230,7 +237,7 @@ export class WhaleIslandRegistry {
     };
   }
 
-  private findAndRefreshExisting(githubId: number, handle: string): WhaleIslandClaimResponse | null {
+  private findAndRefreshExisting(githubId: number, handle: string): RegistryClaim | null {
     this.ensureSchema();
     const sql = this.state.storage.sql;
     return this.state.storage.transactionSync(() => {
@@ -254,7 +261,7 @@ export class WhaleIslandRegistry {
     handle: string,
     dna: WhaleIslandDna,
     dnaHash: string,
-  ): WhaleIslandClaimResponse | 'dna_collision' {
+  ): RegistryClaim | 'dna_collision' {
     const sql = this.state.storage.sql;
     return this.state.storage.transactionSync(() => {
       // Re-check inside the atomic write transaction in case a concurrent
@@ -276,6 +283,7 @@ export class WhaleIslandRegistry {
       const collision = sql.exec<HitRow>('SELECT 1 AS hit FROM islands WHERE dna_hash = ?', dnaHash).toArray();
       if (collision.length > 0) return 'dna_collision';
 
+      const totalClaimed = this.totalClaimed() + 1;
       const claimedAt = new Date(this.now()).toISOString();
       const dnaJson = JSON.stringify(dna);
       sql.exec(
@@ -292,7 +300,7 @@ export class WhaleIslandRegistry {
           githubId,
         )
         .one();
-      return this.toClaimResponse(inserted, handle, this.totalClaimed());
+      return this.toClaimResponse(inserted, handle, totalClaimed);
     });
   }
 
@@ -305,6 +313,7 @@ export class WhaleIslandRegistry {
       const { dna, dnaHash } = await this.deriveDna(githubId, saltHex, attempt);
       const result = this.tryClaimInTransaction(githubId, handle, dna, dnaHash);
       if (result !== 'dna_collision') {
+        this.cachedTotal = result.totalClaimed;
         return Response.json(result);
       }
     }
@@ -348,6 +357,21 @@ export class WhaleIslandRegistry {
   }
 }
 
+function importAttestKey(secret: string, extractable: boolean): Promise<CryptoKey> {
+  const der = atob(secret.replace(/-/g, '+').replace(/_/g, '/'));
+  return crypto.subtle.importKey(
+    'pkcs8', Uint8Array.from(der, c => c.charCodeAt(0)), 'Ed25519', extractable, ['sign'],
+  );
+}
+
+export async function whaleIslandAttestKey(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'GET') return json(405, { error: 'bad_request' }, { Allow: 'GET' });
+  if (!env.ISLAND_ATTEST_KEY) return json(404, { error: 'not_found' });
+  const key = await importAttestKey(env.ISLAND_ATTEST_KEY, true);
+  const { x } = await crypto.subtle.exportKey('jwk', key) as JsonWebKey;
+  return json(200, { keyId: 'island-v1', publicKey: x });
+}
+
 export async function claimWhaleIsland(
   request: Request,
   env: Env,
@@ -358,6 +382,26 @@ export async function claimWhaleIsland(
   }
   const token = extractBearerToken(request);
   if (!token) return json(401, { error: 'unauthorized' });
+
+  const key = await hashKey(clientKey(request));
+  if (!(await burstAllowed(env.UPLOAD_BURST, `island-claim:${key}`))) {
+    return json(429, { error: 'rate_limited' }, { 'Retry-After': '60' });
+  }
+
+  // Builds released before social cards post an empty body. They still get
+  // their island; only a request naming a fishId receives a proof.
+  const raw = await request.text();
+  let fishId: unknown;
+  if (raw !== '') {
+    try {
+      fishId = (JSON.parse(raw) as { fishId?: unknown } | null)?.fishId;
+    } catch {
+      return json(400, { error: 'bad_request' });
+    }
+    if (typeof fishId !== 'string' || !/^[a-f0-9]{20}$/.test(fishId)) {
+      return json(400, { error: 'bad_request' });
+    }
+  }
 
   const verified = await verifyGitHubStargazer(token, fetcher);
   if (!verified.ok) return json(verified.status, { error: verified.error });
@@ -372,8 +416,18 @@ export async function claimWhaleIsland(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ githubId: verified.githubId, handle: verified.handle }),
     });
-    const payload = await res.json();
-    return json(res.status, payload);
+    const payload = await res.json<RegistryClaim>();
+    if (!res.ok) return json(res.status, payload);
+    if (typeof fishId !== 'string') return json(res.status, payload);
+    const claim: WhaleIslandClaimResponse = { ...payload, fishId };
+    if (env.ISLAND_ATTEST_KEY) {
+      const key = await importAttestKey(env.ISLAND_ATTEST_KEY, false);
+      const message = `dsh.island.v2\n${claim.serialNo}\n${claim.githubId}\n${claim.dnaHash}\n${fishId}`;
+      const signature = await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(message));
+      claim.workerSignature = btoa(String.fromCharCode(...new Uint8Array(signature)))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    return json(res.status, claim);
   } catch (e) {
     console.error('whale-island registry failed', e instanceof Error ? e.name : 'error');
     return json(503, { error: 'registry_unavailable' });

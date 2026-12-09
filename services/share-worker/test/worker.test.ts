@@ -79,6 +79,14 @@ describe('clientKey', () => {
     expect(key('2001:db8::1')).toBe('2001:db8:0:0::/64');
     expect(clientKey(new Request(ORIGIN))).toBe('unknown');
   });
+
+  it('counts an embedded IPv4 suffix as two IPv6 groups', () => {
+    expect(key('::1:2:3:4:192.0.2.1')).toBe('0:0:1:2::/64');
+    expect(key('2001:db8::1:2:3:192.0.2.1')).toBe(key('2001:db8:0:1:2:3:c000:201'));
+    expect(key('2001:db8::2:2:3:192.0.2.1')).toBe('2001:db8:0:2::/64');
+    expect(key('::ffff:192.0.2.1')).toBe('0:0:0:0::/64');
+    expect(key('2001:db8:1:2:3:4:192.0.2.1')).toBe('2001:db8:1:2::/64');
+  });
 });
 
 describe('upload', () => {

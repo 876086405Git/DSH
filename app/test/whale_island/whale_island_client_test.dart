@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:dsh_app/companion/social/social_identity.dart';
+import 'package:dsh_app/remote/secret_store.dart';
+import 'package:dsh_app/state/stargazer_verify_state.dart';
 import 'package:dsh_app/whale_island/whale_island_client.dart';
 import 'package:dsh_app/whale_island/whale_island_dna.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +22,8 @@ const _sampleDna = WhaleIslandDna(
   defaultMood: WhaleIslandMood.morning,
 );
 
+const _fishId = '1234567890abcdefabcd';
+
 void main() {
   test('claims global sequential island and parses authoritative DNA payload', () async {
     http.Request? captured;
@@ -27,6 +32,7 @@ void main() {
       return http.Response(
         jsonEncode({
           'schemaVersion': 1,
+          'fishId': _fishId,
           'serialNo': 42,
           'githubId': 4242,
           'handle': 'flyingfish_dev',
@@ -40,12 +46,16 @@ void main() {
     });
 
     final client = WhaleIslandClient(baseUrl: Uri.parse('https://go.chimneys.ai/ignored/path'), client: mock);
-    final result = await client.claim('gho_sample_token');
+    final result = await client.claim('gho_sample_token', fishId: _fishId);
 
     expect(captured!.method, 'POST');
     expect(captured!.url, Uri.parse('https://go.chimneys.ai/api/island/claim'));
     expect(captured!.headers['Authorization'], 'Bearer gho_sample_token');
     expect(captured!.headers['Accept'], 'application/json');
+    expect(captured!.headers['Content-Type'], 'application/json');
+    expect(jsonDecode(captured!.body), {'fishId': _fishId});
+    expect(result.fishId, _fishId);
+    expect(result.toJson()['fishId'], _fishId);
     expect(result.schemaVersion, 1);
     expect(result.serialNo, 42);
     expect(result.githubId, 4242);
@@ -62,6 +72,7 @@ void main() {
       (_) async => http.Response(
         jsonEncode({
           'schemaVersion': 1,
+          'fishId': _fishId,
           'serialNo': 45,
           'githubId': 4242,
           'handle': 'flyingfish_dev',
@@ -75,9 +86,50 @@ void main() {
     );
 
     final client = WhaleIslandClient(client: mock);
-    final result = await client.claim('gho_sample_token');
+    final result = await client.claim('gho_sample_token', fishId: _fishId);
     expect(result.serialNo, 45);
     expect(result.totalClaimed, 42);
+  });
+
+  test('claim responses require a canonical fish binding and the Star action uses the saved identity', () async {
+    final payload = <String, Object?>{
+      'schemaVersion': 1,
+      'serialNo': 42,
+      'githubId': 4242,
+      'handle': 'keeper',
+      'dnaHash': _sampleDna.dnaHash,
+      'dna': _sampleDna.toJson(),
+      'claimedAt': '2026-12-07T10:00:00Z',
+      'totalClaimed': 42,
+      'fishId': _fishId,
+      'workerSignature': 'signature',
+    };
+    final parsed = WhaleIslandClaimResult.fromJson(payload)!;
+    expect(parsed.fishId, _fishId);
+    expect(parsed.toJson()['workerSignature'], 'signature');
+    for (final invalid in [null, '', _fishId.toUpperCase(), '${_fishId}0', 42]) {
+      expect(WhaleIslandClaimResult.fromJson({...payload, 'fishId': invalid}), isNull);
+    }
+    final sent = <String>[];
+    final client = WhaleIslandClient(
+      client: MockClient((request) async {
+        final id = (jsonDecode(request.body) as Map)['fishId'] as String;
+        sent.add(id);
+        return http.Response(jsonEncode({...payload, 'fishId': id}), 200);
+      }),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        socialIdentityStoreProvider.overrideWithValue(MemorySecretStore()),
+        whaleIslandClientProvider.overrideWithValue(client),
+      ],
+    );
+    addTearDown(container.dispose);
+    final self = await container.read(socialIdentityProvider.future);
+    final claim = FutureProvider((ref) => ref.read(whaleIslandClaimProvider)(ref, 'fixtureToken'));
+    final response = await container.read(claim.future);
+    expect(sent, [self.fishId]);
+    expect(response.fishId, self.fishId);
   });
 
   test('maps 401 unauthorized, 403 not_starred, and 502/network failures without leaking token', () async {
@@ -86,7 +138,7 @@ void main() {
     Future<WhaleIslandClaimException> expectError(MockClient mock, {String token = secretToken}) async {
       final client = WhaleIslandClient(client: mock);
       try {
-        await client.claim(token);
+        await client.claim(token, fishId: _fishId);
         fail('expected WhaleIslandClaimException');
       } on WhaleIslandClaimException catch (e) {
         expect(e.toString(), isNot(contains(secretToken)));
@@ -106,7 +158,9 @@ void main() {
     expect(e502.error, WhaleIslandClaimError.networkError);
     expect(e502.statusCode, 502);
 
-    final eMalformed = await expectError(MockClient((_) async => http.Response('{"schemaVersion":1,"serialNo":0}', 200)));
+    final eMalformed = await expectError(
+      MockClient((_) async => http.Response('{"schemaVersion":1,"serialNo":0}', 200)),
+    );
     expect(eMalformed.error, WhaleIslandClaimError.networkError);
 
     final eNetwork = await expectError(MockClient((_) async => throw http.ClientException('offline')));

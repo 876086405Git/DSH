@@ -26,7 +26,9 @@ function expandV6(ip: string): string[] {
   const [head, tail] = clean.includes('::') ? clean.split('::', 2) : [clean, null];
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
-  const fill = tail === null ? [] : new Array(Math.max(0, 8 - left.length - right.length)).fill('0');
+  // An IPv4 suffix occupies two groups but remains one split entry.
+  const entryCount = clean.includes('.') ? 7 : 8;
+  const fill = tail === null ? [] : new Array(Math.max(0, entryCount - left.length - right.length)).fill('0');
   return [...left, ...fill, ...right].map((g) => g.replace(/^0+(?=.)/, '') || '0');
 }
 
@@ -40,7 +42,7 @@ export async function burstAllowed(limiter: RateLimiter | undefined, key: string
   }
 }
 
-async function hashKey(key: string): Promise<string> {
+export async function hashKey(key: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('dshgo-share:' + key));
   return [...new Uint8Array(digest).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }

@@ -272,7 +272,11 @@ class CompanionSectionNav extends StatefulWidget {
     required this.selected,
     required this.onSelect,
     this.overNativeView = false,
+    this.dots = const {},
   });
+
+  /// Pages with something new on them: a small dot by the icon.
+  final Set<int> dots;
 
   /// How tall the bar is; pages keep this much clear above the bottom edge.
   static const height = 62.0;
@@ -421,6 +425,7 @@ class _CompanionSectionNavState extends State<CompanionSectionNav> {
                               Expanded(
                                 child: _NavTabButton(
                                   item: item,
+                                  dot: widget.dots.contains(index),
                                   selected: index == activeSlot,
                                   activeColor: activeColor,
                                   idleColor: idleColor,
@@ -445,6 +450,7 @@ class _CompanionSectionNavState extends State<CompanionSectionNav> {
 class _NavTabButton extends StatelessWidget {
   const _NavTabButton({
     required this.item,
+    required this.dot,
     required this.selected,
     required this.activeColor,
     required this.idleColor,
@@ -452,6 +458,7 @@ class _NavTabButton extends StatelessWidget {
   });
 
   final CompanionSectionItem item;
+  final bool dot;
   final bool selected;
   final Color activeColor;
   final Color idleColor;
@@ -483,9 +490,23 @@ class _NavTabButton extends StatelessWidget {
               scale: selected ? 1.07 : 1.0,
               duration: fluid ? AppMotion.popCurve.duration : duration,
               curve: fluid ? AppMotion.popCurve : AppMotion.enter,
-              child: AnimatedSwitcher(
-                duration: duration,
-                child: Icon(icon, key: ValueKey((icon, selected)), size: 20, color: color),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedSwitcher(
+                    duration: duration,
+                    child: Icon(icon, key: ValueKey((icon, selected)), size: 20, color: color),
+                  ),
+                  if (dot)
+                    PositionedDirectional(
+                      top: -1,
+                      end: -3,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(color: activeColor, shape: BoxShape.circle),
+                        child: const SizedBox.square(dimension: 6),
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 3),

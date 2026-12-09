@@ -42,14 +42,18 @@
 // - After that window, unhandled links get the toast right away.
 // - A handler that throws counts as `false`.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../companion/social/social_models.dart' show resumeExistingSocial;
 import '../state/sessions_state.dart' show currentSessionProvider;
 import '../ui/share_hosted/hosted_link_host.dart' show registerHostedLinks;
 import 'link_router.dart';
 import 'page_links.dart' show pageLinkResolverProvider, registerPageLinks;
 import 'plugin_links.dart' show registerPluginLinks;
+import 'social_invite_links.dart';
 
 export 'link_router.dart';
 
@@ -68,11 +72,14 @@ class _LinkHostState extends ConsumerState<LinkHost> {
   late final VoidCallback _offHosted;
   late final VoidCallback _offPlugins;
   late final VoidCallback _offPages;
+  late final VoidCallback _offSocial;
 
   @override
   void initState() {
     super.initState();
     _router = ref.read(linkRouterProvider);
+    _offSocial = registerSocialInviteLinks(_router, ref.read(pendingSocialInviteProvider.notifier));
+    unawaited(resumeExistingSocial(ref));
     // Hosted conversation links: no feature page owns them, the replay opens.
     _offHosted = registerHostedLinks(_router);
     // A plugin's page in the official market: its detail sheet.
@@ -96,6 +103,7 @@ class _LinkHostState extends ConsumerState<LinkHost> {
 
   @override
   void dispose() {
+    _offSocial();
     _offHosted();
     _offPlugins();
     _offPages();

@@ -85,12 +85,15 @@ abstract final class DshGlyphs {
   static const cursorText = IconData(0xe04b, fontFamily: family);
   static const deviceMobile = IconData(0xe07a, fontFamily: family);
   static const devices = IconData(0xe07b, fontFamily: family);
+  static const doorOpen = IconData(0xe0ef, fontFamily: family);
+  static const doorOpenFill = IconData(0xe0f0, fontFamily: family);
   static const dotsNine = IconData(0xe00c, fontFamily: family);
   static const dotsSixVertical = IconData(0xe010, fontFamily: family);
   static const dotsThree = IconData(0xe004, fontFamily: family);
   static const dotsThreeVertical = IconData(0xe005, fontFamily: family);
   static const downloadSimple = IconData(0xe02d, fontFamily: family);
   static const ear = IconData(0xe0ec, fontFamily: family);
+  static const envelopeOpen = IconData(0xe0f1, fontFamily: family);
   static const envelopeSimple = IconData(0xe0db, fontFamily: family);
   static const exclamationMark = IconData(0xe064, fontFamily: family);
   static const export = IconData(0xe020, fontFamily: family);
@@ -322,12 +325,15 @@ abstract final class DshGlyphs {
     'cursorText': cursorText,
     'deviceMobile': deviceMobile,
     'devices': devices,
+    'doorOpen': doorOpen,
+    'doorOpenFill': doorOpenFill,
     'dotsNine': dotsNine,
     'dotsSixVertical': dotsSixVertical,
     'dotsThree': dotsThree,
     'dotsThreeVertical': dotsThreeVertical,
     'downloadSimple': downloadSimple,
     'ear': ear,
+    'envelopeOpen': envelopeOpen,
     'envelopeSimple': envelopeSimple,
     'exclamationMark': exclamationMark,
     'export': export,

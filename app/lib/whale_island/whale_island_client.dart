@@ -47,6 +47,8 @@ class WhaleIslandClaimResult {
     required this.dnaHash,
     required this.claimedAt,
     required this.totalClaimed,
+    this.workerSignature,
+    this.fishId,
   });
 
   final int schemaVersion;
@@ -57,6 +59,11 @@ class WhaleIslandClaimResult {
   final String dnaHash;
   final String claimedAt;
   final int totalClaimed;
+  final String? workerSignature;
+
+  /// The social identity covered by the v2 proof. Required on network
+  /// responses; locally constructed display data may omit it.
+  final String? fishId;
 
   DateTime? get claimedAtTime => DateTime.tryParse(claimedAt);
 
@@ -69,6 +76,8 @@ class WhaleIslandClaimResult {
     'dna': dna.toJson(),
     'claimedAt': claimedAt,
     'totalClaimed': totalClaimed,
+    if (workerSignature != null) 'workerSignature': workerSignature,
+    if (fishId != null) 'fishId': fishId,
   };
 
   static WhaleIslandClaimResult? fromJson(Object? raw) {
@@ -82,6 +91,7 @@ class WhaleIslandClaimResult {
     final claimedAt = raw['claimedAt'];
     final totalClaimed = raw['totalClaimed'];
     final dna = WhaleIslandDna.fromJson(raw['dna']);
+    final fishId = raw['fishId'];
     if (serialNo is! int || serialNo < 1) return null;
     if (githubId is! int || githubId < 1) return null;
     if (handle is! String || handle.isEmpty) return null;
@@ -89,6 +99,7 @@ class WhaleIslandClaimResult {
     if (claimedAt is! String || claimedAt.isEmpty) return null;
     if (totalClaimed is! int || totalClaimed < 1) return null;
     if (dna == null) return null;
+    if (fishId is! String || !RegExp(r'^[0-9a-f]{20}$').hasMatch(fishId)) return null;
     return WhaleIslandClaimResult(
       schemaVersion: schemaVersion as int,
       serialNo: serialNo,
@@ -98,38 +109,34 @@ class WhaleIslandClaimResult {
       dnaHash: dnaHash,
       claimedAt: claimedAt,
       totalClaimed: totalClaimed,
+      workerSignature: raw['workerSignature'] is String ? raw['workerSignature'] as String : null,
+      fishId: fishId,
     );
   }
 }
 
 class WhaleIslandClient {
-  WhaleIslandClient({
-    Uri? baseUrl,
-    http.Client? client,
-    this.timeout = const Duration(seconds: 15),
-  }) : baseUrl = _normalizeOrigin(baseUrl ?? Uri.parse(defaultWhaleIslandOrigin)),
-       _client = client,
-       _ownsClient = client == null;
+  WhaleIslandClient({Uri? baseUrl, http.Client? client, this.timeout = const Duration(seconds: 15)})
+    : baseUrl = _normalizeOrigin(baseUrl ?? Uri.parse(defaultWhaleIslandOrigin)),
+      _client = client,
+      _ownsClient = client == null;
 
   final Uri baseUrl;
   final Duration timeout;
   http.Client? _client;
   final bool _ownsClient;
 
-  static Uri _normalizeOrigin(Uri uri) => Uri(
-    scheme: uri.scheme,
-    host: uri.host,
-    port: uri.hasPort ? uri.port : null,
-  );
+  static Uri _normalizeOrigin(Uri uri) => Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null);
 
   Uri get claimUri => baseUrl.resolve('/api/island/claim');
   Uri get statsUri => baseUrl.resolve('/api/island/stats');
 
-  /// Claims (or idempotently fetches) the caller's global sequential Whale Island.
+  /// Claims (or idempotently fetches) the caller's global sequential Whale
+  /// Island and requests its proof for [fishId].
   ///
   /// Throws [WhaleIslandClaimException] with a stable [WhaleIslandClaimError]
   /// on authentication failure, unstarred repository, or network/upstream error.
-  Future<WhaleIslandClaimResult> claim(String githubAccessToken) async {
+  Future<WhaleIslandClaimResult> claim(String githubAccessToken, {required String fishId}) async {
     final token = githubAccessToken.trim();
     if (token.isEmpty) {
       throw const WhaleIslandClaimException(WhaleIslandClaimError.unauthorized);
@@ -144,7 +151,9 @@ class WhaleIslandClient {
             headers: {
               'Authorization': 'Bearer $token',
               'Accept': 'application/json',
+              'Content-Type': 'application/json',
             },
+            body: jsonEncode({'fishId': fishId}),
           )
           .timeout(timeout);
 
@@ -186,12 +195,7 @@ class WhaleIslandClient {
     final client = _client ?? http.Client();
     final disposeAfter = _ownsClient && _client == null;
     try {
-      final response = await client
-          .get(
-            statsUri,
-            headers: const {'Accept': 'application/json'},
-          )
-          .timeout(timeout);
+      final response = await client.get(statsUri, headers: const {'Accept': 'application/json'}).timeout(timeout);
       if (response.statusCode != 200) return null;
       final Object? decoded;
       try {

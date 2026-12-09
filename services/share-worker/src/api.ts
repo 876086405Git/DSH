@@ -19,7 +19,12 @@ const API_HEADERS: Record<string, string> = {
 };
 
 export function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
+  return jsonText(status, JSON.stringify(body), extra);
+}
+
+/** A JSON document that has already been encoded, such as a signed card. */
+export function jsonText(status: number, text: string, extra: Record<string, string> = {}): Response {
+  return new Response(text, {
     status,
     headers: { ...API_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...extra },
   });

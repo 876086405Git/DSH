@@ -1,0 +1,26 @@
+[
+  {
+    "file": "valid.json",
+    "valid": true,
+    "canonicalUnsigned": "{\"fishId\":\"d7a11e555b7954378658\",\"fishName\":\"Fin\",\"greetingLine\":\"Welcome!\",\"ownerAlias\":\"Chimney\",\"publicKey\":\"NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ\",\"publicPersona\":\"Collects shells.\",\"schema\":\"dsh.fish.card.v2\",\"signingKey\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"tags\":[\"sea\"],\"updatedAtMs\":1796630400000,\"whaleIsland\":null}",
+    "sha256": "a3b14e4f419b48cc77ce7ba2f5afed771fe8677c6caa9237d8e0a02a26aaa153"
+  },
+  {
+    "file": "unicode.json",
+    "valid": true,
+    "canonicalUnsigned": "{\"fishId\":\"d7a11e555b7954378658\",\"fishName\":\"小汐🐋\",\"greetingLine\":\"“你好”\\n喝杯茶？\",\"ownerAlias\":\"阿哲\",\"publicKey\":\"NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ\",\"publicPersona\":\"夜里听海，白天修代码。\",\"schema\":\"dsh.fish.card.v2\",\"signingKey\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"tags\":[\"🌊\",\"Café\"],\"updatedAtMs\":1796630400000,\"whaleIsland\":null}",
+    "sha256": "6c7b41815fa55ac7cac304c1edd271e6694d21694b12301db3c453fdbb2a716d"
+  },
+  {
+    "file": "tampered.json",
+    "valid": false,
+    "canonicalUnsigned": "{\"fishId\":\"d7a11e555b7954378658\",\"fishName\":\"Tin\",\"greetingLine\":\"Welcome!\",\"ownerAlias\":\"Chimney\",\"publicKey\":\"NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ\",\"publicPersona\":\"Collects shells.\",\"schema\":\"dsh.fish.card.v2\",\"signingKey\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"tags\":[\"sea\"],\"updatedAtMs\":1796630400000,\"whaleIsland\":null}",
+    "sha256": "0f9a27a77a2d64871e8734e01b788cddea398f3c9d228d3d088af63f395ee7b3"
+  },
+  {
+    "file": "wrong-id.json",
+    "valid": false,
+    "canonicalUnsigned": "{\"fishId\":\"00000000000000000000\",\"fishName\":\"Fin\",\"greetingLine\":\"Welcome!\",\"ownerAlias\":\"Chimney\",\"publicKey\":\"NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ\",\"publicPersona\":\"Collects shells.\",\"schema\":\"dsh.fish.card.v2\",\"signingKey\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"tags\":[\"sea\"],\"updatedAtMs\":1796630400000,\"whaleIsland\":null}",
+    "sha256": "d6bed27b4c07f9e5a54664e11db40d011c3cfabc0546a0712a105df38fbcedc2"
+  }
+]

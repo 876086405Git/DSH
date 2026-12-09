@@ -44,13 +44,9 @@ real_id() { [[ "$1" =~ ^[0-9a-f]{32}$ && "$1" != 0000000000000000000000000000000
 # assets and the build against the config's directory) and is removed on exit
 # (this sets the EXIT trap).
 wrangler_config() { # [HOST]
-  WRANGLER_CONFIG=$(mktemp --tmpdir="$PWD" --suffix=.json .wrangler-XXXXXX)
+  WRANGLER_CONFIG=$(CF_ACCOUNT_ID="$ACCOUNT" CF_KV_QUOTA_ID="$KV_ID" ANALYTICS="${ANALYTICS:-1}" \
+    node scripts/wrangler-config.mjs --host "${1:-}") || return
   trap 'rm -f "$WRANGLER_CONFIG"' EXIT
-  wrangler_json | jq --arg account "$ACCOUNT" --arg kv "$KV_ID" --arg host "${1:-}" --arg analytics "${ANALYTICS:-1}" '
-    .account_id = $account
-    | (.kv_namespaces[] | select(.binding == "QUOTA")).id = $kv
-    | if $host == "" or .routes[0].pattern == $host then . else .routes = [{pattern: $host, custom_domain: true}] end
-    | if $analytics == "0" then del(.analytics_engine_datasets) else . end' >"$WRANGLER_CONFIG"
 }
 
 wr() { # wrangler, with the token from CF_TOKEN_FILE and that config

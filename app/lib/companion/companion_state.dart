@@ -735,9 +735,12 @@ const _nameKey = 'companion_name';
 
 /// The name the person gave her; null for the pack's own.
 class CompanionNameSetting extends Notifier<String?> {
+  Future<void>? _loading;
+  Future<void> get ready => _loading ?? Future<void>.value();
+
   @override
   String? build() {
-    unawaited(_load());
+    _loading = _load();
     return null;
   }
 
@@ -756,15 +759,16 @@ class CompanionNameSetting extends Notifier<String?> {
 
   /// [name] from now on; null or blank goes back to the pack's own.
   Future<void> set(String? name) async {
+    await setWithResult(name);
+  }
+
+  /// The roster checks the platform's result before committing a handoff.
+  Future<bool> setWithResult(String? name) async {
     final trimmed = name?.trim();
     final next = trimmed == null || trimmed.isEmpty ? null : trimmed;
     state = next;
     final prefs = await SharedPreferences.getInstance();
-    if (next == null) {
-      await prefs.remove(_nameKey);
-    } else {
-      await prefs.setString(_nameKey, next);
-    }
+    return next == null ? prefs.remove(_nameKey) : prefs.setString(_nameKey, next);
   }
 }
 
@@ -861,9 +865,14 @@ class CompanionPersonaController extends Notifier<CompanionPersonaSettings> {
   }
 
   Future<void> set(CompanionPersonaSettings next) async {
+    await setWithResult(next);
+  }
+
+  /// The roster checks the platform's result before committing a handoff.
+  Future<bool> setWithResult(CompanionPersonaSettings next) async {
     state = next;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_personaKey, jsonEncode(next.toJson()));
+    return prefs.setString(_personaKey, jsonEncode(next.toJson()));
   }
 }
 
