@@ -11093,6 +11093,97 @@ class L10nEn extends L10n {
   String get fileUploadFailed => 'Couldn’t send to the computer';
 
   @override
+  String get fileSharingTitle => 'Ubuntu directory sharing';
+
+  @override
+  String get fileSharingWorkspaceTitle => 'Share workspace directory';
+
+  @override
+  String get fileSharingWorkspaceHint =>
+      'Let external file managers or apps read and write /root/workspace while the engine runs.';
+
+  @override
+  String get fileSharingWorkspaceActive => 'Enabled: SAF-compatible apps can access /root/workspace.';
+
+  @override
+  String get fileSharingRootMaintenanceTitle => 'Ubuntu rootfs (maintenance mode)';
+
+  @override
+  String get fileSharingRootMaintenanceHint =>
+      'Advanced: stops the engine and locks startup so file managers can repair system libraries or config in rootfs.';
+
+  @override
+  String get fileSharingRootMaintenanceActive =>
+      'Maintenance mode active: engine startup is locked. Turn off when done.';
+
+  @override
+  String get fileSharingOpenFilesTitle => 'Open in file manager';
+
+  @override
+  String get fileSharingOpenFilesHint => 'Exposed via Android SAF only; this directory will not appear over USB (MTP).';
+
+  @override
+  String get fileSharingWorking => 'Working…';
+
+  @override
+  String get fileSharingEnableRootTitle => 'Turn on Ubuntu rootfs maintenance mode?';
+
+  @override
+  String get fileSharingEnableRootBody =>
+      'This stops Ubuntu and the DSH engine completely and locks engine startup so external edits won\'t collide with a running container.\n\nThe full rootfs (including system libraries, scripts, and config) will be exposed to SAF file managers you authorize. Turn maintenance mode off right after repairs to resume starting the engine.';
+
+  @override
+  String get fileSharingEnableRootConfirm => 'Stop engine and enable';
+
+  @override
+  String get fileSharingDisableRootTitle => 'Turn off maintenance mode and resume';
+
+  @override
+  String get fileSharingBannerTitle => 'Ubuntu rootfs maintenance mode is on';
+
+  @override
+  String get fileSharingBannerBody =>
+      'Engine startup is locked while rootfs is exposed to external file managers. Turn it off once repairs are done.';
+
+  @override
+  String get fileSharingBannerOpen => 'Mount guide';
+
+  @override
+  String get fileSharingBannerExitAndStart => 'Exit and start engine';
+
+  @override
+  String get fileSharingBannerExitOnly => 'Exit maintenance';
+
+  @override
+  String get fileSharingMountGuideTitle => 'How to mount DSH Go folders';
+
+  @override
+  String get fileSharingMountGuideBody =>
+      'Your system doesn\'t expose a built-in DocumentsUI picker (common on some custom Android ROMs). Mount manually with a SAF file manager:\n\n1. Open MT Manager or Material Files\n2. Choose \"Add local storage\" / \"Storage Access Framework\" in the sidebar\n3. Select the DSH Go workspace or rootfs entry to grant access\n\nNote: this folder won\'t appear over USB (MTP). Turning the switch off immediately revokes access for saved bookmarks.';
+
+  @override
+  String get fileSharingMountGuideEnableFirst =>
+      'Turn on Workspace sharing or Ubuntu rootfs maintenance mode first, then mount from your file manager.';
+
+  @override
+  String get fileSharingFailureAction => 'Rootfs maintenance';
+
+  @override
+  String get fileSharingEngineLocked => 'Rootfs maintenance mode (startup locked)';
+
+  @override
+  String get fileSharingUnavailable => 'Ubuntu directory sharing isn\'t supported in this version. Update the app.';
+
+  @override
+  String get fileSharingSaveFailed => 'Couldn\'t save directory sharing setting. Try again.';
+
+  @override
+  String get fileSharingErrorLocked => 'Rootfs maintenance mode is on. Turn it off before starting the engine.';
+
+  @override
+  String get fileSharingErrorFailed => 'Operation didn\'t finish. Check engine status and logs.';
+
+  @override
   String get harmonyUnknownResults =>
       'Some tool calls were interrupted with unknown outcomes (they may have run). Review them before using tools again.';
 
@@ -21547,6 +21638,15 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwWorkspaceRecovery => 'workspace,index,recovery,rescue,missing chats,chats won\'t open';
+
+  @override
+  String get searchKwWorkspaceShare => 'workspace sharing,SAF,DocumentsProvider,folder,MT Manager,external access';
+
+  @override
+  String get searchKwRootMaintenance => 'rootfs,maintenance mode,repair,libc,SAF,lock startup,chroot';
+
+  @override
+  String get searchKwOpenDocumentsUi => 'file manager,mount,SAF,Material Files,MT Manager,DocumentsUI';
 
   @override
   String get searchKwAddProvider => 'add model,new provider,custom model,base url';

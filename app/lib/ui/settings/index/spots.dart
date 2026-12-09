@@ -1212,6 +1212,27 @@ abstract final class Spots {
     altTitle: (l) => l.workspaceRecoveryDisable,
     keywords: (l) => l.searchKwWorkspaceRecovery,
   );
+  static final workspaceShare = SettingSpot(
+    'saf-workspace-share',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingWorkspaceTitle,
+    keywords: (l) => l.searchKwWorkspaceShare,
+    androidOnly: true,
+  );
+  static final rootMaintenance = SettingSpot(
+    'saf-root-maintenance',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingRootMaintenanceTitle,
+    keywords: (l) => l.searchKwRootMaintenance,
+    androidOnly: true,
+  );
+  static final openDocumentsUi = SettingSpot(
+    'saf-open-documents-ui',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingOpenFilesTitle,
+    keywords: (l) => l.searchKwOpenDocumentsUi,
+    androidOnly: true,
+  );
   static final engineReset = SettingSpot(
     'engine-reset',
     page: SettingsPageId.engine,
@@ -1386,6 +1407,9 @@ final _rows = <SettingSpot>[
   Spots.autoSafe,
   Spots.safeMode,
   Spots.workspaceRecovery,
+  Spots.workspaceShare,
+  Spots.rootMaintenance,
+  Spots.openDocumentsUi,
   Spots.engineReset,
   Spots.engineUninstall,
   Spots.addSshHost,

@@ -10514,6 +10514,92 @@ class L10nZh extends L10n {
   String get fileUploadFailed => '没能传到电脑';
 
   @override
+  String get fileSharingTitle => 'Ubuntu 目录共享';
+
+  @override
+  String get fileSharingWorkspaceTitle => '开放工作区共享';
+
+  @override
+  String get fileSharingWorkspaceHint => '允许外部文件管理器或其他应用读写 /root/workspace（支持引擎运行期并发访问）。';
+
+  @override
+  String get fileSharingWorkspaceActive => '已开放：外部支持 SAF 的应用可读写 /root/workspace。';
+
+  @override
+  String get fileSharingRootMaintenanceTitle => 'Ubuntu 根目录（维护模式）';
+
+  @override
+  String get fileSharingRootMaintenanceHint => '高危：停机并锁定引擎启动，供外部文件管理器读写完整 rootfs 抢修系统库或配置。';
+
+  @override
+  String get fileSharingRootMaintenanceActive => '已开启维护模式：引擎启动已锁定，用完请及时关闭。';
+
+  @override
+  String get fileSharingOpenFilesTitle => '在文件管理器中查看';
+
+  @override
+  String get fileSharingOpenFilesHint => '仅通过 Android 存储访问框架（SAF）开放，电脑 USB（MTP）不会显示此目录。';
+
+  @override
+  String get fileSharingWorking => '处理中…';
+
+  @override
+  String get fileSharingEnableRootTitle => '开启 Ubuntu 根目录维护模式？';
+
+  @override
+  String get fileSharingEnableRootBody =>
+      '开启后将先彻底停止 Ubuntu 与 DSH 引擎，维护期间会锁定引擎启动入口，防止外部修改系统文件时冲突。\n\n完整 rootfs（含系统库、脚本和配置目录）将通过 SAF 对你授权的外部文件管理器开放读写。抢修或替换文件完成后，请立即关闭维护模式恢复启动。';
+
+  @override
+  String get fileSharingEnableRootConfirm => '停机并开启维护模式';
+
+  @override
+  String get fileSharingDisableRootTitle => '关闭维护模式并恢复启动';
+
+  @override
+  String get fileSharingBannerTitle => 'Ubuntu 根目录维护模式已开启';
+
+  @override
+  String get fileSharingBannerBody => '引擎启动已锁定，外部文件管理器现可读写 rootfs。修复完成后请关闭维护模式。';
+
+  @override
+  String get fileSharingBannerOpen => '挂载说明';
+
+  @override
+  String get fileSharingBannerExitAndStart => '关闭并恢复启动';
+
+  @override
+  String get fileSharingBannerExitOnly => '仅关闭维护模式';
+
+  @override
+  String get fileSharingMountGuideTitle => '如何挂载 DSH Go 目录';
+
+  @override
+  String get fileSharingMountGuideBody =>
+      '当前系统未提供原生文件选择器入口（常见于部分国产定制系统），请使用支持 SAF 的外部文件管理器手动挂载：\n\n1. 打开 MT 管理器或 Material Files\n2. 在侧边栏选择「添加本地存储」/「存储访问框架」\n3. 在列表中选择「DSH Go」对应的工作区或根目录完成授权\n\n提示：电脑通过 USB（MTP）连接手机时不会显示此目录；关闭上方开关后会立即断开旧书签权限。';
+
+  @override
+  String get fileSharingMountGuideEnableFirst => '请先开启「开放工作区共享」或「Ubuntu 根目录（维护模式）」，再前往外部文件管理器挂载。';
+
+  @override
+  String get fileSharingFailureAction => '根目录维护模式';
+
+  @override
+  String get fileSharingEngineLocked => '根目录维护模式已开启（已锁定启动）';
+
+  @override
+  String get fileSharingUnavailable => '当前版本不支持 Ubuntu 目录共享，请更新 App。';
+
+  @override
+  String get fileSharingSaveFailed => '保存共享开关失败，请稍后重试。';
+
+  @override
+  String get fileSharingErrorLocked => '根目录维护模式已开启，请先关闭维护模式再启动引擎。';
+
+  @override
+  String get fileSharingErrorFailed => '操作未完成，请查看引擎状态和日志。';
+
+  @override
   String get harmonyUnknownResults => '有工具调用中断、结果未知（可能已执行）。先处理它们，才能继续在此对话调用工具。';
 
   @override
@@ -20485,6 +20571,15 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwWorkspaceRecovery => '工作区,索引,救援,对话打不开,对话不见了,恢复对话';
+
+  @override
+  String get searchKwWorkspaceShare => '工作区共享,SAF,文件夹,MT管理器,目录共享,外部访问,workspace';
+
+  @override
+  String get searchKwRootMaintenance => '根目录,维护模式,rootfs,修库,libc,SAF,抢修,锁定启动';
+
+  @override
+  String get searchKwOpenDocumentsUi => '文件管理器,挂载,SAF,Material Files,MT管理器,查看目录';
 
   @override
   String get searchKwAddProvider => '添加模型,新渠道,自定义模型,Base URL';

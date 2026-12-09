@@ -19482,6 +19482,174 @@ abstract class L10n {
   /// **'没能传到电脑'**
   String get fileUploadFailed;
 
+  /// No description provided for @fileSharingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Ubuntu 目录共享'**
+  String get fileSharingTitle;
+
+  /// No description provided for @fileSharingWorkspaceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'开放工作区共享'**
+  String get fileSharingWorkspaceTitle;
+
+  /// No description provided for @fileSharingWorkspaceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许外部文件管理器或其他应用读写 /root/workspace（支持引擎运行期并发访问）。'**
+  String get fileSharingWorkspaceHint;
+
+  /// No description provided for @fileSharingWorkspaceActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开放：外部支持 SAF 的应用可读写 /root/workspace。'**
+  String get fileSharingWorkspaceActive;
+
+  /// No description provided for @fileSharingRootMaintenanceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Ubuntu 根目录（维护模式）'**
+  String get fileSharingRootMaintenanceTitle;
+
+  /// No description provided for @fileSharingRootMaintenanceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'高危：停机并锁定引擎启动，供外部文件管理器读写完整 rootfs 抢修系统库或配置。'**
+  String get fileSharingRootMaintenanceHint;
+
+  /// No description provided for @fileSharingRootMaintenanceActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开启维护模式：引擎启动已锁定，用完请及时关闭。'**
+  String get fileSharingRootMaintenanceActive;
+
+  /// No description provided for @fileSharingOpenFilesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'在文件管理器中查看'**
+  String get fileSharingOpenFilesTitle;
+
+  /// No description provided for @fileSharingOpenFilesHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅通过 Android 存储访问框架（SAF）开放，电脑 USB（MTP）不会显示此目录。'**
+  String get fileSharingOpenFilesHint;
+
+  /// No description provided for @fileSharingWorking.
+  ///
+  /// In zh, this message translates to:
+  /// **'处理中…'**
+  String get fileSharingWorking;
+
+  /// No description provided for @fileSharingEnableRootTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启 Ubuntu 根目录维护模式？'**
+  String get fileSharingEnableRootTitle;
+
+  /// No description provided for @fileSharingEnableRootBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后将先彻底停止 Ubuntu 与 DSH 引擎，维护期间会锁定引擎启动入口，防止外部修改系统文件时冲突。\n\n完整 rootfs（含系统库、脚本和配置目录）将通过 SAF 对你授权的外部文件管理器开放读写。抢修或替换文件完成后，请立即关闭维护模式恢复启动。'**
+  String get fileSharingEnableRootBody;
+
+  /// No description provided for @fileSharingEnableRootConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'停机并开启维护模式'**
+  String get fileSharingEnableRootConfirm;
+
+  /// No description provided for @fileSharingDisableRootTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭维护模式并恢复启动'**
+  String get fileSharingDisableRootTitle;
+
+  /// No description provided for @fileSharingBannerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Ubuntu 根目录维护模式已开启'**
+  String get fileSharingBannerTitle;
+
+  /// No description provided for @fileSharingBannerBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎启动已锁定，外部文件管理器现可读写 rootfs。修复完成后请关闭维护模式。'**
+  String get fileSharingBannerBody;
+
+  /// No description provided for @fileSharingBannerOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'挂载说明'**
+  String get fileSharingBannerOpen;
+
+  /// No description provided for @fileSharingBannerExitAndStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭并恢复启动'**
+  String get fileSharingBannerExitAndStart;
+
+  /// No description provided for @fileSharingBannerExitOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅关闭维护模式'**
+  String get fileSharingBannerExitOnly;
+
+  /// No description provided for @fileSharingMountGuideTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'如何挂载 DSH Go 目录'**
+  String get fileSharingMountGuideTitle;
+
+  /// No description provided for @fileSharingMountGuideBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前系统未提供原生文件选择器入口（常见于部分国产定制系统），请使用支持 SAF 的外部文件管理器手动挂载：\n\n1. 打开 MT 管理器或 Material Files\n2. 在侧边栏选择「添加本地存储」/「存储访问框架」\n3. 在列表中选择「DSH Go」对应的工作区或根目录完成授权\n\n提示：电脑通过 USB（MTP）连接手机时不会显示此目录；关闭上方开关后会立即断开旧书签权限。'**
+  String get fileSharingMountGuideBody;
+
+  /// No description provided for @fileSharingMountGuideEnableFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先开启「开放工作区共享」或「Ubuntu 根目录（维护模式）」，再前往外部文件管理器挂载。'**
+  String get fileSharingMountGuideEnableFirst;
+
+  /// No description provided for @fileSharingFailureAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'根目录维护模式'**
+  String get fileSharingFailureAction;
+
+  /// No description provided for @fileSharingEngineLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'根目录维护模式已开启（已锁定启动）'**
+  String get fileSharingEngineLocked;
+
+  /// No description provided for @fileSharingUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前版本不支持 Ubuntu 目录共享，请更新 App。'**
+  String get fileSharingUnavailable;
+
+  /// No description provided for @fileSharingSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存共享开关失败，请稍后重试。'**
+  String get fileSharingSaveFailed;
+
+  /// No description provided for @fileSharingErrorLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'根目录维护模式已开启，请先关闭维护模式再启动引擎。'**
+  String get fileSharingErrorLocked;
+
+  /// No description provided for @fileSharingErrorFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作未完成，请查看引擎状态和日志。'**
+  String get fileSharingErrorFailed;
+
   /// No description provided for @harmonyUnknownResults.
   ///
   /// In zh, this message translates to:
@@ -37679,6 +37847,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'工作区,索引,救援,对话打不开,对话不见了,恢复对话'**
   String get searchKwWorkspaceRecovery;
+
+  /// No description provided for @searchKwWorkspaceShare.
+  ///
+  /// In zh, this message translates to:
+  /// **'工作区共享,SAF,文件夹,MT管理器,目录共享,外部访问,workspace'**
+  String get searchKwWorkspaceShare;
+
+  /// No description provided for @searchKwRootMaintenance.
+  ///
+  /// In zh, this message translates to:
+  /// **'根目录,维护模式,rootfs,修库,libc,SAF,抢修,锁定启动'**
+  String get searchKwRootMaintenance;
+
+  /// No description provided for @searchKwOpenDocumentsUi.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件管理器,挂载,SAF,Material Files,MT管理器,查看目录'**
+  String get searchKwOpenDocumentsUi;
 
   /// No description provided for @searchKwAddProvider.
   ///

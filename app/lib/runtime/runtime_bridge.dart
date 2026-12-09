@@ -212,6 +212,10 @@ class RuntimeStatus {
     this.backgroundTask,
     this.longTaskEligible = false,
     this.continuedRun = false,
+    this.safShareAvailable = false,
+    this.workspaceShareEnabled = false,
+    this.rootMaintenanceEnabled = false,
+    this.documentsAuthority,
   });
 
   const RuntimeStatus.unknown() : this(phase: RuntimePhase.notInstalled);
@@ -304,6 +308,18 @@ class RuntimeStatus {
   /// iOS: the system is letting the engine keep running while the app is away.
   final bool continuedRun;
 
+  /// Android: SAF DocumentsProvider sharing switches are supported by this host.
+  final bool safShareAvailable;
+
+  /// Android: `/root/workspace` is currently exposed via SAF DocumentsProvider.
+  final bool workspaceShareEnabled;
+
+  /// Android: full `rootfs` maintenance mode is on and engine startup is locked.
+  final bool rootMaintenanceEnabled;
+
+  /// Android: dynamic DocumentsProvider authority (`<packageName>.documents`).
+  final String? documentsAuthority;
+
   Map<String, Object?> get launchDiagnostics => {
     'directEngineEnabled': directEngineEnabled,
     'directEngineAvailable': directEngineAvailable,
@@ -378,6 +394,10 @@ class RuntimeStatus {
     tidyingFiles: map['tidyingFiles'] == true,
     resetPending: map['resetPending'] == true,
     continuedRun: map['continuedRun'] == true,
+    safShareAvailable: map['safShareAvailable'] == true,
+    workspaceShareEnabled: map['workspaceShareEnabled'] == true,
+    rootMaintenanceEnabled: map['rootMaintenanceEnabled'] == true,
+    documentsAuthority: map['documentsAuthority'] as String?,
   );
 }
 
@@ -693,6 +713,24 @@ class RuntimeBridge {
   /// verifies the engine is stopped; this call does not start or stop it.
   Future<void> setWorkspaceRecovery(bool enabled) =>
       _methods.invokeMethod<void>('setWorkspaceRecovery', {'enabled': enabled});
+
+  /// Toggles SAF sharing of `/root/workspace` (allowed while the engine runs).
+  Future<void> setWorkspaceShare(bool enabled) =>
+      _methods.invokeMethod<void>('setWorkspaceShare', {'enabled': enabled});
+
+  /// Toggles full `rootfs` maintenance mode. Enabling requires the engine stopped.
+  Future<void> setRootMaintenance(bool enabled) =>
+      _methods.invokeMethod<void>('setRootMaintenance', {'enabled': enabled});
+
+  /// Tries to open the system SAF file browser for [scope] (`workspace` or `rootfs`).
+  /// Returns false when the device hides DocumentsUI or the host doesn't support it.
+  Future<bool> openDocumentsUi({String scope = 'workspace'}) async {
+    try {
+      return await _methods.invokeMethod<bool>('openDocumentsUi', {'scope': scope}) ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   /// Takes effect on the next start; native code rejects changes while active.
   Future<void> setDirectEngine(bool enabled) => _methods.invokeMethod<void>('setDirectEngine', {'enabled': enabled});
