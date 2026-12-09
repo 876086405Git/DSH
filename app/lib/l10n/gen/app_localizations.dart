@@ -40308,6 +40308,18 @@ abstract class L10n {
   /// **'此刻 {online} 位同频 · 今天 {today} 位来过海边'**
   String porchPulse(int online, int today);
 
+  /// No description provided for @pulseOnline.
+  ///
+  /// In zh, this message translates to:
+  /// **'人在线'**
+  String get pulseOnline;
+
+  /// No description provided for @pulseOnlineLine.
+  ///
+  /// In zh, this message translates to:
+  /// **'此刻 {online} 人在线，今天 {today} 人来过'**
+  String pulseOnlineLine(int online, int today);
+
   /// No description provided for @porchPulseHidden.
   ///
   /// In zh, this message translates to:
@@ -51987,7 +51999,7 @@ abstract class L10n {
   /// No description provided for @usageStatsFooter.
   ///
   /// In zh, this message translates to:
-  /// **'仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号。不影响 Google ML Kit SDK 的统计。'**
+  /// **'仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号；App 开着时每几分钟发一次匿名在线心跳（每天换号，不记 IP）。不影响 Google ML Kit SDK 的统计。'**
   String get usageStatsFooter;
 
   /// No description provided for @usageNoticeBody.
@@ -52029,7 +52041,7 @@ abstract class L10n {
   /// No description provided for @usageStatsAndroidFooter.
   ///
   /// In zh, this message translates to:
-  /// **'上报匿名功能统计（不含对话、文件和账号）。关闭后 Android 仅统计基础日活。'**
+  /// **'上报匿名功能统计（不含对话、文件和账号），App 开着时每几分钟发一次匿名在线心跳。关闭后 Android 仅统计基础日活。'**
   String get usageStatsAndroidFooter;
 
   /// No description provided for @viewArtifactSaved.
@@ -54449,6 +54461,96 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'播放速度'**
   String get viewPlaybackSpeed;
+
+  /// No description provided for @visitCalendarTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'来过的日子'**
+  String get visitCalendarTitle;
+
+  /// No description provided for @visitStreakLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'连续来了'**
+  String get visitStreakLabel;
+
+  /// No description provided for @visitDaysUnit.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count, plural, other{天}}'**
+  String visitDaysUnit(int count);
+
+  /// No description provided for @visitThisMonth.
+  ///
+  /// In zh, this message translates to:
+  /// **'本月'**
+  String get visitThisMonth;
+
+  /// No description provided for @visitInAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'一共'**
+  String get visitInAll;
+
+  /// No description provided for @visitMonthPrevious.
+  ///
+  /// In zh, this message translates to:
+  /// **'上个月'**
+  String get visitMonthPrevious;
+
+  /// No description provided for @visitMonthNext.
+  ///
+  /// In zh, this message translates to:
+  /// **'下个月'**
+  String get visitMonthNext;
+
+  /// No description provided for @visitDayCame.
+  ///
+  /// In zh, this message translates to:
+  /// **'{date}，来过'**
+  String visitDayCame(String date);
+
+  /// No description provided for @visitMilestoneFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'第一个泡泡，欢迎来海边'**
+  String get visitMilestoneFirst;
+
+  /// No description provided for @visitMilestone3.
+  ///
+  /// In zh, this message translates to:
+  /// **'连续 3 天，鲸鱼记住你了'**
+  String get visitMilestone3;
+
+  /// No description provided for @visitMilestone7.
+  ///
+  /// In zh, this message translates to:
+  /// **'整整一周，海边多了张熟面孔'**
+  String get visitMilestone7;
+
+  /// No description provided for @visitMilestone14.
+  ///
+  /// In zh, this message translates to:
+  /// **'两周没断，浪都认得你了'**
+  String get visitMilestone14;
+
+  /// No description provided for @visitMilestone30.
+  ///
+  /// In zh, this message translates to:
+  /// **'连续 30 天，攒满一个月的泡泡'**
+  String get visitMilestone30;
+
+  /// No description provided for @visitMilestone100.
+  ///
+  /// In zh, this message translates to:
+  /// **'100 天了，这片海有你一份'**
+  String get visitMilestone100;
+
+  /// No description provided for @visitMilestone365.
+  ///
+  /// In zh, this message translates to:
+  /// **'一整年，谢谢你每天都来'**
+  String get visitMilestone365;
 
   /// No description provided for @voiceSettingsTitle.
   ///

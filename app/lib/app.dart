@@ -23,6 +23,7 @@ import 'state/locale_state.dart';
 import 'state/notify_state.dart' show notifyChannelProvider;
 import 'state/star_prompt.dart' show starPromptGateProvider, starPromptProvider;
 import 'state/tile_style_state.dart';
+import 'state/visit_days_state.dart' show visitDaysProvider;
 import 'ui/chat/dsh_ui/dsh_ui_model.dart' show DshUiAppAccent;
 import 'ui/chat/run_info.dart' show runActivityProvider;
 import 'ui/common/keyboard_motion.dart';
@@ -225,6 +226,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
       ref.watch(phoneOperatorBridgeProvider);
     }
     ref.watch(companionAlwaysOnOwnerProvider);
+    // Each day the app is opened counts for 来过的日子, from the first launch on.
+    if (widget.home == null) ref.listen(visitDaysProvider, (_, _) {});
     if (ref.watch(companionResidencyProvider.select((s) => s.enabled))) {
       ref.watch(petOverlayBridgeProvider);
     }

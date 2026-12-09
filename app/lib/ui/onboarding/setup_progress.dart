@@ -16,6 +16,7 @@ import '../../runtime/runtime_state.dart';
 import '../../state/onboarding_state.dart';
 import '../common/app_sheet.dart';
 import '../common/progress_halo.dart';
+import '../common/sliding_number.dart';
 import '../engine/engine_status.dart' show humanizeRuntimeError;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -164,7 +165,8 @@ String? installMetaLine(L10n l10n, RuntimeProgressEvent? progress, Duration? eta
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
 
-/// The percentage inside a progress halo: display figures with a smaller `%`.
+/// The percentage inside a progress halo: display figures that roll as it
+/// climbs, with a smaller `%`.
 class SetupPercent extends StatelessWidget {
   const SetupPercent({super.key, required this.value, this.size = 40});
 
@@ -182,9 +184,9 @@ class SetupPercent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          Text(
-            '${(value * 100).floor()}',
-            style: AppType.tabular(AppType.display(size: size, color: theme.colorScheme.onSurface)),
+          SlidingNumber(
+            (value * 100).floor(),
+            style: AppType.display(size: size, color: theme.colorScheme.onSurface),
           ),
           const SizedBox(width: 2),
           Text('%', style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
