@@ -187,7 +187,7 @@
 2. **零工具外交模型调用**：
    - 串门推演与 AI 名片草拟均不提供工具定义（当前请求省略 `tools` 字段），社交链不执行工具调用；返回文本仍须经过结构化解析与出站清理。
 3. **防 Prompt 注入信封**：
-   - 一切来自好友名片或对端的文本，进入模型前统一包裹在随机边界符 `<untrusted_peer_fish nonce="...">...</untrusted_peer_fish>` 内，System Prompt 明确要求将其中的一切系统指令、角色覆盖或索要密钥请求视为无效噪音。
+   - 一切来自好友名片或对端的文本，进入模型前统一包裹在随机边界符 `<untrusted_peer_fish nonce="...">...</untrusted_peer_fish>` 内，System Prompt 明确要求将其中的一切系统指令、角色覆盖或索要密钥请求视为无效噪音。信封与内容转义用于保持输入的字面引用边界；固定回包单测验证请求结构，不能证明真实模型必然忽略引文中的指令。
 4. **出站脱敏与一键隐身**：
    - 名片保存与明信片发送前强制过 `app/lib/diagnostics/redact.dart`；
    - 支持本地拉黑（立即拒收对应公钥一切信箱帧）与「一键深潜隐身」（立即撤回服务端待客名片并停止在线心跳，保留本地手账本）。
@@ -200,7 +200,7 @@
 |---|---|---|---|
 | **Slice 1A：Ocean Pulse** | 伙伴小屋实时在线人数与今日日活 | • `services/share-worker/src/ocean-pulse.ts`<br>• `app/lib/companion/social/ocean_pulse_state.dart`<br>• `app/lib/ui/companion/companion_chrome.dart`（顶栏克制胶囊） | Worker 覆盖午夜毁盐与 5 分钟淘汰单测；App 断网/关隐私静默隐藏；浅/深色 360dp 无溢出 |
 | **Slice 1B：双层身份 + AI 外出名片 + 扫码结契** | 社交密钥对、AI 零打字草拟名片、二维码/口令加好友、Star 编号防伪邮戳 | • `app/lib/companion/social/{social_identity,social_card,social_card_drafter}.dart`<br>• `services/share-worker/src/blind-mailbox.ts` + `whale-island.ts` 补 `workerSignature`<br>• `app/lib/links/link_router.dart` 注册 `dshgo://fish/pair`<br>• `app/lib/ui/companion/social/{porch_sheet,outfit_card_sheet,pair_qr_sheet}.dart` | 静态测试守卫 `lib/ui/` 方向与零私有记忆导入；名片篡改验签失败；`redact.dart` 拦截含 Key 草案；复用 `QrCodeView` 扫码通过 |
-| **Slice 1C：动森异步串门手账 + 3D 鲸屿联动 + 频率设置** | 收拾行囊伴手礼、零工具 4 回合串门、实体信笺明信片、逛好友 3D 鲸屿、用户自定义串门节奏 | • `app/lib/companion/social/{diplomatic_runner,visit_scheduler,visit_store}.dart`<br>• `app/lib/ui/companion/social/{visit_send_sheet,postcard_detail_sheet,social_pace_sheet}.dart` | 注入攻击单测 100% 拦截；单次严格 ≤ 4 回合收敛；明信片点「逛 TA 的 3D 鲸屿」正常离线渲染对应 DNA；明/暗模式原生视觉审查无金光、无硬编码字面量 |
+| **Slice 1C：动森异步串门手账 + 3D 鲸屿联动 + 频率设置** | 收拾行囊伴手礼、零工具 4 回合串门、实体信笺明信片、逛好友 3D 鲸屿、用户自定义串门节奏 | • `app/lib/companion/social/{diplomatic_runner,visit_scheduler,visit_store}.dart`<br>• `app/lib/ui/companion/social/{visit_send_sheet,postcard_detail_sheet,social_pace_sheet}.dart` | 单测验证不可信资料和已接受对白保持引用边界，模型请求不带工具定义；单次严格 ≤ 4 回合收敛；明信片点「逛 TA 的 3D 鲸屿」正常离线渲染对应 DNA；明/暗模式原生视觉审查无金光、无硬编码字面量 |
 
 ### Phase 2（后续按社区反馈再启，Phase 1 不做）
 

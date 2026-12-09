@@ -9,7 +9,9 @@ const _host = SocialCard(fishId: 'b', fishName: 'Bee', ownerAlias: 'Kay');
 
 void main() {
   test('a withdrawn outing sends no request', () async {
+    var calls = 0;
     final runner = DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+      calls++;
       fail('A pre-cancelled visit dispatched');
     }, () => 'en');
     final cancel = Completer<void>()..complete();
@@ -17,6 +19,7 @@ void main() {
       runner.run(guest: _guest, host: _host, gift: VisitGift.tea, cancel: cancel),
       throwsA(isA<VisitCancelled>()),
     );
+    expect(calls, 0);
   });
 
   for (final stage in [1, 2]) {

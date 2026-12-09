@@ -26,6 +26,7 @@ class _SocialSecretStore implements SecretStore {
 final socialIdentityStoreProvider = Provider<SecretStore>((ref) => const _SocialSecretStore());
 final socialIdentityProvider = FutureProvider<SocialIdentity>(
   (ref) => SocialIdentity.load(ref.watch(socialIdentityStoreProvider)),
+  retry: (_, _) => null,
 );
 
 String encodeSocialBase64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');

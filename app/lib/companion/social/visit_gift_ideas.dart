@@ -14,7 +14,7 @@ const _names = {
   VisitGift.pebble: [
     ('一颗带白线的灰石子', 'a gray pebble with a white stripe'),
     ('打水漂的小扁石', 'a flat skipping stone'),
-    ('屋檐下的青石子', 'a blue-gray stone from the eaves'),
+    ('屋檐下的青石子', 'a blue-gray stone from under the eaves'),
     ('弯月形的河石', 'a crescent river pebble'),
     ('一对点着黑斑的小卵石', 'a pair of black-flecked pebbles'),
     ('刚从雨沟拾的小圆石', 'a round stone from the rain gutter'),

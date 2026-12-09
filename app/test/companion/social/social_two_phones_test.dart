@@ -1013,6 +1013,71 @@ void main() {
     expect(guest.state.neighbors.single.card.fishId, host.id);
   });
 
+  test('a replayed pair from a removed neighbor does not block later mail after an ACK failure', () async {
+    final invite = (await host.actions.createInvite())!;
+    await guest.actions.acceptInvite(invite.link.toString());
+    final originalPair = Map<String, Object?>.of(worker.mail[host.id]!.single);
+    final hostAck = '/api/fish/v1/${host.id}/mail/ack';
+    var failedAcks = 0;
+    worker.beforeRequest = (request) async {
+      if (request.method == 'POST' && request.url.path == hostAck) {
+        failedAcks++;
+        throw http.ClientException('ACK request failed');
+      }
+    };
+    await expectLater(host.actions.sync(), _failsWith(SocialFailure.offline));
+    worker.beforeRequest = null;
+    final hostStore = await host.container.read(socialStoreProvider.future);
+    expect(failedAcks, 1);
+    expect(host.state.neighbors.single.card.fishId, guest.id);
+    expect(hostStore.pendingMail().map((item) => item.fishId), [guest.id]);
+    expect(worker.mail[host.id], [originalPair]);
+    expect(worker.mail[guest.id], isEmpty);
+
+    await host.actions.removeNeighbor(guest.id);
+    expect(hostStore.neighborWire(guest.id), isNull);
+    expect(hostStore.pendingMail(), isEmpty);
+
+    // Queue the later request only after removal, so its reply cannot be sent
+    // by the first drain of the retrying poll before the old pair is replayed.
+    final other = _Phone(worker, '新邻居');
+    addTearDown(other.dispose);
+    await other.publish();
+    final nextInvite = (await host.actions.createInvite())!;
+    await other.actions.acceptInvite(nextInvite.link.toString());
+    expect(worker.mail[host.id], hasLength(2));
+    expect(worker.mail[host.id]!.first, originalPair);
+    expect(hostStore.pendingMail(), isEmpty);
+
+    var replayAcks = 0;
+    final sentTo = <String>[];
+    worker.beforeRequest = (request) async {
+      if (request.method != 'POST') return;
+      if (request.url.path == hostAck) {
+        replayAcks++;
+        final pending = hostStore.pendingMail();
+        expect(pending.map((item) => item.fishId), [guest.id, other.id]);
+        expect(pending.first.id, lessThan(pending.last.id));
+        expect(hostStore.neighborWire(guest.id), isNull);
+        expect(hostStore.neighborWire(other.id), isNotNull);
+      } else if (request.url.path.endsWith('/mail')) {
+        sentTo.add(request.url.pathSegments[3]);
+      }
+    };
+    await host.actions.sync();
+    worker.beforeRequest = null;
+    expect(replayAcks, 1);
+    expect(sentTo, [other.id]);
+    expect(hostStore.pendingMail(), isEmpty);
+    expect(worker.mail[host.id], isEmpty);
+    expect(worker.mail[guest.id], isEmpty);
+    expect(worker.mail[other.id], hasLength(1));
+    await other.actions.sync();
+    expect(other.state.pendingPairs, isEmpty);
+    expect(other.state.neighbors.single.card.fishId, host.id);
+    expect(host.state.neighbors.single.card.fishId, other.id);
+  });
+
   test('a duplicate accepted request keeps the confirmation outcome after both phones restart', () async {
     worker.duplicateNextPostFor = host.id;
     final invite = (await host.actions.createInvite())!;
