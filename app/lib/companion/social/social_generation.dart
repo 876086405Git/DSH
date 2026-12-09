@@ -99,7 +99,7 @@ String socialInput(String text) {
 
 String socialOutput(String text) {
   final value = socialInput(text);
-  if ((value == redactionMark && _residual.hasMatch(text)) || (value != text && socialInput(value) != value)) {
+  if (value == redactionMark ? _residual.hasMatch(text) : value != text && socialInput(value) != value) {
     throw const SocialException(SocialFailure.privateText);
   }
   return value;
@@ -107,11 +107,27 @@ String socialOutput(String text) {
 
 /// A required name or sentence must keep some visible content after masking and clipping.
 String socialVisibleField(String text, [int? limit]) {
-  final shown = limit == null ? text : socialClip(text, limit);
+  var shown = limit == null ? text : socialClip(text, limit);
   if (text.contains(redactionMark)) {
     // A clip may stop in the middle of a mask or discard the mark at a punctuation boundary.
     // Preserve offsets so only the surviving prefix can count as visible writing.
-    final words = text.replaceAllMapped(_credentialMarks, (m) => ' ' * (m.end - m.start));
+    var end = shown.length;
+    final words = text.replaceAllMapped(_credentialMarks, (m) {
+      if (m.end - redactionMark.length < end &&
+          end < m.end &&
+          redactDiagnostics(shown, truncateLongLines: false) != shown) {
+        // Keep the assignment head, but drop the partial value that the guard would rewrite.
+        end = m.start + (m[1]?.length ?? 0);
+      }
+      return ' ' * (m.end - m.start);
+    });
+    if (end < shown.length) {
+      var units = 0;
+      shown = text.characters.takeWhile((grapheme) {
+        units += grapheme.length;
+        return units <= end;
+      }).join();
+    }
     if (!_visibleCharacter.hasMatch(words.substring(0, shown.length))) {
       throw const SocialException(SocialFailure.privateText);
     }
@@ -137,8 +153,10 @@ String socialWrittenField(String text, [int? limit]) {
   return _writing.hasMatch(shown) ? shown : '';
 }
 
+// The head covers every name the diagnostic redactor masks, so a clipped
+// `password=` with nothing else visible is still a private field.
 final _credentialMarks = RegExp(
-  r'(?:\b(?:api[_-]?key|authorization)[ \t]*[:=][ \t]*)?'
+  '($diagnosticSecretFieldName' r'"?[^\S\r\n]*[:=][^\S\r\n]*)?'
   '(?:${diagnosticCredentialPrefixes.map(RegExp.escape).join('|')}|(?:Bearer|Basic)\\s+)?$redactionMark',
   caseSensitive: false,
 );

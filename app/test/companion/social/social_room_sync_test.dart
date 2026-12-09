@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:dsh_app/companion/companion_float.dart' show companionPackNameProvider;
 import 'package:dsh_app/companion/social/companion_social_controller.dart';
 import 'package:dsh_app/companion/social/social_client.dart';
 import 'package:dsh_app/companion/social/social_identity.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/companion/social/social_store.dart';
 import 'package:dsh_app/remote/secret_store.dart';
+import 'package:dsh_app/state/workshop_account_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -27,8 +31,96 @@ class _ObservedController extends RealCompanionSocialController {
   }
 }
 
+class _HeldDrafter implements SocialCardDrafter {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  int calls = 0;
+
+  @override
+  Future<SocialCard> draft({required SocialCard base, required String persona, required int variant}) async {
+    calls++;
+    entered.complete();
+    await release.future;
+    return base.copyWith(publicPersona: '在雨中散步');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('overlapping syncs share a draft while a later sync can still fetch mail', () async {
+    SharedPreferences.setMockInitialValues({'companion_identity_owner': 'A'});
+    final now = DateTime(2026, 12, 9, 10);
+    final store = SocialStore(sqlite3.openInMemory());
+    addTearDown(store.close);
+    final drafter = _HeldDrafter();
+    addTearDown(() {
+      if (!drafter.release.isCompleted) drafter.release.complete();
+    });
+    var inboxGets = 0;
+    Completer<void>? enteredMail;
+    Completer<void>? holdMail;
+    final httpClient = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, matches(r'^/api/fish/v1/[0-9a-f]{20}/mail$'));
+      inboxGets++;
+      final hold = holdMail;
+      holdMail = null;
+      enteredMail?.complete();
+      enteredMail = null;
+      if (hold != null) await hold.future;
+      return http.Response('{"frames":[]}', 200);
+    });
+    addTearDown(httpClient.close);
+    final controller = _ObservedController();
+    final container = ProviderContainer(
+      overrides: [
+        companionSocialProvider.overrideWith(() => controller),
+        socialIdentityStoreProvider.overrideWithValue(MemorySecretStore()),
+        socialStoreProvider.overrideWith((_) async => store),
+        workshopAccountStoreProvider.overrideWithValue(MemorySecretStore()),
+        companionPackNameProvider.overrideWith((_) async => '阿白'),
+        socialCardDrafterProvider.overrideWithValue(drafter),
+        socialNowProvider.overrideWithValue(() => now),
+        socialClientProvider.overrideWithValue(
+          SocialClient(origin: Uri.parse('https://worker.invalid'), httpClient: httpClient, now: () => now),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(companionSocialProvider.notifier);
+    await controller.settle();
+
+    store.saveDraft(const SocialCard(fishId: 'old', fishName: '阿蓝', ownerAlias: ''));
+    await (await SharedPreferences.getInstance()).setString('companion_identity_owner', 'B');
+    inboxGets = 0;
+    final firstMail = enteredMail = Completer<void>();
+    final release = holdMail = Completer<void>();
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
+    var completed = 0;
+    Future<void> sync() => controller.sync().whenComplete(() => completed++);
+    final first = sync();
+    await firstMail.future.timeout(const Duration(seconds: 5));
+    final second = sync();
+    final third = sync();
+    expect(inboxGets, 1);
+    release.complete();
+    await drafter.entered.future.timeout(const Duration(seconds: 5));
+    expect(completed, 0);
+
+    final laterMail = enteredMail = Completer<void>();
+    final fourth = sync();
+    await laterMail.future.timeout(const Duration(seconds: 5));
+    expect(inboxGets, 2);
+    expect(drafter.calls, 1);
+    expect(completed, 0, reason: 'each caller still waits for the draft it joined');
+    drafter.release.complete();
+    await Future.wait([first, second, third, fourth]);
+    expect(completed, 4);
+    expect(container.read(companionSocialProvider).draft?.publicPersona, '在雨中散步');
+  });
 
   test('the ordinary room fetches mail on opening and reopening without the porch', () async {
     SharedPreferences.setMockInitialValues({});

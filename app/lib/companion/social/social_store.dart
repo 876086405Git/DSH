@@ -254,31 +254,36 @@ class SocialStore {
 
   /// A legacy confirmed card has no historical pack key. Keep it on the first
   /// observation; subsequent switches withdraw it until its owner confirms again.
-  bool reconcileRoster(String? key) => _transaction(() {
+  bool reconcileRoster(String? key) {
     final roster = _db.select('SELECT observed,pack FROM roster').single;
-    if (roster['observed'] == 0) {
-      _db.execute('UPDATE roster SET observed=1,pack=?', [key]);
-      return false;
-    }
-    if (roster['pack'] == key) return false;
-    final current = _db.select('SELECT card,draft FROM settings').single;
-    final published = current['card'] != null;
-    final needsDraft = published || current['draft'] != null || needsRosterDraft;
-    _db.execute('UPDATE roster SET pack=?,generation=generation+1,needs_draft=?,last_signed=?', [
-      key,
-      needsDraft ? 1 : 0,
-      lastPublishedAtMs,
-    ]);
-    _db.execute(
-      'UPDATE settings SET card=NULL,wire=NULL,draft=NULL, '
-      'hosting_dirty=CASE WHEN ?=1 THEN 1 ELSE hosting_dirty END, hosting_revision=hosting_revision+?',
-      [published ? 1 : 0, published ? 1 : 0],
-    );
-    _db.execute('DELETE FROM invites');
-    _db.execute('DELETE FROM pending_pairs');
-    _db.execute('DELETE FROM outbox WHERE card_update=1 OR pair_card IS NOT NULL OR pair_reply=1');
-    return true;
-  });
+    if (roster['observed'] != 0 && roster['pack'] == key) return false;
+    return _transaction(() {
+      // Another connection may have reconciled the owner before this write lock.
+      final roster = _db.select('SELECT observed,pack FROM roster').single;
+      if (roster['observed'] == 0) {
+        _db.execute('UPDATE roster SET observed=1,pack=?', [key]);
+        return false;
+      }
+      if (roster['pack'] == key) return false;
+      final current = _db.select('SELECT card,draft FROM settings').single;
+      final published = current['card'] != null;
+      final needsDraft = published || current['draft'] != null || needsRosterDraft;
+      _db.execute('UPDATE roster SET pack=?,generation=generation+1,needs_draft=?,last_signed=?', [
+        key,
+        needsDraft ? 1 : 0,
+        lastPublishedAtMs,
+      ]);
+      _db.execute(
+        'UPDATE settings SET card=NULL,wire=NULL,draft=NULL, '
+        'hosting_dirty=CASE WHEN ?=1 THEN 1 ELSE hosting_dirty END, hosting_revision=hosting_revision+?',
+        [published ? 1 : 0, published ? 1 : 0],
+      );
+      _db.execute('DELETE FROM invites');
+      _db.execute('DELETE FROM pending_pairs');
+      _db.execute('DELETE FROM outbox WHERE card_update=1 OR pair_card IS NOT NULL OR pair_reply=1');
+      return true;
+    });
+  }
 
   /// Local projection for inbound journal entries during a pack switch. It
   /// carries no signed envelope and is never a source for outbound mail.

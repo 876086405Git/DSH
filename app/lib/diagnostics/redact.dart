@@ -31,10 +31,10 @@ const _space =
     '\u2028\u2029\u202F\u205F\u3000\uFEFF';
 final _inlineSpace = _space.replaceAll('\r', '').replaceAll('\n', '');
 
-final _assignment = RegExp(
-  r'''(?<![A-Za-z0-9_])([A-Za-z0-9_.-]*(?:passw(?:or)?d|passphrase|secret|credential|cookie|authorization|api[_-]?key|apikey|access[_-]?key|private[_-]?key|token)[A-Za-z0-9_.-]*)("?[^\S\r\n]*[:=])''',
-  caseSensitive: false,
-);
+/// A field name whose value is masked as a credential.
+const diagnosticSecretFieldName =
+    r'(?<![A-Za-z0-9_])[A-Za-z0-9_.-]*(?:passw(?:or)?d|passphrase|secret|credential|cookie|authorization|api[_-]?key|apikey|access[_-]?key|private[_-]?key|token)[A-Za-z0-9_.-]*';
+final _assignment = RegExp('($diagnosticSecretFieldName)' r'''("?[^\S\r\n]*[:=])''', caseSensitive: false);
 // `name=` at the end of a word is base64 padding (`YWJj=`), not an empty next field.
 final _nextAssignment = RegExp(r'''[A-Za-z0-9_.-]+"?[^\S\r\n]*(?:=(?![=\s]|$)|:(?=[^\S\r\n]))''');
 final _secretName = RegExp(r'passw(?:or)?d|passphrase|secret|credential|cookie|authorization', caseSensitive: false);

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dsh_app/companion/companion_float.dart' show companionPackNameProvider;
+import 'package:dsh_app/companion/companion_roster.dart';
 import 'package:dsh_app/companion/social/companion_social_controller.dart';
 import 'package:dsh_app/companion/social/companion_social_roster.dart';
 import 'package:dsh_app/companion/social/social_card_codec.dart';
@@ -17,15 +18,47 @@ import 'package:dsh_app/state/easter_egg_state.dart';
 import 'package:dsh_app/state/workshop_account_state.dart';
 import 'package:dsh_app/whale_island/whale_island_client.dart';
 import 'package:dsh_app/whale_island/whale_island_dna.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter/widgets.dart' show AppLifecycleState, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'delayed_visit_model.dart';
+
+class _HandoffDisk extends InMemorySharedPreferencesStore {
+  _HandoffDisk(super.data) : super.withData();
+  bool rejectNameRemoval = false;
+
+  @override
+  Future<bool> remove(String key) {
+    if (rejectNameRemoval && key == 'flutter.companion_name') {
+      rejectNameRemoval = false;
+      return Future.value(false);
+    }
+    return super.remove(key);
+  }
+}
+
+class _HeldCardCodec extends SocialCardCodec {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  String? from;
+
+  @override
+  Future<SignedSocialCard> verify(Object? wire) async {
+    final card = await super.verify(wire);
+    if (from == card.card.fishId) {
+      from = null;
+      entered.complete();
+      await release.future;
+    }
+    return card;
+  }
+}
 
 /// The HTTP boundary stores public cards and opaque mail. It has no phone keys.
 class _Worker {
@@ -415,6 +448,76 @@ void main() {
       await guest.actions.sync();
       expect(guest.state.neighbors, isEmpty);
       expect(worker.mail[hostId], isEmpty);
+    });
+  }
+
+  for (final boundary in ['fetch', 'verify']) {
+    testWidgets('a failed handoff during $boundary cannot confirm the prior pending pair', (tester) async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final disk = _HandoffDisk({...await previous.getAll(), 'flutter.companion_identity_owner': 'A'});
+      SharedPreferencesStorePlatform.instance = disk;
+      SharedPreferences.resetStatic();
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = previous;
+      });
+      late WidgetRef guestRef;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: guest.container,
+          child: Consumer(
+            builder: (context, ref, _) {
+              guestRef = ref;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        await guest.publish();
+        await host.publish();
+        final guestId = guest.id;
+        final hostId = host.id;
+        final codec = _HeldCardCodec();
+        guest.codec = codec;
+        guest.container.invalidate(socialClientProvider);
+        final invite = (await host.actions.createInvite())!;
+        await guest.actions.acceptInvite(invite.link.toString());
+        await host.actions.sync();
+        expect(guest.state.pendingPairs.single.card.fishId, hostId);
+        expect(guest.state.neighbors, isEmpty);
+        final entered = boundary == 'verify' ? codec.entered : Completer<void>();
+        final release = boundary == 'verify' ? codec.release : Completer<void>();
+        if (boundary == 'verify') {
+          codec.from = hostId;
+        } else {
+          worker.beforeRequest = (request) async {
+            if (request.method == 'GET' && request.url.path == '/api/fish/v1/$guestId/mail' && !entered.isCompleted) {
+              entered.complete();
+              await release.future;
+            }
+          };
+        }
+        final beforeEpoch = guestRef.read(socialRosterChangeProvider);
+        final polling = guest.actions.sync();
+        try {
+          await entered.future.timeout(const Duration(seconds: 5));
+          disk.rejectNameRemoval = true;
+          expect(await companionAdoptIdentity(guestRef, 'B'), isFalse);
+          expect(disk.rejectNameRemoval, isFalse);
+          final values = await disk.getAll();
+          expect(values['flutter.companion_identity_owner'], 'A');
+          expect(jsonDecode(values['flutter.companion_identity_handoff_v1']! as String), [1, 'B']);
+          expect(guestRef.read(socialRosterChangeProvider), beforeEpoch);
+          expect(await currentSocialRosterOwner(), isNull);
+        } finally {
+          release.complete();
+        }
+        await polling;
+        expect(guest.state.card, isNull);
+        expect(guest.state.pendingPairs, isEmpty);
+        expect(guest.state.neighbors, isEmpty);
+      });
     });
   }
 

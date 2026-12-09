@@ -10,6 +10,7 @@ import 'package:dsh_app/companion/social/social_identity.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/companion/social/social_store.dart';
 import 'package:dsh_app/remote/secret_store.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -49,19 +50,26 @@ void _setTimeZone(String? name) {
   }
 }
 
-void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+(int, int, int) _dateParts(DateTime at) => (at.year, at.month, at.day);
 
-  for (final before in ['America/Denver', 'America/Phoenix']) {
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final (before, day) in [
+    ('America/Denver', 1),
+    ('America/Phoenix', 1),
+    ('America/Denver', 2),
+    ('America/Phoenix', 2),
+  ]) {
     final after = before == 'America/Denver' ? 'America/Phoenix' : 'America/Denver';
-    final initialCount = before == 'America/Denver' ? 1 : 0;
-    final finalCount = 1 - initialCount;
-    test('an unchanged journal follows the local day when moving from $before to $after', () async {
+    final initialCount = day == 1 && before == 'America/Denver' ? 1 : 0;
+    final finalCount = day == 1 ? 1 - initialCount : 0;
+    test('an unchanged journal follows local dates from $before to $after on November $day', () async {
       final originalZone = Platform.environment['TZ'];
       addTearDown(() => _setTimeZone(originalZone));
       _setTimeZone(before);
       SharedPreferences.setMockInitialValues({});
-      final now = DateTime.utc(2026, 11, 1, 18);
+      final now = DateTime.utc(2026, 11, day, 18);
       final visitedAt = DateTime.utc(2026, 11, 1, 6, 30);
       final secrets = MemorySecretStore();
       final self = await SocialIdentity.load(secrets);
@@ -110,6 +118,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      if (day == 2) binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final controller = container.read(companionSocialProvider.notifier);
       await controller.sync();
       final initial = container.read(companionSocialProvider);
@@ -119,21 +128,40 @@ void main() {
       await controller.sync();
       expect(container.read(companionSocialProvider), same(initial));
 
+      final initialDay = SocialStore.localDay(now);
+      if (day == 2) {
+        for (final phase in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+          binding.handleAppLifecycleStateChanged(phase);
+        }
+      }
       _setTimeZone(after);
+      if (day == 2) {
+        // Today's bounds can agree while the same historical instant changes date.
+        expect(SocialStore.localDay(now), initialDay);
+        for (final phase in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+          binding.handleAppLifecycleStateChanged(phase);
+        }
+      }
       expect(now.toLocal().timeZoneOffset, const Duration(hours: -7));
-      expect(store.snapshot(now).neighbors.single.visitsToday, finalCount);
+      final fresh = store.snapshot(now);
+      expect(fresh.neighbors.single.visitsToday, finalCount);
       expect(store.revision, revision);
       await controller.sync();
       final refreshed = container.read(companionSocialProvider);
       expect(refreshed.neighbors.single.visitsToday, finalCount);
       expect(refreshed.postcards.single.id, 'completed-before-the-zone-change');
+      expect(_dateParts(refreshed.postcards.single.at), _dateParts(fresh.postcards.single.at));
+      expect(_dateParts(refreshed.neighbors.single.pairedAt), _dateParts(fresh.neighbors.single.pairedAt));
+      expect(_dateParts(refreshed.neighbors.single.lastVisitAt!), _dateParts(fresh.neighbors.single.lastVisitAt!));
       await controller.sync();
       expect(container.read(companionSocialProvider), same(refreshed));
 
-      _setTimeZone(before);
-      await controller.sync();
-      expect(container.read(companionSocialProvider).neighbors.single.visitsToday, initialCount);
-      expect(store.revision, revision);
+      if (day == 1) {
+        _setTimeZone(before);
+        await controller.sync();
+        expect(container.read(companionSocialProvider).neighbors.single.visitsToday, initialCount);
+        expect(store.revision, revision);
+      }
     }, skip: !Platform.isLinux && !Platform.isMacOS);
   }
 }

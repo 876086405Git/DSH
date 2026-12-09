@@ -75,7 +75,18 @@ class RealCompanionSocialController extends CompanionSocialController {
     // Start measuring elapsed time before the room's first pulse subscription.
     ref.read(socialPulseCadenceProvider);
     syncWhenRoomReopens(ref, _backgroundSync);
-    final listener = AppLifecycleListener(onResume: _backgroundSync);
+    final listener = AppLifecycleListener(
+      onResume: () {
+        // Historical local dates can change even when today's bounds agree.
+        _day = null;
+        unawaited(
+          _local(() async {
+            _render();
+            _backgroundSync();
+          }).catchError((Object _) {}),
+        );
+      },
+    );
     ref.onDispose(listener.dispose);
     ref.onDispose(_cancelVisit);
     ref.listen(socialRosterChangeProvider, (_, _) {
@@ -420,11 +431,9 @@ class RealCompanionSocialController extends CompanionSocialController {
   );
 
   @override
-  Future<void> sync() async {
-    final poll = _syncing ??= _ordered(_poll).whenComplete(() => _syncing = null);
-    await poll;
+  Future<void> sync() => _syncing ??= _ordered(_poll).whenComplete(() => _syncing = null).then((_) async {
     if (ref.mounted) await _local(_draftRosterIfNeeded);
-  }
+  });
 
   Future<void> _poll() async {
     _render();
@@ -449,6 +458,8 @@ class RealCompanionSocialController extends CompanionSocialController {
         ack.add(item.id);
         continue;
       }
+      // A handoff may have persisted while the frame was being authenticated.
+      await _reconcileRoster();
       _checkLive();
       if (_receive(mail)) ack.add(item.id);
     }

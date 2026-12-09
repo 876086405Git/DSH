@@ -437,6 +437,42 @@ void main() {
     expect(store.snapshot(morning).postcards, hasLength(2));
   });
 
+  test('stable roster reconciliation does not contend with another writer', () {
+    final writer = sqlite3.open('${root.path}/social.sqlite');
+    addTearDown(writer.close);
+    void locked(void Function() check) {
+      writer.execute('BEGIN IMMEDIATE');
+      try {
+        check();
+      } finally {
+        writer.execute('ROLLBACK');
+      }
+    }
+
+    void unchanged(String? key, int generation) {
+      locked(() {
+        expect(store.reconcileRoster(key), isFalse);
+        expect(() => store.reconcileRoster(key == null ? 'first' : null), throwsA(isA<SqliteException>()));
+        expect(store.rosterGeneration, generation);
+        expect(store.snapshot(_at).card?.fishId, _me.fishId);
+      });
+    }
+
+    store.savePublished(_me, _wire);
+    // An unobserved null owner must still be persisted before it can be a no-op.
+    locked(() {
+      expect(() => store.reconcileRoster(null), throwsA(isA<SqliteException>()));
+      expect(store.rosterGeneration, 0);
+      expect(store.snapshot(_at).card?.fishId, _me.fishId);
+    });
+    expect(store.reconcileRoster(null), isFalse);
+    unchanged(null, 0);
+    expect(store.reconcileRoster('first'), isTrue);
+    expect(store.snapshot(_at).card, isNull);
+    store.savePublished(_me, _wire);
+    unchanged('first', 1);
+  });
+
   test('roster switch cancels outstanding invitations, retains journal, and records withdrawal', () {
     const scanned = SocialCard(fishId: 'scanned', fishName: '星', ownerAlias: '');
     store.bindIdentity(_me.fishId);
