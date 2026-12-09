@@ -281,9 +281,11 @@ PY
   fi
 
   up() {
-    local code length
-    read -r code length < <({ curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" || echo "000 -"; } | tr -d '\r')
-    [[ "$code" == 200 ]] || return 1
+    local code length checked
+    checked=$(curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" | tr -d '\r') || die "can't check $1 before upload"
+    read -r code length <<<"$checked"
+    [[ "$code" == 404 ]] && return 1
+    [[ "$code" == 200 ]] || die "$1 answered HTTP $code; not uploading"
     [[ "$length" == "${SIZE[$2]}" ]] || die "$1 is already up with another size; publish a new version"
     note "already there: $2"
   }
@@ -505,11 +507,14 @@ fi
 # ── 1. R2: dshgo-share, dshgo-dl ─────────────────────────────────────────
 step "1/5 R2 $BUCKET/beta/$VERSION/$([[ $DL_ON == 1 ]] && echo ", $DL_BUCKET/download/$VERSION/")"
 # Already up? Same size: skip it (step 4 still checks the bytes). Another size: refuse.
+# Only a completed HEAD 404 permits an upload; a failed check is not absence.
 up() { # URL NAME [curl args…]
-  local code length
+  local code length checked
   # tr: Windows builds of curl end -w output with \r\n.
-  read -r code length < <({ curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" || echo "000 -"; } | tr -d '\r')
-  [[ "$code" == 200 ]] || return 1
+  checked=$(curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" | tr -d '\r') || die "can't check $1 before upload"
+  read -r code length <<<"$checked"
+  [[ "$code" == 404 ]] && return 1
+  [[ "$code" == 200 ]] || die "$1 answered HTTP $code; not uploading"
   [[ "$length" == "${SIZE[$2]}" ]] || die "$1 is already up with another size; publish a new version"
   note "already there: $2"
 }
