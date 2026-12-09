@@ -120,7 +120,12 @@ String socialVisibleField(String text, [int? limit]) {
 
 /// Empty means the clipped model text consists entirely of whitespace or invisible characters.
 String socialWrittenField(String text, [int? limit]) {
-  final shown = socialVisibleField(text, limit);
+  var shown = socialVisibleField(text, limit);
+  // Clipping an identifier can leave a suffix that now matches the phone rule.
+  if (shown.length < text.length) {
+    final masked = shown.replaceAll(_phone, redactionMark);
+    if (masked != shown) shown = socialVisibleField(masked);
+  }
   return _writing.hasMatch(shown) ? shown : '';
 }
 

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import 'social_generation.dart';
 import 'social_types.dart';
 
@@ -88,7 +90,16 @@ String _field(Object? value, int limit) {
   final folded = clean.replaceAll(RegExp(r'\s+'), ' ');
   // Folding can join contact fragments that were separate in the original text.
   final oneLine = (folded == clean ? clean : socialOutput(folded)).trim();
-  final shown = socialWrittenField(oneLine, limit);
+  // The card protocol counts code points. Keep each grapheme whole.
+  var remaining = limit;
+  var graphemes = 0;
+  for (final grapheme in oneLine.characters) {
+    final size = grapheme.runes.length;
+    if (size > remaining) break;
+    remaining -= size;
+    graphemes++;
+  }
+  final shown = socialWrittenField(oneLine, graphemes);
   if (shown.isEmpty) throw const FormatException('empty text');
   return shown;
 }

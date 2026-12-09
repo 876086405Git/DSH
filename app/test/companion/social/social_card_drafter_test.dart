@@ -1,8 +1,11 @@
 import 'dart:convert';
 
+import 'package:dsh_app/companion/social/social_card_codec.dart';
 import 'package:dsh_app/companion/social/social_card_drafter.dart';
 import 'package:dsh_app/companion/social/social_generation.dart';
-import 'package:dsh_app/companion/social/social_models.dart';
+import 'package:dsh_app/companion/social/social_identity.dart';
+import 'package:dsh_app/companion/social/social_types.dart';
+import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/whale_island/whale_island_dna.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -85,22 +88,72 @@ void main() {
     expect(draft.publicPersona, isNot(contains('twig@example.org')));
   });
 
-  test('clips on punctuation and keeps complete graphemes for tags and greetings', () async {
+  test('keeps whole graphemes within signed card budgets and still clips on punctuation', () async {
     const cluster = '👩🏽‍🌾';
     final long = cluster * 75;
-    final response = jsonEncode({
-      ..._reply,
-      'publicPersona': 'Counts seeds. $long',
-      'tags': [long, '木叶', 'e\u0301' * 13, 'extra'],
-      'greetingLine': long,
-    });
+    final identity = await SocialIdentity.load(MemorySecretStore());
+    final base = SocialCard(fishId: identity.fishId, fishName: 'Sprig', ownerAlias: '');
+    for (final (persona, expected) in [('Counts seeds. $long', 'Counts seeds.'), (long, cluster * 15)]) {
+      final response = jsonEncode({
+        ..._reply,
+        'ownerAlias': long,
+        'publicPersona': persona,
+        'tags': [long, '木叶', 'e\u0301' * 13, 'extra'],
+        'greetingLine': long,
+      });
+      final draft = await ModelSocialCardDrafter(
+        _replies([response], []),
+        () => 'en',
+      ).draft(base: base, persona: '', variant: 0);
+      final signed = await const SocialCardCodec().sign(draft, identity, updatedAtMs: 1);
+      expect(signed.card.ownerAlias, cluster * 6);
+      expect(signed.card.publicPersona, expected);
+      expect(signed.card.tags, [cluster * 3, '木叶', 'e\u0301' * 6]);
+      expect(signed.card.greetingLine, cluster * 7);
+    }
+  });
+
+  test('ordinary accented and emoji interests can be signed without normalizing their text', () async {
+    final identity = await SocialIdentity.load(MemorySecretStore());
+    final base = SocialCard(fishId: identity.fishId, fishName: 'Sprig', ownerAlias: '');
+    for (final (tag, expected) in [
+      ('caf\u00e9 au lait', 'caf\u00e9 au lait'),
+      ('cafe\u0301 au lait', 'cafe\u0301 au lai'),
+      ('gardener 👩🏽‍🌾', 'gardener'),
+    ]) {
+      final inputs = <String>[];
+      final response = jsonEncode({
+        ..._reply,
+        'tags': [tag],
+        'greetingLine': 'Tea. Come in.',
+      });
+      final draft = await ModelSocialCardDrafter(
+        _replies([response], inputs),
+        () => 'en',
+      ).draft(base: base, persona: '', variant: 0);
+      final signed = await const SocialCardCodec().sign(draft, identity, updatedAtMs: 1);
+      expect(signed.card.tags, [expected]);
+      expect(signed.card.greetingLine, 'Tea. Come in.');
+      expect(inputs, hasLength(1));
+    }
+  });
+
+  test('a first grapheme beyond the card budget follows the existing empty-field retry', () async {
+    final inputs = <String>[];
+    final tooWide = 'e${'\u0301' * 12}';
     final draft = await ModelSocialCardDrafter(
-      _replies([response], []),
+      _replies([
+        jsonEncode({
+          ..._reply,
+          'tags': ['$tooWide tea'],
+        }),
+        jsonEncode(_reply),
+      ], inputs),
       () => 'en',
     ).draft(base: _base, persona: '', variant: 0);
-    expect(draft.publicPersona, 'Counts seeds.');
-    expect(draft.tags, [cluster * 12, '木叶', 'e\u0301' * 12]);
-    expect(draft.greetingLine, cluster * 30);
+    expect(draft.tags, _reply['tags']);
+    expect(inputs, hasLength(2));
+    expect(inputs.last, inputs.first);
   });
 
   test('retries a malformed card once without feeding it back', () async {
