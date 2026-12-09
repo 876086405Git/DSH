@@ -715,6 +715,106 @@ void main() {
     });
   }
 
+  for (final boundary in ['hosting', 'previous-post']) {
+    testWidgets('a failed handoff during $boundary does not start the next pending pair POST', (tester) async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final disk = _HandoffDisk({...await previous.getAll(), 'flutter.companion_identity_owner': 'A'});
+      SharedPreferencesStorePlatform.instance = disk;
+      SharedPreferences.resetStatic();
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = previous;
+      });
+      late WidgetRef guestRef;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: guest.container,
+          child: Consumer(
+            builder: (context, ref, _) {
+              guestRef = ref;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        await guest.publish();
+        await host.publish();
+        final guestId = guest.id;
+        final firstId = host.id;
+        Future<void> queue(_Phone target) async {
+          final id = target.id;
+          final invite = (await target.actions.createInvite())!;
+          worker.rejectedMailStatus[id] = 503;
+          await expectLater(guest.actions.acceptInvite(invite.link.toString()), _failsWith(SocialFailure.offline));
+          worker.rejectedMailStatus.remove(id);
+          expect(worker.mail[id], isEmpty);
+        }
+
+        await queue(host);
+        String forbiddenId;
+        if (boundary == 'hosting') {
+          forbiddenId = firstId;
+          worker.beforeRequest = (request) async {
+            if (request.method == 'PUT' && request.url.path == '/api/fish/v1/$guestId/card') {
+              throw http.ClientException('Publication response unavailable');
+            }
+          };
+          await expectLater(guest.actions.publishCard(guest.state.card!), _failsWith(SocialFailure.offline));
+          expect(guest.state.hostingPending, isTrue);
+        } else {
+          final other = _Phone(worker, 'second host');
+          addTearDown(other.dispose);
+          await other.publish();
+          forbiddenId = other.id;
+          await queue(other);
+          expect(guest.state.pendingPairs, hasLength(2));
+        }
+        final staged = await guest.container.read(socialStoreProvider.future);
+        expect(staged.pendingMail().map((entry) => entry.fishId), contains(forbiddenId));
+        expect(guest.state.pendingPairs.map((entry) => entry.card.fishId), contains(forbiddenId));
+
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        final attempts = <String, int>{};
+        worker.beforeRequest = (request) async {
+          if (request.method == 'POST' && request.url.path.endsWith('/mail')) {
+            final recipient = request.url.pathSegments[3];
+            attempts.update(recipient, (n) => n + 1, ifAbsent: () => 1);
+          }
+          final hold = boundary == 'hosting'
+              ? request.method == 'PUT' && request.url.path == '/api/fish/v1/$guestId/card'
+              : request.method == 'POST' && request.url.path == '/api/fish/v1/$firstId/mail';
+          if (hold && !entered.isCompleted) {
+            entered.complete();
+            await release.future;
+          }
+        };
+        final epoch = guestRef.read(socialRosterChangeProvider);
+        final polling = guest.actions.sync();
+        try {
+          await entered.future.timeout(const Duration(seconds: 5));
+          disk.rejectNameRemoval = true;
+          expect(await companionAdoptIdentity(guestRef, 'B'), isFalse);
+          expect(disk.rejectNameRemoval, isFalse);
+          final values = await disk.getAll();
+          expect(values['flutter.companion_identity_owner'], 'A');
+          expect(jsonDecode(values['flutter.companion_identity_handoff_v1']! as String), [1, 'B']);
+          expect(guestRef.read(socialRosterChangeProvider), epoch);
+          expect(await currentSocialRosterOwner(), isNull);
+        } finally {
+          release.complete();
+        }
+        await polling;
+        expect(guest.state.card, isNull);
+        expect(guest.state.pendingPairs, isEmpty);
+        if (boundary == 'previous-post') expect(worker.mail[firstId], hasLength(1));
+        expect(attempts[forbiddenId] ?? 0, 0);
+        expect(worker.mail[forbiddenId], isEmpty);
+      });
+    });
+  }
+
   test('automatic daily visits skip an older hidden home and respect the next local day', () async {
     await pair();
     await host.actions.setHidden(true);

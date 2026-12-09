@@ -84,6 +84,7 @@ Write one visit as 1–4 pairs of spoken lines. Guest knocks first; host answers
 Let the next pair pick up an object or sound from the previous one. Stop when they have something to take home.
 The possible names are optional inspiration; choose a different name if it suits these fish better.
 Choose short names for the guest's gift and the host's return gift (draw the latter from the host's card).
+Connect the return gift to something the guest notices or does during the visit.
 These are the gifts exchanged in the scene. Let the fish refer to them naturally. For empty hands use guestGift: "".
 Each turn is one short spoken line, at most 120 characters. No speaker labels, stage directions or line breaks.
 Return only {"guestGift":"…","hostGift":"…","rounds":[{"guest":"…","host":"…"}]}.''',

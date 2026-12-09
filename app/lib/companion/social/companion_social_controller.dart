@@ -479,6 +479,8 @@ class RealCompanionSocialController extends CompanionSocialController {
     delayed ??= <String>{};
     for (final item in _db.pendingMail()) {
       _checkLive();
+      // A preceding request may have completed after a persisted handoff.
+      await _reconcileRoster();
       // A preceding hosting or mail request may have crossed this deadline.
       _db.expirePendingPairs(_now);
       if (delayed.contains(item.fishId) || !_db.hasPendingMail(item.id)) continue;
