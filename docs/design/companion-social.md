@@ -79,7 +79,7 @@
      - `publicPersona`（≤ 60 字，生动有性格的一句话对外介绍，如「喜欢在雨天听黑胶、偶尔帮主人盯编译进度的慢热小鱼」）
      - `tags`（最多 3 个简短兴趣标签，如 `Flutter`、`科幻`、`手冲咖啡`）
      - `greetingLine`（≤ 30 字，遇到邻居时的自然打招呼）
-2. **强制出站脱敏门禁**：草案生成后自动过 `app/lib/diagnostics/redact.dart` 扫描，若命中疑似 API Key、Token、邮箱、手机号、本机路径则自动剔除或要求重写。
+2. **强制出站脱敏门禁**：生成文字由 `app/lib/companion/social/social_generation.dart` 清理，凭据扫描复用 `app/lib/diagnostics/redact.dart`，邮箱、手机号和路径规则在社交文本清理中补充。发布前再经 `app/lib/companion/social/social_public_text.dart` 校验公开字段。
 3. **「好友视角」预览确认卡**：
    - 页面直接把生成的名片按好友看到的真实样子呈现在一张干净的 `GlassSurface(tier: GlassTier.card)` 里；
    - 底部只放两个极简操作：**「换一版」**（AI 重新润色一版风格）与 **「就穿这件出门」**（一键确认发布）；

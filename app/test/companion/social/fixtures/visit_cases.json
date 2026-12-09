@@ -517,5 +517,69 @@
         "If you tip the saucer toward the light you can see where it ran."
       ]
     }
+  },
+  {
+    "id": "boatbuilder-voice",
+    "locale": "en",
+    "gift": "bookmark",
+    "guest": {
+      "fishName": "Reed",
+      "ownerAlias": "Elm",
+      "publicPersona": "He whittles spare pegs by the window.",
+      "tags": [
+        "woodwork",
+        "kindling"
+      ],
+      "greetingLine": "Mind the shavings.",
+      "fishId": "0a0b0c000011"
+    },
+    "host": {
+      "fishName": "Mallow",
+      "ownerAlias": "Ash",
+      "publicPersona": "Saves ribbons to tie bundles of dried herbs.",
+      "tags": [
+        "ribbon",
+        "herbs"
+      ],
+      "greetingLine": "Hold this bundle a moment?",
+      "fishId": "0a0b0c000012"
+    },
+    "ownerPersona": "Reed is an elderly male boatbuilder. He whittles spare pegs by the window and saves the curls for kindling.",
+    "draftReply": {
+      "publicPersona": "He whittles spare pegs by the window.",
+      "tags": [
+        "woodwork",
+        "kindling"
+      ],
+      "greetingLine": "Mind the shavings.",
+      "ownerAlias": "Elm"
+    },
+    "dialogueReply": {
+      "rounds": [
+        {
+          "guest": "I brought a cedar bookmark; the edge still smells of the bench.",
+          "host": "It can hold my thyme page open while I tie these stems."
+        },
+        {
+          "guest": "That green ribbon keeps slipping. Shall I hold the other end?",
+          "host": "Please do. Keep the spare length for your next bundle of pegs."
+        }
+      ],
+      "guestGift": "cedar bookmark",
+      "hostGift": "green ribbon"
+    },
+    "postcardReply": {
+      "guestGift": "cedar bookmark",
+      "hostGift": "green ribbon",
+      "reportForGuestOwner": [
+        "I left my cedar bookmark in Mallow's herb book.",
+        "We tied a bundle of thyme, one end of the ribbon each.",
+        "The spare green ribbon is here; it fits around my pegs twice."
+      ],
+      "reportForHostOwner": [
+        "I held the stems while Mallow tied the knot.",
+        "A few thyme leaves came home in my cuffs."
+      ]
+    }
   }
 ]

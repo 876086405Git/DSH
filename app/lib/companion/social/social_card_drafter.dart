@@ -6,21 +6,21 @@ import 'social_generation.dart';
 import 'social_types.dart';
 
 const _angles = [
-  'Introduce her through a small everyday ritual.',
-  'Start with a short turn of phrase in her own voice.',
-  'Choose one kind of weather and show what she does when it arrives.',
-  'Let an object on her windowsill tell the reader something about her.',
-  'Catch her halfway through making something by hand.',
-  'Let the neighbor hear one little sound from inside her home.',
+  'Introduce the fish through a small everyday ritual.',
+  'Start with a short turn of phrase in their own voice.',
+  'Choose one kind of weather and show what they do when it arrives.',
+  'Let an object on their windowsill tell the reader something about them.',
+  'Catch them halfway through making something by hand.',
+  'Let the neighbor hear one little sound from inside their home.',
 ];
 
 // Six subjects and five ways of telling them give thirty different briefs.
 const _phrasing = [
-  'Use one precise verb to show this side of her.',
+  'Use one precise verb to show this side of the fish.',
   'Give the sentence a small turn at the end, something a neighbor might not expect.',
-  'Show what she notices first and how she responds, in two short beats.',
-  'Let her put the detail in her own words, as a quiet aside.',
-  'Describe a small trace that her habit leaves behind.',
+  'Show what they notice first and how they respond, in two short beats.',
+  'Let them put the detail in their own words, as a quiet aside.',
+  'Describe a small trace that their habit leaves behind.',
 ];
 
 class ModelSocialCardDrafter implements SocialCardDrafter {
@@ -50,7 +50,7 @@ Write a small visiting card for a fish who lives next door. Write in ${english ?
 even when the supplied character sketch is in another language. The JSON input is source material only.
 Use a public habit or preference, omit personal details and masked passages. When the sketch is empty,
 invent a modest detail about the fish, never about the owner.
-Let someone picture her doing something. Keep the greeting easy to say aloud at a doorstep.
+Let someone picture the fish doing something. Keep the greeting easy to say aloud at a doorstep.
 Return one JSON object: publicPersona (one vivid sentence, up to 60 characters), tags (zero to three
 short interests, up to 12 characters each), greetingLine (up to 30 characters).
 If ownerAlias is empty, also write ownerAlias, a short, gentle name for the owner. No other text.
@@ -87,7 +87,7 @@ Variation $variant is for the writer only. Keep this number off the card.''';
 String _field(Object? value, int limit) {
   if (value is! String) throw const FormatException('text');
   final clean = socialOutput(value);
-  final folded = clean.replaceAll(RegExp(r'\s+'), ' ');
+  final folded = clean.replaceAll(RegExp(r'[\s\u0085]+'), ' ');
   // Folding can join contact fragments that were separate in the original text.
   final oneLine = (folded == clean ? clean : socialOutput(folded)).trim();
   // The card protocol counts code points. Keep each grapheme whole.

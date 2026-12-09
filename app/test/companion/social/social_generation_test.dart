@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:dsh_app/companion/social/diplomatic_runner.dart';
 import 'package:dsh_app/companion/social/social_card_drafter.dart';
 import 'package:dsh_app/companion/social/social_generation.dart';
-import 'package:dsh_app/companion/social/social_models.dart';
+import 'package:dsh_app/companion/social/social_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -27,6 +27,8 @@ void main() {
     ('unlabelled fence', (s) => '```\n$s\n```', 1),
     ('BOM inside a complete fence', (s) => '```json\n\ufeff$s\n```', 1),
     ('indented closing fence', (s) => '  ```json\n$s\n \t```', 1),
+    ('blank lines and Unicode whitespace after the opening LF', (s) => '```json\n\n\u00a0\u2003\u2028\n$s\n```', 1),
+    ('bad closing fence after blank lines', (s) => '```json\n\n$s\nX```', 2),
     ('explanation before a fence', (s) => 'Here it is.\n```json\n$s\n```', 2),
     ('explanation after a fence', (s) => '```json\n$s\n```\nAll done.', 2),
     ('two JSON objects', (s) => '$s\n$s', 2),

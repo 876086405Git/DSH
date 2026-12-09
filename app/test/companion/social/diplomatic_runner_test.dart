@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:dsh_app/companion/social/diplomatic_runner.dart';
 import 'package:dsh_app/companion/social/social_generation.dart';
-import 'package:dsh_app/companion/social/social_models.dart';
+import 'package:dsh_app/companion/social/social_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _guest = SocialCard(fishId: 'g', fishName: '苇子', ownerAlias: '米米');

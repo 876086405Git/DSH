@@ -88,6 +88,29 @@ void main() {
     expect(draft.publicPersona, isNot(contains('twig@example.org')));
   });
 
+  test('folds next-line separators before a draft becomes a signed public card', () async {
+    final identity = await SocialIdentity.load(MemorySecretStore());
+    final base = SocialCard(fishId: identity.fishId, fishName: 'Sprig', ownerAlias: '');
+    final inputs = <String>[];
+    final response = jsonEncode({
+      'ownerAlias': 'Tea\u0085Friend',
+      'publicPersona': 'She folds\u0085paper boats.',
+      'tags': ['paper\u0085boats'],
+      'greetingLine': 'Come\u0085in.',
+    });
+    final draft = await ModelSocialCardDrafter(
+      _replies([response], inputs),
+      () => 'en',
+    ).draft(base: base, persona: '', variant: 0);
+    final signed = await const SocialCardCodec().sign(draft, identity, updatedAtMs: 1);
+
+    expect(
+      [signed.card.ownerAlias, signed.card.publicPersona, ...signed.card.tags, signed.card.greetingLine],
+      ['Tea Friend', 'She folds paper boats.', 'paper boats', 'Come in.'],
+    );
+    expect(inputs, hasLength(1));
+  });
+
   test('keeps whole graphemes within signed card budgets and still clips on punctuation', () async {
     const cluster = '👩🏽‍🌾';
     final long = cluster * 75;
