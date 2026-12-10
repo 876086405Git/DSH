@@ -18,6 +18,7 @@ import '../companion_float.dart' show companionPackNameProvider;
 import '../companion_state.dart' show companionNameProvider, companionPersonaProvider;
 import 'social_card_codec.dart';
 import 'social_client.dart';
+import 'social_generation.dart' show socialInput;
 import 'social_identity.dart';
 import 'social_invite_code.dart';
 import 'social_mail.dart';
@@ -282,11 +283,13 @@ class RealCompanionSocialController extends CompanionSocialController {
       final name = ref.read(companionNameProvider) ?? await ref.read(companionPackNameProvider.future) ?? '';
       _checkLive(epoch);
       if (ticket != _draftTicket) return;
-      final alias = ref.read(workshopAccountProvider).login;
+      final login = ref.read(workshopAccountProvider).login;
+      // Account handles are only a default: keep redacted ones off the public card.
+      final alias = login != null && socialInput(socialPublicText(login)) == login ? login : null;
       final base = SocialCard(
         fishId: _self.fishId,
         fishName: socialPublicText(name),
-        ownerAlias: socialPublicText(alias ?? ''),
+        ownerAlias: alias ?? '',
         githubLogin: alias,
       );
       final persona = socialPublicText(ref.read(companionPersonaProvider).custom);

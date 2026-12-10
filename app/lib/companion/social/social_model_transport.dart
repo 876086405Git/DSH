@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dsh_client/dsh_client.dart' show DshClosedException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,9 +32,11 @@ SocialModel socialModel(Ref ref) {
     int? status;
     String? rejection;
     try {
+      // A Host keeps request IDs across app launches, even when the wall clock repeats.
+      final random = Random.secure();
+      final requestId = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       final reply = await transport.call(
-        // A Host keeps every request ID it has seen: unique across launches, not just this one.
-        requestId: 'social-${DateTime.now().microsecondsSinceEpoch}-${_request++}',
+        requestId: 'social-$requestId',
         reservedModel: ref.read(settingsProvider).companionLightModel,
         // A Host's text-only round takes the memory kinds; a card or a visit is a plain followup.
         category: 'followup',
@@ -67,10 +70,8 @@ SocialModel socialModel(Ref ref) {
       if (const {'companion/auxiliary-busy', 'RATE_LIMIT'}.contains(error.code) || status == 429 || rejection != null) {
         throw const SocialException(SocialFailure.rateLimited);
       }
-      if (status == 413) throw const SocialReplyUnavailable();
+      if (status == 413 || error.code == 'request-limit') throw const SocialReplyUnavailable();
       throw SocialException(error.configuration ? SocialFailure.noModel : SocialFailure.offline);
     }
   };
 }
-
-int _request = 0;

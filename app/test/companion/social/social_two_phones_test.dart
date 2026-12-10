@@ -1817,19 +1817,26 @@ void main() {
     expect(worker.cards.containsKey(guest.id), isTrue);
   });
 
-  for (final (login, publicAlias) in const [
-    ('littlecoralresearchkeeper', 'littlecoralresearchkeepe'),
-    ('coralobservatory-1234567z', 'coralobservatory-•••'),
+  for (final (login, publicAlias, publicLogin) in const [
+    ('littlecoralresearchkeeper', 'littlecoralresearchkeepe', 'littlecoralresearchkeeper'),
+    ('coralobservatory-1234567z', 'coralobservatory-•••', 'coralobservatory-1234567z'),
+    ('12345678', '屋主', null),
+    ('01234567', '屋主', null),
   ]) {
     test('a signed-in owner can publish the generated outfit for $login', () async {
       const persona = '在窗台看雨。';
       SharedPreferences.setMockInitialValues({'companion_name': '小鱼'});
+      final inputs = <Map<String, dynamic>>[];
       final drafter = ModelSocialCardDrafter(
-        ({required system, required input, required maxTokens, cancelled}) async => jsonEncode({
-          'publicPersona': persona,
-          'greetingLine': '来坐坐吧。',
-          'tags': ['雨天'],
-        }),
+        ({required system, required input, required maxTokens, cancelled}) async {
+          inputs.add(jsonDecode(input) as Map<String, dynamic>);
+          return jsonEncode({
+            'ownerAlias': '屋主',
+            'publicPersona': persona,
+            'greetingLine': '来坐坐吧。',
+            'tags': ['雨天'],
+          });
+        },
         () => 'zh',
       );
       final phone = _Phone(worker, '小鱼', cardDrafter: drafter);
@@ -1868,7 +1875,12 @@ void main() {
       await phone.actions.sync();
       await phone.actions.draftCard();
       final draft = phone.state.draft!;
-      expect((draft.fishName, draft.githubLogin, draft.publicPersona), ('小鱼', login, persona));
+      expect((draft.fishName, draft.githubLogin, draft.publicPersona), ('小鱼', publicLogin, persona));
+      expect(inputs, hasLength(1));
+      if (publicLogin == null) {
+        expect(inputs.single['ownerAlias'], isEmpty);
+        expect(inputs.single.containsKey('githubLogin'), isFalse);
+      }
       expect(worker.cards.containsKey(draft.fishId), isFalse);
       await phone.actions.publishCard(draft);
 
@@ -1876,10 +1888,43 @@ void main() {
       expect(hosted.card.ownerAlias, draft.ownerAlias);
       expect(draft.ownerAlias, publicAlias);
       expect(draft.ownerAlias.runes.length, lessThanOrEqualTo(24));
-      expect(hosted.card.githubLogin, login);
+      expect(hosted.card.githubLogin, publicLogin);
       expect(phone.container.read(workshopAccountProvider).login, login);
     });
   }
+
+  test('a redacted account login stays local when the owner has a claimed island', () async {
+    const login = '12345678';
+    const dna = WhaleIslandDna.defaultPreview;
+    SharedPreferences.setMockInitialValues({
+      easterEggStorageKey: jsonEncode({
+        'stargazer': {
+          'githubId': 23,
+          'login': login,
+          'starredAtMs': 1,
+          'verifiedAtMs': 2,
+          'serialNo': 17,
+          'islandDna': dna.toJson(),
+        },
+      }),
+    });
+    await guest.account.write(workshopAccountKey, jsonEncode({'token': 'fixtureOnly', 'id': 23, 'login': login}));
+    guest.restart();
+    await guest.actions.draftCard();
+    // A readable alias must not bypass the separate handle privacy check.
+    await guest.actions.publishCard(guest.state.draft!.copyWith(ownerAlias: '屋主'));
+    final hosted = await guest.codec.verify(jsonDecode(utf8.decode(worker.cards[guest.id]!)));
+    expect(hosted.card.ownerAlias, '屋主');
+    expect(hosted.card.githubLogin, isNull);
+    expect(hosted.card.island, isNull);
+    expect(worker.claimHeaders, isEmpty);
+    expect(guest.container.read(workshopAccountProvider).login, login);
+    expect(guest.container.read(easterEggProvider).stargazer!.login, login);
+    await expectLater(
+      guest.actions.publishCard(guest.state.card!.copyWith(ownerAlias: login)),
+      _failsWith(SocialFailure.privateText),
+    );
+  });
 
   test('cold-start drafts use restored settings and claim only the matching signed-in account', () async {
     final issuer = await SocialIdentity.load(MemorySecretStore());

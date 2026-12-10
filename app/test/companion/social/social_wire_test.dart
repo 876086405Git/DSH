@@ -50,9 +50,10 @@ class _Usage extends UsageStatsController {
 
 // The social component receives a transport error; Host HTTP is covered separately.
 class _RejectedTransport implements CompanionMemoryTransport {
-  _RejectedTransport(this.error);
+  _RejectedTransport(this.error, {this.beforeHandoff = false});
 
   final CompanionAuxiliaryError error;
+  final bool beforeHandoff;
   var calls = 0;
 
   @override
@@ -76,6 +77,7 @@ class _RejectedTransport implements CompanionMemoryTransport {
     required void Function(Map<String, Object?>) onUsage,
   }) async {
     calls++;
+    if (beforeHandoff) throw error;
     onDispatchUncertain();
     onUsage({
       'provider': provider,
@@ -146,6 +148,30 @@ Matcher _failure(SocialFailure value) =>
     throwsA(isA<SocialException>().having((error) => error.failure, 'failure', value));
 
 void main() {
+  for (final (action, failure) in [('visit', SocialFailure.visitFailed), ('draft', SocialFailure.noModel)]) {
+    test('a local request-limit keeps the $action failure without dispatch or correction', () async {
+      final transport = _RejectedTransport(
+        const CompanionAuxiliaryError(
+          configuration: true,
+          notSent: true,
+          terminal: 'preflight_error',
+          code: 'request-limit',
+        ),
+        beforeHandoff: true,
+      );
+      final usage = _Usage();
+      final phone = _phone(usage, (_) async => fail('Unexpected phone HTTP call'), transport: transport);
+      await expectLater(
+        action == 'draft'
+            ? phone.read(socialCardDrafterProvider).draft(base: _guest, persona: '', variant: 0)
+            : phone.read(visitRunnerProvider).run(guest: _guest, host: _host, gift: VisitGift.tea),
+        _failure(failure),
+      );
+      expect(transport.calls, 1);
+      expect(usage.receipts, isEmpty);
+    });
+  }
+
   for (final (code, notSent, terminal, failure) in [
     ('companion/auxiliary-busy', true, 'preflight_error', SocialFailure.rateLimited),
     ('RATE_LIMIT', false, 'provider_error', SocialFailure.rateLimited),

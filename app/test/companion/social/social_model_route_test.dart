@@ -222,10 +222,15 @@ void main() {
 
     expect(first.greetingLine, '进来坐坐吧。');
     expect(route.requests.map((r) => r.category), everyElement('followup'));
-    // A Host refuses an ID it has seen before, so a relaunch can't start again from social-0.
+    // A Host retains IDs; each model call supplies a fresh opaque ID.
     final ids = route.requests.map((r) => r.requestId).toList();
     expect(ids.toSet(), hasLength(2));
-    expect(ids, everyElement(matches(RegExp(r'^social-\d{13,}-\d+$'))));
+    for (final id in ids) {
+      expect(id, isNotEmpty);
+      expect(id.runes.length, lessThanOrEqualTo(128));
+      expect(id, startsWith('social-'));
+      expect(id, isNot(matches(RegExp(r'[\u0000-\u001f\u007f]'))));
+    }
   });
 
   test('a Host she can not reach reads as offline, not as a missing model', () async {
