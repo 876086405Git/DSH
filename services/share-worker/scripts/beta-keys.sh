@@ -104,7 +104,10 @@ case "$cmd" in
     expires=null out=''
     while [[ $# -gt 0 ]]; do
       case "$1" in
-        --expires) [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--expires YYYY-MM-DD"; expires="\"$2T00:00:00Z\""; shift 2 ;;
+        --expires)
+          [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--expires YYYY-MM-DD"
+          python3 -c 'from datetime import date; import sys; date.fromisoformat(sys.argv[1])' "$2" 2>/dev/null || die "--expires YYYY-MM-DD"
+          expires="\"$2T00:00:00Z\""; shift 2 ;;
         --out) out=${2:?--out needs a file}; shift 2 ;;
         *) usage ;;
       esac
