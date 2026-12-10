@@ -12484,33 +12484,50 @@ class L10nEn extends L10n {
   String get whaleIslandStarPromptPreviewBtn => 'Preview 3D';
 
   @override
-  String get whaleIslandPosterBtn => 'Poster';
+  String get whaleIslandPosterBtn => 'Card';
 
   @override
-  String get whaleIslandPosterTitle => 'Whale Island Collector Card';
+  String get whaleIslandPosterTitle => 'Whale Island card';
 
   @override
   String get whaleIslandPosterSave => 'Save to Photos';
 
   @override
-  String get whaleIslandPosterShare => 'Share Card';
+  String get whaleIslandPosterShare => 'Share card';
 
   @override
-  String get whaleIslandPosterSaved => 'Saved collector card to Photos';
+  String get whaleIslandPosterSaved => 'Saved to Photos';
 
   @override
   String get whaleIslandPosterSaveFailed => 'Couldn\'t save—try system share instead';
 
   @override
-  String get whaleIslandPosterSubtitle => '1 of 829,440 unique dioramas · Numbered edition';
+  String get whaleIslandPosterUnlitHint => 'Star DSH Go to get your number';
 
   @override
-  String get whaleIslandPosterUnlitHint => 'Preview edition · Star on GitHub to engrave your number';
+  String get whaleIslandCardUnnumbered => 'Whale Island · unnumbered';
 
   @override
-  String whaleIslandGithubIdTag(int id) {
-    return 'ID #$id';
-  }
+  String get whaleIslandCardPalette => 'Card colours';
+
+  @override
+  String get whaleIslandCardVerseCreamStudio => 'Afternoon light on the canvas.\nNothing is in a hurry.';
+
+  @override
+  String get whaleIslandCardVerseMidnightGalaxy => 'Deep in the night,\nthe stars and the lamp are still awake.';
+
+  @override
+  String get whaleIslandCardVerseForestLetter =>
+      'Halfway through a letter,\nthe trees outside turned a little greener.';
+
+  @override
+  String get whaleIslandCardVerseSunsetAmber => 'As the sun went down,\nthe little house lit up.';
+
+  @override
+  String get whaleIslandCardVerseDeepseaCabin => 'Outside, the deep sea.\nInside, a warm lamp.';
+
+  @override
+  String get whaleIslandCardVerseSakuraLoft => 'The tea half cold,\nthe blossoms still falling.';
 
   @override
   String get iosSaveToFiles => 'Save to Files';

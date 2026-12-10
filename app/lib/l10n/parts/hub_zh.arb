@@ -476,7 +476,7 @@
   "whaleIslandMoodMorning": "清晨",
   "whaleIslandCamOverview": "全览",
   "whaleIslandCamWhale": "小鲸鱼",
-  "whaleIslandCamPlaque": "浮雕铭牌",
+  "whaleIslandCamPlaque": "铭牌",
   "whaleIslandSyncNumber": "同步鲸屿编号",
   "whaleIslandSyncingNumber": "正在领取全球鲸屿编号…",
   "whaleIslandClaimSyncError": "Star 已核验成功！鲸屿发号服务暂时未连上，可随时轻点「同步鲸屿编号」补领全球顺号。",
@@ -517,20 +517,19 @@
   "whaleIslandStarPromptCardTitle": "点亮 Star，领走你的全球唯一 3D 小屋",
   "whaleIslandStarPromptCardSub": "829,440 种绝版组合 · 专属金属浮雕编号铭牌",
   "whaleIslandStarPromptPreviewBtn": "先逛 3D 小屋",
-  "whaleIslandPosterBtn": "海报",
-  "whaleIslandPosterTitle": "鲸屿藏品海报",
+  "whaleIslandPosterBtn": "卡片",
+  "whaleIslandPosterTitle": "鲸屿卡片",
   "whaleIslandPosterSave": "保存到相册",
-  "whaleIslandPosterShare": "分享藏品卡片",
-  "whaleIslandPosterSaved": "已保存藏品海报到相册",
+  "whaleIslandPosterShare": "分享卡片",
+  "whaleIslandPosterSaved": "已保存到相册",
   "whaleIslandPosterSaveFailed": "保存失败，可改用系统分享",
-  "whaleIslandPosterSubtitle": "829,440 种绝版基因 · 全球唯一顺号藏品",
-  "whaleIslandPosterUnlitHint": "未点星预览版 · 点亮 GitHub Star 刻上专属编号",
-  "whaleIslandGithubIdTag": "ID #{id}",
-  "@whaleIslandGithubIdTag": {
-    "placeholders": {
-      "id": {
-        "type": "int"
-      }
-    }
-  }
+  "whaleIslandPosterUnlitHint": "点亮 Star，领取你的编号",
+  "whaleIslandCardUnnumbered": "鲸屿 · 待编号",
+  "whaleIslandCardPalette": "卡片配色",
+  "whaleIslandCardVerseCreamStudio": "午后的光落在画布上，\n什么都不急。",
+  "whaleIslandCardVerseMidnightGalaxy": "夜很深的时候，\n星星和灯都还醒着。",
+  "whaleIslandCardVerseForestLetter": "信写到一半，\n窗外的树又绿了一些。",
+  "whaleIslandCardVerseSunsetAmber": "太阳落下去的时候，\n屋子亮了起来。",
+  "whaleIslandCardVerseDeepseaCabin": "舱外是很深的海，\n舱里是很暖的灯。",
+  "whaleIslandCardVerseSakuraLoft": "茶凉了一半，\n花还在落。"
 }

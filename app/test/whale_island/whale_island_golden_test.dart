@@ -1,10 +1,9 @@
 // Goldens of the two surfaces a stargazer actually looks at: the shareable
-// collector poster (claimed and preview) and the 360° stage chrome (loading and
-// claimed). Regenerate with
+// card (claimed, claimed on night paper in English, and preview) and the 360°
+// stage chrome (loading, claimed and unclaimed). Regenerate with
 // `flutter test --update-goldens test/whale_island/whale_island_golden_test.dart`.
 
-import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/easter_egg_state.dart';
@@ -22,14 +21,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/test_fonts.dart';
 
-/// A 2×2 PNG, so the poster's artwork plate draws real pixels instead of the
-/// bundled cover (assets do not resolve under `flutter test`).
-final _snapshotPng = Uint8List.fromList(
-  base64Decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQV'
-    'R4nGPQsIqpSHBjWNWTIKNiAwAcEgPvsWvWGwAAAABJRU5ErkJggg==',
-  ),
-);
+/// The bundled cut-out of a sunset room, standing in for the live shot the
+/// stage takes (assets do not resolve under `flutter test`, files do).
+final _cutout = File('assets/whale_island/cutouts/sunset_amber.webp').readAsBytesSync();
 
 const _dna = WhaleIslandDna(
   theme: WhaleIslandTheme.sunsetAmber,
@@ -72,22 +66,31 @@ class _ReadyStageState extends State<_ReadyStage> {
   Widget build(BuildContext context) => const SizedBox.expand();
 }
 
-Future<void> _pumpPoster(WidgetTester tester, WhaleIslandPosterData data) async {
+Future<void> _pumpPoster(
+  WidgetTester tester,
+  WhaleIslandPosterData data, {
+  WhaleIslandTheme? paper,
+  Locale locale = AppLocale.zhCN,
+}) async {
   tester.view.devicePixelRatio = 2;
-  tester.view.physicalSize = const Size(390 * 2, 620 * 2);
+  tester.view.physicalSize = const Size(390 * 2, 560 * 2);
   addTearDown(tester.view.reset);
+  AppLocale.use(locale);
 
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: withTestFonts(buildDarkTheme()),
-      locale: AppLocale.zhCN,
+      locale: locale,
       supportedLocales: AppLocale.supported,
       localizationsDelegates: L10n.localizationsDelegates,
       home: Scaffold(
         backgroundColor: const Color(0xFF0B1020),
         body: Center(
-          child: Padding(padding: const EdgeInsets.all(18), child: WhaleIslandCollectorPoster(data: data)),
+          child: Padding(
+            padding: const EdgeInsets.all(15),
+            child: WhaleIslandCollectorPoster(data: data, paper: paper),
+          ),
         ),
       ),
     ),
@@ -101,30 +104,43 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   tearDown(() => AppLocale.use(AppLocale.zhCN));
 
+  final claimedData = WhaleIslandPosterData(
+    dna: _dna,
+    starLit: true,
+    serialNo: 1,
+    githubId: 268149062,
+    handle: 'ccch1mneyyy',
+    daysTogether: 39,
+    starredAtMs: DateTime.utc(2026, 10, 30, 8).millisecondsSinceEpoch,
+    mood: WhaleIslandMood.sunset,
+    snapshotBytes: _cutout,
+  );
+
   testWidgets('collector poster, claimed', (tester) async {
-    await _pumpPoster(
-      tester,
-      WhaleIslandPosterData(
-        dna: _dna,
-        starLit: true,
-        serialNo: 1,
-        githubId: 268149062,
-        handle: 'ccch1mneyyy',
-        daysTogether: 39,
-        starredAtMs: DateTime.utc(2026, 10, 30, 8).millisecondsSinceEpoch,
-        snapshotBytes: _snapshotPng,
-      ),
-    );
+    await _pumpPoster(tester, claimedData);
     await expectLater(
       find.byKey(const ValueKey('whale-island-collector-poster')),
       matchesGoldenFile('goldens/poster_claimed.png'),
     );
   });
 
+  testWidgets('collector poster, claimed, on night paper in English', (tester) async {
+    await _pumpPoster(tester, claimedData, paper: WhaleIslandTheme.midnightGalaxy, locale: AppLocale.en);
+    await expectLater(
+      find.byKey(const ValueKey('whale-island-collector-poster')),
+      matchesGoldenFile('goldens/poster_claimed_night_en.png'),
+    );
+  });
+
   testWidgets('collector poster, preview', (tester) async {
     await _pumpPoster(
       tester,
-      const WhaleIslandPosterData(dna: WhaleIslandDna.defaultPreview, starLit: false, daysTogether: 1),
+      WhaleIslandPosterData(
+        dna: WhaleIslandDna.defaultPreview,
+        starLit: false,
+        mood: WhaleIslandMood.night,
+        snapshotBytes: File('assets/whale_island/cutouts/midnight_galaxy.webp').readAsBytesSync(),
+      ),
     );
     await expectLater(
       find.byKey(const ValueKey('whale-island-collector-poster')),

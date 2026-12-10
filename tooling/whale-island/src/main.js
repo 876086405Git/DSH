@@ -503,6 +503,8 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
     composer.addPass(new OutputPass());
   }
   buildComposer(w0, h0);
+  // Bloom size onResize set, or null while the composer's own sizing stands.
+  let liveBloomSize = null;
 
   // Soft ground shadow below the wood diorama base
   const gShadowCan = document.createElement('canvas');
@@ -1094,7 +1096,8 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
     outerAtmos.mat.uniforms.uPixelRatio.value = nextPr;
     renderer.setSize(w, h);
     composer.setSize(w, h);
-    bloomPass?.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    liveBloomSize = [Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))];
+    bloomPass?.setSize(...liveBloomSize);
     const wasPortrait = lastAppliedAspect < 0.85;
     const nowPortrait = nextAspect < 0.85;
     if (wasPortrait !== nowPortrait || (nowPortrait && Math.abs(nextAspect - lastAppliedAspect) > 0.04)) {
@@ -1149,12 +1152,134 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
     stepFrame(dt);
   }
 
+  // Points the overview angle at the whole diorama, base included, so that its
+  // silhouette fills the frame up to `margin` (in NDC) on the tighter axis.
+  function frameWholeDiorama(margin) {
+    const box = new THREE.Box3();
+    if (arch) box.expandByObject(arch.root);
+    if (props) box.expandByObject(props.root);
+    if (box.isEmpty()) return;
+    const overview = props?.layout?.cameras?.overview || { pos: [8.3, 6.08, 8.3], target: [-0.04, 1.32, 0.04], fov: 31 };
+    const dir = new THREE.Vector3(...overview.pos).sub(new THREE.Vector3(...overview.target)).normalize();
+    const corners = [];
+    for (const x of [box.min.x, box.max.x]) {
+      for (const y of [box.min.y, box.max.y]) {
+        for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+      }
+    }
+    const target = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    let dist = size.length() * 1.6;
+    camera.fov = overview.fov;
+    camera.updateProjectionMatrix();
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    // Perspective is not linear in distance, so recentre and rescale a few times.
+    for (let i = 0; i < 6; i++) {
+      camera.position.copy(target).addScaledVector(dir, dist);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const c of corners) {
+        p.copy(c).project(camera);
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      }
+      const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist;
+      const halfW = halfH * camera.aspect;
+      right.setFromMatrixColumn(camera.matrixWorld, 0);
+      up.setFromMatrixColumn(camera.matrixWorld, 1);
+      target.addScaledVector(right, ((minX + maxX) / 2) * halfW).addScaledVector(up, ((minY + maxY) / 2) * halfH);
+      dist *= Math.max((maxX - minX) / 2, (maxY - minY) / 2) / (1 - margin);
+    }
+    camera.position.copy(target).addScaledVector(dir, dist);
+    controls.target.copy(target);
+    camera.lookAt(target);
+  }
+
+  // The poster's cut-out: the whole diorama on a transparent ground, rendered at
+  // exactly w×h pixels rather than cropped from the on-screen canvas, so the card
+  // can stand it on paper of any colour. The floating bokeh and the rim aura are
+  // left out (they read as smudges off a dark backdrop); the soft contact shadow
+  // under the base stays. Resizing, rendering and restoring happen inside this
+  // one task, so the screen never shows the intermediate frame.
+  function captureCutout(w, h) {
+    const W = Math.max(64, Math.floor(w));
+    const H = Math.max(64, Math.floor(h));
+    const prev = {
+      pr: renderer.getPixelRatio(),
+      size: renderer.getSize(new THREE.Vector2()),
+      aspect: camera.aspect,
+      fov: camera.fov,
+      pos: camera.position.clone(),
+      target: controls.target.clone(),
+      tween: camTween,
+    };
+    camTween = null;
+    outerAtmos.points.visible = false;
+    plinthAuraMesh.visible = false;
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    composer.setPixelRatio(1);
+    composer.setSize(W, H);
+    camera.aspect = W / H;
+    frameWholeDiorama(0.08);
+    camera.updateProjectionMatrix();
+    controls.update();
+    stepFrame(0.001);
+
+    const out = document.createElement('canvas');
+    out.width = W;
+    out.height = H;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(renderer.domElement, 0, 0, W, H);
+    // The contact shadow runs past the frame; fade the last few percent of every
+    // edge so it never ends in a hard line on the card.
+    ctx.globalCompositeOperation = 'destination-in';
+    const feather = Math.round(Math.min(W, H) * 0.06);
+    for (const [x0, y0, x1, y1] of [[0, 0, 0, feather], [0, H, 0, H - feather], [0, 0, feather, 0], [W, 0, W - feather, 0]]) {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(0,0,0,1)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+
+    outerAtmos.points.visible = true;
+    plinthAuraMesh.visible = true;
+    renderer.setPixelRatio(prev.pr);
+    renderer.setSize(prev.size.x, prev.size.y, false);
+    composer.setPixelRatio(prev.pr);
+    composer.setSize(prev.size.x, prev.size.y);
+    // composer.setSize resizes bloom with it; put back the smaller buffers a
+    // resize had chosen, so the live room does not keep the larger ones.
+    if (liveBloomSize) bloomPass?.setSize(...liveBloomSize);
+    camera.aspect = prev.aspect;
+    camera.fov = prev.fov;
+    camera.position.copy(prev.pos);
+    controls.target.copy(prev.target);
+    camera.updateProjectionMatrix();
+    controls.update();
+    camTween = prev.tween;
+    stepFrame(0.001);
+
+    let dataUrl = out.toDataURL('image/webp', 0.9);
+    if (!dataUrl || !dataUrl.startsWith('data:image/webp')) {
+      dataUrl = out.toDataURL('image/png');
+    }
+    return dataUrl;
+  }
+
   // Synchronous high-quality WebP snapshot for Flutter static card cache (fallback to PNG if browser lacks WebP)
   // `cam` renders the shot from a preset instead of wherever the user has dragged to,
   // so a shared poster never freezes on a half-turned wall. Switching, rendering and
   // restoring all happen inside this one task, so nothing of it reaches the screen.
+  // `cam === 'cutout'` takes the poster's transparent whole-diorama shot instead.
   function captureWebP(w = 640, h = 460, cam = null) {
     if (disposed) return '';
+    if (cam === 'cutout') return captureCutout(w, h);
     const restore = cam
       ? {
         preset: currentCam,

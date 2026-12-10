@@ -116,7 +116,7 @@
     },
     {
       "path": "app/test/support/test_fonts.dart",
-      "sha256": "48b8cb6c3a43109b96d140021cc15fe6ae89481ceca534cf7d082a211239732c"
+      "sha256": "91dcb992f6cc61fb761138fbab67ff674d26f1e94a5303b447c25b765e0b4312"
     },
     {
       "path": "app/tool/companion_memory_replay_test.dart",

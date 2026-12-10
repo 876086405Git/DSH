@@ -348,7 +348,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('stargazer-verify-primary')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('stargazer-certificate-plate')), findsOneWidget);
-    expect(find.text('第 42 号鲸屿'), findsOneWidget);
+    expect(find.textContaining('第 42 号鲸屿 · @flyingfish_dev'), findsOneWidget);
     expect(store.writes.last.finished, isTrue);
 
     // Close stage -> the AboutPage row now carries the island number.

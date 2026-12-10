@@ -153,6 +153,17 @@ flutter:
           weight: 500
         - asset: assets/fonts/JetBrainsMono-Bold.ttf
           weight: 700
+    # The Whale Island card's serif and italic: subsets made by
+    # tool/make_whale_island_fonts.py (lib/ui/whale_island/whale_island_poster.dart).
+    - family: WhaleIslandSerif
+      fonts:
+        - asset: assets/fonts/WhaleIslandSerif-Regular.ttf
+        - asset: assets/fonts/WhaleIslandSerif-SemiBold.ttf
+          weight: 600
+    - family: WhaleIslandItalic
+      fonts:
+        - asset: assets/fonts/WhaleIslandItalic.ttf
+          style: italic
 
   assets:
     - assets/licenses/streaming-asr-model-APACHE-2.0.txt
@@ -195,6 +206,8 @@ flutter:
     # 鲸屿 3D 盒庭 offline scene bundle (lib/whale_island/whale_island_server.dart).
     - assets/whale_island/
     - assets/whale_island/covers/
+    # The card's fallback cut-outs when the live shot is missing (whale_island_poster.dart).
+    - assets/whale_island/cutouts/
     - assets/skills/dsh-go-ui/
     - assets/skills/dsh-go-plugin/
     - assets/skills/dsh-go-guide/

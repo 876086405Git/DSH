@@ -362,20 +362,19 @@
   "whaleIslandStarPromptCardTitle": "Star to claim your unique numbered 3D diorama",
   "whaleIslandStarPromptCardSub": "829,440 unique rooms · Embossed serial nameplate",
   "whaleIslandStarPromptPreviewBtn": "Preview 3D",
-  "whaleIslandPosterBtn": "Poster",
-  "whaleIslandPosterTitle": "Whale Island Collector Card",
+  "whaleIslandPosterBtn": "Card",
+  "whaleIslandPosterTitle": "Whale Island card",
   "whaleIslandPosterSave": "Save to Photos",
-  "whaleIslandPosterShare": "Share Card",
-  "whaleIslandPosterSaved": "Saved collector card to Photos",
+  "whaleIslandPosterShare": "Share card",
+  "whaleIslandPosterSaved": "Saved to Photos",
   "whaleIslandPosterSaveFailed": "Couldn't save—try system share instead",
-  "whaleIslandPosterSubtitle": "1 of 829,440 unique dioramas · Numbered edition",
-  "whaleIslandPosterUnlitHint": "Preview edition · Star on GitHub to engrave your number",
-  "whaleIslandGithubIdTag": "ID #{id}",
-  "@whaleIslandGithubIdTag": {
-    "placeholders": {
-      "id": {
-        "type": "int"
-      }
-    }
-  }
+  "whaleIslandPosterUnlitHint": "Star DSH Go to get your number",
+  "whaleIslandCardUnnumbered": "Whale Island · unnumbered",
+  "whaleIslandCardPalette": "Card colours",
+  "whaleIslandCardVerseCreamStudio": "Afternoon light on the canvas.\nNothing is in a hurry.",
+  "whaleIslandCardVerseMidnightGalaxy": "Deep in the night,\nthe stars and the lamp are still awake.",
+  "whaleIslandCardVerseForestLetter": "Halfway through a letter,\nthe trees outside turned a little greener.",
+  "whaleIslandCardVerseSunsetAmber": "As the sun went down,\nthe little house lit up.",
+  "whaleIslandCardVerseDeepseaCabin": "Outside, the deep sea.\nInside, a warm lamp.",
+  "whaleIslandCardVerseSakuraLoft": "The tea half cold,\nthe blossoms still falling."
 }

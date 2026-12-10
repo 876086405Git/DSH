@@ -11759,7 +11759,7 @@ class L10nZh extends L10n {
   String get whaleIslandCamWhale => '小鲸鱼';
 
   @override
-  String get whaleIslandCamPlaque => '浮雕铭牌';
+  String get whaleIslandCamPlaque => '铭牌';
 
   @override
   String get whaleIslandSyncNumber => '同步鲸屿编号';
@@ -11816,33 +11816,49 @@ class L10nZh extends L10n {
   String get whaleIslandStarPromptPreviewBtn => '先逛 3D 小屋';
 
   @override
-  String get whaleIslandPosterBtn => '海报';
+  String get whaleIslandPosterBtn => '卡片';
 
   @override
-  String get whaleIslandPosterTitle => '鲸屿藏品海报';
+  String get whaleIslandPosterTitle => '鲸屿卡片';
 
   @override
   String get whaleIslandPosterSave => '保存到相册';
 
   @override
-  String get whaleIslandPosterShare => '分享藏品卡片';
+  String get whaleIslandPosterShare => '分享卡片';
 
   @override
-  String get whaleIslandPosterSaved => '已保存藏品海报到相册';
+  String get whaleIslandPosterSaved => '已保存到相册';
 
   @override
   String get whaleIslandPosterSaveFailed => '保存失败，可改用系统分享';
 
   @override
-  String get whaleIslandPosterSubtitle => '829,440 种绝版基因 · 全球唯一顺号藏品';
+  String get whaleIslandPosterUnlitHint => '点亮 Star，领取你的编号';
 
   @override
-  String get whaleIslandPosterUnlitHint => '未点星预览版 · 点亮 GitHub Star 刻上专属编号';
+  String get whaleIslandCardUnnumbered => '鲸屿 · 待编号';
 
   @override
-  String whaleIslandGithubIdTag(int id) {
-    return 'ID #$id';
-  }
+  String get whaleIslandCardPalette => '卡片配色';
+
+  @override
+  String get whaleIslandCardVerseCreamStudio => '午后的光落在画布上，\n什么都不急。';
+
+  @override
+  String get whaleIslandCardVerseMidnightGalaxy => '夜很深的时候，\n星星和灯都还醒着。';
+
+  @override
+  String get whaleIslandCardVerseForestLetter => '信写到一半，\n窗外的树又绿了一些。';
+
+  @override
+  String get whaleIslandCardVerseSunsetAmber => '太阳落下去的时候，\n屋子亮了起来。';
+
+  @override
+  String get whaleIslandCardVerseDeepseaCabin => '舱外是很深的海，\n舱里是很暖的灯。';
+
+  @override
+  String get whaleIslandCardVerseSakuraLoft => '茶凉了一半，\n花还在落。';
 
   @override
   String get iosSaveToFiles => '存到「文件」';

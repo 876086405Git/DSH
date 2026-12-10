@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/media/gallery.dart';
+import 'package:dsh_app/ui/share/qr_code.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_app/whale_island/whale_island_dna.dart';
 import 'package:dsh_app/ui/whale_island/whale_island_poster.dart';
@@ -46,9 +47,9 @@ class _FakeMediaChannel extends MediaChannel {
 void main() {
   tearDown(() => AppLocale.use(AppLocale.zhCN));
 
-  test('cover asset mapping and export filenames match all 6 themes and states', () {
+  test('cut-out asset mapping and export filenames match all 6 themes and states', () {
     for (final theme in WhaleIslandTheme.values) {
-      expect(whaleIslandCoverAsset(theme), 'assets/whale_island/covers/${theme.wireId}.webp');
+      expect(whaleIslandCutoutAsset(theme), 'assets/whale_island/cutouts/${theme.wireId}.webp');
     }
 
     final numbered = WhaleIslandPosterData(dna: _sampleDna, starLit: true, serialNo: 42);
@@ -58,7 +59,7 @@ void main() {
     expect(whaleIslandPosterFileName(unlit), 'dsh_whale_island_preview.png');
   });
 
-  testWidgets('WhaleIslandCollectorPoster renders lit numbered state with snapshot and full engraving in zh & en', (
+  testWidgets('WhaleIslandCollectorPoster renders a numbered card with its room, verse, stamp and footer in zh & en', (
     tester,
   ) async {
     final data = WhaleIslandPosterData(
@@ -101,20 +102,25 @@ void main() {
       expect(find.byKey(const ValueKey('whale-island-poster-snapshot')), findsOneWidget);
       expect(find.byKey(const ValueKey('whale-island-poster-cover')), findsNothing);
       expect(find.text(english ? 'Whale Island #42' : '第 42 号鲸屿'), findsOneWidget);
-      expect(find.text('NO. 00042   ·   ID #1048576'), findsOneWidget);
-      expect(find.textContaining('@flyingfish_dev'), findsOneWidget);
-      expect(find.textContaining(english ? '19 days together' : '同行 19 天'), findsOneWidget);
-      expect(find.text('DSH-Go  ·  github.com/ccch1mneyyy/dsh-go'), findsOneWidget);
-      for (final tag in _sampleDna.summaryTags(english: english)) {
-        expect(find.text(tag), findsWidgets);
-      }
+      // The room's name in one script as the title, in the other beside the number.
+      expect(find.text(english ? 'Tea in Blossom Haze' : '樱雾茶寮'), findsOneWidget);
+      expect(find.text(english ? '樱雾茶寮' : 'Tea in Blossom Haze'), findsOneWidget);
+      expect(find.text(english ? 'The tea half cold,\nthe blossoms still falling.' : '茶凉了一半，\n花还在落。'), findsOneWidget);
+      expect(find.text('@flyingfish_dev'), findsOneWidget);
+      expect(find.text('2026.08.22'), findsOneWidget);
+      expect(find.text(english ? '19 days together' : '同行 19 天'), findsOneWidget);
+      // The stamp carries the repo link as a code.
+      final stamp = find.byKey(const ValueKey('whale-island-card-stamp'));
+      expect(stamp, findsOneWidget);
+      expect(
+        tester.widget<QrCodeView>(find.descendant(of: stamp, matching: find.byType(QrCodeView))).data,
+        'https://github.com/ccch1mneyyy/dsh-go',
+      );
       expect(tester.takeException(), isNull);
     }
   });
 
-  testWidgets('WhaleIslandCollectorPoster renders unlit preview state with bundled theme cover fallback', (
-    tester,
-  ) async {
+  testWidgets('WhaleIslandCollectorPoster renders an unnumbered preview on the bundled cut-out', (tester) async {
     const data = WhaleIslandPosterData(dna: WhaleIslandDna.defaultPreview, starLit: false, daysTogether: 1);
 
     tester.view.devicePixelRatio = 1;
@@ -141,9 +147,10 @@ void main() {
 
     expect(find.byKey(const ValueKey('whale-island-poster-cover')), findsOneWidget);
     expect(find.byKey(const ValueKey('whale-island-poster-snapshot')), findsNothing);
-    // A preview has no number and no GitHub id, so the poster carries no serial line.
-    expect(find.textContaining('NO.'), findsNothing);
-    expect(find.text('未点星预览版 · 点亮 GitHub Star 刻上专属编号'), findsOneWidget);
+    // A preview has no number: the header says so and the footer says how to get one.
+    expect(find.textContaining('号鲸屿'), findsNothing);
+    expect(find.text('鲸屿 · 待编号'), findsOneWidget);
+    expect(find.text('点亮 Star，领取你的编号'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -200,6 +207,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // The card starts on its own room's paper; a swatch moves it to another.
+    WhaleIslandTheme? paper() =>
+        tester.widget<WhaleIslandCollectorPoster>(find.byType(WhaleIslandCollectorPoster)).paper;
+    expect(paper(), WhaleIslandTheme.sakuraLoft);
+    await tester.tap(find.byKey(const ValueKey('whale-island-card-paper-midnight_galaxy')));
+    await tester.pumpAndSettle();
+    expect(paper(), WhaleIslandTheme.midnightGalaxy);
+
     // Tap Save to Photos.
     await tester.tap(find.byKey(const ValueKey('whale-island-poster-save')));
     await tester.pumpAndSettle();
@@ -207,7 +222,7 @@ void main() {
     expect(savedFiles.length, 1);
     expect(savedFiles.single.$1, _samplePngBytes);
     expect(savedFiles.single.$2, 'dsh_whale_island_no_00042.png');
-    expect(find.text('已保存藏品海报到相册'), findsOneWidget);
+    expect(find.text('已保存到相册'), findsOneWidget);
 
     // Tap Share Card.
     await tester.tap(find.byKey(const ValueKey('whale-island-poster-share')));
@@ -216,7 +231,7 @@ void main() {
     expect(sharedCalls.length, 1);
     expect(sharedCalls.single.$1, _samplePngBytes);
     expect(sharedCalls.single.$2, 'dsh_whale_island_no_00042.png');
-    expect(sharedCalls.single.$3, contains('NO. 00042'));
+    expect(sharedCalls.single.$3, contains('第 42 号鲸屿'));
     expect(sharedCalls.single.$3, contains('github.com/ccch1mneyyy/dsh-go'));
 
     // Let saved-check reset timer settle cleanly.
@@ -266,7 +281,7 @@ void main() {
     expect(successMedia.saved.length, 1);
     expect(successMedia.saved.single.name, 'dsh_whale_island_no_00007.png');
     expect(successMedia.saved.single.mime, 'image/png');
-    expect(find.text('已保存藏品海报到相册'), findsOneWidget);
+    expect(find.text('已保存到相册'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
 
     // 2) Unsupported desktop / missing plugin channel -> clear failure SnackBar without throwing.

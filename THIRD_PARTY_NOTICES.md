@@ -317,6 +317,30 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | 用途 | 代码字体，随 App 分发，也注入网页版 |
 | 文件 | `app/assets/fonts/JetBrainsMono-*.ttf` |
 
+### Noto Serif SC（SIL OFL 1.1）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | Noto Serif SC，https://github.com/notofonts/noto-cjk （与思源宋体同源） |
+| 版权人 | © 2017-2023 Adobe (http://www.adobe.com/) |
+| 许可 | SIL Open Font License 1.1，全文见 `app/assets/fonts/OFL.txt`（App 内「开源许可」页内嵌同一文本） |
+| 用途 | 鲸屿卡片与 360° 盒庭的房间名、短句和落款（`app/lib/ui/whale_island/`） |
+| 文件 | `app/assets/fonts/WhaleIslandSerif-{Regular,SemiBold}.ttf` |
+
+- 本地改动：`app/tool/make_whale_island_fonts.py` 从可变字体 `NotoSerifSC-VF.ttf`（Version 2.02）实例化出 wght 400 / 600 两个静态字重，只保留卡片文案、房间名与可打印 ASCII 用到的字形；字体内部名称未改。
+
+### Cormorant Garamond（SIL OFL 1.1）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | Cormorant Garamond，https://github.com/CatharsisFonts/Cormorant |
+| 版权人 | Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant) |
+| 许可 | SIL Open Font License 1.1，全文见 `app/assets/fonts/OFL.txt`（App 内「开源许可」页内嵌同一文本） |
+| 用途 | 鲸屿卡片上房间的英文名与英文短句（意大利斜体） |
+| 文件 | `app/assets/fonts/WhaleIslandItalic.ttf` |
+
+- 本地改动：同一脚本取 `@fontsource/cormorant-garamond` 的 latin 500 italic（Version 4.001），只保留可打印 ASCII 与少量标点。
+
 ### KayKit: Furniture Bits (1.0)（CC0 1.0 Public Domain）
 
 | 项 | 内容 |
