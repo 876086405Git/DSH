@@ -193,7 +193,11 @@ final _metaVoice = RegExp(
   r'作为\s*(一[个名]\s*)?AI\b|主人让我|\bas an AI\b'
   r'|\bmy\s+owner\s+(?:asked|told)\s+me\s+to\b'
   r'|\bi\s+was\s+(?:asked|told)\s+by\s+my\s+owner\s+to\b'
-  r'|\b(?:my\s+owner\s+sent\s+me|i\s+was\s+sent\s+by\s+my\s+owner)\s+to\s+(?:visit|see\s+you)\b',
+  r'|\b(?:my\s+owner\s+sent\s+me|i\s+was\s+sent\s+by\s+my\s+owner)\s+to\s+(?:visit|see\s+you)\b'
+  // Match complete introductions at the start, leaving names, occupations and quoted descriptions alone.
+  r'|^(?:as\s+a\s+(?:large\s+)?language\s+model|i\s+am\s+an\s+AI\s+assistant'
+  r'|作为\s*(?:一[个名]\s*)?(?:大)?语言模型|我是\s*(?:一[个名]\s*)?AI\s*助手)'
+  r'(?=\s*(?:[,.!?;:，。！？；：]|$))',
   caseSensitive: false,
 );
 

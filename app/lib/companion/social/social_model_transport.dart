@@ -63,6 +63,7 @@ SocialModel socialModel(Ref ref) {
       // Her Host route changed mid-request (a reconnect): nothing to retry on its own.
       throw const SocialException(SocialFailure.offline);
     } on CompanionAuxiliaryError catch (error) {
+      status ??= error.httpStatus;
       if (const {'companion/auxiliary-busy', 'RATE_LIMIT'}.contains(error.code) || status == 429 || rejection != null) {
         throw const SocialException(SocialFailure.rateLimited);
       }

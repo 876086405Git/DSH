@@ -147,6 +147,8 @@ npm test
 
 ```sh
 # packages/dsh_remote；本地 Worker 已启动
-dart pub get
+# 与 pubspec.lock 的 hosted URL 保持一致；当前锁定以下镜像。
+export PUB_HOSTED_URL=https://pub.flutter-io.cn
+dart pub get --enforce-lockfile
 dart --packages=.dart_tool/package_config.json ../../services/share-worker/scripts/fish-mail-e2e.dart
 ```

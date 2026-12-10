@@ -61,6 +61,41 @@ void main() {
     expect(first.island, same(_base.island));
   });
 
+  test('blank optional tags do not discard a complete card or pull in later tags', () async {
+    for (final (tags, expected) in const [
+      (['', 'tea'], ['tea']),
+      (['  ', '\t\n', '\r', 'rain'], <String>[]),
+      (['', ' tea ', '🌾', 'rain'], ['tea', '🌾']),
+    ]) {
+      final inputs = <String>[];
+      final response = jsonEncode({..._reply, 'tags': tags});
+      final draft = await ModelSocialCardDrafter(
+        _replies([response, response], inputs),
+        () => 'en',
+      ).draft(base: _base, persona: '', variant: 0);
+      expect(draft.tags, expected);
+      expect(draft.publicPersona, _reply['publicPersona']);
+      expect(draft.greetingLine, _reply['greetingLine']);
+      expect(inputs, hasLength(1));
+    }
+  });
+
+  test('blank tags do not hide a non-string tag in the same reply', () async {
+    final inputs = <String>[];
+    final draft = await ModelSocialCardDrafter(
+      _replies([
+        jsonEncode({
+          ..._reply,
+          'tags': ['', null],
+        }),
+        jsonEncode(_reply),
+      ], inputs),
+      () => 'en',
+    ).draft(base: _base, persona: '', variant: 0);
+    expect(draft.tags, _reply['tags']);
+    expect(inputs, hasLength(2));
+  });
+
   test('keeps public numeric identifiers while masking contact-like model input', () async {
     const base = SocialCard(fishId: '12345678', fishName: 'Sprig', ownerAlias: 'Fern', githubLogin: 'reeds-12345678');
     final inputs = <String>[];

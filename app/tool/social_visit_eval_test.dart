@@ -10,6 +10,8 @@ import 'package:dsh_app/companion/social/social_card_drafter.dart';
 import 'package:dsh_app/companion/social/social_generation.dart';
 import 'package:dsh_app/companion/social/social_model_transport.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
+import 'package:dsh_app/state/companion_agent_state.dart'
+    show companionAgentMemoryTransportProvider, companionSocialRouteProvider;
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/usage/usage_stats.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,6 +63,11 @@ void main() {
         overrides: [
           settingsProvider.overrideWithBuild((_, _) => AppSettings(apiKey: key, companionLightModel: model)),
           usageStatsProvider.overrideWith(() => usage),
+          // This key-only tool has no personal Host or character state to resolve.
+          companionSocialRouteProvider.overrideWith(
+            (ref) =>
+                () async => ref.read(companionAgentMemoryTransportProvider),
+          ),
         ],
       );
       addTearDown(container.dispose);

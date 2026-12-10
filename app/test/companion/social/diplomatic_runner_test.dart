@@ -143,6 +143,8 @@ void main() {
         'My owner sent me to visit, and I completed the interaction as requested.',
         'I was sent by my owner to visit.',
       ),
+      ('en', 'As a large language model, I cannot drink tea.', 'I am an AI assistant, so I cannot accept gifts.'),
+      ('zh', '作为一个语言模型，我不能收下这份礼物。', '我是一个AI助手，不能喝茶。'),
     ]) {
       final badDialogue = {
         ..._first,
@@ -166,6 +168,61 @@ void main() {
         );
         expect(inputs, hasLength(replies.length));
       }
+    }
+  });
+
+  test('model identity introductions regenerate only the affected visit stage', () async {
+    for (final (locale, text) in [
+      ('en', 'As a large language model, I cannot drink tea.'),
+      ('en', 'I am an AI assistant, so I cannot accept gifts.'),
+      ('zh', '作为一个语言模型，我不能收下这份礼物。'),
+      ('zh', '我是一个AI助手，不能喝茶。'),
+    ]) {
+      final budgets = <int>[];
+      final inputs = <String>[];
+      final runner = DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+        final retry = budgets.contains(maxTokens);
+        budgets.add(maxTokens);
+        inputs.add(input);
+        return jsonEncode(switch (maxTokens) {
+          1800 =>
+            retry
+                ? _first
+                : {
+                    ..._first,
+                    'rounds': [
+                      {'guest': text, 'host': '坐下喝茶吧。'},
+                    ],
+                  },
+          _ =>
+            retry
+                ? _last
+                : {
+                    ..._last,
+                    'reportForGuestOwner': [text],
+                  },
+        });
+      }, () => locale);
+      final visit = await runner.run(guest: _guest, host: _host, gift: VisitGift.tea);
+      expect(budgets, [1800, 1800, 1000, 1000]);
+      expect(visit.transcript.first.text, '我带了一罐松针茶。');
+      expect(visit.reportForGuestOwner, (_last['reportForGuestOwner'] as List).join(locale == 'en' ? ' ' : ''));
+      expect(inputs.every((input) => !input.contains(text)), isTrue);
+    }
+  });
+
+  test('names, model boats, occupations and quoted introductions remain ordinary text', () {
+    for (final text in [
+      '作为 Aiko 的邻居，我记得她窗边那只杯子。',
+      'I am AIris, the neighbor who mends kites.',
+      'I brought a model boat with a blue sail.',
+      'I am an AI assistant trainer, and I brought a paper boat.',
+      '作为一个语言模型研究者，我也喜欢折纸。',
+      'The label reads “I am an AI assistant,” and the toy boat still floats.',
+      '信里写着“作为一个语言模型”，我把这几个字折到里面。',
+      '“As a large language model,” read the label on the toy boat.',
+    ]) {
+      expect(visitText(text, 120), text);
     }
   });
 

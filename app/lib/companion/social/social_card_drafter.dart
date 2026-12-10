@@ -71,7 +71,9 @@ Variation $variant is for the writer only. Keep this number off the card.''';
           fishName: fishName,
           ownerAlias: alias.isEmpty ? _field(fields['ownerAlias'], 24) : alias,
           publicPersona: _field(fields['publicPersona'], 60),
-          tags: List.unmodifiable(tags.take(3).map((tag) => _field(tag, 12))),
+          tags: List.unmodifiable(
+            tags.take(3).where((tag) => tag is! String || tag.trim().isNotEmpty).map((tag) => _field(tag, 12)),
+          ),
           greetingLine: _field(fields['greetingLine'], 30),
         );
       } on SocialReplyUnavailable {

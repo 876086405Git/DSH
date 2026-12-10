@@ -143,9 +143,9 @@ export class BlindMailbox {
     const { sql } = this.state.storage;
     let freed = 0;
     let removed = false;
-    for (const { bytes } of sql.exec<{ bytes: number }>('DELETE FROM frames WHERE ' + where + ' RETURNING bytes', value)) {
+    for (const { bytes, at } of sql.exec<{ bytes: number; at: number }>('DELETE FROM frames WHERE ' + where + ' RETURNING bytes, at', value)) {
       freed += bytes;
-      removed = true;
+      removed ||= at + WEEK === this.scheduledAlarm;
     }
     if (this.frameBytes !== undefined) this.frameBytes -= freed;
     return removed;
@@ -203,7 +203,7 @@ export class BlindMailbox {
     const data = method === 'PUT' || action === '/mail/ack' ? await request.text() : '';
     this.schema();
     const now = this.now();
-    let removedFrames = false;
+    let removedMinimum = false;
     let minLifetime = body ? WEEK : WINDOW + 1;
     const result = this.transaction(() => {
       this.expire(now);
@@ -240,7 +240,7 @@ export class BlindMailbox {
         const ids = JSON.parse(data) as string[];
         // Keep each SQLite bound value well below its 2 MiB limit.
         for (let offset = 0; offset < ids.length; offset += 500) {
-          removedFrames = this.removeFrames('id IN (SELECT value FROM json_each(?))', JSON.stringify(ids.slice(offset, offset + 500))) || removedFrames;
+          removedMinimum = this.removeFrames('id IN (SELECT value FROM json_each(?))', JSON.stringify(ids.slice(offset, offset + 500))) || removedMinimum;
         }
       } else {
         const frames = sql.exec('SELECT id, at, body FROM frames ORDER BY at, rowid').toArray();
@@ -248,7 +248,7 @@ export class BlindMailbox {
       }
       return done();
     });
-    await this.schedule(removedFrames ? undefined : now, minLifetime);
+    await this.schedule(removedMinimum ? undefined : now, result.ok ? minLifetime : Infinity);
     return result;
   }
 }

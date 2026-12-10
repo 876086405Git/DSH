@@ -29,8 +29,16 @@ void main() {
     ('indented closing fence', (s) => '  ```json\n$s\n \t```', 1),
     ('blank lines and Unicode whitespace after the opening LF', (s) => '```json\n\n\u00a0\u2003\u2028\n$s\n```', 1),
     ('bad closing fence after blank lines', (s) => '```json\n\n$s\nX```', 2),
-    ('explanation before a fence', (s) => 'Here it is.\n```json\n$s\n```', 2),
-    ('explanation after a fence', (s) => '```json\n$s\n```\nAll done.', 2),
+    ('explanation before a fence', (s) => 'Here it is.\n```json\n$s\n```', 1),
+    ('explanation after a fence', (s) => '```json\n$s\n```\nAll done.', 1),
+    ('explanations around a fence', (s) => 'Here it is.\n```json\n$s\n```\nAll done.', 1),
+    ('leading thought with its own JSON example', (s) => '<think>{"draft":"discard me"}</think>\n$s', 1),
+    (
+      'leading thought before an explained fence',
+      (s) => '<think>Choose a detail.</think>\nHere it is.\n```json\n$s\n```',
+      1,
+    ),
+    ('uppercase thought tags', (s) => '<THINK>Choose a detail.</THINK>\n$s', 1),
     ('two JSON objects', (s) => '$s\n$s', 2),
     ('two fenced objects', (s) => '```json\n$s\n```\n```json\n$s\n```', 2),
   ]) {
@@ -59,6 +67,32 @@ void main() {
       ]);
     });
   }
+
+  test('answer wrappers leave JSON string contents intact', () {
+    const fields = {'text': 'The sign says <think>tea</think> and ```.'};
+    final encoded = jsonEncode(fields);
+    for (final reply in [encoded, '```json\n$encoded\n```', 'Here it is.\n```json\n$encoded\n```\nAll done.']) {
+      expect(socialJson(reply), fields);
+    }
+  });
+
+  test('does not recover an answer from thoughts, containers, or incomplete JSON', () {
+    final encoded = jsonEncode(response);
+    for (final reply in [
+      '<think>$encoded</think>',
+      '<think>$encoded',
+      '<think>\n```json\n$encoded\n```',
+      'Some thoughts: <think>\n```json\n$encoded\n```',
+      '[$encoded]',
+      '```json\n[$encoded]\n```',
+      'Here it is.\n```json\n${encoded.substring(0, encoded.length - 1)}\n```',
+      'Here it is.\n```json\n$encoded\n```\n$encoded',
+      '$encoded\n```json\n$encoded\n```',
+      'Here it is.\n```json\n$encoded\n```\n{"unfinished":',
+    ]) {
+      expect(() => socialJson(reply), throwsFormatException);
+    }
+  });
 
   test('redacts international contacts, credentials, URLs and file paths on both crossings', () {
     for (final raw in [

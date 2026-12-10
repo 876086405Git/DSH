@@ -190,9 +190,16 @@ String _clipAtPunctuation(List<String> head) {
 }
 
 Map<String, dynamic> socialJson(String text) {
-  final trimmed = text.trim();
+  var trimmed = text.trim();
+  // A complete leading thought is not part of the answer, even if it contains JSON.
+  final thought = RegExp(r'^<think>[\s\S]*?</think>', caseSensitive: false).firstMatch(trimmed);
+  if (thought != null) trimmed = trimmed.substring(thought.end).trim();
+  // Allow prose around one answer block without selecting among multiple objects or fences.
   // Excluding LF here prevents retrying the body from each opening blank line.
-  final fenced = RegExp(r'^```(?:json)?[^\S\n]*\n([\s\S]*?)\n[ \t]*```$', caseSensitive: false).firstMatch(trimmed);
+  final fenced = RegExp(
+    r'^[^`<>{}\[\]]*```(?:json)?[^\S\n]*\n([\s\S]*?)\n[ \t]*```[^`<>{}\[\]]*$',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
   final value = jsonDecode(fenced?.group(1)?.trim() ?? trimmed);
   if (value is! Map<String, dynamic>) throw const FormatException('Expected an object');
   return value;

@@ -1010,6 +1010,58 @@ void main() {
     expect(host.paths, hasLength(2));
   });
 
+  for (final (name, contentType, body) in [
+    ('truncated-object', ContentType.json, '{'),
+    (
+      'truncated-preflight',
+      ContentType.json,
+      '{"error":{"code":"companion/auxiliary-busy"},"dispatched":false',
+    ),
+    ('oversized-html', ContentType.html, '<html>${'x' * 16384}</html>'),
+  ]) {
+    test('HTTP 429 keeps status for $name error metadata without dispatch proof', () async {
+      final cap = (await client.readCompanionAuxiliaryCapability(_session))!;
+      final probe = _Probe();
+      final methods = <String>[];
+      http.onOpen = methods.add;
+      host.answer = (request) async {
+        request.response
+          ..statusCode = 429
+          ..headers.contentType = contentType
+          ..write(body);
+        // The error body is deliberate; the server closes the response normally.
+        await request.response.close();
+      };
+      await expectLater(
+        _call(client, cap, probe, kind: 'followup'),
+        throwsA(
+          isA<CompanionAuxiliaryFailure>()
+              .having((e) => e.httpStatus, 'status', 429)
+              .having((e) => e.code, 'code', 'http-error')
+              .having((e) => e.terminal, 'terminal', 'http_error')
+              .having((e) => e.notSent, 'notSent', false),
+        ),
+      );
+      expect(methods, ['POST']);
+      expect(host.paths, hasLength(2));
+      expect(probe.events, ['uncertain', 'usage']);
+      expect(probe.usage, hasLength(1));
+      final usage = probe.usage.single;
+      expect(usage['complete'], isFalse);
+      expect(usage['proxy_finish_observed'], isFalse);
+      for (final field in [
+        'http_status',
+        'host_dispatch_at_ms',
+        'input_uncached',
+        'input_cache_read',
+        'input_cache_write',
+        'output_tokens',
+      ]) {
+        expect(usage[field], isNull, reason: field);
+      }
+    });
+  }
+
   test('an unclaimed bare auxiliary code cannot establish Host preflight proof', () async {
     final cap = (await client.readCompanionAuxiliaryCapability(_session))!;
     final probe = _Probe();
