@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -113,10 +114,62 @@ class SocialStore {
     }
   }
 
-  factory SocialStore.open(String companionDir) {
-    final db = sqlite3.open('$companionDir/social.sqlite');
+  factory SocialStore.open(String companionDir) => _openFile('$companionDir/social.sqlite');
+
+  /// Keep an old journal in place when secure storage was lost or restored
+  /// separately. Restoring those keys can still reopen their original file.
+  factory SocialStore.openForIdentity(String companionDir, String fishId) {
+    if (!_fishIdPattern.hasMatch(fishId)) throw ArgumentError('Invalid social identity');
+    final legacy = '$companionDir/social.sqlite';
+    final separate = '$companionDir/social-$fishId.sqlite';
+    if (File(separate).existsSync()) return _openFile(separate, fishId: fishId);
+    final owner = _fileOwner(legacy);
+    if (owner != null && owner != fishId) return _openFile(separate, fishId: fishId);
     try {
-      return SocialStore(db);
+      return _openFile(legacy, fishId: fishId);
+    } on _IdentityMismatch {
+      // Another opener may have claimed an unbound file after the read above.
+      return _openFile(separate, fishId: fishId);
+    }
+  }
+
+  static String? _fileOwner(String path) {
+    if (!File(path).existsSync()) return null;
+    // Writable, so SQLite can roll back a write the app was killed in.
+    final db = sqlite3.open(path, mode: OpenMode.readWrite);
+    try {
+      final tables = db.select("SELECT name FROM sqlite_master WHERE type='table'").map((r) => r['name']).toSet();
+      if (tables.contains('roster')) {
+        final rows = db.select('SELECT owner_fish FROM roster');
+        final owner = rows.isEmpty ? null : rows.single['owner_fish'] as String?;
+        if (owner != null) return _savedOwner(owner);
+      }
+      if (tables.contains('settings')) {
+        final rows = db.select('SELECT wire FROM settings');
+        final wire = rows.isEmpty ? null : rows.single['wire'] as String?;
+        if (wire != null) return _savedOwner(_map(wire)['fishId']);
+      }
+      return null;
+    } finally {
+      db.close();
+    }
+  }
+
+  static final _fishIdPattern = RegExp(r'^[0-9a-f]{20}$');
+
+  static String _savedOwner(Object? value) {
+    if (value is! String || !_fishIdPattern.hasMatch(value)) {
+      throw const FormatException('Invalid saved social identity');
+    }
+    return value;
+  }
+
+  static SocialStore _openFile(String path, {String? fishId}) {
+    final db = sqlite3.open(path);
+    try {
+      final store = SocialStore(db);
+      if (fishId != null) store.bindIdentity(fishId);
+      return store;
     } catch (_) {
       db.close();
       rethrow;
@@ -141,6 +194,8 @@ class SocialStore {
   final Database _db;
   String? _draftJson;
   SocialCard? _draft;
+  final _postcardBodies = <String, VisitPostcard>{};
+  int? _postcardDataVersion;
 
   // The porch associates unconfirmed field edits with this snapshot object.
   SocialCard? _snapshotDraft(String? json) {
@@ -164,7 +219,49 @@ class SocialStore {
     }
   }
 
-  void close() => _db.close();
+  void close() {
+    _postcardBodies.clear();
+    _db.close();
+  }
+
+  List<VisitPostcard> _snapshotPostcards() {
+    // The settings read has already anchored this transaction's snapshot.
+    // Other connections may replace bodies; this connection only inserts them.
+    final version = _db.select('PRAGMA data_version').single.values.single as int;
+    if (_postcardDataVersion != version) {
+      _postcardBodies.clear();
+      _postcardDataVersion = version;
+    }
+    final rows = _db.select('SELECT id,at,seen,kept FROM postcards ORDER BY at DESC, rowid DESC');
+    final ids = {for (final row in rows) row['id'] as String};
+    final missing = ids.where((id) => !_postcardBodies.containsKey(id)).toList();
+    if (missing.isNotEmpty) {
+      for (final row in _db.select(
+        'SELECT * FROM postcards WHERE id IN (${List.filled(missing.length, '?').join(',')})',
+        missing,
+      )) {
+        _postcardBodies[row['id'] as String] = _readPostcard(row);
+      }
+    }
+    _postcardBodies.removeWhere((id, _) => !ids.contains(id));
+    return [
+      for (final row in rows)
+        if (_postcardBodies[row['id']]! case final body)
+          VisitPostcard(
+            id: body.id,
+            kind: body.kind,
+            guest: body.guest,
+            host: body.host,
+            at: body.at,
+            report: body.report,
+            guestGift: body.guestGift,
+            hostGift: body.hostGift,
+            transcript: body.transcript,
+            read: row['seen'] == 1,
+            kept: row['kept'] == 1,
+          ),
+    ];
+  }
 
   CompanionSocialState snapshot(DateTime now) => _transaction(() {
     final prefs = _db.select('SELECT card,draft,pace,days,cap,hidden,pulse FROM settings').single;
@@ -201,9 +298,7 @@ class SocialStore {
             refused: row['refused'] == null ? null : SocialFailure.values.byName(row['refused'] as String),
           ),
       ],
-      postcards: [
-        for (final row in _db.select('SELECT * FROM postcards ORDER BY at DESC, rowid DESC')) _readPostcard(row),
-      ],
+      postcards: _snapshotPostcards(),
       pace: SocialPace(
         pace: VisitPace.values.byName(prefs['pace'] as String),
         customDays: prefs['days'] as int,
@@ -271,7 +366,7 @@ class SocialStore {
   void bindIdentity(String fishId) => _transaction(() {
     final owner = _db.select('SELECT owner_fish FROM roster').single['owner_fish'] as String?;
     final existing = owner ?? ownWire?['fishId'];
-    if (existing != null && existing != fishId) throw StateError('The social database belongs to another identity.');
+    if (existing != null && existing != fishId) throw _IdentityMismatch();
     if (owner == null) _db.execute('UPDATE roster SET owner_fish=?', [fishId]);
   });
 
@@ -715,6 +810,10 @@ class SocialStore {
 
   void markRead(String id) => _db.execute('UPDATE postcards SET seen=1 WHERE id=? AND seen=0', [id]);
   void keepPostcard(String id) => _db.execute('UPDATE postcards SET kept=1 WHERE id=? AND kept=0', [id]);
+}
+
+class _IdentityMismatch extends StateError {
+  _IdentityMismatch() : super('The social database belongs to another identity.');
 }
 
 String _digest(String token) => sha256.convert(utf8.encode(token)).toString();

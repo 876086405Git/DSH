@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
@@ -50,10 +51,11 @@ String fishIdForKey(List<int> signingPublicKey) =>
     sha256.convert([...utf8.encode('dsh.fish.id.v1\n'), ...signingPublicKey]).toString().substring(0, 20);
 
 class SocialIdentity {
-  SocialIdentity._(this._signingPair, this._exchangePair, SimplePublicKey signingPublicKey)
+  SocialIdentity._(this._store, this._signingPair, this._exchangePair, SimplePublicKey signingPublicKey)
     : signingKey = encodeSocialBase64(signingPublicKey.bytes),
       fishId = fishIdForKey(signingPublicKey.bytes);
 
+  final SecretStore _store;
   final SimpleKeyPair _signingPair;
   final X25519KeyPair _exchangePair;
   final String signingKey;
@@ -61,6 +63,7 @@ class SocialIdentity {
   String get publicKey => _exchangePair.publicKeyBase64Url;
 
   static final _loading = Expando<Future<SocialIdentity>>();
+  static final _publicationWrites = Expando<Future<void>>();
 
   // A second startup/reader must wait until both keys are durably written.
   static Future<SocialIdentity> load(SecretStore store) =>
@@ -93,7 +96,29 @@ class SocialIdentity {
       signing = await Ed25519().newKeyPairFromSeed(decodeSocialBase64(keys['ed25519'] as String, 32));
       exchange = X25519KeyPair.fromPrivateKey(decodeSocialBase64(keys['x25519'] as String, 32));
     }
-    return SocialIdentity._(signing, exchange, await signing.extractPublicKey());
+    return SocialIdentity._(store, signing, exchange, await signing.extractPublicKey());
+  }
+
+  /// Import an older database's clock before it can be lost independently.
+  Future<void> preservePublicationTime(int? publishedAtMs) async {
+    if (publishedAtMs != null) await _publicationTime(publishedAtMs, advance: false);
+  }
+
+  /// Reserve durably before signing; a failed publication may leave a gap.
+  Future<int> nextPublicationTime(int nowMs, {int? after}) => _publicationTime(nowMs, after: after, advance: true);
+
+  Future<int> _publicationTime(int minimum, {int? after, required bool advance}) {
+    // Sequential loads can produce separate identities backed by the same store.
+    final next = (_publicationWrites[_store] ?? Future<void>.value()).then((_) async {
+      final key = 'companion.social.publication.v1.$fishId';
+      final previous = int.tryParse(await _store.read(key) ?? '');
+      final floor = max(previous ?? -1, after ?? -1);
+      final stamp = max(minimum, advance ? floor + 1 : floor);
+      if (stamp != previous) await _store.write(key, stamp.toString());
+      return stamp;
+    });
+    _publicationWrites[_store] = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
   }
 
   Future<String> sign(List<int> bytes) async =>

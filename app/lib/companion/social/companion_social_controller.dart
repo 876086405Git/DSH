@@ -34,10 +34,11 @@ final socialWaitProvider = Provider<Future<void> Function(Duration)>(
       (delay) => Future<void>.delayed(delay),
 );
 final socialStoreProvider = FutureProvider<SocialStore>((ref) async {
+  final identity = await ref.read(socialIdentityProvider.future);
   final root = Directory('${(await getApplicationSupportDirectory()).path}/companion');
   await root.create(recursive: true);
   if (!ref.mounted) throw const _SocialActionCancelled();
-  final store = SocialStore.open(root.path);
+  final store = SocialStore.openForIdentity(root.path, identity.fishId);
   ref.onDispose(store.close);
   return store;
 }, retry: (_, _) => null);
@@ -140,7 +141,8 @@ class RealCompanionSocialController extends CompanionSocialController {
         throw StateError('The stored card belongs to another identity.');
       }
     }
-    _checkLive();
+    // Best effort: publishing also starts from the database's own floor.
+    unawaited(_self.preservePublicationTime(_db.lastPublishedAtMs).catchError((Object _) {}));
     _render();
   }
 
@@ -281,6 +283,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       ]);
       _checkLive(epoch);
       final name = ref.read(companionNameProvider) ?? await ref.read(companionPackNameProvider.future) ?? '';
+      await _reconcileRoster();
       _checkLive(epoch);
       if (ticket != _draftTicket) return;
       final login = ref.read(workshopAccountProvider).login;
@@ -294,6 +297,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       );
       final persona = socialPublicText(ref.read(companionPersonaProvider).custom);
       final card = await _model(drafter).draft(base: base, persona: persona, variant: _db.nextDraftVariant());
+      await _reconcileRoster();
       _checkLive(epoch);
       if (ticket != _draftTicket) return;
       _db.saveDraft(
@@ -351,7 +355,8 @@ class RealCompanionSocialController extends CompanionSocialController {
         island = claim.toJson();
       }
     }
-    final stamp = max(_now.millisecondsSinceEpoch, (_db.lastPublishedAtMs ?? -1) + 1);
+    final stamp = await _self.nextPublicationTime(_now.millisecondsSinceEpoch, after: _db.lastPublishedAtMs);
+    _checkLive(epoch);
     final signed = await _client.codec.sign(card, _self, updatedAtMs: stamp, whaleIsland: island);
     _checkLive(epoch);
     final updates = <String, Uint8List>{};
@@ -371,6 +376,10 @@ class RealCompanionSocialController extends CompanionSocialController {
         );
       }
     }
+    // A failed handoff can persist without a completed-change notification.
+    await _reconcileRoster();
+    _checkLive(epoch);
+    if (_db.rosterGeneration != generation) return;
     _db.savePublished(signed.card, signed.json, updates: updates);
     _cancelDraft();
     _own = signed;
@@ -387,6 +396,8 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   Future<void> _writeHosting() async {
+    // A handoff that failed unnoticed must not let the old card go out.
+    await _reconcileRoster();
     _checkLive();
     final rev = _db.pendingHosting;
     if (rev == null) return;
@@ -405,12 +416,19 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   @override
-  Future<SocialInvite?> createInvite() => _ordered(() async {
+  Future<SocialInvite?> createInvite() => _ordered<SocialInvite?>(() async {
     final epoch = _rosterEpoch;
+    final generation = _db.rosterGeneration;
     _published();
     if (state.hidden) throw const SocialException(SocialFailure.neighborGone);
     await _applyHosting();
+    await _reconcileRoster();
     _checkLive(epoch);
+    if (_db.rosterGeneration != generation) {
+      // Withdraw a card a PUT already in flight may have hosted for her.
+      await _applyHosting();
+      return null;
+    }
     if (state.hidden) throw const SocialException(SocialFailure.neighborGone);
     final code = SocialInviteCode.create(_self);
     final until = _now.add(SocialStore.inviteLifetime);
@@ -424,13 +442,16 @@ class RealCompanionSocialController extends CompanionSocialController {
     final withdrawals = _withdrawals[code?.fishId] ?? 0;
     return _ordered<SocialPendingPair?>(() async {
       final epoch = _rosterEpoch;
+      final generation = _db.rosterGeneration;
       final from = _published();
       if (code == null) throw const SocialException(SocialFailure.inviteInvalid);
       if (code.fishId == _self.fishId) throw const SocialException(SocialFailure.ownInvite);
       if (_db.scannedInviteUsed(code.fishId, code.token)) throw const SocialException(SocialFailure.inviteUsed);
       if (_db.isBlocked(code.fishId)) throw const SocialException(SocialFailure.neighborGone);
       final to = await _client.getCard(code.fishId);
+      await _reconcileRoster();
       _checkLive(epoch);
+      if (_db.rosterGeneration != generation) return null;
       if (to == null) throw const SocialException(SocialFailure.neighborGone);
       if (to.signingKey != code.signingKey || to.publicKey != code.publicKey) {
         throw const SocialException(SocialFailure.inviteInvalid);
