@@ -686,6 +686,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     final wire = _db.neighborWire(fishId);
     if (wire == null) throw const SocialException(SocialFailure.neighborGone);
     final cached = canonicalSocialJson(wire) == hosted.canonical ? hosted : await _client.codec.verify(wire);
+    await _reconcileRoster();
     _checkLive(epoch);
     // Reconciliation may withdraw the card without advancing the notifier epoch.
     if (_own != from) return;

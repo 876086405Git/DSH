@@ -2285,6 +2285,97 @@ void main() {
     }
   }
 
+  for (final interrupted in [false, true]) {
+    final outcome = interrupted
+        ? 'does not start its model after an unreconciled handoff'
+        : 'starts its model for the same companion';
+    testWidgets('a paused manual visit $outcome', (tester) async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final disk = _HandoffDisk({...await previous.getAll(), 'flutter.companion_identity_owner': 'A'});
+      SharedPreferencesStorePlatform.instance = disk;
+      SharedPreferences.resetStatic();
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = previous;
+      });
+      late WidgetRef room;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: guest.container,
+          child: Consumer(
+            builder: (context, ref, _) {
+              room = ref;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        await guest.publish();
+        await host.publish();
+        await pair();
+        final hostId = host.id;
+        final actions = guest.actions;
+        final store = await guest.container.read(socialStoreProvider.future);
+        final generation = store.rosterGeneration;
+        final epoch = room.read(socialRosterChangeProvider);
+        final model = DelayedVisitModel();
+        guest.runner.delegate = model.runner;
+        var posts = 0;
+        const watchdog = Duration(seconds: 5);
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        worker.beforeRequest = (request) async {
+          if (request.method == 'POST' && request.url.path.endsWith('/mail')) posts++;
+          if (request.method == 'GET' && request.url.path == '/api/fish/v1/$hostId/card' && !entered.isCompleted) {
+            entered.complete();
+            await release.future;
+          }
+        };
+        final errors = <Object>[];
+        final attempt = actions.sendVisit(hostId, gift: VisitGift.tea).catchError(errors.add);
+        try {
+          await entered.future.timeout(watchdog);
+          expect(guest.state.card, isNotNull);
+          expect(guest.state.outing, isNull);
+          if (interrupted) {
+            disk.rejectNameRemoval = true;
+            expect(await companionAdoptIdentity(room, 'B').timeout(watchdog), isFalse);
+            expect(disk.rejectNameRemoval, isFalse);
+            expect(await currentSocialRosterOwner(), isNull);
+          } else {
+            expect(await currentSocialRosterOwner(), isNotNull);
+          }
+          // No social action reconciles the durable handoff before this GET returns.
+          expect(room.read(socialRosterChangeProvider), epoch);
+          expect(store.rosterGeneration, generation);
+          expect(store.ownWire, isNotNull);
+          expect(guest.state.card, isNotNull);
+          expect((guest.runner.calls.length, model.calls, posts), (0, 0, 0));
+          release.complete();
+          await attempt.timeout(watchdog);
+          if (!interrupted) await model.started.future.timeout(watchdog);
+
+          expect(errors, isEmpty);
+          final calls = interrupted ? 0 : 1;
+          expect((guest.runner.calls.length, model.calls), (calls, calls));
+          expect(guest.state.outing?.neighbor.card.fishId, interrupted ? null : hostId);
+          expect(model.cancelled, isFalse);
+          expect(posts, 0);
+        } finally {
+          worker.beforeRequest = null;
+          if (!release.isCompleted) release.complete();
+          await attempt.timeout(watchdog);
+          // Cancel any active trip before releasing its held model response.
+          if (guest.state.outing != null) await actions.removeNeighbor(hostId).timeout(watchdog);
+          if (!model.reply.isCompleted) model.reply.complete('{}');
+          if (!guest.finishWait.isCompleted) guest.finishWait.complete();
+          guest.runner.delegate = null;
+        }
+      });
+    });
+  }
+
   testWidgets('a manual visit cannot leave after its card was withdrawn during the host lookup', (tester) async {
     final previous = SharedPreferencesStorePlatform.instance;
     final disk = _HandoffDisk({...await previous.getAll(), 'flutter.companion_identity_owner': 'A'});

@@ -11,12 +11,16 @@ import '../../usage/usage_stats.dart';
 import '../companion_light.dart' show CompanionHostError, CompanionHostFailure, CompanionUsage;
 import '../companion_memory_worker.dart' show CompanionAuxiliaryError, CompanionMemoryTransport;
 import 'social_generation.dart';
-import 'social_types.dart' show SocialException, SocialFailure;
+import 'social_types.dart' show SocialException, SocialFailure, VisitCancelled;
 
 String socialLanguage() => appL10n.localeName;
 
 SocialModel socialModel(Ref ref) {
   return ({required system, required input, required maxTokens, cancelled}) async {
+    var wasCancelled = false;
+    unawaited(cancelled?.then((_) {
+      wasCancelled = true;
+    }));
     // Her own route: a third-party model she talks with works here too, not only a DeepSeek key.
     final CompanionMemoryTransport transport;
     try {
@@ -28,6 +32,7 @@ SocialModel socialModel(Ref ref) {
     } on DshClosedException {
       throw const SocialException(SocialFailure.offline);
     }
+    if (wasCancelled) throw const VisitCancelled();
     if (!transport.configured) throw const SocialException(SocialFailure.noModel);
     int? status;
     String? rejection;
