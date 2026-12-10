@@ -1859,7 +1859,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       onEdit: widget.onEditPrompt == null ? null : () => _editPrompt(item),
       onQuote: widget.onQuote == null ? null : _quote,
       onTap: () => _toggleStamp(key),
-      stamp: MessageStampLine(id: key, open: _stamp, label: formatWhen(item.time), end: true),
+      stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
     );
     if (!_hasVersions) return bubble;
     return Column(

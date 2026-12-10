@@ -972,10 +972,36 @@ class _TurnCardState extends State<_TurnCard> {
         children: [
           Row(
             children: [
-              Text(l10n.hubSessionTurn(trace.turn), style: label),
-              Text(' · ${formatWhen(trace.start, now: runClock())}', style: label),
-              if (state != null && tone != null) ...[const SizedBox(width: 8), StatusChip(tone: tone, label: state)],
-              const Spacer(),
+              // On a narrow screen the time gives way first; the duration and
+              // the chevron keep their place at the end.
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        l10n.hubSessionTurn(trace.turn),
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        ' · ${formatWhen(trace.start, now: runClock())}',
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (state != null && tone != null) ...[
+                      const SizedBox(width: 8),
+                      StatusChip(tone: tone, label: state),
+                    ],
+                  ],
+                ),
+              ),
               live(duration),
               const SizedBox(width: 2),
               AnimatedRotation(

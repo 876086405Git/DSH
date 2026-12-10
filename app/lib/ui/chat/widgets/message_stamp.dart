@@ -15,7 +15,10 @@ class MessageStampLine extends StatelessWidget {
 
   final String id;
   final ValueNotifier<String?> open;
-  final String label;
+
+  /// Read when the line opens: 「今天」 is still today then, however long the
+  /// message has been on screen.
+  final String Function() label;
 
   /// Under a sent bubble: the line ends 8 in from its straight edge, like the
   /// sending line it replaces.
@@ -28,11 +31,14 @@ class MessageStampLine extends StatelessWidget {
     );
     return ValueListenableBuilder<String?>(
       valueListenable: open,
-      builder: (context, shown, line) =>
-          ExpandReveal(open: shown == id, duration: AppMotion.standard, curve: AppMotion.std, child: line!),
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(top: 4, end: end ? 8 : 0),
-        child: Text(label, style: style),
+      builder: (context, shown, _) => ExpandReveal(
+        open: shown == id,
+        duration: AppMotion.standard,
+        curve: AppMotion.std,
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(top: 4, end: end ? 8 : 0),
+          child: Text(label(), style: style, textAlign: end ? TextAlign.end : TextAlign.start),
+        ),
       ),
     );
   }

@@ -117,6 +117,25 @@ void main() {
       expect(find.text('Prompt 28').hitTestable(), findsOneWidget);
     });
 
+    testWidgets('a turn on screen picked while a far landing fades out: the list comes back', (tester) async {
+      final container = await _pump(tester, ChatState(items: _turns(0, 30), loading: false));
+      final reveal = container.read(chatRevealProvider.notifier);
+      reveal.reveal('s1', promptSeq: _prompt(3).seq, toTurn: true);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final fading = find.ancestor(of: find.text('Prompt 28'), matching: find.byType(FadeTransition));
+      expect(tester.widgetList<FadeTransition>(fading).map((f) => f.opacity.value), contains(lessThan(1)));
+
+      reveal.reveal('s1', promptSeq: _prompt(28).seq, toTurn: true);
+      await pumpFrames(tester, 10);
+
+      expect(find.text('Prompt 28').hitTestable(), findsOneWidget);
+      for (final fade in tester.widgetList<FadeTransition>(fading)) {
+        expect(fade.opacity.value, 1, reason: 'not left faded out');
+      }
+    });
+
     testWidgets('a turn not loaded yet: older pages first, then the landing', (tester) async {
       final chat = _PagedChat();
       final container = await _pump(

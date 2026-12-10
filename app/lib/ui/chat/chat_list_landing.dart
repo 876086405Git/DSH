@@ -51,13 +51,11 @@ mixin _Landing on ConsumerState<ChatList>, TickerProvider {
 
   /// The line under a reply: when it was answered and by which model. None
   /// while it is written.
-  static String? _replyStamp(AssistantChatItem item) {
+  static String Function()? _replyStamp(AssistantChatItem item) {
     final time = item.time;
     if (time == null || item.streaming || item.text.trim().isEmpty) return null;
-    return [
-      formatWhen(time),
-      if (item.model case final model? when model.isNotEmpty) shortModelName(model),
-    ].join(' · ');
+    final model = item.model;
+    return () => [formatWhen(time), if (model != null && model.isNotEmpty) shortModelName(model)].join(' · ');
   }
 
   /// The list fading for a far landing.
@@ -110,6 +108,12 @@ mixin _Landing on ConsumerState<ChatList>, TickerProvider {
     final position = _scroll.position;
     final laidOut = _laidOutRows().toList();
     if (laidOut.where((row) => row.index == index).firstOrNull case final row?) {
+      // Taking over from a far landing: bring the list back in (this stops
+      // that one's fade, and with it the rest of its steps).
+      if (_veil.value < 1 || _veil.isAnimating) {
+        _veilShift = 0;
+        unawaited(_veil.animateTo(1, duration: arrive, curve: AppMotion.enter));
+      }
       final to = (position.pixels + row.top - top).clamp(position.minScrollExtent, position.maxScrollExtent);
       if (glide == Duration.zero) {
         position.jumpTo(to);
