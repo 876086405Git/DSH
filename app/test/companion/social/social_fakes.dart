@@ -85,6 +85,28 @@ class FakeSocialController extends CompanionSocialController {
   );
 
   @override
+  Future<void> setPinned(String fishId, {required bool pinned}) async {
+    calls.add('${pinned ? 'pin' : 'unpin'} $fishId');
+    final updated = [
+      for (final n in state.neighbors)
+        n.card.fishId == fishId
+            ? SocialNeighbor(
+                card: n.card,
+                pairedAt: n.pairedAt,
+                lastVisitAt: n.lastVisitAt,
+                visitsToday: n.visitsToday,
+                pinned: pinned,
+              )
+            : n,
+    ];
+    state = _with(neighbors: [...updated.where((n) => n.pinned), ...updated.where((n) => !n.pinned)]);
+  }
+
+  /// A friend paired through her code.
+  void arrive(SocialCard card) =>
+      state = _with(neighbors: [...state.neighbors, SocialNeighbor(card: card, pairedAt: DateTime(2026, 12, 9, 15))]);
+
+  @override
   Future<void> dismissPendingPair(String fishId) async {
     state = _with(pendingPairs: state.pendingPairs.where((p) => p.card.fishId != fishId).toList());
   }

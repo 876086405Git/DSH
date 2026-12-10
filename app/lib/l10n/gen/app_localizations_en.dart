@@ -23656,8 +23656,33 @@ class L10nEn extends L10n {
 
   @override
   String porchPairExpiry(int minutes) {
-    return 'Valid for $minutes min · works once';
+    return 'Valid for $minutes min · share it with several friends';
   }
+
+  @override
+  String porchPairArrived(String names) {
+    return 'New neighbors: $names';
+  }
+
+  @override
+  String get porchNeighborSearch => 'Find a neighbor by name, owner or tag';
+
+  @override
+  String porchNeighborSearchEmpty(String query) {
+    return 'No neighbor matches “$query”';
+  }
+
+  @override
+  String get porchNeighborPin => 'Pin';
+
+  @override
+  String get porchNeighborUnpin => 'Unpin';
+
+  @override
+  String get porchNeighborPinned => 'Pinned';
+
+  @override
+  String get porchNeighborUnpinned => 'Unpinned';
 
   @override
   String get porchPairCopy => 'Copy link';

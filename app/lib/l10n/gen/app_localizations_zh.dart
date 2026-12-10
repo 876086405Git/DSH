@@ -22440,8 +22440,33 @@ class L10nZh extends L10n {
 
   @override
   String porchPairExpiry(int minutes) {
-    return '$minutes 分钟内有效 · 用一次就失效';
+    return '$minutes 分钟内有效 · 可以发给好几位朋友';
   }
+
+  @override
+  String porchPairArrived(String names) {
+    return '刚结成邻居：$names';
+  }
+
+  @override
+  String get porchNeighborSearch => '找邻居：名字、称呼或标签';
+
+  @override
+  String porchNeighborSearchEmpty(String query) {
+    return '没有对得上「$query」的邻居';
+  }
+
+  @override
+  String get porchNeighborPin => '置顶';
+
+  @override
+  String get porchNeighborUnpin => '取消置顶';
+
+  @override
+  String get porchNeighborPinned => '已置顶';
+
+  @override
+  String get porchNeighborUnpinned => '已取消置顶';
 
   @override
   String get porchPairCopy => '复制口令';

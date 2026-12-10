@@ -10,9 +10,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../companion/social/social_models.dart';
 import '../../../l10n/l10n.dart';
+import '../../common/brief_notice.dart';
 import '../../common/fade_in.dart';
 import '../../common/pressable.dart';
 import '../../common/status_chip.dart';
+import '../../files/workspace_browser.dart' show WorkspaceSearchField;
 import '../../settings/settings_widgets.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
@@ -35,8 +37,42 @@ class PorchPage extends ConsumerStatefulWidget {
   ConsumerState<PorchPage> createState() => _PorchPageState();
 }
 
+/// From this many neighbors on, the list gets a search field.
+const _searchFrom = 6;
+
 class _PorchPageState extends ConsumerState<PorchPage> {
   bool _askedForDraft = false;
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(SocialCard card) {
+    final query = _query.trim().toLowerCase();
+    return query.isEmpty ||
+        [
+          card.fishName,
+          card.ownerAlias,
+          ?card.githubLogin,
+          card.publicPersona,
+          ...card.tags,
+        ].any((text) => text.toLowerCase().contains(query));
+  }
+
+  Future<void> _togglePin(SocialNeighbor neighbor) async {
+    final l10n = context.l10n;
+    final id = neighbor.card.fishId;
+    await runPorchAction(context, () => ref.read(companionSocialProvider.notifier).setPinned(id, pinned: !neighbor.pinned));
+    if (!mounted) return;
+    // A companion switch can cancel the write: say only what the list now shows.
+    final after = ref.read(companionSocialProvider).neighbors.where((n) => n.card.fishId == id).firstOrNull;
+    if (after == null || after.pinned == neighbor.pinned) return;
+    showBriefNotice(context, after.pinned ? l10n.porchNeighborPinned : l10n.porchNeighborUnpinned);
+  }
 
   /// Edits to a draft stay on this page until「就穿这件出门」; a new draft
   /// from the controller replaces them.
@@ -95,6 +131,9 @@ class _PorchPageState extends ConsumerState<PorchPage> {
     // doesn't drop the owner's edits); a redraft is a new one.
     final draft = state.draft != null && identical(state.draft, _editedFrom) ? _editedDraft : state.draft;
 
+    final neighbors = state.neighbors.where((n) => _matches(n.card));
+    final pendingPairs = state.pendingPairs.where((p) => _matches(p.card));
+
     final sections = <Widget>[
       _Section(
         title: l10n.porchCardSection,
@@ -144,24 +183,33 @@ class _PorchPageState extends ConsumerState<PorchPage> {
       SettingsSection(
         title: l10n.porchNeighbors,
         children: [
-          if (state.neighbors.isEmpty && state.pendingPairs.isEmpty)
+          if (state.neighbors.length >= _searchFrom || _query.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text(
-                l10n.porchNeighborsEmpty,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: DshColors.of(context).textTertiary, height: 1.55),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: WorkspaceSearchField(
+                controller: _search,
+                hint: l10n.porchNeighborSearch,
+                onChanged: (query) => setState(() => _query = query),
+                onClear: () {
+                  _search.clear();
+                  setState(() => _query = '');
+                },
               ),
             ),
-          for (final neighbor in state.neighbors)
+          if (state.neighbors.isEmpty && state.pendingPairs.isEmpty)
+            _NeighborsNote(l10n.porchNeighborsEmpty)
+          else if (neighbors.isEmpty && pendingPairs.isEmpty)
+            _NeighborsNote(l10n.porchNeighborSearchEmpty(_query.trim())),
+          for (final neighbor in neighbors)
             _NeighborRow(
               neighbor: neighbor,
               here: state.outing?.neighbor.card.fishId == neighbor.card.fishId,
               canVisit: state.outing == null,
               onOpen: () => unawaited(showNeighborSheet(context, neighbor)),
               onVisit: () => unawaited(showVisitSendSheet(context, neighbor)),
+              onPin: () => unawaited(_togglePin(neighbor)),
             ),
-          for (final pair in state.pendingPairs)
+          for (final pair in pendingPairs)
             _PendingRow(
               key: ValueKey(pair.card.fishId),
               pair: pair,
@@ -328,6 +376,21 @@ class _QuietNote extends StatelessWidget {
   }
 }
 
+class _NeighborsNote extends StatelessWidget {
+  const _NeighborsNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary, height: 1.55),
+    ),
+  );
+}
+
 class _NeighborRow extends StatelessWidget {
   const _NeighborRow({
     required this.neighbor,
@@ -335,6 +398,7 @@ class _NeighborRow extends StatelessWidget {
     required this.canVisit,
     required this.onOpen,
     required this.onVisit,
+    required this.onPin,
   });
 
   final SocialNeighbor neighbor;
@@ -344,6 +408,9 @@ class _NeighborRow extends StatelessWidget {
   final bool canVisit;
   final VoidCallback onOpen;
   final VoidCallback onVisit;
+
+  /// Long press pins or unpins them.
+  final VoidCallback onPin;
 
   @override
   Widget build(BuildContext context) {
@@ -359,8 +426,9 @@ class _NeighborRow extends StatelessWidget {
     ].join(' · ');
     return Pressable(
       onTap: onOpen,
+      onLongPress: onPin,
       scale: 0.99,
-      semanticLabel: card.fishName,
+      semanticLabel: [card.fishName, if (neighbor.pinned) l10n.porchNeighborPinned].join(', '),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         child: Row(
@@ -384,6 +452,10 @@ class _NeighborRow extends StatelessWidget {
                       if (card.island case final island?) ...[
                         const SizedBox(width: 8),
                         IslandSerialMark(island.serialNo),
+                      ],
+                      if (neighbor.pinned) ...[
+                        const SizedBox(width: 6),
+                        Icon(AppIcons.pinActive, size: 13, color: colors.textTertiary),
                       ],
                     ],
                   ),

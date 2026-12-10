@@ -2898,7 +2898,7 @@ void main() {
     expect(guest.state.pendingPairs, isEmpty);
   });
 
-  test('a token used by another phone is refused and its notice survives until dismissed', () async {
+  test('one code pairs several phones while it lasts', () async {
     final other = _Phone(worker, '先来的邻居');
     addTearDown(other.dispose);
     await other.publish();
@@ -2909,17 +2909,10 @@ void main() {
     await guest.actions.acceptInvite(invite.link.toString());
     await host.actions.sync();
     await guest.actions.sync();
-    expect(guest.state.neighbors, isEmpty);
-    expect(guest.state.pendingPairs.single.refused, SocialFailure.inviteUsed);
-    worker.advance(const Duration(days: 2));
-    guest.restart();
-    await guest.actions.sync();
-    expect(guest.state.pendingPairs.single.refused, SocialFailure.inviteUsed);
-    await guest.actions.dismissPendingPair(host.id);
+    expect(other.state.neighbors.single.card.fishId, host.id);
+    expect(guest.state.neighbors.single.card.fishId, host.id);
     expect(guest.state.pendingPairs, isEmpty);
-    guest.restart();
-    await guest.actions.sync();
-    expect(guest.state.pendingPairs, isEmpty);
+    expect(host.state.neighbors.map((n) => n.card.fishId), unorderedEquals([other.id, guest.id]));
   });
 
   test('an unissued token produces an invalid refusal that can be dismissed', () async {

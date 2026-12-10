@@ -301,6 +301,56 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       });
 
+      testWidgets('many neighbors $mode', (tester) async {
+        tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final social = CompanionSocialState(
+          ready: true,
+          card: sampleMyCard,
+          postcards: samplePostcards,
+          neighbors: [
+            ...sampleNeighbors,
+            for (final (i, name) in ['海盐', '珊瑚', '小雾', '石榴'].indexed)
+              SocialNeighbor(
+                card: SocialCard(fishId: 'f$i', fishName: name, ownerAlias: '阿$name', publicPersona: '喜欢在礁石边打盹。'),
+                pairedAt: DateTime(2026, 12, 9),
+              ),
+          ],
+        );
+        final fake = FakeSocialController(social);
+        final shot = await _porch(tester, social: social, light: light, controller: fake);
+        await fake.setPinned('f1', pinned: true);
+        await fake.setPinned(sampleNeighbors.last.card.fishId, pinned: true);
+        await _settle(tester, 6);
+        await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -560));
+        await _settle(tester, 6);
+        await _dump(tester, shot, 'neighbors-many-$mode.png');
+        await tester.enterText(find.byType(TextField).first, '阿珊');
+        await _settle(tester, 6);
+        await _dump(tester, shot, 'neighbors-search-$mode.png');
+        await tester.enterText(find.byType(TextField).first, '没有这个人');
+        await _settle(tester, 6);
+        await _dump(tester, shot, 'neighbors-search-empty-$mode.png');
+        await tester.enterText(find.byType(TextField).first, '');
+        await _settle(tester, 6);
+
+        await tester.ensureVisible(find.text('结契新邻居'));
+        await _settle(tester, 6);
+        await tester.tap(find.text('结契新邻居'));
+        await _settle(tester, 12);
+        await tester.tap(find.text('我的结契码'));
+        await _settle(tester, 12);
+        fake
+          ..arrive(sampleStrangers[0])
+          ..arrive(sampleStrangers[1]);
+        await _settle(tester, 12);
+        await _dump(tester, shot, 'pair-code-arrivals-$mode.png');
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
+      });
+
       testWidgets('first visit $mode', (tester) async {
         tester.view.physicalSize = const Size(390 * 2, 844 * 2);
         tester.view.devicePixelRatio = 2;

@@ -25,9 +25,13 @@ class SocialStore {
         revision INTEGER NOT NULL, paired INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS blocked (fish TEXT PRIMARY KEY);
+      -- Neighbors the owner keeps at the top of the list, latest pin first.
+      CREATE TABLE IF NOT EXISTS pinned (fish TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS invites (
         digest TEXT PRIMARY KEY, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0
       );
+      -- Everyone a code paired: it takes several friends until it expires.
+      CREATE TABLE IF NOT EXISTS invite_guests (digest TEXT NOT NULL, fish TEXT NOT NULL, PRIMARY KEY (digest, fish));
       CREATE TABLE IF NOT EXISTS scanned (digest TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS pending_pairs (
         fish TEXT PRIMARY KEY, card TEXT NOT NULL, wire TEXT NOT NULL,
@@ -88,6 +92,9 @@ class SocialStore {
         _db.execute('ALTER TABLE outbox ADD COLUMN pair_token TEXT');
         _db.userVersion = 4;
       }
+      // Codes once took a single friend, kept on the invite itself.
+      _db.execute('INSERT OR IGNORE INTO invite_guests SELECT digest,accepted_by FROM invites WHERE accepted_by IS NOT NULL');
+      _db.execute('UPDATE invites SET accepted_by=NULL WHERE accepted_by IS NOT NULL');
     });
     _db.execute('''
       CREATE TRIGGER IF NOT EXISTS changed_settings AFTER UPDATE OF card,wire,draft,pace,days,cap,pulse,hidden ON settings
@@ -96,7 +103,7 @@ class SocialStore {
            OLD.pulse IS NOT NEW.pulse OR OLD.hidden IS NOT NEW.hidden
       BEGIN UPDATE settings SET revision=revision+1; END;
     ''');
-    for (final table in ['neighbors', 'postcards', 'pending_pairs']) {
+    for (final table in ['neighbors', 'postcards', 'pending_pairs', 'pinned']) {
       for (final operation in ['INSERT', 'UPDATE', 'DELETE']) {
         _db.execute('''
           CREATE TRIGGER IF NOT EXISTS changed_${table}_$operation AFTER $operation ON $table
@@ -164,10 +171,11 @@ class SocialStore {
     final (start, end) = localDay(now);
     final peers = _db.select(
       '''
-      SELECT n.card, n.paired,
+      SELECT n.card, n.paired, p.at AS pinned,
         (SELECT MAX(sent_at) FROM receipts WHERE peer=n.fish AND sent_at IS NOT NULL) AS last_at,
         (SELECT COUNT(*) FROM receipts WHERE peer=n.fish AND sent_at>=? AND sent_at<?) AS today
-      FROM neighbors n ORDER BY n.paired, n.fish
+      FROM neighbors n LEFT JOIN pinned p ON p.fish=n.fish
+      ORDER BY p.at IS NULL, p.at DESC, n.paired, n.fish
     ''',
       [start, end],
     );
@@ -182,6 +190,7 @@ class SocialStore {
             pairedAt: _date(row['paired'] as int),
             lastVisitAt: row['last_at'] == null ? null : _date(row['last_at'] as int),
             visitsToday: row['today'] as int,
+            pinned: row['pinned'] != null,
           ),
       ],
       pendingPairs: [
@@ -301,6 +310,7 @@ class SocialStore {
         [published ? 1 : 0, published ? 1 : 0],
       );
       _db.execute('DELETE FROM invites');
+      _db.execute('DELETE FROM invite_guests');
       _db.execute('DELETE FROM pending_pairs');
       _db.execute(
         'DELETE FROM outbox WHERE card_update=1 OR pair_card IS NOT NULL OR (pair_reply=1 AND pair_token IS NULL)',
@@ -406,7 +416,7 @@ class SocialStore {
   bool isBlocked(String fishId) => _db.select('SELECT 1 FROM blocked WHERE fish=?', [fishId]).isNotEmpty;
 
   void issueInvite(String token, DateTime expiresAt) => _transaction(() {
-    _db.execute('UPDATE invites SET expired=1 WHERE used=0 AND expired=0 AND expires<=?', [
+    _db.execute('UPDATE invites SET expired=1 WHERE expired=0 AND expires<=?', [
       expiresAt.subtract(inviteLifetime).millisecondsSinceEpoch,
     ]);
     _db.execute('INSERT INTO invites(digest,expires) VALUES (?,?)', [_digest(token), expiresAt.millisecondsSinceEpoch]);
@@ -431,13 +441,15 @@ class SocialStore {
       _queuePairReply(card.fishId, digest, confirmation, token: token);
       return true;
     }
-    final rows = _db.select('SELECT expires,used,expired,accepted_by FROM invites WHERE digest=?', [digest]);
+    final rows = _db.select('SELECT expires,expired FROM invites WHERE digest=?', [digest]);
     final invite = rows.isEmpty ? null : rows.single;
+    final guest = _db.select('SELECT 1 FROM invite_guests WHERE digest=? AND fish=?', [digest, card.fishId]).isNotEmpty;
     SocialFailure? failure;
-    if (invite == null) {
+    if (guest) {
+      // A duplicate of an accepted request converges on the same answer, even
+      // after a clock correction dropped the code.
+    } else if (invite == null) {
       failure = SocialFailure.inviteInvalid;
-    } else if (invite['used'] == 1) {
-      if (invite['accepted_by'] != card.fishId) failure = SocialFailure.inviteUsed;
     } else if (invite['expired'] == 1 || (invite['expires'] as int) <= at) {
       _db.execute('UPDATE invites SET expired=1 WHERE digest=? AND expired=0', [digest]);
       failure = SocialFailure.inviteExpired;
@@ -451,8 +463,8 @@ class SocialStore {
       _queuePairReply(card.fishId, digest, rejection(failure));
       return false;
     }
-    if (invite!['used'] == 0) {
-      _db.execute('UPDATE invites SET used=1,accepted_by=? WHERE digest=?', [card.fishId, digest]);
+    if (!guest) {
+      _db.execute('INSERT INTO invite_guests VALUES (?,?)', [digest, card.fishId]);
       _insertNeighbor(card, wire, now);
     }
     _queuePairReply(card.fishId, digest, confirmation, token: token);
@@ -623,8 +635,16 @@ class SocialStore {
 
   void mailSent(int id) => _db.execute('DELETE FROM outbox WHERE id=?', [id]);
 
+  void setPinned(String fishId, {required bool pinned, required DateTime now}) => pinned
+      ? _db.execute('INSERT OR REPLACE INTO pinned SELECT fish,? FROM neighbors WHERE fish=?', [
+          now.millisecondsSinceEpoch,
+          fishId,
+        ])
+      : _db.execute('DELETE FROM pinned WHERE fish=?', [fishId]);
+
   void removeNeighbor(String fishId, {bool block = false}) => _transaction(() {
     _db.execute('DELETE FROM neighbors WHERE fish=?', [fishId]);
+    _db.execute('DELETE FROM pinned WHERE fish=?', [fishId]);
     _db.execute('DELETE FROM pending_pairs WHERE fish=?', [fishId]);
     _db.execute('DELETE FROM outbox WHERE fish=?', [fishId]);
     if (block) _db.execute('INSERT OR IGNORE INTO blocked VALUES (?)', [fishId]);

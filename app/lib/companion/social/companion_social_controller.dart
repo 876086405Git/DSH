@@ -874,6 +874,12 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   @override
+  Future<void> setPinned(String fishId, {required bool pinned}) => _local(() async {
+    _db.setPinned(fishId, pinned: pinned, now: _now);
+    _render();
+  });
+
+  @override
   Future<void> removeNeighbor(String fishId, {bool block = false}) {
     _withdrawals.update(fishId, (n) => n + 1, ifAbsent: () => 1);
     return _local(() async {

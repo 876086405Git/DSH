@@ -76,7 +76,13 @@ class SocialIsland {
 }
 
 class SocialNeighbor {
-  const SocialNeighbor({required this.card, required this.pairedAt, this.lastVisitAt, this.visitsToday = 0});
+  const SocialNeighbor({
+    required this.card,
+    required this.pairedAt,
+    this.lastVisitAt,
+    this.visitsToday = 0,
+    this.pinned = false,
+  });
 
   final SocialCard card;
   final DateTime pairedAt;
@@ -86,6 +92,9 @@ class SocialNeighbor {
 
   /// Trips to them since local midnight, for the per-neighbor daily cap.
   final int visitsToday;
+
+  /// Kept at the top of the neighbor list.
+  final bool pinned;
 }
 
 /// What she takes along. [none] is「空手随便逛逛」.
@@ -306,6 +315,7 @@ abstract class CompanionSocialController extends Notifier<CompanionSocialState> 
   Future<void> setSharePulse(bool on);
   Future<void> setHidden(bool on);
   Future<void> removeNeighbor(String fishId, {bool block = false});
+  Future<void> setPinned(String fishId, {required bool pinned});
 }
 
 /// What a trip produced, before it becomes two postcards (ours, and the one
