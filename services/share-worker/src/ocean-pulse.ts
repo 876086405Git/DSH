@@ -53,11 +53,11 @@ export class OceanPulse {
         cutoff,
       ).one();
     } else {
-      // Only devices in this interval left the online set since the last snapshot.
-      const { expired } = sql.exec<{ expired: number }>(
+      // Nothing can expire from an empty online set or before the cutoff moves.
+      const expired = previous.online === 0 || previous.at === at ? 0 : sql.exec<{ expired: number }>(
         'SELECT COUNT(*) AS expired FROM devices WHERE last_seen >= ? AND last_seen < ?',
         previous.at - ONLINE_MS, cutoff,
-      ).one();
+      ).one().expired;
       counts = { today: previous.today, online: previous.online - expired };
     }
 

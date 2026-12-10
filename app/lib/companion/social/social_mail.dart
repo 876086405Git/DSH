@@ -54,6 +54,7 @@ Future<SocialMail> openSocialMail(
   SocialCardCodec codec = const SocialCardCodec(),
 }) async {
   if (frame.length > maxSocialMailBytes) throw const FormatException('Mail frame exceeds 8 KiB');
+  if (frame.length < _firstMessageOverhead) throw const FormatException('Invalid mail ciphertext');
   final ({Uint8List payload, Uint8List senderPublicKey}) opened;
   try {
     opened = self.withExchangeKey(

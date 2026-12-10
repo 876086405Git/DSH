@@ -783,6 +783,33 @@ void main() {
     });
   }
 
+  test('Host busy keeps its code and one unknown usage receipt through the real client', () async {
+    final host = await _Host.start(generic: true);
+    addTearDown(host.close);
+    host.wireReply = _wire('busy');
+    final probe = _Probe();
+    addTearDown(probe.close);
+    final transport = await host.transport();
+
+    await expectLater(
+      probe.call(transport, category: 'followup'),
+      throwsA(
+        isA<CompanionAuxiliaryError>()
+            .having((e) => e.code, 'code', 'companion/auxiliary-busy')
+            .having((e) => e.configuration, 'configuration', false)
+            .having((e) => e.notSent, 'notSent', true)
+            .having((e) => e.terminal, 'terminal', 'preflight_error'),
+      ),
+    );
+    expect(host.posts, hasLength(1));
+    expect(host.posts.single['kind'], 'followup');
+    expect(probe.events, ['uncertain', 'usage']);
+    expect(probe.receipts, hasLength(1));
+    expect(probe.receipts.single['http_status'], isNull);
+    expect(probe.receipts.single['complete'], isFalse);
+    expect(probe.receipts.single['output_tokens'], isNull);
+  });
+
   test('explicit bad credential before dispatch releases with a configuration error', () async {
     final host = await _Host.start();
     addTearDown(host.close);
@@ -797,6 +824,7 @@ void main() {
       probe.call(transport),
       throwsA(
         isA<CompanionAuxiliaryError>()
+            .having((e) => e.code, 'code', 'INVALID_CREDENTIAL')
             .having((e) => e.configuration, 'configuration', true)
             .having((e) => e.notSent, 'notSent', true),
       ),

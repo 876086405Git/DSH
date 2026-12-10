@@ -160,7 +160,7 @@ class SocialStore {
   void close() => _db.close();
 
   CompanionSocialState snapshot(DateTime now) => _transaction(() {
-    final prefs = _db.select('SELECT * FROM settings').single;
+    final prefs = _db.select('SELECT card,draft,pace,days,cap,hidden,pulse FROM settings').single;
     final (start, end) = localDay(now);
     final peers = _db.select(
       '''
@@ -562,8 +562,12 @@ class SocialStore {
         final expected = _map(row['wire'] as String);
         if (expected['signingKey'] != wire['signingKey'] || expected['publicKey'] != wire['publicKey']) return false;
         _db.execute('INSERT OR IGNORE INTO scanned VALUES (?)', [row['token_digest']]);
-        _insertNeighbor(_readCard(_map(row['card'] as String)), expected, _date(row['sent_at'] as int));
-        updateNeighbor(card, wire);
+        final newer = (wire['updatedAtMs'] as int) > (expected['updatedAtMs'] as int);
+        _insertNeighbor(
+          newer ? card : _readCard(_map(row['card'] as String)),
+          newer ? wire : expected,
+          _date(row['sent_at'] as int),
+        );
         _dismissPendingPair(card.fishId);
         return true;
       });

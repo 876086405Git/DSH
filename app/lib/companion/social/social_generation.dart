@@ -21,11 +21,14 @@ class SocialReplyUnavailable implements Exception {
 
 const _emailLocal = r"[\p{L}\p{M}\p{N}_.!#$%&'*+/=?^`{|}~-]";
 const _emailTail = r'@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+';
-final _email = RegExp('$_emailLocal+$_emailTail', unicode: true);
+// Keep failed local runs whole instead of searching again from each suffix.
+final _emailScan = RegExp('($_emailLocal+$_emailTail)|$_emailLocal+', unicode: true);
 // One local character is enough to check for a match without retrying a long prefix.
 final _emailMarker = RegExp('$_emailLocal$_emailTail', unicode: true);
-final _urlMarker = RegExp(r'://|\bwww[.．｡]', caseSensitive: false);
-final _url = RegExp(r'''(?:[a-z][\w+.-]*://|\bwww[.．｡])[^\s<>"'，。！？；、]+''', caseSensitive: false);
+const _urlBodyChar = r'''[^\s<>"'，。！？；、]''';
+final _urlMarker = RegExp(r'(?:://|\bwww[.．｡])' '$_urlBodyChar', caseSensitive: false);
+// Keep failed word runs whole without skipping later URLs.
+final _urlScan = RegExp(r'((?:[a-z][\w+.-]*://|\bwww[.．｡])' '$_urlBodyChar+)' r'|[a-z]\w*', caseSensitive: false);
 // A host and slash together distinguish a written web link from notes.md.
 // Domains can use fullwidth and halfwidth dots as label separators.
 const _domainLabel = r'[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?';
@@ -37,7 +40,9 @@ final _hostPath = RegExp(
   caseSensitive: false,
 );
 final _hostDot = RegExp(r'[.．｡]');
-final _trailingPunctuation = RegExp(r'[.,!?:;)\]}）】》」』]+$');
+// Avoid retrying the suffix from within the same punctuation run.
+const _trailingPunctuationClass = r'[.,!?:;)\]}）】》」』]';
+final _trailingPunctuation = RegExp('(?<!$_trailingPunctuationClass)$_trailingPunctuationClass+' r'$');
 final _phone = RegExp(
   r'(?<![a-z\d\uFF10-\uFF19])(?:\+?[\d\uFF10-\uFF19][ ().-]*){6,14}[\d\uFF10-\uFF19](?![a-z\d\uFF10-\uFF19])',
   caseSensitive: false,
@@ -63,9 +68,14 @@ String _maskContacts(String text) {
   var cleaned = text.replaceAll(_privateKey, redactionMark);
   final at = cleaned.indexOf('@');
   if (at >= 0 && cleaned.indexOf('.', at + 1) >= 0 && _emailMarker.hasMatch(cleaned)) {
-    cleaned = cleaned.replaceAll(_email, redactionMark);
+    cleaned = cleaned.replaceAllMapped(_emailScan, (match) => match[1] == null ? match[0]! : redactionMark);
   }
-  if (_urlMarker.hasMatch(cleaned)) cleaned = cleaned.replaceAllMapped(_url, _maskWithPunctuation);
+  if (_urlMarker.hasMatch(cleaned)) {
+    cleaned = cleaned.replaceAllMapped(
+      _urlScan,
+      (match) => match[1] == null ? match[0]! : _maskWithPunctuation(match),
+    );
+  }
   // A host/path link needs a dot before a slash. A local filename may end in .txt.
   final dot = cleaned.indexOf(_hostDot);
   if (dot >= 0 && cleaned.indexOf('/', dot + 1) >= 0) {

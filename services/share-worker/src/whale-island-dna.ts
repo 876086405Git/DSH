@@ -183,8 +183,8 @@ export async function deriveWhaleIslandDna(
     await crypto.subtle.sign('HMAC', key, encoder.encode(`whale-island-dna:v${WHALE_ISLAND_SCHEMA_VERSION}:${githubId}:${attempt}`)),
   );
 
-  // Reduce 128 bits modulo the combination space (bias < 2^-107), then decode
-  // mixed-radix digits so every combination is reachable with equal probability.
+  // Reduce the first 128 bits modulo the combination space, then decode
+  // the index into mixed-radix trait choices.
   let wide = 0n;
   for (let i = 0; i < 16; i++) wide = (wide << 8n) | BigInt(mac[i]!);
   const cursor = { value: wide % COMBINATION_SPACE_BIGINT };

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderException;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import '../../state/easter_egg_state.dart';
 import '../../state/workshop_account_state.dart';
@@ -270,6 +271,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       _drafting = false;
       rethrow;
     }
+    var saved = false;
     try {
       await Future.wait([
         ref.read(companionNameProvider.notifier).ready,
@@ -302,6 +304,7 @@ class RealCompanionSocialController extends CompanionSocialController {
           greetingLine: socialPublicText(card.greetingLine),
         ),
       );
+      saved = true;
     } catch (error) {
       if (ticket != _draftTicket || !_isCurrent(epoch)) return;
       if (error is UnimplementedError) throw const SocialException(SocialFailure.noModel);
@@ -309,7 +312,11 @@ class RealCompanionSocialController extends CompanionSocialController {
     } finally {
       if (ticket == _draftTicket) {
         _drafting = false;
-        _render();
+        if (saved) {
+          _render();
+        } else if (ref.mounted) {
+          _updateState(state, hostingPending: state.hostingPending);
+        }
       }
     }
   }
@@ -655,7 +662,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     _db.updateNeighbor(hosted.card, hosted.json);
     final wire = _db.neighborWire(fishId);
     if (wire == null) throw const SocialException(SocialFailure.neighborGone);
-    final cached = await _client.codec.verify(wire);
+    final cached = canonicalSocialJson(wire) == hosted.canonical ? hosted : await _client.codec.verify(wire);
     _checkLive(epoch);
     // Reconciliation may withdraw the card without advancing the notifier epoch.
     if (_own != from) return;
@@ -736,7 +743,15 @@ class RealCompanionSocialController extends CompanionSocialController {
         _db.finishVisit(postcard, frame);
         _outing = null;
         _homecoming = postcard;
-        _render();
+        try {
+          _render();
+        } on SqliteException catch (error) {
+          // The committed result can still be read while another writer holds a reservation.
+          if (error.resultCode == SqlError.SQLITE_BUSY && ref.mounted) {
+            _updateState(_db.snapshot(_now), hostingPending: _db.pendingHosting != null);
+          }
+          rethrow;
+        }
         await _drainOutbox();
       });
     } catch (e) {

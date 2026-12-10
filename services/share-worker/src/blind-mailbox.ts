@@ -204,6 +204,7 @@ export class BlindMailbox {
     this.schema();
     const now = this.now();
     let removedFrames = false;
+    let minLifetime = body ? WEEK : WINDOW + 1;
     const result = this.transaction(() => {
       this.expire(now);
       const sql = storage.sql;
@@ -229,7 +230,9 @@ export class BlindMailbox {
       const sig = request.headers.get('X-Fish-Sig')!;
       if (sql.exec('SELECT 1 FROM seen WHERE sig = ?', sig).toArray().length) return error(401, 'bad_signature');
       // Future-dated signatures remain replayable through their own inclusive time window.
-      sql.exec('INSERT INTO seen VALUES (?, ?)', sig, Math.max(now, time) + WINDOW + 1);
+      const until = Math.max(now, time) + WINDOW + 1;
+      sql.exec('INSERT INTO seen VALUES (?, ?)', sig, until);
+      minLifetime = until - now;
       if (action === '/card') {
         if (method === 'PUT') storage.kv.put('card', data);
         else storage.kv.delete('card');
@@ -245,7 +248,7 @@ export class BlindMailbox {
       }
       return done();
     });
-    await this.schedule(removedFrames ? undefined : now, body ? WEEK : WINDOW + 1);
+    await this.schedule(removedFrames ? undefined : now, minLifetime);
     return result;
   }
 }

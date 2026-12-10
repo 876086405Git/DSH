@@ -36,7 +36,7 @@ Future<void> resumeExistingSocial(WidgetRef ref) async {
   try {
     final storage = ref.read(socialIdentityStoreProvider);
     if (await storage.read(socialIdentityKey) != null && ref.context.mounted) {
-      await ref.read(companionSocialProvider.notifier).sync();
+      ref.read(companionSocialProvider.notifier);
     }
   } on Exception {
     // Local startup remains available offline. Opening the room retries sync.

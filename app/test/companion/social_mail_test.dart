@@ -6,8 +6,33 @@ import 'package:dsh_app/companion/social/social_identity.dart';
 import 'package:dsh_app/companion/social/social_mail.dart';
 import 'package:dsh_app/companion/social/social_types.dart';
 import 'package:dsh_app/remote/secret_store.dart';
-import 'package:dsh_remote/dsh_remote.dart' show NoiseIkSession, NoiseRole;
+import 'package:dsh_remote/dsh_remote.dart' show NoiseIkSession, NoiseRole, X25519KeyPair;
 import 'package:flutter_test/flutter_test.dart';
+
+class _CountingIdentity implements SocialIdentity {
+  _CountingIdentity(this.inner);
+
+  final SocialIdentity inner;
+  int exchanges = 0;
+
+  @override
+  String get signingKey => inner.signingKey;
+  @override
+  String get publicKey => inner.publicKey;
+  @override
+  String get fishId => inner.fishId;
+  @override
+  Future<String> sign(List<int> bytes) => inner.sign(bytes);
+
+  @override
+  T withExchangeKey<T>(T Function(X25519KeyPair key) action) {
+    exchanges++;
+    return inner.withExchangeKey(action);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late SocialIdentity guest, host;
@@ -60,6 +85,37 @@ void main() {
     await expectLater(openSocialMail(guest, frame), throwsFormatException);
     frame.last ^= 1;
     await expectLater(openSocialMail(host, frame), throwsFormatException);
+  });
+
+  test('short envelopes are discarded before opening the exchange key', () async {
+    final counted = _CountingIdentity(host);
+    final calls = <String, int>{};
+    final invalidCiphertext = throwsA(
+      isA<FormatException>().having((error) => error.message, 'message', 'Invalid mail ciphertext'),
+    );
+    for (final length in [0, 1, 95]) {
+      await expectLater(openSocialMail(counted, Uint8List(length)), invalidCiphertext);
+    }
+    calls['short'] = counted.exchanges;
+
+    var before = counted.exchanges;
+    final opened = await openSocialMail(counted, seal('pair', pair));
+    expect(opened.from.canonical, guestCard.canonical);
+    expect(opened.kind, 'pair');
+    expect(opened.body, pair);
+    calls['pair'] = counted.exchanges - before;
+
+    before = counted.exchanges;
+    await expectLater(openSocialMail(counted, Uint8List(96)), invalidCiphertext);
+    calls['minimum'] = counted.exchanges - before;
+
+    before = counted.exchanges;
+    await expectLater(
+      openSocialMail(counted, Uint8List(8193)),
+      throwsA(isA<FormatException>().having((error) => error.message, 'message', 'Mail frame exceeds 8 KiB')),
+    );
+    calls['oversize'] = counted.exchanges - before;
+    expect(calls, {'short': 0, 'pair': 1, 'minimum': 1, 'oversize': 0});
   });
 
   test('an authenticated envelope must carry the card of its handshake sender', () async {

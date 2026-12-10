@@ -127,11 +127,10 @@ describe('mail frame alarm scans', () => {
         kty: 'OKP', crv: 'Ed25519', d: fixture.ed25519Seed, x: fixture.signingKey,
       } });
       const { env } = makeEnv({ BLIND_MAILBOX: f.boxes.binding });
-      return (ids?: string[]) => {
+      return (ids?: string[], time = Date.now()) => {
         const method = ids === undefined ? 'GET' : 'POST';
         const path = `/api/fish/v1/${fixture.fishId}/mail${ids === undefined ? '' : '/ack'}`;
         const body = ids === undefined ? undefined : JSON.stringify({ ids });
-        const time = Date.now();
         const payload = ['dsh.fish.req.v1', method, path, time, createHash('sha256').update(body ?? '').digest('hex')].join('\n');
         return worker.fetch(new Request(ORIGIN + path, { method, body, headers: {
           'X-Fish-Time': String(time), 'X-Fish-Key': fixture.signingKey,
@@ -139,6 +138,52 @@ describe('mail frame alarm scans', () => {
         } }), env, makeCtx().ctx);
       };
     }
+
+    describe('future signature alarm scans', () => {
+      it('keeps an equal future seen deadline without a MIN scan', async () => {
+        const f = frameBox(() => START), signed = signedMail(f);
+        const time = START + 120_000, deadline = time + FIVE_MIN + 1;
+        try {
+          expect((await f.post(7)).status).toBe(204);
+          expect((await signed(undefined, time)).status).toBe(200);
+          expect(f.storage.alarm).toBe(deadline);
+          f.sql.mockClear();
+          const response = await signed([], time);
+          expect({ observed: f.observe(response), body: await response.text(), cache: response.headers.get('Cache-Control') }).toEqual({
+            observed: {
+              status: 204, alarm: deadline, minScans: 0, expiryScans: 0,
+              frames: [{ at: START, bytes: 1, body: 'Bw' }],
+            },
+            body: '', cache: 'no-store',
+          });
+          expect(f.storage.db.prepare('SELECT until FROM seen ORDER BY until').all()).toEqual([
+            { until: deadline }, { until: deadline },
+          ]);
+          expect(f.storage.db.prepare('SELECT COUNT(*) AS count FROM frame_sources').get()).toEqual({ count: 1 });
+        } finally { f.close(); }
+      });
+
+      it('rescans when a future signed GET adds an earlier deadline', async () => {
+        const f = frameBox(() => START), signed = signedMail(f);
+        const later = START + 120_000 + FIVE_MIN + 1;
+        const earlier = START + 60_000 + FIVE_MIN + 1;
+        try {
+          expect((await f.post(7)).status).toBe(204);
+          expect((await signed(undefined, START + 120_000)).status).toBe(200);
+          expect(f.storage.alarm).toBe(later);
+          f.sql.mockClear();
+          const response = await signed(undefined, START + 60_000);
+          expect(f.observe(response)).toEqual({
+            status: 200, alarm: earlier, minScans: 1, expiryScans: 0,
+            frames: [{ at: START, bytes: 1, body: 'Bw' }],
+          });
+          expect(await response.json()).toEqual({ frames: [{ id: expect.any(String), at: START, body: 'Bw' }] });
+          expect(f.storage.db.prepare('SELECT until FROM seen ORDER BY until').all()).toEqual([
+            { until: earlier }, { until: later },
+          ]);
+        } finally { f.close(); }
+      });
+    });
 
     it.each([{ ids: [] }, { ids: [unknownId] }])('keeps a warm minimum without scanning when ack removes no frames: $ids', async ({ ids }) => {
       let now = START;
