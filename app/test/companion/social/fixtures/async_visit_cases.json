@@ -1,0 +1,51 @@
+[
+  {
+    "id": "zh-two-homes",
+    "guestLocale": "zh_CN",
+    "hostLocale": "zh_CN",
+    "gift": "tea",
+    "guest": {
+      "fishId": "0a0b0c000001",
+      "fishName": "苔圆",
+      "ownerAlias": "小野",
+      "publicPersona": "倒茶前会把壶在毛巾上转半圈。",
+      "tags": ["慢火", "烘米"],
+      "greetingLine": "茶刚泡好，先晾一会儿。"
+    },
+    "host": {
+      "fishId": "0a0b0c000002",
+      "fishName": "阿苇",
+      "ownerAlias": "麦冬",
+      "publicPersona": "在窗沿排铁罐听雨，偶尔折苇叶做哨子。",
+      "tags": ["听雨", "铁盒"],
+      "greetingLine": "左边窗沿是空的。"
+    },
+    "guestPersona": "给怕烫的邻居晾茶，倒茶前会把壶在毛巾上转半圈。",
+    "hostPersona": "雨天在窗沿排三只铁罐，能听出哪只底更薄，偶尔折苇叶做哨子。",
+    "note": "雨小的时候来坐坐。"
+  },
+  {
+    "id": "en-guest-zh-host",
+    "guestLocale": "en",
+    "hostLocale": "zh_CN",
+    "gift": "tea",
+    "guest": {
+      "fishId": "0a0b0c000007",
+      "fishName": "Rue",
+      "ownerAlias": "Wren",
+      "publicPersona": "Keeps a shell in a mitten; one scarf corner is loose.",
+      "tags": ["shore", "moths"],
+      "greetingLine": "A little space by the light?"
+    },
+    "host": {
+      "fishId": "0a0b0c000008",
+      "fishName": "阿盏",
+      "ownerAlias": "阿桔",
+      "publicPersona": "攒剩蜡做矮灯，喜欢修补小东西。",
+      "tags": ["棉芯", "烛杯"],
+      "greetingLine": "门边的灯还亮着。"
+    },
+    "guestPersona": "Checks dark places with a shell in her mitten and notices how small things feel in her hands.",
+    "hostPersona": "把用剩的蜡攒成一盏矮灯，收着几枚衣扣，摸得到哪枚还留着灯边的暖意。"
+  }
+]

@@ -481,6 +481,13 @@ class CompanionMemoryStore {
         // Early v25 archives already have per-source reads but may lack the guards.
         _installLegacyReadGuards();
         _initializeShownScreenPermission();
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS memory_social_visit_receipts (
+            event_id TEXT PRIMARY KEY NOT NULL,
+            card_id TEXT REFERENCES memory_cards(id) ON DELETE SET NULL
+          );
+          CREATE INDEX IF NOT EXISTS memory_social_visit_card ON memory_social_visit_receipts(card_id);
+        ''');
         // Chat reads a separate window of screen speech, even when the room has none.
         _db.execute('''CREATE INDEX IF NOT EXISTS memory_messages_screen_history
           ON memory_messages(character_id,session_id,first_seq)
@@ -1057,6 +1064,57 @@ class CompanionMemoryStore {
     return session;
   });
 
+  /// Records an observed visit for its captured character without adding chat.
+  /// A deleted card leaves a consumed event receipt; retries never recreate it.
+  MemoryRow? rememberSocialVisit({
+    required String eventId,
+    required String characterId,
+    required String text,
+    required int observedAtMs,
+    required String expectedArchiveId,
+    required int expectedControlRevision,
+  }) {
+    _messageText(eventId);
+    validateMemoryCardText(text);
+    _checkedNow(observedAtMs);
+    return _transaction(() {
+      final captured = archive;
+      if (captured['id'] != expectedArchiveId || captured['control_revision'] != expectedControlRevision) {
+        throw _conflict;
+      }
+      _checkMemoryCharacter(characterId);
+      MemoryRow readCard(String id) {
+        final row = _db.select('''
+          SELECT c.*,t.mode AS topic_mode FROM memory_cards c JOIN memory_topics t ON t.id=c.topic_id WHERE c.id=?
+        ''', [id]).single;
+        if (row['character_id'] != characterId) throw _conflict;
+        return _card(row);
+      }
+
+      final previous = _db.select('SELECT card_id FROM memory_social_visit_receipts WHERE event_id=?', [eventId]);
+      if (previous.isNotEmpty) {
+        final cardId = previous.single['card_id'] as String?;
+        return cardId == null ? null : readCard(cardId);
+      }
+      final controlled = _bodyControlledTopics(text, characterId: characterId);
+      if (controlled.length > 1) throw _conflict;
+      final at = _checkedNow();
+      final id = _createId();
+      final topic = controlled.isEmpty ? _createId() : controlled.single;
+      if (controlled.isEmpty) {
+        _db.execute('INSERT INTO memory_topics(id,character_id) VALUES(?,?)', [topic, characterId]);
+      }
+      _db.execute('''
+        INSERT INTO memory_cards(id,row_rev,kind,text,keywords,pinned,scope,eligible,status,manual,topic_id,
+          source_at_ms,created_at_ms,updated_at_ms,cleanup_history_complete,collection,character_id)
+        VALUES(?,1,'episode',?,?,0,'real',1,'current',0,?,?,?,?,1,'our_story',?)
+      ''', [id, text, jsonEncode([text]), topic, observedAtMs, at, at, characterId]);
+      _db.execute('INSERT INTO memory_social_visit_receipts(event_id,card_id) VALUES(?,?)', [eventId, id]);
+      _bumpMemory();
+      return readCard(id);
+    });
+  }
+
   List<MemoryRow> cards({bool includeInactive = false}) => [for (final row in _cardRows(includeInactive)) _card(row)];
 
   ResultSet _cardRows(bool includeInactive) => _db.select('''
@@ -1082,6 +1140,9 @@ class CompanionMemoryStore {
     ...row,
     'layer': _memoryLayer(row.containsKey('collection') ? row['collection'] as String : 'about_you'),
     if (row['collection'] == 'recent') 'source': _noticeSource(row['id'] as String),
+    if (row['collection'] == 'our_story' &&
+        _db.select('SELECT 1 FROM memory_social_visit_receipts WHERE card_id=?', [row['id']]).isNotEmpty)
+      'source': {'kind': 'social_visit'},
     'keywords': (jsonDecode(row['keywords'] as String) as List).cast<String>(),
     'pinned': row['pinned'] == 1,
     'eligible': row['eligible'] == 1,
@@ -3480,7 +3541,7 @@ class CompanionMemoryStore {
   }
 
   List<String> _supportedWords(MemoryRow card) {
-    final support = card['manual'] == true
+    final support = card['manual'] == true || (card['source'] as MemoryRow?)?['kind'] == 'social_visit'
         ? [card['text'] as String]
         : [
             for (final source in _db.select(

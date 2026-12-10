@@ -22448,7 +22448,7 @@ class L10nZh extends L10n {
   String get porchVisitGo => '出发去串门';
 
   @override
-  String get porchVisitCost => '她出门用你的模型额度；邻居来你家串门，不耗你的电和额度。';
+  String get porchVisitCost => '她出门串门、在家接待客人，都用你的模型额度。';
 
   @override
   String porchAwayStatus(String owner) {
@@ -22647,6 +22647,39 @@ class L10nZh extends L10n {
 
   @override
   String get porchPendingWithdraw => '撤回';
+
+  @override
+  String get porchVisitNow => '正在串门';
+
+  @override
+  String porchVisitWaiting(String name) {
+    return '等$name回话…';
+  }
+
+  @override
+  String porchVisitThinking(String name) {
+    return '$name在想下一句…';
+  }
+
+  @override
+  String porchVisitJournal(String name) {
+    return '$name在写这趟的手账…';
+  }
+
+  @override
+  String get porchVisitStalled => '串门时有一句话没说出来';
+
+  @override
+  String get porchReceiveGuests => '她自己接待客人';
+
+  @override
+  String get porchReceiveGuestsHint => '邻居来串门时，她亲口回话';
+
+  @override
+  String get porchShareMemories => '串门时可以聊起你们的事';
+
+  @override
+  String get porchShareMemoriesHint => '挑一件最近的小事聊，隐去私人信息';
 
   @override
   String get speechReadAloud => '朗读';

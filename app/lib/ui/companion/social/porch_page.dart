@@ -19,6 +19,7 @@ import '../../settings/settings_widgets.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/glass.dart';
+import '../../theme/motion.dart';
 import '../../theme/semantic_colors.dart';
 import '../../theme/shapes.dart';
 import '../../theme/surfaces.dart';
@@ -135,6 +136,25 @@ class _PorchPageState extends ConsumerState<PorchPage> {
     final pendingPairs = state.pendingPairs.where((p) => _matches(p.card));
 
     final sections = <Widget>[
+      if (state.hasRetryableVisits)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: _StalledVisit(onRetry: () => porchAction(context, social.retryVisit)),
+        ),
+      if (state.outing case final outing? when outing.visitId != null)
+        _Section(
+          title: l10n.porchVisitNow,
+          note: l10n.porchAwayStatus(
+            outing.neighbor.card.ownerAlias.trim().isEmpty
+                ? outing.neighbor.card.fishName
+                : outing.neighbor.card.ownerAlias,
+          ),
+          child: _LiveVisit(
+            outing: outing,
+            herName: state.card?.fishName ?? widget.herName,
+            stalled: state.hasRetryableVisits,
+          ),
+        ),
       _Section(
         title: l10n.porchCardSection,
         // A change the relay hasn't taken yet goes out on the next sync.
@@ -233,6 +253,22 @@ class _PorchPageState extends ConsumerState<PorchPage> {
             tint: 5,
             value: Text(visitPaceLabel(l10n, state.pace)),
             onTap: () => unawaited(showPaceSheet(context)),
+          ),
+          SettingsSwitchTile(
+            icon: AppIcons.chat,
+            title: l10n.porchReceiveGuests,
+            subtitle: l10n.porchReceiveGuestsHint,
+            tint: 4,
+            value: state.receiveGuests,
+            onChanged: (on) => porchAction(context, () => social.setReceiveGuests(on)),
+          ),
+          SettingsSwitchTile(
+            icon: AppIcons.companionRoom,
+            title: l10n.porchShareMemories,
+            subtitle: l10n.porchShareMemoriesHint,
+            tint: 1,
+            value: state.shareVisitMemories,
+            onChanged: (on) => porchAction(context, () => social.setShareVisitMemories(on)),
           ),
           SettingsSwitchTile(
             icon: AppIcons.community,
@@ -340,6 +376,91 @@ class _Section extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: bleed ? 0 : 16),
             child: child,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Her trip as it happens: the lines so far, and whose turn it is.
+class _LiveVisit extends StatelessWidget {
+  const _LiveVisit({required this.outing, required this.herName, required this.stalled});
+
+  final SocialOuting outing;
+  final String herName;
+  final bool stalled;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final host = outing.neighbor.card.fishName;
+    final lines = outing.transcript;
+    final (status, theirs) = switch (lines.length) {
+      4 => (l10n.porchVisitJournal(herName), false),
+      _ when outing.waitingForReply => (l10n.porchVisitWaiting(host), true),
+      _ => (l10n.porchVisitThinking(herName), false),
+    };
+    return GlassSurface(
+      tier: GlassTier.card,
+      borderRadius: AppShape.radiusLg,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      child: AnimatedSize(
+        duration: AppMotion.of(context, AppMotion.collapse),
+        curve: AppMotion.collapseCurve,
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            VisitTranscript(lines: lines, guestName: herName, hostName: host, arriving: true),
+            if (!stalled)
+              Padding(
+                padding: EdgeInsets.only(top: lines.isEmpty ? 0 : 6),
+                child: AnimatedSwitcher(
+                  duration: AppMotion.of(context, AppMotion.quick),
+                  child: SizedBox(
+                    key: ValueKey(status),
+                    width: double.infinity,
+                    child: Text(
+                      status,
+                      textAlign: theirs ? TextAlign.end : TextAlign.start,
+                      style: theme.textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A line her model didn't give: it waits for the owner's go-ahead to try again.
+class _StalledVisit extends StatelessWidget {
+  const _StalledVisit({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return GlassSurface(
+      tier: GlassTier.card,
+      borderRadius: AppShape.radiusLg,
+      padding: const EdgeInsets.fromLTRB(18, 8, 8, 8),
+      child: Row(
+        children: [
+          Icon(AppIcons.retry, size: 18, color: colors.textTertiary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              context.l10n.porchVisitStalled,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: Text(context.l10n.commonRetry)),
         ],
       ),
     );

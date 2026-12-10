@@ -351,6 +351,40 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       });
 
+      testWidgets('live visit $mode', (tester) async {
+        tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final social = CompanionSocialState(
+          ready: true,
+          card: sampleMyCard,
+          postcards: samplePostcards,
+          neighbors: sampleNeighbors,
+          outing: SocialOuting(neighbor: sampleNeighbors.first, gift: VisitGift.tea, startedAt: DateTime(2026, 12, 9, 15)),
+        );
+        final fake = FakeSocialController(social);
+        final shot = await _porch(tester, social: social, light: light, controller: fake);
+        fake.converse(const [
+          VisitLine(VisitSpeaker.guest, '我带了点茶来，你家的灯好暖。'),
+          VisitLine(VisitSpeaker.host, '快进来坐，刚好烧了水。窗边那张椅子最软。'),
+          VisitLine(VisitSpeaker.guest, '你窗台上那盆是什么？叶子好香。'),
+        ], waiting: true);
+        await _settle(tester, 12);
+        await _dump(tester, shot, 'visit-live-$mode.png');
+        fake.stall();
+        await _settle(tester, 6);
+        await _dump(tester, shot, 'visit-stalled-$mode.png');
+        await tester.dragUntilVisible(
+          find.text('串门时可以聊起你们的事'),
+          find.byType(CustomScrollView).last,
+          const Offset(0, -300),
+        );
+        await _settle(tester, 6);
+        await _dump(tester, shot, 'visit-settings-$mode.png');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
+      });
+
       testWidgets('first visit $mode', (tester) async {
         tester.view.physicalSize = const Size(390 * 2, 844 * 2);
         tester.view.devicePixelRatio = 2;

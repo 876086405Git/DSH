@@ -163,6 +163,10 @@
       "sha256": "893ae9838efe4305e25f059146d870398da47f34cb6a5b1f99dea68aedaa5671"
     },
     {
+      "path": "packages/dsh_client/test/companion_social_visit_store_test.dart",
+      "sha256": "92c335d1b79a7d1bc7c975ae375729ed75e7270b3cf640940b513cea95be8c7b"
+    },
+    {
       "path": "packages/dsh_client/test/companion_migration_recovery_test.dart",
       "sha256": "017218d1ef1521779dfbcdaeea270caef3adf806a7b0cbb0010ef1e65b6b782b"
     },

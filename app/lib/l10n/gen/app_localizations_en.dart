@@ -23664,8 +23664,7 @@ class L10nEn extends L10n {
   String get porchVisitGo => 'Set off';
 
   @override
-  String get porchVisitCost =>
-      'Her trips use your model quota. Visits to your home cost you nothing — no battery, no quota.';
+  String get porchVisitCost => 'Her trips and the neighbors she hosts both use your model quota.';
 
   @override
   String porchAwayStatus(String owner) {
@@ -23866,6 +23865,39 @@ class L10nEn extends L10n {
 
   @override
   String get porchPendingWithdraw => 'Withdraw';
+
+  @override
+  String get porchVisitNow => 'Visiting now';
+
+  @override
+  String porchVisitWaiting(String name) {
+    return 'Waiting for $name to reply…';
+  }
+
+  @override
+  String porchVisitThinking(String name) {
+    return '$name is thinking what to say…';
+  }
+
+  @override
+  String porchVisitJournal(String name) {
+    return '$name is writing it up…';
+  }
+
+  @override
+  String get porchVisitStalled => 'A line didn\'t come out during a visit';
+
+  @override
+  String get porchReceiveGuests => 'She hosts visitors herself';
+
+  @override
+  String get porchReceiveGuestsHint => 'When a neighbor visits, she answers in her own words';
+
+  @override
+  String get porchShareMemories => 'She may talk about your days together';
+
+  @override
+  String get porchShareMemoriesHint => 'She shares one recent moment, minus private details';
 
   @override
   String get speechReadAloud => 'Read aloud';

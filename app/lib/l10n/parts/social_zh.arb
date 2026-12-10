@@ -84,7 +84,7 @@
   "porchVisitNoteLabel": "顺便带句话",
   "porchVisitNoteHint": "可以不填，让她自己发挥",
   "porchVisitGo": "出发去串门",
-  "porchVisitCost": "她出门用你的模型额度；邻居来你家串门，不耗你的电和额度。",
+  "porchVisitCost": "她出门串门、在家接待客人，都用你的模型额度。",
   "porchAwayStatus": "去{owner}家串门了",
   "@porchAwayStatus": {"placeholders": {"owner": {"type": "String"}}},
   "porchHomecomingOpen": "看看明信片",
@@ -152,5 +152,17 @@
   "porchPairScanAgain": "再扫一个",
   "porchPairGotIt": "知道了",
   "porchPendingWaiting": "等对方回应",
-  "porchPendingWithdraw": "撤回"
+  "porchPendingWithdraw": "撤回",
+  "porchVisitNow": "正在串门",
+  "porchVisitWaiting": "等{name}回话…",
+  "@porchVisitWaiting": {"placeholders": {"name": {"type": "String"}}},
+  "porchVisitThinking": "{name}在想下一句…",
+  "@porchVisitThinking": {"placeholders": {"name": {"type": "String"}}},
+  "porchVisitJournal": "{name}在写这趟的手账…",
+  "@porchVisitJournal": {"placeholders": {"name": {"type": "String"}}},
+  "porchVisitStalled": "串门时有一句话没说出来",
+  "porchReceiveGuests": "她自己接待客人",
+  "porchReceiveGuestsHint": "邻居来串门时，她亲口回话",
+  "porchShareMemories": "串门时可以聊起你们的事",
+  "porchShareMemoriesHint": "挑一件最近的小事聊，隐去私人信息"
 }

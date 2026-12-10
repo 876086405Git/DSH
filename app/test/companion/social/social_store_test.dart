@@ -542,6 +542,14 @@ void main() {
     store.redeemInvite('legacy-reply', existing, _wire, _at, _frame, rejection: _rejection);
     store.close();
     final old = sqlite3.open('${root.path}/social.sqlite');
+    old.execute('''
+      DROP TRIGGER changed_visit_settings;
+      ALTER TABLE settings DROP COLUMN receive_guests;
+      ALTER TABLE settings DROP COLUMN share_visit_memories;
+      DROP INDEX visit_outbox;
+      ALTER TABLE outbox DROP COLUMN visit_key;
+      DROP TABLE visits;
+    ''');
     old.execute('DROP TABLE pending_pairs');
     old.execute('ALTER TABLE invites DROP COLUMN expired');
     old.execute('ALTER TABLE invites DROP COLUMN accepted_by');

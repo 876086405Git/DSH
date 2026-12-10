@@ -2291,6 +2291,7 @@
     "packages/dsh_client/test/companion_memory_merge_test.dart",
     "packages/dsh_client/test/companion_memory_rules_test.dart",
     "packages/dsh_client/test/companion_memory_store_test.dart",
+    "packages/dsh_client/test/companion_social_visit_store_test.dart",
     "packages/dsh_client/test/companion_migration_recovery_test.dart",
     "packages/dsh_client/test/companion_prompt_commit_test.dart",
     "packages/dsh_client/test/companion_prompt_context_test.dart",
