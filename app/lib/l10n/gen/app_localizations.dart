@@ -20454,6 +20454,18 @@ abstract class L10n {
   /// **'加载更早的轮次'**
   String get hubSessionLoadEarlier;
 
+  /// No description provided for @hubSessionShowInChat.
+  ///
+  /// In zh, this message translates to:
+  /// **'在对话中查看'**
+  String get hubSessionShowInChat;
+
+  /// No description provided for @hubSessionShowSteps.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看步骤'**
+  String get hubSessionShowSteps;
+
   /// No description provided for @hubSessionError.
   ///
   /// In zh, this message translates to:

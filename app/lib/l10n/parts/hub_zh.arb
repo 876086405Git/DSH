@@ -7,6 +7,8 @@
   "hubSessionChangedFiles": "改动文件",
   "hubSessionTrajectoryHint": "每一轮的步骤和用时会排在这里",
   "hubSessionLoadEarlier": "加载更早的轮次",
+  "hubSessionShowInChat": "在对话中查看",
+  "hubSessionShowSteps": "查看步骤",
   "hubSessionError": "出错",
   "hubSessionInterrupted": "被中断",
   "hubSessionOutputLimit": "达到输出上限",

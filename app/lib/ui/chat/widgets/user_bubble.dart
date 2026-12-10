@@ -41,6 +41,8 @@ class UserBubble extends StatelessWidget {
     this.pendingActions = const [],
     this.onEdit,
     this.onQuote,
+    this.onTap,
+    this.stamp,
   });
 
   final String text;
@@ -62,6 +64,12 @@ class UserBubble extends StatelessWidget {
 
   /// "引用" in the long-press menu (and in 选择文字); null leaves it out.
   final ValueChanged<String>? onQuote;
+
+  /// A tap on the bubble (its text or its padding); the list opens [stamp].
+  final VoidCallback? onTap;
+
+  /// The line under the bubble that a tap opens (when it was sent).
+  final Widget? stamp;
 
   /// What the bubble shows: a generation request without its header.
   String get _shown => GenerateHeader.parse(text)?.description ?? text;
@@ -171,18 +179,26 @@ class UserBubble extends StatelessWidget {
       container: true,
       header: true,
       onLongPress: () => _menu(context),
-      child: DecoratedBox(
-        decoration: bubbleDecoration,
-        child: Padding(
-          padding: themeStyle.pack == null
-              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
-              : EdgeInsets.symmetric(horizontal: themeStyle.shapes.bubblePadH, vertical: themeStyle.shapes.bubblePadV),
-          child: MessageSelection(
-            text: _shown,
-            onQuote: onQuote,
-            onEdit: onEdit,
-            onMore: () => _menu(context),
-            child: content,
+      // The padding's taps; the text's come through MessageSelection.
+      child: GestureDetector(
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: bubbleDecoration,
+          child: Padding(
+            padding: themeStyle.pack == null
+                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
+                : EdgeInsets.symmetric(
+                    horizontal: themeStyle.shapes.bubblePadH,
+                    vertical: themeStyle.shapes.bubblePadV,
+                  ),
+            child: MessageSelection(
+              text: _shown,
+              onQuote: onQuote,
+              onEdit: onEdit,
+              onMore: () => _menu(context),
+              onTap: onTap,
+              child: content,
+            ),
           ),
         ),
       ),
@@ -227,6 +243,7 @@ class UserBubble extends StatelessWidget {
                     child: GenerateParamsLine(header: header),
                   ),
                 ),
+              ?stamp,
               _PendingSlot(label: pendingLabel, icon: pendingIcon, actions: pendingActions),
             ],
           ),

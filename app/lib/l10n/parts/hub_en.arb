@@ -7,6 +7,8 @@
   "hubSessionChangedFiles": "Files changed",
   "hubSessionTrajectoryHint": "Steps and time for each turn appear here",
   "hubSessionLoadEarlier": "Load earlier turns",
+  "hubSessionShowInChat": "Show in chat",
+  "hubSessionShowSteps": "Show steps",
   "hubSessionError": "Error",
   "hubSessionInterrupted": "Interrupted",
   "hubSessionOutputLimit": "Output limit reached",

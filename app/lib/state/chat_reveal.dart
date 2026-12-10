@@ -2,14 +2,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'hosts_state.dart';
 
-/// Open a conversation at the newest line, or at a switched version's prompt.
+/// Open a conversation at the newest line, or at a switched version's prompt,
+/// or at a turn picked from its trajectory.
 class ChatReveal {
-  const ChatReveal(this.sessionId, this.serial, {this.host, this.promptSeq, this.afterReply = false});
+  const ChatReveal(
+    this.sessionId,
+    this.serial, {
+    this.host,
+    this.promptSeq,
+    this.afterReply = false,
+    this.toTurn = false,
+  });
 
   final String sessionId;
   final HostRef? host;
   final int? promptSeq;
   final bool afterReply;
+
+  /// The prompt goes to the top of the list, for reading its turn from there
+  /// (a version's prompt sits at the bottom instead, by the composer). Whatever
+  /// covers the chat (对话详情 as a page or a sheet, the side panel) gets out
+  /// of the way.
+  final bool toTurn;
 
   /// Counts requests, so the same conversation asked twice is two changes.
   final int serial;
@@ -22,12 +36,13 @@ class ChatRevealController extends Notifier<ChatReveal?> {
   @override
   ChatReveal? build() => null;
 
-  void reveal(String sessionId, {int? promptSeq, bool afterReply = false}) => state = ChatReveal(
+  void reveal(String sessionId, {int? promptSeq, bool afterReply = false, bool toTurn = false}) => state = ChatReveal(
     sessionId,
     (state?.serial ?? 0) + 1,
     host: promptSeq == null ? null : ref.read(activeHostProvider),
     promptSeq: promptSeq,
     afterReply: afterReply,
+    toTurn: toTurn,
   );
 
   void consumeVersion(ChatReveal reveal) {

@@ -33,6 +33,7 @@ class MessageSelection extends StatefulWidget {
     this.onQuote,
     this.onEdit,
     this.onMore,
+    this.onTap,
     this.live = false,
   });
 
@@ -44,6 +45,13 @@ class MessageSelection extends StatefulWidget {
   final ValueChanged<String>? onQuote;
   final VoidCallback? onEdit;
   final VoidCallback? onMore;
+
+  /// A tap on the text that selects nothing. It sits inside the region: a
+  /// detector around the message would lose every tap on the text to the
+  /// region's own tap-and-drag recognizer, the deeper one. Links and buttons in
+  /// the text are deeper still and keep their taps. With a selection up, the
+  /// tap clears it instead, as the region's own tap would have.
+  final VoidCallback? onTap;
 
   /// Still being written. Selecting works as on a finished message, but the
   /// text is handed to the selection only once a finger comes down on it or
@@ -137,7 +145,25 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
   Widget build(BuildContext context) {
     super.build(context);
     final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
-    final content = _HeldSelectables(live: widget.live, child: widget.child);
+    final onTap = widget.onTap;
+    final content = _HeldSelectables(
+      live: widget.live,
+      // Always there, so a reply that turns tappable when it finishes keeps
+      // its text's subtree.
+      child: Builder(
+        builder: (inner) => GestureDetector(
+          onTap: onTap == null
+              ? null
+              : () {
+                  if (_selected.isEmpty) return onTap();
+                  inner.findAncestorStateOfType<SelectableRegionState>()
+                    ?..hideToolbar()
+                    ..clearSelection();
+                },
+          child: widget.child,
+        ),
+      ),
+    );
     return SelectionArea(
       selectionControls: glassSelectionControls,
       onSelectionChanged: _onSelectionChanged,

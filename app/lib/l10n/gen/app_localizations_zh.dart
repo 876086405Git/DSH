@@ -11017,6 +11017,12 @@ class L10nZh extends L10n {
   String get hubSessionLoadEarlier => '加载更早的轮次';
 
   @override
+  String get hubSessionShowInChat => '在对话中查看';
+
+  @override
+  String get hubSessionShowSteps => '查看步骤';
+
+  @override
   String get hubSessionError => '出错';
 
   @override

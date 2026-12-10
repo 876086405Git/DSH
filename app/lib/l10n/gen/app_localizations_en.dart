@@ -11628,6 +11628,12 @@ class L10nEn extends L10n {
   String get hubSessionLoadEarlier => 'Load earlier turns';
 
   @override
+  String get hubSessionShowInChat => 'Show in chat';
+
+  @override
+  String get hubSessionShowSteps => 'Show steps';
+
+  @override
   String get hubSessionError => 'Error';
 
   @override
